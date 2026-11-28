@@ -12,11 +12,14 @@ import { expect, test } from "@playwright/test";
 const BUDGET_MB = 48;
 const PAGES = 1000;
 
+// Only Chromium measures a tab's memory. Skipped before the browser launches, since the channel
+// below is Chromium's.
+test.skip(({ browserName }) => browserName !== "chromium", "only Chromium measures a tab's memory");
+
 // Full Chromium (its headless shell has no memory measurement), measuring at once.
 test.use({ channel: "chromium", launchOptions: { args: ["--enable-blink-features=ForceEagerMeasureMemory"] } });
 
-test("a tab with 1,000 pages and one open stays in the memory budget", async ({ page, browserName }) => {
-  test.skip(browserName !== "chromium", "only Chromium measures a tab's memory");
+test("a tab with 1,000 pages and one open stays in the memory budget", async ({ page }) => {
   test.setTimeout(300_000);
   await page.goto("/");
   await expect(page.locator(".editor")).toBeVisible();
