@@ -40,6 +40,14 @@ pub async fn check(
     let mut steps = Vec::new();
     let started = Instant::now();
     let models = provider.models().await;
+    // Nothing at the address, but most OpenAI-compatible servers answer one /v1 deeper.
+    let mut moved = None;
+    if matches!(models, Err(AiError::NotFound(_)))
+        && let Some(alt) = provider.v1_variant()
+        && alt.models().await.is_ok()
+    {
+        moved = Some(alt.base().as_str().trim_end_matches('/').to_owned());
+    }
     let known: Option<Vec<String>> = models
         .as_ref()
         .ok()
@@ -51,11 +59,15 @@ pub async fn check(
             Ok(m) if m.is_empty() => "It answered, with no models listed".to_owned(),
             Ok(m) if m.len() == 1 => "It offers 1 model".to_owned(),
             Ok(m) => format!("It offers {} models", m.len()),
+            Err(_) if moved.is_some() => format!(
+                "Nothing answered at this address, but it's at {}. Use that address.",
+                moved.as_deref().unwrap_or_default()
+            ),
             Err(e) => e.to_string(),
         },
         millis: millis(started),
     });
-    if matches!(models, Err(AiError::Unauthorized(_) | AiError::Invalid(_))) {
+    if moved.is_some() || matches!(models, Err(AiError::Unauthorized(_) | AiError::Invalid(_))) {
         return steps;
     }
     let unlisted = |model: &str| {

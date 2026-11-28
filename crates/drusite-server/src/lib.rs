@@ -4,6 +4,7 @@
 //! pgvector, and any S3-compatible store; nothing else.
 
 pub mod account;
+pub mod ai;
 pub mod app;
 pub mod ask;
 pub mod attachments;

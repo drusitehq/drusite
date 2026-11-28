@@ -10,7 +10,7 @@
 //! streams the answer back. Conversations are saved in the account. What was sent to which
 //! provider is recorded (`ai_audit`), without the text; nothing from the notes is logged.
 
-mod answer;
+pub mod answer;
 pub mod audit;
 pub mod conversations;
 pub mod prompt;
@@ -24,7 +24,6 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use drusite_ai::{AiError, Provider};
 use drusite_crdt::{SettingValue, Workspace};
 use drusite_model::{PageKind, UserId, WorkspaceId, journal::ASK_JOURNAL_SETTING};
 use serde::{Deserialize, Serialize};
@@ -33,49 +32,8 @@ use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::auth::Authenticated;
-use crate::config::Config;
 use crate::policy::{Action, Principal, Resource};
 use crate::sync::store;
-
-/// The chat model answers are written by.
-#[derive(Debug)]
-pub struct Chat {
-    pub provider: Provider,
-    pub model: String,
-    /// What the apps show it as.
-    pub name: String,
-    pub max_tokens: u32,
-    pub temperature: Option<f32>,
-}
-
-impl Chat {
-    pub fn from_config(config: &Config) -> Result<Option<Self>, AiError> {
-        let Some(c) = &config.ask.chat else {
-            return Ok(None);
-        };
-        // No overall timeout on the client: an answer streams for as long as it takes, within
-        // [ask] timeout_secs, enforced around the stream.
-        let http = reqwest::Client::builder()
-            .connect_timeout(std::time::Duration::from_secs(10))
-            .build()
-            .map_err(|e| AiError::Network(e.to_string()))?;
-        let provider = Provider::new(
-            http,
-            c.provider,
-            c.base_url.as_ref(),
-            c.api_key
-                .as_ref()
-                .map(|k| zeroize::Zeroizing::new(k.expose().to_owned())),
-        )?;
-        Ok(Some(Self {
-            provider,
-            model: c.model.clone(),
-            name: c.name.clone().unwrap_or_else(|| c.model.clone()),
-            max_tokens: c.max_tokens,
-            temperature: c.temperature,
-        }))
-    }
-}
 
 /// Ask's errors, as JSON: `{"error": "...", "message": "..."}`.
 #[derive(Debug, thiserror::Error)]
@@ -258,12 +216,15 @@ struct StatusQuery {
 struct Status {
     /// Whether questions can be asked.
     available: bool,
-    /// Why not: `disabled`, `search_off` or `no_chat_model`.
+    /// Why not: `disabled`, `search_off` or `no_chat_model` (none on the server or in the
+    /// account; a device's own model can still answer).
     reason: Option<&'static str>,
     /// In words, with what to do.
     message: Option<String>,
-    /// The chat model's name, when there is one.
+    /// The name of the model a new chat starts with, when there is one.
     model: Option<String>,
+    /// That model, as `place:provider/model`. Older servers leave it out.
+    model_ref: Option<String>,
     /// Whether meaning is searched too, and with which model.
     semantic: bool,
     embedding_model: Option<String>,
@@ -297,18 +258,20 @@ async fn status(
                     .to_owned(),
             ),
         )
-    } else if state.chat().is_none() {
-        (
-            Some("no_chat_model"),
-            Some(
-                "This server has no chat model yet. Whoever runs it can add one under [ask.chat] \
-                 in its config: any vendor, or a self-hosted model behind an OpenAI-compatible \
-                 endpoint (see deploy/README.md)."
-                    .to_owned(),
-            ),
-        )
     } else {
         (None, None)
+    };
+    // The model a new chat starts with: the asker's own, else the server's.
+    let chat = {
+        let mut tx = state.db().as_user(auth.user).await?;
+        let found =
+            crate::ai::default_for(&state, &mut tx, auth.user, crate::ai::Feature::Chat).await?;
+        tx.commit().await?;
+        found
+    };
+    let (reason, message) = match (reason, &chat) {
+        (None, None) => (Some("no_chat_model"), Some(answer::NO_MODELS.to_owned())),
+        other => (other.0, message),
     };
     let mut indexing = 0;
     let mut journal = false;
@@ -328,7 +291,8 @@ async fn status(
         available: reason.is_none(),
         reason,
         message,
-        model: state.chat().map(|c| c.name.clone()),
+        model: chat.as_ref().map(|c| c.name.clone()),
+        model_ref: chat.as_ref().map(|c| c.reference.to_string()),
         semantic: state.embedder().is_some(),
         embedding_model: state.embedder().map(|e| e.model_id().to_owned()),
         indexing,
@@ -351,11 +315,22 @@ pub fn routes() -> Router<AppState> {
                 .delete(conversations::delete),
         )
         .route("/api/v1/workspaces/{ws}/ai-audit", get(audit::list))
+        .merge(device_routes())
 }
 
 /// The answer stream, which outlives the ordinary request timeout.
 pub fn streaming_routes() -> Router<AppState> {
     Router::new().route("/api/v1/workspaces/{ws}/ask", post(answer::ask))
+}
+
+/// For a model kept on a device: the prompt, then the answer it wrote.
+fn device_routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/workspaces/{ws}/ask/context", post(answer::context))
+        .route(
+            "/api/v1/workspaces/{ws}/conversations/{id}/answers",
+            post(answer::save_answer),
+        )
 }
 
 /// Purges old audit records now and then. Every node runs one; deleting twice is harmless.

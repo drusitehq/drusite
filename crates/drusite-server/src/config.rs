@@ -108,6 +108,8 @@ pub struct Config {
     #[serde(default)]
     pub ask: AskConfig,
     #[serde(default)]
+    pub ai: AiConfig,
+    #[serde(default)]
     pub publish: PublishConfig,
     #[serde(default)]
     pub web: WebConfig,
@@ -337,6 +339,130 @@ pub struct ChatConfig {
 
 const fn default_chat_max_tokens() -> u32 {
     4096
+}
+
+/// The AI the server offers: its own providers and models, the defaults for new chats and
+/// meetings, and whether people may add providers of their own to their account.
+///
+/// Providers are a table keyed by an ID, so each value can come from the environment too:
+/// `DRUSITE__AI__PROVIDERS__LAB__BASE_URL=http://llm.internal:4000/v1`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiConfig {
+    #[serde(default)]
+    pub providers: BTreeMap<String, AiProviderConfig>,
+    #[serde(default)]
+    pub defaults: AiDefaultsConfig,
+    #[serde(default)]
+    pub accounts: AiAccountsConfig,
+}
+
+/// One provider the server offers to everyone signed in to it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiProviderConfig {
+    /// What the apps show it as; the kind's name unless set.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// `anthropic`, `openai`, `google`, `mistral`, `openrouter` or `openai-compatible` (the
+    /// default).
+    #[serde(default = "default_embeddings_provider")]
+    pub kind: drusite_ai::Kind,
+    /// Needed for `openai-compatible`; for a vendor it replaces the vendor's own address.
+    #[serde(default)]
+    pub base_url: Option<Url>,
+    #[serde(default)]
+    pub api_key: Option<Secret>,
+    /// Which of its models to offer. Unset or `"listed"`: whatever the provider lists. Or a list
+    /// of IDs (`["model-a", "model-b"]`) or of tables (`{ id = "…", name = "…", use =
+    /// "transcription" }`).
+    #[serde(default)]
+    pub models: AiModelsConfig,
+    /// The longest answer, in tokens. Reasoning models count their thinking in it too.
+    #[serde(default = "default_chat_max_tokens")]
+    pub max_tokens: u32,
+    #[serde(default)]
+    pub temperature: Option<f32>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum AiModelsConfig {
+    /// `"listed"`: whatever the provider lists.
+    Word(String),
+    Named(Vec<AiModelConfig>),
+}
+
+impl Default for AiModelsConfig {
+    fn default() -> Self {
+        Self::Word("listed".to_owned())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum AiModelConfig {
+    Id(String),
+    Full {
+        id: String,
+        #[serde(default)]
+        name: Option<String>,
+        /// `chat`, `embeddings` or `transcription`; guessed from the ID unless set.
+        #[serde(default, rename = "use")]
+        used_for: Option<drusite_ai::Use>,
+    },
+}
+
+impl AiModelConfig {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Id(id) | Self::Full { id, .. } => id,
+        }
+    }
+}
+
+/// The models new chats and meetings start with, as `provider/model` (`lab/big-model`). People
+/// can pick their own.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiDefaultsConfig {
+    #[serde(default)]
+    pub chat: Option<String>,
+    #[serde(default)]
+    pub summaries: Option<String>,
+    #[serde(default)]
+    pub transcription: Option<String>,
+}
+
+/// Providers people add to their own account, kept on this server with their keys encrypted.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiAccountsConfig {
+    /// On unless set.
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// Which addresses this server will call for them: `public` (the public internet only, so
+    /// nobody can point it at the server's own network) or `any` (private addresses too: a home
+    /// lab where the owner is the only user).
+    #[serde(default)]
+    pub reach: Reach,
+}
+
+impl Default for AiAccountsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            reach: Reach::default(),
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Reach {
+    #[default]
+    Public,
+    Any,
 }
 
 /// Agents (MCP clients) reading and writing notes at `/mcp`.
@@ -1006,6 +1132,69 @@ impl Config {
             );
         }
 
+        for (id, p) in &self.ai.providers {
+            if id.is_empty()
+                || id.len() > 40
+                || !id
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+            {
+                return invalid(format!(
+                    "[ai.providers] ID {id:?} must be up to 40 lowercase letters, digits, - and _"
+                ));
+            }
+            if id == crate::ai::ASK_CHAT_ID {
+                return invalid(format!(
+                    "[ai.providers] ID {id:?} is taken by [ask.chat]; use another"
+                ));
+            }
+            if p.base_url.is_none() && p.kind.default_base().is_none() {
+                return invalid(format!(
+                    "[ai.providers.{id}] base_url is needed for an openai-compatible provider"
+                ));
+            }
+            if p.kind.needs_key() && p.api_key.is_none() {
+                return invalid(format!(
+                    "[ai.providers.{id}] api_key is needed for {}",
+                    p.kind.label()
+                ));
+            }
+            if p.max_tokens == 0 {
+                return invalid(format!("[ai.providers.{id}] max_tokens must be at least 1"));
+            }
+            match &p.models {
+                AiModelsConfig::Word(w) if w != "listed" => {
+                    return invalid(format!(
+                        "[ai.providers.{id}] models is \"listed\" or a list of model IDs"
+                    ));
+                }
+                AiModelsConfig::Named(models)
+                    if models.iter().any(|m| m.id().trim().is_empty()) =>
+                {
+                    return invalid(format!("[ai.providers.{id}] a model has an empty ID"));
+                }
+                _ => {}
+            }
+        }
+        for (feature, choice) in [
+            ("chat", &self.ai.defaults.chat),
+            ("summaries", &self.ai.defaults.summaries),
+            ("transcription", &self.ai.defaults.transcription),
+        ] {
+            let Some(choice) = choice else { continue };
+            let provider = choice.split_once('/').map(|(p, _)| p);
+            let known = provider.is_some_and(|p| {
+                self.ai.providers.contains_key(p)
+                    || (p == crate::ai::ASK_CHAT_ID && self.ask.chat.is_some())
+            });
+            if !known {
+                return invalid(format!(
+                    "[ai.defaults] {feature} = {choice:?} must be \"provider/model\", naming a \
+                     provider under [ai.providers]"
+                ));
+            }
+        }
+
         let auth = &self.auth;
         if auth.enabled_methods().is_empty() {
             return invalid(
@@ -1233,6 +1422,65 @@ mod tests {
              issuer = \"https://idp.example.com\"\nclient_id = \"drusite\"\n"
         );
         assert!(load(&toml, &[]).is_err());
+    }
+
+    #[test]
+    fn ai_providers_from_the_file_and_the_environment() {
+        let toml = format!(
+            "{MINIMAL}\n[auth.password]\nenabled = true\n\
+             [ai.providers.lab]\nname = \"Home lab\"\nbase_url = \"http://llm.internal:4000/v1\"\n\
+             models = [\"big-model\", {{ id = \"whisper-large-v3\", use = \"transcription\" }}]\n\
+             [ai.defaults]\nchat = \"lab/big-model\"\n"
+        );
+        let c = load(
+            &toml,
+            &[
+                ("DRUSITE__AI__PROVIDERS__VENDOR__KIND", "openai"),
+                ("DRUSITE__AI__PROVIDERS__VENDOR__API_KEY", "sk-x"),
+                ("DRUSITE__AI__ACCOUNTS__REACH", "any"),
+            ],
+        )
+        .unwrap();
+        let lab = &c.ai.providers["lab"];
+        let AiModelsConfig::Named(models) = &lab.models else {
+            panic!("{:?}", lab.models)
+        };
+        assert_eq!(models[0].id(), "big-model");
+        assert!(matches!(
+            &models[1],
+            AiModelConfig::Full {
+                used_for: Some(drusite_ai::Use::Transcription),
+                ..
+            }
+        ));
+        assert!(matches!(
+            c.ai.providers["vendor"].models,
+            AiModelsConfig::Word(_)
+        ));
+        assert_eq!(c.ai.accounts.reach, Reach::Any);
+        assert!(c.ai.accounts.enabled);
+
+        let bad = |extra: &[(&str, &str)]| {
+            let mut env = vec![("DRUSITE__AUTH__PASSWORD__ENABLED", "true")];
+            env.extend_from_slice(extra);
+            load(MINIMAL, &env).unwrap_err().to_string()
+        };
+        assert!(bad(&[("DRUSITE__AI__PROVIDERS__X__KIND", "openai")]).contains("api_key"));
+        assert!(
+            bad(&[
+                ("DRUSITE__AI__PROVIDERS__X__BASE_URL", "http://x/v1"),
+                ("DRUSITE__AI__PROVIDERS__X__MODELS", "all"),
+            ])
+            .contains("listed")
+        );
+        assert!(
+            bad(&[
+                ("DRUSITE__AI__PROVIDERS__X__BASE_URL", "http://x/v1"),
+                ("DRUSITE__AI__DEFAULTS__CHAT", "nope/m"),
+            ])
+            .contains("[ai.defaults]")
+        );
+        assert!(bad(&[("DRUSITE__AI__PROVIDERS__ASK__BASE_URL", "http://x/v1")]).contains("taken"));
     }
 
     #[test]

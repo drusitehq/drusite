@@ -12,15 +12,19 @@
 //! lists its models ([`Provider::models`]); [`check`] is the *Test connection* check. Features
 //! (chat, embeddings, later transcription) each pick their own provider and model.
 
+pub mod address;
 pub mod chat;
 pub mod check;
 pub mod embeddings;
 mod error;
 pub mod provider;
 mod sse;
+mod thoughts;
 
+pub use address::{AddressProblem, check_address};
 pub use chat::{ChatEvent, ChatRequest, ChatStream, Message, Reply, Role, Usage};
 pub use check::{CheckStep, check};
 pub use embeddings::{EmbeddingModel, Embeddings};
 pub use error::AiError;
-pub use provider::{Kind, Model, Provider};
+pub use provider::{Kind, Model, Provider, Use};
+pub use thoughts::Thoughts;

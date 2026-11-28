@@ -35,7 +35,7 @@ struct Inner {
     auth: AuthState,
     hub: Hub,
     embedder: Option<Embedder>,
-    chat: Option<crate::ask::Chat>,
+    ai: crate::ai::AiState,
     publish: crate::publish::PublicState,
 }
 
@@ -59,16 +59,10 @@ impl AppState {
                 None
             }
         };
-        let chat = match crate::ask::Chat::from_config(&config) {
-            Ok(c) => c,
-            Err(error) => {
-                tracing::error!(%error, "the chat model can't be used; Ask is unavailable");
-                None
-            }
-        };
+        let ai = crate::ai::AiState::from_config(&config);
         Self(Arc::new(Inner {
             embedder,
-            chat,
+            ai,
             publish: crate::publish::PublicState::new(&config),
             config,
             db,
@@ -122,9 +116,9 @@ impl AppState {
         &self.0.publish
     }
 
-    /// The chat model Ask answers with, when one is configured.
-    pub fn chat(&self) -> Option<&crate::ask::Chat> {
-        self.0.chat.as_ref()
+    /// The AI the server offers, and what people keep in their accounts.
+    pub fn ai(&self) -> &crate::ai::AiState {
+        &self.0.ai
     }
 }
 
@@ -191,6 +185,7 @@ pub fn router(state: AppState) -> Router {
         .merge(auth::routes(&state))
         .merge(search::routes())
         .merge(crate::ask::routes())
+        .merge(crate::ai::routes::routes())
         .merge(crate::mcp::routes(&state))
         .merge(crate::publish::routes())
         .merge(published_here(&state))

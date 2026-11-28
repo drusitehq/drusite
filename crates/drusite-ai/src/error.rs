@@ -5,17 +5,18 @@
 /// A provider call that failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AiError {
-    #[error("can't reach the provider: {0}")]
+    /// The provider couldn't be reached; the message says why, in a full sentence.
+    #[error("{0}")]
     Network(String),
-    #[error("the provider refused the key: {0}")]
+    #[error("The provider didn't accept the key ({0}). Check it, or make a new one.")]
     Unauthorized(String),
-    #[error("the provider doesn't know that: {0}")]
+    #[error("The provider doesn't have that ({0}). Refresh the list of models, or check the ID.")]
     NotFound(String),
-    #[error("the provider says to slow down: {0}")]
+    #[error("The provider is limiting requests ({0}). Try again in a minute.")]
     RateLimited(String),
-    #[error("the provider refused the request ({status}): {message}")]
+    #[error("{}", refused(*status, message))]
     Refused { status: u16, message: String },
-    #[error("the provider answered oddly: {0}")]
+    #[error("The provider answered in a way Drusite didn't expect: {0}")]
     Malformed(String),
     #[error("{0}")]
     Unsupported(String),
@@ -23,17 +24,80 @@ pub enum AiError {
     Invalid(String),
 }
 
+fn refused(status: u16, message: &str) -> String {
+    match status {
+        413 => format!("The provider said the request was too big (error 413): {message}"),
+        500.. => format!("The provider had a problem (error {status}): {message}"),
+        _ => format!("The provider refused the request (error {status}): {message}"),
+    }
+}
+
 impl AiError {
     pub(crate) fn network(e: &reqwest::Error) -> Self {
-        let mut message = e.to_string();
-        // reqwest's message names the URL, which may carry a key in its query for some APIs.
-        if let Some(url) = e.url() {
-            message = message.replace(url.as_str(), url.host_str().unwrap_or("the provider"));
+        let url = e.url();
+        let host = url
+            .and_then(|u| u.host_str())
+            .unwrap_or("the provider")
+            .to_owned();
+        let place = match url.and_then(url::Url::port_or_known_default) {
+            Some(port) if url.and_then(url::Url::port).is_some() => format!("{host}:{port}"),
+            _ => host.clone(),
+        };
+        // Everything the error says, its causes included, to tell the cases apart. Never shown
+        // as is: it names the URL, which for some APIs carries a key in its query.
+        let mut chain = String::new();
+        let mut source: Option<&dyn std::error::Error> = Some(e);
+        while let Some(err) = source {
+            chain.push_str(&err.to_string().to_ascii_lowercase());
+            chain.push(' ');
+            source = err.source();
         }
-        if e.is_timeout() {
-            return Self::Network("it took too long to answer".to_owned());
+        if e.is_timeout() || chain.contains("timed out") {
+            return Self::Network(format!("{host} didn't answer in time."));
         }
-        Self::Network(message)
+        if chain.contains("dns error")
+            || chain.contains("failed to lookup")
+            || chain.contains("nodename nor servname")
+            || chain.contains("name or service not known")
+            || chain.contains("no such host")
+        {
+            if crate::address::is_network_only_name(&host) {
+                return Self::Network(format!(
+                    "This device can't find {host}. Names like this only work inside their own \
+                     network. Use an address this device can reach, or keep the provider in your \
+                     account so your server calls it."
+                ));
+            }
+            return Self::Network(format!(
+                "Couldn't find {host}. Check the address and your connection."
+            ));
+        }
+        if chain.contains("public addresses") {
+            return Self::Network(
+                "Your server only calls public addresses for your own providers. Keep this one \
+                 on this device, or ask the server's owner to allow private addresses."
+                    .to_owned(),
+            );
+        }
+        if chain.contains("connection refused") {
+            return Self::Network(format!(
+                "Nothing answered at {place}. Is the server running?"
+            ));
+        }
+        if chain.contains("certificate") || chain.contains("unknownissuer") {
+            return Self::Network(format!(
+                "{host}'s certificate isn't trusted by this device. If it's from your own \
+                 certificate authority, install that on this device first."
+            ));
+        }
+        if e.is_redirect() {
+            return Self::Network(format!(
+                "{host} answered with a redirect. Use the address it redirects to."
+            ));
+        }
+        Self::Network(format!(
+            "Couldn't reach {host}. Check the address and your connection."
+        ))
     }
 
     /// The error for an answer with status `status` and body `body`.
