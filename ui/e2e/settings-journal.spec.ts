@@ -8,6 +8,7 @@
 
 import { type Locator, type Page, expect, test } from "@playwright/test";
 
+import { dayTitle, today } from "../src/journal/dates";
 import { makePage, openApp, openSettings, wasm } from "./helpers";
 
 const STATE = /^\s*(on|off|enabled|disabled)\b/i;
@@ -118,6 +119,8 @@ test.describe("on a phone", () => {
   test("the drawer names it Journals too", async ({ page }) => {
     await openApp(page);
     await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Today" }).click();
+    // Today's entry opens first; opening it closes the drawer, so the drawer waits for it.
+    await expect(page.getByLabel("Page title")).toHaveValue(dayTitle(today()));
     await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Pages" }).click();
     const sidebar = page.getByRole("complementary", { name: "Sidebar" });
     await expect(sidebar.getByRole("button", { name: "Journals", exact: true })).toBeVisible();
