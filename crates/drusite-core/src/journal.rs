@@ -6,7 +6,10 @@ use drusite_crdt::SettingValue;
 use drusite_model::journal::ASK_JOURNAL_SETTING;
 use drusite_model::{Day, PageId, PageKind, PageQuery, Property, PropertyValue, journal};
 
+use drusite_model::database::{DateTime, DateValue, Value};
+
 use crate::api::{ApiError, ErrorCode, PageInfo, Setting, Settings};
+use crate::database::Template;
 use crate::engine::Core;
 
 const JOURNAL_PARENT: &str = "journal.parent";
@@ -177,15 +180,32 @@ impl Core {
             Some(id) => Some(self.page_blocks(id)?),
             None => None,
         };
-        let mut page = self.workspace.create_page_of(
-            Some(parent),
-            &date.title(),
-            PageKind::Journal,
-            &[Property {
-                name: journal::DATE.to_owned(),
-                value: wanted,
-            }],
-        )?;
+        let mut page = if self.workspace.is_database(parent) {
+            // A row of the journal's database, its day in the Date column.
+            let day = Value::Date(DateValue {
+                start: DateTime {
+                    day: date,
+                    minutes: None,
+                },
+                end: None,
+            });
+            self.new_row(
+                parent,
+                &date.title(),
+                vec![(journal::DATE_COLUMN.to_owned(), day)],
+                None,
+            )?
+        } else {
+            self.workspace.create_page_of(
+                Some(parent),
+                &date.title(),
+                PageKind::Journal,
+                &[Property {
+                    name: journal::DATE.to_owned(),
+                    value: wanted,
+                }],
+            )?
+        };
         if let Some(blocks) = template {
             page.fill_from(&blocks, |text| fill_in(text, date))?;
         }
@@ -199,15 +219,88 @@ impl Core {
         Ok((info, true))
     }
 
-    /// A top-level "Journal" page, remembered in the settings.
+    /// A top-level "Journal" database, remembered in the settings.
     fn make_journal_parent(&mut self) -> Result<PageId, ApiError> {
-        let page = self.workspace.create_page(None, JOURNAL_TITLE)?;
-        self.store.create_page(&page)?;
-        let id = page.id();
-        self.workspace
-            .set_setting(JOURNAL_PARENT, Some(SettingValue::Text(id.to_string())))?;
+        let (page, _) = self.create_database(None, JOURNAL_TITLE, false, Template::Journal)?;
+        self.workspace.set_setting(
+            JOURNAL_PARENT,
+            Some(SettingValue::Text(page.id.to_string())),
+        )?;
         self.save_workspace()?;
-        Ok(id)
+        Ok(page.id)
+    }
+
+    /// A journal entry that's a row of a database keeps its date and mood in the Date and Mood
+    /// columns; they're shown as its `Date` and `Mood`, as an entry under a page has them.
+    pub(crate) fn entry_properties(&self, pages: &mut [PageInfo]) -> Result<(), ApiError> {
+        let mut schemas = std::collections::HashMap::new();
+        for page in pages.iter_mut().filter(|p| p.kind == PageKind::Journal) {
+            let Some(db) = page.parent.filter(|&p| self.workspace.is_database(p)) else {
+                continue;
+            };
+            let schema = match schemas.entry(db) {
+                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    e.insert(self.workspace.schema(db)?)
+                }
+            };
+            let mut values = self.workspace.row(page.id, schema)?.values;
+            page.properties
+                .retain(|p| p.name != journal::DATE && p.name != journal::MOOD);
+            if let Some(Value::Date(d)) = values.remove(journal::DATE_COLUMN) {
+                page.properties.push(Property {
+                    name: journal::DATE.to_owned(),
+                    value: PropertyValue::Date(d.start.day),
+                });
+            }
+            if let Some(Value::Number(n)) = values.remove(journal::MOOD_COLUMN) {
+                page.properties.push(Property {
+                    name: journal::MOOD.to_owned(),
+                    value: PropertyValue::Number(n),
+                });
+            }
+            page.properties.sort_by(|a, b| a.name.cmp(&b.name));
+        }
+        Ok(())
+    }
+
+    /// Sets a page's property. An entry's `Date` and `Mood`, when it's a row, are its columns.
+    pub(crate) fn set_page_property(
+        &mut self,
+        page: PageId,
+        name: &str,
+        value: Option<&PropertyValue>,
+    ) -> Result<(), ApiError> {
+        let column = match name {
+            journal::DATE => journal::DATE_COLUMN,
+            journal::MOOD => journal::MOOD_COLUMN,
+            _ => "",
+        };
+        let row = !column.is_empty()
+            && self.workspace.database_of(page).is_some()
+            && self.workspace.kind(page)? == PageKind::Journal;
+        if !row {
+            self.workspace.set_property(page, name, value)?;
+            return self.save_workspace();
+        }
+        let value = match value {
+            None => None,
+            Some(PropertyValue::Date(day)) => Some(Value::Date(DateValue {
+                start: DateTime {
+                    day: *day,
+                    minutes: None,
+                },
+                end: None,
+            })),
+            Some(PropertyValue::Number(n)) => Some(Value::Number(*n)),
+            Some(_) => {
+                return Err(ApiError::new(
+                    ErrorCode::Invalid,
+                    format!("an entry's {name} can't hold that"),
+                ));
+            }
+        };
+        self.set_cell(page, column, value)
     }
 
     /// A page's blocks, from its open copy if it's open.
@@ -321,6 +414,124 @@ mod tests {
         let (next, _) = open_day(&mut f.core, "2026-11-27");
         assert_eq!(next.parent, Some(parent));
         assert_ne!(next.id, entry.id);
+    }
+
+    #[test]
+    fn the_journal_is_a_database_and_entries_are_its_rows() {
+        let mut f = fixture();
+        let (entry, _) = open_day(&mut f.core, "2026-11-26");
+        let db = settings(&mut f.core).journal_parent.unwrap();
+        assert!(f.core.workspace.is_database(db));
+        let schema = f.core.workspace.schema(db).unwrap();
+        let names: Vec<_> = schema
+            .properties
+            .iter()
+            .map(|p| (p.id.as_str(), p.name.as_str()))
+            .collect();
+        assert!(names.contains(&(journal::DATE_COLUMN, "Date")));
+        assert!(names.contains(&(journal::MOOD_COLUMN, "Mood")));
+        assert!(
+            schema
+                .views
+                .iter()
+                .any(|v| v.date_property.as_deref() == Some(journal::DATE_COLUMN))
+        );
+
+        // The day is in the Date column; the mood picker's Mood lands in the Mood column.
+        set_mood(&mut f.core, entry.id, 4.0);
+        let row = f.core.workspace.row(entry.id, &schema).unwrap();
+        assert!(
+            matches!(row.values.get(journal::DATE_COLUMN), Some(Value::Date(d)) if d.start.day == day("2026-11-26"))
+        );
+        assert_eq!(
+            row.values.get(journal::MOOD_COLUMN),
+            Some(&Value::Number(4.0))
+        );
+        // ...and both read back as the entry's Date and Mood.
+        let (again, created) = open_day(&mut f.core, "2026-11-26");
+        assert!(!created);
+        assert_eq!(
+            again.properties,
+            [
+                Property {
+                    name: "Date".into(),
+                    value: PropertyValue::Date(day("2026-11-26"))
+                },
+                Property {
+                    name: "Mood".into(),
+                    value: PropertyValue::Number(4.0)
+                },
+            ]
+        );
+        set_mood_none(&mut f.core, entry.id);
+        assert_eq!(
+            f.core
+                .workspace
+                .row(entry.id, &schema)
+                .unwrap()
+                .values
+                .get(journal::MOOD_COLUMN),
+            None
+        );
+
+        // Other columns are the database's own.
+        let mut sleep = schema.properties[0].clone();
+        sleep.id = "sleep".into();
+        sleep.name = "Sleep".into();
+        sleep.kind = drusite_model::database::PropertyKind::Number {
+            format: Default::default(),
+        };
+        f.core.put_property(db, sleep, None).unwrap();
+        f.core
+            .set_cell(entry.id, "sleep", Some(Value::Number(7.5)))
+            .unwrap();
+        let schema = f.core.workspace.schema(db).unwrap();
+        assert_eq!(
+            f.core
+                .workspace
+                .row(entry.id, &schema)
+                .unwrap()
+                .values
+                .get("sleep"),
+            Some(&Value::Number(7.5))
+        );
+
+        // A row made in the database's views is an entry too, found by its day.
+        let made = f
+            .core
+            .create_row(
+                db,
+                "",
+                vec![(
+                    journal::DATE_COLUMN.into(),
+                    Value::Date(DateValue {
+                        start: DateTime {
+                            day: day("2026-11-20"),
+                            minutes: None,
+                        },
+                        end: None,
+                    }),
+                )],
+                None,
+            )
+            .unwrap();
+        assert_eq!(made.kind, PageKind::Journal);
+        let (found, created) = open_day(&mut f.core, "2026-11-20");
+        assert!(!created);
+        assert_eq!(found.id, made.id);
+
+        // Date and Mood stay.
+        assert!(f.core.delete_property(db, journal::DATE_COLUMN).is_err());
+        assert!(f.core.delete_property(db, journal::MOOD_COLUMN).is_err());
+    }
+
+    fn set_mood_none(core: &mut Core, page: PageId) {
+        core.handle(Command::SetProperty {
+            page,
+            name: journal::MOOD.into(),
+            value: None,
+        })
+        .unwrap();
     }
 
     #[test]

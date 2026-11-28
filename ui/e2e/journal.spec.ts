@@ -134,3 +134,33 @@ test("Journals is a screen of its own, and the Journal page is an ordinary page"
   await page.goBack();
   await expect(page.getByLabel("Page title")).toHaveValue(dayTitle(today()));
 });
+
+test("the Journal is a database: entries are its rows, listed in the tree, with its columns", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await page.getByRole("radio", { name: "Good" }).click();
+  const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+  // The entry is still listed under the Journal in the tree.
+  await expect(sidebar.getByRole("treeitem", { name: dayTitle(today()) })).toBeVisible();
+  // The entry's own properties are the database's columns, less Date and Mood (shown above).
+  const props = page.getByRole("list", { name: "Properties" });
+  await expect(props).toBeVisible();
+  await expect(props.getByText("Mood", { exact: true })).toHaveCount(0);
+  await props.getByRole("button", { name: "Add a property" }).click();
+  await page.getByLabel("Property name").fill("Sleep");
+  await page.getByRole("button", { name: "Type" }).click();
+  await page.getByRole("option", { name: "Number" }).click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(props.getByRole("button", { name: "Sleep: Empty" })).toBeVisible();
+
+  // The Journal page is the database: its table shows the entry, its mood and the new column.
+  await sidebar.getByRole("treeitem", { name: "Journal" }).click();
+  await page.getByRole("tab", { name: "All entries" }).click();
+  const table = page.locator(".db-table");
+  await expect(table.locator("th", { hasText: "Sleep" })).toBeVisible();
+  await expect(table.locator("tr", { hasText: dayTitle(today()) })).toContainText("4");
+
+  // Journals still reads the mood.
+  await sidebar.getByRole("button", { name: "Journals", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Journals" }).getByRole("button", { name: /has an entry, Good/ })).toBeVisible();
+});

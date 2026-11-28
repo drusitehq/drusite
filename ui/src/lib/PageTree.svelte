@@ -79,9 +79,12 @@
     return page.children.length > 0 ? "file-text" : "file";
   }
 
-  /** The subpages the tree shows: a database's rows are in its views, not here (as in Notion). */
+  /**
+   * The subpages the tree shows: a database's rows are in its views, not here (as in Notion),
+   * except the journal's, whose entries are listed as they'd be under a page.
+   */
   function kids(page: PageInfo): PageId[] {
-    return page.kind === "database" ? [] : page.children;
+    return page.kind === "database" && page.id !== journalParent ? [] : page.children;
   }
 
   let dragging = $state<PageId | null>(null);

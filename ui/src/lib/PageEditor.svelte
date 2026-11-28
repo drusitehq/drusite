@@ -213,7 +213,11 @@
     onblur={() => (typing = false)}
   />
   {#if isRow}
-    <RowProperties {client} page={id} {pages} onopen={onselect} {onerror} />
+    {#if info?.kind === "journal"}
+      <!-- A journal entry in the journal's database: its date and mood, then the other columns. -->
+      <Properties {client} page={info} {onerror} headOnly />
+    {/if}
+    <RowProperties {client} page={id} {pages} onopen={onselect} {onerror} hide={info?.kind === "journal" ? ["date", "mood"] : []} />
   {:else if info && !isDatabase}
     <Properties {client} page={info} {onerror} />
   {/if}

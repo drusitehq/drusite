@@ -68,7 +68,8 @@
   } = $props();
 
   const server = $derived(account.phase === "signedOut" ? null : account.server);
-  const candidates = $derived(pages.filter((p) => p.kind === "page"));
+  /** What journal entries can go under: a page, or a database (a new journal is one). */
+  const candidates = $derived(pages.filter((p) => p.kind === "page" || p.kind === "database"));
   const pageOptions = (empty: string) => [
     { value: "", label: empty },
     ...candidates.map((p) => ({ value: p.id as string, label: p.title || "Untitled" })),
@@ -254,12 +255,12 @@
           <div class="set-row">
             <div class="set-row-text">
               <label class="set-label" for="journal-parent">Journal entries go under</label>
-              <span class="set-desc">The page that holds a page per day.</span>
+              <span class="set-desc">The database (or page) that holds an entry per day.</span>
             </div>
             <Select
               id="journal-parent"
               value={settings.journalParent ?? ""}
-              options={pageOptions("A “Journal” page, made when needed")}
+              options={pageOptions("A “Journal” database, made when needed")}
               onchange={(v) => set({ type: "journalParent", value: page(v) })}
             />
           </div>

@@ -9,7 +9,18 @@
   import Icon from "./ui/Icon.svelte";
   import Select from "./ui/Select.svelte";
 
-  let { client, page, onerror }: { client: CoreClient; page: PageInfo; onerror: (e: unknown) => void } = $props();
+  let {
+    client,
+    page,
+    onerror,
+    headOnly = false,
+  }: {
+    client: CoreClient;
+    page: PageInfo;
+    onerror: (e: unknown) => void;
+    /** Only a journal entry's date and mood: a row's other properties are its columns. */
+    headOnly?: boolean;
+  } = $props();
 
   const journal = $derived(page.kind === "journal");
   // A journal entry shows its date and mood in their own row; the rest are listed.
@@ -110,7 +121,7 @@
   </div>
 {/if}
 
-{#if listed.length > 0 || adding}
+{#if !headOnly && (listed.length > 0 || adding)}
   <dl class="properties">
     {#each listed as p (p.name)}
       <div class="property">
@@ -136,7 +147,9 @@
   </dl>
 {/if}
 
-{#if adding}
+{#if headOnly}
+  <!-- A row adds properties as columns, in its own list. -->
+{:else if adding}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <form class="property-form" aria-label="Add a property" onsubmit={add} onkeydown={formKey}>
     <input bind:this={nameInput} class="input" placeholder="Property name" aria-label="Property name" bind:value={name} />

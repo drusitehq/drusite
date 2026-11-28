@@ -16,6 +16,10 @@ use specta::Type;
 pub const DATE: &str = "Date";
 /// The property holding a journal entry's mood, 1 ([`Mood::Awful`]) to 5 ([`Mood::Great`]).
 pub const MOOD: &str = "Mood";
+/// The journal database's column for an entry's day: a fixed ID, so it's found whatever it's called.
+pub const DATE_COLUMN: &str = "date";
+/// The journal database's column for an entry's mood, a number from 1 to 5.
+pub const MOOD_COLUMN: &str = "mood";
 /// The workspace setting that lets Ask your notes read journal entries. Off unless set: a
 /// journal is more private than the rest of the notes.
 pub const ASK_JOURNAL_SETTING: &str = "ask.journal";

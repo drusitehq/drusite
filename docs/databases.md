@@ -5,6 +5,16 @@ views (table, board, calendar, list, gallery) show the rows with their own filte
 and visible properties. Tasks are a database made from the tasks template: Status, Due, Priority
 and Assignee, with a board to work from.
 
+## The journal
+
+A new journal is a database made from the Journal template: Date and Mood columns, a calendar and an
+"All entries" table, newest first. Its rows are journal entries (`kind: journal`), so Ask leaves
+them out unless allowed and the sidebar lists them under the Journal. The Date and Mood columns have
+the fixed IDs `date` and `mood`, which Today, the mood picker, the Journals screen, the filter block
+and agents read; they can be renamed but not deleted. Every other column is the person's own.
+A journal picked in Settings that is an ordinary page keeps its entries' Date and Mood as page
+properties, as before.
+
 ## How they're stored
 
 Everything lives in the workspace document, so a view is computed without loading any page:

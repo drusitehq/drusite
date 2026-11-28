@@ -301,8 +301,12 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 
 - **Journals** is a screen of its own, not a page: the title "Journals", then the calendar, On this
   day and Mood over time. The breadcrumb reads "Journals"; there's no Share or page menu. Back
-  returns to what was open before. The **Journal page** in the tree, where entries are saved, opens
-  as an ordinary page.
+  returns to what was open before. The **Journal** in the tree, where entries are saved, is a
+  database (a calendar and an "All entries" table) and opens as one.
+- **The Journal database**: Date and Mood columns, which the journal finds by their fixed IDs
+  (`date`, `mood`) and which can't be deleted; any other column can be added. Unlike other
+  databases, its rows are listed under it in the tree. An entry's page shows its date and the mood
+  picker, then the database's other columns.
 - **Calendar**: round day cells up to 40 px. Today is filled with the accent. A day with an entry is
   600 weight with a hairline ring. Mood days are tinted with their mood at 28%. Above it: the month, then Today
   (back to this month), previous and next.

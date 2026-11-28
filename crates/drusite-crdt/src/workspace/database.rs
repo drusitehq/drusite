@@ -162,6 +162,33 @@ impl Workspace {
         self.is_database(parent).then_some(parent)
     }
 
+    /// The day a journal entry is for: its `Date` property, or, for a row of a database (the
+    /// journal's), its Date column.
+    pub fn entry_day(&self, node: &super::PageNode) -> Option<drusite_model::Day> {
+        if node.kind != PageKind::Journal {
+            return None;
+        }
+        if let Some(day) = node
+            .properties
+            .iter()
+            .find(|p| p.name == drusite_model::journal::DATE)
+            .and_then(|p| p.value.as_day())
+        {
+            return Some(day);
+        }
+        let db = self.database_of(node.id)?;
+        let schema = self.schema(db).ok()?;
+        match self
+            .row(node.id, &schema)
+            .ok()?
+            .values
+            .remove(drusite_model::journal::DATE_COLUMN)
+        {
+            Some(Value::Date(d)) => Some(d.start.day),
+            _ => None,
+        }
+    }
+
     /// A database's schema and views.
     pub fn schema(&self, db: PageId) -> Result<Schema> {
         self.guard.run(|| {

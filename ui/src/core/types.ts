@@ -1059,7 +1059,9 @@ export type Template =
 /**  A title and a table. */
 "empty" | 
 /**  Tasks: status, due date, priority and assignee, with a board to work from. */
-"tasks";
+"tasks" | 
+/**  The journal: an entry per day, with its date and mood, and a calendar. */
+"journal";
 
 /**  A page in the trash. */
 export type TrashItem = {

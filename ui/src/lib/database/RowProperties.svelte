@@ -17,12 +17,15 @@
     pages,
     onopen,
     onerror,
+    hide = [],
   }: {
     client: CoreClient;
     page: PageId;
     pages: PageInfo[];
     onopen: (page: PageId) => void;
     onerror: (e: unknown) => void;
+    /** Properties shown some other way (a journal entry's date and mood). */
+    hide?: string[];
   } = $props();
 
   let schema = $state<Schema | null>(null);
@@ -55,7 +58,7 @@
     };
   });
 
-  const shownProps = $derived(schema?.properties.filter((p) => p.id !== "title") ?? []);
+  const shownProps = $derived(schema?.properties.filter((p) => p.id !== "title" && !hide.includes(p.id)) ?? []);
   const databases = $derived(pages.filter((p) => p.kind === "database"));
 </script>
 

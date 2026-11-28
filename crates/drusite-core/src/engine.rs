@@ -228,8 +228,7 @@ impl Core {
                 ApiError::new(ErrorCode::Unsupported, "signing in needs the Drusite app"),
             ),
             Command::SetProperty { page, name, value } => {
-                self.workspace.set_property(page, &name, value.as_ref())?;
-                self.save_workspace()?;
+                self.set_page_property(page, &name, value.as_ref())?;
                 Ok(Response::Done)
             }
             Command::OpenJournalDay { date } => {
@@ -473,7 +472,7 @@ impl Core {
     pub(crate) fn pages(&self) -> Result<Vec<PageInfo>, ApiError> {
         let shared: std::collections::HashSet<PageId> =
             self.workspace.shared_pages().into_iter().collect();
-        Ok(self
+        let mut pages: Vec<PageInfo> = self
             .workspace
             .pages()?
             .into_iter()
@@ -486,7 +485,9 @@ impl Core {
                 kind: n.kind,
                 properties: n.properties,
             })
-            .collect())
+            .collect();
+        self.entry_properties(&mut pages)?;
+        Ok(pages)
     }
 
     /// How a page is shared, as the workspace document last heard from the server.

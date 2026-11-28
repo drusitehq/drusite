@@ -7,9 +7,7 @@ use std::sync::Arc;
 use drusite_crdt::merge::{self, Wanted};
 use drusite_crdt::{PageNode, Workspace};
 use drusite_markdown::encode_block_id;
-use drusite_model::{
-    BlockKind, Day, PageId, PageKind, Property, PropertyValue, Span, WorkspaceId, journal,
-};
+use drusite_model::{BlockKind, Day, PageId, PageKind, Property, PropertyValue, Span, WorkspaceId};
 use rmcp::model::JsonObject;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -483,7 +481,8 @@ impl<N: Notes> Tools<'_, N> {
                 out.push_str("… and more; list under a page to see them.\n");
                 break;
             }
-            let date = journal_date(n)
+            let date = ws
+                .entry_day(n)
                 .map(|d| format!(", journal {d}"))
                 .unwrap_or_default();
             let title = if n.title.is_empty() {
@@ -538,10 +537,11 @@ impl<N: Notes> Tools<'_, N> {
             .parse()
             .map_err(|_| ToolError::Invalid("the date must be YYYY-MM-DD".to_owned()))?;
         let info = self.pick(a.workspace.as_deref()).await?;
-        let pages = self.notes.workspace(self.agent, info.id).await?.pages()?;
+        let ws = self.notes.workspace(self.agent, info.id).await?;
+        let pages = ws.pages()?;
         let Some(node) = pages
             .into_iter()
-            .filter(|n| journal_date(n) == Some(day))
+            .filter(|n| ws.entry_day(n) == Some(day))
             .min_by_key(|n| n.id)
         else {
             return Ok(format!("There is no journal entry for {day}."));
@@ -780,17 +780,6 @@ impl<N: Notes> Tools<'_, N> {
 
 fn is_blank(kind: &BlockKind, spans: &[Span]) -> bool {
     *kind == BlockKind::Paragraph && spans.iter().all(|s| s.text.is_empty())
-}
-
-/// The day a journal entry is for.
-fn journal_date(node: &PageNode) -> Option<Day> {
-    if node.kind != PageKind::Journal {
-        return None;
-    }
-    node.properties
-        .iter()
-        .find(|p| p.name == journal::DATE)
-        .and_then(|p| p.value.as_day())
 }
 
 /// Makes a page's properties `wanted`, changing only what differs.
