@@ -102,6 +102,18 @@ export class MemDatabases {
       calendar.dateProperty = due.id;
       db.views = [board, table, calendar];
     }
+    if (template === "journal") {
+      // As the core: Date and Mood with fixed IDs, a calendar, and a table newest first.
+      db.properties.push(
+        { id: "date", name: "Date", kind: { type: "date" }, options: [], position: 1, description: null },
+        { id: "mood", name: "Mood", kind: { type: "number", format: "number" }, options: [], position: 2, description: null },
+      );
+      const table = view("All entries", "table", 1, ["title", "date", "mood"]);
+      table.sorts = [{ property: "date", descending: true }];
+      const calendar = view("Calendar", "calendar", 0, ["title"]);
+      calendar.dateProperty = "date";
+      db.views = [calendar, table];
+    }
     this.dbs.set(id, db);
   }
 
@@ -148,6 +160,11 @@ export class MemDatabases {
     const db = this.dbs.get(id)!;
     if (db.views.length > 1) db.views = db.views.filter((x) => x.id !== v);
     return this.schema(id);
+  }
+
+  /** A row's value for a property, if it has one. */
+  value(row: PageId, prop: string): Value | undefined {
+    return this.values.get(row)?.get(prop);
   }
 
   setCell(row: PageId, prop: string, value: Value | null): void {

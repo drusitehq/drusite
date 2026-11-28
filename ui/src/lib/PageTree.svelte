@@ -10,6 +10,7 @@
   let {
     pages,
     current,
+    unlit = false,
     journalParent = null,
     onselect,
     oncreate,
@@ -19,6 +20,8 @@
   }: {
     pages: PageInfo[];
     current: PageId | null;
+    /** The open page is lit elsewhere in the sidebar (Today), so its row here isn't. */
+    unlit?: boolean;
     /** The journal's page, which gets the journal's icon. */
     journalParent?: PageId | null;
     onselect: (id: PageId) => void;
@@ -76,9 +79,12 @@
     return page.children.length > 0 ? "file-text" : "file";
   }
 
-  /** The subpages the tree shows: a database's rows are in its views, not here (as in Notion). */
+  /**
+   * The subpages the tree shows: a database's rows are in its views, not here (as in Notion),
+   * except the journal's, whose entries are listed as they'd be under a page.
+   */
   function kids(page: PageInfo): PageId[] {
-    return page.kind === "database" ? [] : page.children;
+    return page.kind === "database" && page.id !== journalParent ? [] : page.children;
   }
 
   let dragging = $state<PageId | null>(null);
@@ -144,14 +150,14 @@
     <li>
       <div
         class="tree-row"
-        class:current={id === current}
+        class:current={id === current && !unlit}
         class:drop={dropTarget !== null && dropTarget !== "root" && dropTarget.id === id && dropTarget.zone === "inside"}
         class:drop-before={dropTarget !== null && dropTarget !== "root" && dropTarget.id === id && dropTarget.zone === "before"}
         class:drop-after={dropTarget !== null && dropTarget !== "root" && dropTarget.id === id && dropTarget.zone === "after"}
         style:--depth={depth}
         draggable="true"
         role="treeitem"
-        aria-selected={id === current}
+        aria-selected={id === current && !unlit}
         tabindex="0"
         ondragstart={(e) => {
           dragging = id;

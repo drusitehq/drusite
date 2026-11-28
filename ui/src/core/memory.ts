@@ -3,7 +3,7 @@
 // An in-memory stand-in for the core, with the same commands and the same edit semantics, for
 // tests and for working on the UI in a plain browser (`npm run dev`). Nothing is saved.
 
-import { DATE } from "../journal/mood";
+import { DATE, MOOD } from "../journal/mood";
 import { runQuery } from "../journal/query";
 import { dayTitle } from "../journal/dates";
 import { MemDatabases } from "./memory-db";
@@ -188,13 +188,29 @@ export class MemoryCore {
         title: p.title,
         children: p.children.filter(shown),
         kind: p.kind,
-        properties: [...p.properties].sort((a, b) => (a.name < b.name ? -1 : 1)),
+        properties: this.propertiesOf(p).sort((a, b) => (a.name < b.name ? -1 : 1)),
         published: this.shares.has(p.id),
       });
       for (const c of p.children.filter(shown)) walk(this.page(c));
     };
     for (const p of this.pages.filter((p) => p.parent === null && shown(p.id))) walk(p);
     return out;
+  }
+
+  /** As the core: an entry that's a row of a database has its Date and Mood in its columns. */
+  private propertiesOf(p: MemPage): Property[] {
+    if (!this.isEntryRow(p.id)) return [...p.properties];
+    const out = p.properties.filter((x) => x.name !== DATE && x.name !== MOOD);
+    const date = this.dbs.value(p.id, "date");
+    if (date?.type === "date") out.push({ name: DATE, value: { type: "date", value: date.value.start.slice(0, 10) } });
+    const mood = this.dbs.value(p.id, "mood");
+    if (mood?.type === "number") out.push({ name: MOOD, value: { type: "number", value: mood.value } });
+    return out;
+  }
+
+  private isEntryRow(id: PageId): boolean {
+    const p = this.page(id);
+    return p.kind === "journal" && p.parent !== null && this.dbs.isDatabase(p.parent);
   }
 
   /** Whether a page is in the trash, itself or under one that is. */
@@ -370,10 +386,18 @@ export class MemoryCore {
     if (existing) return { page: existing, created: false };
     let parent = this.currentSettings().journalParent;
     if (parent === null) {
-      parent = this.addPage(null, "Journal", "page", []).id;
+      // As the core: a database, an entry per row.
+      parent = this.addPage(null, "Journal", "database", []).id;
+      this.dbs.create(parent, false, "journal");
       this.settings.journalParent = parent;
     }
-    const page = this.addPage(parent, dayTitle(date), "journal", [{ name: DATE, value: { type: "date", value: date } }]);
+    let page: MemPage;
+    if (this.dbs.isDatabase(parent)) {
+      page = this.addPage(parent, dayTitle(date), "journal", []);
+      this.dbs.setCell(page.id, "date", { type: "date", value: { start: date, end: null } });
+    } else {
+      page = this.addPage(parent, dayTitle(date), "journal", [{ name: DATE, value: { type: "date", value: date } }]);
+    }
     const template = this.currentSettings().journalTemplate;
     if (template !== null) {
       const fill = (t: string) =>
@@ -652,6 +676,16 @@ export class MemoryCore {
         const page = this.page(command.page);
         const name = command.name.trim();
         if (name === "" || /[\u0000-\u001f]/.test(name)) fail("invalid", `not a property name: ${JSON.stringify(name)}`);
+        if (this.isEntryRow(page.id) && (name === DATE || name === MOOD)) {
+          const v = command.value;
+          const column = name === DATE ? "date" : "mood";
+          if (v === null) this.dbs.setCell(page.id, column, null);
+          else if (v.type === "date") this.dbs.setCell(page.id, column, { type: "date", value: { start: v.value, end: null } });
+          else if (v.type === "number" && v.value !== null) this.dbs.setCell(page.id, column, { type: "number", value: v.value });
+          else fail("invalid", `an entry's ${name} can't hold that`);
+          this.workspaceChanged();
+          return { type: "done" };
+        }
         page.properties = page.properties.filter((p) => p.name !== name);
         if (command.value) page.properties.push({ name, value: command.value });
         this.workspaceChanged();
@@ -785,6 +819,8 @@ export class MemoryCore {
         return { type: "database", schema };
       }
       case "deleteProperty": {
+        if ((command.property === "date" || command.property === "mood") && command.database === this.currentSettings().journalParent)
+          fail("invalid", "the journal keeps its Date and Mood");
         const schema = this.dbs.deleteProperty(command.database, command.property);
         this.workspaceChanged();
         return { type: "database", schema };
@@ -805,7 +841,8 @@ export class MemoryCore {
         this.workspaceChanged();
         return { type: "done" };
       case "createRow": {
-        const page = this.addPage(command.database, command.title, "page", []);
+        const kind = command.database === this.currentSettings().journalParent ? "journal" : "page";
+        const page = this.addPage(command.database, command.title, kind, []);
         if (command.after !== null) {
           const kids = this.page(command.database).children;
           kids.splice(kids.indexOf(page.id), 1);

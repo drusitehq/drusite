@@ -13,7 +13,8 @@ use drusite_model::database::{
     Color, DateTime, Layout, Person, PropertyDef, PropertyKind, Schema, SelectOption, StatusGroup,
     TITLE, Value, View, ViewProperty, short_id,
 };
-use drusite_model::{Day, PageId};
+use drusite_model::journal::{DATE_COLUMN, MOOD_COLUMN};
+use drusite_model::{Day, PageId, PageKind};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -30,6 +31,8 @@ pub enum Template {
     Empty,
     /// Tasks: status, due date, priority and assignee, with a board to work from.
     Tasks,
+    /// The journal: an entry per day, with its date and mood, and a calendar.
+    Journal,
 }
 
 /// The person's clock, which formulas and relative filters ("today") use.
@@ -131,8 +134,10 @@ impl Core {
         let (page, mut schema) = self.workspace.create_database(parent, title, inline)?;
         let db = page.id();
         self.store.create_page(&page)?;
-        if template == Template::Tasks {
-            self.tasks_template(db, &mut schema)?;
+        match template {
+            Template::Empty => {}
+            Template::Tasks => self.tasks_template(db, &mut schema)?,
+            Template::Journal => self.journal_template(db, &mut schema)?,
         }
         self.save_workspace()?;
         let info = self
@@ -193,6 +198,52 @@ impl Core {
         self.workspace.put_view(db, &calendar)?;
         *schema = self.workspace.schema(db)?;
         Ok(())
+    }
+
+    /// The journal: Date and Mood (fixed IDs, which the journal finds them by), a calendar of the
+    /// entries, and a table of them, newest first.
+    fn journal_template(&mut self, db: PageId, schema: &mut Schema) -> Result<(), ApiError> {
+        let mut date = def("Date", PropertyKind::Date, 1.0);
+        date.id = DATE_COLUMN.into();
+        let mut mood = def(
+            "Mood",
+            PropertyKind::Number {
+                format: drusite_model::database::NumberFormat::Number,
+            },
+            2.0,
+        );
+        mood.id = MOOD_COLUMN.into();
+        for p in [&date, &mood] {
+            self.workspace.put_property(db, p)?;
+        }
+        let shown = |ids: &[&str]| {
+            ids.iter()
+                .map(|id| ViewProperty {
+                    id: (*id).to_owned(),
+                    width: None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut table = schema.views[0].clone();
+        table.name = "All entries".into();
+        table.position = 1.0;
+        table.properties = shown(&[TITLE, DATE_COLUMN, MOOD_COLUMN]);
+        table.sorts = vec![drusite_model::database::ViewSort {
+            property: DATE_COLUMN.into(),
+            descending: true,
+        }];
+        self.workspace.put_view(db, &table)?;
+        let mut calendar = View::new(short_id(), "Calendar", Layout::Calendar);
+        calendar.date_property = Some(DATE_COLUMN.into());
+        calendar.properties = shown(&[TITLE]);
+        self.workspace.put_view(db, &calendar)?;
+        *schema = self.workspace.schema(db)?;
+        Ok(())
+    }
+
+    /// Whether `db` is the journal's database, whose rows are journal entries.
+    pub(crate) fn is_journal_database(&self, db: PageId) -> Result<bool, ApiError> {
+        Ok(self.workspace.is_database(db) && self.settings()?.journal_parent == Some(db))
     }
 
     pub(crate) fn query_view(
@@ -325,6 +376,9 @@ impl Core {
     }
 
     pub(crate) fn delete_property(&mut self, db: PageId, prop: &str) -> Result<Schema, ApiError> {
+        if (prop == DATE_COLUMN || prop == MOOD_COLUMN) && self.is_journal_database(db)? {
+            return Err(invalid("the journal keeps its Date and Mood"));
+        }
         let schema = self.workspace.schema(db)?;
         if let Some(PropertyDef {
             kind:
@@ -462,10 +516,33 @@ impl Core {
         values: Vec<(String, Value)>,
         after: Option<PageId>,
     ) -> Result<PageInfo, ApiError> {
-        let schema = self.workspace.schema(db)?;
-        let page = self.workspace.create_page(Some(db), title)?;
+        let page = self.new_row(db, title, values, after)?;
         let row = page.id();
         self.store.create_page(&page)?;
+        self.save_workspace()?;
+        self.pages()?
+            .into_iter()
+            .find(|p| p.id == row)
+            .ok_or_else(|| ApiError::new(ErrorCode::Internal, "row vanished"))
+    }
+
+    /// A new row's page, with its values set, not yet stored or saved. A row of the journal's
+    /// database is a journal entry.
+    pub(crate) fn new_row(
+        &mut self,
+        db: PageId,
+        title: &str,
+        values: Vec<(String, Value)>,
+        after: Option<PageId>,
+    ) -> Result<drusite_crdt::Page, ApiError> {
+        let schema = self.workspace.schema(db)?;
+        let kind = if self.is_journal_database(db)? {
+            PageKind::Journal
+        } else {
+            PageKind::Page
+        };
+        let page = self.workspace.create_page_of(Some(db), title, kind, &[])?;
+        let row = page.id();
         if let Some(after) = after
             && let Some(i) = self.workspace.rows(db)?.iter().position(|r| *r == after)
         {
@@ -515,11 +592,7 @@ impl Core {
         for (prop, value) in values {
             self.set_cell_unsaved(row, &prop, Some(value))?;
         }
-        self.save_workspace()?;
-        self.pages()?
-            .into_iter()
-            .find(|p| p.id == row)
-            .ok_or_else(|| ApiError::new(ErrorCode::Internal, "row vanished"))
+        Ok(page)
     }
 
     pub(crate) fn check_formula(

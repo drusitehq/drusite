@@ -76,7 +76,9 @@ test("Today from no pages opens today's entry", async ({ page }) => {
   await empty(page).getByRole("button", { name: "Today" }).click();
   await expect(page.locator(".editor")).toBeVisible();
   await expect(empty(page)).toHaveCount(0);
-  await expect(page.locator(".tree-row.current")).toHaveCount(1);
+  // Today's entry lights Today, the one lit row in the sidebar.
+  await expect(page.locator(".nav-row.current, .tree-row.current")).toHaveCount(1);
+  await expect(page.locator(".nav-row.current")).toHaveText("Today");
 });
 
 test.describe("on a phone", () => {

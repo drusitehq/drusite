@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 
-/* The journal page's views: calendar, on this day, mood over time. DESIGN.md §7.5. */
+/* The Journals screen: calendar, on this day, mood over time. DESIGN.md §7.5. */
 
 .journal-views {
   display: grid;
@@ -215,4 +215,14 @@
   .journal-views {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* The screen of its own, not above a page body: nothing below to divide it from. */
+.journals-screen .journal-views {
+  border-bottom: 0;
+  margin-top: var(--space-4);
+}
+
+.journals-title {
+  cursor: default;
 }
