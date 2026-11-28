@@ -313,6 +313,11 @@ impl Core {
                 Ok(Response::Done)
             }
             #[cfg(feature = "ai")]
+            Command::SetAiModels { provider, models } => {
+                self.set_ai_models(&provider, models)?;
+                Ok(Response::Done)
+            }
+            #[cfg(feature = "ai")]
             Command::AiModels { .. } | Command::TestAiProvider { .. } => Err(ApiError::new(
                 ErrorCode::Unsupported,
                 "reaching a provider goes through drusite_core::ai::run",
@@ -328,10 +333,27 @@ impl Core {
             Command::SaveAiProvider { .. }
             | Command::DeleteAiProvider { .. }
             | Command::SetAiFeature { .. }
+            | Command::SetAiModels { .. }
             | Command::AiModels { .. }
             | Command::TestAiProvider { .. } => Err(ApiError::new(
                 ErrorCode::Unsupported,
                 "AI providers need the app",
+            )),
+            // The server's AI, through the app's connection.
+            Command::AccountAi => Ok(Response::AccountAi {
+                ai: crate::api::AccountAi {
+                    message: Some("Sign in to a Drusite server to use its AI.".to_owned()),
+                    ..crate::api::AccountAi::default()
+                },
+            }),
+            Command::SaveAccountAiProvider { .. }
+            | Command::DeleteAccountAiProvider { .. }
+            | Command::AccountAiModels { .. }
+            | Command::SetAccountAiModels { .. }
+            | Command::TestAccountAiProvider { .. }
+            | Command::SetAiChoice { .. } => Err(ApiError::new(
+                ErrorCode::Unsupported,
+                "Sign in to a Drusite server to keep AI in your account.",
             )),
             // Ask your notes goes to the server, through the app's connection.
             Command::AskStatus => Ok(Response::AskStatus {
@@ -341,6 +363,7 @@ impl Core {
                     message: Some("Sign in to a Drusite server to ask your notes.".to_owned()),
                     reason: Some("not_signed_in".to_owned()),
                     model: None,
+                    model_ref: None,
                     semantic: false,
                     embedding_model: None,
                     indexing: 0,

@@ -145,12 +145,12 @@ test("from the sidebar, Ask floats over the page and can fill it", async ({ page
   await expect(panel).toBeHidden();
 });
 
-test("the server's model is a small label by the question box, never in the text", async ({ page }) => {
+test("the model is a quiet menu by the question box, never in the text", async ({ page }) => {
   await openApp(page);
   await page.keyboard.press("ControlOrMeta+j");
   const panel = page.getByRole("region", { name: "Ask your notes" });
   // The in-memory core stands in for the server, and calls its model "Memory".
-  await expect(panel.locator(".ask-compose .ask-model")).toHaveText("Memory");
+  await expect(panel.getByRole("button", { name: "Model: Memory" })).toBeVisible();
   await expect(panel.locator(".ask-empty")).not.toContainText("Memory");
   await expect(panel.locator(".ask-empty")).not.toContainText("written by");
   await expect(panel.locator(".ask-empty-text").first()).toHaveText("Answers come from your pages.");

@@ -173,10 +173,59 @@ export class Leader {
           this.host.emit({ type: "ask", request: command.request, update: u });
           if (u.type === "done" || u.type === "failed") this.asking.delete(command.request);
         };
-        const body = { conversation: command.conversation, question: command.question, today: command.today, page: command.page };
+        // A browser keeps no providers of its own: device models are only in the apps.
+        if (command.model?.startsWith("device:"))
+          throw { code: "unsupported", message: "That model is set up on another device. Pick one from your server or your account." } satisfies ApiError;
+        const body = {
+          conversation: command.conversation,
+          question: command.question,
+          today: command.today,
+          page: command.page,
+          model: command.model ?? null,
+        };
         await server.ask(this.workspace, body, control.signal, update);
         return { type: "done" };
       }
+      // The server's AI and the account's own providers. A browser keeps no providers of its
+      // own (a key in a web page is a key in JavaScript, and most vendors refuse browser
+      // origins), so the "this device" commands answer that there are none.
+      case "accountAi":
+        if (!this.signedIn)
+          return {
+            type: "accountAi",
+            ai: {
+              signedIn: false,
+              message: "Sign in to a Drusite server to use its AI.",
+              server: [],
+              account: [],
+              accountsEnabled: false,
+              accountsPrivate: false,
+              choices: { chat: null, summaries: null, transcription: null },
+              serverDefaults: { chat: null, summaries: null, transcription: null },
+            },
+          };
+        return { type: "accountAi", ai: await server.accountAi() };
+      case "saveAccountAiProvider": {
+        const { provider, keyDropped } = await server.saveAccountAiProvider(command);
+        this.host.emit({ type: "aiChanged" });
+        return { type: "accountAiProviderSaved", provider, keyDropped };
+      }
+      case "deleteAccountAiProvider":
+        await server.deleteAccountAiProvider(command.id);
+        this.host.emit({ type: "aiChanged" });
+        return { type: "done" };
+      case "accountAiModels":
+        return { type: "aiModels", models: await server.accountAiModels(command.provider) };
+      case "setAccountAiModels":
+        await server.setAccountAiModels(command.provider, command.models);
+        this.host.emit({ type: "aiChanged" });
+        return { type: "done" };
+      case "testAccountAiProvider":
+        return { type: "aiCheck", steps: await server.testAccountAiProvider(command.provider, command.chatModel, command.embeddingModel) };
+      case "setAiChoice":
+        await server.setAiChoice(command.feature, command.model);
+        this.host.emit({ type: "aiChanged" });
+        return { type: "done" };
       case "cancelAsk":
         this.asking.get(command.request)?.abort();
         this.asking.delete(command.request);
@@ -208,6 +257,7 @@ export class Leader {
       message,
       reason,
       model: null,
+      modelRef: null,
       semantic: false,
       embeddingModel: null,
       indexing: 0,
@@ -222,6 +272,7 @@ export class Leader {
         message: s.message,
         reason: s.reason,
         model: s.model,
+        modelRef: s.modelRef ?? null,
         semantic: s.semantic,
         embeddingModel: s.embeddingModel ?? null,
         indexing: Math.max(0, s.indexing),

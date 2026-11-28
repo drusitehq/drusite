@@ -270,7 +270,7 @@ async fn providers_are_saved_picked_and_tested() {
     };
     assert_eq!(steps.len(), 1);
     assert!(
-        !steps[0].ok && steps[0].detail.contains("refused the key"),
+        !steps[0].ok && steps[0].detail.contains("didn't accept the key"),
         "{steps:?}"
     );
 

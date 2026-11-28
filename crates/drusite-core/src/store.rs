@@ -29,7 +29,7 @@ use crate::{Error, Result};
 pub const STORE_FILE: &str = "workspace.drusite";
 
 /// The layout of the database itself (not of the documents in it).
-const STORE_SCHEMA: i32 = 8;
+const STORE_SCHEMA: i32 = 9;
 
 /// A token the person made for an agent on this computer (the token itself isn't kept).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +52,8 @@ pub struct AiProviderRow {
     pub base_url: Option<String>,
     pub api_key: Option<zeroize::Zeroizing<String>>,
     pub created_at: i64,
+    /// The models it shows in Ask, as JSON (`[AiModel]`).
+    pub models: String,
 }
 
 impl std::fmt::Debug for AiProviderRow {
@@ -74,6 +76,7 @@ fn ai_provider_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AiProviderRow> {
         base_url: r.get(3)?,
         api_key: r.get::<_, Option<String>>(4)?.map(zeroize::Zeroizing::new),
         created_at: r.get(5)?,
+        models: r.get(6)?,
     })
 }
 
@@ -370,6 +373,24 @@ impl Store {
                      value TEXT NOT NULL
                  ) STRICT;
                  PRAGMA user_version = 8;",
+            )?;
+            tx.commit()?;
+        }
+        if version < 9 {
+            // A provider offers many models, and each shows in Ask or doesn't. The one model
+            // typed for "Chat" before becomes that provider's first shown model; nothing else
+            // changes (Ask still starts with the server's model).
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "ALTER TABLE ai_providers ADD COLUMN models TEXT NOT NULL DEFAULT '[]';
+                 UPDATE ai_providers SET models = (
+                     SELECT json_array(json_object(
+                         'id', f.model, 'name', NULL, 'embeddings', json('false'),
+                         'usedFor', 'chat', 'manual', json('true')))
+                     FROM ai_features f
+                     WHERE f.feature = 'chat' AND f.provider = ai_providers.id)
+                 WHERE id IN (SELECT provider FROM ai_features WHERE feature = 'chat');
+                 PRAGMA user_version = 9;",
             )?;
             tx.commit()?;
         }
@@ -820,7 +841,7 @@ impl Store {
 
     pub fn ai_providers(&self) -> Result<Vec<AiProviderRow>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, kind, name, base_url, api_key, created_at FROM ai_providers
+            "SELECT id, kind, name, base_url, api_key, created_at, models FROM ai_providers
              ORDER BY created_at, id",
         )?;
         let rows = stmt.query_map([], ai_provider_row)?;
@@ -831,7 +852,7 @@ impl Store {
         Ok(self
             .conn
             .query_row(
-                "SELECT id, kind, name, base_url, api_key, created_at FROM ai_providers
+                "SELECT id, kind, name, base_url, api_key, created_at, models FROM ai_providers
                  WHERE id = ?1",
                 [id],
                 ai_provider_row,
@@ -842,20 +863,30 @@ impl Store {
     /// Adds a provider, or replaces the one with its ID.
     pub fn put_ai_provider(&mut self, row: &AiProviderRow) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO ai_providers (id, kind, name, base_url, api_key, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO ai_providers (id, kind, name, base_url, api_key, created_at, models)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name,
-                 base_url = excluded.base_url, api_key = excluded.api_key",
+                 base_url = excluded.base_url, api_key = excluded.api_key,
+                 models = excluded.models",
             params![
                 row.id,
                 row.kind,
                 row.name,
                 row.base_url,
                 row.api_key.as_ref().map(|k| k.as_str()),
-                row.created_at
+                row.created_at,
+                row.models
             ],
         )?;
         Ok(())
+    }
+
+    /// Sets which models a provider shows (JSON); false if there's no such provider.
+    pub fn set_ai_provider_models(&mut self, id: &str, models: &str) -> Result<bool> {
+        Ok(self.conn.execute(
+            "UPDATE ai_providers SET models = ?2 WHERE id = ?1",
+            params![id, models],
+        )? > 0)
     }
 
     /// Removes a provider, and the features that used it.
@@ -1195,4 +1226,50 @@ fn seq_sql(seq: u64) -> i64 {
 
 fn seq_from_sql(seq: i64) -> u64 {
     u64::try_from(seq).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// A store from before providers had models: the one model typed for "Chat" becomes that
+    /// provider's first shown model, and nothing else changes.
+    #[test]
+    fn the_chat_model_becomes_a_shown_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.db");
+        let key = StoreKey::generate().unwrap();
+        {
+            let store = Store::open(&path, &key).unwrap();
+            store
+                .conn
+                .execute_batch(
+                    "ALTER TABLE ai_providers DROP COLUMN models;
+                     INSERT INTO ai_providers (id, kind, name, base_url, api_key, created_at)
+                         VALUES ('p1', 'openai-compatible', 'Gateway', 'https://x/v1', NULL, 1),
+                                ('p2', 'openai', 'OpenAI', NULL, 'sk-x', 2);
+                     INSERT INTO ai_features (feature, provider, model)
+                         VALUES ('chat', 'p1', 'vendor/model-a'),
+                                ('embeddings', 'p2', 'text-embedding-3-small');
+                     PRAGMA user_version = 8;",
+                )
+                .unwrap();
+        }
+        let store = Store::open(&path, &key).unwrap();
+        let rows = store.ai_providers().unwrap();
+        let models = |id: &str| {
+            let row = rows.iter().find(|r| r.id == id).unwrap();
+            serde_json::from_str::<Vec<crate::api::AiModel>>(&row.models).unwrap()
+        };
+        let p1 = models("p1");
+        assert_eq!(p1.len(), 1);
+        assert_eq!(p1[0].id, "vendor/model-a");
+        assert_eq!(p1[0].used_for, crate::api::AiUse::Chat);
+        assert!(p1[0].manual);
+        assert!(models("p2").is_empty());
+        // The old choices stay as they were.
+        assert_eq!(store.ai_features().unwrap().len(), 2);
+    }
 }

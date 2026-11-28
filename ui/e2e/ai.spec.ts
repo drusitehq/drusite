@@ -1,121 +1,112 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// AI in Settings, on the in-memory core: a provider is added (its key never shown again), tested,
-// picked per feature, changed and removed. Nothing here reaches a real provider.
+// AI in Settings and the model menu in Ask, on the in-memory core: providers in the account and
+// on this device, their models, defaults per feature, and choosing a model per chat. Nothing here
+// reaches a real provider; the in-memory core lists the same made-up models for any provider.
 
 import { expect, test } from "@playwright/test";
 
 import { choose, openApp, openSettings } from "./helpers";
 
-test("an AI provider is added, tested, picked per feature and removed", async ({
-  page,
-}) => {
+test("a provider is added with its models, and Ask can switch to them", async ({ page }) => {
   await openApp(page);
   const sheet = await openSettings(page, "AI");
-  await expect(
-    sheet.getByRole("heading", { name: "AI", exact: true }),
-  ).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "AI", exact: true })).toBeVisible();
 
-  // A custom endpoint needs its address.
+  // The server's own models are listed as the server's.
+  const server = sheet.getByRole("group", { name: "Your server" });
+  await expect(server).toContainText("This server");
+  await expect(server).toContainText("Set in the server's config");
+  await expect(sheet.getByTestId("ai-server-models-ask")).toHaveText("Memory, Memory transcription");
+
+  // A mistyped address is caught as it's typed, with the fix one click away.
   await sheet.getByRole("button", { name: "Add a provider…" }).click();
   const form = sheet.getByRole("form", { name: "Add a provider" });
-  await expect(form.getByLabel("Provider")).toHaveText("OpenAI-compatible");
-  await form.getByLabel("Name").fill("Home box");
-  await form
-    .getByLabel("Address", { exact: true })
-    .fill("http://ai.local:4000/v1");
-  await form.getByLabel("API key (if it needs one)").fill("sk-home-1234");
+  await expect(form.getByLabel("In your account: every device, key kept on your server")).toBeChecked();
+  await form.getByLabel("Name").fill("My gateway");
+  await form.getByLabel("Address", { exact: true }).fill("https//ai.example.com/v1");
+  await expect(form).toContainText("The address is missing a colon after https. Did you mean https://ai.example.com/v1?");
+  await expect(form.getByRole("button", { name: "Save" })).toBeDisabled();
+  await form.getByRole("button", { name: "Use https://ai.example.com/v1" }).click();
+  await expect(form.getByLabel("Address", { exact: true })).toHaveValue("https://ai.example.com/v1");
+  await form.getByLabel("API key (if it needs one)").fill("sk-gate-4321");
   await form.getByRole("button", { name: "Save" }).click();
   await expect(form).toHaveCount(0);
 
+  // Saved: its key shown only by its end, its models listed, the useful ones shown in Ask.
   const list = sheet.getByRole("list", { name: "AI providers" });
-  await expect(list).toContainText("Home box");
-  await expect(list).toContainText(
-    "OpenAI-compatible · http://ai.local:4000/v1 · key …1234",
-  );
-  await expect(list).not.toContainText("sk-home");
-  // Saving runs Test connection; the preview can't reach anything and says so.
-  await expect(
-    sheet.getByRole("list", { name: "Test connection: Home box" }),
-  ).toContainText("This preview can't reach providers");
+  await expect(list).toContainText("My gateway");
+  await expect(list).toContainText("Account");
+  await expect(list).toContainText("key …4321");
+  await expect(list).not.toContainText("sk-gate");
+  await expect(sheet.getByRole("list", { name: "Test connection: My gateway" })).toContainText("It offers 5 models");
+  const models = sheet.getByRole("list", { name: "Models of My gateway" });
+  await expect(models.getByRole("checkbox", { name: /Large model/ })).toBeChecked();
+  await expect(models.getByRole("checkbox", { name: /whisper-1/ })).toBeChecked();
+  await expect(models.getByRole("checkbox", { name: /text-embedding-small/ })).not.toBeChecked();
+  // One more, by hand.
+  await sheet.getByRole("button", { name: "Add a model by ID" }).click();
+  const add = sheet.getByRole("form", { name: "Add a model by ID" });
+  await add.getByLabel("Model ID").fill("hand-made-1");
+  await add.getByRole("button", { name: "Add" }).click();
+  await expect(models.getByRole("checkbox", { name: /hand-made-1/ })).toBeChecked();
+  await expect(models).toContainText("added by hand");
+  await expect(list).toContainText("4 models shown");
 
-  // A vendor needs a key.
-  await sheet.getByRole("button", { name: "Add a provider…" }).click();
-  await choose(page, form.getByLabel("Provider"), "Anthropic");
-  await expect(form.getByLabel("Address (optional)")).toHaveAttribute(
-    "placeholder",
-    "https://api.anthropic.com/v1",
-  );
-  await form.getByLabel("API key", { exact: true }).fill("sk-ant-9876");
-  await form.getByRole("button", { name: "Save" }).click();
-  await expect(list).toContainText("Anthropic");
+  // Defaults per feature, from every model there is.
+  await sheet.getByRole("button", { name: "Chat: Memory" }).click();
+  const menu = page.getByRole("listbox", { name: "Chat" });
+  await expect(menu.getByRole("group", { name: "This server, Server" })).toBeVisible();
+  await expect(menu.getByRole("group", { name: "My gateway, Account" })).toContainText("Large model");
+  await menu.getByRole("option", { name: "Large model" }).click();
+  await expect(sheet.getByRole("button", { name: "Chat: Large model" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Transcription: Memory transcription" })).toBeVisible();
 
-  // Each feature picks its own provider; Anthropic isn't offered for embeddings.
-  const chatProvider = sheet.getByLabel("Chat: provider");
-  await choose(page, chatProvider, "Anthropic");
-  await sheet.getByLabel("Chat: model").fill("claude-x");
-  await sheet.getByLabel("Chat: model").press("Enter");
-  const embedProvider = sheet.getByLabel("Embeddings: provider");
-  await embedProvider.click();
-  await expect(page.getByRole("listbox").getByRole("option")).toHaveText([
-    "Off",
-    "Home box",
-  ]);
-  await page
-    .getByRole("listbox")
-    .getByRole("option", { name: "Home box" })
-    .click();
-  await sheet.getByLabel("Embeddings: model").fill("nomic-embed-text");
-  await sheet.getByLabel("Embeddings: model").blur();
-
-  // Changing a provider keeps its key unless a new one is typed.
-  await list
-    .locator("li", { hasText: "Home box" })
-    .getByRole("button", { name: "Edit" })
-    .click();
-  const change = sheet.getByRole("form", { name: "Change provider" });
-  await expect(change.getByLabel("API key (if it needs one)")).toHaveAttribute(
-    "placeholder",
-    "Saved (…1234); type to replace",
-  );
-  await change.getByLabel("Name").fill("Home box (LiteLLM)");
-  await change.getByRole("button", { name: "Save" }).click();
-  await expect(list).toContainText("Home box (LiteLLM)");
-  await expect(list).toContainText("key …1234");
-
-  // Closed and opened again: the choices were saved.
+  // Ask starts with the default, and switches per chat.
   await sheet.getByRole("button", { name: "Close" }).click();
-  await openSettings(page, "AI");
-  await expect(sheet.getByLabel("Chat: model")).toHaveValue("claude-x");
-  await expect(sheet.getByLabel("Embeddings: model")).toHaveValue(
-    "nomic-embed-text",
-  );
+  await page.keyboard.press("ControlOrMeta+j");
+  const panel = page.getByRole("region", { name: "Ask your notes" });
+  await panel.getByRole("button", { name: "Model: Large model" }).click();
+  await page.getByRole("listbox", { name: "Model" }).getByRole("option", { name: "Small model" }).click();
+  await panel.getByLabel("Question").fill("anything?");
+  await panel.getByLabel("Question").press("Enter");
+  await expect(panel.locator(".ask-answer-model")).toHaveText("Small model");
+  await expect(panel.getByRole("button", { name: "Model: Small model" })).toBeVisible();
 
-  // Removing a provider turns off the features that used it.
-  await list
-    .locator("li", { hasText: "Home box" })
-    .getByRole("button", { name: "Remove" })
-    .click();
-  await expect(list).not.toContainText("Home box");
-  await expect(sheet.getByLabel("Embeddings: provider")).toHaveText("Off");
-  await expect(sheet.getByLabel("Chat: provider")).not.toHaveText("Off");
+  // The model goes away: the next answer says so, and uses the default.
+  const again = await openSettings(page, "AI");
+  await again.getByRole("button", { name: "4 models shown" }).click();
+  await again.getByRole("list", { name: "Models of My gateway" }).getByRole("checkbox", { name: /Small model/ }).uncheck();
+  await again.getByRole("button", { name: "Close" }).click();
+  await panel.getByLabel("Question").fill("and now?");
+  await panel.getByLabel("Question").press("Enter");
+  await expect(panel.locator(".ask-notice")).toHaveText("Small model isn't available any more, so this answer uses Large model.");
+  await expect(panel.locator(".ask-answer-model").last()).toHaveText("Large model");
 });
 
-test("AI settings show the server's models for Ask and search", async ({
-  page,
-}) => {
+test("a provider can stay on this device, and features fall back to the server", async ({ page }) => {
   await openApp(page);
   const sheet = await openSettings(page, "AI");
-  const server = sheet.getByRole("group", { name: "On your server" });
-  await expect(server).toContainText("[ask.chat]");
-  // The in-memory core's server has a chat model and no embedding model.
-  await expect(sheet.getByTestId("ai-server-chat")).toHaveText("Memory");
-  await expect(sheet.getByTestId("ai-server-embeddings")).toHaveText(
-    "Off: this server has no embedding model, so search matches words only.",
-  );
-  // The device's providers are separate, and say Ask doesn't use them.
-  await expect(
-    sheet.getByRole("heading", { name: "On this device" }),
-  ).toBeVisible();
-  await expect(sheet).toContainText("Ask your notes doesn't use these");
+  await sheet.getByRole("button", { name: "Add a provider…" }).click();
+  const form = sheet.getByRole("form", { name: "Add a provider" });
+  await form.getByLabel("On this device only").check();
+  await choose(page, form.getByLabel("Provider"), "Anthropic");
+  await expect(form.getByLabel("Address (optional)")).toHaveAttribute("placeholder", "https://api.anthropic.com/v1");
+  await form.getByLabel("API key", { exact: true }).fill("sk-ant-9876");
+  await form.getByRole("button", { name: "Save" }).click();
+  const list = sheet.getByRole("list", { name: "AI providers" });
+  await expect(list).toContainText("Anthropic");
+  await expect(list).toContainText("This device");
+  // A plain-http address over the internet is warned about, not refused.
+  await list.locator("li", { hasText: "Anthropic" }).getByRole("button", { name: "Edit" }).click();
+  const change = sheet.getByRole("form", { name: "Change provider" });
+  await expect(change.getByLabel("API key", { exact: true })).toHaveAttribute("placeholder", "Saved (…9876); type to replace");
+  await change.getByLabel("Address (optional)").fill("http://api.example.com/v1");
+  await expect(change).toContainText("Your key will be sent unencrypted.");
+  await change.getByRole("button", { name: "Cancel" }).click();
+  // Removed, it's gone, and the defaults are the server's.
+  await list.locator("li", { hasText: "Anthropic" }).getByRole("button", { name: "Remove" }).click();
+  await expect(sheet.getByRole("list", { name: "AI providers" })).toHaveCount(0);
+  await expect(sheet.getByRole("button", { name: "Chat: Memory" })).toBeVisible();
+  await expect(sheet.getByTestId("ai-server-embeddings")).toHaveText("Off: this server has no embedding model, so search matches words only.");
 });

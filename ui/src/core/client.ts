@@ -5,6 +5,7 @@
 // browser) is a `Transport`, chosen once at startup. Nothing else in the UI knows which.
 
 import type {
+  AccountAi,
   AccountStatus,
   AgentAccess,
   AgentSource,
@@ -14,6 +15,7 @@ import type {
   AiKind,
   AiModel,
   AiProvider,
+  AiTask,
   ApiError,
   AskStatus,
   BlockKind,
@@ -240,6 +242,51 @@ export class CoreClient {
     return (await this.call({ type: "testAiProvider", provider, chatModel, embeddingModel }, "aiCheck")).steps;
   }
 
+  /** Which of a device provider's models show in Ask, and models added by hand. */
+  async setAiModels(provider: string, models: AiModel[]): Promise<void> {
+    await this.call({ type: "setAiModels", provider, models }, "done");
+  }
+
+  /** The AI on the server: its own providers, this account's, and the account's choices. */
+  async accountAi(): Promise<AccountAi> {
+    return (await this.call({ type: "accountAi" }, "accountAi")).ai;
+  }
+
+  /** Adds a provider to the account (its key kept on the server) or changes one. */
+  async saveAccountAiProvider(p: {
+    id: string | null;
+    kind: AiKind;
+    name: string;
+    baseUrl: string | null;
+    apiKey: string | null;
+  }): Promise<{ provider: AiProvider; keyDropped: boolean }> {
+    const { provider, keyDropped } = await this.call({ type: "saveAccountAiProvider", ...p }, "accountAiProviderSaved");
+    return { provider, keyDropped };
+  }
+
+  async deleteAccountAiProvider(id: string): Promise<void> {
+    await this.call({ type: "deleteAccountAiProvider", id }, "done");
+  }
+
+  /** What a server or account provider lists now. */
+  async accountAiModels(provider: string): Promise<AiModel[]> {
+    return (await this.call({ type: "accountAiModels", provider }, "aiModels")).models;
+  }
+
+  async setAccountAiModels(provider: string, models: AiModel[]): Promise<void> {
+    await this.call({ type: "setAccountAiModels", provider, models }, "done");
+  }
+
+  /** Test connection for a server or account provider, run by the server. */
+  async testAccountAiProvider(provider: string, chatModel: string | null, embeddingModel: string | null): Promise<AiCheckStep[]> {
+    return (await this.call({ type: "testAccountAiProvider", provider, chatModel, embeddingModel }, "aiCheck")).steps;
+  }
+
+  /** The model a feature starts with, as `place:provider/model`, synced with the account. */
+  async setAiChoice(feature: AiTask, model: string | null): Promise<void> {
+    await this.call({ type: "setAiChoice", feature, model }, "done");
+  }
+
   /** Asks for a folder; null if the person cancels or the platform can't. */
   async pickFolder(title: string): Promise<string | null> {
     return (await this.transport.pickFolder?.(title)) ?? null;
@@ -418,8 +465,9 @@ export class CoreClient {
     question: string,
     today: string | null,
     page: PageId | null = null,
+    model: string | null = null,
   ): Promise<void> {
-    await this.call({ type: "ask", request, conversation, question, today, page }, "done");
+    await this.call({ type: "ask", request, conversation, question, today, page, model }, "done");
   }
 
   /** Stops following an answer; the server still finishes and saves it. */

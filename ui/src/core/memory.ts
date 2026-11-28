@@ -6,6 +6,7 @@
 import { DATE, MOOD } from "../journal/mood";
 import { runQuery } from "../journal/query";
 import { dayTitle } from "../journal/dates";
+import { MemoryAi } from "./memory-ai";
 import { MemDatabases } from "./memory-db";
 import type { Transport } from "./client";
 import type {
@@ -111,16 +112,6 @@ function checkPos(b: MemBlock, pos: number): void {
   if (pos > 0 && pos < b.text.length && c >= 0xd800 && c <= 0xdbff) fail("invalidPosition", `position ${pos} is inside a character`);
 }
 
-/** The kinds of provider, as the native core describes them. */
-const AI_KINDS: AiKindInfo[] = [
-  { kind: "anthropic", label: "Anthropic", defaultBaseUrl: "https://api.anthropic.com/v1", needsKey: true, embeds: false },
-  { kind: "openAi", label: "OpenAI", defaultBaseUrl: "https://api.openai.com/v1", needsKey: true, embeds: true },
-  { kind: "google", label: "Google Gemini", defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta", needsKey: true, embeds: true },
-  { kind: "mistral", label: "Mistral", defaultBaseUrl: "https://api.mistral.ai/v1", needsKey: true, embeds: true },
-  { kind: "openRouter", label: "OpenRouter", defaultBaseUrl: "https://openrouter.ai/api/v1", needsKey: true, embeds: true },
-  { kind: "openAiCompatible", label: "OpenAI-compatible", defaultBaseUrl: null, needsKey: false, embeds: true },
-];
-
 export class MemoryCore {
   private pages: MemPage[] = [];
   /** How many views have each page open, as the core counts them. */
@@ -131,9 +122,8 @@ export class MemoryCore {
   /** Agents on "this computer": a stand-in, since nothing here can listen on a port. */
   private localAgents = { enabled: false, port: 47321 };
   private agentTokens: AgentToken[] = [];
-  /** AI providers: kept, but never reached (nothing here makes requests). */
-  private aiProviders: (AiProvider & { key: string | null })[] = [];
-  private aiFeatures = new Map<AiFeature, AiChoice>();
+  /** AI providers and models: kept, but never reached (nothing here makes requests). */
+  private readonly ai = new MemoryAi(() => this.emit({ type: "aiChanged" }));
   private readonly dbs = new MemDatabases({
     title: (id) => this.page(id).title,
     rows: (db) => this.page(db).children.filter((c) => !this.trashed(c)),
@@ -295,15 +285,28 @@ export class MemoryCore {
     return { sources, text };
   }
 
-  private ask(request: string, conversationId: string | null, question: string, page: PageId | null): void {
+  private ask(request: string, conversationId: string | null, question: string, page: PageId | null, model: string | null): void {
     let conversation = conversationId ? this.conversations.find((c) => c.id === conversationId) : undefined;
     if (conversationId && !conversation) fail("account", "not found");
+    const wanted = model ?? conversation?.model ?? null;
+    const wantedName = conversation?.messages.findLast((m) => m.modelRef === wanted)?.model ?? null;
+    const { model: answering, notice } = this.ai.pick(wanted, wantedName);
     if (!conversation) {
-      conversation = { id: newId(), title: question.trim().slice(0, 60), messages: [] };
+      conversation = { id: newId(), title: question.trim().slice(0, 60), model: null, messages: [] };
       this.conversations.push(conversation);
     }
     const c = conversation;
-    const asked: AskMessage = { id: newId(), role: "user", text: question.trim(), sources: [], model: null, error: null, at: Date.now() };
+    c.model = answering.ref;
+    const asked: AskMessage = {
+      id: newId(),
+      role: "user",
+      text: question.trim(),
+      sources: [],
+      model: null,
+      modelRef: null,
+      error: null,
+      at: Date.now(),
+    };
     c.messages.push(asked);
     this.conversationTimes.set(c.id, Date.now());
     const { sources, text } = this.askAnswer(question, page);
@@ -314,7 +317,8 @@ export class MemoryCore {
     const step = () => {
       if (!this.asking.has(request)) return;
       if (i === 0) {
-        send({ type: "started", conversation: c.id, title: c.title, message: asked.id });
+        send({ type: "started", conversation: c.id, title: c.title, message: asked.id, model: answering.ref, modelName: answering.name });
+        if (notice) send({ type: "notice", text: notice });
         send({ type: "sources", sources });
       }
       if (i < pieces.length) {
@@ -329,14 +333,15 @@ export class MemoryCore {
         role: "assistant",
         text,
         sources: sources.filter((s) => cited.includes(s.n)),
-        model: "Memory",
+        model: answering.name,
+        modelRef: answering.ref,
         error: null,
         at: Date.now(),
       };
       c.messages.push(answer);
       this.conversationTimes.set(c.id, Date.now());
       this.asking.delete(request);
-      send({ type: "done", message: answer.id, cited, model: "Memory" });
+      send({ type: "done", message: answer.id, cited, model: answering.name, modelRef: answering.ref });
     };
     setTimeout(step, 30);
   }
@@ -462,6 +467,8 @@ export class MemoryCore {
   }
 
   async handle(command: Command): Promise<Response> {
+    const ai = this.ai.handle(command);
+    if (ai) return ai;
     switch (command.type) {
       case "listPages":
         return { type: "pages", pages: this.info() };
@@ -588,67 +595,6 @@ export class MemoryCore {
         return { type: "done" };
       case "undoAgentCall":
         fail("invalid", "no such agent call");
-      case "ai":
-        return {
-          type: "ai",
-          available: true,
-          kinds: AI_KINDS,
-          providers: this.aiProviders.map(({ key: _, ...p }) => p),
-          features: (["chat", "embeddings"] as const).map((feature) => ({
-            feature,
-            choice: this.aiFeatures.get(feature) ?? null,
-          })),
-        };
-      case "saveAiProvider": {
-        const info = AI_KINDS.find((k) => k.kind === command.kind) ?? fail("invalid", "unknown kind");
-        const old = command.id ? this.aiProviders.find((p) => p.id === command.id) : undefined;
-        if (command.id && !old) fail("invalid", "no such provider");
-        const key = command.apiKey === null ? (old?.key ?? null) : command.apiKey.trim() || null;
-        const baseUrl = command.baseUrl?.trim() || null;
-        if (baseUrl && !/^https?:\/\/\S+$/.test(baseUrl)) fail("invalid", `“${baseUrl}” isn't an address (http://…)`);
-        if (!baseUrl && !info.defaultBaseUrl) fail("invalid", "an OpenAI-compatible endpoint needs its address, such as http://localhost:11434/v1");
-        if (info.needsKey && !key) fail("invalid", `${info.label} needs an API key`);
-        const provider = {
-          id: old?.id ?? newId(),
-          kind: command.kind,
-          name: command.name.trim() || info.label,
-          baseUrl,
-          keyHint: key ? `…${key.slice(-4)}` : null,
-          key,
-        };
-        this.aiProviders = old ? this.aiProviders.map((p) => (p.id === old.id ? provider : p)) : [...this.aiProviders, provider];
-        if (!info.embeds && this.aiFeatures.get("embeddings")?.provider === provider.id) this.aiFeatures.delete("embeddings");
-        this.emit({ type: "aiChanged" });
-        const { key: _, ...shown } = provider;
-        return { type: "aiProviderSaved", provider: shown };
-      }
-      case "deleteAiProvider":
-        if (!this.aiProviders.some((p) => p.id === command.id)) fail("invalid", "no such provider");
-        this.aiProviders = this.aiProviders.filter((p) => p.id !== command.id);
-        for (const [f, c] of this.aiFeatures) if (c.provider === command.id) this.aiFeatures.delete(f);
-        this.emit({ type: "aiChanged" });
-        return { type: "done" };
-      case "setAiFeature": {
-        const c = command.choice;
-        if (c) {
-          const p = this.aiProviders.find((x) => x.id === c.provider) ?? fail("invalid", "no such provider");
-          const info = AI_KINDS.find((k) => k.kind === p.kind);
-          if (command.feature === "embeddings" && !info?.embeds) fail("invalid", `${info?.label} doesn't make embeddings`);
-          if (!c.model.trim()) fail("invalid", "pick a model");
-          this.aiFeatures.set(command.feature, { provider: c.provider, model: c.model.trim() });
-        } else {
-          this.aiFeatures.delete(command.feature);
-        }
-        this.emit({ type: "aiChanged" });
-        return { type: "done" };
-      }
-      case "aiModels":
-        return { type: "aiModels", models: [] };
-      case "testAiProvider":
-        return {
-          type: "aiCheck",
-          steps: [{ what: "Models", ok: false, detail: "This preview can't reach providers", millis: 0 }],
-        };
       case "emptyTrash":
         this.deleteForever(this.trash().map((t) => t.id));
         return { type: "done" };
@@ -720,7 +666,18 @@ export class MemoryCore {
       case "askStatus":
         return {
           type: "askStatus",
-          status: { signedIn: true, available: true, message: null, reason: null, model: "Memory", semantic: false, embeddingModel: null, indexing: 0, pageScope: true },
+          status: {
+            signedIn: true,
+            available: true,
+            message: null,
+            reason: null,
+            model: this.ai.defaultChat().name,
+            modelRef: this.ai.defaultChat().ref,
+            semantic: false,
+            embeddingModel: null,
+            indexing: 0,
+            pageScope: true,
+          },
         };
       case "conversations":
         return {
@@ -756,7 +713,7 @@ export class MemoryCore {
         this.conversations = this.conversations.filter((c) => c.id !== command.id);
         return { type: "done" };
       case "ask":
-        this.ask(command.request, command.conversation, command.question, command.page ?? null);
+        this.ask(command.request, command.conversation, command.question, command.page ?? null, command.model ?? null);
         return { type: "done" };
       case "cancelAsk":
         this.asking.delete(command.request);
@@ -865,6 +822,9 @@ export class MemoryCore {
         // As in the core, only an open page takes edits.
         if (!this.open.has(command.page)) fail("pageNotOpen", `page ${command.page} isn't open`);
         return { type: "edited", outcome: this.edit(command.page, command.edits) };
+      default:
+        // The AI commands, answered by `this.ai` above.
+        fail("unsupported", `${command.type} isn't here`);
     }
   }
 

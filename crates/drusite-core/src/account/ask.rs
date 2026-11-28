@@ -35,6 +35,8 @@ struct ServerStatus {
     reason: Option<String>,
     message: Option<String>,
     model: Option<String>,
+    #[serde(default)]
+    model_ref: Option<String>,
     semantic: bool,
     /// Older servers leave it out.
     #[serde(default)]
@@ -85,6 +87,8 @@ struct ServerMessage {
     text: String,
     sources: Vec<ServerSource>,
     model: Option<String>,
+    #[serde(default)]
+    model_ref: Option<String>,
     error: Option<String>,
     at: i64,
 }
@@ -93,6 +97,8 @@ struct ServerMessage {
 struct ServerConversation {
     id: String,
     title: String,
+    #[serde(default)]
+    model: Option<String>,
     messages: Vec<ServerMessage>,
 }
 
@@ -103,6 +109,7 @@ fn not_signed_in() -> AskStatus {
         message: Some("Sign in to a Drusite server to ask your notes.".to_owned()),
         reason: Some("not_signed_in".to_owned()),
         model: None,
+        model_ref: None,
         semantic: false,
         embedding_model: None,
         indexing: 0,
@@ -252,6 +259,7 @@ impl Supervisor {
                 message: s.message,
                 reason: s.reason,
                 model: s.model,
+                model_ref: s.model_ref,
                 semantic: s.semantic,
                 embedding_model: s.embedding_model,
                 indexing: u32::try_from(s.indexing.max(0)).unwrap_or(u32::MAX),
@@ -266,6 +274,7 @@ impl Supervisor {
                 ),
                 reason: Some("old_server".to_owned()),
                 model: None,
+                model_ref: None,
                 semantic: false,
                 embedding_model: None,
                 indexing: 0,
@@ -278,6 +287,7 @@ impl Supervisor {
                 message: Some("Your notes are still syncing with the server.".to_owned()),
                 reason: Some("syncing".to_owned()),
                 model: None,
+                model_ref: None,
                 semantic: false,
                 embedding_model: None,
                 indexing: 0,
@@ -289,6 +299,7 @@ impl Supervisor {
                 message: Some(f.message),
                 reason: Some("unreachable".to_owned()),
                 model: None,
+                model_ref: None,
                 semantic: false,
                 embedding_model: None,
                 indexing: 0,
@@ -319,6 +330,7 @@ impl Supervisor {
         Ok(Conversation {
             id: c.id,
             title: c.title,
+            model: c.model,
             messages: c
                 .messages
                 .into_iter()
@@ -332,6 +344,7 @@ impl Supervisor {
                     text: m.text,
                     sources: m.sources.into_iter().map(Into::into).collect(),
                     model: m.model,
+                    model_ref: m.model_ref,
                     error: m.error,
                     at: m.at,
                 })
@@ -374,19 +387,24 @@ impl Supervisor {
     /// its own; this returns once the request is on its way (or refused).
     pub async fn ask(
         &self,
-        request: String,
-        conversation: Option<String>,
-        question: String,
-        today: Option<String>,
-        page: Option<PageId>,
+        q: Question,
         on_update: impl Fn(&str, AskUpdate) + Send + 'static,
     ) -> Result<(), String> {
+        let Question {
+            request,
+            conversation,
+            question,
+            today,
+            page,
+            model,
+        } = q;
         let path = self.ws_path("ask")?;
         let body = serde_json::json!({
             "conversation": conversation,
             "question": question,
             "today": today,
             "page": page,
+            "model": model,
         });
         let cancelled = Arc::new(AtomicBool::new(false));
         if let Ok(mut f) = following().lock() {
@@ -438,6 +456,242 @@ impl Supervisor {
             }
         }
     }
+}
+
+/// A model kept on this device, ready to answer: the server finds the notes, this device
+/// calls the provider (its key never leaves the device), and the server saves the answer.
+#[cfg(feature = "ai")]
+#[derive(Debug)]
+pub struct DeviceModel {
+    /// As `device:provider/model`.
+    pub reference: String,
+    pub name: String,
+    pub model: String,
+    pub provider: drusite_ai::Provider,
+}
+
+#[cfg(feature = "ai")]
+#[derive(Deserialize)]
+struct ServerContext {
+    conversation: String,
+    title: String,
+    message: String,
+    sources: Vec<ServerSource>,
+    system: String,
+    messages: Vec<ContextMessage>,
+}
+
+#[cfg(feature = "ai")]
+#[derive(Deserialize)]
+struct ContextMessage {
+    role: String,
+    content: String,
+}
+
+#[cfg(feature = "ai")]
+#[derive(Deserialize)]
+struct SavedAnswer {
+    message: Option<String>,
+    #[serde(default)]
+    cited: Vec<u32>,
+}
+
+/// The longest answer a device's model may write, in tokens (thinking counts).
+#[cfg(feature = "ai")]
+const DEVICE_MAX_TOKENS: u32 = 8192;
+
+#[cfg(feature = "ai")]
+impl Supervisor {
+    /// Asks with a model on this device. Like [`Supervisor::ask`], the answer arrives through
+    /// `on_update`; this returns once the question is on its way.
+    pub async fn ask_device(
+        &self,
+        q: Question,
+        model: DeviceModel,
+        on_update: impl Fn(&str, AskUpdate) + Send + Sync + 'static,
+    ) -> Result<(), String> {
+        let Question {
+            request,
+            conversation,
+            question,
+            today,
+            page,
+            model: _,
+        } = q;
+        let context_path = self.ws_path("ask/context")?;
+        let body = serde_json::json!({
+            "conversation": conversation,
+            "question": question,
+            "today": today,
+            "page": page,
+            "model": model.reference,
+            "host": model.provider.base().host_str(),
+        });
+        let context: ServerContext = self.send_json("POST", &context_path, Some(body)).await?;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        if let Ok(mut f) = following().lock() {
+            f.insert(request.clone(), Arc::clone(&cancelled));
+        }
+        let supervisor = self.clone();
+        tokio::spawn(async move {
+            let update = |u: AskUpdate| on_update(&request, u);
+            update(AskUpdate::Started {
+                conversation: context.conversation.clone(),
+                title: context.title.clone(),
+                message: context.message.clone(),
+                model: Some(model.reference.clone()),
+                model_name: Some(model.name.clone()),
+            });
+            update(AskUpdate::Sources {
+                sources: context.sources.into_iter().map(Into::into).collect(),
+            });
+            let messages = context
+                .messages
+                .into_iter()
+                .map(|m| {
+                    if m.role == "user" {
+                        drusite_ai::Message::user(m.content)
+                    } else {
+                        drusite_ai::Message::assistant(m.content)
+                    }
+                })
+                .collect();
+            let chat = drusite_ai::ChatRequest {
+                model: model.model.clone(),
+                system: Some(context.system),
+                messages,
+                max_tokens: DEVICE_MAX_TOKENS,
+                temperature: None,
+            };
+            let (text, error) = stream_device(&model.provider, &chat, &cancelled, &update).await;
+            if cancelled.load(Ordering::SeqCst) && error.is_none() && text.is_empty() {
+                if let Ok(mut f) = following().lock() {
+                    f.remove(&request);
+                }
+                return;
+            }
+            let saved: Result<SavedAnswer, String> = match supervisor
+                .ws_path(&format!("conversations/{}/answers", context.conversation))
+            {
+                Ok(path) => {
+                    supervisor
+                        .send_json(
+                            "POST",
+                            &path,
+                            Some(serde_json::json!({
+                                "question": context.message,
+                                "text": text,
+                                "model": model.reference,
+                                "modelName": model.name,
+                                "error": error,
+                            })),
+                        )
+                        .await
+                }
+                Err(e) => Err(e),
+            };
+            match (error, saved) {
+                (Some(message), _) => update(AskUpdate::Failed { message }),
+                (None, Ok(saved)) => update(AskUpdate::Done {
+                    message: saved.message,
+                    cited: saved.cited,
+                    model: Some(model.name.clone()),
+                    model_ref: Some(model.reference.clone()),
+                }),
+                (None, Err(why)) => update(AskUpdate::Failed {
+                    message: format!("The answer couldn't be saved: {why}"),
+                }),
+            }
+            if let Ok(mut f) = following().lock() {
+                f.remove(&request);
+            }
+        });
+        Ok(())
+    }
+}
+
+/// Streams a device model's answer into `update`; returns its text, and why it stopped short
+/// if it did.
+#[cfg(feature = "ai")]
+async fn stream_device(
+    provider: &drusite_ai::Provider,
+    chat: &drusite_ai::ChatRequest,
+    cancelled: &AtomicBool,
+    update: &(dyn Fn(AskUpdate) + Send + Sync),
+) -> (String, Option<String>) {
+    use futures_util::StreamExt as _;
+    let mut text = String::new();
+    let mut thoughts = drusite_ai::Thoughts::default();
+    let mut stream = match tokio::time::timeout(ANSWER_TIMEOUT, provider.chat(chat)).await {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) => return (text, Some(format!("The chat model failed: {e}"))),
+        Err(_) => {
+            return (
+                text,
+                Some("The chat model took too long to answer.".to_owned()),
+            );
+        }
+    };
+    loop {
+        if cancelled.load(Ordering::SeqCst) {
+            text.push_str(&thoughts.finish());
+            return (text, None);
+        }
+        match tokio::time::timeout(ANSWER_TIMEOUT, stream.next()).await {
+            Err(_) => {
+                return (
+                    text,
+                    Some("The chat model took too long to answer.".to_owned()),
+                );
+            }
+            Ok(None) => {
+                text.push_str(&thoughts.finish());
+                return (text, Some("The answer stopped partway.".to_owned()));
+            }
+            Ok(Some(Err(e))) => {
+                text.push_str(&thoughts.finish());
+                return (text, Some(format!("The chat model failed: {e}")));
+            }
+            Ok(Some(Ok(drusite_ai::ChatEvent::Text(t)))) => {
+                let shown = thoughts.push(&t);
+                if !shown.is_empty() {
+                    text.push_str(&shown);
+                    update(AskUpdate::Text { text: shown });
+                }
+            }
+            Ok(Some(Ok(drusite_ai::ChatEvent::Done { stop, .. }))) => {
+                let rest = thoughts.finish();
+                if !rest.is_empty() {
+                    text.push_str(&rest);
+                    update(AskUpdate::Text { text: rest });
+                }
+                if text.trim().is_empty() {
+                    let why = if matches!(stop.as_deref(), Some("length" | "max_tokens")) {
+                        "The model used all its tokens before answering (its thinking counts)."
+                    } else {
+                        "The model gave an empty answer."
+                    };
+                    return (text, Some(why.to_owned()));
+                }
+                return (text, None);
+            }
+        }
+    }
+}
+
+/// A question, as [`Supervisor::ask`] takes it.
+#[derive(Debug, Clone)]
+pub struct Question {
+    /// What the UI follows the answer by.
+    pub request: String,
+    pub conversation: Option<String>,
+    pub question: String,
+    /// The asker's local date, `YYYY-MM-DD`.
+    pub today: Option<String>,
+    /// Keeps the answer to this page and the pages inside it.
+    pub page: Option<PageId>,
+    /// The model, as `place:provider/model`.
+    pub model: Option<String>,
 }
 
 /// Why an answer didn't start.
@@ -537,7 +791,10 @@ fn dispatch(name: &str, data: &str, on_update: &dyn Fn(AskUpdate)) -> bool {
             conversation: text("conversation"),
             title: text("title"),
             message: text("message"),
+            model: v["model"].as_str().map(str::to_owned),
+            model_name: v["modelName"].as_str().map(str::to_owned),
         }),
+        "notice" => on_update(AskUpdate::Notice { text: text("text") }),
         "sources" => {
             let sources: Vec<ServerSource> = serde_json::from_value(v).unwrap_or_default();
             on_update(AskUpdate::Sources {
@@ -557,6 +814,7 @@ fn dispatch(name: &str, data: &str, on_update: &dyn Fn(AskUpdate)) -> bool {
                     })
                     .unwrap_or_default(),
                 model: v["model"].as_str().map(str::to_owned),
+                model_ref: v["modelRef"].as_str().map(str::to_owned),
             });
             return true;
         }
@@ -596,7 +854,8 @@ mod tests {
                 AskUpdate::Done {
                     message: Some("m".into()),
                     cited: vec![1, 2],
-                    model: Some("q".into())
+                    model: Some("q".into()),
+                    model_ref: None,
                 }
             ]
         );

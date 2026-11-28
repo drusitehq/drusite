@@ -457,13 +457,44 @@
   color: var(--text);
 }
 
-.ask-model {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* The model menu sits in the bar, shrinking before anything else does. */
+.ask-compose-bar .model-button {
+  flex: 0 1 auto;
+}
+
+/* The model asked for couldn't answer, and which one did: said once, above the answer. */
+.ask-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.ask-notice .icon {
+  flex: none;
+  margin-top: 3px;
+}
+
+/* The model that wrote an answer: on hover on desktops, always on touch screens. */
+.ask-answer-model {
+  margin: var(--space-1) 0 0;
   color: var(--text-3);
   font-size: var(--text-xs);
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+}
+
+.ask-msg:hover .ask-answer-model,
+.ask-msg:focus-within .ask-answer-model {
+  opacity: 1;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .ask-answer-model {
+    opacity: 1;
+  }
 }
 
 .ask-send {

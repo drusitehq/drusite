@@ -337,28 +337,119 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
             question,
             today,
             page,
+            model,
         } => {
             let events = state.handle.clone();
-            ready
-                .supervisor
-                .ask(
-                    request,
-                    conversation,
-                    question,
-                    today,
-                    page,
-                    move |request, update| {
-                        emit(
-                            &events,
-                            Event::Ask {
-                                request: request.to_owned(),
-                                update,
-                            },
-                        );
+            let on_update = move |request: &str, update| {
+                emit(
+                    &events,
+                    Event::Ask {
+                        request: request.to_owned(),
+                        update,
                     },
+                );
+            };
+            let device = match model.as_deref().filter(|m| m.starts_with("device:")) {
+                Some(reference) => Some(
+                    ready
+                        .core
+                        .lock()
+                        .map_err(|_| internal("the core crashed earlier; restart Drusite"))?
+                        .device_model(reference)?,
+                ),
+                None => None,
+            };
+            let q = drusite_core::account::Question {
+                request,
+                conversation,
+                question,
+                today,
+                page,
+                model,
+            };
+            // A model on this device: the server finds the notes, this device asks it.
+            match device {
+                Some(device) => ready.supervisor.ask_device(q, device, on_update).await,
+                None => ready.supervisor.ask(q, on_update).await,
+            }
+            .map_err(account_error)?;
+            Ok(Response::Done)
+        }
+        Command::AccountAi => Ok(Response::AccountAi {
+            ai: ready.supervisor.account_ai().await,
+        }),
+        Command::SaveAccountAiProvider {
+            id,
+            kind,
+            name,
+            base_url,
+            api_key,
+        } => {
+            let (provider, key_dropped) = ready
+                .supervisor
+                .save_account_ai_provider(
+                    id.as_deref(),
+                    kind,
+                    &name,
+                    base_url.as_deref(),
+                    api_key.as_deref(),
                 )
                 .await
                 .map_err(account_error)?;
+            emit(&state.handle, Event::AiChanged);
+            Ok(Response::AccountAiProviderSaved {
+                provider,
+                key_dropped,
+            })
+        }
+        Command::DeleteAccountAiProvider { id } => {
+            ready
+                .supervisor
+                .delete_account_ai_provider(&id)
+                .await
+                .map_err(account_error)?;
+            emit(&state.handle, Event::AiChanged);
+            Ok(Response::Done)
+        }
+        Command::AccountAiModels { provider } => Ok(Response::AiModels {
+            models: ready
+                .supervisor
+                .account_ai_models(&provider)
+                .await
+                .map_err(account_error)?,
+        }),
+        Command::SetAccountAiModels { provider, models } => {
+            let models = drusite_core::ai::clean_models(models)?;
+            ready
+                .supervisor
+                .set_account_ai_models(&provider, &models)
+                .await
+                .map_err(account_error)?;
+            emit(&state.handle, Event::AiChanged);
+            Ok(Response::Done)
+        }
+        Command::TestAccountAiProvider {
+            provider,
+            chat_model,
+            embedding_model,
+        } => Ok(Response::AiCheck {
+            steps: ready
+                .supervisor
+                .test_account_ai_provider(
+                    &provider,
+                    chat_model.as_deref(),
+                    embedding_model.as_deref(),
+                )
+                .await
+                .map_err(account_error)?,
+        }),
+        Command::SetAiChoice { feature, model } => {
+            ready
+                .supervisor
+                .set_ai_choice(feature, model.as_deref())
+                .await
+                .map_err(account_error)?;
+            emit(&state.handle, Event::AiChanged);
             Ok(Response::Done)
         }
         Command::CancelAsk { request } => {

@@ -20,7 +20,7 @@ use zeroize::Zeroizing;
 
 use crate::api::{
     AiCheckStep, AiChoice, AiFeature, AiFeatureChoice, AiKind, AiKindInfo, AiModel, AiProvider,
-    ApiError, Command, ErrorCode, Event, Response,
+    AiUse, ApiError, Command, ErrorCode, Event, Response,
 };
 use crate::engine::Core;
 use crate::store::AiProviderRow;
@@ -82,7 +82,42 @@ fn provider_view(row: &AiProviderRow) -> Option<AiProvider> {
         name: row.name.clone(),
         base_url: row.base_url.clone(),
         key_hint: key_hint(row.api_key.as_ref()),
+        models: serde_json::from_str(&row.models).unwrap_or_default(),
     })
+}
+
+pub(crate) const fn use_of(u: drusite_ai::Use) -> AiUse {
+    match u {
+        drusite_ai::Use::Chat => AiUse::Chat,
+        drusite_ai::Use::Embeddings => AiUse::Embeddings,
+        drusite_ai::Use::Transcription => AiUse::Transcription,
+        drusite_ai::Use::Other => AiUse::Other,
+    }
+}
+
+/// Checks a list of models to show: IDs of 1 to 300 characters, names up to 200, no repeats.
+pub fn clean_models(models: Vec<AiModel>) -> Result<Vec<AiModel>, ApiError> {
+    if models.len() > 500 {
+        return Err(bad("A provider can show up to 500 models."));
+    }
+    let mut out: Vec<AiModel> = Vec::new();
+    for mut m in models {
+        m.id = m.id.trim().to_owned();
+        m.name = m
+            .name
+            .map(|n| n.trim().to_owned())
+            .filter(|n| !n.is_empty());
+        if m.id.is_empty() || m.id.len() > 300 || m.name.as_ref().is_some_and(|n| n.len() > 200) {
+            return Err(bad(
+                "A model's ID is 1 to 300 characters, and its name up to 200.",
+            ));
+        }
+        m.embeddings = m.used_for == AiUse::Embeddings;
+        if !out.iter().any(|o| o.id == m.id) {
+            out.push(m);
+        }
+    }
+    Ok(out)
 }
 
 fn feature_from_name(name: &str) -> Option<AiFeature> {
@@ -168,13 +203,19 @@ impl Core {
         let base_url = base_url
             .map(|u| u.trim().to_owned())
             .filter(|u| !u.is_empty());
-        if let Some(u) = &base_url {
-            let parsed =
-                Url::parse(u).map_err(|_| bad(format!("“{u}” isn't an address (http://…)")))?;
-            if !matches!(parsed.scheme(), "http" | "https") {
-                return Err(bad("the address has to start with http:// or https://"));
+        let base_url = match base_url {
+            Some(u) => Some(
+                drusite_ai::check_address(&u)
+                    .map_err(|p| bad(p.message))?
+                    .to_string(),
+            ),
+            None if kind.default_base().is_none() => {
+                return Err(bad(
+                    "An OpenAI-compatible provider needs its address, such as https://example.com/v1.",
+                ));
             }
-        }
+            None => None,
+        };
         let existing = match &id {
             Some(id) => Some(
                 self.store
@@ -209,6 +250,9 @@ impl Core {
             created_at: existing
                 .as_ref()
                 .map_or_else(crate::trash::now_ms, |r| r.created_at),
+            models: existing
+                .as_ref()
+                .map_or_else(|| "[]".to_owned(), |r| r.models.clone()),
         };
         self.store.put_ai_provider(&row)?;
         // A provider that no longer embeds can't keep the embeddings feature.
@@ -225,6 +269,38 @@ impl Core {
         (self.events)(Event::AiChanged);
         Ok(Response::AiProviderSaved {
             provider: provider_view(&row).ok_or_else(|| bad("unknown kind"))?,
+        })
+    }
+
+    pub(crate) fn set_ai_models(
+        &mut self,
+        provider: &str,
+        models: Vec<AiModel>,
+    ) -> Result<(), ApiError> {
+        let models = clean_models(models)?;
+        let json = serde_json::to_string(&models)
+            .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
+        if !self.store.set_ai_provider_models(provider, &json)? {
+            return Err(bad("no such provider"));
+        }
+        (self.events)(Event::AiChanged);
+        Ok(())
+    }
+
+    /// A device provider's model as `device:provider/model`, ready to call, when it shows in
+    /// Ask and is a chat model.
+    pub fn device_model(&self, reference: &str) -> Result<crate::account::DeviceModel, ApiError> {
+        let gone = || bad("That model isn't on this device any more.");
+        let rest = reference.strip_prefix("device:").ok_or_else(gone)?;
+        let (provider, model) = rest.split_once('/').ok_or_else(gone)?;
+        let row = self.store.ai_provider(provider)?.ok_or_else(gone)?;
+        let shown: Vec<AiModel> = serde_json::from_str(&row.models).unwrap_or_default();
+        let m = shown.into_iter().find(|m| m.id == model).ok_or_else(gone)?;
+        Ok(crate::account::DeviceModel {
+            reference: reference.to_owned(),
+            name: m.name.clone().unwrap_or_else(|| m.id.clone()),
+            model: m.id,
+            provider: self.ai_provider(provider)?,
         })
     }
 
@@ -324,6 +400,8 @@ pub async fn run(core: &SharedCore, command: Command) -> Result<Response, ApiErr
                         id: m.id,
                         name: m.name,
                         embeddings: m.embeddings,
+                        used_for: use_of(m.used_for),
+                        manual: false,
                     })
                     .collect(),
             })
