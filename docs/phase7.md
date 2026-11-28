@@ -139,8 +139,8 @@ server, sync state and Sign out.
 
 ## Decisions
 
-The first two were Pranava's to make; no answer had come by the end of the build, so they are
-the recommendations, each a config default or a few lines to change.
+The first two were Pranava's to make. They were built on the recommendations while no answer
+had come, and he then kept both (2026-11-28), so both are decided.
 
 | decision | choice | why |
 |---|---|---|
