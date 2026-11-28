@@ -57,7 +57,14 @@
     }
     loading = true;
     try {
-      result = await client.queryView(database, viewId);
+      const asked = viewId;
+      const got = await client.queryView(database, asked);
+      // Another view was picked while this one loaded: that one is shown, not this.
+      if (viewId !== asked) {
+        again = true;
+        return;
+      }
+      result = got;
       if (viewId !== result.view.id) viewId = result.view.id;
     } catch (e) {
       // A view deleted elsewhere: fall back to the first.
