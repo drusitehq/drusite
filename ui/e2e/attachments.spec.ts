@@ -43,7 +43,11 @@ test("pasting an image attaches it", async ({ page }) => {
     const data = new DataTransfer();
     data.items.add(new File([bytes], "pasted.png", { type: "image/png" }));
     const editor = document.querySelector(".editor")!;
-    editor.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    // Firefox leaves a file out of a ClipboardEvent made by script, so the event carries it as
+    // a real paste's would.
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: data });
+    editor.dispatchEvent(paste);
   }, PNG);
   await expect(page.locator(".editor .attachment-image")).toHaveAttribute("alt", "pasted.png");
 });
