@@ -4,9 +4,8 @@
   import { TextSelection } from "prosemirror-state";
 
   import { CoreError, type CoreClient } from "../core/client";
-  import type { BlockId, PageId, PageInfo, Settings } from "../core/types";
+  import type { BlockId, PageId, PageInfo } from "../core/types";
   import { attrsOf } from "../editor/convert";
-  import JournalViews from "./JournalViews.svelte";
   import Properties from "./Properties.svelte";
   import { focusEnd } from "../editor/commands";
   import { type Editor, createEditor } from "../editor/editor";
@@ -20,8 +19,6 @@
     title,
     info,
     pages,
-    settings,
-    onday,
     reveal = null,
     onselect,
     onopened,
@@ -33,8 +30,6 @@
     /** The page's entry in the page list: its kind and properties. */
     info: PageInfo | null;
     pages: PageInfo[];
-    settings: Settings;
-    onday: (date: string) => void;
     /** A block to scroll to and put the cursor in (from a search hit). */
     reveal?: { block: BlockId; seq: number } | null;
     onselect: (id: PageId) => void;
@@ -224,9 +219,6 @@
   {/if}
   {#if isDatabase}
     <Database {client} database={id} {pages} onopen={onselect} {onerror} />
-  {/if}
-  {#if settings.journalParent === id}
-    <JournalViews {pages} weekStart={settings.weekStart} {onday} onselect={(p) => onselect(p.id)} />
   {/if}
   {#if arriving}
     <p class="page-arriving">This page is still on its way from the server…</p>

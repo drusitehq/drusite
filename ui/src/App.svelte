@@ -8,9 +8,11 @@
   import { setAttachmentClient } from "./editor/attachments";
   import { setQueryHost } from "./editor/query";
   import { today } from "./journal/dates";
+  import { dateOfEntry } from "./journal/mood";
   import { phaseLabel } from "./lib/Account.svelte";
   import AskPanel, { type AskMode } from "./lib/Ask.svelte";
   import { openLayer, pushPage, replacePage, startHistory } from "./lib/back";
+  import JournalViews from "./lib/JournalViews.svelte";
   import PageEditor from "./lib/PageEditor.svelte";
   import PageTree from "./lib/PageTree.svelte";
   import SearchPalette from "./lib/Search.svelte";
@@ -25,6 +27,14 @@
 
   let pages = $state<PageInfo[]>([]);
   let current = $state<PageId | null>(null);
+  /**
+   * The Journals screen is open instead of a page: the calendar, On this day and Mood over time.
+   * It isn't a page, so the Journal page in the tree, where entries are saved, opens as an
+   * ordinary page. `current` stays the page that was open, for Back and for when it closes.
+   */
+  let journals = $state(false);
+  /** The Journals screen's place in the history, which otherwise holds page ids. */
+  const JOURNALS = "journals";
   let error = $state<string | null>(null);
   let readySent = false;
   let account = $state<AccountStatus>({ server: null, email: null, phase: "signedOut", message: null, serverVersion: null });
@@ -183,7 +193,8 @@
         if (!current) localStorage.removeItem(LAST);
         loaded = true;
         stopHistory = startHistory(current, (id) => {
-          if (byId.has(id)) select(id, "none");
+          if (id === JOURNALS) openJournals("none");
+          else if (byId.has(id)) select(id, "none");
         });
       } catch (e) {
         show(e);
@@ -206,9 +217,17 @@
     if (how === "push" && id) pushPage(id);
     else if (how === "replace") replacePage(id);
     current = id;
+    journals = false;
     drawer = false;
     if (id) localStorage.setItem(LAST, id);
     else localStorage.removeItem(LAST);
+  }
+
+  /** Opens the Journals screen; `push` lets Back return to what was open before. */
+  function openJournals(how: "push" | "none" = "push") {
+    if (how === "push" && !journals) pushPage(JOURNALS);
+    journals = true;
+    drawer = false;
   }
 
   // What's open over the page closes with Back: the pages drawer, and Ask where it fills a phone.
@@ -417,6 +436,13 @@
 
   const byId = $derived(new Map(pages.map((p) => [p.id, p])));
   const info = $derived(current ? (byId.get(current) ?? null) : null);
+  /** The page on screen: none while the Journals screen is open. */
+  const shown = $derived(journals ? null : current);
+  /**
+   * One row in the sidebar is lit, the most specific place: Journals for its screen, Today for
+   * today's entry, and otherwise the open page in the tree.
+   */
+  const onToday = $derived(shown !== null && info?.kind === "journal" && dateOfEntry(info) === today());
   const title = $derived(info?.title ?? "");
   /** The open page's ancestors, outermost first, for the breadcrumb. */
   const trail = $derived.by(() => {
@@ -488,11 +514,11 @@
         <button class="nav-row" aria-keyshortcuts="Meta+J Control+J" aria-pressed={askMode === "overlay" || askMode === "full"} onclick={toggleAsk}>
           <Icon name="sparkles" /><span class="nav-label">Ask</span><kbd>⌘J</kbd>
         </button>
-        <button class="nav-row" onclick={() => openDay(today())}>
+        <button class="nav-row" class:current={onToday} aria-current={onToday ? "page" : undefined} onclick={() => openDay(today())}>
           <Icon name="calendar-days" /><span class="nav-label">Today</span>
         </button>
         {#if settings.journalParent}
-          <button class="nav-row" class:current={current === settings.journalParent} onclick={() => select(settings.journalParent!)}>
+          <button class="nav-row" class:current={journals} aria-current={journals ? "page" : undefined} onclick={() => openJournals()}>
             <Icon name="notebook-tabs" /><span class="nav-label">Journals</span>
           </button>
         {/if}
@@ -505,7 +531,8 @@
       </div>
       <PageTree
         {pages}
-        {current}
+        current={shown}
+        unlit={onToday}
         journalParent={settings.journalParent}
         onselect={select}
         oncreate={createPage}
@@ -556,7 +583,11 @@
           <Icon name="panel-left-open" />
         </button>
       {/if}
-      {#if current}
+      {#if journals}
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <span class="crumb current topbar-title" aria-current="page">Journals</span>
+        </nav>
+      {:else if current}
         <nav class="breadcrumb" aria-label="Breadcrumb">
           {#each trail as p (p.id)}
             <button class="crumb" onclick={() => select(p.id)}>{p.title || "Untitled"}</button>
@@ -570,7 +601,7 @@
       <button class="topbar-sync" aria-label="Sync: {syncLabel}" title={syncLabel} onclick={() => (settingsAt = "account")}>
         {@render syncDot()}<span class="topbar-sync-label">{syncLabel}</span>
       </button>
-      {#if current}
+      {#if shown}
         <button
           bind:this={shareButton}
           class="btn ghost small topbar-share"
@@ -593,7 +624,7 @@
       >
         <Icon name="sparkles" size={18} />
       </button>
-      {#if current}
+      {#if shown}
         <button
           class="icon-btn topbar-more"
           aria-label="Page actions"
@@ -614,7 +645,12 @@
           <button class="btn small ghost" onclick={() => (error = null)}>Dismiss</button>
         </div>
       {/if}
-      {#if current}
+      {#if journals}
+        <article class="page journals-screen" {@attach opened}>
+          <h1 class="page-title journals-title">Journals</h1>
+          <JournalViews {pages} weekStart={settings.weekStart} onday={openDay} onselect={(p) => select(p.id)} />
+        </article>
+      {:else if current}
         {#key current}
           <PageEditor
             {client}
@@ -622,8 +658,6 @@
             {title}
             {info}
             {pages}
-            {settings}
-            onday={openDay}
             {reveal}
             onselect={select}
             onopened={opened}
@@ -649,7 +683,7 @@
       {settings}
       signedIn={account.server ?? ""}
       {mode}
-      page={mode === "side" ? current : null}
+      page={mode === "side" ? shown : null}
       pageTitle={title}
       onmode={setAsk}
       onclose={() => setAsk(null)}
@@ -686,14 +720,14 @@
     items={accountItems().map((item) => ({ ...item, run: () => ((drawer = false), item.run()) }))}
   />
 {/if}
-{#if pageMenu && current}
-  <Menu anchor={pageMenu} label="Page actions" onclose={() => (pageMenu = null)} items={pageActions(current)} />
+{#if pageMenu && shown}
+  <Menu anchor={pageMenu} label="Page actions" onclose={() => (pageMenu = null)} items={pageActions(shown)} />
 {/if}
-{#if sharing && current}
-  {#key current}
+{#if sharing && shown}
+  {#key shown}
     <ShareSheet
       {client}
-      page={current}
+      page={shown}
       {title}
       anchor={sharing.anchor}
       phone={sharing.anchor === null}

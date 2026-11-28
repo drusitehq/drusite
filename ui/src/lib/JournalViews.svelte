@@ -73,7 +73,7 @@
   const average = $derived(points.length ? points.reduce((s, p) => s + p.score, 0) / points.length : null);
 </script>
 
-<section class="journal-views" aria-label="Journal">
+<section class="journal-views" aria-label="Journals">
   <div class="jv-calendar">
     <div class="jv-head">
       <h3>{MONTHS[month]} {year}</h3>
