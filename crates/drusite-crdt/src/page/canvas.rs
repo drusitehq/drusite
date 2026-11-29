@@ -69,6 +69,20 @@ impl Page {
             return Err(Error::Poisoned);
         }
         let mut out = ShapePatch::default();
+        let result = self.apply_shape_edits(edits, &mut out);
+        // One change for the whole batch (text edits inside it commit as they go, and take
+        // what's pending with them).
+        self.guard.run(|| {
+            self.inner.commit();
+            Ok(())
+        })?;
+        result?;
+        out.updated.retain(|id| !out.removed.contains(id));
+        out.updated.dedup();
+        Ok(out)
+    }
+
+    fn apply_shape_edits(&mut self, edits: &[ShapeEdit], out: &mut ShapePatch) -> Result<()> {
         for edit in edits {
             match edit {
                 ShapeEdit::Put { shape } => {
@@ -90,16 +104,13 @@ impl Page {
                     }
                     self.guard.run(|| {
                         self.inner.doc.get_map(SHAPES).delete(&shape.to_string())?;
-                        self.inner.commit();
                         Ok(())
                     })?;
                     out.removed.push(*shape);
                 }
             }
         }
-        out.updated.retain(|id| !out.removed.contains(id));
-        out.updated.dedup();
-        Ok(out)
+        Ok(())
     }
 
     fn put_shape(&mut self, shape: &Shape) -> Result<Patch> {
@@ -114,7 +125,6 @@ impl Page {
                 _ => shapes.insert_container(&key, LoroMap::new())?,
             };
             write_fields(&map, shape)?;
-            inner.commit();
             Ok(())
         })?;
         let Some(text) = &shape.text else {
@@ -133,7 +143,16 @@ impl Page {
             }
             return Ok(patch);
         };
-        let now = self.block(block)?.text();
+        // The text as stored, without its marks: a move never reads more than it needs.
+        let now: String = self
+            .guard
+            .run(|| self.inner.raw_text(block))?
+            .chars()
+            .filter(|&c| c != crate::MARKER)
+            .collect();
+        if &now == text {
+            return Ok(Patch::default());
+        }
         self.set_text_minimal(block, &now, text)
     }
 
@@ -329,57 +348,60 @@ fn read_end(v: Option<&LoroValue>) -> Option<End> {
     })
 }
 
-/// Writes `value` under `key` unless it's already there; `None` deletes the key.
-fn put(map: &LoroMap, key: &str, value: Option<LoroValue>) -> loro::LoroResult<()> {
-    let now = match map.get(key) {
-        Some(ValueOrContainer::Value(v)) => Some(v),
-        _ => None,
-    };
+/// Writes `value` under `key` unless `now` (the map's values, read once) already has it;
+/// `None` deletes the key.
+fn put_value(
+    map: &LoroMap,
+    now: &HashMap<String, LoroValue>,
+    key: &str,
+    value: Option<LoroValue>,
+) -> loro::LoroResult<()> {
+    let was = now.get(key);
     match value {
-        Some(v) if now.as_ref() != Some(&v) => map.insert(key, v),
-        None if now.is_some() => map.delete(key),
+        Some(v) if was != Some(&v) => map.insert(key, v),
+        None if was.is_some() => map.delete(key),
         _ => Ok(()),
     }
 }
 
 fn write_fields(map: &LoroMap, s: &Shape) -> loro::LoroResult<()> {
-    put(map, "type", Some(s.kind.name().into()))?;
-    put(map, "at", Some(pair(s.at)))?;
-    put(map, "size", Some(pair(s.size)))?;
-    put(map, "rot", (s.rot != 0.0).then(|| s.rot.into()))?;
-    put(map, "z", Some(s.z.as_str().into()))?;
-    put(map, "frame", s.frame.map(|f| f.to_string().into()))?;
-    put(map, "group", s.group.as_deref().map(Into::into))?;
+    let now: HashMap<String, LoroValue> = match map.get_value() {
+        LoroValue::Map(m) => m.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+        _ => HashMap::new(),
+    };
+    let put = |key: &str, value: Option<LoroValue>| put_value(map, &now, key, value);
+    put("type", Some(s.kind.name().into()))?;
+    put("at", Some(pair(s.at)))?;
+    put("size", Some(pair(s.size)))?;
+    put("rot", (s.rot != 0.0).then(|| s.rot.into()))?;
+    put("z", Some(s.z.as_str().into()))?;
+    put("frame", s.frame.map(|f| f.to_string().into()))?;
+    put("group", s.group.as_deref().map(Into::into))?;
     let st = &s.style;
     let text = |v: &Option<String>| v.as_deref().map(LoroValue::from);
-    put(map, "color", text(&st.color))?;
-    put(map, "fill", text(&st.fill))?;
-    put(map, "width", st.width.map(Into::into))?;
-    put(map, "dash", text(&st.dash))?;
-    put(map, "font", text(&st.font))?;
-    put(map, "align", text(&st.align))?;
-    put(map, "arrowStart", text(&st.arrow_start))?;
-    put(map, "arrowEnd", text(&st.arrow_end))?;
-    put(map, "route", text(&st.route))?;
+    put("color", text(&st.color))?;
+    put("fill", text(&st.fill))?;
+    put("width", st.width.map(Into::into))?;
+    put("dash", text(&st.dash))?;
+    put("font", text(&st.font))?;
+    put("align", text(&st.align))?;
+    put("arrowStart", text(&st.arrow_start))?;
+    put("arrowEnd", text(&st.arrow_end))?;
+    put("route", text(&st.route))?;
+    put("highlight", st.highlight.filter(|h| *h).map(Into::into))?;
+    put("from", s.from.as_ref().map(end_value))?;
+    put("to", s.to.as_ref().map(end_value))?;
     put(
-        map,
-        "highlight",
-        st.highlight.filter(|h| *h).map(Into::into),
-    )?;
-    put(map, "from", s.from.as_ref().map(end_value))?;
-    put(map, "to", s.to.as_ref().map(end_value))?;
-    put(
-        map,
         "ink",
         s.points
             .as_ref()
             .map(|p| LoroValue::Binary(pack_points(p).into())),
     )?;
-    put(map, "blob", text(&s.blob))?;
-    put(map, "mime", text(&s.mime))?;
-    put(map, "page", s.page.map(|p| p.to_string().into()))?;
-    put(map, "name", text(&s.name))?;
-    put(map, "locked", s.locked.then(|| true.into()))
+    put("blob", text(&s.blob))?;
+    put("mime", text(&s.mime))?;
+    put("page", s.page.map(|p| p.to_string().into()))?;
+    put("name", text(&s.name))?;
+    put("locked", s.locked.then(|| true.into()))
 }
 
 fn read_shape(id: ShapeId, map: &LoroMap, text: Option<String>) -> Option<Shape> {
