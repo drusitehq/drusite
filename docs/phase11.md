@@ -293,7 +293,8 @@ Sam's when you invite them. Two defences, both from Signal's playbook:
   (Sam started over, or the server is lying) shows "**Sam's safety code changed**" on Members and
   on the page's Share panel. Nothing is shared with the new key until someone with the old key
   accepts it.
-- **Safety codes.** Members and Share show each person's code: 12 digits from their signing key.
+- **Safety codes.** Members and Share show each person's code: 30 digits in six groups of five, made from their signing key as Signal
+  makes its half of a safety number (5,200 rounds of SHA-512), so faking one is out of reach.
   Two people can compare codes in person or over a call. **Mark as verified** keeps a check beside
   their name until the code changes.
 
@@ -771,7 +772,7 @@ up in `docs/security/e2ee.md` with test vectors (§14).
 | Wrapping keys to people and devices | HPKE (RFC 9180), base mode, with X-Wing as its KEM (the X-Wing draft defines this) | `hpke` (rust-hpke) or `hpke-rs`: whichever supports X-Wing at step 1, vetted with `cargo vet` before it lands | A standard, with test vectors, for exactly "seal a key to a public key" |
 | KEM | **X-Wing** (X25519 + ML-KEM-768) | RustCrypto `x-wing` and `ml-kem` (or `libcrux-ml-kem`, which is formally verified) | Wrapped keys sit on the server for years. A hybrid protects them against later quantum attacks and is never weaker than X25519 alone (decision 5). |
 | Signatures | Ed25519, `verify_strict`, batch verification on catch-up | `ed25519-dalek` (in tree) | Fast, deterministic and small. Already in `Cargo.lock` |
-| Deriving document keys, SAS codes, safety codes | HKDF-SHA256 | `hkdf`, `sha2` (in tree) | Standard, with domain-separated labels |
+| Deriving document keys and approval codes; safety codes | HKDF-SHA256; safety codes are 5,200 rounds of SHA-512, as Signal's | `hkdf`, `sha2` (in tree) | Standard, with domain-separated labels |
 | Attachment IDs | BLAKE3 of the sealed file | `blake3` (in tree) | The server's existing integrity check |
 | Recovery words | BIP-39 English wordlist, checksum | `bip39` (encoding only) | A familiar, checked encoding of 32 bytes |
 | Length hiding | Padmé padding | a few lines, no crate | It's arithmetic on lengths, not cryptography |

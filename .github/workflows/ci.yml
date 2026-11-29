@@ -211,7 +211,13 @@ jobs:
       - name: Clippy for wasm32
         run: |
           export AR_wasm32_unknown_unknown="$(find "$(rustc --print sysroot)/lib/rustlib" -name llvm-ar -type f | head -1)"
-          cargo clippy --package drusite-wasm --package drusite-core --package drusite-proto --target wasm32-unknown-unknown --locked -- -D warnings
+          cargo clippy --package drusite-wasm --package drusite-core --package drusite-proto --package drusite-e2ee --target wasm32-unknown-unknown --locked -- -D warnings
+      # The encryption formats' golden vectors, as wasm: the same bytes as on macOS, Linux and
+      # Windows, or the browser and the apps couldn't read each other.
+      - name: Encryption vectors as wasm
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
+        run: cargo test --package drusite-e2ee --target wasm32-unknown-unknown --locked
       - name: Build
         working-directory: ui
         run: scripts/wasm.sh
