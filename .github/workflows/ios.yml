@@ -43,7 +43,9 @@ env:
 jobs:
   ios:
     name: iOS app
-    runs-on: macos-latest
+    # Apple takes uploads built with the newest SDK only (iOS 27 from April 2027): the runner
+    # image with Xcode 27.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,8 +111,9 @@ jobs:
         run: |
           if [ "$RELEASE" = true ]; then
             # The App Store takes only digits for the version (1.1.0, not 1.1.0-beta.1), and a
-            # build number higher than the last upload's.
-            config=$(jq -cn --arg v "${VERSION%%-*}" --arg b "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
+            # build number higher than the last upload's: when it's built (261129.1740), so a
+            # run started by hand still comes after the release's.
+            config=$(jq -cn --arg v "${VERSION%%-*}" --arg b "$(date -u +%y%m%d.%H%M)" \
               '{version: $v, bundle: {iOS: {bundleVersion: $b}}}')
             npm run tauri -- ios build --ci --target aarch64 --export-method app-store-connect --config "$config"
           else
