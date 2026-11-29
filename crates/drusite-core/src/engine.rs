@@ -338,6 +338,12 @@ impl Core {
                 outcome: self.edit_canvas(page, &edits)?,
             }),
             Command::Ready => Ok(Response::Done),
+            Command::CheckForUpdates { .. }
+            | Command::InstallUpdate { .. }
+            | Command::OpenReleaseLink { .. } => Err(ApiError::new(
+                ErrorCode::Unsupported,
+                "updates are checked by the Drusite app",
+            )),
             // The app handles these, since they need the browser and the device's key store.
             Command::AccountStatus => Ok(Response::Account {
                 status: crate::api::AccountStatus::signed_out(None),

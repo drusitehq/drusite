@@ -6,7 +6,7 @@
 <script lang="ts" module>
   import type { IconName } from "./icons/icons";
 
-  export type Section = "account" | "appearance" | "workspace" | "members" | "journal" | "markdown" | "import" | "ai" | "agents";
+  export type Section = "account" | "appearance" | "workspace" | "members" | "journal" | "markdown" | "import" | "ai" | "agents" | "about";
   /** Where Settings opens: a section, or "home" (the first section on desktops, the list on phones). */
   export type Opening = Section | "home";
 
@@ -26,6 +26,7 @@
     { id: "import", label: "Import", icon: "folder-input", group: "Notes", desc: "Bring in notes from Notion, or a folder of Markdown notes." },
     { id: "ai", label: "AI", icon: "sparkles", group: "Connections", desc: "Models that answer questions about your notes." },
     { id: "agents", label: "Agents", icon: "bot", group: "Connections", desc: "Agents such as Claude Code that work with your notes." },
+    { id: "about", label: "About", icon: "info", group: "Drusite", desc: "This app's version, your server's, and updates." },
   ];
 </script>
 
@@ -39,6 +40,7 @@
   import Members from "./workspaces/Members.svelte";
   import { WEEKDAYS } from "../journal/dates";
   import Account from "./Account.svelte";
+  import About from "./About.svelte";
   import Agents from "./Agents.svelte";
   import Ai from "./Ai.svelte";
   import { openLayer } from "./back";
@@ -373,6 +375,8 @@
         <Ai {client} {onerror} />
       {:else if current === "agents"}
         <Agents {client} {server} {onerror} />
+      {:else if current === "about"}
+        <About {client} {account} />
       {/if}
     </div>
   </section>

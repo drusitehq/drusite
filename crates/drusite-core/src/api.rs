@@ -186,6 +186,23 @@ pub enum Command {
         page: PageId,
         edits: Vec<drusite_model::canvas::ShapeEdit>,
     },
+    /// Asks GitHub whether a newer Drusite is out, on the stable channel or (with
+    /// `prereleases`) the pre-release one too. Answered with [`Response::UpdateCheck`]. Only the
+    /// apps answer it (the adapter, as for AI calls); the web app updates with its server.
+    CheckForUpdates {
+        prereleases: bool,
+    },
+    /// Downloads `version` (the one a check offered), checks its signature, installs it and
+    /// restarts the app. [`Event::UpdateProgress`] says how the download goes. Desktops only.
+    InstallUpdate {
+        version: String,
+        prereleases: bool,
+    },
+    /// Opens one of Drusite's release pages or files (`https://github.com/<repo>/…`) in the
+    /// system's browser. Anything else is refused. Answered with [`Response::Done`].
+    OpenReleaseLink {
+        url: String,
+    },
     /// The UI has loaded and is showing what it opened. Benchmarks wait for this.
     Ready,
     /// How this device stands with its server: signed in or not, and how sync is going.
@@ -1247,6 +1264,9 @@ pub enum Response {
     NotionToken {
         saved: bool,
     },
+    UpdateCheck {
+        check: crate::release::UpdateCheck,
+    },
     Done,
 }
 
@@ -1296,6 +1316,8 @@ pub enum Event {
     Ask { request: String, update: AskUpdate },
     /// How an import from Notion's API is going.
     NotionProgress { done: u32, total: u32, what: String },
+    /// How downloading an update is going: bytes so far, of `total` when it's known.
+    UpdateProgress { downloaded: u32, total: Option<u32> },
 }
 
 /// A view waiting to go to the server.

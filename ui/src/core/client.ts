@@ -26,6 +26,7 @@ import type {
   Edit,
   EditOutcome,
   ShapeEdit,
+  UpdateCheck,
   ImportReport,
   Event,
   PageId,
@@ -577,6 +578,20 @@ export class CoreClient {
   /** Changes an open canvas's shapes, as one change. */
   async editCanvas(page: PageId, edits: ShapeEdit[]): Promise<EditOutcome> {
     return (await this.call({ type: "editCanvas", page, edits }, "edited")).outcome;
+  }
+
+  /** Asks GitHub for a newer Drusite. Unsupported on the web, which updates with its server. */
+  async checkForUpdates(prereleases: boolean): Promise<UpdateCheck> {
+    return (await this.call({ type: "checkForUpdates", prereleases }, "updateCheck")).check;
+  }
+
+  /** Downloads, installs and restarts into `version`; it doesn't come back when it works. */
+  async installUpdate(version: string, prereleases: boolean): Promise<void> {
+    await this.call({ type: "installUpdate", version, prereleases }, "done");
+  }
+
+  async openReleaseLink(url: string): Promise<void> {
+    await this.call({ type: "openReleaseLink", url }, "done");
   }
 
   async accountStatus(): Promise<AccountStatus> {

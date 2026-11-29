@@ -127,7 +127,7 @@ fn feature_from_name(name: &str) -> Option<AiFeature> {
 /// The HTTP client providers are reached with. On Android the system's certificate checker
 /// needs the app's Java side, so Mozilla's roots are built in there; elsewhere the system's
 /// own trust store is used, so a home lab's own certificate authority works.
-fn http() -> Result<reqwest::Client, ApiError> {
+pub(crate) fn http() -> Result<reqwest::Client, ApiError> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))

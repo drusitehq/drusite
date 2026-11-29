@@ -220,6 +220,13 @@ model: string | null; modelName: string | null } |
 /**  It stopped; what came before is saved. */
 { type: "failed"; message: string };
 
+/**  A file attached to a release. */
+export type Asset = {
+	name: string,
+	url: string,
+	size: number,
+};
+
 /**  Who made a version. */
 export type Author = {
 	name: string,
@@ -484,6 +491,22 @@ export type Command =
  *  [`Response::Edited`], whose patch lists the shapes as they are now.
  */
 { type: "editCanvas"; page: PageId; edits: ShapeEdit[] } | 
+/**
+ *  Asks GitHub whether a newer Drusite is out, on the stable channel or (with
+ *  `prereleases`) the pre-release one too. Answered with [`Response::UpdateCheck`]. Only the
+ *  apps answer it (the adapter, as for AI calls); the web app updates with its server.
+ */
+{ type: "checkForUpdates"; prereleases: boolean } | 
+/**
+ *  Downloads `version` (the one a check offered), checks its signature, installs it and
+ *  restarts the app. [`Event::UpdateProgress`] says how the download goes. Desktops only.
+ */
+{ type: "installUpdate"; version: string; prereleases: boolean } | 
+/**
+ *  Opens one of Drusite's release pages or files (`https://github.com/<repo>/…`) in the
+ *  system's browser. Anything else is refused. Answered with [`Response::Done`].
+ */
+{ type: "openReleaseLink"; url: string } | 
 /**  The UI has loaded and is showing what it opened. Benchmarks wait for this. */
 { type: "ready" } | 
 /**  How this device stands with its server: signed in or not, and how sync is going. */
@@ -861,7 +884,9 @@ export type Event =
 /**  More of an answer to [`Command::Ask`]. */
 { type: "ask"; request: string; update: AskUpdate } | 
 /**  How an import from Notion's API is going. */
-{ type: "notionProgress"; done: number; total: number; what: string };
+{ type: "notionProgress"; done: number; total: number; what: string } | 
+/**  How downloading an update is going: bytes so far, of `total` when it's known. */
+{ type: "updateProgress"; downloaded: number; total: number | null };
 
 export type ExpiryChange = 
 /**  Unix milliseconds, in the future. */
@@ -1169,6 +1194,20 @@ export type PropertyValue = { type: "text"; value: string } | { type: "number"; 
 
 export type RelativeDay = "today" | "tomorrow" | "yesterday" | "oneWeekAgo" | "oneWeekFromNow" | "oneMonthAgo" | "oneMonthFromNow";
 
+/**  A release of Drusite on GitHub. */
+export type Release = {
+	/**  Without the `v`. */
+	version: string,
+	prerelease: boolean,
+	/**  Its notes, in Markdown. */
+	notes: string,
+	/**  Its page on GitHub. */
+	url: string,
+	/**  When it was published, as GitHub says it (RFC 3339). */
+	published: string,
+	assets: Asset[],
+};
+
 /**  The core's answer to a [`Command`]. */
 export type Response = { type: "pages"; pages: PageInfo[] } | { type: "pageCreated"; page: PageInfo } | { type: "opened"; view: PageView } | { type: "edited"; outcome: EditOutcome } | { type: "account"; status: AccountStatus } | 
 /**  The journal entry for a day; `created` when it was made just now. */
@@ -1184,7 +1223,7 @@ serverProblem: string | null } | { type: "agentToken"; token: string; url: strin
 /**  Whether this build can reach AI providers. */
 available: boolean; kinds: AiKindInfo[]; providers: AiProvider[]; features: AiFeatureChoice[] } | { type: "aiProviderSaved"; provider: AiProvider } | { type: "accountAi"; ai: AccountAi } | { type: "meetingStarted"; page: PageInfo } | { type: "accountAiProviderSaved"; provider: AiProvider; 
 /**  The saved key was removed because the address changed. */
-keyDropped: boolean } | { type: "aiModels"; models: AiModel[] } | { type: "askStatus"; status: AskStatus } | { type: "conversations"; conversations: ConversationSummary[] } | { type: "conversation"; conversation: Conversation } | { type: "aiCheck"; steps: AiCheckStep[] } | { type: "share"; share: ShareInfo } | { type: "databaseCreated"; page: PageInfo; schema: Schema } | { type: "database"; schema: Schema } | { type: "view"; result: ViewResult } | { type: "rowCells"; schema: Schema | null; row: RowView | null } | { type: "formulaCheck"; check: FormulaCheck } | { type: "notionImported"; report: NotionReport } | { type: "notionToken"; saved: boolean } | { type: "done" };
+keyDropped: boolean } | { type: "aiModels"; models: AiModel[] } | { type: "askStatus"; status: AskStatus } | { type: "conversations"; conversations: ConversationSummary[] } | { type: "conversation"; conversation: Conversation } | { type: "aiCheck"; steps: AiCheckStep[] } | { type: "share"; share: ShareInfo } | { type: "databaseCreated"; page: PageInfo; schema: Schema } | { type: "database"; schema: Schema } | { type: "view"; result: ViewResult } | { type: "rowCells"; schema: Schema | null; row: RowView | null } | { type: "formulaCheck"; check: FormulaCheck } | { type: "notionImported"; report: NotionReport } | { type: "notionToken"; saved: boolean } | { type: "updateCheck"; check: UpdateCheck } | { type: "done" };
 
 /**  How a rollup sums up the values it reaches. */
 export type RollupFunction = "show_original" | "show_unique" | "count_all" | "count_values" | "count_unique_values" | "count_empty" | "count_not_empty" | "percent_empty" | "percent_not_empty" | "sum" | "average" | "median" | "min" | "max" | "range" | "earliest_date" | "latest_date" | "date_range" | "checked" | "unchecked" | "percent_checked" | "percent_unchecked";
@@ -1464,6 +1503,21 @@ export type TrashItem = {
 	deletedAt: number,
 	/**  How many pages went with it. */
 	subpages: number,
+};
+
+/**  What a check found. */
+export type UpdateCheck = {
+	/**  This app's version. */
+	current: string,
+	/**  The release to update to, if there's a newer one on this channel. */
+	update: Release | null,
+	/**
+	 *  How this platform takes an update: `inApp` (download, install and restart), `download`
+	 *  (a file to install by hand), or `notes` (nothing to install here: iOS).
+	 */
+	install: string,
+	/**  The file `download` points at, when there is one for this platform. */
+	download: Asset | null,
 };
 
 /**  A stored value in a row. */

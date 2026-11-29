@@ -1107,6 +1107,25 @@ export class MemoryCore {
       case "notionToken":
       case "forgetNotionToken":
         fail("unsupported", "importing from Notion needs the Drusite app");
+      case "checkForUpdates": {
+        // The UI's tests set what GitHub "has" (window.drusiteFakeRelease); by default, nothing newer.
+        const fake = (globalThis as { drusiteFakeRelease?: { version: string; prerelease?: boolean } }).drusiteFakeRelease;
+        const offered = fake && (command.prereleases || !fake.prerelease) ? fake : null;
+        const update = offered
+          ? {
+              version: offered.version,
+              prerelease: !!offered.prerelease,
+              notes: "Canvas, and Check for Updates.",
+              url: `https://github.com/pranavajk1/drusite/releases/tag/v${offered.version}`,
+              published: "2026-12-01T00:00:00Z",
+              assets: [],
+            }
+          : null;
+        return { type: "updateCheck", check: { current: "0.0.0-test", update, install: update ? "inApp" : "notes", download: null } };
+      }
+      case "installUpdate":
+      case "openReleaseLink":
+        fail("unsupported", "that needs the Drusite app");
       case "createCanvas": {
         const page = this.addPage(command.parent, command.title, "canvas", []);
         page.shapes = new Map();

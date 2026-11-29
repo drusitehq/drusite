@@ -460,7 +460,7 @@
 /* A canvas's version: its board, fitted, with changes outlined (lib/canvas/Preview.svelte). */
 .version-canvas {
   height: min(60vh, 520px);
-  margin: var(--space-8) 0;
+  margin: var(--space-2) 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   overflow: hidden;

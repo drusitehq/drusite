@@ -9,6 +9,7 @@ import { mount, unmount } from "svelte";
 
 import type { PageId, PageInfo, ShapeId } from "../core/types";
 import { attrsOf } from "./convert";
+import { canvasBlocked } from "../lib/updates-check";
 import { queryHost } from "./query";
 import { blockDom } from "./schema";
 
@@ -94,6 +95,8 @@ export function canvasView(node: Node, view: EditorView, getPos: () => number | 
 export async function makeCanvas(view: EditorView, page: PageId): Promise<void> {
   const host = queryHost();
   if (!host) return;
+  const blocked = canvasBlocked();
+  if (blocked) throw new Error(blocked);
   const canvas = await host.client.createCanvas(page, "Canvas");
   const { state } = view;
   const at = state.selection.$from.before(1);
