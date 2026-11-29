@@ -1921,6 +1921,23 @@ async fn an_owner_lets_the_server_read_pages_when_asked_and_it_keeps_nothing() {
     assert_eq!(features, ["embed-e2ee", "ask-e2ee"]);
     assert!(audited.iter().all(|(_, b)| !b.contains("roofer")));
 
+    // Page views are metadata: not counted in an encrypted workspace unless an owner says so.
+    let analytics = format!("api/v1/workspaces/{ws}/analytics");
+    assert_eq!(mac.ok("GET", &analytics, None).await["enabled"], false);
+    let view = json!({ "views": [{ "page": roof, "at": now() * 1000 }] });
+    let views = format!("api/v1/workspaces/{ws}/views");
+    assert_eq!(
+        mac.ok("POST", &views, Some(view.clone())).await["counted"],
+        0
+    );
+    let (status, _) = stranger
+        .api("PUT", &analytics, Some(json!({ "enabled": true })))
+        .await;
+    assert_ne!(status, 200);
+    mac.ok("PUT", &analytics, Some(json!({ "enabled": true })))
+        .await;
+    assert_eq!(mac.ok("POST", &views, Some(view)).await["counted"], 1);
+
     // Off again: nothing more is read.
     mac.ok(
         "PUT",

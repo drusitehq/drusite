@@ -50,9 +50,26 @@ Kept up to date as each step of §13 lands.
   published page shows the same file.
 - **The web app's JS budget is 1 KB higher** (step 5): 186 KB brotli. The main chunk was already
   within 200 bytes of 185 KB before publishing copies were added.
+- **Your own document is a tree only you are in** (step 5, §6.3). The server stores it as kind
+  `account` with `tree_id` its own ID, so the policies that keep a tree to the people it's shared
+  with keep it to you, and its key is wrapped to you alone. Its first key comes from the
+  account's container seed, so every one of your devices makes the same one. A device makes the
+  document with its first chat. If two did before hearing of each other, the server's copy wins
+  and the other's chats go into it.
+- **Phones don't make vectors yet** (step 5, §6.1). Desktops make them in the background. A phone
+  searches by meaning with the vectors it has, which is none until it can tell it's charging.
+- **Meeting notes with the opt-in keep their progress in the job** (step 5, §6). The server can't
+  write the Status column, so devices copy it in. Such a job keeps no parts to resume from: a
+  restart begins again.
+- **Analytics has a per-workspace switch** (step 5, §6). "As today" was the server's switch
+  alone. Owners now have one too, beside the opt-in in Workspace settings → AI: off by default in
+  an encrypted workspace, on in a standard one.
+- **The browser asks, makes vectors and makes meeting notes only with the opt-in** (step 5). It
+  has no models of its own.
 - **The Updates & analytics, Ask and search code on the server see encrypted documents as
-  missing** (`store::load` answers nothing for them), and the search queue never takes one. §6
-  replaces each with its device-side version in step 5.
+  missing** (`store::load` answers nothing for them), and the search queue never takes one.
+  Step 5 gave each its device-side version (§6), and the opt-in its routes: `ask/prompted`,
+  `embed`, and the sealed meeting job.
 
 ## The plan in brief
 

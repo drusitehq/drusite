@@ -15,10 +15,29 @@
 
   let here = $state<WorkspaceInfo | null>(null);
   let busy = $state(false);
+  /** Whether page views are counted here: metadata, so off by default in an encrypted workspace. */
+  let counting = $state<boolean | null>(null);
 
   const pick = (list: WorkspaceInfo[]) => (here = list.find((w) => w.current && w.encrypted) ?? null);
 
-  onMount(() => void client.listWorkspaces().then(pick).catch(() => {}));
+  onMount(() => {
+    void client.listWorkspaces().then(pick).catch(() => {});
+    void client
+      .api<{ enabled: boolean }>("GET", "ws/analytics")
+      .then((a) => (counting = a.enabled))
+      .catch(() => {});
+  });
+
+  async function count(enabled: boolean) {
+    busy = true;
+    try {
+      counting = (await client.api<{ enabled: boolean }>("PUT", "ws/analytics", { enabled })).enabled;
+    } catch (e) {
+      onerror(e);
+    } finally {
+      busy = false;
+    }
+  }
 
   async function change(enabled: boolean) {
     busy = true;
@@ -49,5 +68,14 @@
       </div>
       <Switch id="server-ai" checked={here.serverAi} disabled={busy || here.role !== "owner"} onchange={change} />
     </div>
+    {#if counting !== null}
+      <div class="set-row">
+        <div class="set-row-text">
+          <label class="set-label" for="count-views">Count page views</label>
+          <span class="set-desc">The server can't read this workspace, but it can see which pages are opened, and when. Off unless an owner turns it on.</span>
+        </div>
+        <Switch id="count-views" checked={counting} disabled={busy || here.role !== "owner"} onchange={count} />
+      </div>
+    {/if}
   </div>
 {/if}

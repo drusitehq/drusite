@@ -51,6 +51,86 @@ pub fn routes() -> Router<AppState> {
             get(get_view_history).put(set_view_history),
         )
         .route("/api/v1/workspaces/{ws}/updates", get(updates))
+        .route(
+            "/api/v1/workspaces/{ws}/analytics",
+            get(get_counting).put(set_counting),
+        )
+}
+
+/// Whether views are counted in `ws`: on in the server's config, and in the workspace (by
+/// default on for a standard workspace, off for an end-to-end encrypted one).
+async fn counting(state: &AppState, ws: Uuid) -> bool {
+    if !state.config().analytics.enabled {
+        return false;
+    }
+    let Ok(mut tx) = state.db().as_system().await else {
+        return false;
+    };
+    let on: Option<bool> = sqlx::query_scalar(
+        "SELECT coalesce(analytics, encryption <> 'encrypted') FROM workspaces WHERE id = $1",
+    )
+    .bind(ws)
+    .fetch_optional(&mut *tx)
+    .await
+    .ok()
+    .flatten();
+    let _ = tx.commit().await;
+    on.unwrap_or(false)
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Counting {
+    enabled: bool,
+}
+
+/// `GET …/analytics`: whether this workspace counts views.
+async fn get_counting(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Path(ws): Path<Uuid>,
+) -> Result<Json<Counting>, AuthError> {
+    standing(&state, auth.user, ws).await?;
+    Ok(Json(Counting {
+        enabled: counting(&state, ws).await,
+    }))
+}
+
+/// `PUT …/analytics`: an owner turns counting views on or off for the workspace.
+async fn set_counting(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Path(ws): Path<Uuid>,
+    Json(body): Json<Counting>,
+) -> Result<Json<Counting>, AuthError> {
+    if standing(&state, auth.user, ws).await? != "owner" || !auth.can_write() {
+        return Err(AuthError::Forbidden(
+            "forbidden",
+            "only the workspace's owners can change this",
+        ));
+    }
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    sqlx::query("UPDATE workspaces SET analytics = $2 WHERE id = $1")
+        .bind(ws)
+        .bind(body.enabled)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    // Off: what was counted goes, as when the server turns it off.
+    if !body.enabled {
+        for table in ["page_view_days", "page_viewers"] {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "DELETE FROM {table} WHERE workspace_id = $1"
+            )))
+            .bind(ws)
+            .execute(&mut *tx)
+            .await
+            .map_err(internal)?;
+        }
+    }
+    tx.commit().await.map_err(internal)?;
+    Ok(Json(Counting {
+        enabled: counting(&state, ws).await,
+    }))
 }
 
 fn internal(e: impl std::fmt::Display) -> AuthError {
@@ -110,10 +190,10 @@ async fn record_views(
     Path(ws): Path<Uuid>,
     Json(body): Json<Views>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
-    if !state.config().analytics.enabled {
+    standing(&state, auth.user, ws).await?;
+    if !counting(&state, ws).await {
         return Ok(Json(serde_json::json!({ "counted": 0 })));
     }
-    standing(&state, auth.user, ws).await?;
     let now = OffsetDateTime::now_utc();
     let oldest = now - time::Duration::days(LATE_DAYS);
     let shows = shows_views(&state, auth.user, ws).await?;
@@ -163,7 +243,7 @@ async fn record_views(
 /// Counts a view of a published page through its public link: a number for the day, nothing
 /// about the reader.
 pub async fn public_view(state: &AppState, ws: Uuid, page: Uuid) {
-    if !state.config().analytics.enabled || !state.config().analytics.count_public_views {
+    if !state.config().analytics.count_public_views || !counting(state, ws).await {
         return;
     }
     let counted = async {
@@ -406,7 +486,7 @@ async fn page_analytics(
             .unwrap_or_else(|| "Deleted user".to_owned())
     };
     Ok(Json(Analytics {
-        enabled: state.config().analytics.enabled,
+        enabled: counting(&state, ws).await,
         days: rows
             .into_iter()
             .map(|(d, m, p)| Day {
