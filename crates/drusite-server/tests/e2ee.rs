@@ -2209,6 +2209,18 @@ async fn an_agent_device_reads_and_writes_only_what_it_was_given() {
         }
     })
     .await;
+    // The Mac has the server's word on the diary, so the move can name where it's up to.
+    let diary_id = diary.to_string();
+    eventually("the diary acknowledged on the Mac", || {
+        mac.core
+            .lock()
+            .unwrap()
+            .sync_status()
+            .unwrap()
+            .iter()
+            .any(|d| d.doc == diary_id && d.server_seq > 0)
+    })
+    .await;
     // The diary goes private: an agent device given only the workspace never reads it.
     mac.refresh_trees(ws).await;
     let (status, v) = mac
