@@ -54,11 +54,11 @@ impl Page {
     /// One shape, if it's there.
     pub fn shape(&self, id: ShapeId) -> Result<Option<Shape>> {
         self.guard.run(|| {
-            let texts = self.inner.shape_texts()?;
-            Ok(self
-                .inner
-                .shape_map(id)
-                .and_then(|m| read_shape(id, &m, &texts)))
+            let Some(map) = self.inner.shape_map(id) else {
+                return Ok(None);
+            };
+            let text = self.inner.text_of(id)?;
+            Ok(read_shape(id, &map, text))
         })
     }
 
@@ -69,22 +69,24 @@ impl Page {
             return Err(Error::Poisoned);
         }
         let mut out = ShapePatch::default();
-        // Each shape's text block, found once: a batch of a thousand is one walk of the page.
-        let mut texts = self.guard.run(|| self.inner.shape_texts())?;
         for edit in edits {
             match edit {
                 ShapeEdit::Put { shape } => {
-                    let blocks = self.put_shape(shape, &mut texts)?;
+                    let blocks = self.put_shape(shape)?;
                     merge_patch(&mut out.blocks, blocks);
                     out.updated.push(shape.id);
                 }
                 ShapeEdit::Delete { shape } => {
-                    if self.inner.shape_map(*shape).is_none() && !texts.contains_key(shape) {
+                    let block = self.guard.run(|| Ok(self.inner.block_of(*shape)))?;
+                    if self.inner.shape_map(*shape).is_none() && block.is_none() {
                         continue;
                     }
-                    if let Some((block, _)) = texts.remove(shape) {
+                    if let Some(block) = block {
                         let patch = self.delete_block(block)?;
                         merge_patch(&mut out.blocks, patch);
+                        if let Some(map) = self.inner.shape_blocks.borrow_mut().as_mut() {
+                            map.remove(shape);
+                        }
                     }
                     self.guard.run(|| {
                         self.inner.doc.get_map(SHAPES).delete(&shape.to_string())?;
@@ -100,11 +102,7 @@ impl Page {
         Ok(out)
     }
 
-    fn put_shape(
-        &mut self,
-        shape: &Shape,
-        texts: &mut HashMap<ShapeId, (BlockId, String)>,
-    ) -> Result<Patch> {
+    fn put_shape(&mut self, shape: &Shape) -> Result<Patch> {
         self.guard.run(|| {
             let inner = &self.inner;
             let shapes = inner.doc.get_map(SHAPES);
@@ -122,19 +120,21 @@ impl Page {
         let Some(text) = &shape.text else {
             return Ok(Patch::default());
         };
-        let Some((block, now)) = texts.get(&shape.id).cloned() else {
+        let found = self.guard.run(|| Ok(self.inner.block_of(shape.id)))?;
+        let Some(block) = found else {
             let last = self.inner.layout.body_last();
             let (b, mut patch) =
                 self.insert_block_after(last, BlockKind::CanvasText { shape: shape.id })?;
             if !text.is_empty() {
                 merge_patch(&mut patch, self.insert_text(b, 0, text)?);
             }
-            texts.insert(shape.id, (b, text.clone()));
+            if let Some(map) = self.inner.shape_blocks.borrow_mut().as_mut() {
+                map.insert(shape.id, b);
+            }
             return Ok(patch);
         };
-        let patch = self.set_text_minimal(block, &now, text)?;
-        texts.insert(shape.id, (block, text.clone()));
-        Ok(patch)
+        let now = self.block(block)?.text();
+        self.set_text_minimal(block, &now, text)
     }
 
     /// Changes block `id`'s text from `old` to `new` by deleting and inserting only the middle
@@ -232,25 +232,49 @@ impl Inner {
             .ok()
     }
 
-    /// Each shape's text block and its text, from the page's `CanvasText` blocks.
-    fn shape_texts(&self) -> Result<HashMap<ShapeId, (BlockId, String)>> {
+    /// Which block holds each shape's text, from the page's `CanvasText` blocks. Two blocks
+    /// for one shape (each device made one at once): the first shown wins.
+    fn find_shape_blocks(&self) -> HashMap<ShapeId, BlockId> {
         let mut out = HashMap::new();
         for id in self.layout.display_iter() {
-            let kind = attrs::read_kind(self.attrs_map_opt(id).as_ref());
-            if let BlockKind::CanvasText { shape } = kind {
-                // Two blocks for one shape (each device made one at once): the first wins.
-                out.entry(shape).or_insert_with(|| (id, String::new()));
-                if out.get(&shape).is_some_and(|(b, _)| *b == id) {
-                    let text = self.block(id)?.text();
-                    out.insert(shape, (id, text));
-                }
+            if let BlockKind::CanvasText { shape } =
+                attrs::read_kind(self.attrs_map_opt(id).as_ref())
+            {
+                out.entry(shape).or_insert(id);
             }
         }
-        Ok(out)
+        out
+    }
+
+    /// The block holding `shape`'s text, from the cache when it still holds there.
+    fn block_of(&self, shape: ShapeId) -> Option<BlockId> {
+        let holds = |b: BlockId| {
+            self.layout.body_at(b).is_some()
+                && attrs::read_kind(self.attrs_map_opt(b).as_ref())
+                    == BlockKind::CanvasText { shape }
+        };
+        if let Some(map) = self.shape_blocks.borrow().as_ref() {
+            match map.get(&shape) {
+                Some(&b) if holds(b) => return Some(b),
+                None => return None,
+                // A block that's gone or changed: look again.
+                Some(_) => {}
+            }
+        }
+        let map = self.find_shape_blocks();
+        let found = map.get(&shape).copied();
+        self.shape_blocks.replace(Some(map));
+        found
+    }
+
+    fn text_of(&self, shape: ShapeId) -> Result<Option<String>> {
+        match self.block_of(shape) {
+            Some(b) => Ok(Some(self.block(b)?.text())),
+            None => Ok(None),
+        }
     }
 
     fn shapes(&self) -> Result<Vec<Shape>> {
-        let texts = self.shape_texts()?;
         let shapes = self.doc.get_map(SHAPES);
         let mut out = Vec::with_capacity(shapes.len());
         shapes.for_each(|key, value| {
@@ -258,7 +282,7 @@ impl Inner {
                 return;
             };
             if let Ok(map) = c.into_map()
-                && let Some(s) = read_shape(id, &map, &texts)
+                && let Some(s) = read_shape(id, &map, self.text_of(id).ok().flatten())
             {
                 out.push(s);
             }
@@ -358,11 +382,7 @@ fn write_fields(map: &LoroMap, s: &Shape) -> loro::LoroResult<()> {
     put(map, "locked", s.locked.then(|| true.into()))
 }
 
-fn read_shape(
-    id: ShapeId,
-    map: &LoroMap,
-    texts: &HashMap<ShapeId, (BlockId, String)>,
-) -> Option<Shape> {
+fn read_shape(id: ShapeId, map: &LoroMap, text: Option<String>) -> Option<Shape> {
     let get = |k: &str| match map.get(k) {
         Some(ValueOrContainer::Value(v)) => Some(v),
         _ => None,
@@ -399,9 +419,7 @@ fn read_shape(
             route: string("route"),
             highlight: matches!(get("highlight"), Some(LoroValue::Bool(true))).then_some(true),
         },
-        text: kind
-            .has_text()
-            .then(|| texts.get(&id).map(|(_, t)| t.clone()).unwrap_or_default()),
+        text: kind.has_text().then(|| text.unwrap_or_default()),
         from: read_end(get("from").as_ref()),
         to: read_end(get("to").as_ref()),
         points: match get("ink") {

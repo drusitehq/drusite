@@ -76,6 +76,9 @@ struct Inner {
     /// The kind every change is labelled with while it's set (an import, the Markdown folder);
     /// see [`Page::set_label`].
     label: Option<String>,
+    /// On a canvas: which block holds each shape's text, found once and kept up to date by
+    /// the shape edits; anything else that may change it (an import) drops it.
+    shape_blocks: std::cell::RefCell<Option<HashMap<drusite_model::ShapeId, BlockId>>>,
 }
 
 impl Page {
@@ -109,6 +112,7 @@ impl Page {
                 genesis,
                 layout,
                 label: None,
+                shape_blocks: Default::default(),
             },
         })
     }
@@ -154,6 +158,7 @@ impl Page {
                 genesis,
                 layout,
                 label: None,
+                shape_blocks: Default::default(),
             })
         })?;
         Ok(Self { guard, inner })
@@ -192,6 +197,7 @@ impl Page {
                 genesis: self.inner.genesis,
                 layout,
                 label: self.inner.label.clone(),
+                shape_blocks: Default::default(),
             })
         })?;
         Ok(Self { guard, inner })
@@ -643,6 +649,7 @@ impl Page {
 
     fn import_blocks(&mut self, bytes: &[u8]) -> Result<Patch> {
         let inner = &mut self.inner;
+        inner.shape_blocks.replace(None);
         let result = self.guard.run(|| {
             let before: Vec<Block> = inner
                 .layout
