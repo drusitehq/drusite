@@ -379,6 +379,9 @@
         {/if}
       {:else if current === "workspace"}
         <General {client} {account} {workspaces} {onerror} />
+        {#if account.phase !== "signedOut"}
+          {#await import("./security/Conversion.svelte") then { default: Conversion }}<Conversion {client} {onerror} />{/await}
+        {/if}
       {:else if current === "members"}
         <Members {client} {account} name={workspaces.find((w) => w.current)?.name ?? "this workspace"} />
       {:else if current === "ai"}

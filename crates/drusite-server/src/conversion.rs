@@ -718,11 +718,11 @@ async fn finish(
         }
     }
     if encrypting {
-        // Nothing here is readable now: what the server kept to read it goes.
+        // Nothing here is readable now: what the server kept to read it goes. Each person's Ask
+        // chats stay until their own device moves them into their sealed document (§6.3).
         for q in [
             "DELETE FROM search_blocks WHERE workspace_id = $1",
             "DELETE FROM search_embeddings WHERE workspace_id = $1",
-            "DELETE FROM ask_conversations WHERE workspace_id = $1",
             "UPDATE workspaces SET converting = NULL WHERE id = $1",
         ] {
             sqlx::query(q)

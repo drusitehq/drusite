@@ -44,6 +44,8 @@ enum AgentCommand {
         #[arg(long, env = "DRUSITE_AGENT_CODE")]
         code: String,
     },
+    /// What this agent device is: its server, its name and what it may read.
+    Status,
     /// Syncs what it was given and serves MCP.
     Run {
         /// Where to listen.
@@ -82,6 +84,16 @@ async fn main() {
                 Err(e) => Err(e),
             }
         }
+        AgentCommand::Status => enrolled(&data).map(|me| {
+            println!(
+                "{} · {} · reads {} workspace{} · {}",
+                me.name,
+                me.server,
+                me.workspaces.len(),
+                if me.workspaces.len() == 1 { "" } else { "s" },
+                if me.write { "can edit" } else { "read only" }
+            );
+        }),
         AgentCommand::Run {
             listen,
             address,

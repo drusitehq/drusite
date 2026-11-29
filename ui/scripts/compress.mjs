@@ -32,7 +32,7 @@ const files = (dir) =>
   });
 
 /** The encryption screens' chunk, and the stubs that load each screen from it. */
-const SECURITY = /^(security|Security|Approvals|NewWorkspace|SafetyCodes|ServerAi|AgentDevices|sealedAsk|flow)-[\w-]+\.js$/;
+const SECURITY = /^(security|Security|Approvals|NewWorkspace|SafetyCodes|ServerAi|AgentDevices|Conversion|sealedAsk|flow)-[\w-]+\.js$/;
 
 const sizes = { wasm: 0, js: 0, canvas: 0, security: 0 };
 for (const path of files(root)) {

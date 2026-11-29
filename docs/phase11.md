@@ -78,6 +78,19 @@ Kept up to date as each step of §13 lands.
   the new key to it, as they do for a new member.
 - **Agent devices can't publish** (step 6): publishing makes a readable copy, which only the
   person's own devices make.
+- **A workspace being converted is `encrypted`, with `converting` saying which way** (step 7, §8),
+  rather than a `converting` state of its own: everything that treats a workspace as encrypted
+  does so from the start, and each document's own state says whether it's sealed yet. A device
+  subscribed the wrong way is told so (`Encrypted`, or the new `Standard`).
+- **Old copies of files go when the conversion ends** (step 7), not 14 days later: each page's
+  files are converted before its snapshot is, so nothing points at them by then.
+- **Agents move to the agent device only when their grant reaches just this workspace** (step 7).
+  A grant that reaches others too stays on the server's `/mcp`, which now names the agent device
+  for this one.
+- **Conversion runs in the apps** (step 7). The browser shows where it's up to, but a device that
+  holds the keys and has the pages does the work.
+- **Ask chats stay on the server until each person's device moves them** (step 7), into their own
+  sealed document, when it first sees the conversion.
 - **The Updates & analytics, Ask and search code on the server see encrypted documents as
   missing** (`store::load` answers nothing for them), and the search queue never takes one.
   Step 5 gave each its device-side version (§6), and the opt-in its routes: `ask/prompted`,
