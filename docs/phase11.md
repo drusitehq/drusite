@@ -25,6 +25,19 @@ Kept up to date as each step of §13 lands.
   compactor ever wrote `document_snapshots` and changed `document_updates`. Once a sealed
   snapshot passes every check, the push's own transaction finishes as the system. A new
   row-level policy lets only the system mark updates replaced.
+- **Key work travels in sync** (step 4). The server can't make a wrap or a key. When a device
+  that may share connects, it gets `KeyWork`: people waiting for a container's key, or a key due
+  to rotate. It answers with `ShareKeys` or `Rotate`, which the server checks: wraps only to people
+  with access, and a new epoch wrapped to exactly them. The first device online does it, so a
+  newcomer waits for one of them.
+- **Removing a member rotates every key of the workspace** (step 4), its own and each tree's,
+  rather than working out which trees they had. Taking someone off one page rotates only that
+  page's tree.
+- **A moved page's old log is deleted, not kept 14 days** (step 4), unlike a compacted one. It was
+  sealed under the key of where the page was, which people who just lost access hold.
+- **Opening an entry uses the container its header names** (step 4), when this device has that
+  key. A page another device just moved arrives under its new tree's key before this device has
+  caught up with the move.
 - **The memory budgets are 50 MB higher, for now** (asked for during step 4): idle RAM 300 MiB
   (500 on Linux CI) and the browser tab 98 MB. Linux CI was already measuring 444–452 MiB against
   450 on main. §12's "Idle RAM unchanged" still holds for what this phase adds.

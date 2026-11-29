@@ -490,6 +490,15 @@ export type Command =
 /**  Forgets every key this device holds. Answered with [`Response::Done`]. */
 { type: "e2eeForget" } | 
 /**
+ *  Moves a page in an end-to-end encrypted workspace (Private, Shared, or back to the
+ *  workspace), done by this device since the server can't. Answered with
+ *  [`Response::E2eeBody`]: the body for `ws/pages/<page>/move-sealed`. Nothing changes here
+ *  until the move comes back through sync.
+ */
+{ type: "e2eeMovePage"; page: PageId; to: MoveTarget; 
+/**  For `shared`: what every member may do (`editor` or `viewer`). */
+everyone: string | null } | 
+/**
  *  Everyone whose account keys this device knows, with safety codes. Answered with
  *  [`Response::E2eePeople`].
  */
@@ -1146,6 +1155,15 @@ export type Marks = {
 
 /**  The tabs of a meeting's notes. */
 export type MeetingPart = "summary" | "notes" | "transcript";
+
+/**  Where a page moves in an end-to-end encrypted workspace (docs/phase11.md §5.3). */
+export type MoveTarget = 
+/**  Every member's: the workspace's own tree. */
+"workspace" | 
+/**  A new tree of this person's own. */
+"private" | 
+/**  A new tree every member has too, so it can be shared with guests. */
+"shared";
 
 /**  What an import from Notion made, and what it couldn't carry over. */
 export type NotionReport = {

@@ -123,49 +123,110 @@ async fn keyed_members(conn: &mut PgConnection, ws: Uuid) -> Result<Vec<Uuid>, D
     .await?)
 }
 
-/// The key work `user`'s device can do for encrypted workspace `ws` now, if any.
-pub async fn work_for(
-    state: &AppState,
-    user: UserId,
+/// Who may hold `container`'s key, among people with encryption keys: the workspace's members for
+/// its own key; for a restricted tree, the people it's shared with (and every member, when it's
+/// shared with everyone).
+async fn access_list(
+    conn: &mut PgConnection,
     ws: Uuid,
-) -> Result<Option<KeyWork>, DocError> {
+    container: Uuid,
+) -> Result<Vec<Uuid>, DocError> {
+    if container == ws {
+        return keyed_members(conn, ws).await;
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT u FROM (
+             SELECT a.user_id AS u FROM page_access a WHERE a.tree_id = $2 AND a.user_id IS NOT NULL
+             UNION
+             SELECT m.user_id FROM workspace_members m
+             WHERE m.workspace_id = $1
+               AND EXISTS (SELECT 1 FROM page_access a WHERE a.tree_id = $2 AND a.user_id IS NULL)
+         ) people
+         WHERE EXISTS (SELECT 1 FROM e2ee_account_keys k WHERE k.user_id = people.u)
+         ORDER BY u",
+    )
+    .bind(ws)
+    .bind(container)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Whether `user` may give `container`'s key to others: whoever may invite, for the workspace's
+/// key; a member who can edit the tree, for a tree's (guests can't share further).
+async fn may_share_container(
+    conn: &mut PgConnection,
+    user: Uuid,
+    ws: Uuid,
+    container: Uuid,
+) -> Result<bool, DocError> {
+    if container == ws {
+        return may_share(conn, user, ws).await;
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = $1 AND m.user_id = $2)
+            AND EXISTS (SELECT 1 FROM page_access a
+                        WHERE a.tree_id = $3 AND a.role = 'editor'
+                          AND (a.user_id = $2 OR a.user_id IS NULL))",
+    )
+    .bind(ws)
+    .bind(user)
+    .bind(container)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// The containers of encrypted workspace `ws`: its own, and each restricted tree's.
+async fn containers(conn: &mut PgConnection, ws: Uuid) -> Result<Vec<Uuid>, DocError> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT container FROM e2ee_container_epochs WHERE workspace_id = $1 ORDER BY container",
+    )
+    .bind(ws)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// The key work `user`'s device can do for encrypted workspace `ws` now, if any.
+pub async fn work_for(state: &AppState, user: UserId, ws: Uuid) -> Result<Vec<KeyWork>, DocError> {
     let mut tx = state.db().as_system().await?;
     let me = *user.as_uuid();
-    let container = ws;
-    let Some((current, rotate)) = epoch(&mut tx, container).await? else {
-        return Ok(None);
-    };
-    if !holds(&mut tx, me, container, current).await? {
-        return Ok(None);
-    }
-    let members = keyed_members(&mut tx, ws).await?;
-    let mut waiting = Vec::new();
-    if !rotate && may_share(&mut tx, me, ws).await? {
-        let mut need = Vec::new();
-        for m in &members {
-            if !holds(&mut tx, *m, container, current).await? {
-                need.push(*m);
-            }
+    let mut out = Vec::new();
+    for container in containers(&mut tx, ws).await? {
+        let Some((current, rotate)) = epoch(&mut tx, container).await? else {
+            continue;
+        };
+        if !holds(&mut tx, me, container, current).await? {
+            continue;
         }
-        waiting = account_keys(&mut tx, &need).await?;
+        let people = access_list(&mut tx, ws, container).await?;
+        let mut waiting = Vec::new();
+        if !rotate && may_share_container(&mut tx, me, ws, container).await? {
+            let mut need = Vec::new();
+            for p in &people {
+                if !holds(&mut tx, *p, container, current).await? {
+                    need.push(*p);
+                }
+            }
+            waiting = account_keys(&mut tx, &need).await?;
+        }
+        let keep = if rotate {
+            account_keys(&mut tx, &people).await?
+        } else {
+            Vec::new()
+        };
+        if waiting.is_empty() && !rotate {
+            continue;
+        }
+        out.push(KeyWork {
+            workspace: ws.as_bytes().to_vec(),
+            container: container.as_bytes().to_vec(),
+            epoch: u32::try_from(current).unwrap_or_default(),
+            waiting,
+            rotate,
+            keep,
+        });
     }
-    let keep = if rotate {
-        account_keys(&mut tx, &members).await?
-    } else {
-        Vec::new()
-    };
     tx.commit().await?;
-    if waiting.is_empty() && !rotate {
-        return Ok(None);
-    }
-    Ok(Some(KeyWork {
-        workspace: ws.as_bytes().to_vec(),
-        container: container.as_bytes().to_vec(),
-        epoch: u32::try_from(current).unwrap_or_default(),
-        waiting,
-        rotate,
-        keep,
-    }))
+    Ok(out)
 }
 
 /// The newest account version of `user`, if they have keys.
@@ -189,24 +250,27 @@ pub async fn share(
     let ws = Uuid::from_slice(&s.workspace).map_err(|_| bad("IDs are 16 bytes"))?;
     let mut tx = state.db().as_system().await?;
     let me = *user.as_uuid();
-    if !may_share(&mut tx, me, ws).await? {
-        return Err(DocError::Forbidden);
-    }
-    let Some((current, rotate)) = epoch(&mut tx, ws).await? else {
-        return Err(DocError::NotFound);
-    };
-    if rotate {
-        return Err(DocError::StaleEpoch);
-    }
-    let members = keyed_members(&mut tx, ws).await?;
+    let known = containers(&mut tx, ws).await?;
     let mut given = Vec::new();
     for k in &s.keys {
+        let container = Uuid::from_slice(&k.container).map_err(|_| bad("IDs are 16 bytes"))?;
         let to = Uuid::from_slice(&k.user).map_err(|_| bad("IDs are 16 bytes"))?;
-        if k.container != ws.as_bytes() || i64::from(k.epoch) != i64::from(current) {
+        if !known.contains(&container) {
+            return Err(DocError::NotFound);
+        }
+        if !may_share_container(&mut tx, me, ws, container).await? {
+            return Err(DocError::Forbidden);
+        }
+        let Some((current, rotate)) = epoch(&mut tx, container).await? else {
+            return Err(DocError::NotFound);
+        };
+        if rotate || i64::from(k.epoch) != i64::from(current) {
             return Err(DocError::StaleEpoch);
         }
-        if !members.contains(&to) || k.wrapped.len() != WRAPPED_LEN {
-            return Err(bad("that isn't a wrap for a member of this workspace"));
+        if !access_list(&mut tx, ws, container).await?.contains(&to)
+            || k.wrapped.len() != WRAPPED_LEN
+        {
+            return Err(bad("that isn't a wrap for someone with access"));
         }
         if account_version(&mut tx, to).await? != i32::try_from(k.account_version).ok() {
             return Err(bad("the wrap is for another version of their keys"));
@@ -214,9 +278,10 @@ pub async fn share(
         let inserted = sqlx::query(
             "INSERT INTO e2ee_container_keys
                  (workspace_id, container, epoch, user_id, account_version, wrapped, wrapped_by)
-             VALUES ($1, $1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
+             VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING",
         )
         .bind(ws)
+        .bind(container)
         .bind(current)
         .bind(to)
         .bind(i32::try_from(k.account_version).unwrap_or_default())
@@ -242,10 +307,10 @@ pub async fn rotate(
 ) -> Result<Vec<Uuid>, DocError> {
     let ws = Uuid::from_slice(&r.workspace).map_err(|_| bad("IDs are 16 bytes"))?;
     let container = Uuid::from_slice(&r.container).map_err(|_| bad("IDs are 16 bytes"))?;
-    if container != ws {
-        return Err(bad("restricted trees rotate with their own keys"));
-    }
     let mut tx = state.db().as_system().await?;
+    if !containers(&mut tx, ws).await?.contains(&container) {
+        return Err(DocError::NotFound);
+    }
     let me = *user.as_uuid();
     let Some((current, _)) = epoch(&mut tx, container).await? else {
         return Err(DocError::NotFound);
@@ -259,7 +324,7 @@ pub async fn rotate(
     if r.chain.len() < 2 + 24 + 32 + 16 {
         return Err(bad("a new epoch seals the one before it"));
     }
-    let members = keyed_members(&mut tx, ws).await?;
+    let members = access_list(&mut tx, ws, container).await?;
     let mut wrapped_to: Vec<Uuid> = Vec::new();
     for k in &r.keys {
         let to = Uuid::from_slice(&k.user).map_err(|_| bad("IDs are 16 bytes"))?;
@@ -278,9 +343,7 @@ pub async fn rotate(
     wrapped_to.dedup();
     if wrapped_to != members {
         // Everyone who keeps access, and nobody else.
-        return Err(bad(
-            "the new key must go to exactly the workspace's members",
-        ));
+        return Err(bad("the new key must go to exactly the people with access"));
     }
     let epoch = i32::try_from(r.epoch).map_err(|_| bad("too far"))?;
     sqlx::query(
@@ -317,12 +380,27 @@ pub async fn rotate(
 /// Someone lost access to `ws` (removed, or a device of theirs was): its key is due to be
 /// replaced. Inside the caller's (system) transaction. Returns whether `ws` is encrypted.
 pub async fn rotation_due(conn: &mut PgConnection, ws: Uuid) -> Result<bool, DocError> {
+    // Its own key and every restricted tree's: whoever lost access may have had any of them.
+    let done = sqlx::query(
+        "UPDATE e2ee_container_epochs e SET rotation_due = true
+         WHERE e.workspace_id = $1
+           AND e.epoch = (SELECT max(epoch) FROM e2ee_container_epochs x WHERE x.container = e.container)",
+    )
+    .bind(ws)
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Someone lost access to one restricted tree: its key is due to be replaced. Returns whether it
+/// has keys (it's in an encrypted workspace).
+pub async fn tree_rotation_due(conn: &mut PgConnection, tree: Uuid) -> Result<bool, DocError> {
     let done = sqlx::query(
         "UPDATE e2ee_container_epochs SET rotation_due = true
          WHERE container = $1
            AND epoch = (SELECT max(epoch) FROM e2ee_container_epochs WHERE container = $1)",
     )
-    .bind(ws)
+    .bind(tree)
     .execute(&mut *conn)
     .await?;
     Ok(done.rows_affected() > 0)

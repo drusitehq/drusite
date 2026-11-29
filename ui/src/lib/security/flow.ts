@@ -191,3 +191,24 @@ export function pause(ms: number, signal?: AbortSignal): Promise<void> {
     });
   });
 }
+
+/** Whether the open workspace is end-to-end encrypted. */
+export async function openIsEncrypted(client: CoreClient): Promise<boolean> {
+  const list = await client.listWorkspaces();
+  return list.some((w) => w.current && w.encrypted);
+}
+
+/**
+ * Moves a page in an encrypted workspace (§5.3): this device makes the move and seals it, and the
+ * server applies it. `shared` makes a tree every member has too (`everyone` says how), for
+ * sharing with guests.
+ */
+export async function movePage(
+  client: CoreClient,
+  page: string,
+  to: "workspace" | "private" | "shared",
+  everyone: "editor" | "viewer" | null = null,
+): Promise<void> {
+  const r = await client.e2ee({ type: "e2eeMovePage", page, to, everyone }, "e2eeBody");
+  await client.api("POST", `ws/pages/${page}/move-sealed`, JSON.parse(r.body));
+}

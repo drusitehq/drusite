@@ -92,6 +92,7 @@ struct Subscription {
     peers: i64,
     /// End-to-end encrypted: entries are sealed, and keys and certificates go with them.
     encrypted: bool,
+    kind: DocKind,
     /// The last snapshot this device was told of (its `through_seq`), for an encrypted document.
     compacted_seen: i64,
 }
@@ -326,6 +327,7 @@ impl Connection {
                 writable: opened.writable && self.can_write,
                 peers: 0,
                 encrypted: opened.encrypted,
+                kind,
                 compacted_seen: 0,
             },
         );
@@ -371,8 +373,11 @@ impl Connection {
         // An encrypted workspace's own document: any key work this device can do.
         if opened.encrypted && doc == workspace {
             match super::keywork::work_for(&self.state, self.user, workspace).await {
-                Ok(Some(work)) => self.send(&ServerMessage::new(Body::KeyWork(work))).await?,
-                Ok(None) => {}
+                Ok(work) => {
+                    for w in work {
+                        self.send(&ServerMessage::new(Body::KeyWork(w))).await?;
+                    }
+                }
                 Err(e) => {
                     tracing::error!(%workspace, error = %e, "key work for an encrypted workspace")
                 }
@@ -409,11 +414,7 @@ impl Connection {
         }
         let workspace = sub.workspace;
         if sub.encrypted {
-            let kind = if doc == workspace {
-                DocKind::Workspace
-            } else {
-                DocKind::Page
-            };
+            let kind = sub.kind;
             let stored = async {
                 let mut tx = self.state.db().as_user(self.user).await?;
                 let stored = super::sealed::append(

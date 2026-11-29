@@ -275,6 +275,9 @@ impl Core {
                 crate::e2ee::forget(&mut self.store)?;
                 Ok(Response::Done)
             }
+            Command::E2eeMovePage { page, to, everyone } => Ok(Response::E2eeBody {
+                body: self.e2ee_move(page, to, everyone.as_deref())?.to_string(),
+            }),
             Command::E2eePeople => Ok(Response::E2eePeople {
                 people: crate::e2ee::people(&self.store)?,
             }),

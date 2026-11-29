@@ -15,6 +15,7 @@ pub mod config;
 pub mod crypto;
 pub mod db;
 pub mod e2ee;
+mod e2ee_moves;
 pub mod health;
 pub mod keys;
 pub mod mcp;

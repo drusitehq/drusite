@@ -91,14 +91,16 @@ impl Device {
         // As the apps' supervisor does: reconnect when the server ends the connection (it does
         // when someone's access or keys change, so devices look again).
         self.task = Some(tokio::spawn(async move {
-            let mut join = join;
             loop {
+                // Joining until the workspace is here, as the supervisor works it out each time.
+                let here = core.lock().unwrap().workspace_id();
+                let joining = join.filter(|w| *w != here);
                 let _ = drusite_core::sync::net::run(
                     Arc::clone(&core),
                     &server,
                     &access,
                     &key,
-                    join.take(),
+                    joining,
                     now(),
                 )
                 .await;
@@ -1027,4 +1029,251 @@ async fn a_member_gets_the_key_from_a_device_and_removing_them_replaces_it() {
     mac.disconnect();
     laptop.disconnect();
     phone.disconnect();
+}
+
+impl Device {
+    /// What the account supervisor does on every connection: fetch the trees, keep those.
+    async fn refresh_trees(&self, ws: WorkspaceId) {
+        let list = self
+            .ok("GET", &format!("api/v1/workspaces/{ws}/trees"), None)
+            .await;
+        let trees: Vec<drusite_core::trees::TreeAccess> = serde_json::from_value(list).unwrap();
+        self.core.lock().unwrap().set_trees(&trees).unwrap();
+    }
+
+    fn titles(&self) -> Vec<String> {
+        let Response::Pages { pages } = self.handle(Command::ListPages) else {
+            panic!()
+        };
+        pages.into_iter().map(|p| p.title).collect()
+    }
+
+    /// Moves a page as the apps do in an encrypted workspace: the device makes it, the server
+    /// applies it.
+    async fn move_page(
+        &self,
+        ws: WorkspaceId,
+        page: PageId,
+        to: drusite_core::trees::MoveTarget,
+    ) -> (u16, Value) {
+        let body = self.body(Command::E2eeMovePage {
+            page,
+            to,
+            everyone: Some("editor".into()),
+        });
+        self.api(
+            "POST",
+            &format!("api/v1/workspaces/{ws}/pages/{page}/move-sealed"),
+            Some(body),
+        )
+        .await
+    }
+}
+
+/// The containers a document's stored entries are sealed under.
+async fn containers_of(pool: &sqlx::PgPool, doc: PageId) -> Vec<uuid::Uuid> {
+    let mut rows: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT data FROM document_updates WHERE doc_id = $1")
+            .bind(doc.as_uuid())
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    rows.extend(
+        sqlx::query_scalar::<_, Vec<u8>>("SELECT data FROM document_snapshots WHERE doc_id = $1")
+            .bind(doc.as_uuid())
+            .fetch_all(pool)
+            .await
+            .unwrap(),
+    );
+    let mut out: Vec<uuid::Uuid> = rows
+        .iter()
+        .map(|d| {
+            uuid::Uuid::from_bytes(
+                drusite_e2ee::entry::ParsedEntry::parse(d)
+                    .unwrap()
+                    .header
+                    .container,
+            )
+        })
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn private_and_shared_pages_in_an_encrypted_workspace() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let sam = account(&server.state, "sam@example.com").await;
+    let alex = account(&server.state, "alex@example.com").await;
+    let gus = account(&server.state, "gus@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    let mut laptop = Device::new(&server, alex, "Laptop").await;
+    set_up(&laptop).await;
+    let tablet = Device::new(&server, gus, "Tablet").await;
+    set_up(&tablet).await;
+
+    mac.handle(Command::CreateWorkspace {
+        name: "Team".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let secret = mac.create_page("Secret plan");
+    mac.type_text(secret, "surprise party");
+    let shared = mac.create_page("Guest list");
+    mac.type_text(shared, "bring cake");
+    mac.connect(None);
+    eventually_db("both pages on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM documents WHERE id = ANY($1)")
+                .bind(vec![*secret.as_uuid(), *shared.as_uuid()])
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                == 2
+        }
+    })
+    .await;
+    // Alex joins, and gets the workspace's key from Sam's Mac.
+    let (_, invited) = mac
+        .api(
+            "POST",
+            &format!("api/v1/workspaces/{ws}/invites"),
+            Some(json!({"emails": ["alex@example.com"], "role": "editor"})),
+        )
+        .await;
+    let link = invited[0]["link"].as_str().unwrap().to_owned();
+    assert_eq!(
+        join(&server.url, &browser(&server.state, alex).await, &link).await,
+        200
+    );
+    laptop.connect(Some(ws));
+    eventually("both pages on Alex's laptop", || {
+        laptop.text(secret).is_some_and(|t| t.contains("party"))
+            && laptop.text(shared).is_some_and(|t| t.contains("cake"))
+    })
+    .await;
+
+    // Sam moves the secret page to Private: the device makes the move, the server applies it.
+    let (status, moved) = mac
+        .move_page(ws, secret, drusite_core::trees::MoveTarget::Private)
+        .await;
+    assert_eq!(status, 200, "{moved}");
+    let tree = uuid::Uuid::parse_str(moved["tree"].as_str().unwrap()).unwrap();
+    // On the server, the page is now only under the private tree's key: its old log is gone.
+    assert_eq!(containers_of(&pool, secret).await, vec![tree]);
+    let wraps: Vec<uuid::Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM e2ee_container_keys WHERE container = $1")
+            .bind(tree)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(wraps, vec![*sam.as_uuid()]);
+
+    // Sam's devices keep it, in Private; Alex's loses it.
+    mac.refresh_trees(ws).await;
+    eventually("the page in Sam's Private", || {
+        mac.titles().contains(&"Secret plan".to_owned())
+            && mac.text(secret).is_some_and(|t| t.contains("party"))
+    })
+    .await;
+    laptop.refresh_trees(ws).await;
+    eventually("the page gone from Alex's laptop", || {
+        !laptop.titles().contains(&"Secret plan".to_owned())
+    })
+    .await;
+    // Sam keeps writing in it, under the tree's key.
+    mac.type_text(secret, " on saturday");
+    eventually_db("an edit sealed under the tree's key", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM document_updates WHERE doc_id = $1")
+                .bind(secret.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                > 0
+        }
+    })
+    .await;
+    assert_eq!(containers_of(&pool, secret).await, vec![tree]);
+
+    // The guest list goes to a tree every member has, and is shared with Gus, a guest. Sam's Mac
+    // gives both of them the tree's key.
+    let (status, moved) = mac
+        .move_page(ws, shared, drusite_core::trees::MoveTarget::Shared)
+        .await;
+    assert_eq!(status, 200, "{moved}");
+    let shared_tree = uuid::Uuid::parse_str(moved["tree"].as_str().unwrap()).unwrap();
+    let (status, invited) = mac
+        .api(
+            "POST",
+            &format!("api/v1/workspaces/{ws}/invites"),
+            Some(json!({"emails": ["gus@example.com"], "role": "editor", "page": shared.to_string()})),
+        )
+        .await;
+    assert_eq!(status, 200, "{invited}");
+    let link = invited[0]["link"].as_str().unwrap().to_owned();
+    assert_eq!(
+        join(&server.url, &browser(&server.state, gus).await, &link).await,
+        200
+    );
+    eventually_db("the shared tree's key for Alex and Gus", || {
+        let pool = pool.clone();
+        async move {
+            let mut who: Vec<uuid::Uuid> =
+                sqlx::query_scalar("SELECT user_id FROM e2ee_container_keys WHERE container = $1")
+                    .bind(shared_tree)
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap();
+            who.sort_unstable();
+            let mut want = vec![*sam.as_uuid(), *alex.as_uuid(), *gus.as_uuid()];
+            want.sort_unstable();
+            who == want
+        }
+    })
+    .await;
+    laptop.refresh_trees(ws).await;
+    eventually("the guest list on Alex's laptop, from its tree", || {
+        laptop.text(shared).is_some_and(|t| t.contains("cake"))
+    })
+    .await;
+    assert_eq!(mac.quarantined() + laptop.quarantined(), 0);
+    let _ = &tablet;
+
+    // Taking Gus off the page replaces the tree's key, for Sam and Alex only.
+    let (status, _) = mac
+        .api(
+            "DELETE",
+            &format!("api/v1/workspaces/{ws}/pages/{shared}/access/{gus}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, 200);
+    eventually_db("the shared tree at epoch 2, without Gus", || {
+        let pool = pool.clone();
+        async move {
+            let mut who: Vec<uuid::Uuid> = sqlx::query_scalar(
+                "SELECT user_id FROM e2ee_container_keys WHERE container = $1 AND epoch = 2",
+            )
+            .bind(shared_tree)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            who.sort_unstable();
+            let mut want = vec![*sam.as_uuid(), *alex.as_uuid()];
+            want.sort_unstable();
+            who == want
+        }
+    })
+    .await;
+    mac.disconnect();
+    laptop.disconnect();
 }

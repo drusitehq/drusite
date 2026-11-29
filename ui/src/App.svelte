@@ -98,10 +98,18 @@
     if (account.phase === "online") void sendViews();
   });
 
-  /** Moves a page into the person's Private, or back to everyone in the workspace (the server does it). */
+  /**
+   * Moves a page into the person's Private, or back to everyone in the workspace: the server does
+   * it, or in an end-to-end encrypted workspace this device does (docs/phase11.md §5.3).
+   */
   async function moveSection(id: PageId, to: "private" | "workspace") {
     try {
-      await client.api("POST", `ws/pages/${id}/move`, { to });
+      if (workspaces.find((w) => w.current)?.encrypted) {
+        const flow = await import("./lib/security/flow");
+        await flow.movePage(client, id, to);
+      } else {
+        await client.api("POST", `ws/pages/${id}/move`, { to });
+      }
     } catch (e) {
       show(e);
     }

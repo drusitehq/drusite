@@ -421,7 +421,14 @@ impl Core {
                         create
                     } else {
                         sealer
-                            .seal(ws.as_uuid(), &doc, kind, &create, None)
+                            .seal(
+                                ws.as_uuid(),
+                                &self.container_of(doc),
+                                &doc,
+                                kind,
+                                &create,
+                                None,
+                            )
                             .map_err(|e| Error::Corrupt(e.message))?
                     };
                     let keys = if kind == WireKind::Workspace && !state.on_server {
@@ -467,7 +474,7 @@ impl Core {
     }
 
     /// A page's snapshot and the version it holds, if this device has the page.
-    fn page_snapshot(&self, id: PageId) -> Result<Option<(Vec<u8>, VersionVector)>> {
+    pub(crate) fn page_snapshot(&self, id: PageId) -> Result<Option<(Vec<u8>, VersionVector)>> {
         if let Some(open) = self.open.get(&id) {
             return Ok(Some((open.page.export_snapshot()?, open.page.version())));
         }
@@ -476,6 +483,19 @@ impl Core {
         }
         let (page, _) = self.store.load_page(id)?;
         Ok(Some((page.export_snapshot()?, page.version())))
+    }
+
+    /// The container a document of the open workspace is sealed under (docs/phase11.md §3.1): a
+    /// restricted tree's key for the tree and the pages listed in it, the workspace's otherwise.
+    pub(crate) fn container_of(&self, doc: Uuid) -> Uuid {
+        let ws = *self.workspace.id().as_uuid();
+        let as_tree = WorkspaceId::from_uuid(doc);
+        if self.workspace.tree_ids().contains(&as_tree) {
+            return doc;
+        }
+        self.workspace
+            .tree_of(PageId::from_uuid(doc))
+            .map_or(ws, |t| *t.as_uuid())
     }
 
     /// How many encrypted entries didn't check out and weren't applied since the app started
@@ -581,7 +601,7 @@ impl Core {
                 let update = if encrypted {
                     let Some(sealer) = &sealer else { continue };
                     sealer
-                        .seal(&ws, &doc, kind, &updates, None)
+                        .seal(&ws, &self.container_of(doc), &doc, kind, &updates, None)
                         .map_err(|e| Error::Corrupt(e.message))?
                 } else {
                     updates
@@ -608,6 +628,7 @@ impl Core {
             let sealed = sealer
                 .seal(
                     &ws,
+                    &self.container_of(doc),
                     &doc,
                     kind,
                     &snapshot,

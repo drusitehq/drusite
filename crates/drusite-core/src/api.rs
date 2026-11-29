@@ -159,6 +159,16 @@ pub enum Command {
     },
     /// Forgets every key this device holds. Answered with [`Response::Done`].
     E2eeForget,
+    /// Moves a page in an end-to-end encrypted workspace (Private, Shared, or back to the
+    /// workspace), done by this device since the server can't. Answered with
+    /// [`Response::E2eeBody`]: the body for `ws/pages/<page>/move-sealed`. Nothing changes here
+    /// until the move comes back through sync.
+    E2eeMovePage {
+        page: PageId,
+        to: crate::trees::MoveTarget,
+        /// For `shared`: what every member may do (`editor` or `viewer`).
+        everyone: Option<String>,
+    },
     /// Everyone whose account keys this device knows, with safety codes. Answered with
     /// [`Response::E2eePeople`].
     E2eePeople,

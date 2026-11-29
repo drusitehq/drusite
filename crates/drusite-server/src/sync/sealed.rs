@@ -45,10 +45,22 @@ pub fn kind_byte(kind: DocKind) -> u8 {
     kind as u8
 }
 
-/// The container a document of `workspace` is sealed under. Restricted trees come later (step
-/// 4 of the plan); until then an encrypted workspace's documents are all its own.
-fn container_of(workspace: Uuid) -> Uuid {
-    workspace
+/// The container a document is sealed under (§3.1): a restricted tree's own key for the tree
+/// document and the pages listed in it, the workspace's for everything else.
+pub async fn container_of(
+    conn: &mut PgConnection,
+    doc: Uuid,
+    workspace: Uuid,
+) -> Result<Uuid, DocError> {
+    let found: Option<Uuid> = sqlx::query_scalar(
+        "SELECT CASE WHEN kind = 'tree' THEN id ELSE coalesce(tree_id, workspace_id) END
+         FROM documents WHERE id = $1 AND workspace_id = $2",
+    )
+    .bind(doc)
+    .bind(workspace)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(found.unwrap_or(workspace))
 }
 
 /// The container's current epoch.
@@ -98,7 +110,7 @@ pub async fn check<'a>(
     if h.document_kind != kind_byte(kind) {
         return Err(bad("the entry is for another kind of document"));
     }
-    let container = container_of(workspace);
+    let container = container_of(conn, doc, workspace).await?;
     if h.container != *container.as_bytes() {
         return Err(bad("the entry is sealed for another container"));
     }
@@ -463,6 +475,54 @@ pub async fn compacted_notice(
         header: header.to_vec(),
         sealed_version: sealed.to_vec(),
     }))
+}
+
+/// Makes a container's first key (a new restricted tree's): epoch 1, wrapped to its creator.
+pub async fn create_container_key(
+    conn: &mut PgConnection,
+    user: UserId,
+    grant: Option<Uuid>,
+    workspace: Uuid,
+    container: Uuid,
+    key: &ContainerKey,
+) -> Result<(), DocError> {
+    if key.container != container.as_bytes() || key.epoch != 1 || !key.chain.is_empty() {
+        return Err(bad("a new container's first key is its own, at epoch 1"));
+    }
+    if key.wrapped.len() != 2 + drusite_e2ee::wrap::ENCAPPED_LEN + 32 + 16 {
+        return Err(bad("that isn't a wrapped key"));
+    }
+    let version: Option<i32> =
+        sqlx::query_scalar("SELECT max(version) FROM e2ee_account_keys WHERE user_id = $1")
+            .bind(user.as_uuid())
+            .fetch_one(&mut *conn)
+            .await?;
+    if version.and_then(|v| u32::try_from(v).ok()) != Some(key.account_version) {
+        return Err(bad(
+            "the key is wrapped to another version of your account's keys",
+        ));
+    }
+    sqlx::query(
+        "INSERT INTO e2ee_container_epochs (workspace_id, container, epoch) VALUES ($1, $2, 1)",
+    )
+    .bind(workspace)
+    .bind(container)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO e2ee_container_keys
+             (workspace_id, container, epoch, user_id, account_version, wrapped, wrapped_by)
+         VALUES ($1, $2, 1, $3, $4, $5, $6)",
+    )
+    .bind(workspace)
+    .bind(container)
+    .bind(user.as_uuid())
+    .bind(i32::try_from(key.account_version).unwrap_or_default())
+    .bind(&key.wrapped)
+    .bind(grant)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 /// Makes a new encrypted workspace's first key: epoch 1, wrapped to its creator.

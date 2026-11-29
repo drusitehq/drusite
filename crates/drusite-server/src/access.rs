@@ -35,6 +35,10 @@ pub fn routes() -> Router<AppState> {
             patch(set_person).delete(remove_person),
         )
         .route("/api/v1/workspaces/{ws}/pages/{page}/move", post(move_page))
+        .route(
+            "/api/v1/workspaces/{ws}/pages/{page}/move-sealed",
+            post(crate::e2ee_moves::move_sealed),
+        )
 }
 
 fn internal(e: impl std::fmt::Display) -> AuthError {
@@ -185,8 +189,22 @@ pub(crate) async fn changed(state: &AppState, ws: Uuid, page: Uuid) {
     }
 }
 
+/// Whether `ws` is end-to-end encrypted.
+pub(crate) async fn is_encrypted(state: &AppState, ws: Uuid) -> Result<bool, AuthError> {
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    let encrypted: bool = sqlx::query_scalar(
+        "SELECT coalesce((SELECT encryption = 'encrypted' FROM workspaces WHERE id = $1), false)",
+    )
+    .bind(ws)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    Ok(encrypted)
+}
+
 /// The asker's role in the workspace, if a member; whether they're a guest.
-async fn standing(
+pub(crate) async fn standing(
     state: &AppState,
     user: UserId,
     ws: Uuid,
@@ -219,7 +237,7 @@ async fn standing(
 
 /// A person's role in a tree, as the system sees it: through a row naming them, or as a member
 /// when the tree is shared with everyone.
-async fn tree_role(
+pub(crate) async fn tree_role(
     conn: &mut PgConnection,
     tree: Uuid,
     user: UserId,
@@ -460,11 +478,20 @@ async fn set_everyone(
             "only people who can edit this page can share it",
         ));
     }
-    sqlx::query("DELETE FROM page_access WHERE tree_id = $1 AND user_id IS NULL")
+    let narrowed = sqlx::query("DELETE FROM page_access WHERE tree_id = $1 AND user_id IS NULL")
         .bind(tree)
         .execute(&mut *tx)
         .await
-        .map_err(internal)?;
+        .map_err(internal)?
+        .rows_affected()
+        > 0
+        && wanted.is_none();
+    if narrowed {
+        // Members lost it: in an encrypted workspace, its key is replaced.
+        crate::sync::keywork::tree_rotation_due(&mut tx, tree)
+            .await
+            .map_err(internal)?;
+    }
     if let Some(r) = wanted {
         sqlx::query("INSERT INTO page_access (tree_id, workspace_id, user_id, role, added_by) VALUES ($1, $2, NULL, $3, $4)")
             .bind(tree)
@@ -529,6 +556,11 @@ async fn remove_person(
         .bind(tree)
         .bind(user)
         .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    // In an encrypted workspace, the tree's key is replaced so they can't read what's written
+    // from now on (docs/phase11.md §5.5).
+    crate::sync::keywork::tree_rotation_due(&mut tx, tree)
         .await
         .map_err(internal)?;
     // A guest with nothing left in the workspace isn't its guest any more.
@@ -606,6 +638,14 @@ pub(crate) async fn move_to(
     target: Target,
 ) -> Result<Option<Uuid>, AuthError> {
     let (role, _) = standing(state, user, ws).await?;
+    if is_encrypted(state, ws).await? {
+        // The server can't edit an encrypted workspace's documents: the device moves the page
+        // itself (`move-sealed`).
+        return Err(AuthError::bad(
+            "encrypted_move",
+            "this workspace is end-to-end encrypted: your device moves pages in it",
+        ));
+    }
     if !matches!(role, Some(Role::Owner | Role::Editor)) {
         return Err(AuthError::Forbidden(
             "may_not_move",

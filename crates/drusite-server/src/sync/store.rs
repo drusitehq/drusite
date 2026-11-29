@@ -232,11 +232,6 @@ pub async fn open_with(
         if !sealing.encrypted {
             return Err(DocError::Encrypted);
         }
-        if kind == DocKind::Tree || tree.is_some() {
-            return Err(DocError::Invalid(
-                "restricted pages in encrypted workspaces come in a later version".to_owned(),
-            ));
-        }
     } else if sealing.encrypted && !(ws_encrypted.is_none() && kind == DocKind::Workspace) {
         return Err(DocError::Invalid(
             "this workspace isn't end-to-end encrypted".to_owned(),
@@ -286,31 +281,49 @@ pub async fn open_with(
                 if !writable {
                     return Err(DocError::Forbidden);
                 }
-                check_first_snapshot(doc, kind, create)?;
+                if !sealing.encrypted {
+                    check_first_snapshot(doc, kind, create)?;
+                }
                 let inserted = sqlx::query(
-                    "INSERT INTO documents (id, workspace_id, kind, created_by, tree_id)
-                     VALUES ($1, $2, 'page', $3, $4) ON CONFLICT DO NOTHING",
+                    "INSERT INTO documents (id, workspace_id, kind, created_by, tree_id, encrypted)
+                     VALUES ($1, $2, 'page', $3, $4, $5) ON CONFLICT DO NOTHING",
                 )
                 .bind(doc)
                 .bind(workspace)
                 .bind(user.as_uuid())
                 .bind(t)
+                .bind(sealing.encrypted)
                 .execute(&mut *tx)
                 .await?;
                 if inserted.rows_affected() == 0 {
                     return Err(DocError::Forbidden);
                 }
-                append_as(
-                    state,
-                    &mut tx,
-                    user,
-                    writer,
-                    doc,
-                    workspace,
-                    create,
-                    Some(origin),
-                )
-                .await?;
+                if sealing.encrypted {
+                    // Sealed under the tree's own key: `sealed::check` looks up the container.
+                    super::sealed::append(
+                        &mut tx,
+                        user,
+                        writer,
+                        doc,
+                        workspace,
+                        kind,
+                        create,
+                        Some(origin),
+                    )
+                    .await?;
+                } else {
+                    append_as(
+                        state,
+                        &mut tx,
+                        user,
+                        writer,
+                        doc,
+                        workspace,
+                        create,
+                        Some(origin),
+                    )
+                    .await?;
+                }
                 true
             }
         };
@@ -325,7 +338,7 @@ pub async fn open_with(
             writable,
             created,
             version: version.unwrap_or_default(),
-            encrypted: false,
+            encrypted: sealing.encrypted,
         });
     }
     let created = match existing.map(|(w, k, _)| (w, k)) {

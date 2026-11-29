@@ -232,6 +232,16 @@ impl<'a> ParsedEntry<'a> {
     }
 }
 
+/// Reads a header on its own (as [`ParsedEntry::detached_version`] gives it), without any key:
+/// which container and epoch the snapshot is sealed under.
+pub fn read_header(header_bytes: &[u8]) -> Result<EntryHeader> {
+    let body = check_version(header_bytes, "entry header")?;
+    let mut r = Reader::new(body, "entry header");
+    let header = EntryHeader::decode(&mut r)?;
+    r.finish()?;
+    Ok(header)
+}
+
 /// Opens a snapshot's version vector from what [`ParsedEntry::detached_version`] gave the
 /// server. It opens only with the document's key and only with that snapshot's header, so the
 /// server can't pass off another snapshot's vector. (A member holding the key could forge one;

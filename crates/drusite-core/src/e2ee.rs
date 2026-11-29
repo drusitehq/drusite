@@ -1204,6 +1204,7 @@ impl Sealer {
     pub(crate) fn seal(
         &self,
         ws: &Uuid,
+        container: &Uuid,
         doc: &Uuid,
         kind: drusite_proto::DocKind,
         loro: &[u8],
@@ -1211,10 +1212,14 @@ impl Sealer {
     ) -> Result<Vec<u8>, ApiError> {
         use drusite_e2ee::entry::{EntryHeader, EntryKind, seal_entry};
         let (epoch, container_key) = self
-            .current(ws)
-            .ok_or_else(|| invalid("this workspace's key isn't on this device yet"))?;
-        let doc_key =
-            drusite_e2ee::key::document_key(&container_key, ws.as_bytes(), epoch, doc.as_bytes());
+            .current(container)
+            .ok_or_else(|| invalid("this key isn't on this device yet"))?;
+        let doc_key = drusite_e2ee::key::document_key(
+            &container_key,
+            container.as_bytes(),
+            epoch,
+            doc.as_bytes(),
+        );
         // A snapshot carries everyone's changes, already registered through their updates, so it
         // declares none; an update declares the peers whose changes it brings.
         let peers = match snapshot {
@@ -1231,7 +1236,7 @@ impl Sealer {
             workspace: *ws.as_bytes(),
             document: *doc.as_bytes(),
             document_kind: kind as u8,
-            container: *ws.as_bytes(),
+            container: *container.as_bytes(),
             epoch,
             device: self.held.device,
             through_seq: snapshot.map_or(0, |(t, _)| t),
@@ -1263,9 +1268,12 @@ impl Sealer {
         use drusite_e2ee::entry::{EntryKind, ParsedEntry};
         let entry = ParsedEntry::parse(bytes).map_err(|e| OpenError::Bad(e.to_string()))?;
         let h = &entry.header;
+        // The container is the header's: a page that moved to a tree (or back) is sealed under
+        // the key of where it is, which this device may not have caught up with. Opening needs
+        // that container's key, and the seal is bound to it.
+        let container = Uuid::from_bytes(h.container);
         if h.workspace != *ws.as_bytes()
             || h.document != *doc.as_bytes()
-            || h.container != *ws.as_bytes()
             || h.document_kind != kind as u8
         {
             return Err(OpenError::Bad("sealed for another document".to_owned()));
@@ -1282,12 +1290,12 @@ impl Sealer {
         let key = self
             .containers
             .keys
-            .get(&ws.to_string())
+            .get(&container.to_string())
             .and_then(|e| e.get(&h.epoch))
             .ok_or(OpenError::NoKey)?;
         let doc_key = drusite_e2ee::key::document_key(
             &SymKey::from_bytes(*key),
-            ws.as_bytes(),
+            container.as_bytes(),
             h.epoch,
             doc.as_bytes(),
         );
@@ -1314,25 +1322,24 @@ impl Sealer {
         header: &[u8],
         sealed: &[u8],
     ) -> Option<Vec<u8>> {
-        // The header names the epoch; try the key of each epoch this device has, newest first.
-        let epochs = self.containers.keys.get(&ws.to_string())?;
-        let mut sorted: Vec<(&u32, &[u8; 32])> = epochs.iter().collect();
-        sorted.sort_by(|a, b| b.0.cmp(a.0));
-        for (epoch, key) in sorted {
-            let doc_key = drusite_e2ee::key::document_key(
-                &SymKey::from_bytes(*key),
-                ws.as_bytes(),
-                *epoch,
-                doc.as_bytes(),
-            );
-            if let Ok((h, v)) = drusite_e2ee::entry::open_detached_version(&doc_key, header, sealed)
-                && h.document == *doc.as_bytes()
-                && h.epoch == *epoch
-            {
-                return Some(v);
-            }
+        let h = drusite_e2ee::entry::read_header(header).ok()?;
+        if h.workspace != *ws.as_bytes() || h.document != *doc.as_bytes() {
+            return None;
         }
-        None
+        let key = self
+            .containers
+            .keys
+            .get(&Uuid::from_bytes(h.container).to_string())?
+            .get(&h.epoch)?;
+        let doc_key = drusite_e2ee::key::document_key(
+            &SymKey::from_bytes(*key),
+            &h.container,
+            h.epoch,
+            doc.as_bytes(),
+        );
+        drusite_e2ee::entry::open_detached_version(&doc_key, header, sealed)
+            .ok()
+            .map(|(_, v)| v)
     }
 }
 
@@ -1578,6 +1585,35 @@ pub(crate) fn trust(store: &mut Store, user: &str, verified: bool) -> Result<(),
     p.verified = verified;
     save(store, CONTAINERS, Some(&c))?;
     Ok(())
+}
+
+/// A new container's first key (a restricted tree's), kept here; answers it wrapped to this
+/// person's own key, as `{accountVersion, wrapped}` for the server.
+pub(crate) fn new_container_key(store: &mut Store, container: &Uuid) -> Result<Value, ApiError> {
+    let held =
+        load::<Held>(store, HELD)?.ok_or_else(|| invalid("this device doesn't hold your keys"))?;
+    let key = SymKey::generate(&mut OsRandom).map_err(crypto)?;
+    let account = held.current.keys();
+    let wrapped = wrap_key(
+        account.encryption.public(),
+        WrapPurpose::ContainerToMember,
+        &drusite_e2ee::wrap::container_context(
+            container.as_bytes(),
+            1,
+            &held.user,
+            held.current.version,
+        ),
+        &key,
+        &mut OsRandom,
+    )
+    .map_err(crypto)?;
+    let mut c = containers(store)?;
+    c.keys
+        .entry(container.to_string())
+        .or_default()
+        .insert(1, *key.as_bytes());
+    save(store, CONTAINERS, Some(&c))?;
+    Ok(json!({ "accountVersion": held.current.version, "wrapped": b64(&wrapped) }))
 }
 
 #[cfg(test)]
