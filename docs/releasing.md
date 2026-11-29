@@ -17,8 +17,10 @@ When it's merged, `release.yml` sees a version with no tag yet and releases it:
 - **The GitHub release:** it makes the release, and with it the tag `v1.0.0` on the merged commit.
 
 Other details:
-- A version with a pre-release part (`1.1.0-rc.1`) makes a pre-release, and its image gets only
-  its own tag.
+- Every release is a full release, the one Check for Updates offers everyone, whatever its version
+  looks like: `1.0.0-beta.1` included. To make a **pre-release** instead, offered only to people
+  who turned pre-releases on, add the `pre-release` label to the release pull request before
+  merging. Its image then gets only its own tag, not `1.0`, `1` or `latest`.
 - Any other push to main runs one small job that finds the version already tagged, and builds
   nothing. No build runs on pull requests.
 - If a build fails, re-run the workflow, or merge the fix: that push releases the same version

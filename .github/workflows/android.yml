@@ -110,7 +110,15 @@ jobs:
           aab=$(ls crates/drusite-app/gen/android/app/build/outputs/bundle/universalRelease/*.aab)
           if [ -n "${DRUSITE_ANDROID_KEYSTORE:-}" ]; then
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
-            jarsigner -verify "$aab" | tail -1
+            # The bundle is signed, and by the same certificate as the APK: the one Play takes as
+            # the upload key.
+            jarsigner -verify "$aab" | grep -q "jar verified" || { echo "$aab isn't signed" >&2; exit 1; }
+            apk_cert=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" |
+              sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            aab_cert=$(keytool -printcert -jarfile "$aab" | sed -n 's/^[[:space:]]*SHA256: //p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+            [ -n "$apk_cert" ] && [ "$apk_cert" = "$aab_cert" ] ||
+              { echo "the bundle's certificate ($aab_cert) isn't the APK's ($apk_cert)" >&2; exit 1; }
+            echo "APK and bundle both signed by $apk_cert"
             rm -f "$DRUSITE_ANDROID_KEYSTORE"
           fi
           mkdir dist

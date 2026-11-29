@@ -9,8 +9,10 @@ name: Release
 # - the server's image is published to ghcr.io under the version (and 1.2, 1 and latest for a
 #   release), signed, and so is the Helm chart, at the same version;
 # - one GitHub release is made, and with it the tag v<version> on the merged commit, holding the
-#   apps, `latest.json` (what the desktop apps' updater reads) and SHA256SUMS. A version with a
-#   pre-release part (1.1.0-beta.1) makes a pre-release; any other is the latest release.
+#   apps, `latest.json` (what the desktop apps' updater reads) and SHA256SUMS. It's the latest
+#   release, whatever the version (1.0.0-beta.1 included), unless the merged pull request has
+#   the `pre-release` label: then it's a GitHub pre-release, which apps only offer to people who
+#   turned pre-releases on, and the image gets only its own version as a tag.
 #
 # The iOS app goes to App Store Connect (TestFlight) instead, when its keys are in Doppler; the
 # release doesn't wait for it. If a build fails, re-run the workflow: the tag isn't made until
@@ -35,6 +37,10 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       release: ${{ steps.v.outputs.release }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,8 +55,17 @@ jobs:
             echo "v$version is released already: nothing to build" >> "$GITHUB_STEP_SUMMARY"
             echo "release=false" >> "$GITHUB_OUTPUT"
           else
-            echo "Releasing $version" >> "$GITHUB_STEP_SUMMARY"
             echo "release=true" >> "$GITHUB_OUTPUT"
+            # A full release, whatever the version looks like, unless the merged pull request
+            # has the pre-release label.
+            labels=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[].labels[].name' 2>/dev/null || true)
+            if grep -qx pre-release <<<"$labels"; then
+              echo "prerelease=true" >> "$GITHUB_OUTPUT"
+              echo "Releasing $version as a pre-release" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "prerelease=false" >> "$GITHUB_OUTPUT"
+              echo "Releasing $version" >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
 
   android:
@@ -90,6 +105,7 @@ jobs:
       id-token: write
     with:
       version: ${{ needs.version.outputs.version }}
+      prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
 
   release:
     name: Release
@@ -118,9 +134,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
           kind=(--latest)
-          [[ "$TAG" == *-* ]] && kind=(--prerelease)
+          [ "$PRERELEASE" = true ] && kind=(--prerelease)
           # Makes the tag too, on the merged commit.
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${kind[@]}" \
             --title "Drusite ${TAG#v}" --generate-notes \
