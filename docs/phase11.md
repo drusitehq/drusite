@@ -25,6 +25,9 @@ Kept up to date as each step of §13 lands.
   compactor ever wrote `document_snapshots` and changed `document_updates`. Once a sealed
   snapshot passes every check, the push's own transaction finishes as the system. A new
   row-level policy lets only the system mark updates replaced.
+- **The memory budgets are 50 MB higher, for now** (asked for during step 4): idle RAM 300 MiB
+  (500 on Linux CI) and the browser tab 98 MB. Linux CI was already measuring 444–452 MiB against
+  450 on main. §12's "Idle RAM unchanged" still holds for what this phase adds.
 - **The Updates & analytics, Ask and search code on the server see encrypted documents as
   missing** (`store::load` answers nothing for them), and the search queue never takes one. §6
   replaces each with its device-side version in step 5.
