@@ -737,6 +737,15 @@ impl Core {
             Command::ImportNotion { path } => Ok(Response::NotionImported {
                 report: self.import_notion_path(Path::new(&path))?,
             }),
+            Command::ExportWorkspace => {
+                let (zip, report) = self.export_zip()?;
+                let title = crate::workspaces::name_of(&self.workspace);
+                Ok(Response::Exported {
+                    name: format!("{} export.zip", crate::bridge::paths::file_name(&title)),
+                    data: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &zip),
+                    report,
+                })
+            }
             Command::ImportNotionData { name, data } => Ok(Response::NotionImported {
                 report: self.import_notion_data(&name, &data)?,
             }),

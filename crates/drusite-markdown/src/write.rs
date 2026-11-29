@@ -75,7 +75,9 @@ pub(crate) fn write_blocks(blocks: &[Block], r: &dyn Resolver) -> String {
         if !lines.is_empty() {
             lines.push(prefix.trim_end().to_owned());
         }
-        if let Some(n) = flat_indent {
+        if let Some(n) = flat_indent
+            && r.block_ids()
+        {
             lines.push(format!("<!-- indent {n} -->"));
         }
         let (own, child_prefix) = block_lines(b, r);
@@ -105,19 +107,26 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
     let text = block_text(&b.spans, r);
     // An empty block's ID stands where its text would: `- ^id`, never `-  ^id` (the second
     // space would move the item's content column and un-nest its children).
+    let ids = r.block_ids();
     let with_id = |lead: &str| {
-        if text.is_empty() {
+        if !ids {
+            format!("{lead}{text}").trim_end().to_owned()
+        } else if text.is_empty() {
             format!("{lead}^{id}")
         } else {
             format!("{lead}{text} ^{id}")
         }
     };
     let id_line = |mut v: Vec<String>| {
+        if !ids {
+            return v;
+        }
         v.push(String::new());
         v.push(format!("^{id}"));
         v
     };
     match &b.kind {
+        BlockKind::Paragraph if text.is_empty() && !ids => (vec![String::new()], None),
         BlockKind::Paragraph if text.is_empty() => (vec![format!("<!-- ^{id} -->")], None),
         BlockKind::Paragraph => (vec![with_id("")], None),
         BlockKind::Heading { level } => {

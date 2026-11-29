@@ -693,7 +693,9 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
         command if drusite_core::database::notion_api::is_notion_api(&command) => {
             drusite_core::database::notion_api::run(&ready.core, command).await
         }
-        command @ (Command::ImportNotion { .. } | Command::ImportNotionData { .. }) => {
+        command @ (Command::ImportNotion { .. }
+        | Command::ImportNotionData { .. }
+        | Command::ExportWorkspace) => {
             let core = Arc::clone(&ready.core);
             // Reads the whole export: off the async threads.
             tauri::async_runtime::spawn_blocking(move || {

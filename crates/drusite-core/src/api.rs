@@ -625,6 +625,9 @@ pub enum Command {
     ImportNotion {
         path: String,
     },
+    /// The open workspace as a zip in Notion's Markdown & CSV layout, made on this device, so
+    /// encrypted workspaces export too. Answered with [`Response::Exported`].
+    ExportWorkspace,
     /// The same, from the export's bytes (base64), for phones and the browser.
     ImportNotionData {
         name: String,
@@ -1388,6 +1391,12 @@ pub enum Response {
     },
     NotionImported {
         report: crate::database::notion::NotionReport,
+    },
+    /// A workspace's export: its file name and the zip's bytes (base64).
+    Exported {
+        name: String,
+        data: String,
+        report: crate::export::ExportReport,
     },
     NotionToken {
         saved: bool,

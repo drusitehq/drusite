@@ -32,6 +32,31 @@
   let deleted = $state<{ id: string; name: string; deletedForGoodAt: number }[]>([]);
   let removing = $state<{ id: string; message: string } | null>(null);
 
+  let exporting = $state(false);
+  let exported = $state<string | null>(null);
+
+  async function exportZip() {
+    exporting = true;
+    exported = null;
+    try {
+      const out = await client.exportWorkspace();
+      const bytes = Uint8Array.from(atob(out.data), (c) => c.charCodeAt(0));
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+      a.download = out.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      const r = out.report;
+      exported =
+        `${r.pages} pages, ${r.databases} databases, ${r.files} files.` +
+        (r.missing.length ? ` ${r.missing.length} files weren't on this device yet: export again in a moment to include them.` : "");
+    } catch (e) {
+      onerror(e);
+    } finally {
+      exporting = false;
+    }
+  }
+
   const words = (e: unknown) => (e instanceof CoreError ? e.message : String(e));
 
   async function save(e: Event) {
@@ -108,6 +133,20 @@
     </div>
   </form>
   {#if problem}<p class="form-error" role="alert">{problem}</p>{/if}
+  <div class="set-row">
+    <div class="set-row-text">
+      <span class="set-label">Export</span>
+      <span class="set-desc">
+        Every page you can read here, as Markdown and CSV in Notion's layout, made on this device{current?.encrypted
+          ? ", so it works for encrypted workspaces too"
+          : ""}. Notion and Drusite can import it.
+      </span>
+      {#if exported}<span class="set-desc" role="status">{exported}</span>{/if}
+    </div>
+    <button class="btn small" disabled={exporting} onclick={exportZip} data-testid="export-workspace">
+      <Icon name="download" size={15} />{exporting ? "Exporting…" : "Export…"}
+    </button>
+  </div>
   {#if signedIn && current?.role && current.role !== "owner"}
     <div class="set-row">
       <div class="set-row-text">

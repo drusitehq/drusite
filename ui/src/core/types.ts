@@ -834,6 +834,11 @@ model?: string | null } |
  *  under a new top-level page. Answered with [`Response::NotionImported`]; desktops.
  */
 { type: "importNotion"; path: string } | 
+/**
+ *  The open workspace as a zip in Notion's Markdown & CSV layout, made on this device, so
+ *  encrypted workspaces export too. Answered with [`Response::Exported`].
+ */
+{ type: "exportWorkspace" } | 
 /**  The same, from the export's bytes (base64), for phones and the browser. */
 { type: "importNotionData"; name: string; data: string } | 
 /**
@@ -1019,6 +1024,18 @@ export type Event =
 export type ExpiryChange = 
 /**  Unix milliseconds, in the future. */
 { type: "set"; at: number } | { type: "clear" };
+
+/**  What an export held. */
+export type ExportReport = {
+	pages: number,
+	databases: number,
+	files: number,
+	/**
+	 *  Files that aren't on this device yet, by name: they're being fetched, so exporting again
+	 *  in a moment includes them.
+	 */
+	missing: string[],
+};
 
 /**  A property (or a database's column, view or row value) that changed. */
 export type FieldChange = {
@@ -1384,7 +1401,9 @@ serverProblem: string | null } | { type: "agentToken"; token: string; url: strin
 /**  Whether this build can reach AI providers. */
 available: boolean; kinds: AiKindInfo[]; providers: AiProvider[]; features: AiFeatureChoice[] } | { type: "aiProviderSaved"; provider: AiProvider } | { type: "accountAi"; ai: AccountAi } | { type: "meetingStarted"; page: PageInfo } | { type: "accountAiProviderSaved"; provider: AiProvider; 
 /**  The saved key was removed because the address changed. */
-keyDropped: boolean } | { type: "aiModels"; models: AiModel[] } | { type: "askStatus"; status: AskStatus } | { type: "conversations"; conversations: ConversationSummary[] } | { type: "conversation"; conversation: Conversation } | { type: "aiCheck"; steps: AiCheckStep[] } | { type: "share"; share: ShareInfo } | { type: "databaseCreated"; page: PageInfo; schema: Schema } | { type: "database"; schema: Schema } | { type: "view"; result: ViewResult } | { type: "rowCells"; schema: Schema | null; row: RowView | null } | { type: "formulaCheck"; check: FormulaCheck } | { type: "notionImported"; report: NotionReport } | { type: "notionToken"; saved: boolean } | { type: "updateCheck"; check: UpdateCheck } | { type: "done" };
+keyDropped: boolean } | { type: "aiModels"; models: AiModel[] } | { type: "askStatus"; status: AskStatus } | { type: "conversations"; conversations: ConversationSummary[] } | { type: "conversation"; conversation: Conversation } | { type: "aiCheck"; steps: AiCheckStep[] } | { type: "share"; share: ShareInfo } | { type: "databaseCreated"; page: PageInfo; schema: Schema } | { type: "database"; schema: Schema } | { type: "view"; result: ViewResult } | { type: "rowCells"; schema: Schema | null; row: RowView | null } | { type: "formulaCheck"; check: FormulaCheck } | { type: "notionImported"; report: NotionReport } | 
+/**  A workspace's export: its file name and the zip's bytes (base64). */
+{ type: "exported"; name: string; data: string; report: ExportReport } | { type: "notionToken"; saved: boolean } | { type: "updateCheck"; check: UpdateCheck } | { type: "done" };
 
 /**  How a rollup sums up the values it reaches. */
 export type RollupFunction = "show_original" | "show_unique" | "count_all" | "count_values" | "count_unique_values" | "count_empty" | "count_not_empty" | "percent_empty" | "percent_not_empty" | "sum" | "average" | "median" | "min" | "max" | "range" | "earliest_date" | "latest_date" | "date_range" | "checked" | "unchecked" | "percent_checked" | "percent_unchecked";

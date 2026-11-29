@@ -23,6 +23,7 @@ pub mod database;
 mod e2ee;
 #[cfg(feature = "sqlite")]
 mod engine;
+pub mod export;
 #[cfg(feature = "sqlite")]
 pub mod history;
 pub mod import;

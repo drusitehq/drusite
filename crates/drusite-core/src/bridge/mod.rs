@@ -752,7 +752,7 @@ impl Core {
 
     /// A page's blocks and version, from the open copy if there is one. A canvas's are its
     /// text in reading order ([`canvas_text`]).
-    fn bridge_page(&self, id: PageId) -> Result<(Vec<Block>, VersionVector), ApiError> {
+    pub(crate) fn bridge_page(&self, id: PageId) -> Result<(Vec<Block>, VersionVector), ApiError> {
         let of = |page: &Page| -> Result<Vec<Block>, ApiError> {
             if page.is_canvas() {
                 canvas_text(page)
