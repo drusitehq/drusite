@@ -10,6 +10,8 @@ import { MemoryAi } from "./memory-ai";
 import { MemDatabases } from "./memory-db";
 import type { Transport } from "./client";
 import type {
+  Shape,
+  ShapeId,
   AgentToken,
   AiChoice,
   AiFeature,
@@ -71,6 +73,8 @@ interface MemPage {
   trashedAt?: number;
   /** Where it shows: everyone's, private, or shared with some people (the server says). */
   section?: Section;
+  /** A canvas's shapes, by ID. */
+  shapes?: Map<ShapeId, Shape>;
 }
 
 /** How long the trash keeps a page, as in the core. */
@@ -460,7 +464,7 @@ export class MemoryCore {
   /** An open page's blocks changed here: the editor takes them as they are now. */
   private reloaded(page: PageId): void {
     const p = this.page(page);
-    if (this.open.has(page)) this.emit({ type: "pageReloaded", view: { id: p.id, title: p.title, blocks: this.blocks(p.id) }, reason: "meeting" });
+    if (this.open.has(page)) this.emit({ type: "pageReloaded", view: { id: p.id, title: p.title, blocks: this.blocks(p.id), shapes: this.shapes(p.id) }, reason: "meeting" });
   }
 
   /** A made-up transcript and summary, as a model might write them. */
@@ -742,7 +746,7 @@ export class MemoryCore {
         p.properties = snap.properties.map((x) => ({ ...x }));
         p.blocks = snap.blocks.map((b) => ({ ...b, marks: Array.from({ length: b.text.length }, () => ({})) }));
         this.snapshot(p.id, { from: snap.at });
-        if (this.open.has(p.id)) this.emit({ type: "pageReloaded", view: { id: p.id, title: p.title, blocks: this.blocks(p.id) }, reason: "restored" });
+        if (this.open.has(p.id)) this.emit({ type: "pageReloaded", view: { id: p.id, title: p.title, blocks: this.blocks(p.id), shapes: this.shapes(p.id) }, reason: "restored" });
         this.emit({ type: "pagesChanged", pages: this.info() });
         return { type: "done" };
       }
@@ -884,7 +888,7 @@ export class MemoryCore {
       case "openPage": {
         const p = this.page(command.page);
         this.open.set(p.id, (this.open.get(p.id) ?? 0) + 1);
-        return { type: "opened", view: { id: p.id, title: p.title, blocks: this.blocks(p.id) } };
+        return { type: "opened", view: { id: p.id, title: p.title, blocks: this.blocks(p.id), shapes: this.shapes(p.id) } };
       }
       case "closePage": {
         const views = (this.open.get(command.page) ?? 0) - 1;
@@ -1103,6 +1107,50 @@ export class MemoryCore {
       case "notionToken":
       case "forgetNotionToken":
         fail("unsupported", "importing from Notion needs the Drusite app");
+      case "checkForUpdates": {
+        // The UI's tests set what GitHub "has" (window.drusiteFakeRelease); by default, nothing newer.
+        const fake = (globalThis as { drusiteFakeRelease?: { version: string; prerelease?: boolean } }).drusiteFakeRelease;
+        const offered = fake && (command.prereleases || !fake.prerelease) ? fake : null;
+        const update = offered
+          ? {
+              version: offered.version,
+              prerelease: !!offered.prerelease,
+              notes: "Canvas, and Check for Updates.",
+              url: `https://github.com/pranavajk1/drusite/releases/tag/v${offered.version}`,
+              published: "2026-12-01T00:00:00Z",
+              assets: [],
+            }
+          : null;
+        return { type: "updateCheck", check: { current: "0.0.0-test", update, install: update ? "inApp" : "notes", download: null } };
+      }
+      case "installUpdate":
+      case "openReleaseLink":
+        fail("unsupported", "that needs the Drusite app");
+      case "createCanvas": {
+        const page = this.addPage(command.parent, command.title, "canvas", []);
+        page.shapes = new Map();
+        this.emit({ type: "pagesChanged", pages: this.info() });
+        return { type: "pageCreated", page: this.info().find((p) => p.id === page.id)! };
+      }
+      case "editCanvas": {
+        if (!this.open.has(command.page)) fail("pageNotOpen", `page ${command.page} isn't open`);
+        const p = this.page(command.page);
+        if (p.kind !== "canvas") fail("invalid", "that page isn't a canvas");
+        const shapes = (p.shapes ??= new Map());
+        const changed: Shape[] = [];
+        const removed: ShapeId[] = [];
+        for (const e of command.edits) {
+          if (e.type === "put") {
+            const s = structuredClone(e.shape);
+            shapes.set(s.id, s);
+            changed.push(s);
+          } else if (shapes.delete(e.shape)) {
+            removed.push(e.shape);
+          }
+        }
+        const live = changed.filter((s) => shapes.has(s.id) && !removed.includes(s.id));
+        return { type: "edited", outcome: { created: [], patch: { upserted: [], removed: [], order: null, shapes: live.map((s) => structuredClone(s)), shapesRemoved: removed } } };
+      }
       case "edit":
         // As in the core, only an open page takes edits.
         if (!this.open.has(command.page)) fail("pageNotOpen", `page ${command.page} isn't open`);
@@ -1227,6 +1275,12 @@ export class MemoryCore {
       .filter(({ b }) => touched.has(b.id) || old.get(b.id)?.indent !== b.indent)
       .map(({ b, i }) => ({ block: b, after: i > 0 ? after[i - 1]!.id : null }));
     const live = new Set(after.map((b) => b.id));
-    return { created, patch: { upserted, removed: before.map((b) => b.id).filter((id) => !live.has(id)), order: null } };
+    return { created, patch: { upserted, removed: before.map((b) => b.id).filter((id) => !live.has(id)), order: null, shapes: [], shapesRemoved: [] } };
+  }
+
+  /** A canvas's shapes, by `z` then ID, as the core lists them. */
+  private shapes(page: PageId): Shape[] {
+    const all = [...(this.page(page).shapes?.values() ?? [])].map((s) => structuredClone(s));
+    return all.sort((a, b) => (a.z < b.z ? -1 : a.z > b.z ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
 }

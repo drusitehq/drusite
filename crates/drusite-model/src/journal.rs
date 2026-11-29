@@ -34,6 +34,8 @@ pub enum PageKind {
     Journal,
     /// A database: its subpages are its rows.
     Database,
+    /// A board of shapes ([`crate::canvas`]).
+    Canvas,
 }
 
 impl PageKind {
@@ -43,6 +45,7 @@ impl PageKind {
             Self::Page => "page",
             Self::Journal => "journal",
             Self::Database => "database",
+            Self::Canvas => "canvas",
         }
     }
 
@@ -50,6 +53,7 @@ impl PageKind {
         match name {
             "journal" => Self::Journal,
             "database" => Self::Database,
+            "canvas" => Self::Canvas,
             _ => Self::Page,
         }
     }

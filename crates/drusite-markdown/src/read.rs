@@ -9,7 +9,7 @@ use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEn
 
 use crate::front::{Frontmatter, split_frontmatter};
 use crate::ids::decode_block_id;
-use crate::write::{CALLOUTS, DATABASE_LANG, QUERY_LANG};
+use crate::write::{CALLOUTS, CANVAS_LANG, DATABASE_LANG, QUERY_LANG};
 use crate::{BlockRef, MdBlock, MdPage, Resolver};
 
 /// Reads a Markdown file: its frontmatter and its blocks.
@@ -291,6 +291,11 @@ impl Reader<'_> {
                         block.spans.clear();
                     } else if matches!(&block.kind, BlockKind::Code { language } if language == DATABASE_LANG)
                         && let Some(kind) = database_block(&code)
+                    {
+                        block.kind = kind;
+                        block.spans.clear();
+                    } else if matches!(&block.kind, BlockKind::Code { language } if language == CANVAS_LANG)
+                        && let Some(kind) = canvas_block(&code)
                     {
                         block.kind = kind;
                         block.spans.clear();
@@ -580,6 +585,7 @@ impl Reader<'_> {
                 BlockKind::Code { .. }
                     | BlockKind::Query { .. }
                     | BlockKind::Database { .. }
+                    | BlockKind::Canvas { .. }
                     | BlockKind::Divider
             );
             if holds_text {
@@ -597,6 +603,7 @@ impl Reader<'_> {
                     BlockKind::Code { .. }
                         | BlockKind::Query { .. }
                         | BlockKind::Database { .. }
+                        | BlockKind::Canvas { .. }
                         | BlockKind::Divider
                 )
             {
@@ -695,6 +702,28 @@ pub(crate) fn normalise(spans: &[Span]) -> Vec<Span> {
 /// What a block's spans mean once read back, for tests and the bridge's comparisons.
 pub fn normalise_spans(spans: &[Span]) -> Vec<Span> {
     normalise(spans)
+}
+
+/// A canvas block's fence: `canvas: <id>`, and optionally `frame: <id>` and `height: <px>`.
+fn canvas_block(code: &str) -> Option<BlockKind> {
+    let mut canvas = None;
+    let mut frame = None;
+    let mut height = 360;
+    for line in code.lines() {
+        if let Some((k, v)) = line.split_once(':') {
+            match k.trim() {
+                "canvas" => canvas = v.trim().parse().ok(),
+                "frame" => frame = v.trim().parse().ok(),
+                "height" => height = v.trim().parse::<u16>().unwrap_or(360).clamp(200, 1200),
+                _ => {}
+            }
+        }
+    }
+    Some(BlockKind::Canvas {
+        canvas: canvas?,
+        frame,
+        height,
+    })
 }
 
 /// An inline database block's fence: `database: <id>` and, optionally, `view: <id>`.

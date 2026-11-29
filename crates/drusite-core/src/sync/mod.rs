@@ -779,14 +779,22 @@ impl Core {
             if let Some(open) = self.open.get_mut(&id) {
                 let mut updated = Vec::new();
                 let mut removed = Vec::new();
+                let mut shapes = Vec::new();
+                let mut shapes_removed = Vec::new();
                 for part in &parts {
                     let patch = open.page.import(part)?;
                     updated.extend(patch.updated);
                     removed.extend(patch.removed);
+                    shapes.extend(patch.shapes);
+                    shapes_removed.extend(patch.shapes_removed);
                 }
                 local = open.page.version();
                 self.store.save_page(&open.page, &mut open.at)?;
-                let patch = patch_for(&open.page, &updated, &removed)
+                let mut patch = patch_for(&open.page, &updated, &removed)
+                    .map_err(|e| Error::Corrupt(e.message))?;
+                shapes.sort_unstable();
+                shapes.dedup();
+                crate::engine::add_shapes(&mut patch, &open.page, &shapes, &shapes_removed)
                     .map_err(|e| Error::Corrupt(e.message))?;
                 if !patch.is_empty() {
                     (self.events)(Event::PageChanged { page: id, patch });

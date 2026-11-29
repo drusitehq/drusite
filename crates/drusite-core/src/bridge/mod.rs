@@ -576,12 +576,15 @@ impl Core {
             // A new file: a new page where its folder says.
             let parent = self.bridge_parent(&dir)?;
             let title = md.front.title.clone().unwrap_or(stem);
-            let mut page = self.workspace.create_page_of(
-                parent,
-                &title,
-                md.front.kind,
-                &md.front.properties,
-            )?;
+            // A canvas's shapes can't come from Markdown: a copied canvas file is a page of its
+            // text.
+            let kind = match md.front.kind {
+                PageKind::Canvas => PageKind::Page,
+                k => k,
+            };
+            let mut page =
+                self.workspace
+                    .create_page_of(parent, &title, kind, &md.front.properties)?;
             let base = page.version();
             page.set_label(Some(&drusite_crdt::history::Kind::Folder));
             merge::merge(&mut page, &base, &wanted_of(&md))?;
@@ -663,7 +666,11 @@ impl Core {
             }
         }
 
-        // The text.
+        // The text. A canvas's file is its text to read, never written back: where a note sits
+        // can't be said in Markdown, and a merge that guessed would move things.
+        if self.workspace.kind(id)? == PageKind::Canvas {
+            return Ok((id, false));
+        }
         let base = match own.map(|r| VersionVector::decode(&r.version)) {
             Some(Ok(v)) => Some(v),
             _ => None,
@@ -741,13 +748,21 @@ impl Core {
         Ok(())
     }
 
-    /// A page's blocks and version, from the open copy if there is one.
+    /// A page's blocks and version, from the open copy if there is one. A canvas's are its
+    /// text in reading order ([`canvas_text`]).
     fn bridge_page(&self, id: PageId) -> Result<(Vec<Block>, VersionVector), ApiError> {
+        let of = |page: &Page| -> Result<Vec<Block>, ApiError> {
+            if page.is_canvas() {
+                canvas_text(page)
+            } else {
+                Ok(page.blocks()?)
+            }
+        };
         if let Some(open) = self.open.get(&id) {
-            return Ok((open.page.blocks()?, open.page.version()));
+            return Ok((of(&open.page)?, open.page.version()));
         }
         let (page, _) = self.store.load_page(id)?;
-        Ok((page.blocks()?, page.version()))
+        Ok((of(&page)?, page.version()))
     }
 
     /// Writes every page whose file is out of date, and removes the files of pages that went.
@@ -870,3 +885,73 @@ impl Core {
 
 #[cfg(test)]
 mod tests;
+
+/// A canvas's text in reading order, for its Markdown file: each frame (left to right, top to
+/// bottom) as a heading followed by the text in it, then the text that isn't in a frame.
+pub(crate) fn canvas_text(page: &Page) -> Result<Vec<Block>, ApiError> {
+    use drusite_model::canvas::{Shape, ShapeKind};
+    use drusite_model::{HeadingLevel, Span};
+    let shapes = page.shapes()?;
+    let by_id: HashMap<_, _> = shapes.iter().map(|s| (s.id, s)).collect();
+    let frame_of = |s: &Shape| {
+        s.frame
+            .and_then(|f| by_id.get(&f))
+            .filter(|f| f.kind == ShapeKind::Frame)
+            .copied()
+    };
+    let at = |s: &Shape| match frame_of(s) {
+        Some(f) => (f.at[0] + s.at[0], f.at[1] + s.at[1]),
+        None => (s.at[0], s.at[1]),
+    };
+    // Rows of 80 units, then left to right: how people read a board.
+    #[allow(clippy::cast_possible_truncation)]
+    let key = |s: &Shape| {
+        let (x, y) = at(s);
+        ((y / 80.0).round() as i64, x as i64)
+    };
+    let texts: HashMap<_, _> = page
+        .blocks()?
+        .into_iter()
+        .filter_map(|b| match b.kind {
+            BlockKind::CanvasText { shape } => Some((shape, b)),
+            _ => None,
+        })
+        .collect();
+    let mut frames: Vec<&Shape> = shapes
+        .iter()
+        .filter(|s| s.kind == ShapeKind::Frame)
+        .collect();
+    frames.sort_by_key(|s| key(s));
+    let mut out = Vec::new();
+    let texts_in = |frame: Option<drusite_model::ShapeId>, out: &mut Vec<Block>| {
+        let mut list: Vec<&Shape> = shapes
+            .iter()
+            .filter(|s| frame_of(s).map(|f| f.id) == frame && texts.contains_key(&s.id))
+            .collect();
+        list.sort_by_key(|s| key(s));
+        for s in list {
+            let mut b = texts[&s.id].clone();
+            if b.text().trim().is_empty() {
+                continue;
+            }
+            b.kind = BlockKind::Paragraph;
+            b.indent = 0;
+            out.push(b);
+        }
+    };
+    for f in frames {
+        out.push(Block {
+            id: drusite_model::BlockId::from_uuid(*f.id.as_uuid()),
+            kind: BlockKind::Heading {
+                level: HeadingLevel::H2,
+            },
+            indent: 0,
+            spans: vec![Span::plain(
+                f.name.clone().unwrap_or_else(|| "Frame".into()),
+            )],
+        });
+        texts_in(Some(f.id), &mut out);
+    }
+    texts_in(None, &mut out);
+    Ok(out)
+}

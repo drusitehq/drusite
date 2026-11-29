@@ -3,8 +3,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import type { BlockKind, VersionBlock, VersionView } from "../../core/types";
+  import type { BlockKind, ShapeId, VersionBlock, VersionView } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
+  import type { Mark } from "../canvas/draw";
 
   let { version }: { version: VersionView } = $props();
 
@@ -17,6 +18,12 @@
   }
 
   const total = $derived(version.changes);
+  // A canvas's version: its board, with what changed outlined and what went drawn faintly.
+  const isCanvas = $derived(version.shapes.length > 0);
+  const shapeMarks = $derived(
+    new Map<ShapeId, Mark>(version.shapes.filter((v) => v.status !== "same").map((v) => [v.shape.id, v.status === "added" ? "added" : v.status === "removed" ? "removed" : "changed"])),
+  );
+  const canvasPreview = $derived(isCanvas ? import("../canvas/Preview.svelte") : null);
 
   function go(step: number) {
     const all = marks();
@@ -84,6 +91,19 @@
         </div>
       {/each}
     </dl>
+  {/if}
+  {#if canvasPreview}
+    {#await canvasPreview then { default: Preview }}
+      <div class="version-canvas" data-change={shapeMarks.size ? "changed" : undefined}>
+        <Preview shapes={version.shapes.map((v) => v.shape)} marks={shapeMarks} label="The canvas at this version" />
+      </div>
+      {#if shapeMarks.size}
+        <p class="version-muted version-canvas-key">
+          {[...shapeMarks.values()].filter((m) => m === "added").length} added · {[...shapeMarks.values()].filter((m) => m === "changed").length} changed ·
+          {[...shapeMarks.values()].filter((m) => m === "removed").length} removed
+        </p>
+      {/if}
+    {/await}
   {/if}
   <div class="version-blocks">
     {#each version.blocks as b (b.id + b.status)}

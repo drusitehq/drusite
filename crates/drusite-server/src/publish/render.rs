@@ -42,6 +42,8 @@ pub struct PageDoc<'a> {
     pub kind: PageKind,
     pub properties: &'a [Property],
     pub blocks: &'a [Block],
+    /// A canvas's shapes; empty for other pages.
+    pub shapes: &'a [drusite_model::canvas::Shape],
     /// The published pages above this one, outermost first (empty for the top page).
     pub trail: Vec<Nav>,
     /// The published pages directly inside this one.
@@ -343,6 +345,8 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
         // `nodes`, never here.
         BlockKind::Query { .. }
         | BlockKind::Database { .. }
+        | BlockKind::Canvas { .. }
+        | BlockKind::CanvasText { .. }
         | BlockKind::Bulleted
         | BlockKind::Numbered
         | BlockKind::Todo { .. } => nested(out, &n.children, links, depth),
@@ -650,9 +654,15 @@ pub fn page(doc: &PageDoc<'_>, links: &dyn Links) -> String {
     escape_into(&mut out, title);
     out.push_str("</h1>");
     properties(&mut out, doc);
-    out.push_str("<div class=\"blocks\">");
-    nodes(&mut out, &tree(doc.blocks), links, 0);
-    out.push_str("</div></article>");
+    if doc.kind == PageKind::Canvas {
+        out.push_str("<div class=\"canvas-wrap\">");
+        out.push_str(&canvas::svg(doc.shapes, links));
+        out.push_str("</div></article>");
+    } else {
+        out.push_str("<div class=\"blocks\">");
+        nodes(&mut out, &tree(doc.blocks), links, 0);
+        out.push_str("</div></article>");
+    }
     if !doc.subpages.is_empty() {
         out.push_str(
             "<nav class=\"subpages\" aria-label=\"Pages inside\"><h2>Pages inside</h2><ul>",
@@ -709,6 +719,8 @@ pub fn not_found(stylesheet: &str) -> String {
     out.push_str("</main></body></html>\n");
     out
 }
+
+mod canvas;
 
 #[cfg(test)]
 mod tests;

@@ -91,8 +91,18 @@ async fn ready(State(state): State<AppState>) -> (StatusCode, Json<Readiness>) {
     )
 }
 
+/// The server's version and sync protocol, for anyone: the app's sign-in screen says when a
+/// server is older or newer than it before signing in.
+async fn version() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "protocol": drusite_proto::PROTOCOL_VERSION,
+    }))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/healthz", get(live))
         .route("/readyz", get(ready))
+        .route("/api/v1/version", get(version))
 }

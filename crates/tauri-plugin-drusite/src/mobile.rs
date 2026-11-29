@@ -117,6 +117,16 @@ pub(crate) fn device_name<R: Runtime>(handle: &PluginHandle<R>) -> String {
 }
 
 #[derive(Serialize)]
+struct LinkArgs<'a> {
+    url: &'a str,
+}
+
+pub(crate) fn open_link<R: Runtime>(handle: &PluginHandle<R>, url: &Url) -> Result<()> {
+    handle.run_mobile_plugin::<()>("openLink", LinkArgs { url: url.as_str() })?;
+    Ok(())
+}
+
+#[derive(Serialize)]
 struct AuthenticateArgs<'a> {
     url: &'a str,
     scheme: &'a str,

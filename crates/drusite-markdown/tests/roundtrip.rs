@@ -160,6 +160,13 @@ fn kind() -> impl Strategy<Value = BlockKind> {
                 view,
             }
         }),
+        1 => (any::<u128>(), prop::option::of(any::<u128>()), 200u16..=1200).prop_map(|(c, f, height)| {
+            BlockKind::Canvas {
+                canvas: drusite_model::PageId::from_uuid(uuid::Uuid::from_u128(c)),
+                frame: f.map(|f| drusite_model::ShapeId::from_uuid(uuid::Uuid::from_u128(f))),
+                height,
+            }
+        }),
         1 => ("[0-9a-f]{64}", "[a-zA-Z0-9 ._-]{1,12}\\.png").prop_map(|(blob, name)| {
             BlockKind::Attachment { blob, name, mime: String::new(), size: 0 }
         }),
@@ -182,6 +189,7 @@ fn block() -> impl Strategy<Value = Block> {
                 BlockKind::Divider
                 | BlockKind::Query { .. }
                 | BlockKind::Database { .. }
+                | BlockKind::Canvas { .. }
                 | BlockKind::MeetingSection { .. } => Vec::new(),
                 BlockKind::Attachment { .. } => {
                     let caption: String = spans.iter().map(|s| s.text.as_str()).collect();

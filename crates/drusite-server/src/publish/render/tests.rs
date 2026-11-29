@@ -45,6 +45,7 @@ fn doc<'a>(title: &'a str, blocks: &'a [Block], props: &'a [Property]) -> PageDo
         kind: PageKind::Page,
         properties: props,
         blocks,
+        shapes: &[],
         trail: Vec::new(),
         subpages: Vec::new(),
         url: "https://pages.example.com/p/tok",

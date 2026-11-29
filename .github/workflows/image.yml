@@ -13,15 +13,6 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-  pull_request:
-    branches: [main]
-    paths:
-      - "Dockerfile"
-      - ".dockerignore"
-      - "deploy/**"
-      - "crates/**"
-      - "Cargo.lock"
-      - ".github/workflows/image.yml"
   workflow_dispatch:
 
 permissions:
@@ -120,6 +111,7 @@ jobs:
             type=sha,format=long
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
       - name: Join the platforms under the tags
         working-directory: ${{ runner.temp }}/digests
         run: |

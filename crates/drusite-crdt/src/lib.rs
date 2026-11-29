@@ -47,7 +47,7 @@ mod page;
 mod workspace;
 
 pub use error::{Error, Result};
-pub use page::{JoinOutcome, Page, Patch};
+pub use page::{JoinOutcome, Page, Patch, ShapePatch};
 pub use workspace::{
     Entry, NamedVersion, PageNode, RowData, SettingValue, ShareMirror, TrashedPage, Workspace,
 };

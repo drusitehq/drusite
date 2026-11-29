@@ -13,6 +13,7 @@
   import AskPanel, { type AskMode } from "./lib/Ask.svelte";
   import { openLayer, pushPage, replacePage, startHistory } from "./lib/back";
   import JournalViews from "./lib/JournalViews.svelte";
+  import { canvasBlocked, checkOnLaunch, setServerVersion, skip as skipUpdate } from "./lib/updates-check";
   import PageEditor from "./lib/PageEditor.svelte";
   import OutlineSheet from "./lib/OutlineSheet.svelte";
   import VersionHistory from "./lib/history/VersionHistory.svelte";
@@ -52,6 +53,9 @@
   let account = $state<AccountStatus>({ server: null, email: null, phase: "signedOut", message: null, serverVersion: null });
   /** The open Settings section, or null when Settings is closed. */
   let settingsAt = $state<Opening | null>(null);
+  /** A newer Drusite, from the daily check on launch. */
+  let updateOut = $state<string | null>(null);
+  $effect(() => setServerVersion(account.serverVersion));
   let showSearch = $state(false);
   let showTrash = $state(false);
   let showOutline = $state(false);
@@ -298,6 +302,10 @@
     });
     setQueryHost({ client, open: (id) => select(id), pages: () => pages });
     setAttachmentClient(client);
+    // The daily check for a newer Drusite, a little after launch so it never slows opening.
+    const later = setTimeout(() => {
+      void checkOnLaunch(client).then((c) => (updateOut = c?.update?.version ?? null));
+    }, 10_000);
     (async () => {
       try {
         account = await client.accountStatus();
@@ -324,6 +332,7 @@
       }
     })();
     return () => {
+      clearTimeout(later);
       stop();
       stopHistory?.();
     };
@@ -536,6 +545,20 @@
     }
   }
 
+  async function createCanvas(parent: PageId | null) {
+    const blocked = canvasBlocked();
+    if (blocked) return show(blocked);
+    making++;
+    try {
+      const page = await client.createCanvas(parent, "");
+      select(page.id);
+    } catch (e) {
+      show(e);
+    } finally {
+      making--;
+    }
+  }
+
   function pageActions(id: PageId): MenuItem[] {
     return [
       ...(outlineInMenu() ? [{ label: "Outline", icon: "table-of-contents", run: () => (showOutline = true) } as MenuItem] : []),
@@ -547,6 +570,7 @@
       },
       { label: "Add a database inside", icon: "table", run: () => createDatabase(id, "empty") },
       { label: "Add a task board inside", icon: "square-kanban", run: () => createDatabase(id, "tasks") },
+      { label: "Add a canvas inside", icon: "presentation", run: () => void createCanvas(id) },
       { label: "Record a meeting", icon: "mic", run: () => (newMeeting = { link: null }) },
       // Viewers don't get history: it shows text that was deleted, which they never saw.
       ...(currentWorkspace?.role === "viewer" ? [] : [{ label: "Version history", icon: "file-clock", run: () => (showHistory = id) } as MenuItem]),
@@ -717,6 +741,7 @@
           onselect={select}
           oncreate={createPage}
           oncreatetasks={() => createDatabase(null, "tasks")}
+          oncreatecanvas={() => createCanvas(null)}
           ondelete={deletePage}
           onmove={movePage}
         />
@@ -865,17 +890,34 @@
           {#key current}<MeetingBar {client} page={current} onerror={show} />{/key}
         {/if}
         {#key current}
-          <PageEditor
-            {client}
-            page={current}
-            {title}
-            {info}
-            {pages}
-            {reveal}
-            onselect={select}
-            onopened={opened}
-            onerror={show}
-          />
+          {#if info?.kind === "canvas"}
+            <!-- The canvas is its own chunk, loaded the first time one opens. -->
+            {#await import("./lib/canvas/CanvasPage.svelte") then { default: CanvasPage }}
+              <CanvasPage
+                {client}
+                page={current}
+                {title}
+                {pages}
+                {reveal}
+                readOnly={currentWorkspace?.role === "viewer"}
+                onselect={select}
+                onopened={opened}
+                onerror={show}
+              />
+            {/await}
+          {:else}
+            <PageEditor
+              {client}
+              page={current}
+              {title}
+              {info}
+              {pages}
+              {reveal}
+              onselect={select}
+              onopened={opened}
+              onerror={show}
+            />
+          {/if}
         {/key}
       {:else if loaded}
         <div class="empty no-pages" {@attach opened}>
@@ -1000,6 +1042,21 @@
 {/if}
 {#if newWorkspace}
   <NewWorkspace {client} onclose={() => (newWorkspace = false)} />
+{/if}
+{#if updateOut}
+  <div class="toast" role="status">
+    <Icon name="download" />
+    <span class="toast-text">Drusite {updateOut} is available</span>
+    <button class="toast-action" onclick={() => ((settingsAt = "about"), (updateOut = null))}>View</button>
+    <button
+      class="toast-action"
+      aria-label="Dismiss"
+      onclick={() => {
+        if (updateOut) skipUpdate(updateOut);
+        updateOut = null;
+      }}><Icon name="x" size={14} /></button
+    >
+  </div>
 {/if}
 {#if lost}
   <div class="toast" role="status">

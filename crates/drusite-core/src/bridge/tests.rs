@@ -563,3 +563,62 @@ fn a_database_is_a_folder_of_rows_whose_values_are_their_frontmatter() {
         ["Buy compost"]
     );
 }
+
+#[test]
+fn a_canvas_is_written_as_its_text_and_never_read_back() {
+    use drusite_model::canvas::{Shape, ShapeEdit, ShapeKind};
+    let mut f = fixture();
+    let Response::PageCreated { page } = f
+        .core
+        .handle(Command::CreateCanvas {
+            parent: None,
+            title: "Board".into(),
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    let frame = {
+        let mut s = Shape::new(ShapeKind::Frame, [0.0, 0.0], [600.0, 400.0]);
+        s.name = Some("Ideas".into());
+        s
+    };
+    let mut inside = Shape::new(ShapeKind::Note, [20.0, 20.0], [200.0, 200.0]);
+    inside.frame = Some(frame.id);
+    inside.text = Some("In the frame".into());
+    let mut outside = Shape::new(ShapeKind::Note, [-400.0, 0.0], [200.0, 200.0]);
+    outside.text = Some("Loose note".into());
+    f.core.handle(Command::OpenPage { page: page.id }).unwrap();
+    f.core
+        .handle(Command::EditCanvas {
+            page: page.id,
+            edits: [frame, inside, outside]
+                .into_iter()
+                .map(|s| ShapeEdit::Put { shape: Box::new(s) })
+                .collect(),
+        })
+        .unwrap();
+    f.core.handle(Command::ClosePage { page: page.id }).unwrap();
+    let root = f.root().to_owned();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    let file = root.join("Board.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("drusite-kind: canvas"), "{text}");
+    let ideas = text.find("## Ideas").unwrap();
+    let inner = text.find("In the frame").unwrap();
+    let loose = text.find("Loose note").unwrap();
+    assert!(ideas < inner && inner < loose, "{text}");
+
+    // Edits to the file don't reach the canvas.
+    std::fs::write(&file, text.replace("In the frame", "Changed on disk")).unwrap();
+    f.core.bridge_sync().unwrap();
+    let Response::Opened { view } = f.core.handle(Command::OpenPage { page: page.id }).unwrap()
+    else {
+        panic!()
+    };
+    assert!(
+        view.shapes
+            .iter()
+            .any(|s| s.text.as_deref() == Some("In the frame"))
+    );
+}

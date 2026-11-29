@@ -174,6 +174,35 @@ pub enum Command {
         page: PageId,
         edits: Vec<Edit>,
     },
+    /// Makes a canvas under `parent`. Answered with [`Response::PageCreated`]. To show it inside
+    /// its parent, insert a [`BlockKind::Canvas`] block there.
+    CreateCanvas {
+        parent: Option<PageId>,
+        title: String,
+    },
+    /// Changes an open canvas's shapes, in order, as one change, and saves them. Answered with
+    /// [`Response::Edited`], whose patch lists the shapes as they are now.
+    EditCanvas {
+        page: PageId,
+        edits: Vec<drusite_model::canvas::ShapeEdit>,
+    },
+    /// Asks GitHub whether a newer Drusite is out, on the stable channel or (with
+    /// `prereleases`) the pre-release one too. Answered with [`Response::UpdateCheck`]. Only the
+    /// apps answer it (the adapter, as for AI calls); the web app updates with its server.
+    CheckForUpdates {
+        prereleases: bool,
+    },
+    /// Downloads `version` (the one a check offered), checks its signature, installs it and
+    /// restarts the app. [`Event::UpdateProgress`] says how the download goes. Desktops only.
+    InstallUpdate {
+        version: String,
+        prereleases: bool,
+    },
+    /// Opens one of Drusite's release pages or files (`https://github.com/<repo>/…`) in the
+    /// system's browser. Anything else is refused. Answered with [`Response::Done`].
+    OpenReleaseLink {
+        url: String,
+    },
     /// The UI has loaded and is showing what it opened. Benchmarks wait for this.
     Ready,
     /// How this device stands with its server: signed in or not, and how sync is going.
@@ -1235,6 +1264,9 @@ pub enum Response {
     NotionToken {
         saved: bool,
     },
+    UpdateCheck {
+        check: crate::release::UpdateCheck,
+    },
     Done,
 }
 
@@ -1284,6 +1316,8 @@ pub enum Event {
     Ask { request: String, update: AskUpdate },
     /// How an import from Notion's API is going.
     NotionProgress { done: u32, total: u32, what: String },
+    /// How downloading an update is going: bytes so far, of `total` when it's known.
+    UpdateProgress { downloaded: u32, total: Option<u32> },
 }
 
 /// A view waiting to go to the server.
@@ -1322,6 +1356,8 @@ pub struct PageView {
     pub title: String,
     /// In display order.
     pub blocks: Vec<Block>,
+    /// A canvas's shapes, by `z`; empty for other pages.
+    pub shapes: Vec<drusite_model::canvas::Shape>,
 }
 
 /// What a batch of edits did.
@@ -1342,11 +1378,19 @@ pub struct PagePatch {
     pub upserted: Vec<PlacedBlock>,
     pub removed: Vec<BlockId>,
     pub order: Option<Vec<BlockId>>,
+    /// On a canvas: shapes that are new or changed, as they are now.
+    pub shapes: Vec<drusite_model::canvas::Shape>,
+    /// On a canvas: shapes that are gone.
+    pub shapes_removed: Vec<drusite_model::ShapeId>,
 }
 
 impl PagePatch {
     pub fn is_empty(&self) -> bool {
-        self.upserted.is_empty() && self.removed.is_empty() && self.order.is_none()
+        self.upserted.is_empty()
+            && self.removed.is_empty()
+            && self.order.is_none()
+            && self.shapes.is_empty()
+            && self.shapes_removed.is_empty()
     }
 }
 

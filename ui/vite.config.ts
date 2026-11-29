@@ -65,6 +65,20 @@ export default defineConfig(({ mode }) => ({
     emptyOutDir: true,
     // No inline scripts or styles: the app's CSP allows only files it ships.
     assetsInlineLimit: 0,
+    rollupOptions: {
+      output: {
+        // The app is one chunk, as it was before anything loaded lazily: split up, the pieces
+        // the canvas shares with it compress worse. The canvas (lib/canvas/) stays its own.
+        manualChunks(id: string) {
+          // The entry stays the entry: it awaits the core's transport, whose chunk imports the
+          // app chunk, which mustn't be what's waiting.
+          if (id.endsWith("/src/main.ts")) return undefined;
+          if (id.includes("/src/lib/canvas/") || id.includes("/src/core/web/") || id.includes("/src/core/memory")) return undefined;
+          if (id.includes("/node_modules/") || id.includes("/src/")) return "app";
+          return undefined;
+        },
+      },
+    },
   },
   // Svelte's browser build in tests too, so components can be mounted.
   resolve: mode === "test" ? { conditions: ["browser"] } : undefined,

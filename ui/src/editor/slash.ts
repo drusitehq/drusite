@@ -13,6 +13,7 @@ import { type IconName, iconSvg } from "../lib/icons/icons";
 import { visibleBottom, visibleTop } from "../lib/ui/floating";
 import { PICK_FILES } from "./attachments";
 import { attrsOf } from "./convert";
+import { MAKE_CANVAS } from "./canvas.svelte";
 import { MAKE_DATABASE } from "./database.svelte";
 import { defaultQueryJson } from "./query";
 import { blockType } from "./schema";
@@ -24,7 +25,7 @@ interface Item {
   hint?: string;
   keywords: string;
   /** The block's new kind, or what else picking it does. */
-  kind: BlockKind | "divider" | "filter" | "file" | "database" | "tasks" | "meeting";
+  kind: BlockKind | "divider" | "filter" | "file" | "database" | "tasks" | "meeting" | "canvas";
 }
 
 export const SLASH_ITEMS: Item[] = [
@@ -42,6 +43,7 @@ export const SLASH_ITEMS: Item[] = [
   { label: "Divider", icon: "minus", hint: "---", keywords: "rule line hr separator", kind: "divider" },
   { label: "Filter", icon: "list-filter", keywords: "query journal view", kind: "filter" },
   { label: "Database", icon: "table", keywords: "table inline database view rows", kind: "database" },
+  { label: "Canvas", icon: "presentation", keywords: "canvas whiteboard board edgeless draw sticky notes diagram", kind: "canvas" },
   { label: "Task board", icon: "square-kanban", keywords: "tasks kanban board status", kind: "tasks" },
   { label: "File or image", icon: "paperclip", keywords: "attachment upload image picture photo", kind: "file" },
   { label: "Meeting notes", icon: "circle-dot", keywords: "meeting record transcribe transcript audio call", kind: "meeting" },
@@ -84,7 +86,7 @@ function trigger(state: EditorState): { from: number; query: string } | null {
 }
 
 /** Blocks that hold no typing, so never get the "Press / for blocks" hint. */
-const UNTYPED: ReadonlySet<BlockKind["type"]> = new Set(["meetingSection", "divider", "attachment", "database", "query"]);
+const UNTYPED: ReadonlySet<BlockKind["type"]> = new Set(["meetingSection", "divider", "attachment", "database", "query", "canvas", "canvasText"]);
 
 export function matches(query: string): Item[] {
   const q = query.toLowerCase();
@@ -134,6 +136,10 @@ function apply(view: EditorView, from: number, item: Item) {
       },
     };
     queueMicrotask(() => window.dispatchEvent(new CustomEvent<NewMeeting>("drusite:new-meeting", { detail })));
+  } else if (item.kind === "canvas") {
+    tr.setMeta(MAKE_CANVAS, true);
+    paragraphAfter();
+    tr.setSelection(TextSelection.create(tr.doc, pos + 1));
   } else if (item.kind === "database" || item.kind === "tasks") {
     tr.setMeta(MAKE_DATABASE, item.kind === "tasks" ? "tasks" : "empty");
     paragraphAfter();

@@ -140,6 +140,19 @@ impl<R: Runtime> Drusite<R> {
         }
     }
 
+    /// Opens `url` in the system's browser and returns: a release page, or a file to download
+    /// (Android downloads an APK there, and installs it from the download).
+    pub fn open_link(&self, url: &Url) -> Result<()> {
+        #[cfg(desktop)]
+        {
+            desktop::open_link(url)
+        }
+        #[cfg(mobile)]
+        {
+            mobile::open_link(&self.handle, url)
+        }
+    }
+
     /// How the server should list this device.
     pub fn device_name(&self) -> String {
         #[cfg(desktop)]

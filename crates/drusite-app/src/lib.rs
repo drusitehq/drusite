@@ -32,6 +32,7 @@ use tauri_plugin_drusite::DrusiteExt;
 use tokio::sync::OnceCell;
 
 mod recordings;
+mod updates;
 
 /// The Tauri event the core's events are sent on.
 const EVENT: &str = "drusite://event";
@@ -639,6 +640,9 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
             .await
             .map_err(internal)?
         }
+        Command::CheckForUpdates { prereleases } => updates::check(prereleases).await,
+        Command::InstallUpdate { version, .. } => updates::install(&state.handle, &version).await,
+        Command::OpenReleaseLink { url } => updates::open_link(&state.handle, &url),
         command if drusite_core::ai::is_network(&command) => {
             drusite_core::ai::run(&ready.core, command).await
         }
@@ -736,9 +740,13 @@ fn dialog() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let result = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_drusite::init())
-        .plugin(dialog())
+        .plugin(dialog());
+    // The updater, on desktops (see `updates`). The UI never calls it: only the core command does.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    let result = builder
         .invoke_handler(tauri::generate_handler![core, recorder])
         .setup(|app| {
             let handle = app.handle().clone();

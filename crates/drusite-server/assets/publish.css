@@ -42,6 +42,26 @@
   --mood-4: #7fbc5e;
   --mood-5: #2f9e64;
   --shadow-lg: 0 6px 14px rgb(24 18 38 / 0.06), 0 24px 48px rgb(24 18 38 / 0.08), 0 0 0 1px rgb(24 18 38 / 0.06);
+  /* A canvas's colours, as in the app (ui/src/styles/tokens.css). */
+  --tag-default: #34323a;
+  --tag-gray: #e3e2e6;
+  --tag-brown: #eee2d8;
+  --tag-orange: #fbe0c9;
+  --tag-yellow: #f8ecc0;
+  --tag-green: #d8efdf;
+  --tag-blue: #d6e6f7;
+  --tag-purple: #e6dcf8;
+  --tag-pink: #f7dbe9;
+  --tag-red: #f8d9d6;
+  --ink-default: #2b2930;
+  --ink-gray: #8a8794;
+  --ink-red: #d0433e;
+  --ink-orange: #df7a1f;
+  --ink-yellow: #c89a0a;
+  --ink-green: #24895a;
+  --ink-blue: #2f6fd0;
+  --ink-purple: #6d45e0;
+  --ink-pink: #d0438b;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -69,6 +89,25 @@
     --tok-string: #7cc79a;
     --tok-number: #ec7b72;
     --tok-comment: #a19eaa;
+    --tag-default: #34323a;
+    --tag-gray: #3c3a42;
+    --tag-brown: #44372d;
+    --tag-orange: #4f3824;
+    --tag-yellow: #4a4024;
+    --tag-green: #26412f;
+    --tag-blue: #243a51;
+    --tag-purple: #382c55;
+    --tag-pink: #4a2a3c;
+    --tag-red: #4d2a28;
+    --ink-default: #e8e6ed;
+    --ink-gray: #9895a2;
+    --ink-red: #ec6f69;
+    --ink-orange: #ec9a52;
+    --ink-yellow: #e0be4a;
+    --ink-green: #55c08a;
+    --ink-blue: #6ea2f0;
+    --ink-purple: #a083f7;
+    --ink-pink: #ec78b2;
     --mood-1: #c8645f;
     --mood-2: #cf8a52;
     --mood-3: #bfa95a;
@@ -734,3 +773,106 @@ figure.image figcaption {
     display: block;
   }
 }
+
+/* ---- A published canvas: one SVG, as wide as the window, scrolled sideways when wider ---- */
+
+.canvas-wrap {
+  margin: 24px calc(50% - 50vw + 16px) 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.canvas-board {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.canvas-frame {
+  fill: var(--bg);
+  stroke: var(--border-strong);
+}
+
+.canvas-frame-name {
+  font: 500 13px var(--font);
+  fill: var(--text-2);
+}
+
+.canvas-card {
+  fill: var(--bg-elevated);
+  stroke: var(--border-strong);
+}
+
+.canvas-text {
+  box-sizing: border-box;
+  height: 100%;
+  color: var(--text);
+  font-family: var(--font);
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+
+.canvas-text.note,
+.canvas-text.card {
+  padding: 16px;
+}
+
+.canvas-text.centre {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  text-align: center;
+}
+
+.canvas-text.label {
+  text-align: center;
+}
+
+.canvas-text.size-14 { font-size: 14px; }
+.canvas-text.size-18 { font-size: 18px; }
+.canvas-text.size-26 { font-size: 26px; }
+.canvas-text.size-40 { font-size: 40px; }
+.canvas-text.card { font-weight: 600; color: var(--accent-text); }
+.canvas-text.ink-gray { color: var(--ink-gray); }
+.canvas-text.ink-red { color: var(--ink-red); }
+.canvas-text.ink-orange { color: var(--ink-orange); }
+.canvas-text.ink-yellow { color: var(--ink-yellow); }
+.canvas-text.ink-green { color: var(--ink-green); }
+.canvas-text.ink-blue { color: var(--ink-blue); }
+.canvas-text.ink-purple { color: var(--ink-purple); }
+.canvas-text.ink-pink { color: var(--ink-pink); }
+
+.canvas-board .nf { fill: none; }
+.canvas-board .is-default { stroke: var(--ink-default); }
+.canvas-board .if-default { fill: var(--ink-default); }
+.canvas-board .tf-default { fill: var(--tag-default); }
+.canvas-board .is-gray { stroke: var(--ink-gray); }
+.canvas-board .if-gray { fill: var(--ink-gray); }
+.canvas-board .tf-gray { fill: var(--tag-gray); }
+.canvas-board .is-red { stroke: var(--ink-red); }
+.canvas-board .if-red { fill: var(--ink-red); }
+.canvas-board .tf-red { fill: var(--tag-red); }
+.canvas-board .is-orange { stroke: var(--ink-orange); }
+.canvas-board .if-orange { fill: var(--ink-orange); }
+.canvas-board .tf-orange { fill: var(--tag-orange); }
+.canvas-board .is-yellow { stroke: var(--ink-yellow); }
+.canvas-board .if-yellow { fill: var(--ink-yellow); }
+.canvas-board .tf-yellow { fill: var(--tag-yellow); }
+.canvas-board .is-green { stroke: var(--ink-green); }
+.canvas-board .if-green { fill: var(--ink-green); }
+.canvas-board .tf-green { fill: var(--tag-green); }
+.canvas-board .is-blue { stroke: var(--ink-blue); }
+.canvas-board .if-blue { fill: var(--ink-blue); }
+.canvas-board .tf-blue { fill: var(--tag-blue); }
+.canvas-board .is-purple { stroke: var(--ink-purple); }
+.canvas-board .if-purple { fill: var(--ink-purple); }
+.canvas-board .tf-purple { fill: var(--tag-purple); }
+.canvas-board .is-pink { stroke: var(--ink-pink); }
+.canvas-board .if-pink { fill: var(--ink-pink); }
+.canvas-board .tf-pink { fill: var(--tag-pink); }

@@ -119,6 +119,12 @@ async fn health_and_readiness() {
     );
     let app = router(state(config, absent_db()));
     assert_eq!(get(&app, "/healthz").await.0, StatusCode::OK);
+    // Its version, for anyone, even before the database is there.
+    let (status, body, _) = get(&app, "/api/v1/version").await;
+    assert_eq!(status, StatusCode::OK);
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(v["protocol"], drusite_proto::PROTOCOL_VERSION);
     let (status, body, _) = get(&app, "/readyz").await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     let body: serde_json::Value = serde_json::from_str(&body).unwrap();

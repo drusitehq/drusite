@@ -338,7 +338,11 @@ impl Workspace {
         kind: PageKind,
         properties: &[Property],
     ) -> Result<Page> {
-        let page = Page::create()?;
+        let page = if kind == PageKind::Canvas {
+            Page::create_canvas()?
+        } else {
+            Page::create()?
+        };
         let id = page.id();
         let slot = self.slot_under(parent)?;
         let node = self.guard.run(|| {

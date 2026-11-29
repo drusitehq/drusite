@@ -368,6 +368,12 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 - Settings opens from ⌘, or the account menu (at the list on phones), and at Account & sync from the
   top bar's sync status or "Sign in to sync".
 - Markdown folder and Import appear only where the core supports them (desktops).
+- **About** (`About.svelte`, group **Drusite**): the app's version and channel, the server's
+  address and version (and, in `--warning`, when it's older or newer than the app), **Check for
+  updates** with the result under it, the release's first lines of notes in a `--bg-subtle` box,
+  then **Install and restart** (desktops), **Download** (Android, a `.deb`) or the release page
+  (iOS). Two switches: Check automatically and Get pre-releases. On the web, only the versions.
+  An update found by the daily check is a toast, "Drusite 1.0.1 is available", with View.
 
 ### 7.9 Ask your notes (`Ask.svelte`, `ask.css`)
 
@@ -558,6 +564,32 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   `user-x` remove). A guest's link shows once, in a mono field with Copy.
 - **The page menu**: Move to Private (`lock`) on a workspace page, Move to Workspace (`users`) on
   a restricted one, for members who can edit, signed in.
+
+### 7.16 Canvas (`lib/canvas/`, `canvas.css`)
+
+- **The board** fills the page area under the title (22/600), on `--bg` with a 24 px dot grid in
+  `--border-strong`. Shapes are drawn on a `<canvas>`; their text is DOM over it, in `--font`.
+- **Colours are palette names**: strokes and text in `--ink-<name>`, notes and light fills in
+  `--tag-<name>` (the option colours). Nine: default, gray, red, orange, yellow, green, blue,
+  purple, pink. Notes start yellow. Never a hex value in a document.
+- **Toolbar**: bottom centre, `--bg-elevated`, `--shadow-md`, radius 12, 36 px tools (on `--accent-soft`
+  with `--accent-text` when chosen). Zoom, undo and the board's "…" sit top right in the same
+  style. **Style bar**: above the selection (below it when there's no room), the same surface:
+  colour swatches (22 px circles), fill, stroke width and dash, text size, connector route and
+  arrowheads, "…".
+- **Selection**: a 1.5 px `--accent` outline 4 px out, 9 px square handles (16 px on touch) on
+  `--bg-elevated` with an `--accent` border, a round rotation handle above. Snapping guides are
+  1 px pink.
+- **Frames**: `--bg` with a `--border-strong` hairline, radius 6, their name above in 13/500
+  `--text-2`.
+- **Page cards**: `--bg-elevated`, radius 10, the page's icon and title (15/600) and its first
+  lines in 13 `--text-2`, faded out at the bottom. "No access" in `--text-3` with a lock.
+- **Phones**: a bottom bar of 44 px tools padded by the safe area; the style bar sits above it.
+- **A canvas in a page**: a bordered box (`--border`, radius 8) with the board fitted in it, read
+  only; Open and the frame choice appear on hover (always on touch); its bottom edge drags its
+  height (200–1200 px).
+- **History** draws a version's board with added shapes outlined in `--accent`, changed ones in
+  `--warning`, and deleted ones at 40% with a `--danger` outline.
 
 ### 7.8 Server pages
 

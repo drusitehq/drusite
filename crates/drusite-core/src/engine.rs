@@ -317,7 +317,33 @@ impl Core {
             Command::Edit { page, edits } => Ok(Response::Edited {
                 outcome: self.edit(page, edits)?,
             }),
+            Command::CreateCanvas { parent, title } => {
+                let page = self.workspace.create_page_of(
+                    parent,
+                    &title,
+                    drusite_model::PageKind::Canvas,
+                    &[],
+                )?;
+                let id = page.id();
+                self.store.create_page(&page)?;
+                self.save_workspace()?;
+                let info = self
+                    .pages()?
+                    .into_iter()
+                    .find(|p| p.id == id)
+                    .ok_or_else(internal("the canvas vanished"))?;
+                Ok(Response::PageCreated { page: info })
+            }
+            Command::EditCanvas { page, edits } => Ok(Response::Edited {
+                outcome: self.edit_canvas(page, &edits)?,
+            }),
             Command::Ready => Ok(Response::Done),
+            Command::CheckForUpdates { .. }
+            | Command::InstallUpdate { .. }
+            | Command::OpenReleaseLink { .. } => Err(ApiError::new(
+                ErrorCode::Unsupported,
+                "updates are checked by the Drusite app",
+            )),
             // The app handles these, since they need the browser and the device's key store.
             Command::AccountStatus => Ok(Response::Account {
                 status: crate::api::AccountStatus::signed_out(None),
@@ -720,6 +746,49 @@ impl Core {
             id,
             title: self.workspace.title(id)?,
             blocks: open.page.blocks()?,
+            shapes: open.page.shapes()?,
+        })
+    }
+
+    fn edit_canvas(
+        &mut self,
+        id: PageId,
+        edits: &[drusite_model::canvas::ShapeEdit],
+    ) -> Result<EditOutcome, ApiError> {
+        if self.workspace.kind(id)? != drusite_model::PageKind::Canvas {
+            return Err(ApiError::new(
+                ErrorCode::Invalid,
+                "that page isn't a canvas",
+            ));
+        }
+        let open = self.open.get_mut(&id).ok_or_else(not_open(id))?;
+        let result = open.page.edit_shapes(edits);
+        if matches!(result, Err(drusite_crdt::Error::Poisoned)) || open.page.is_poisoned() {
+            let reason = "the canvas had to be reloaded".to_owned();
+            let views = self.open.remove(&id).map_or(0, |o| o.views);
+            let view = self.open_page(id)?;
+            if let Some(open) = self.open.get_mut(&id) {
+                open.views = views;
+            }
+            (self.events)(Event::PageReloaded {
+                view,
+                reason: reason.clone(),
+            });
+            return Err(ApiError::new(ErrorCode::Reloaded, reason));
+        }
+        let open = self.open.get_mut(&id).ok_or_else(not_open(id))?;
+        self.store.save_page(&open.page, &mut open.at)?;
+        let mut patch = Default::default();
+        let result = result.map(|done| {
+            patch = done;
+        });
+        let mut out = patch_for(&open.page, &patch.blocks.updated, &patch.blocks.removed)?;
+        add_shapes(&mut out, &open.page, &patch.updated, &patch.removed)?;
+        self.changed(*id.as_uuid());
+        result?;
+        Ok(EditOutcome {
+            created: Vec::new(),
+            patch: out,
         })
     }
 
@@ -851,7 +920,28 @@ pub(crate) fn patch_for(
         upserted,
         removed,
         order: None,
+        shapes: Vec::new(),
+        shapes_removed: Vec::new(),
     })
+}
+
+/// Adds a canvas's changed shapes, as they are now, to `patch`.
+pub(crate) fn add_shapes(
+    patch: &mut PagePatch,
+    page: &Page,
+    updated: &[drusite_model::ShapeId],
+    removed: &[drusite_model::ShapeId],
+) -> Result<(), ApiError> {
+    for &id in updated {
+        match page.shape(id)? {
+            Some(s) => patch.shapes.push(s),
+            None => patch.shapes_removed.push(id),
+        }
+    }
+    patch.shapes_removed.extend(removed.iter().copied());
+    patch.shapes_removed.sort_unstable();
+    patch.shapes_removed.dedup();
+    Ok(())
 }
 
 fn not_open(id: PageId) -> impl FnOnce() -> ApiError {
