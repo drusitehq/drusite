@@ -384,7 +384,8 @@
   max-width: none;
   justify-content: space-around;
   border-radius: 0;
-  padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+  /* The app's tab bar is below it, and keeps clear of the home indicator. */
+  padding: 4px 8px;
   box-shadow: 0 -1px 0 var(--divider);
 }
 
@@ -405,7 +406,7 @@
 .board-style.phone {
   left: 50% !important;
   top: auto !important;
-  bottom: calc(60px + env(safe-area-inset-bottom));
+  bottom: 60px;
   transform: translateX(-50%);
 }
 
@@ -418,7 +419,11 @@
     display: none;
   }
 
+  /* The board fills the screen between the top bar and the tab bar, whatever the page area
+     around it does. */
   .canvas-area {
+    flex: none;
+    height: calc(100dvh - var(--topbar) - var(--tabbar) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     border-top: 0;
   }
 }
