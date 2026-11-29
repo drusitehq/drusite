@@ -15,7 +15,7 @@ Each image carries an SBOM and build provenance, and is signed with cosign by th
 built it:
 
 ```bash
-cosign verify ghcr.io/pranavajk1/drusite-server:main \
+cosign verify ghcr.io/pranavajk1/drusite-server:1 \
   --certificate-identity-regexp '^https://github.com/pranavajk1/drusite/\.github/workflows/image\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -42,7 +42,7 @@ under `/run/secrets/drusite/` for the config's `*_file` settings to read:
 kubectl create secret generic drusite \
   --from-literal=database-url='postgres://drusite:…@postgres:5432/drusite' \
   --from-literal=s3-secret-access-key='…' \
-  --from-literal=master-key="$(docker run --rm ghcr.io/pranavajk1/drusite-server:main keys generate)"
+  --from-literal=master-key="$(docker run --rm ghcr.io/pranavajk1/drusite-server:1 keys generate)"
 helm install drusite deploy/helm/drusite --set secret.name=drusite -f my-values.yaml
 ```
 

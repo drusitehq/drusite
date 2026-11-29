@@ -1,17 +1,16 @@
 name: Image
 
 # Builds drusite-server's container image (Dockerfile) for amd64 and arm64, natively on each, and
-# on main and version tags publishes it to ghcr.io with an SBOM and build provenance, signed
+# on version tags publishes it to ghcr.io with an SBOM and build provenance, signed
 # with cosign. The signature is keyless: it binds the image to this workflow through GitHub's
 # OIDC token, so there is no signing key to keep. Check an image with:
 #
-#   cosign verify ghcr.io/pranavajk1/drusite-server:main \
+#   cosign verify ghcr.io/pranavajk1/drusite-server:1 \
 #     --certificate-identity-regexp '^https://github.com/pranavajk1/drusite/\.github/workflows/image\.yml@' \
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
