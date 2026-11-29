@@ -463,14 +463,23 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   record" says to tell everyone and where the audio goes, with Got it. Then Record (primary) and
   Upload a file side by side, Transcribe with and Summarise with (boxed model menus: both from this
   device, or both from the server and account), Language (Detect or one), and one `--text-2` line
-  naming where the audio and the transcript are sent.
+  naming where the audio and the transcript are sent. In the desktop apps, a row "Also record the
+  computer's sound" with a switch, and a `--text-2` line under it ("For calls on headphones…"). In
+  a phone's browser, a `--text-2` line says recording stops if you switch apps.
 - **The bar** over a meeting's page, the page's width, `--bg-subtle` with a hairline, radius 12:
   while recording, a pulsing red dot, the time (tabular figures), an 80 px level meter in
   `--accent`, Pause or Resume, Stop (primary) and a discard button; after 30 s of silence, "No
-  sound from (microphone). Check it isn't muted." Otherwise the row's Status with a spinner and
+  sound from (microphone). Check it isn't muted." After a phone call on iOS, "Paused for a call."
+  beside Resume. A problem that didn't stop the recording (the computer's sound not allowed) shows
+  in the same `--text-2` place. Otherwise the row's Status with a spinner and
   Stop, or, failed, the reason on `--danger-soft` with Try again and Choose another model. Nothing
   once it's done.
 - **Recording elsewhere**: a quiet pill in the top bar, "● Recording 12:04", back to the meeting.
+  The apps record natively (the screen can lock, the window can hide); on Android the system
+  notification reads "Recording meeting · 12:04" with Stop.
+- **A recording left unfinished** (the app stopped while recording): when the app opens, a toast
+  at the bottom, "A recording from 14:05 (32 min) wasn't finished." with Transcribe it and Delete
+  as toast actions. It wraps rather than cutting the sentence off, and waits until it's answered.
 - **The page**: three tabs as 32 px pills (40 px on touch), the one shown `--bg-subtle` with a
   hairline. Each tab's blocks sit flush under it; the others are hidden. A time in the transcript
   (`code`) plays the recording from there; recordings show as an audio player with the file's name.

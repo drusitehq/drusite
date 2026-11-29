@@ -177,12 +177,38 @@ impl Core {
         mime: &str,
         data: &str,
     ) -> Result<BlockKind, ApiError> {
-        if !mime.starts_with("audio/") && !mime.starts_with("video/") {
-            return Err(bad(
-                "A meeting's recording is audio, or a video to take the sound from.",
-            ));
-        }
+        check_audio(mime)?;
         let kind = self.add_attachment(name, mime, data)?;
+        self.place_meeting_audio(page, kind)
+    }
+
+    /// Adds a meeting's recording from a file, to the top of its Transcript tab.
+    pub(crate) fn attach_meeting_recording(
+        &mut self,
+        page: PageId,
+        path: &std::path::Path,
+        name: &str,
+        mime: &str,
+    ) -> Result<BlockKind, ApiError> {
+        check_audio(mime)?;
+        let bytes = std::fs::read(path).map_err(|e| {
+            ApiError::new(
+                crate::api::ErrorCode::Storage,
+                format!("the recording couldn't be read: {e}"),
+            )
+        })?;
+        if bytes.is_empty() {
+            return Err(bad("The recording is empty: nothing was heard."));
+        }
+        let kind = self.attach(name, mime, &bytes)?;
+        self.place_meeting_audio(page, kind)
+    }
+
+    fn place_meeting_audio(
+        &mut self,
+        page: PageId,
+        kind: BlockKind,
+    ) -> Result<BlockKind, ApiError> {
         let block = kind.clone();
         self.change_page(page, move |p| Ok(layout::add_audio(p, block)?))?;
         Ok(kind)
@@ -244,5 +270,16 @@ impl Core {
             }
         }
         self.set_meeting_status(page, Some("Done"))
+    }
+}
+
+/// Refuses what isn't a recording.
+fn check_audio(mime: &str) -> Result<(), ApiError> {
+    if mime.starts_with("audio/") || mime.starts_with("video/") {
+        Ok(())
+    } else {
+        Err(bad(
+            "A meeting's recording is audio, or a video to take the sound from.",
+        ))
     }
 }

@@ -64,6 +64,66 @@ export function clock(): Clock {
 
 export type * from "./types";
 
+/** A recording that has started on the platform's recorder. */
+export interface NativeStarted {
+  id: string;
+  /** The microphone's name, for "No sound from …". */
+  device: string;
+  /** Whether the computer's sound is being recorded too. */
+  computerSound: boolean;
+  /** Something to say that didn't stop the recording (the computer's sound not allowed). */
+  problem?: string | null;
+}
+
+/** How a recording on the platform's recorder is going. */
+export interface NativeStatus {
+  recording: boolean;
+  /** Seconds recorded, pauses left out. */
+  seconds: number;
+  /** How loud it is now, 0 to 1. */
+  level: number;
+  paused: boolean;
+  /** Paused by the system: a phone call on iOS. */
+  interrupted?: boolean;
+  /** Stopped outside the app (the notification's Stop on Android): finish it. */
+  stopped?: boolean;
+  device?: string;
+  problem?: string | null;
+}
+
+/** A finished recording, a file on this device for `attachMeetingRecording`. */
+export interface NativeFinished {
+  id: string;
+  path: string;
+  seconds: number;
+  mime: string;
+}
+
+/** A recording left from before, not yet kept with its meeting. */
+export interface UnfinishedRecording extends NativeFinished {
+  /** Milliseconds since 1970. */
+  startedAt: number;
+  /** What the UI gave at the start. */
+  meta: string;
+}
+
+/** The apps' own meeting recorder, which goes on with the screen locked or the window hidden:
+ *  AVAudioRecorder on iOS, a foreground service on Android, cpal on desktops. */
+export interface NativeRecorder {
+  /** Whether it can mix in the computer's sound (desktops). */
+  abilities(): Promise<{ computerSound: boolean }>;
+  start(computerSound: boolean, meta: string): Promise<NativeStarted>;
+  /** Replaces the `meta` kept beside the recording being made. */
+  note(meta: string): Promise<void>;
+  status(): Promise<NativeStatus>;
+  pause(): Promise<void>;
+  resume(): Promise<void>;
+  stop(): Promise<NativeFinished>;
+  discard(): Promise<void>;
+  unfinished(): Promise<UnfinishedRecording[]>;
+  delete(id: string): Promise<void>;
+}
+
 /** Carries commands to the core and events back. */
 export interface Transport {
   call(command: Command): Promise<Response>;
@@ -76,6 +136,8 @@ export interface Transport {
   pickFile?: (title: string, extensions: string[]) => Promise<string | null>;
   /** The browser version: the server is the one the page came from, and signing in goes there. */
   web?: boolean;
+  /** The apps' native meeting recorder; the browser records with its own instead. */
+  recorder?: NativeRecorder;
 }
 
 /** A failed command, with the core's error code. */
@@ -98,6 +160,11 @@ export class CoreClient {
 
   subscribe(handler: (event: Event) => void): () => void {
     return this.transport.subscribe(handler);
+  }
+
+  /** The platform's meeting recorder, or null in the browser. */
+  get recorder(): NativeRecorder | null {
+    return this.transport.recorder ?? null;
   }
 
   private async call<T extends Response["type"]>(
@@ -296,6 +363,12 @@ export class CoreClient {
   /** Puts a meeting's recording at the top of its Transcript tab. */
   async attachMeetingAudio(page: PageId, name: string, mime: string, data: string): Promise<BlockKind> {
     return (await this.call({ type: "attachMeetingAudio", page, name, mime, data }, "attachment")).kind;
+  }
+
+  /** Puts a recording the app's recorder made at the top of a meeting's Transcript tab, read
+   *  from its file (then deleted), rather than sent over as base64. */
+  async attachMeetingRecording(page: PageId, path: string, name: string, mime: string): Promise<BlockKind> {
+    return (await this.call({ type: "attachMeetingRecording", page, path, name, mime }, "attachment")).kind;
   }
 
   /** What a meeting is doing, in its row's Status. */

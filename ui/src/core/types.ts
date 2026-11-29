@@ -499,6 +499,12 @@ export type Command =
  *  Answered with [`Response::Attachment`].
  */
 { type: "attachMeetingAudio"; page: PageId; name: string; mime: string; data: string } | 
+/**
+ *  Adds a meeting's recording from a file on this device (one the app's recorder wrote), as
+ *  [`Command::AttachMeetingAudio`] does from base64. Answered with [`Response::Attachment`].
+ *  The apps only take files from their recordings folder, and delete them once kept.
+ */
+{ type: "attachMeetingRecording"; page: PageId; path: string; name: string; mime: string } | 
 /**  What a meeting is doing, in its row's Status: "Recording", "Uploading 40%", …. */
 { type: "setMeetingStatus"; page: PageId; status: string | null } | 
 /**

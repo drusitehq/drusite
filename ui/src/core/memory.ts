@@ -118,6 +118,9 @@ export class MemoryCore {
   private readonly open = new Map<PageId, number>();
   /** Attachments, in base64, by ID (here a counter, not a hash: nothing checks it). */
   private readonly files = new Map<string, string>();
+  /** Files "on this device", in base64 by path: what a native recorder would have written. The
+   *  browser tests' stand-in recorder puts its recordings here. */
+  readonly recordingFiles = new Map<string, string>();
   private readonly listeners = new Set<(e: Event) => void>();
   /** Agents on "this computer": a stand-in, since nothing here can listen on a port. */
   private localAgents = { enabled: false, port: 47321 };
@@ -635,8 +638,12 @@ export class MemoryCore {
         this.workspaceChanged();
         return { type: "meetingStarted", page: this.info().find((p) => p.id === page.id)! };
       }
+      case "attachMeetingRecording":
       case "attachMeetingAudio": {
-        const added = await this.handle({ type: "addAttachment", name: command.name, mime: command.mime, data: command.data });
+        const data = command.type === "attachMeetingAudio" ? command.data : this.recordingFiles.get(command.path);
+        if (data === undefined) fail("storage", "the recording couldn't be read: no such file");
+        if (command.type === "attachMeetingRecording") this.recordingFiles.delete(command.path);
+        const added = await this.handle({ type: "addAttachment", name: command.name, mime: command.mime, data });
         if (added.type !== "attachment") fail("internal", "no attachment");
         const p = this.page(command.page);
         const at = p.blocks.findIndex((b) => b.kind.type === "meetingSection" && b.kind.part === "transcript");

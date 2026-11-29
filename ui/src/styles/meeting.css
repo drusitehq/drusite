@@ -150,3 +150,9 @@
     opacity: 1;
   }
 }
+
+/* "A recording from 14:05 (32 min) wasn't finished. Transcribe it · Delete": it wraps rather
+   than cutting the sentence off on a phone. */
+.meeting-unfinished .toast-text {
+  white-space: normal;
+}

@@ -11,6 +11,9 @@
 //! than by the core, since they need the browser and the device's key store
 //! (`tauri-plugin-drusite`); the sync connection itself is [`drusite_core::account`]'s.
 //!
+//! Meetings are recorded natively (the plugin's recorders), reached from the UI through a second
+//! command, `recorder`; see [`recordings`].
+//!
 //! Environment, for benchmarks and tests:
 //! - `DRUSITE_DATA_DIR`: the folder holding the store, instead of the app's data folder.
 //! - `DRUSITE_BENCH_KEY_FILE`: the store key as hex, instead of the platform's key store. The
@@ -27,6 +30,8 @@ use drusite_core::{Core, StoreKey};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_drusite::DrusiteExt;
 use tokio::sync::OnceCell;
+
+mod recordings;
 
 /// The Tauri event the core's events are sent on.
 const EVENT: &str = "drusite://event";
@@ -54,6 +59,15 @@ struct AppState {
     /// phones runs on the main thread). Commands wait for it.
     ready: OnceCell<Ready>,
     ready_file: Option<PathBuf>,
+    recordings: recordings::Recordings,
+}
+
+/// The folder holding the store (and the recordings).
+fn data_dir(handle: &AppHandle) -> Result<PathBuf, String> {
+    match std::env::var_os("DRUSITE_DATA_DIR") {
+        Some(dir) => Ok(PathBuf::from(dir)),
+        None => handle.path().app_data_dir().map_err(|e| e.to_string()),
+    }
 }
 
 fn internal(message: impl std::fmt::Display) -> ApiError {
@@ -84,10 +98,7 @@ async fn open(handle: AppHandle) -> Result<Ready, ApiError> {
     let opening = handle.clone();
     let (core, key, device_name) = tauri::async_runtime::spawn_blocking(move || {
         let handle = opening;
-        let data_dir = match std::env::var_os("DRUSITE_DATA_DIR") {
-            Some(dir) => PathBuf::from(dir),
-            None => handle.path().app_data_dir().map_err(|e| e.to_string())?,
-        };
+        let data_dir = data_dir(&handle)?;
         let (store_key, device_key) = keys(&handle)?;
         let events = handle.clone();
         let core = Core::open(
@@ -447,6 +458,31 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
             }
             Ok(Response::Done)
         }
+        // A recording from this app's recorder, read from its file; the file goes once kept.
+        Command::AttachMeetingRecording {
+            page,
+            path,
+            name,
+            mime,
+        } => {
+            let id = state.recordings.id_of(&path)?;
+            let core = Arc::clone(&ready.core);
+            // Reads the whole recording: off the async threads.
+            let response = tauri::async_runtime::spawn_blocking(move || {
+                core.lock()
+                    .map_err(|_| internal("the core crashed earlier; restart Drusite"))?
+                    .handle(Command::AttachMeetingRecording {
+                        page,
+                        path,
+                        name,
+                        mime,
+                    })
+            })
+            .await
+            .map_err(internal)??;
+            state.recordings.kept(&id);
+            Ok(response)
+        }
         Command::StopMeeting { page } => {
             let here = meetings_running()
                 .lock()
@@ -670,6 +706,15 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
     }
 }
 
+/// The meeting recorder: start, pause, stop, and recordings left unfinished.
+#[tauri::command]
+async fn recorder(
+    state: tauri::State<'_, AppState>,
+    call: recordings::Call,
+) -> Result<serde_json::Value, ApiError> {
+    state.recordings.call(&state.handle, call).await
+}
+
 /// The folder picker, on desktops; nothing on phones.
 #[cfg(desktop)]
 fn dialog() -> tauri::plugin::TauriPlugin<tauri::Wry> {
@@ -682,43 +727,19 @@ fn dialog() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
-/// WebKitGTK keeps the microphone off unless the app turns media capture on, and refuses a
-/// page's request for it unless the app allows it: the person still starts each recording.
-#[cfg(target_os = "linux")]
-fn allow_microphone(app: &tauri::App) {
-    use webkit2gtk::glib::prelude::ObjectExt as _;
-    use webkit2gtk::{PermissionRequestExt, SettingsExt, UserMediaPermissionRequest, WebViewExt};
-    for window in app.webview_windows().values() {
-        let _ = window.with_webview(|w| {
-            let view = w.inner();
-            if let Some(settings) = WebViewExt::settings(&view) {
-                settings.set_enable_media_stream(true);
-            }
-            view.connect_permission_request(|_, request| {
-                if request.is::<UserMediaPermissionRequest>() {
-                    request.allow();
-                    true
-                } else {
-                    false
-                }
-            });
-        });
-    }
-}
-
 pub fn run() {
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_drusite::init())
         .plugin(dialog())
-        .invoke_handler(tauri::generate_handler![core])
+        .invoke_handler(tauri::generate_handler![core, recorder])
         .setup(|app| {
-            #[cfg(target_os = "linux")]
-            allow_microphone(app);
             let handle = app.handle().clone();
+            let folder = data_dir(&handle).unwrap_or_else(|_| std::env::temp_dir().join("drusite"));
             app.manage(AppState {
                 handle: handle.clone(),
                 ready: OnceCell::new(),
                 ready_file: std::env::var_os("DRUSITE_BENCH_READY_FILE").map(PathBuf::from),
+                recordings: recordings::Recordings::new(&folder),
             });
             // Start opening now rather than at the UI's first command.
             tauri::async_runtime::spawn(async move {

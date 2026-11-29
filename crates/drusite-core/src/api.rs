@@ -256,6 +256,15 @@ pub enum Command {
         mime: String,
         data: String,
     },
+    /// Adds a meeting's recording from a file on this device (one the app's recorder wrote), as
+    /// [`Command::AttachMeetingAudio`] does from base64. Answered with [`Response::Attachment`].
+    /// The apps only take files from their recordings folder, and delete them once kept.
+    AttachMeetingRecording {
+        page: PageId,
+        path: String,
+        name: String,
+        mime: String,
+    },
     /// What a meeting is doing, in its row's Status: "Recording", "Uploading 40%", ….
     SetMeetingStatus {
         page: PageId,

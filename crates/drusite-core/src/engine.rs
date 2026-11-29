@@ -392,6 +392,19 @@ impl Core {
             } => Ok(Response::Attachment {
                 kind: self.attach_meeting_audio(page, &name, &mime, &data)?,
             }),
+            Command::AttachMeetingRecording {
+                page,
+                path,
+                name,
+                mime,
+            } => Ok(Response::Attachment {
+                kind: self.attach_meeting_recording(
+                    page,
+                    std::path::Path::new(&path),
+                    &name,
+                    &mime,
+                )?,
+            }),
             Command::SetMeetingStatus { page, status } => {
                 self.set_meeting_status(page, status.as_deref())?;
                 Ok(Response::Done)

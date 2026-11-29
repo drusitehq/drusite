@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   Starting a meeting: Record or Upload a file, the models that transcribe and summarise it, its
-  language, and one line saying where the audio and transcript go. The first time on a device,
-  a word about consent comes first. A bottom sheet on phones.
+  language, whether to record the computer's sound too (desktop apps), and one line saying where
+  the audio and transcript go. The first time on a device, a word about consent comes first. A
+  bottom sheet on phones. In a phone's browser, a line says recording stops when you switch apps.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
@@ -14,6 +15,7 @@
   import Icon from "../ui/Icon.svelte";
   import Modal from "../ui/Modal.svelte";
   import Select from "../ui/Select.svelte";
+  import Switch from "../ui/Switch.svelte";
   import { type Choice, process, startRecording } from "./session.svelte";
 
   let {
@@ -38,8 +40,18 @@
   let busy = $state(false);
   let problem = $state<string | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
+  const COMPUTER = "drusite.meetings.computerSound";
+  /** Whether this app can record the computer's sound (desktops). */
+  let canComputer = $state(false);
+  let computerSound = $state(localStorage.getItem(COMPUTER) === "1");
+  /** A phone's browser stops recording when it's switched away from. */
+  const phoneBrowser = $derived(!client.recorder && /Android|iPhone|iPad/.test(navigator.userAgent));
 
   onMount(() => {
+    void client.recorder
+      ?.abilities()
+      .then((a) => (canComputer = a.computerSound))
+      .catch(() => {});
     void loadCatalog(client).then((c) => {
       catalog = c;
       transcription = defaultRef(c, "transcription");
@@ -111,8 +123,7 @@
     transcription && summaries ? { transcription, summaries, language: language || null } : null;
 
   let made = "";
-  async function newPage(): Promise<PageId> {
-    const t = title();
+  async function newPage(t = title()): Promise<PageId> {
     const page = await client.startMeeting(t.title, t.at);
     made = page.title;
     return page.id;
@@ -124,7 +135,8 @@
     busy = true;
     problem = null;
     try {
-      const page = await startRecording(client, newPage, c);
+      const t = title();
+      const page = await startRecording(client, t, () => newPage(t), c, canComputer && computerSound);
       onstarted(page, made);
       onclose();
     } catch (e) {
@@ -214,8 +226,25 @@
           <span class="set-label">Language</span>
           <Select label="Language" boxed value={language} options={LANGUAGES} onchange={(v) => (language = v)} />
         </div>
+        {#if canComputer}
+          <div class="set-row meeting-model-row">
+            <label class="set-label" for="meeting-computer-sound">Also record the computer's sound</label>
+            <Switch
+              id="meeting-computer-sound"
+              checked={computerSound}
+              onchange={(on) => {
+                computerSound = on;
+                localStorage.setItem(COMPUTER, on ? "1" : "0");
+              }}
+            />
+          </div>
+          <p class="set-desc">For calls on headphones: the other side is recorded too, mixed with your microphone.</p>
+        {/if}
         {#if here}
           <p class="set-desc">Runs on this device: keep Drusite open until it's done.</p>
+        {/if}
+        {#if phoneBrowser}
+          <p class="set-desc">In a phone's browser, recording stops if you switch apps or lock the phone. The Drusite app keeps going.</p>
         {/if}
         <p class="set-desc meeting-where">{line}</p>
       {/if}

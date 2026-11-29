@@ -235,3 +235,65 @@ async fn a_meeting_is_transcribed_on_this_device() {
     assert_eq!(cell("duration"), Some(Value::Text("10 s".into())));
     assert_eq!(cell("status"), Some(Value::Text("Done".into())));
 }
+
+/// A recording the app's recorder wrote is attached by its path, not sent over as base64: the
+/// same attachment, read straight from the file.
+#[test]
+fn a_recording_is_attached_from_its_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core =
+        Core::open(dir.path(), &StoreKey::generate().unwrap(), Box::new(|_| {})).unwrap();
+    let Response::MeetingStarted { page } = core
+        .handle(Command::StartMeeting {
+            title: "Meeting, 28 Nov 2026, 14:05".into(),
+            at: DateTime {
+                day: "2026-11-28".parse::<Day>().unwrap(),
+                minutes: Some(14 * 60 + 5),
+            },
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    let audio = wav(2);
+    let file = dir.path().join("meeting-1.flac");
+    std::fs::write(&file, &audio).unwrap();
+    let Response::Attachment { kind } = core
+        .handle(Command::AttachMeetingRecording {
+            page: page.id,
+            path: file.to_string_lossy().into_owned(),
+            name: "meeting-2026-11-28-14-05.flac".into(),
+            mime: "audio/flac".into(),
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    let BlockKind::Attachment {
+        blob, size, mime, ..
+    } = kind
+    else {
+        panic!()
+    };
+    assert_eq!(size as usize, audio.len());
+    assert_eq!(mime, "audio/flac");
+    let Response::AttachmentData { data } = core.handle(Command::ReadAttachment { blob }).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .unwrap(),
+        audio
+    );
+
+    // A file that isn't there is said plainly, and nothing is added.
+    let missing = core.handle(Command::AttachMeetingRecording {
+        page: page.id,
+        path: dir.path().join("gone.flac").to_string_lossy().into_owned(),
+        name: "gone.flac".into(),
+        mime: "audio/flac".into(),
+    });
+    assert!(missing.unwrap_err().message.contains("couldn't be read"));
+}

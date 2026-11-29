@@ -11,9 +11,15 @@
 //!   browser and an intent filter for the `dev.drusite.app:` scheme on Android, and a loopback
 //!   redirect (RFC 8252) on desktops.
 //!
+//! - **recording meetings** natively, so a recording goes on with the screen locked or the window
+//!   hidden: `AVAudioRecorder` with background audio on iOS, a foreground service with a
+//!   notification on Android, and cpal on desktops (with the computer's sound mixed in when asked
+//!   for). See [`record`].
+//!
 //! On iOS it also hides WKWebView's form accessory bar (the ^ ⌄ ✓ strip above the keyboard),
 //! which native editors don't show.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use drusite_core::StoreKey;
@@ -26,6 +32,7 @@ use url::Url;
 mod desktop;
 #[cfg(mobile)]
 mod mobile;
+pub mod record;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -50,6 +57,9 @@ pub struct Drusite<R: Runtime> {
     handle: tauri::plugin::PluginHandle<R>,
     #[cfg(desktop)]
     _runtime: std::marker::PhantomData<fn() -> R>,
+    /// The meeting being recorded on this desktop, if any.
+    #[cfg(desktop)]
+    recorder: std::sync::Mutex<Option<desktop::record::Recorder>>,
 }
 
 /// Where a sign-in comes back to, and the means to wait for it.
@@ -187,6 +197,117 @@ impl<R: Runtime> Drusite<R> {
         #[cfg(mobile)]
         mobile::cancel(&self.handle);
     }
+
+    #[cfg(desktop)]
+    fn recorder(&self) -> Result<std::sync::MutexGuard<'_, Option<desktop::record::Recorder>>> {
+        self.recorder
+            .lock()
+            .map_err(|_| Error::Platform("the recorder crashed; restart Drusite".to_owned()))
+    }
+
+    /// Starts recording a meeting into a new file at `path` (ending in [`record::extension`]),
+    /// asking for the microphone the first time. `computer_sound` mixes in what the computer
+    /// plays, on desktops; phones can't, and ignore it.
+    pub async fn start_recording(
+        &self,
+        path: &Path,
+        computer_sound: bool,
+    ) -> Result<record::Started> {
+        #[cfg(desktop)]
+        {
+            let mut current = self.recorder()?;
+            if current.is_some() {
+                return Err(Error::Platform(
+                    "A meeting is already being recorded. Stop it first.".to_owned(),
+                ));
+            }
+            let (recorder, started) = desktop::record::Recorder::start(path, computer_sound)?;
+            *current = Some(recorder);
+            Ok(started)
+        }
+        #[cfg(mobile)]
+        {
+            let _ = computer_sound;
+            mobile::start_recording(&self.handle, path).await
+        }
+    }
+
+    /// How the recording is going; `recording` is false when there's none.
+    pub fn recording_status(&self) -> Result<record::Status> {
+        #[cfg(desktop)]
+        {
+            Ok(self
+                .recorder()?
+                .as_ref()
+                .map(desktop::record::Recorder::status)
+                .unwrap_or_default())
+        }
+        #[cfg(mobile)]
+        {
+            mobile::recorder_call(&self.handle, "recordingStatus")
+        }
+    }
+
+    pub fn pause_recording(&self) -> Result<()> {
+        #[cfg(desktop)]
+        {
+            if let Some(r) = self.recorder()?.as_ref() {
+                r.pause();
+            }
+            Ok(())
+        }
+        #[cfg(mobile)]
+        {
+            mobile::recorder_call::<_, serde::de::IgnoredAny>(&self.handle, "pauseRecording")
+                .map(|_| ())
+        }
+    }
+
+    pub fn resume_recording(&self) -> Result<()> {
+        #[cfg(desktop)]
+        {
+            if let Some(r) = self.recorder()?.as_ref() {
+                r.resume();
+            }
+            Ok(())
+        }
+        #[cfg(mobile)]
+        {
+            mobile::recorder_call::<_, serde::de::IgnoredAny>(&self.handle, "resumeRecording")
+                .map(|_| ())
+        }
+    }
+
+    /// Stops recording and finishes the file.
+    pub fn stop_recording(&self) -> Result<record::Finished> {
+        #[cfg(desktop)]
+        {
+            let recorder = self.recorder()?.take();
+            recorder
+                .ok_or_else(|| Error::Platform("Nothing is being recorded.".to_owned()))?
+                .stop()
+        }
+        #[cfg(mobile)]
+        {
+            mobile::recorder_call(&self.handle, "stopRecording")
+        }
+    }
+
+    /// Stops recording and deletes the file.
+    pub fn discard_recording(&self) -> Result<()> {
+        #[cfg(desktop)]
+        {
+            if let Some(r) = self.recorder()?.take() {
+                r.discard();
+            }
+            Ok(())
+        }
+        #[cfg(mobile)]
+        {
+            mobile::recorder_call::<_, serde::de::IgnoredAny>(&self.handle, "discardRecording")
+                .map(|_| ())
+        }
+    }
 }
 
 /// [`Drusite`] from anything that reaches the app.
@@ -217,6 +338,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 handle,
                 #[cfg(desktop)]
                 _runtime: std::marker::PhantomData,
+                #[cfg(desktop)]
+                recorder: std::sync::Mutex::new(None),
             });
             Ok(())
         })

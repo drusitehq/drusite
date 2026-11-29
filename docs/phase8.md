@@ -6,13 +6,27 @@ Where the build differs from the plan, it says so in "Changed from the plan" jus
 
 ## Changed from the plan
 
-- **Recording goes through each app's webview, not a native recorder.** The browser's own recorder
-  (with a level meter, pause, and a warning after 30 s of silence) runs in the Mac, Windows, Linux,
-  iOS and Android apps and in the browser. Each app declares the microphone (iOS and macOS usage
-  text, Android `RECORD_AUDIO`, WebKitGTK's media capture switched on). What that loses: **on
-  phones, recording stops when the screen locks or the app is put away**, and a crash loses what
-  wasn't saved. A native recorder (background audio on iOS, a foreground service on Android, a
-  file written as it goes) is a follow-up, as is the computer's sound.
+- **Each app records natively, as planned, but in a follow-up PR** (the first PR used the webview's
+  recorder everywhere). iOS records with AVAudioRecorder and the `audio` background mode, Android
+  with a foreground service of the microphone type, and desktops with cpal. All of them write the
+  file as they go, so a recording goes on with the screen locked or the window hidden, and a crash
+  keeps what was recorded. The browser keeps the browser's recorder. Details in §7.2.
+- **Phones record AAC in an ADTS stream (`.aac`), not M4A.** An M4A file's index is only written
+  when recording stops, so a phone that ends the app partway would leave a file nothing can read.
+  An ADTS file is a stream of frames: cut anywhere, it plays up to the cut. Same codec, 16 kHz
+  mono at 32 kbit/s, about 15 MB an hour.
+- **Desktops record FLAC, which is bigger than planned: about 60–75 MB an hour, not 15–30.** It's
+  lossless, written a frame (a quarter of a second) at a time, and needs nothing outside Rust.
+  Desktops have no AAC encoder that works the same on macOS, Windows and Linux. At the server's
+  default 100 MB, that's about 80 minutes on a desktop, against about 6 hours on a phone. A smaller
+  desktop format (Opus) is a follow-up if long desktop meetings matter.
+- **The computer's sound is recorded on desktops (question 2), in the same follow-up PR.** The
+  start sheet has a switch, "Also record the computer's sound", remembered on each device. It's
+  mixed with the microphone into one track.
+- **The size warning ("10 minutes left before the recording is too big for your server") isn't
+  built yet.** The apps don't know the server's limit. A recording over it fails to sync, and
+  stays on the device with Try again.
+- **The macOS app needs macOS 12.3 or later**, the first with ScreenCaptureKit.
 - **Parts are transcribed one at a time**, not three at once, so each gets the end of the one
   before as context, which is what keeps names right. An hour is about six parts.
 - **Gemini gets each part inline**, cut small enough (7 minutes) to fit its 20 MB request, rather
@@ -266,22 +280,43 @@ back.
 
 | Platform | How it records | Permission | Screen locked / app hidden |
 |---|---|---|---|
-| macOS | The webview's recorder | macOS asks the first time ("Drusite records meetings you start, to turn them into a page.") | Keeps recording |
-| Windows | The webview's recorder | If Windows has the microphone off for desktop apps, the app says where to turn it on | Keeps recording |
-| Linux | The webview's recorder (WebKitGTK's media capture, switched on) | None | Keeps recording |
-| iOS / iPadOS | The webview's recorder | iOS asks the first time; the orange dot shows while recording | **Stops when the screen locks or the app is put away** (a native recorder is a follow-up) |
-| Android | The webview's recorder | Android asks the first time | **Stops when the app is put away** (a native recorder is a follow-up) |
-| Browser | The browser's recorder | The browser asks the first time | **The tab has to stay open.** Leaving asks first. |
+| macOS | Natively (Core Audio through cpal), FLAC | macOS asks the first time ("Drusite records meetings you start, to turn them into a page.") | Keeps recording |
+| Windows | Natively (WASAPI through cpal), FLAC | If Windows has the microphone off for desktop apps, the app says so and opens Settings › Privacy & security › Microphone | Keeps recording |
+| Linux | Natively (PulseAudio or PipeWire, ALSA if neither runs), FLAC | None | Keeps recording |
+| iOS / iPadOS | Natively (AVAudioRecorder, background audio on), AAC | iOS asks the first time; the orange dot shows while recording | Keeps recording when locked. A phone call pauses it: "Paused for a call. Resume" |
+| Android | Natively, as a foreground service (microphone type), AAC | Android asks the first time, and from Android 13 for the notification | Keeps recording, with a notification: "Recording meeting · 12:04 · Stop" |
+| Browser | The browser's recorder | The browser asks the first time | **The tab has to stay open.** Leaving asks "Stop recording and leave?". Phone browsers stop when you switch apps, and the start sheet says so there. |
 
-*As planned, before the change above:* desktops and phones were to record natively, writing to
-disk as they go so a crash keeps the audio, with background audio on iOS and a foreground service
-on Android. That's the follow-up.
+The apps write the recording to a `recordings` folder in their data as it's made: every couple
+of seconds on desktops, frame by frame on phones. When it stops, the file goes to the core **by
+its path**, not through the webview as base64, and is deleted once it's kept with the page. A
+note beside each file holds the meeting's page and the models chosen.
+
+**If the app stops while recording** (closed, crashed, or ended by the phone), the file and its
+note are still there. The next time the app opens, it says: *"A recording from 14:05 (32 min)
+wasn't finished. **Transcribe it** · **Delete**"*. Transcribe it goes on as Stop would have, into
+the same meeting's page (or a new one if that page is gone), with the same models.
+
+**Pressing Stop in Android's notification** stops and keeps the recording. The app transcribes it
+the moment it's next looked at, or offers it back as above if it was closed.
 
 **If permission is denied**: *"Drusite can't use the microphone. Allow it in System Settings ›
-Privacy & Security › Microphone."* with **Open System Settings** (the equivalent on each platform).
+Privacy & Security › Microphone."* (the equivalent on each platform).
 
-**Only the microphone** is recorded in this PR. On a call with headphones, that means only your
-side. Recording the computer's sound is open question 2 (§13).
+**The computer's sound** (desktops: the other side of a call on headphones). The start sheet's
+switch, "Also record the computer's sound", mixes it with the microphone:
+
+| Platform | How | Permission |
+|---|---|---|
+| macOS 13+ | ScreenCaptureKit, audio only (the app's own sound left out) | **Screen & System Audio Recording**, asked the first time. Until it's allowed, the bar says: "Drusite can't record the computer's sound, so only the microphone is recorded. Allow it in System Settings › Privacy & Security › Screen & System Audio Recording, then record again." |
+| Windows | WASAPI loopback of the default output | None |
+| Linux | The default output's monitor source (PulseAudio, or PipeWire's PulseAudio server) | None. Without PulseAudio or PipeWire, only the microphone is recorded, and the bar says why. |
+
+Phones can't record other apps' sound, so the switch isn't there.
+
+Screenshots (the browser tests' stand-in recorder): [the start sheet with the switch](phase8/after-recorder-start-sheet.jpg),
+[paused for a call](phase8/after-recorder-paused-for-call.jpg), and
+[a recording left unfinished](phase8/after-recorder-unfinished.jpg).
 
 ### 7.3 Uploading a file
 
@@ -293,10 +328,12 @@ picker includes voice memos. The page is made at once, with the status bar showi
 
 - The audio is an **attachment of the meeting page**: an audio block with a player, placed above
   the transcript. Like every attachment, it syncs through the server to S3, encrypted at rest.
-- Recordings are mono speech audio, about **15–30 MB an hour** depending on the platform.
-- The limit is the server's attachment size (`[attachments] max_bytes`, 100 MB by default),
-  so about 3 hours or more. Ten minutes before the limit the bar warns: "*10 minutes left before
-  the recording is too big for your server.*" At the limit it stops and keeps what it has.
+- Recordings are mono speech audio: about **15 MB an hour** on phones (AAC), **60–75 MB an hour**
+  on desktops (FLAC), and about 15 MB in the browser (Opus).
+- The limit is the server's attachment size (`[attachments] max_bytes`, 100 MB by default), so
+  about 80 minutes on a desktop and 6 hours on a phone. *Planned, not built yet:* ten minutes
+  before the limit the bar warns: "*10 minutes left before the recording is too big for your
+  server.*" At the limit it stops and keeps what it has.
 - An upload over the limit: *"This file is 240 MB. Your server takes files up to 100 MB. The
   server's owner can raise [attachments] max_bytes."* A video is checked after its sound is
   taken out, so most videos fit.
@@ -550,8 +587,8 @@ No real notes or recordings go in the repo. Test pages and audio are synthetic.
 - On-device models (still "Later" on the roadmap).
 - Renaming speakers, and live transcription while recording.
 - Calendar integration: Notion's "Event" property, naming a meeting after its calendar event.
-- Recording the computer's sound (question 2: a follow-up).
-- A native recorder that keeps going with the screen locked (see "Changed from the plan").
+- The size warning before a recording reaches the server's limit (§7.4).
+- A smaller recording format on desktops (Opus rather than FLAC).
 
 ---
 
@@ -564,9 +601,8 @@ No real notes or recordings go in the repo. Test pages and audio are synthetic.
    browser gets only the server's models, and a provider has to be added on each device.
 2. **Recording the computer's sound on desktops** (the other side of a call): ScreenCaptureKit on
    macOS (a second permission, "Screen & System Audio Recording"), WASAPI loopback on Windows, the
-   monitor source on Linux. Phones can't do it at all. *Recommend a follow-up PR straight after this
-   one*: it's a large native piece on three platforms, and this PR is already big. Microphone-only
-   recording covers in-person meetings and calls on speaker, not calls on headphones.
+   monitor source on Linux. Phones can't do it at all. *Decided: built in the follow-up PR with the
+   native recorders* (§7.2), behind a switch on the start sheet.
 3. **Keep the audio after transcribing?** *Recommend keep by default*, with Delete audio on each
    meeting and a Settings › Meetings switch "Delete audio after transcribing". Keeping it lets you
    re-transcribe with a better model, or check what was said. It costs about 15–30 MB an hour of

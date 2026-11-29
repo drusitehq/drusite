@@ -21,6 +21,7 @@
   import TrashSheet from "./lib/Trash.svelte";
   import MeetingBar from "./lib/meeting/MeetingBar.svelte";
   import MeetingStart from "./lib/meeting/MeetingStart.svelte";
+  import Unfinished from "./lib/meeting/Unfinished.svelte";
   import { clock as recordingClock } from "./lib/meeting/recorder";
   import { session as recording } from "./lib/meeting/session.svelte";
   import type { NewMeeting } from "./editor/slash";
@@ -804,6 +805,9 @@
 {/if}
 {#if showTrash}
   <TrashSheet {client} onrestore={select} onclose={() => (showTrash = false)} onerror={show} />
+{/if}
+{#if !trashed}
+  <Unfinished {client} onopen={select} onerror={show} />
 {/if}
 {#if trashed}
   <div class="toast" role="status">

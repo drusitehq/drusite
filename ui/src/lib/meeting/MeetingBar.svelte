@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   The bar at the top of a meeting's page. While this device records it: a red dot, the time, a
-  level meter, Pause and Stop. Otherwise, where the meeting is up to, from its row's Status (so
+  level meter, Pause and Stop; "Paused for a call. Resume" after a phone call on iOS. Otherwise, where the meeting is up to, from its row's Status (so
   every device shows the same): Transcribing: part 3 of 7, Summarising, or what failed, with Try
   again and Choose another model. Nothing once it's done.
 -->
@@ -68,6 +68,10 @@
   const elapsed = $derived((session.tick, recording ? clock(session.recorder!.elapsed()) : "00:00"));
   const level = $derived((session.tick, recording ? session.recorder!.level() : 0));
   const silent = $derived((session.tick, recording && session.recorder!.silent()));
+  // The recorder isn't reactive itself: these follow the tick.
+  const paused = $derived((session.tick, recording && session.recorder!.paused));
+  const interrupted = $derived((session.tick, recording && session.recorder!.interrupted));
+  const problem = $derived((session.tick, recording ? session.recorder!.problem : null));
 
   $effect(() => {
     if (failed) {
@@ -113,13 +117,17 @@
     <span class="meeting-dot" aria-hidden="true"></span>
     <span class="meeting-time">{elapsed}</span>
     <span class="meeting-level" aria-hidden="true"><span style:width="{Math.round(level * 100)}%"></span></span>
-    {#if silent}
+    {#if interrupted}
+      <span class="meeting-warn">Paused for a call.</span>
+    {:else if silent}
       <span class="meeting-warn">No sound from {session.recorder?.device()}. Check it isn't muted.</span>
-    {:else if session.recorder?.paused}
+    {:else if problem}
+      <span class="meeting-warn">{problem}</span>
+    {:else if paused}
       <span class="meeting-warn">Paused</span>
     {/if}
     <span class="meeting-gap"></span>
-    {#if session.recorder?.paused}
+    {#if paused}
       <button class="btn small" onclick={() => session.recorder?.resume()}><Icon name="circle-dot" size={14} />Resume</button>
     {:else}
       <button class="btn small" onclick={() => session.recorder?.pause()}><Icon name="square" size={14} />Pause</button>

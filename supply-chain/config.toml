@@ -74,6 +74,14 @@ criteria = "safe-to-deploy"
 version = "0.2.22"
 criteria = "safe-to-deploy"
 
+[[exemptions.alsa]]
+version = "0.11.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.alsa-sys]]
+version = "0.4.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.android_system_properties]]
 version = "0.1.6"
 criteria = "safe-to-deploy"
@@ -104,6 +112,14 @@ criteria = "safe-to-deploy"
 
 [[exemptions.append-only-bytes]]
 version = "0.1.12"
+criteria = "safe-to-deploy"
+
+[[exemptions.apple-cf]]
+version = "0.12.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.apple-metal]]
+version = "0.10.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.ar_archive_writer]]
@@ -398,6 +414,14 @@ criteria = "safe-to-deploy"
 version = "0.25.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.coreaudio-rs]]
+version = "0.14.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.cpal]]
+version = "0.18.2"
+criteria = "safe-to-deploy"
+
 [[exemptions.cpubits]]
 version = "0.1.1"
 criteria = "safe-to-deploy"
@@ -518,6 +542,10 @@ criteria = "safe-to-deploy"
 version = "0.24.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.dasp_sample]]
+version = "0.11.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.data-encoding]]
 version = "2.11.1"
 criteria = "safe-to-deploy"
@@ -596,6 +624,14 @@ criteria = "safe-to-deploy"
 
 [[exemptions.dom_query]]
 version = "0.30.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.doom-fish-utils]]
+version = "0.4.3"
+criteria = "safe-to-deploy"
+
+[[exemptions.doom-fish-utils]]
+version = "0.5.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.dotenvy]]
@@ -684,6 +720,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.enum-ordinalize-derive]]
 version = "4.4.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.enum-primitive-derive]]
+version = "0.3.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.enum_dispatch]]
@@ -1318,6 +1358,10 @@ criteria = "safe-to-deploy"
 version = "0.14.2"
 criteria = "safe-to-deploy"
 
+[[exemptions.mach2]]
+version = "0.6.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.markup5ever]]
 version = "0.39.0"
 criteria = "safe-to-deploy"
@@ -1474,7 +1518,23 @@ criteria = "safe-to-deploy"
 version = "0.3.2"
 criteria = "safe-to-deploy"
 
+[[exemptions.objc2-audio-toolbox]]
+version = "0.3.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.objc2-avf-audio]]
+version = "0.3.2"
+criteria = "safe-to-deploy"
+
 [[exemptions.objc2-cloud-kit]]
+version = "0.3.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.objc2-core-audio]]
+version = "0.3.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.objc2-core-audio-types]]
 version = "0.3.2"
 criteria = "safe-to-deploy"
 
@@ -1810,6 +1870,10 @@ criteria = "safe-to-deploy"
 version = "0.13.6"
 criteria = "safe-to-deploy"
 
+[[exemptions.pulseaudio]]
+version = "0.3.2"
+criteria = "safe-to-deploy"
+
 [[exemptions.quick-xml]]
 version = "0.41.0"
 criteria = "safe-to-deploy"
@@ -2036,6 +2100,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.scopeguard]]
 version = "1.2.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.screencapturekit]]
+version = "12.0.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.scrypt]]
