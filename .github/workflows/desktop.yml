@@ -150,7 +150,8 @@ jobs:
           npx --prefix ui tauri signer generate --ci -p throwaway -w "$RUNNER_TEMP/throwaway.key" >/dev/null
           cp "$RUNNER_TEMP/throwaway.key.pub" crates/drusite-app/updater-key.pub
           {
-            echo "TAURI_SIGNING_PRIVATE_KEY<<EOF_KEY"; cat "$RUNNER_TEMP/throwaway.key"; echo "EOF_KEY"
+            # The key file has no newline at its end: one goes before the delimiter.
+            echo "TAURI_SIGNING_PRIVATE_KEY<<EOF_KEY"; cat "$RUNNER_TEMP/throwaway.key"; echo; echo "EOF_KEY"
             echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=throwaway"
           } >> "$GITHUB_ENV"
 
