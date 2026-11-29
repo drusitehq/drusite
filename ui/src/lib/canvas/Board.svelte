@@ -5,7 +5,7 @@
   wheel pans (⌘/Ctrl-wheel and pinch zoom).
 -->
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { flushSync, onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
   import type { PageId, PageInfo, Shape, ShapeId, ShapeKind } from "../../core/types";
@@ -362,8 +362,8 @@
     }
     // A shape from a click (its default size) or a drag.
     const kind = t as ShapeKind;
-    const size = SIZES[kind] ?? [160, 100];
-    const s = make(kind, w, [size[0], size[1]], kind === "frame" ? bottomZ(shapes) : topZ(shapes));
+    // No size until it's dragged out: a click gets the default size, centred where it was.
+    const s = make(kind, w, [0, 0], kind === "frame" ? bottomZ(shapes) : topZ(shapes));
     if (kind === "note") s.style.color = noteColor;
     else if (kind !== "frame" && kind !== "text") s.style.color = color;
     else if (kind === "text" && color !== "default") s.style.color = color;
@@ -789,7 +789,9 @@
     editing = id;
     selected = new Set([id]);
     doc.begin([id]);
-    await tick();
+    // The editor is drawn and focused now, inside the tap or click: phones open the keyboard
+    // only for a focus the person's own gesture made.
+    flushSync();
     editor?.focus();
     editor?.setSelectionRange(editor.value.length, editor.value.length);
   }
