@@ -5,21 +5,15 @@ name: Desktop
 # minisign signature, which the app's updater checks against the public key built into it
 # (crates/drusite-app/updater-key.pub).
 #
-# Pull requests check that the apps build and that the update bundles sign, with a throwaway key
-# made in the job. A release (release.yml, on a version tag) calls this with the real keys, from
+# Only a release builds these, or a run started by hand (which signs the update bundles with a
+# throwaway key made in the job); never pull requests. A release (release.yml, on a version tag)
+# calls this with the real keys, from
 # Doppler like the Android keystore: TAURI_SIGNING_PRIVATE_KEY and its password always, and
 # APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_API_KEY,
 # APPLE_API_KEY_ID and APPLE_API_ISSUER for a Developer ID signature and notarization. A stable
 # release without the Apple secrets fails; a pre-release without them is signed ad hoc.
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "crates/**"
-      - "ui/**"
-      - "Cargo.lock"
-      - ".github/workflows/desktop.yml"
   workflow_call:
     inputs:
       release:
@@ -143,7 +137,7 @@ jobs:
             fi
           fi
 
-      - name: A throwaway signing key (pull requests)
+      - name: A throwaway signing key (runs started by hand)
         if: ${{ !inputs.release }}
         run: |
           # Proves the update bundles sign and the app builds with a key; never the real one.

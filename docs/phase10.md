@@ -40,9 +40,11 @@ PR, merged after #37. Where the build differs from the plan, it says so just bel
 - **Linux's idle RAM is close to its limit**: 446–451 MiB measured on CI's software-rendered
   runners against 450 (Phase 9 measured 443). The Mac and Windows figures are about 116 and 103
   of 250.
-- **The updater's own test is partial**: pull requests build and sign every update bundle with a
-  throwaway key; installing one over an older app and relaunching is on the list of things only
-  Pranava can check, on his own Mac, Windows and Linux machines.
+- **The app builds run only for a release** (a version tag) or when started by hand, never on pull
+  requests; CI on a pull request is the Rust, UI, server and web-app checks.
+- **The updater's own test is partial**: a desktop run started by hand builds and signs every
+  update bundle with a throwaway key; installing one over an older app and relaunching is on the
+  list of things only Pranava can check, on his own Mac, Windows and Linux machines.
 
 ## The plan as approved
 
