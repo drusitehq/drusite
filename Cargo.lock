@@ -2274,6 +2274,7 @@ dependencies = [
 name = "drusite-wasm"
 version = "1.0.0-beta.1"
 dependencies = [
+ "base64 0.23.1",
  "drusite-core",
  "drusite-model",
  "drusite-proto",

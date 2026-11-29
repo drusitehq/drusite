@@ -13,7 +13,7 @@
 pub mod answer;
 pub mod audit;
 pub mod conversations;
-mod opted;
+pub mod opted;
 pub mod prompt;
 pub mod retrieve;
 

@@ -41,6 +41,8 @@ export class Leader {
   private stopped = false;
   private moving = new Set<string>();
   private sendingCopies = false;
+  /** When vectors were last made here (search by meaning in an encrypted workspace). */
+  private vectorsAt = 0;
   /** Files already sent with a published copy (page + blob), so each goes once. */
   private copyFilesSent = new Set<string>();
   private asking = new Map<string, AbortController>();
@@ -131,6 +133,11 @@ export class Leader {
 
   /** The commands that need the server or the browser rather than the core, answered here. */
   private async account(from: string, command: Command): Promise<Response | null> {
+    // Ask in an end-to-end encrypted workspace: found and kept here (docs/phase11.md §6).
+    if (this.signedIn && (command.type === "setServerAi" || (this.core.asksHere() && /^(ask(Status)?|conversations?|renameConversation|deleteConversation|transcribeMeeting)$/.test(command.type)))) {
+      const answered = await (await import("./sealedAsk")).handle(this.here(), command);
+      if (answered) return answered;
+    }
     switch (command.type) {
       case "accountStatus":
         return { type: "account", status: this.status };
@@ -577,10 +584,21 @@ export class Leader {
     this.sendingCopies = false;
   }
 
+  private here() {
+    return { core: this.core, workspace: this.workspace, emit: (request: string, update: AskUpdate) => this.host.emit({ type: "ask", request, update }), after: () => this.after(), asking: this.asking };
+  }
+
   /** Attachments: up what the server lacks, down what the UI asked for. */
   private moveFiles(): void {
     if (this.status.phase !== "online") return;
     void this.sendCopies();
+    if (this.core.asksHere() && this.core.serverAiHere() && Date.now() - this.vectorsAt > 30_000) {
+      this.vectorsAt = Date.now() + 3_600_000;
+      void import("./sealedAsk")
+        .then((m) => m.background(this.here()))
+        .catch(() => {})
+        .finally(() => (this.vectorsAt = Date.now()));
+    }
     const ws = this.workspace;
     const work: [string, boolean][] = [
       ...this.core.attachmentsToUpload().map((b): [string, boolean] => [b, true]),

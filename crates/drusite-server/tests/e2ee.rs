@@ -1592,9 +1592,27 @@ async fn fake_models() -> String {
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/v1", listener.local_addr().unwrap());
+    async fn transcribe(body: axum::body::Bytes) -> axum::Json<Value> {
+        let wav = body.windows(4).position(|w| w == b"RIFF").unwrap();
+        let secs = (body.len() - wav - 44) as f64 / 2.0 / 16_000.0;
+        let segments: Vec<Value> = (0..)
+            .map(|i| f64::from(i) * 5.0)
+            .take_while(|&t| t < secs - 0.5)
+            .enumerate()
+            .map(|(i, t)| json!({ "start": t, "end": t + 5.0, "text": format!(" Line {} about the budget.", i + 1) }))
+            .collect();
+        axum::Json(json!({ "text": "…", "segments": segments }))
+    }
+    async fn models() -> axum::Json<Value> {
+        axum::Json(
+            json!({ "object": "list", "data": [{ "id": "fake-whisper-1", "object": "model" }] }),
+        )
+    }
     let app = axum::Router::new()
         .route("/v1/chat/completions", post(chat))
-        .route("/v1/embeddings", post(embed));
+        .route("/v1/embeddings", post(embed))
+        .route("/v1/audio/transcriptions", post(transcribe))
+        .route("/v1/models", axum::routing::get(models));
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     base
 }
@@ -1912,5 +1930,201 @@ async fn an_owner_lets_the_server_read_pages_when_asked_and_it_keeps_nothing() {
     .await;
     let (status, _) = mac.api("POST", &embed, Some(texts)).await;
     assert_ne!(status, 200);
+    mac.disconnect();
+}
+
+/// A WAV: a tone, which the audio code takes for someone talking, for `secs`.
+fn spoken(secs: u32) -> Vec<u8> {
+    let rate = 16_000u32;
+    let samples: Vec<i16> = (0..rate * secs)
+        .map(|i| {
+            ((f64::from(i) / f64::from(rate) * 300.0 * std::f64::consts::TAU).sin() * 8000.0) as i16
+        })
+        .collect();
+    let data = u32::try_from(samples.len() * 2).unwrap();
+    let mut out = Vec::new();
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data.to_le_bytes());
+    for s in samples {
+        out.extend_from_slice(&s.to_le_bytes());
+    }
+    out
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_server_makes_meeting_notes_sealed_to_the_account() {
+    use base64::Engine as _;
+    let models = fake_models().await;
+    let Some(server) = common::serve(&[
+        ("DRUSITE__AUTH__PASSWORD__ENABLED", "true"),
+        ("DRUSITE__ASK__CHAT__BASE_URL", models.as_str()),
+        ("DRUSITE__ASK__CHAT__MODEL", "qwen3"),
+        ("DRUSITE__AI__PROVIDERS__LAB__BASE_URL", models.as_str()),
+        (
+            "DRUSITE__AI__PROVIDERS__LAB__MODELS",
+            r#"["fake-whisper-1"]"#,
+        ),
+    ])
+    .await
+    else {
+        return;
+    };
+    let _worker = drusite_server::meetings::spawn_worker(server.state.clone());
+    let pool = server.db.admin.pool().clone();
+    let ada = account(&server.state, "ada@example.com").await;
+    let mut mac = Device::new(&server, ada, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Work".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let page = mac.create_page("Standup");
+    mac.connect(None);
+    eventually_db("the page on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM documents WHERE id = $1")
+                .bind(page.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                == 1
+        }
+    })
+    .await;
+    let base = format!("api/v1/workspaces/{ws}/meetings/{page}");
+    let audio = spoken(12);
+    let blob = blake3::hash(&audio).to_hex().to_string();
+    let start = |recording: &str| {
+        json!({
+            "blob": blob, "name": "standup.wav", "mime": "audio/wav",
+            "transcription": "server:lab/fake-whisper-1", "summaries": "server:ask/qwen3",
+            "recording": recording, "notes": "Ask about the budget",
+        })
+    };
+
+    // Not without the owner's opt-in.
+    let (status, v) = mac
+        .api("POST", &format!("{base}/transcribe"), Some(start("x")))
+        .await;
+    assert_ne!(status, 202, "{v}");
+    mac.ok(
+        "PUT",
+        &format!("api/v1/workspaces/{ws}/server-ai"),
+        Some(json!({ "enabled": true })),
+    )
+    .await;
+
+    // The readable recording, for this job; then the job.
+    let url = server.url.join(&format!("{base}/recording")).unwrap();
+    let proof = drusite_core::auth::proof(&mac.key, "PUT", &url, Some(&mac.access), now()).unwrap();
+    let sent: Value = reqwest::Client::new()
+        .put(url)
+        .header("authorization", format!("DPoP {}", mac.access))
+        .header("dpop", proof)
+        .body(audio.clone())
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let recording = sent["recording"].as_str().unwrap().to_owned();
+    let (status, v) = mac
+        .api(
+            "POST",
+            &format!("{base}/transcribe"),
+            Some(start(&recording)),
+        )
+        .await;
+    assert_eq!(status, 202, "{v}");
+
+    // It runs, and what it made waits, sealed to Ada's account key.
+    let mut job = Value::Null;
+    for _ in 0..150 {
+        let list = mac
+            .ok("GET", &format!("api/v1/workspaces/{ws}/meetings"), None)
+            .await;
+        if list[0]["result"].is_string() || list[0]["state"] == "failed" {
+            job = list[0].clone();
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(job["state"], "done", "{job}");
+    let b64 = |v: &Value| {
+        base64::engine::general_purpose::STANDARD
+            .decode(v.as_str().unwrap())
+            .unwrap()
+    };
+    let (key, sealed) = (b64(&job["resultKey"]), b64(&job["result"]));
+    assert!(!contains(&sealed, b"budget"), "sealed, not readable");
+    // The recording and the notes it was sent are gone, and no parts were kept.
+    let readable = drusite_server::storage::BlobId::parse(&recording).unwrap();
+    assert!(
+        server
+            .state
+            .blobs()
+            .get_sealed(ws, &readable)
+            .await
+            .is_err()
+    );
+    let (notes, readable_left): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT notes, readable FROM meeting_jobs WHERE page_id = $1")
+            .bind(page.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((notes, readable_left), (None, None));
+    let parts: i64 = sqlx::query_scalar("SELECT count(*) FROM meeting_parts WHERE page_id = $1")
+        .bind(page.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(parts, 0);
+
+    // Ada's device opens it into the page, and the server forgets it.
+    mac.core
+        .lock()
+        .unwrap()
+        .sealed_meeting_arrived(
+            page,
+            job["job"].as_str().unwrap().parse().unwrap(),
+            u32::try_from(job["resultVersion"].as_u64().unwrap()).unwrap(),
+            &key,
+            &sealed,
+        )
+        .unwrap();
+    let text = mac.text(page).unwrap();
+    assert!(text.contains("Line 1 about the budget."), "{text}");
+    assert!(
+        text.contains("The roofer comes on Tuesday"),
+        "the summary: {text}"
+    );
+    mac.handle(Command::ClosePage { page });
+    let _: Value = mac.ok("DELETE", &format!("{base}/result"), None).await;
+    let list = mac
+        .ok("GET", &format!("api/v1/workspaces/{ws}/meetings"), None)
+        .await;
+    assert_eq!(list, json!([]));
+    let left: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT result FROM meeting_jobs WHERE page_id = $1")
+            .bind(page.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(left.is_none());
     mac.disconnect();
 }

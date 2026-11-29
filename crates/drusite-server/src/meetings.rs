@@ -28,7 +28,8 @@ use drusite_crdt::meeting as layout;
 use drusite_crdt::{Page, SettingValue, Workspace};
 use drusite_model::database::Value;
 use drusite_model::meeting::{
-    ATTENDEES_COLUMN, DURATION_COLUMN, STATUS_COLUMN, TITLE_PREFIX, duration_words,
+    ATTENDEES_COLUMN, DURATION_COLUMN, STATUS_COLUMN, SealedLine, SealedNotes, TITLE_PREFIX,
+    duration_words,
 };
 use drusite_model::{BlockKind, PageId, UserId, WorkspaceId};
 use serde::Deserialize;
@@ -59,6 +60,15 @@ struct Start {
     summaries: String,
     #[serde(default)]
     language: Option<String>,
+    /// In an end-to-end encrypted workspace, with the opt-in (docs/phase11.md §6): the readable
+    /// recording the device sent (`PUT …/recording`), the meeting's own notes and the summary
+    /// instructions, which the server can't read from the workspace.
+    #[serde(default)]
+    recording: Option<String>,
+    #[serde(default)]
+    notes: Option<String>,
+    #[serde(default)]
+    instructions: Option<String>,
 }
 
 fn model(s: &str, what: &str) -> Result<ModelRef, AskError> {
@@ -105,6 +115,12 @@ async fn start(
     Json(body): Json<Start>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AskError> {
     writer(&state, &auth, ws).await?;
+    let encrypted = crate::access::is_encrypted(&state, ws)
+        .await
+        .map_err(|_| AskError::NotFound)?;
+    if encrypted {
+        crate::ask::opted::opted_in(&state, ws).await?;
+    }
     let transcription = model(&body.transcription, "transcription")?;
     let summaries = model(&body.summaries, "summary")?;
     let language = body
@@ -121,8 +137,24 @@ async fn start(
             return Err(unusable(r, &e, feature));
         }
     }
-    let opened = store::load(&state, &mut tx, page).await?;
-    if !opened.is_some_and(|d| d.workspace == ws && d.kind == "page") {
+    let readable = match &body.recording {
+        Some(r) if encrypted => Some(
+            crate::storage::BlobId::parse(r)
+                .ok_or_else(|| AskError::Invalid("That isn't a recording.".into()))?,
+        ),
+        _ if encrypted => {
+            return Err(AskError::Invalid(
+                "In an end-to-end encrypted workspace the device sends the recording.".into(),
+            ));
+        }
+        _ => None,
+    };
+    let opened = if encrypted {
+        None
+    } else {
+        store::load(&state, &mut tx, page).await?
+    };
+    if !encrypted && !opened.is_some_and(|d| d.workspace == ws && d.kind == "page") {
         return Err(AskError::Unavailable(
             "not_synced",
             "The meeting's page hasn't reached the server yet. Try again in a moment.".into(),
@@ -131,9 +163,10 @@ async fn start(
     let Some(blob) = crate::storage::BlobId::parse(&body.blob) else {
         return Err(AskError::Invalid("That isn't a recording.".into()));
     };
-    if crate::attachments::find_blob(&state, &mut tx, ws, &blob)
-        .await?
-        .is_none()
+    if !encrypted
+        && crate::attachments::find_blob(&state, &mut tx, ws, &blob)
+            .await?
+            .is_none()
     {
         return Err(AskError::Unavailable(
             "not_synced",
@@ -151,8 +184,8 @@ async fn start(
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO meeting_jobs (id, workspace_id, user_id, page_id, blob, name, mime,
-             transcription, summaries, language)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+             transcription, summaries, language, sealed, readable, notes, instructions)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
     )
     .bind(id)
     .bind(ws)
@@ -164,10 +197,18 @@ async fn start(
     .bind(transcription.to_string())
     .bind(summaries.to_string())
     .bind(language)
+    .bind(encrypted)
+    .bind(readable.as_ref().map(|r| r.as_str().to_owned()))
+    .bind(body.notes.filter(|_| encrypted))
+    .bind(body.instructions.filter(|_| encrypted))
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    let _ = set_status(&state, auth.user, ws, page, "Waiting to transcribe").await;
+    if encrypted {
+        let _ = set_progress(&state, id, "Waiting to transcribe").await;
+    } else {
+        let _ = set_status(&state, auth.user, ws, page, "Waiting to transcribe").await;
+    }
     Ok((StatusCode::ACCEPTED, Json(json!({ "job": id }))))
 }
 
@@ -188,7 +229,10 @@ async fn cancel(
     .await?
     .rows_affected();
     tx.commit().await?;
-    if stopped > 0 {
+    let encrypted = crate::access::is_encrypted(&state, ws)
+        .await
+        .unwrap_or(false);
+    if stopped > 0 && !encrypted {
         let _ = set_status(&state, auth.user, ws, page, "Stopped").await;
     }
     Ok(StatusCode::NO_CONTENT)
@@ -223,6 +267,211 @@ pub fn routes() -> Router<AppState> {
             post(start).delete(cancel),
         )
         .route("/api/v1/workspaces/{ws}/meetings/{page}", get(status))
+        .route("/api/v1/workspaces/{ws}/meetings", get(sealed_jobs))
+        .route(
+            "/api/v1/workspaces/{ws}/meetings/{page}/result",
+            axum::routing::delete(take_result),
+        )
+}
+
+/// The readable recording's upload, which takes as long as its size needs (beside attachments,
+/// outside the request timeout).
+pub fn upload_routes(state: &AppState) -> Router<AppState> {
+    let limit = usize::try_from(state.config().attachments.max_bytes).unwrap_or(usize::MAX);
+    Router::new()
+        .route(
+            "/api/v1/workspaces/{ws}/meetings/{page}/recording",
+            axum::routing::put(put_recording),
+        )
+        .layer(axum::extract::DefaultBodyLimit::max(limit))
+}
+
+// ---- In an end-to-end encrypted workspace, with the opt-in (docs/phase11.md §6) ----
+
+/// `PUT …/meetings/{page}/recording`: the readable recording, for one job. Deleted when the job
+/// ends.
+async fn put_recording(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Path((ws, _page)): Path<(Uuid, Uuid)>,
+    body: axum::body::Bytes,
+) -> Result<Json<serde_json::Value>, AskError> {
+    writer(&state, &auth, ws).await?;
+    crate::ask::opted::opted_in(&state, ws).await?;
+    let address = state
+        .blobs()
+        .put_sealed(WorkspaceId::from_uuid(ws), &body)
+        .await
+        .map_err(|e| AskError::Internal(anyhow::anyhow!("{e}")))?;
+    Ok(Json(json!({ "recording": address.as_str() })))
+}
+
+/// `GET …/meetings`: the asker's meeting jobs in an encrypted workspace that their device hasn't
+/// taken yet: where each is up to, and what it made, sealed to their account key.
+async fn sealed_jobs(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Path(ws): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, AskError> {
+    use base64::Engine as _;
+    let b64 = |b: &Option<Vec<u8>>| {
+        b.as_ref()
+            .map(|b| base64::engine::general_purpose::STANDARD.encode(b))
+    };
+    let mut tx = state.db().as_user(auth.user).await?;
+    crate::ask::require_reader(&state, &mut tx, auth.user, ws).await?;
+    type Row = (
+        Uuid,
+        Uuid,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<i32>,
+        Option<Vec<u8>>,
+        Option<Vec<u8>>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT id, page_id, state, error, progress, result_version, result_key, result
+         FROM meeting_jobs
+         WHERE workspace_id = $1 AND user_id = $2 AND sealed AND NOT taken
+         ORDER BY created_at",
+    )
+    .bind(ws)
+    .bind(auth.user.as_uuid())
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(json!(
+        rows.into_iter()
+            .map(
+                |(id, page, st, error, progress, version, key, result)| json!({
+                    "job": id,
+                    "page": page,
+                    "state": st,
+                    "error": error,
+                    "progress": progress,
+                    "resultVersion": version,
+                    "resultKey": b64(&key),
+                    "result": b64(&result),
+                })
+            )
+            .collect::<Vec<_>>()
+    )))
+}
+
+/// `DELETE …/meetings/{page}/result`: the device wrote it into the page (or showed why it
+/// failed); the server forgets it.
+async fn take_result(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Path((ws, page)): Path<(Uuid, Uuid)>,
+) -> Result<Json<serde_json::Value>, AskError> {
+    writer(&state, &auth, ws).await?;
+    let mut tx = state.db().as_user(auth.user).await?;
+    sqlx::query(
+        "UPDATE meeting_jobs SET taken = true, result = NULL, result_key = NULL, updated_at = now()
+         WHERE workspace_id = $1 AND page_id = $2 AND user_id = $3 AND sealed
+           AND state IN ('done', 'failed', 'cancelled')",
+    )
+    .bind(ws)
+    .bind(page)
+    .bind(auth.user.as_uuid())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "status": "ok" })))
+}
+
+/// Where a sealed job is up to, for the device to show.
+async fn set_progress(state: &AppState, job: Uuid, text: &str) -> anyhow::Result<()> {
+    let mut tx = state.db().as_system().await?;
+    sqlx::query("UPDATE meeting_jobs SET progress = $2, updated_at = now() WHERE id = $1")
+        .bind(job)
+        .bind(text)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Where a job is up to: in the meeting's Status column, or for a sealed job, in its row.
+async fn progress(state: &AppState, job: &Job, text: &str) {
+    if job.sealed.is_some() {
+        let _ = set_progress(state, job.id, text).await;
+    } else {
+        let _ = set_status(state, job.user, job.ws, job.page, text).await;
+    }
+}
+
+/// What a sealed job made, sealed to the person's newest account key; the recording and the
+/// notes it was sent are deleted.
+async fn seal_result(state: &AppState, job: &Job, notes: &SealedNotes) -> anyhow::Result<()> {
+    use drusite_e2ee::identity::EncryptionPublic;
+    use drusite_e2ee::key::SymKey;
+    use drusite_e2ee::rng::OsRandom;
+    use drusite_e2ee::wrap::{WrapPurpose, result_context, wrap_key};
+    let mut tx = state.db().as_system().await?;
+    let (version, public): (i32, Vec<u8>) = sqlx::query_as(
+        "SELECT version, encryption_public FROM e2ee_account_keys WHERE user_id = $1
+         ORDER BY version DESC LIMIT 1",
+    )
+    .bind(job.user.as_uuid())
+    .fetch_one(&mut *tx)
+    .await?;
+    let v = u32::try_from(version)?;
+    let to = EncryptionPublic::from_bytes(&public).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let key = SymKey::generate(&mut OsRandom).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let wrapped = wrap_key(
+        &to,
+        WrapPurpose::ResultToAccount,
+        &result_context(job.id.as_bytes(), job.user.as_uuid().as_bytes(), v),
+        &key,
+        &mut OsRandom,
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let sealed = drusite_e2ee::file::seal_file(
+        &key,
+        job.ws.as_bytes(),
+        &serde_json::to_vec(notes)?,
+        &mut OsRandom,
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))?;
+    sqlx::query(
+        "UPDATE meeting_jobs SET result_version = $2, result_key = $3, result = $4,
+             notes = NULL, instructions = NULL, updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(job.id)
+    .bind(version)
+    .bind(wrapped)
+    .bind(sealed)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// A sealed job is over: its readable recording and notes go.
+async fn forget_readable(state: &AppState, job: &Job) {
+    let Some(sealed) = &job.sealed else { return };
+    if let Some(address) = crate::storage::BlobId::parse(&sealed.readable)
+        && let Err(e) = state
+            .blobs()
+            .delete(WorkspaceId::from_uuid(job.ws), &address)
+            .await
+    {
+        tracing::warn!(error = %e, "a meeting's readable recording wasn't deleted");
+    }
+    if let Ok(mut tx) = state.db().as_system().await {
+        let _ = sqlx::query(
+            "UPDATE meeting_jobs SET readable = NULL, notes = NULL, instructions = NULL
+             WHERE id = $1",
+        )
+        .bind(job.id)
+        .execute(&mut *tx)
+        .await;
+        let _ = tx.commit().await;
+    }
 }
 
 // ---- Writing into the workspace and the page, as the person ----
@@ -327,6 +576,15 @@ struct Job {
     transcription: String,
     summaries: String,
     language: Option<String>,
+    /// In an end-to-end encrypted workspace: what the device sent for it.
+    sealed: Option<SealedJob>,
+}
+
+#[derive(Debug, Clone)]
+struct SealedJob {
+    readable: String,
+    notes: String,
+    instructions: Option<String>,
 }
 
 type JobRow = (
@@ -340,6 +598,10 @@ type JobRow = (
     String,
     String,
     Option<String>,
+    bool,
+    Option<String>,
+    Option<String>,
+    Option<String>,
 );
 
 /// Takes the oldest waiting job, or one a node dropped.
@@ -347,14 +609,29 @@ async fn claim(state: &AppState) -> anyhow::Result<Option<Job>> {
     let mut tx = state.db().as_system().await?;
     let row: Option<JobRow> = sqlx::query_as(
         "SELECT id, workspace_id, user_id, page_id, blob, name, mime, transcription, summaries,
-             language
+             language, sealed, readable, notes, instructions
          FROM meeting_jobs
          WHERE state = 'queued' OR (state = 'running' AND locked_until < now())
          ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED",
     )
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((id, ws, user, page, blob, name, mime, transcription, summaries, language)) = row
+    let Some((
+        id,
+        ws,
+        user,
+        page,
+        blob,
+        name,
+        mime,
+        transcription,
+        summaries,
+        language,
+        sealed,
+        readable,
+        notes,
+        instructions,
+    )) = row
     else {
         return Ok(None);
     };
@@ -379,6 +656,11 @@ async fn claim(state: &AppState) -> anyhow::Result<Option<Job>> {
         transcription,
         summaries,
         language,
+        sealed: sealed.then(|| SealedJob {
+            readable: readable.unwrap_or_default(),
+            notes: notes.unwrap_or_default(),
+            instructions,
+        }),
     }))
 }
 
@@ -580,12 +862,29 @@ async fn resolved(
 async fn run(state: &AppState, job: &Job) -> Result<(), String> {
     let transcriber = resolved(state, job, &job.transcription, Feature::Transcription).await?;
     let summariser = resolved(state, job, &job.summaries, Feature::Summaries).await?;
-    let audio = crate::attachments::read(state, job.user, job.ws, &job.blob)
-        .await
-        .map_err(|e| format!("The recording couldn't be read: {e}"))?
-        .ok_or_else(|| "The recording isn't on the server any more.".to_owned())?;
+    let audio = match &job.sealed {
+        Some(sealed) => {
+            let address = crate::storage::BlobId::parse(&sealed.readable)
+                .ok_or_else(|| "The recording didn't arrive.".to_owned())?;
+            state
+                .blobs()
+                .get_sealed(WorkspaceId::from_uuid(job.ws), &address)
+                .await
+                .map(|b| b.to_vec())
+                .map_err(|e| format!("The recording couldn't be read: {e}"))?
+        }
+        None => crate::attachments::read(state, job.user, job.ws, &job.blob)
+            .await
+            .map_err(|e| format!("The recording couldn't be read: {e}"))?
+            .ok_or_else(|| "The recording isn't on the server any more.".to_owned())?,
+    };
     let size = audio.len();
-    let done = parts_done(state, job).await.map_err(|e| e.to_string())?;
+    // A sealed job keeps no parts: what it heard is kept nowhere but in its sealed result.
+    let done = if job.sealed.is_some() {
+        BTreeMap::new()
+    } else {
+        parts_done(state, job).await.map_err(|e| e.to_string())?
+    };
     let extension = job
         .name
         .rsplit_once('.')
@@ -600,7 +899,9 @@ async fn run(state: &AppState, job: &Job) -> Result<(), String> {
         let job = job.clone();
         tokio::spawn(async move {
             while let Some((index, total, lines)) = receive.recv().await {
-                if let Err(error) = keep_part(&state, &job, index, &lines).await {
+                if job.sealed.is_none()
+                    && let Err(error) = keep_part(&state, &job, index, &lines).await
+                {
                     tracing::warn!(error = format!("{error:#}"), "keeping a meeting part");
                 }
                 let next = index + 2;
@@ -608,11 +909,11 @@ async fn run(state: &AppState, job: &Job) -> Result<(), String> {
                     Some(t) if next <= t => format!("Transcribing: part {next} of {t}"),
                     _ => "Transcribing…".to_owned(),
                 };
-                let _ = set_status(&state, job.user, job.ws, job.page, &text).await;
+                progress(&state, &job, &text).await;
             }
         })
     };
-    let _ = set_status(state, job.user, job.ws, job.page, "Transcribing…").await;
+    progress(state, job, "Transcribing…").await;
     let call = audit_begin(state, job, "transcription", &transcriber, 1, size).await;
     let recording = Recording {
         audio,
@@ -651,9 +952,14 @@ async fn run(state: &AppState, job: &Job) -> Result<(), String> {
     let (summary, message) = if transcribed.silent || transcribed.lines.is_empty() {
         (None, Some(NOTHING_HEARD.to_owned()))
     } else {
-        let _ = set_status(state, job.user, job.ws, job.page, "Summarising…").await;
-        let notes = page_notes(state, job).await.unwrap_or_default();
-        let extra = instructions(state, job).await;
+        progress(state, job, "Summarising…").await;
+        let (notes, extra) = match &job.sealed {
+            Some(sealed) => (sealed.notes.clone(), sealed.instructions.clone()),
+            None => (
+                page_notes(state, job).await.unwrap_or_default(),
+                instructions(state, job).await,
+            ),
+        };
         let text = meeting::as_text(&transcribed.lines);
         let call = audit_begin(state, job, "summary", &summariser, 1, text.len()).await;
         let summary = tokio::select! {
@@ -670,16 +976,59 @@ async fn run(state: &AppState, job: &Job) -> Result<(), String> {
                 // The transcript is still worth having: it goes in, and the status says why
                 // there's no summary.
                 let filled = content(&transcribed.lines, None, None, footer.clone());
-                let _ = write_page(state, job, &filled, None, transcribed.seconds).await;
-                return Err(format!("Failed: the summary model failed: {e}"));
+                let why = format!("Failed: the summary model failed: {e}");
+                let _ = deliver(state, job, &filled, None, transcribed.seconds, Some(&why)).await;
+                return Err(why);
             }
         }
     };
     let filled = content(&transcribed.lines, summary.as_ref(), message, footer);
-    write_page(state, job, &filled, summary.as_ref(), transcribed.seconds)
-        .await
-        .map_err(|e| format!("Failed: the notes couldn't be saved: {e}"))?;
+    deliver(
+        state,
+        job,
+        &filled,
+        summary.as_ref(),
+        transcribed.seconds,
+        None,
+    )
+    .await
+    .map_err(|e| format!("Failed: the notes couldn't be saved: {e}"))?;
     Ok(())
+}
+
+/// What the job made: into the page, or for a sealed job, sealed for the person's device.
+async fn deliver(
+    state: &AppState,
+    job: &Job,
+    filled: &layout::Content,
+    summary: Option<&Summary>,
+    seconds: f64,
+    failed: Option<&str>,
+) -> anyhow::Result<()> {
+    if job.sealed.is_none() {
+        return write_page(state, job, filled, summary, seconds).await;
+    }
+    let notes = SealedNotes {
+        transcript: filled
+            .transcript
+            .iter()
+            .map(|l| SealedLine {
+                at: l.at,
+                speaker: l.speaker.clone(),
+                text: l.text.clone(),
+            })
+            .collect(),
+        paragraphs: filled.summary.paragraphs.clone(),
+        decisions: filled.summary.decisions.clone(),
+        actions: filled.summary.actions.clone(),
+        footer: filled.footer.clone(),
+        message: filled.message.clone(),
+        title: summary.and_then(|s| s.title.clone()),
+        attendees: summary.map(|s| s.attendees.clone()).unwrap_or_default(),
+        seconds,
+        failed: failed.map(str::to_owned),
+    };
+    seal_result(state, job, &notes).await
 }
 
 async fn page_notes(state: &AppState, job: &Job) -> anyhow::Result<String> {
@@ -792,10 +1141,11 @@ pub fn spawn_worker(state: AppState) -> tokio::task::JoinHandle<()> {
                         Ok(()) => finish_job(&state, job.id, "done", None).await,
                         Err(e) if e == "stopped" => {}
                         Err(e) => {
-                            let _ = set_status(&state, job.user, job.ws, job.page, &e).await;
+                            progress(&state, &job, &e).await;
                             finish_job(&state, job.id, "failed", Some(&e)).await;
                         }
                     }
+                    forget_readable(&state, &job).await;
                 }
                 Ok(None) => tokio::time::sleep(Duration::from_secs(2)).await,
                 Err(error) => {

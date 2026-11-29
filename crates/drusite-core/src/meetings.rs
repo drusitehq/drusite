@@ -239,6 +239,51 @@ impl Core {
 
     /// Puts a transcript and summary in a meeting's page, and its title (unless renamed),
     /// attendees, duration and status in its row.
+    /// Writes what the server made of a meeting in an encrypted workspace into its page, once
+    /// this device has opened it (docs/phase11.md §6).
+    pub fn sealed_meeting_arrived(
+        &mut self,
+        page: PageId,
+        job: uuid::Uuid,
+        version: u32,
+        wrapped: &[u8],
+        sealed: &[u8],
+    ) -> Result<(), ApiError> {
+        let ws = *self.workspace.id().as_uuid();
+        let bytes = crate::e2ee::open_result(&self.store, &ws, &job, version, wrapped, sealed)?;
+        let notes: drusite_model::meeting::SealedNotes = serde_json::from_slice(&bytes)
+            .map_err(|e| ApiError::new(ErrorCode::Invalid, format!("the meeting notes: {e}")))?;
+        let content = drusite_crdt::meeting::Content {
+            summary: drusite_crdt::meeting::Summary {
+                paragraphs: notes.paragraphs,
+                decisions: notes.decisions,
+                actions: notes.actions,
+            },
+            transcript: notes
+                .transcript
+                .into_iter()
+                .map(|l| drusite_crdt::meeting::Line {
+                    at: l.at,
+                    speaker: l.speaker,
+                    text: l.text,
+                })
+                .collect(),
+            footer: notes.footer,
+            message: notes.message,
+        };
+        self.finish_meeting(
+            page,
+            &content,
+            notes.title.as_deref(),
+            &notes.attendees,
+            notes.seconds,
+        )?;
+        if let Some(why) = notes.failed {
+            self.set_meeting_status(page, Some(&why))?;
+        }
+        Ok(())
+    }
+
     pub fn finish_meeting(
         &mut self,
         page: PageId,

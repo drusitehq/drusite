@@ -143,20 +143,25 @@ async fn open(handle: AppHandle) -> Result<Ready, ApiError> {
     ready.start_bridge();
     #[cfg(desktop)]
     ready.restart_agents().await;
-    #[cfg(desktop)]
-    make_vectors(ready.supervisor.clone());
+    background(ready.supervisor.clone());
     Ok(ready)
 }
 
-/// Search by meaning in end-to-end encrypted workspaces: this device makes the vectors, with its
-/// own embedding model (or the server's, with the owner's opt-in), in the background
-/// (docs/phase11.md §6.1). A batch at a time until all
-/// are made, then a look every half minute for what changed.
-#[cfg(desktop)]
-fn make_vectors(supervisor: Supervisor) {
+/// What an end-to-end encrypted workspace needs done in the background (docs/phase11.md §6):
+/// meeting notes the server made with the owner's opt-in, written into their pages, and, on
+/// desktops, vectors for search by meaning, made with this device's embedding model (or the
+/// server's, with the opt-in). A batch of vectors at a time until all are made, then a look every
+/// half minute.
+fn background(supervisor: Supervisor) {
     tauri::async_runtime::spawn(async move {
         loop {
+            if let Err(e) = supervisor.collect_meetings().await {
+                eprintln!("drusite: meeting notes from the server: {e}");
+            }
+            #[cfg(desktop)]
             let made = supervisor.make_vectors().await;
+            #[cfg(not(desktop))]
+            let made: Result<usize, String> = Ok(0);
             let pause = match made {
                 Ok(n) if n > 0 => std::time::Duration::from_millis(200),
                 Ok(_) => std::time::Duration::from_secs(30),

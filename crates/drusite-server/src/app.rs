@@ -207,6 +207,7 @@ pub fn router(state: AppState) -> Router {
         // A big file on a slow network takes longer than an ordinary request may; its size is
         // bounded instead ([attachments] max_bytes).
         .merge(crate::attachments::routes(&state))
+        .merge(crate::meetings::upload_routes(&state))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             public_host,

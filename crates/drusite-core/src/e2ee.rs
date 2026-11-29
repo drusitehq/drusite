@@ -1068,6 +1068,33 @@ pub(crate) fn create_keys(
     }])
 }
 
+/// Opens what the server made for this account in workspace `ws` (meeting notes, with the
+/// opt-in; docs/phase11.md §6): its key, wrapped to account key `version` for job `job`, then the
+/// sealed result.
+pub(crate) fn open_result(
+    store: &Store,
+    ws: &Uuid,
+    job: &Uuid,
+    version: u32,
+    wrapped: &[u8],
+    sealed: &[u8],
+) -> Result<Vec<u8>, ApiError> {
+    let held =
+        load::<Held>(store, HELD)?.ok_or_else(|| invalid("this device doesn't hold your keys"))?;
+    let seeds = std::iter::once(&held.current)
+        .chain(held.earlier.iter())
+        .find(|s| s.version == version)
+        .ok_or_else(|| invalid("that was sealed to keys this device doesn't have"))?;
+    let key = drusite_e2ee::wrap::unwrap_key(
+        &seeds.keys().encryption,
+        WrapPurpose::ResultToAccount,
+        &drusite_e2ee::wrap::result_context(job.as_bytes(), &held.user, version),
+        wrapped,
+    )
+    .map_err(crypto)?;
+    drusite_e2ee::file::open_file(&key, ws.as_bytes(), sealed).map_err(crypto)
+}
+
 /// The ID of this account's own document in workspace `ws` (docs/phase11.md §6.3), once this
 /// device holds the account's keys.
 pub(crate) fn account_document(store: &Store, ws: &Uuid) -> Result<Option<Uuid>, ApiError> {

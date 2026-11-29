@@ -35,7 +35,7 @@ const MAX_TEXTS: usize = 64;
 const MAX_TEXT_CHARS: usize = 4_000;
 
 /// Whether the server may read `ws`'s pages when asked: encrypted, opted in, and allowed here.
-async fn opted_in(state: &AppState, ws: Uuid) -> Result<(), AskError> {
+pub async fn opted_in(state: &AppState, ws: Uuid) -> Result<(), AskError> {
     if !state.config().e2ee.server_ai {
         return Err(AskError::Unavailable(
             "server_ai_off",

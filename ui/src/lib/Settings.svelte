@@ -382,6 +382,7 @@
       {:else if current === "members"}
         <Members {client} {account} name={workspaces.find((w) => w.current)?.name ?? "this workspace"} />
       {:else if current === "ai"}
+        {#await import("./security/ServerAi.svelte") then { default: ServerAi }}<ServerAi {client} {onerror} />{/await}
         <Ai {client} {onerror} />
       {:else if current === "agents"}
         <Agents {client} {server} {onerror} />

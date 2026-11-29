@@ -144,6 +144,16 @@ pub fn container_context(
     c
 }
 
+/// The context of a result's wrap ([`WrapPurpose::ResultToAccount`]): which job, for whom, and
+/// their key version.
+pub fn result_context(job: &Id, user: &Id, version: u32) -> Vec<u8> {
+    let mut c = Vec::with_capacity(36);
+    c.extend_from_slice(job);
+    c.extend_from_slice(user);
+    c.extend_from_slice(&version.to_be_bytes());
+    c
+}
+
 fn chain_aad(container: &Id, epoch: u32) -> Vec<u8> {
     let mut c = container.to_vec();
     c.extend_from_slice(&epoch.to_be_bytes());

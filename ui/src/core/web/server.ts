@@ -237,10 +237,10 @@ export function answerEvent(name: string, data: string): [AskUpdate | null, bool
  * Asks, and reads the answer's server-sent events into `onUpdate` until it ends, fails or
  * `signal` stops it. Resolves once the server has accepted the question; the answer goes on.
  */
-export async function ask(workspace: string, body: unknown, signal: AbortSignal, onUpdate: (u: AskUpdate) => void): Promise<void> {
+export async function ask(workspace: string, body: unknown, signal: AbortSignal, onUpdate: (u: AskUpdate) => void, path = "ask"): Promise<void> {
   let response: Response;
   try {
-    response = await fetch(ws(workspace, "ask"), {
+    response = await fetch(ws(workspace, path), {
       method: "POST",
       credentials: "same-origin",
       headers: { ...HEADERS, Accept: "text/event-stream", "Content-Type": "application/json" },
@@ -353,7 +353,7 @@ export async function sendPublishedCopy(workspace: string, page: string, copy: u
 }
 
 /** A file a published copy shows, readable. */
-export const sendPublishedFile = (workspace: string, page: string, blob: string, bytes: Uint8Array): Promise<void> =>
+export const sendPublishedFile = (workspace: string, page: string, blob: string, bytes: Uint8Array): Promise<unknown> =>
   put(sharePath(workspace, page, `/files/${blob}`), bytes);
 
 // ---- Agents ----
@@ -373,9 +373,9 @@ export async function undoAgentCall(workspace: string, id: string): Promise<void
 // ---- Attachments ----
 
 /** Sends a file the server doesn't have. */
-export const upload = (workspace: string, blob: string, bytes: Uint8Array): Promise<void> => put(ws(workspace, `attachments/${blob}`), bytes);
+export const upload = (workspace: string, blob: string, bytes: Uint8Array): Promise<unknown> => put(ws(workspace, `attachments/${blob}`), bytes);
 
-async function put(path: string, bytes: Uint8Array): Promise<void> {
+export async function put(path: string, bytes: Uint8Array): Promise<Response> {
   const r = await fetch(path, {
     method: "PUT",
     credentials: "same-origin",
@@ -385,6 +385,7 @@ async function put(path: string, bytes: Uint8Array): Promise<void> {
     throw new Unreachable(e);
   });
   if (!r.ok) throw new ServerError(r.status, null, `the server answered ${r.status}`);
+  return r;
 }
 
 /** A file from the server, or null when it doesn't have it (or won't say). */

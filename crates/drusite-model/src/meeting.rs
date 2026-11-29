@@ -3,6 +3,36 @@
 //! Meetings: a database whose rows are meetings, each a page with Summary, Notes and Transcript
 //! tabs. The apps and the server find its columns by these IDs.
 
+use serde::{Deserialize, Serialize};
+
+/// What the server made of a meeting in an end-to-end encrypted workspace, sealed to the person's
+/// account key for their device to write into the page (docs/phase11.md §6).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SealedNotes {
+    pub transcript: Vec<SealedLine>,
+    pub paragraphs: Vec<String>,
+    pub decisions: Vec<String>,
+    pub actions: Vec<String>,
+    /// "Transcribed by X · Summarised by Y".
+    pub footer: Option<String>,
+    /// Said in the Summary tab instead of a summary.
+    pub message: Option<String>,
+    pub title: Option<String>,
+    pub attendees: Vec<String>,
+    pub seconds: f64,
+    /// Why there's no summary, if the summary model failed.
+    pub failed: Option<String>,
+}
+
+/// One turn of a sealed transcript.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SealedLine {
+    pub at: Option<f64>,
+    pub speaker: Option<String>,
+    pub text: String,
+}
+
 /// The setting naming the meetings database (a page ID), synced with the workspace.
 pub const MEETINGS_PARENT_SETTING: &str = "meetings.parent";
 

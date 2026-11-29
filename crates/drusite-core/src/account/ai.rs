@@ -310,18 +310,161 @@ impl Supervisor {
         language: Option<&str>,
     ) -> Result<(), String> {
         let path = self.ws_path(&format!("meetings/{page}/transcribe"))?;
-        let _: serde_json::Value = self
-            .call(
-                "POST",
-                &path,
-                Some(serde_json::json!({
-                    "blob": blob, "name": name, "mime": mime,
-                    "transcription": transcription, "summaries": summaries, "language": language,
-                })),
-            )
+        let mut body = serde_json::json!({
+            "blob": blob, "name": name, "mime": mime,
+            "transcription": transcription, "summaries": summaries, "language": language,
+        });
+        // An end-to-end encrypted workspace: the server can't read the recording or the page,
+        // so, with the owner's opt-in, this device sends what the job needs (docs/phase11.md §6).
+        let sealed = {
+            let mut core = self
+                .inner
+                .core
+                .lock()
+                .map_err(|_| "the core crashed".to_owned())?;
+            if core.asks_here() {
+                if !core.server_ai_here() {
+                    return Err(
+                        "This workspace is end-to-end encrypted, so meeting notes are made \
+                                by models on this device. Choose them in the meeting, or ask an \
+                                owner to let your server's AI read pages when asked."
+                            .to_owned(),
+                    );
+                }
+                let audio = core
+                    .attachment(blob)
+                    .map_err(|e| e.message)?
+                    .ok_or_else(|| "The recording isn't on this device.".to_owned())?;
+                let notes = core.meeting_notes(page).map_err(|e| e.message)?;
+                let instructions = core.settings().map_err(|e| e.message)?.meeting_instructions;
+                core.set_meeting_status(page, Some("Uploading…"))
+                    .map_err(|e| e.message)?;
+                Some((audio, notes, instructions))
+            } else {
+                None
+            }
+        };
+        if let Some((audio, notes, instructions)) = sealed {
+            let recording = self.put_recording(page, audio).await?;
+            body["recording"] = serde_json::json!(recording);
+            body["notes"] = serde_json::json!(notes);
+            body["instructions"] = serde_json::json!(instructions);
+        }
+        let _: serde_json::Value = self.call("POST", &path, Some(body)).await.map_err(failed)?;
+        Ok(())
+    }
+
+    /// Sends a meeting's readable recording for one job in an encrypted workspace.
+    async fn put_recording(
+        &self,
+        page: drusite_model::PageId,
+        audio: Vec<u8>,
+    ) -> Result<String, String> {
+        let path = self.ws_path(&format!("meetings/{page}/recording"))?;
+        let (server, token) = self.access(None).await.map_err(|e| e.to_string())?;
+        let url = server.join(&path).map_err(|e| e.to_string())?;
+        let proof = super::auth::proof(&*self.inner.key, "PUT", &url, Some(&token), super::now())
+            .map_err(|e| e.to_string())?;
+        let authorization = format!("DPoP {token}");
+        let agent = super::agent();
+        let answer: serde_json::Value = super::blocking(move || {
+            let request = http::Request::builder()
+                .method("PUT")
+                .uri(url.as_str())
+                .header("Authorization", &authorization)
+                .header("DPoP", &proof)
+                .header("Content-Type", "application/octet-stream")
+                .body(audio)
+                .map_err(|e| super::HttpError::Network(e.to_string()))?;
+            super::read(agent.run(request))
+        })
+        .await
+        .map_err(|e| super::AccountError::from(e).to_string())?;
+        answer["recording"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| "the server didn't take the recording".to_owned())
+    }
+
+    /// Meeting notes the server made in an encrypted workspace (with the opt-in): where each job
+    /// is up to goes into its meeting's Status, and what a finished one made, sealed to this
+    /// account, goes into its page. The app calls it now and then.
+    pub async fn collect_meetings(&self) -> Result<usize, String> {
+        use base64::Engine as _;
+        let opted = self
+            .inner
+            .core
+            .lock()
+            .is_ok_and(|c| c.asks_here() && c.server_ai_here());
+        if !opted {
+            return Ok(0);
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Sealed {
+            job: uuid::Uuid,
+            page: drusite_model::PageId,
+            state: String,
+            error: Option<String>,
+            progress: Option<String>,
+            result_version: Option<u32>,
+            result_key: Option<String>,
+            result: Option<String>,
+        }
+        let jobs: Vec<Sealed> = self
+            .call("GET", &self.ws_path("meetings")?, None)
             .await
             .map_err(failed)?;
-        Ok(())
+        let b64 = |s: &Option<String>| {
+            s.as_deref()
+                .and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok())
+        };
+        let mut written = 0;
+        for j in jobs {
+            let taken = {
+                let mut core = self
+                    .inner
+                    .core
+                    .lock()
+                    .map_err(|_| "the core crashed".to_owned())?;
+                match (
+                    j.state.as_str(),
+                    j.result_version,
+                    b64(&j.result_key),
+                    b64(&j.result),
+                ) {
+                    (_, Some(v), Some(key), Some(sealed)) => {
+                        core.sealed_meeting_arrived(j.page, j.job, v, &key, &sealed)
+                            .map_err(|e| e.message)?;
+                        written += 1;
+                        true
+                    }
+                    ("failed", ..) => {
+                        let why = j
+                            .error
+                            .or(j.progress)
+                            .unwrap_or_else(|| "Failed".to_owned());
+                        core.set_meeting_status(j.page, Some(&why))
+                            .map_err(|e| e.message)?;
+                        true
+                    }
+                    ("cancelled", ..) => true,
+                    _ => {
+                        if let Some(p) = &j.progress {
+                            core.set_meeting_status(j.page, Some(p))
+                                .map_err(|e| e.message)?;
+                        }
+                        false
+                    }
+                }
+            };
+            if taken {
+                let path = self.ws_path(&format!("meetings/{}/result", j.page))?;
+                let _: serde_json::Value =
+                    self.call("DELETE", &path, None).await.map_err(failed)?;
+            }
+        }
+        Ok(written)
     }
 
     pub async fn stop_meeting(&self, page: drusite_model::PageId) -> Result<(), String> {
