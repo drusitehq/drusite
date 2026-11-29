@@ -151,8 +151,20 @@
   }
 }
 
-/* "A recording from 14:05 (32 min) wasn't finished. Transcribe it · Delete": it wraps rather
-   than cutting the sentence off on a phone. */
+/* "A recording from 14:05 (32 min) wasn't finished. Transcribe it · Delete". A toast is centred
+   from the middle of the screen, so it would only be as wide as half of it: it takes its
+   content's width instead (up to the screen's), and on a phone its buttons go under the
+   sentence rather than squeezing it to a word a line. */
+.meeting-unfinished {
+  width: max-content;
+  flex-wrap: wrap;
+}
+
 .meeting-unfinished .toast-text {
+  flex: 1 1 220px;
   white-space: normal;
+}
+
+.meeting-unfinished .toast-action:first-of-type {
+  margin-left: auto;
 }

@@ -110,3 +110,23 @@ test("a provider can stay on this device, and features fall back to the server",
   await expect(sheet.getByRole("button", { name: "Chat: Memory" })).toBeVisible();
   await expect(sheet.getByTestId("ai-server-embeddings")).toHaveText("Off: this server has no embedding model, so search matches words only.");
 });
+
+test("on a phone, a provider's buttons go under its name, not beside it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page);
+  await page.getByRole("button", { name: "Pages", exact: true }).last().click();
+  const sheet = await openSettings(page, "AI");
+  await sheet.getByRole("button", { name: "Add a provider…" }).click();
+  const form = sheet.getByRole("form", { name: "Add a provider" });
+  await form.getByLabel("On this device only").check();
+  await form.getByLabel("Name").fill("Test server");
+  // A phone's keyboard doesn't capitalise the address ("Http://…").
+  await expect(form.getByLabel("Address", { exact: true })).toHaveAttribute("autocapitalize", "off");
+  await form.getByLabel("Address", { exact: true }).fill("http://127.0.0.1:8765/v1");
+  await form.getByRole("button", { name: "Save" }).click();
+  const row = sheet.getByRole("list", { name: "AI providers" }).locator("li", { hasText: "Test server" });
+  const text = await row.locator(".list-row-text").boundingBox();
+  const buttons = await row.locator(".button-row").boundingBox();
+  expect(text!.width).toBeGreaterThan(200);
+  expect(buttons!.y).toBeGreaterThanOrEqual(text!.y + text!.height);
+});

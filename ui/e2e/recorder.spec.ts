@@ -52,9 +52,9 @@ async function fakeRecorder(page: Page, unfinished: unknown[] = []) {
     };
     const core = () => (window as unknown as { drusiteMemoryCore: { recordingFiles: Map<string, string> } }).drusiteMemoryCore;
     const finish = (id: string) => {
-      const path = `/data/recordings/${id}.flac`;
+      const path = `/data/recordings/${id}.ogg`;
       core().recordingFiles.set(path, wav);
-      return { id, path, seconds: fake.status.seconds, mime: "audio/flac" };
+      return { id, path, seconds: fake.status.seconds, mime: "audio/ogg" };
     };
     window.drusiteFake = fake;
     (window as unknown as { drusiteFakeRecorder: unknown }).drusiteFakeRecorder = {
@@ -149,9 +149,9 @@ test("a recording stopped from the notification is finished", async ({ page }) =
 const left = (startedAt: number) => [
   {
     id: "meeting-7",
-    path: "/data/recordings/meeting-7.flac",
+    path: "/data/recordings/meeting-7.ogg",
     seconds: 32 * 60 + 10,
-    mime: "audio/flac",
+    mime: "audio/ogg",
     startedAt,
     meta: JSON.stringify({ page: null, title: "Meeting, 28 Nov 2026, 14:05", at: "2026-11-28T14:05" }),
   },
@@ -183,4 +183,17 @@ test("an unfinished recording can be deleted", async ({ page }) => {
   await expect(offer).toBeHidden();
   const calls = await page.evaluate(() => window.drusiteFake!.calls);
   expect(calls).toContainEqual({ type: "delete", id: "meeting-7" });
+});
+
+test("on a phone, the unfinished recording's sentence keeps its width", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fakeRecorder(page, left(Date.now() - 60_000));
+  await openApp(page);
+  const offer = page.locator(".meeting-unfinished");
+  await expect(offer).toContainText("wasn't finished.");
+  // It used to be a word a line: centred from the middle, it was half the screen wide.
+  const text = await offer.locator(".toast-text").boundingBox();
+  const button = await offer.getByRole("button", { name: "Transcribe it" }).boundingBox();
+  expect(text!.width).toBeGreaterThan(250);
+  expect(button!.y).toBeGreaterThanOrEqual(text!.y + text!.height - 1);
 });

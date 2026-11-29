@@ -767,3 +767,46 @@ pub fn run() {
         std::process::exit(1);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// Every command the app registers (build.rs, `generate_handler!`) is let through the
+    /// isolation frame; one left out is refused before it reaches Rust.
+    #[test]
+    fn the_isolation_frame_lets_every_command_through() {
+        let isolation = include_str!("../isolation/index.js");
+        let build = include_str!("../build.rs");
+        let list = build
+            .split(".commands(&[")
+            .nth(1)
+            .and_then(|s| s.split(']').next())
+            .expect("build.rs lists the commands");
+        let commands: Vec<&str> = list
+            .split(',')
+            .map(|c| c.trim().trim_matches('"'))
+            .collect();
+        assert!(commands.contains(&"recorder"), "{commands:?}");
+        for command in commands {
+            assert!(
+                isolation.contains(&format!("\"{command}\",")),
+                "isolation/index.js doesn't let `{command}` through"
+            );
+        }
+    }
+
+    /// Attachments (a meeting's recording, an image) are shown from `blob:` URLs, which the
+    /// webview refuses unless the CSP lets them load.
+    #[test]
+    fn the_csp_lets_attachments_play_and_show() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
+        let csp = &conf["app"]["security"]["csp"];
+        for directive in ["media-src", "img-src"] {
+            let value = csp[directive].as_str().unwrap_or_default();
+            assert!(
+                value.split(' ').any(|s| s == "blob:"),
+                "{directive}: {value:?}"
+            );
+        }
+    }
+}

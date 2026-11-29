@@ -97,6 +97,26 @@ test("on a phone, every row of Settings' list is drawn the same", async ({ page 
   expect(backgrounds[0]).not.toBe("rgba(0, 0, 0, 0)");
 });
 
+test("on a phone, a long Settings section scrolls, and its boxes go under their labels", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.getByRole("button", { name: "Pages", exact: true }).last().click();
+  await fromAccountMenu(page, "Settings");
+  await page.getByRole("navigation", { name: "Settings sections" }).getByText("AI", { exact: true }).click();
+  const body = page.locator(".settings-page-body");
+  await expect(body).toContainText("Extra instructions for summaries");
+  // The section is taller than the screen: its body scrolls, rather than the window clipping it.
+  const scrolled = await body.evaluate((b) => {
+    b.scrollTop = 200;
+    return b.scrollTop;
+  });
+  expect(scrolled).toBeGreaterThan(0);
+  // The instructions box takes the row's width under its label, not a sliver beside it.
+  const label = await page.locator("label[for='ai-instructions']").boundingBox();
+  const box = await page.locator("#ai-instructions").boundingBox();
+  expect(box!.y).toBeGreaterThanOrEqual(label!.y + label!.height);
+  expect(box!.width).toBeGreaterThan(300);
+});
+
 test("a menu opens with nothing lit, and the arrow keys light its items", async ({ page }) => {
   const button = page.getByRole("button", { name: /^Account:/ });
   const menu = page.getByRole("menu", { name: "Account" });

@@ -395,6 +395,7 @@
           class="input"
           bind:value={editing.baseUrl}
           inputmode="url"
+          autocapitalize="off"
           autocomplete="off"
           spellcheck="false"
           required={!editingInfo?.defaultBaseUrl}

@@ -23,6 +23,10 @@ final class MeetingRecorder: NSObject, AVAudioRecorderDelegate {
   private var interrupted = false
   private var problem: String?
   private var observing = false
+  /// Where all of the recorder's work happens, one call at a time. Not the main thread:
+  /// starting AVAudioRecorder can wait on the audio system (Apple flags it as a hang risk), and
+  /// the app's window must keep drawing meanwhile.
+  private let work = DispatchQueue(label: "dev.drusite.meeting-recorder", qos: .userInitiated)
 
   private var seconds: TimeInterval {
     before + (since.map { Date().timeIntervalSince($0) } ?? 0)
@@ -39,7 +43,7 @@ final class MeetingRecorder: NSObject, AVAudioRecorderDelegate {
     let args = try invoke.parseArgs(RecordArgs.self)
     let session = AVAudioSession.sharedInstance()
     let begin = {
-      DispatchQueue.main.async {
+      self.work.async {
         do {
           invoke.resolve(try self.begin(path: args.path))
         } catch {
@@ -109,7 +113,7 @@ final class MeetingRecorder: NSObject, AVAudioRecorderDelegate {
       let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
       let type = AVAudioSession.InterruptionType(rawValue: raw)
     else { return }
-    DispatchQueue.main.async {
+    work.async {
       guard self.recorder != nil else { return }
       if type == .began, let started = self.since {
         // iOS has paused the recorder; the time stops here.
@@ -122,7 +126,7 @@ final class MeetingRecorder: NSObject, AVAudioRecorderDelegate {
   }
 
   func status(_ invoke: Invoke) {
-    DispatchQueue.main.async {
+    work.async {
       guard let recorder = self.recorder else {
         invoke.resolve(["recording": false, "seconds": 0, "level": 0, "paused": false])
         return
@@ -148,7 +152,7 @@ final class MeetingRecorder: NSObject, AVAudioRecorderDelegate {
   }
 
   func pause(_ invoke: Invoke) {
-    DispatchQueue.main.async {
+    work.async {
       if let recorder = self.recorder, let started = self.since {
         recorder.pause()
         self.before += Date().timeIntervalSince(started)
@@ -159,7 +163,7 @@ final class MeetingRecorder: NSObject, AVAudioRecorderDelegate {
   }
 
   func resume(_ invoke: Invoke) {
-    DispatchQueue.main.async {
+    work.async {
       guard let recorder = self.recorder, self.since == nil else {
         invoke.resolve()
         return
@@ -191,7 +195,7 @@ final class MeetingRecorder: NSObject, AVAudioRecorderDelegate {
   }
 
   func stop(_ invoke: Invoke) {
-    DispatchQueue.main.async {
+    work.async {
       guard self.recorder != nil, let url = self.url else {
         invoke.reject("Nothing is being recorded.")
         return
@@ -202,7 +206,7 @@ final class MeetingRecorder: NSObject, AVAudioRecorderDelegate {
   }
 
   func discard(_ invoke: Invoke) {
-    DispatchQueue.main.async {
+    work.async {
       if self.recorder != nil {
         _ = self.end()
         if let url = self.url { try? FileManager.default.removeItem(at: url) }
@@ -212,7 +216,7 @@ final class MeetingRecorder: NSObject, AVAudioRecorderDelegate {
   }
 
   func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: Error?) {
-    DispatchQueue.main.async {
+    work.async {
       self.problem =
         "The recording stopped writing: \(error?.localizedDescription ?? "unknown error"). What was recorded before is kept."
     }

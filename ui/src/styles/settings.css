@@ -79,6 +79,9 @@
 .settings-page {
   flex: 1;
   min-width: 0;
+  /* On a phone the page stacks in a column: without this it grows to its content's height and
+     the window clips it, so a long section (AI) can't be scrolled. */
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -255,6 +258,11 @@ p.set-desc {
 
 .ai-provider .button-row {
   margin-left: auto;
+}
+
+/* The name and address keep a readable width: on a phone the buttons go under them instead. */
+.ai-provider .list-row-text {
+  flex-basis: 200px;
 }
 
 .ai-check {
@@ -628,4 +636,11 @@ p.set-desc {
   padding: var(--space-2);
   resize: vertical;
   font: inherit;
+}
+
+/* On a phone the box goes under its label, as the model pickers do. */
+@media (max-width: 700px) {
+  .ai-instructions {
+    flex: 1 1 100%;
+  }
 }
