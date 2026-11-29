@@ -37,6 +37,7 @@ drusite-core = { workspace = true, features = ["net", "watch", "mcp", "ai"] }
 tauri-plugin-dialog.workspace = true
 
 [dev-dependencies]
+drusite-audio = { workspace = true, features = ["encode"] }
 tempfile.workspace = true
 
 [build-dependencies]

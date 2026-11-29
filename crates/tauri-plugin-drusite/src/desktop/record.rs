@@ -6,8 +6,9 @@
 //! mixed in: ScreenCaptureKit on macOS, WASAPI loopback on Windows, the default output's monitor
 //! source on Linux.
 //!
-//! Everything is brought to 16 kHz mono and written as FLAC a frame at a time, flushed every
-//! couple of seconds, so if the app is killed the file keeps all but the last moment.
+//! Everything is brought to 16 kHz mono and written as Ogg Opus (about 11 MB an hour), a page
+//! a second, flushed every couple of seconds, so if the app is killed the file keeps all but the
+//! last moment.
 //!
 //! Capture runs on a thread that owns the streams (they can't always move between threads); a
 //! second thread mixes and writes. Pausing drops what arrives, so the devices stay open.
@@ -22,7 +23,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use drusite_audio::flac::FlacWriter;
+use drusite_audio::opus::OpusWriter;
 use drusite_audio::{RATE, Resampler};
 
 use crate::record::{Finished, Started, Status};
@@ -236,7 +237,7 @@ struct Streams {
 
 impl Recorder {
     /// Starts recording the microphone, and the computer's sound if `computer_sound`, into a
-    /// new FLAC file at `path`.
+    /// new Ogg Opus file at `path`.
     pub(crate) fn start(path: &Path, computer_sound: bool) -> Result<(Self, Started)> {
         let file = File::create(path)
             .map_err(|e| Error::Platform(format!("can't make the recording's file: {e}")))?;
@@ -433,9 +434,9 @@ fn open_streams(
 }
 
 /// The writer thread: resamples each source to 16 kHz, mixes the computer's sound into the
-/// microphone's, and writes FLAC until every sender is gone.
+/// microphone's, and writes Ogg Opus until the recording ends.
 fn write(file: File, rx: &Receiver<Chunk>, shared: &Shared) -> std::io::Result<()> {
-    let mut flac = FlacWriter::new(BufWriter::with_capacity(1 << 16, file), RATE)?;
+    let mut opus = OpusWriter::new(BufWriter::with_capacity(1 << 16, file))?;
     let mut microphone: Option<(u32, Resampler)> = None;
     let mut computer: Option<(u32, Resampler)> = None;
     let mut mic = Vec::<i16>::new();
@@ -490,18 +491,18 @@ fn write(file: File, rx: &Receiver<Chunk>, shared: &Shared) -> std::io::Result<(
             let out = limited.clamp(-32_768.0, 32_767.0) as i16;
             out
         }));
-        flac.push(&mixed)?;
+        opus.push(&mixed)?;
         shared.samples.store(
-            u32::try_from(flac.samples()).unwrap_or(u32::MAX),
+            u32::try_from(opus.samples()).unwrap_or(u32::MAX),
             Ordering::Relaxed,
         );
         if flushed.elapsed() >= FLUSH_EVERY {
-            flac.flush()?;
-            flac.get_mut().get_ref().sync_data()?;
+            opus.flush()?;
+            opus.get_mut().get_ref().sync_data()?;
             flushed = Instant::now();
         }
     }
-    let out = flac.finish()?;
+    let out = opus.finish()?;
     out.into_inner()
         .map_err(std::io::IntoInnerError::into_error)?
         .sync_all()
@@ -706,12 +707,12 @@ mod tests {
     use super::*;
 
     /// The writer, fed by hand: a microphone at 48 kHz and the computer's sound at 44.1 kHz,
-    /// mixed into one 16 kHz FLAC file that reads back at the right length.
+    /// mixed into one 16 kHz Ogg Opus file that reads back at the right length.
     #[test]
-    fn mixes_both_sources_into_flac() {
+    fn mixes_both_sources_into_opus() {
         let dir = std::env::temp_dir().join(format!("drusite-record-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("mix.flac");
+        let path = dir.join("mix.ogg");
         let shared = Shared {
             paused: AtomicBool::new(false),
             level: AtomicU32::new(0),
@@ -749,10 +750,10 @@ mod tests {
         write(File::create(&path).unwrap(), &rx, &shared).unwrap();
         drop(tx);
         // Three seconds of microphone: 300 chunks of 10 ms.
-        let seconds = drusite_audio::seconds(File::open(&path).unwrap(), Some("flac")).unwrap();
+        let seconds = drusite_audio::seconds(File::open(&path).unwrap(), Some("ogg")).unwrap();
         assert!((seconds - 3.0).abs() < 0.3, "{seconds}");
         let parts: Vec<_> =
-            drusite_audio::Parts::new(std::fs::read(&path).unwrap(), Some("flac"), 600.0)
+            drusite_audio::Parts::new(std::fs::read(&path).unwrap(), Some("ogg"), 600.0)
                 .unwrap()
                 .collect::<std::result::Result<_, _>>()
                 .unwrap();
@@ -764,7 +765,7 @@ mod tests {
     fn paused_recordings_drop_what_arrives() {
         let dir = std::env::temp_dir().join(format!("drusite-pause-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("p.flac");
+        let path = dir.join("p.ogg");
         let shared = Shared {
             paused: AtomicBool::new(true),
             level: AtomicU32::new(0),

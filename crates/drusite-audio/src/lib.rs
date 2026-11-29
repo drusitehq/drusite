@@ -11,7 +11,8 @@
 
 use std::io::Cursor;
 
-pub mod flac;
+#[cfg(feature = "encode")]
+pub mod opus;
 
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::codecs::registry::CodecRegistry;
@@ -128,12 +129,15 @@ impl Resampler {
 
 /// How long a recording is, in seconds, from its packets' lengths (nothing is decoded, so an
 /// hour takes a moment). A file cut short counts up to where it stops. `None` if it isn't audio.
-pub fn seconds(file: std::fs::File, extension: Option<&str>) -> Option<f64> {
+pub fn seconds<S: symphonia::core::io::MediaSource + 'static>(
+    source: S,
+    extension: Option<&str>,
+) -> Option<f64> {
     let mut hint = Hint::new();
     if let Some(e) = extension {
         hint.with_extension(e);
     }
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mss = MediaSourceStream::new(Box::new(source), Default::default());
     let mut reader = symphonia::default::get_probe()
         .probe(
             &hint,

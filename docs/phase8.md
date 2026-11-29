@@ -15,11 +15,13 @@ Where the build differs from the plan, it says so in "Changed from the plan" jus
   when recording stops, so a phone that ends the app partway would leave a file nothing can read.
   An ADTS file is a stream of frames: cut anywhere, it plays up to the cut. Same codec, 16 kHz
   mono at 32 kbit/s, about 15 MB an hour.
-- **Desktops record FLAC, which is bigger than planned: about 60–75 MB an hour, not 15–30.** It's
-  lossless, written a frame (a quarter of a second) at a time, and needs nothing outside Rust.
-  Desktops have no AAC encoder that works the same on macOS, Windows and Linux. At the server's
-  default 100 MB, that's about 80 minutes on a desktop, against about 6 hours on a phone. A smaller
-  desktop format (Opus) is a follow-up if long desktop meetings matter.
+- **Desktops record Ogg Opus, not AAC**: 16 kHz mono at 24 kbit/s, about 11 MB an hour, the
+  same size as the phones' and the browser's. Desktops have no AAC encoder that works the same on
+  macOS, Windows and Linux. The encoder is libopus 1.3.1 translated to Rust (`unsafe-libopus`),
+  so building the app needs no C toolchain. Each Ogg page (a second) is written as soon as it's
+  full, so a crash keeps everything up to the last second. (FLAC was tried first: lossless, but
+  about 70 MB an hour, which would have filled the server's default 100 MB in 80 minutes. Lossless
+  buys nothing here: every recording is resampled to 16 kHz before transcribing.)
 - **The computer's sound is recorded on desktops (question 2), in the same follow-up PR.** The
   start sheet has a switch, "Also record the computer's sound", remembered on each device. It's
   mixed with the microphone into one track.
@@ -280,9 +282,9 @@ back.
 
 | Platform | How it records | Permission | Screen locked / app hidden |
 |---|---|---|---|
-| macOS | Natively (Core Audio through cpal), FLAC | macOS asks the first time ("Drusite records meetings you start, to turn them into a page.") | Keeps recording |
-| Windows | Natively (WASAPI through cpal), FLAC | If Windows has the microphone off for desktop apps, the app says so and opens Settings › Privacy & security › Microphone | Keeps recording |
-| Linux | Natively (PulseAudio or PipeWire, ALSA if neither runs), FLAC | None | Keeps recording |
+| macOS | Natively (Core Audio through cpal), Opus | macOS asks the first time ("Drusite records meetings you start, to turn them into a page.") | Keeps recording |
+| Windows | Natively (WASAPI through cpal), Opus | If Windows has the microphone off for desktop apps, the app says so and opens Settings › Privacy & security › Microphone | Keeps recording |
+| Linux | Natively (PulseAudio or PipeWire, ALSA if neither runs), Opus | None | Keeps recording |
 | iOS / iPadOS | Natively (AVAudioRecorder, background audio on), AAC | iOS asks the first time; the orange dot shows while recording | Keeps recording when locked. A phone call pauses it: "Paused for a call. Resume" |
 | Android | Natively, as a foreground service (microphone type), AAC | Android asks the first time, and from Android 13 for the notification | Keeps recording, with a notification: "Recording meeting · 12:04 · Stop" |
 | Browser | The browser's recorder | The browser asks the first time | **The tab has to stay open.** Leaving asks "Stop recording and leave?". Phone browsers stop when you switch apps, and the start sheet says so there. |
@@ -328,10 +330,10 @@ picker includes voice memos. The page is made at once, with the status bar showi
 
 - The audio is an **attachment of the meeting page**: an audio block with a player, placed above
   the transcript. Like every attachment, it syncs through the server to S3, encrypted at rest.
-- Recordings are mono speech audio: about **15 MB an hour** on phones (AAC), **60–75 MB an hour**
-  on desktops (FLAC), and about 15 MB in the browser (Opus).
+- Recordings are mono speech audio, about **11–15 MB an hour** everywhere: AAC on phones, Opus
+  on desktops and in the browser.
 - The limit is the server's attachment size (`[attachments] max_bytes`, 100 MB by default), so
-  about 80 minutes on a desktop and 6 hours on a phone. *Planned, not built yet:* ten minutes
+  about 6 hours or more on every platform. *Planned, not built yet:* ten minutes
   before the limit the bar warns: "*10 minutes left before the recording is too big for your
   server.*" At the limit it stops and keeps what it has.
 - An upload over the limit: *"This file is 240 MB. Your server takes files up to 100 MB. The
@@ -588,7 +590,6 @@ No real notes or recordings go in the repo. Test pages and audio are synthetic.
 - Renaming speakers, and live transcription while recording.
 - Calendar integration: Notion's "Event" property, naming a meeting after its calendar event.
 - The size warning before a recording reaches the server's limit (§7.4).
-- A smaller recording format on desktops (Opus rather than FLAC).
 
 ---
 

@@ -1,6 +1,6 @@
 [package]
 name = "drusite-audio"
-description = "Meeting audio: decoding a recording, cutting it into parts at pauses, and writing each part as WAV."
+description = "Meeting audio: decoding a recording, cutting it into parts at pauses, and writing each part as WAV; and, with `encode`, writing a recording as Ogg Opus."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,6 +15,12 @@ publish.workspace = true
 symphonia = { workspace = true, features = ["aac", "alac", "flac", "mp3", "pcm", "vorbis", "isomp4", "mkv", "ogg", "wav", "caf", "aiff"] }
 symphonia-opus.workspace = true
 thiserror.workspace = true
+# libopus, translated to Rust: desktops encode their recordings with it, with no C toolchain.
+unsafe-libopus = { workspace = true, optional = true }
+
+[features]
+# Writing recordings as Ogg Opus (the desktop apps' recorder).
+encode = ["dep:unsafe-libopus"]
 
 [lints]
 workspace = true

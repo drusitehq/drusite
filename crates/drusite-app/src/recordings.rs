@@ -347,14 +347,9 @@ mod tests {
         let recordings = Recordings::new(dir.path());
         std::fs::create_dir_all(&recordings.dir).unwrap();
         // Five seconds of sound, as a recorder would have left it.
-        let mut flac = Vec::new();
-        {
-            let mut w =
-                drusite_audio::flac::FlacWriter::new(std::io::Cursor::new(&mut flac), 16_000)
-                    .unwrap();
-            w.push(&vec![1000i16; 16_000 * 5]).unwrap();
-            let _ = w.finish().unwrap();
-        }
+        let mut w = drusite_audio::opus::OpusWriter::new(Vec::new()).unwrap();
+        w.push(&vec![1000i16; 16_000 * 5]).unwrap();
+        let ogg = w.finish().unwrap();
         let note = |at: u64| {
             serde_json::to_vec(&Note {
                 started_at: at,
@@ -362,15 +357,15 @@ mod tests {
             })
             .unwrap()
         };
-        if record::extension() == "flac" {
-            std::fs::write(recordings.audio("meeting-2"), &flac).unwrap();
+        if record::extension() == "ogg" {
+            std::fs::write(recordings.audio("meeting-2"), &ogg).unwrap();
             std::fs::write(recordings.note("meeting-2"), note(2)).unwrap();
         }
         // Nothing recorded before the app stopped.
         std::fs::write(recordings.note("meeting-3"), note(3)).unwrap();
 
         let found = recordings.unfinished();
-        if record::extension() == "flac" {
+        if record::extension() == "ogg" {
             assert_eq!(found.len(), 1);
             assert_eq!(found[0]["id"], "meeting-2");
             assert!((found[0]["seconds"].as_f64().unwrap() - 5.0).abs() < 0.01);

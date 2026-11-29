@@ -53,13 +53,14 @@ pub struct Finished {
     pub seconds: f64,
 }
 
-/// The kind of file this platform records: FLAC on desktops, AAC (ADTS) on phones. Both are
-/// streams of frames, so a recording cut short by a crash reads up to where it stopped.
+/// The kind of file this platform records: Ogg Opus on desktops, AAC (ADTS) on phones, both
+/// about 11–15 MB an hour of speech. Both are streams written as they go, so a recording cut
+/// short by a crash reads up to where it stopped.
 pub const fn extension() -> &'static str {
     if cfg!(any(target_os = "ios", target_os = "android")) {
         "aac"
     } else {
-        "flac"
+        "ogg"
     }
 }
 
@@ -68,6 +69,6 @@ pub const fn mime() -> &'static str {
     if cfg!(any(target_os = "ios", target_os = "android")) {
         "audio/aac"
     } else {
-        "audio/flac"
+        "audio/ogg"
     }
 }
