@@ -1,6 +1,25 @@
 # Phase 8: choosing AI models, and meeting notes
 
-**Status: a behaviour plan for approval. Nothing is built yet.**
+**Status: built, from this plan as approved (with your answers: account providers yes, the
+computer's sound in a follow-up, audio kept, a Meetings database, `reach = "public"` by default).
+Where the build differs from the plan, it says so in "Changed from the plan" just below.**
+
+## Changed from the plan
+
+- **Recording goes through each app's webview, not a native recorder.** The browser's own recorder
+  (with a level meter, pause, and a warning after 30 s of silence) runs in the Mac, Windows, Linux,
+  iOS and Android apps and in the browser. Each app declares the microphone (iOS and macOS usage
+  text, Android `RECORD_AUDIO`, WebKitGTK's media capture switched on). What that loses: **on
+  phones, recording stops when the screen locks or the app is put away**, and a crash loses what
+  wasn't saved. A native recorder (background audio on iOS, a foreground service on Android, a
+  file written as it goes) is a follow-up, as is the computer's sound.
+- **Parts are transcribed one at a time**, not three at once, so each gets the end of the one
+  before as context, which is what keeps names right. An hour is about six parts.
+- **Gemini gets each part inline**, cut small enough (7 minutes) to fit its 20 MB request, rather
+  than through its Files API.
+- **Attendees is a text column** (names, comma-separated), not a multi-select.
+- **The phone's New page tab still makes a page.** A meeting starts from the drawer's Meetings row
+  (its +), a page's "…" › Record a meeting, or the slash menu. One tap fewer for the common case.
 
 Two pieces of work, on one branch and one PR:
 
@@ -224,7 +243,7 @@ meetings" is the model: one table of meetings, with name, date and attendees.
 - **The page's top bar**: "…", then **Record a meeting**.
 - **Slash menu** in any page: **Meeting notes** starts a meeting and puts a link to its page at
   that spot.
-- **Phones**: the tab bar's **New page** opens a choice: *Page* or *Meeting*.
+- **Phones**: the drawer's Meetings row (its +), or a page's "…" menu.
 
 The start screen is a small sheet, a bottom sheet on phones:
 
@@ -247,17 +266,16 @@ back.
 
 | Platform | How it records | Permission | Screen locked / app hidden |
 |---|---|---|---|
-| macOS | Natively in the app, not through the webview | macOS asks the first time ("Drusite records meetings you start, to turn them into a page.") | Keeps recording |
-| Windows | Natively | If Windows has the microphone off for desktop apps, the app says so and opens the right Settings page | Keeps recording |
-| Linux | Natively (PipeWire or PulseAudio) | None, or the portal's prompt in Flatpak | Keeps recording |
-| iOS / iPadOS | Natively, with background audio on | iOS asks the first time; the orange dot shows while recording | Keeps recording when locked. A phone call pauses it: "Paused for a call. Resume" |
-| Android | Natively, as a foreground service | Android asks the first time | Keeps recording, with a notification: "Recording meeting · 12:04 · Stop" |
-| Browser | The browser's recorder | The browser asks the first time | **The tab has to stay open.** Leaving asks "Stop recording and leave?". Phone browsers stop when you switch apps, and the start sheet says so there. |
+| macOS | The webview's recorder | macOS asks the first time ("Drusite records meetings you start, to turn them into a page.") | Keeps recording |
+| Windows | The webview's recorder | If Windows has the microphone off for desktop apps, the app says where to turn it on | Keeps recording |
+| Linux | The webview's recorder (WebKitGTK's media capture, switched on) | None | Keeps recording |
+| iOS / iPadOS | The webview's recorder | iOS asks the first time; the orange dot shows while recording | **Stops when the screen locks or the app is put away** (a native recorder is a follow-up) |
+| Android | The webview's recorder | Android asks the first time | **Stops when the app is put away** (a native recorder is a follow-up) |
+| Browser | The browser's recorder | The browser asks the first time | **The tab has to stay open.** Leaving asks first. |
 
-Desktops record natively because WebKitGTK's microphone support is unreliable, and a webview
-recording stops when the window is hidden. The native recorder also writes to disk every few
-seconds, so a crash keeps the audio. The next time the app opens, it says: *"A recording from
-14:05 (32 min) wasn't finished. **Transcribe it** · **Delete**"*.
+*As planned, before the change above:* desktops and phones were to record natively, writing to
+disk as they go so a crash keeps the audio, with background audio on iOS and a foreground service
+on Android. That's the follow-up.
 
 **If permission is denied**: *"Drusite can't use the microphone. Allow it in System Settings ›
 Privacy & Security › Microphone."* with **Open System Settings** (the equivalent on each platform).
@@ -291,7 +309,7 @@ picker includes voice memos. The page is made at once, with the status bar showi
 | Provider type | How | Notes |
 |---|---|---|
 | OpenAI, Mistral, OpenAI-compatible | `POST /audio/transcriptions` (multipart: file, model, language, prompt) | Timestamps where the model gives them (`verbose_json`); otherwise plain text with each part's start time. Self-hosted: any server with this endpoint, e.g. Speaches/faster-whisper, vLLM, LocalAI, or a gateway in front of them. |
-| Google Gemini | `generateContent` with the audio attached and a transcription instruction | Large files go through Google's Files API. Speaker labels come from the prompt. |
+| Google Gemini | `generateContent` with the audio attached and a transcription instruction | Each part goes inline, cut to 7 minutes to fit. Speaker labels come from the prompt. |
 | Anthropic, OpenRouter | Not offered for transcription | They take no audio here. The picker says: "Anthropic can't transcribe audio." |
 
 - **Speakers**: labelled "Speaker 1", "Speaker 2" when the model gives speakers (diarizing models,
@@ -305,8 +323,8 @@ picker includes voice memos. The page is made at once, with the status bar showi
 - Audio longer than **10 minutes** is cut into parts of about 10 minutes, each cut at a pause
   near the mark, so no word is split. Each part is under every provider's upload limit (OpenAI's is
   25 MB).
-- Three parts are sent at a time. Each part gets the end of the previous part's text as context,
-  so names and spellings carry over. Timestamps continue across parts.
+- Parts are sent one at a time, each with the end of the previous part's text as context, so
+  names and spellings carry over. Timestamps continue across parts.
 - Progress shows by part: "Transcribing: part 3 of 7".
 - A part that fails is retried three times, waiting longer each time. If it still fails, the
   meeting shows "*Part 4 of 7 failed: (reason). **Try again***", and only that part is sent again.
@@ -448,8 +466,8 @@ workspaces:
   wiped afterwards (zeroized). It's never logged, never put in traces or error messages, and never
   stored in plain text in Postgres or S3.
 - **Gone when you're done.** Removing a provider deletes its key. Deleting the account deletes its
-  data key, so anything left behind can't be opened. Rotating the master key rewraps the account
-  keys, like the workspace keys.
+  data key, so anything left behind can't be opened. Rotating the master key works as it does for workspace keys: the new one, put first, wraps new
+  account keys, and the old ones still open what they wrapped.
 - **Who can still read it**: someone holding **both** the database and the master key (or access
   to the KMS) can, as with your notes. That's the trade-off of keeping it on the server. A key you
   don't want on the server stays a "This device" provider. On the device it's kept in the store
@@ -513,7 +531,7 @@ They're written for the person reading them, and each says what to do next.
 | Model listing per vendor | `drusite-ai` against fakes of each API (the existing `adapters.rs` style): Anthropic, OpenAI, Google (paged), Mistral, OpenRouter, and OpenAI-compatible as LiteLLM, Ollama, vLLM and llama.cpp each answer, quirks included. |
 | Use-for guessing | Unit tests over real-world model ids. |
 | Address checks | Unit tests for every row of §9, in Rust and in the UI's in-memory core, which must give the same messages. |
-| Transcription | `/audio/transcriptions` (multipart, `verbose_json` and plain), Gemini with inline audio and with the Files API, errors 401/404/413/429/5xx. |
+| Transcription | `/audio/transcriptions` (multipart, `verbose_json` and plain), Gemini with inline audio, a server without timestamps asked again for plain text, providers without audio. |
 | Chunking | Made-up audio (tones with silences at known places): cuts land in silences, parts stay under the size, timestamps line up, a failed part retries alone. |
 | Server | On Postgres in CI: several server models, account providers (key sealed, never returned), the `reach` rule (private addresses refused), Ask with a chosen model, the device-model flow (context, then saving the answer), model-gone fallbacks, meeting jobs that survive a restart, permission checks on everything. |
 | **Self-hosted, for real** | A Linux CI job runs real self-hosted servers, not fakes: **Ollama** with a small chat model, and **Speaches** (faster-whisper) with its tiny model. Ask answers through it; a synthetic spoken clip (made with a TTS tool at build time, never real recordings) is transcribed and summarised into a meeting page. |
@@ -532,7 +550,8 @@ No real notes or recordings go in the repo. Test pages and audio are synthetic.
 - On-device models (still "Later" on the roadmap).
 - Renaming speakers, and live transcription while recording.
 - Calendar integration: Notion's "Event" property, naming a meeting after its calendar event.
-- Recording the computer's sound, unless you choose otherwise in question 2.
+- Recording the computer's sound (question 2: a follow-up).
+- A native recorder that keeps going with the screen locked (see "Changed from the plan").
 
 ---
 

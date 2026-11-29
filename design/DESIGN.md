@@ -16,6 +16,7 @@ The code is the other half of the standard:
 | Modals, search, toasts, menus | `ui/src/styles/overlays.css` |
 | Settings | `ui/src/styles/settings.css` |
 | Ask your notes | `ui/src/styles/ask.css` |
+| Meeting notes | `ui/src/styles/meeting.css` |
 | Share to web | `ui/src/styles/share.css` |
 | Published pages (served by the server) | `crates/drusite-server/assets/publish.css` |
 | Databases (views, cells, their editors) | `ui/src/styles/database.css` |
@@ -208,6 +209,9 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 | Ask your notes | `sparkles` |
 | Saved chats / a chat | `history` / `message-square-text` |
 | Ask (send) / stop | `arrow-up` / `square` |
+| Meetings, record a meeting | `mic` |
+| Record / upload a recording | `circle-dot` / `upload` |
+| A meeting's tabs: Summary, Notes, Transcript | `list`, `square-pen`, `text-quote` |
 | Sync off | `cloud-off` |
 | Published to web, Share | `globe` |
 | A page's password | `lock` |
@@ -331,6 +335,13 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
   - A **row** is a label (14/500) and description (13, `--text-2`) on the left, with the control on
     the right: a quiet Select, a Switch or a button.
   - Forms that open inside a section (a provider, an agent) are a `.form-card`.
+- **AI** (`Ai.svelte`): Default models (Chat, Summaries, Transcription, each a boxed model menu;
+  Extra instructions for summaries; Search by meaning, read-only), Your server (its providers and
+  models, "Set in the server's config"), and Your providers: each row names where it's kept
+  (Account or This device) and "N models shown", which opens its models: a checkbox to show each in
+  Ask, a select for what it's for, a search over 10, Refresh list and Add a model by ID. The form
+  checks the address as it's typed, says what's wrong in `--danger` with the fix as a link, and
+  warns about plain http over the internet.
 - **Phones**: full screen, as a list of sections in iOS-style inset groups (uppercase 12 px labels,
   48 px rows, chevrons). Each section opens as a page with a back chevron and a centred title.
 - Settings opens from ⌘, or the account menu (at the list on phones), and at Account & sync from the
@@ -367,9 +378,17 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
   gives way to the page. A source whose page is gone is grey and does nothing.
 - **Question box**: a raised card pinned at the bottom (`--bg-elevated`, `--shadow-sm`, radius 12): a
   growing textarea (16 px on phones) on its own row, a line plus equal padding tall so the placeholder
-  sits centred; under it a bar with the page chip, the server's model as a small `--text-3` label
-  (from the server's `[ask.chat]`, never named in prose), and a round accent send button, which
-  becomes Stop while an answer streams. Enter asks, Shift+Enter adds a line.
+  sits centred; under it a bar with the page chip, the **model menu**, and a round accent send
+  button, which becomes Stop while an answer streams. Enter asks, Shift+Enter adds a line.
+- **Model menu** (`lib/ai/ModelMenu.svelte`): a quiet 28 px pill naming the model, with a chevron.
+  It opens a 320 px list above it (a bottom sheet on phones): every chat model this person can use,
+  grouped by provider, each group's head saying where it runs (Server, Account, This device), the
+  default marked "Default", the one in use checked. A search box once there are more than 8. At
+  the foot, Make “…” the default and Manage models…. A chat keeps its model; a new one starts with
+  the default. When the model asked for can't answer, a `--text-2` line with `info` above the
+  answer says which one did. Under each answer, its model in `--text-3` (on hover on desktops,
+  always on touch screens).
+- **No models**: "No AI models yet", what's missing, and Add a provider (opens Settings › AI).
 - **Empty and unavailable**: a 28 px `sparkles`, a 600-weight line and `--text-2` lines below: where
   answers come from ("Answers come from your pages."), whether journal entries are in ("Change" opens
   Settings › Journal), and whether the server searches only words. When Ask can't work (not signed
@@ -434,6 +453,27 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   (conditions joined by "and"), Sort and Group.
 - **Phones** (Notion mobile's shapes): the board shows one column at a time (82 vw) and snaps between
   them; the table scrolls sideways with the title column held; popovers are sheets.
+
+### 7.12 Meeting notes (`lib/meeting/`, `meeting.css`)
+
+- **Where**: the sidebar's Meetings row (`mic`, with a + on hover for a new one), a page's "…" ›
+  Record a meeting, and the slash menu's Meeting notes, which links the new meeting where it was
+  typed. Meetings are rows of a Meetings database, with Date, Attendees, Duration and Status.
+- **Starting**: a small sheet (a bottom sheet on phones). The first time on a device, "Before you
+  record" says to tell everyone and where the audio goes, with Got it. Then Record (primary) and
+  Upload a file side by side, Transcribe with and Summarise with (boxed model menus: both from this
+  device, or both from the server and account), Language (Detect or one), and one `--text-2` line
+  naming where the audio and the transcript are sent.
+- **The bar** over a meeting's page, the page's width, `--bg-subtle` with a hairline, radius 12:
+  while recording, a pulsing red dot, the time (tabular figures), an 80 px level meter in
+  `--accent`, Pause or Resume, Stop (primary) and a discard button; after 30 s of silence, "No
+  sound from (microphone). Check it isn't muted." Otherwise the row's Status with a spinner and
+  Stop, or, failed, the reason on `--danger-soft` with Try again and Choose another model. Nothing
+  once it's done.
+- **Recording elsewhere**: a quiet pill in the top bar, "● Recording 12:04", back to the meeting.
+- **The page**: three tabs as 32 px pills (40 px on touch), the one shown `--bg-subtle` with a
+  hairline. Each tab's blocks sit flush under it; the others are hidden. A time in the transcript
+  (`code`) plays the recording from there; recordings show as an audio player with the file's name.
 
 ### 7.8 Server pages
 
