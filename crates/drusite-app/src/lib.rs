@@ -682,12 +682,38 @@ fn dialog() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// WebKitGTK keeps the microphone off unless the app turns media capture on, and refuses a
+/// page's request for it unless the app allows it: the person still starts each recording.
+#[cfg(target_os = "linux")]
+fn allow_microphone(app: &tauri::App) {
+    use webkit2gtk::glib::prelude::ObjectExt as _;
+    use webkit2gtk::{PermissionRequestExt, SettingsExt, UserMediaPermissionRequest, WebViewExt};
+    for window in app.webview_windows().values() {
+        let _ = window.with_webview(|w| {
+            let view = w.inner();
+            if let Some(settings) = WebViewExt::settings(&view) {
+                settings.set_enable_media_stream(true);
+            }
+            view.connect_permission_request(|_, request| {
+                if request.is::<UserMediaPermissionRequest>() {
+                    request.allow();
+                    true
+                } else {
+                    false
+                }
+            });
+        });
+    }
+}
+
 pub fn run() {
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_drusite::init())
         .plugin(dialog())
         .invoke_handler(tauri::generate_handler![core])
         .setup(|app| {
+            #[cfg(target_os = "linux")]
+            allow_microphone(app);
             let handle = app.handle().clone();
             app.manage(AppState {
                 handle: handle.clone(),

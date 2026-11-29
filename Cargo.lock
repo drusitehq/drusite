@@ -1842,6 +1842,7 @@ version = "0.1.0-alpha.7"
 dependencies = [
  "drusite-core",
  "drusite-dpop",
+ "drusite-model",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -1849,6 +1850,7 @@ dependencies = [
  "tauri-plugin-drusite",
  "tokio",
  "url",
+ "webkit2gtk",
 ]
 
 [[package]]

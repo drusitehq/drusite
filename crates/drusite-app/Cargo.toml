@@ -34,6 +34,10 @@ url.workspace = true
 drusite-core = { workspace = true, features = ["net", "watch", "mcp", "ai"] }
 tauri-plugin-dialog.workspace = true
 
+# Linux: WebKitGTK's microphone access, for recording meetings.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "=2.0.2"
+
 [build-dependencies]
 tauri-build.workspace = true
 
