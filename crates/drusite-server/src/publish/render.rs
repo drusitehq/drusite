@@ -355,6 +355,7 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
             name,
             mime,
             size,
+            ..
         } => {
             if let Some(src) = links.file(blob) {
                 let caption = b.text();

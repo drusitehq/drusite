@@ -1616,6 +1616,84 @@ pub(crate) fn new_container_key(store: &mut Store, container: &Uuid) -> Result<V
     Ok(json!({ "accountVersion": held.current.version, "wrapped": b64(&wrapped) }))
 }
 
+// ---- Attachments in encrypted workspaces (docs/phase11.md §7.1) ----------------------------------
+
+const FILES: &str = "files";
+
+/// The sealed form of each file this device knows, by its content ID: what the server stores
+/// it under, and the key that opens it.
+fn file_refs(store: &Store) -> Result<HashMap<String, drusite_model::SealedFile>, ApiError> {
+    Ok(load(store, FILES)?.unwrap_or_default())
+}
+
+pub(crate) fn file_ref(
+    store: &Store,
+    blob: &str,
+) -> Result<Option<drusite_model::SealedFile>, ApiError> {
+    Ok(file_refs(store)?.remove(blob))
+}
+
+pub(crate) fn keep_file_ref(
+    store: &mut Store,
+    blob: &str,
+    r: &drusite_model::SealedFile,
+) -> Result<(), ApiError> {
+    let mut refs = file_refs(store)?;
+    if refs.get(blob) != Some(r) {
+        refs.insert(blob.to_owned(), r.clone());
+        save(store, FILES, Some(&refs))?;
+    }
+    Ok(())
+}
+
+/// Seals a file of workspace `ws` with a new key of its own: the reference its block carries.
+pub(crate) fn seal_new_file(
+    store: &mut Store,
+    ws: &Uuid,
+    blob: &str,
+    content: &[u8],
+) -> Result<drusite_model::SealedFile, ApiError> {
+    let key = SymKey::generate(&mut OsRandom).map_err(crypto)?;
+    let sealed =
+        drusite_e2ee::file::seal_file_keyed(&key, ws.as_bytes(), content).map_err(crypto)?;
+    let r = drusite_model::SealedFile {
+        id: drusite_e2ee::file::file_id(&sealed),
+        key: b64(key.as_bytes()),
+    };
+    keep_file_ref(store, blob, &r)?;
+    Ok(r)
+}
+
+fn file_key(r: &drusite_model::SealedFile) -> Result<SymKey, ApiError> {
+    Ok(SymKey::from_bytes(array32(&unb64(&r.key)?, "a file key")?))
+}
+
+/// A file sealed again for upload, from the plaintext this device keeps.
+pub(crate) fn seal_for_upload(
+    ws: &Uuid,
+    r: &drusite_model::SealedFile,
+    content: &[u8],
+) -> Result<Vec<u8>, ApiError> {
+    let sealed = drusite_e2ee::file::seal_file_keyed(&file_key(r)?, ws.as_bytes(), content)
+        .map_err(crypto)?;
+    if drusite_e2ee::file::file_id(&sealed) != r.id {
+        return Err(invalid("that file's key doesn't make its sealed ID"));
+    }
+    Ok(sealed)
+}
+
+/// A sealed file from the server, opened.
+pub(crate) fn open_download(
+    ws: &Uuid,
+    r: &drusite_model::SealedFile,
+    sealed: &[u8],
+) -> Result<Vec<u8>, ApiError> {
+    if drusite_e2ee::file::file_id(sealed) != r.id {
+        return Err(invalid("the server sent a different file"));
+    }
+    drusite_e2ee::file::open_file(&file_key(r)?, ws.as_bytes(), sealed).map_err(crypto)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

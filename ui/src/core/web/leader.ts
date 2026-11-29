@@ -562,8 +562,10 @@ export class Leader {
         this.guard(f);
         this.moveFiles();
       };
-      (up ? server.upload(ws, blob, bytes!).then(() => done(() => this.core.attachmentUploaded(blob))) :
-        server.download(ws, blob).then((got) =>
+      // In an encrypted workspace the server knows a file by its sealed ID.
+      const address = this.core.attachmentAddress(blob);
+      (up ? server.upload(ws, address, bytes!).then(() => done(() => this.core.attachmentUploaded(blob))) :
+        server.download(ws, address).then((got) =>
           done(() => (got ? this.core.attachmentArrived(blob, got) : this.core.attachmentUnavailable(blob))),
         )
       ).catch((e: unknown) => {

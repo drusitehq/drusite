@@ -396,6 +396,7 @@ impl Client {
                                 mime: guess_mime(&name).to_owned(),
                                 size: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
                                 name: name.clone(),
+                                sealed: None,
                             };
                             files.insert(blob, (name, bytes));
                             push(block(kind), caption);

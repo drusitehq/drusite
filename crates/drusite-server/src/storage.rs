@@ -116,6 +116,31 @@ impl BlobStore {
         Ok(id)
     }
 
+    /// Stores a file a device sealed itself (an end-to-end encrypted workspace's, docs/phase11.md
+    /// §7.1) as it came, under the BLAKE3 hash of its bytes: the server has no key to add.
+    pub async fn put_sealed(&self, ws: WorkspaceId, sealed: &[u8]) -> Result<BlobId, StorageError> {
+        let id = BlobId(blake3::hash(sealed).to_hex().to_string());
+        self.store
+            .put(&self.blob_path(ws, &id), PutPayload::from(sealed.to_vec()))
+            .await?;
+        Ok(id)
+    }
+
+    /// A file [`Self::put_sealed`] stored, checked against its address.
+    pub async fn get_sealed(&self, ws: WorkspaceId, id: &BlobId) -> Result<Bytes, StorageError> {
+        let bytes = self
+            .store
+            .get(&self.blob_path(ws, id))
+            .await
+            .map_err(|e| not_found(e, id))?
+            .bytes()
+            .await?;
+        if blake3::hash(&bytes).to_hex().as_str() != id.as_str() {
+            return Err(StorageError::Mismatch(id.0.clone()));
+        }
+        Ok(bytes)
+    }
+
     /// The key version a stored blob was sealed with, to fetch that key before [`Self::get`].
     pub async fn key_version(&self, ws: WorkspaceId, id: &BlobId) -> Result<u32, StorageError> {
         let head = self

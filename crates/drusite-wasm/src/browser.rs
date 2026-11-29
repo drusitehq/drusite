@@ -252,7 +252,7 @@ impl WasmCore {
     // ---- Attachments, which move over HTTP beside the connection ----
 
     #[wasm_bindgen(js_name = attachmentsToUpload)]
-    pub fn attachments_to_upload(&self) -> Vec<String> {
+    pub fn attachments_to_upload(&mut self) -> Vec<String> {
         self.core.attachments_to_upload().unwrap_or_default()
     }
 
@@ -261,8 +261,17 @@ impl WasmCore {
         self.core.attachments_wanted()
     }
 
-    pub fn attachment(&self, blob: &str) -> Option<Vec<u8>> {
-        self.core.attachment(blob).ok().flatten()
+    /// The bytes to upload: sealed again with the file's key in an encrypted workspace.
+    pub fn attachment(&mut self, blob: &str) -> Option<Vec<u8>> {
+        self.core.attachment_for_upload(blob).ok().flatten()
+    }
+
+    /// Where the server keeps a file: its sealed ID in an encrypted workspace.
+    #[wasm_bindgen(js_name = attachmentAddress)]
+    pub fn attachment_address(&mut self, blob: &str) -> String {
+        self.core
+            .attachment_address(blob)
+            .unwrap_or_else(|_| blob.to_owned())
     }
 
     #[wasm_bindgen(js_name = attachmentUploaded)]

@@ -288,7 +288,12 @@ name: string;
 /**  Its media type, such as `image/png`. */
 mime: string; 
 /**  Its size in bytes. */
-size: number } | 
+size: number; 
+/**
+ *  In an end-to-end encrypted workspace: the file as the server stores it, sealed with
+ *  a key of its own (docs/phase11.md §7.1). `None` elsewhere.
+ */
+sealed?: SealedFile | null } | 
 /**
  *  One tab of a meeting's notes: Summary, Notes or Transcript. Its children are the blocks
  *  after it with a deeper indent, as a toggle's are; consecutive sections show as tabs. No
@@ -1402,6 +1407,16 @@ export type Schema = {
 	views: View[],
 	/**  Whether it sits inside another page (an inline database) rather than being one. */
 	inline: boolean,
+};
+
+/**
+ *  An encrypted workspace's file as the server stores it: the ID of the sealed bytes, and the
+ *  key that opens them (base64url). The key is here, inside the encrypted page, so whoever can read
+ *  the page can read the file, wherever the page moves.
+ */
+export type SealedFile = {
+	id: string,
+	key: string,
 };
 
 /**  A page that matched a search, at the block that matched best (none when only the title did). */

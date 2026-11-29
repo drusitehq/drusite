@@ -814,5 +814,6 @@ pub fn audio_block(blob: &str, name: &str, mime: &str, size: u32) -> BlockKind {
         name: name.to_owned(),
         mime: mime.to_owned(),
         size,
+        sealed: None,
     }
 }

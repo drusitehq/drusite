@@ -110,6 +110,28 @@ pub fn seal_file(
     Ok(out)
 }
 
+/// [`seal_file`] with the nonce derived from the file's own key, so sealing the same file with
+/// the same key always gives the same bytes, and the same ID. Safe because each file has a key of
+/// its own, made for it and used for nothing else: a device can seal again from the plaintext it
+/// keeps, rather than keeping a second, sealed copy.
+pub fn seal_file_keyed(key: &SymKey, workspace: &Id, content: &[u8]) -> Result<Vec<u8>> {
+    let prefix = crate::key::derive(key.as_bytes(), "drusite file nonce v1", workspace);
+    seal_file(key, workspace, content, &mut Fixed(*prefix.as_bytes()))
+}
+
+/// A random source that gives the same bytes, for [`seal_file_keyed`]'s nonce.
+struct Fixed([u8; 32]);
+
+impl Random for Fixed {
+    fn fill(&mut self, buf: &mut [u8]) -> Result<()> {
+        if buf.len() > self.0.len() {
+            return Err(Error::Random);
+        }
+        buf.copy_from_slice(&self.0[..buf.len()]);
+        Ok(())
+    }
+}
+
 /// The attachment ID of a sealed file: 64 hex digits of its BLAKE3 hash.
 pub fn file_id(sealed: &[u8]) -> String {
     blake3::hash(sealed).to_hex().to_string()
@@ -285,6 +307,22 @@ mod tests {
             head.open_chunk(&key, &[1; 16], 0, &sealed[r0]).unwrap(),
             vec![9u8; CHUNK]
         );
+    }
+
+    #[test]
+    fn keyed_sealing_is_the_same_every_time_and_opens() {
+        let key = SymKey::generate(&mut OsRandom).unwrap();
+        let a = seal_file_keyed(&key, &[1; 16], b"photo").unwrap();
+        let b = seal_file_keyed(&key, &[1; 16], b"photo").unwrap();
+        assert_eq!(a, b);
+        assert_eq!(open_file(&key, &[1; 16], &a).unwrap(), b"photo");
+        let other = seal_file_keyed(
+            &SymKey::generate(&mut OsRandom).unwrap(),
+            &[1; 16],
+            b"photo",
+        )
+        .unwrap();
+        assert_ne!(file_id(&a), file_id(&other));
     }
 
     #[test]

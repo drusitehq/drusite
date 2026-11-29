@@ -135,6 +135,15 @@ impl HeadingLevel {
     }
 }
 
+/// An encrypted workspace's file as the server stores it: the ID of the sealed bytes, and the
+/// key that opens them (base64url). The key is here, inside the encrypted page, so whoever can read
+/// the page can read the file, wherever the page moves.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+pub struct SealedFile {
+    pub id: String,
+    pub key: String,
+}
+
 /// What a block is. Changing it is an attribute change on the same block, never a new block, so
 /// a concurrent edit to the block's text survives.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
@@ -183,6 +192,10 @@ pub enum BlockKind {
         mime: String,
         /// Its size in bytes.
         size: u32,
+        /// In an end-to-end encrypted workspace: the file as the server stores it, sealed with
+        /// a key of its own (docs/phase11.md §7.1). `None` elsewhere.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sealed: Option<SealedFile>,
     },
     /// One tab of a meeting's notes: Summary, Notes or Transcript. Its children are the blocks
     /// after it with a deeper indent, as a toggle's are; consecutive sections show as tabs. No

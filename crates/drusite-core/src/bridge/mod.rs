@@ -259,6 +259,7 @@ impl Resolver for Links<'_> {
                 size: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
                 blob,
                 name,
+                sealed: None,
             });
         }
         // Any other file beside the notes becomes an attachment.
@@ -273,6 +274,7 @@ impl Resolver for Links<'_> {
             mime: guess_mime(&name).to_owned(),
             size: u32::try_from(bytes.len()).ok()?,
             name: name.clone(),
+            sealed: None,
         };
         self.new_files.borrow_mut().push((blob, name, bytes));
         Some(kind)

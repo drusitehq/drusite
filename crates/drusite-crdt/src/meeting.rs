@@ -326,6 +326,7 @@ mod tests {
                 name: "meeting.m4a".into(),
                 mime: "audio/mp4".into(),
                 size: 1000,
+                sealed: None,
             },
         )
         .unwrap();

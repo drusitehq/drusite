@@ -793,6 +793,7 @@ impl Resolver for Links<'_> {
             mime: guess_mime(&name).to_owned(),
             size: u32::try_from(bytes.len()).ok()?,
             name,
+            sealed: None,
         };
         self.attached.borrow_mut().push((blob, bytes));
         Some(kind)

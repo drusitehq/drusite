@@ -1277,3 +1277,148 @@ async fn private_and_shared_pages_in_an_encrypted_workspace() {
     mac.disconnect();
     laptop.disconnect();
 }
+
+/// A file's bytes on a device, once it has come from the server.
+async fn read_file(device: &Device, blob: &str) -> Vec<u8> {
+    use base64::Engine as _;
+    for _ in 0..300 {
+        let got = device.core.lock().unwrap().handle(Command::ReadAttachment {
+            blob: blob.to_owned(),
+        });
+        if let Ok(Response::AttachmentData { data }) = got {
+            return base64::engine::general_purpose::STANDARD
+                .decode(data)
+                .unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the file never came");
+}
+
+/// The attachment blocks of a page on a device.
+fn attachments_of(device: &Device, page: PageId) -> Vec<drusite_model::BlockKind> {
+    let Response::Opened { view } = device.handle(Command::OpenPage { page }) else {
+        panic!()
+    };
+    device.handle(Command::ClosePage { page });
+    view.blocks
+        .into_iter()
+        .map(|b| b.kind)
+        .filter(|k| matches!(k, drusite_model::BlockKind::Attachment { .. }))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_in_an_encrypted_workspace_are_sealed_with_keys_of_their_own() {
+    use base64::Engine as _;
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let sam = account(&server.state, "sam@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Photos".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+
+    // A file added in the app: sealed at once, its key in the block.
+    let photo = b"PNG pretend photo of the secret beach".to_vec();
+    let Response::Attachment { kind } = mac.handle(Command::AddAttachment {
+        name: "beach.png".into(),
+        mime: "image/png".into(),
+        data: base64::engine::general_purpose::STANDARD.encode(&photo),
+    }) else {
+        panic!()
+    };
+    let drusite_model::BlockKind::Attachment {
+        blob: photo_blob,
+        sealed: Some(_),
+        ..
+    } = kind.clone()
+    else {
+        panic!("not sealed: {kind:?}")
+    };
+    let page = mac.create_page("Album");
+    mac.handle(Command::OpenPage { page });
+    mac.handle(Command::Edit {
+        page,
+        edits: vec![Edit::InsertBlock { after: None, kind }],
+    });
+    mac.handle(Command::ClosePage { page });
+
+    // A file brought in by an import comes without a key; it gets one before it goes up.
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("Trip.md"), "Notes\n\n![](map.png)\n").unwrap();
+    let map = b"PNG pretend map of the hidden cove".to_vec();
+    std::fs::write(folder.path().join("map.png"), &map).unwrap();
+    mac.handle(Command::ImportFolder {
+        folder: folder.path().to_string_lossy().into_owned(),
+    });
+    mac.connect(None);
+
+    eventually_db("both files on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM attachments WHERE workspace_id = $1 AND key_version = 0",
+            )
+            .bind(ws.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+                == 2
+        }
+    })
+    .await;
+    // What the server stores is sealed: neither file can be read from it.
+    let addresses: Vec<String> =
+        sqlx::query_scalar("SELECT address FROM attachments WHERE workspace_id = $1")
+            .bind(ws.as_uuid())
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    for a in addresses {
+        let id = drusite_server::storage::BlobId::parse(&a).unwrap();
+        let stored = server.state.blobs().get_sealed(ws, &id).await.unwrap();
+        assert!(!contains(&stored, b"secret beach") && !contains(&stored, b"hidden cove"));
+        assert_ne!(a, photo_blob);
+    }
+
+    // Another device gets both, opened with the keys in their blocks.
+    let mut phone = Device::new(&server, sam, "Phone").await;
+    approve(&mac, &phone).await;
+    phone.sync().await;
+    phone.connect(Some(ws));
+    eventually("the album on the phone", || phone.text(page).is_some()).await;
+    assert_eq!(read_file(&phone, &photo_blob).await, photo);
+    let trip = {
+        let mut found = None;
+        eventually("the imported note on the phone", || {
+            let Response::Pages { pages } = phone.handle(Command::ListPages) else {
+                panic!()
+            };
+            found = pages.into_iter().find(|p| p.title == "Trip").map(|p| p.id);
+            found.is_some_and(|t| !attachments_of(&phone, t).is_empty())
+        })
+        .await;
+        found.unwrap()
+    };
+    let blocks = attachments_of(&phone, trip);
+    let [
+        drusite_model::BlockKind::Attachment {
+            blob: map_blob,
+            sealed: Some(_),
+            ..
+        },
+    ] = blocks.as_slice()
+    else {
+        panic!("the imported file has no key in its block")
+    };
+    assert_eq!(read_file(&phone, map_blob).await, map);
+    mac.disconnect();
+    phone.disconnect();
+}
