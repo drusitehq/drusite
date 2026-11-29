@@ -66,6 +66,18 @@ Kept up to date as each step of §13 lands.
   an encrypted workspace, on in a standard one.
 - **The browser asks, makes vectors and makes meeting notes only with the opt-in** (step 5). It
   has no models of its own.
+- **An agent device keeps one store per workspace** (step 6, §6.4), each holding its identity,
+  since a store holds one open workspace at a time. One MCP endpoint serves them all.
+- **The agent device's binary is `drusite`, with `agent enroll` and `agent run`** (step 6). For a
+  container's first start, `run` enrolls first when it's given a server and a code.
+- **An agent device checks tokens with `POST /api/v1/agent-devices/introspect`** (step 6), signed
+  in as itself, rather than RFC 7662's form endpoint. The server narrows the grant there to the
+  workspaces the agent device holds and its own access.
+- **The keys of trees an agent device may hold come through its person's key work** (step 6):
+  approving it wraps only the workspaces' own keys. After a rotation, its person's devices wrap
+  the new key to it, as they do for a new member.
+- **Agent devices can't publish** (step 6): publishing makes a readable copy, which only the
+  person's own devices make.
 - **The Updates & analytics, Ask and search code on the server see encrypted documents as
   missing** (`store::load` answers nothing for them), and the search queue never takes one.
   Step 5 gave each its device-side version (§6), and the opt-in its routes: `ask/prompted`,

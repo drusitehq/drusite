@@ -52,6 +52,12 @@ enum AgentCommand {
         /// Where agents reach it, as they'll name it: its MCP endpoint is `<address>/mcp`.
         #[arg(long, env = "DRUSITE_AGENT_ADDRESS")]
         address: Url,
+        /// For a first start (a container's): the server and an enrollment code, to enroll
+        /// first if this data folder isn't enrolled yet. Ignored once it is.
+        #[arg(long, env = "DRUSITE_AGENT_SERVER")]
+        server: Option<Url>,
+        #[arg(long, env = "DRUSITE_AGENT_CODE")]
+        code: Option<String>,
     },
 }
 
@@ -76,13 +82,29 @@ async fn main() {
                 Err(e) => Err(e),
             }
         }
-        AgentCommand::Run { listen, address } => {
+        AgentCommand::Run {
+            listen,
+            address,
+            server,
+            code,
+        } => {
+            let first = enrolled(&data).is_err();
+            let ready = match (first, server, code) {
+                (true, Some(server), Some(code)) => {
+                    match store_key(&data, store_key_file.as_deref(), true) {
+                        Ok(key) => enroll::enroll(&data, &key, &server, &code).await,
+                        Err(e) => Err(e),
+                    }
+                }
+                _ => Ok(()),
+            };
             match (
+                ready,
                 store_key(&data, store_key_file.as_deref(), false),
                 enrolled(&data),
             ) {
-                (Ok(key), Ok(me)) => run::run(&data, &key, me, &listen, &address).await,
-                (Err(e), _) | (_, Err(e)) => Err(e),
+                (Ok(()), Ok(key), Ok(me)) => run::run(&data, &key, me, &listen, &address).await,
+                (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => Err(e),
             }
         }
     };

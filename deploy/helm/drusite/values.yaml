@@ -85,3 +85,39 @@ podLabels: {}
 nodeSelector: {}
 tolerations: []
 affinity: {}
+
+# An agent device (docs/phase11.md §6.4): a headless Drusite next to the server (or anywhere),
+# serving MCP for end-to-end encrypted workspaces with the keys its person gave it. Off unless set.
+# Add it in the app (Settings → Agents → Add an agent device), then put the enrollment code in the
+# Secret for its first start, and approve it in the app when it asks.
+agentDevice:
+  enabled: false
+  image:
+    repository: ghcr.io/pranavajk1/drusite-agent
+    tag: ""
+    digest: ""
+    pullPolicy: IfNotPresent
+  # Where agents reach it; its MCP endpoint is <address>/mcp. Route that to the Service below.
+  address: https://agents.example.com
+  # The Drusite server it belongs to: the config's public_url, usually.
+  server: https://notes.example.com
+  # A Secret, created outside the chart, with `store-key` (64 hex digits, its stores' key) and,
+  # for the first start only, `enrollment-code`.
+  secret:
+    name: ""
+  # Its stores: a full copy of what it was given, encrypted.
+  persistence:
+    size: 1Gi
+    storageClass: ""
+  port: 8790
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    tls: []
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
