@@ -10,24 +10,27 @@ import { expect, type Page, test } from "@playwright/test";
 import { openApp } from "./helpers";
 
 /** A short WAV, made here: a tone, so it isn't silence. */
-function wav(seconds: number): Buffer {
+function wav(seconds: number): Uint8Array {
   const rate = 16_000;
   const n = rate * seconds;
-  const b = Buffer.alloc(44 + n * 2);
-  b.write("RIFF", 0);
-  b.writeUInt32LE(36 + n * 2, 4);
-  b.write("WAVEfmt ", 8);
-  b.writeUInt32LE(16, 16);
-  b.writeUInt16LE(1, 20);
-  b.writeUInt16LE(1, 22);
-  b.writeUInt32LE(rate, 24);
-  b.writeUInt32LE(rate * 2, 28);
-  b.writeUInt16LE(2, 32);
-  b.writeUInt16LE(16, 34);
-  b.write("data", 36);
-  b.writeUInt32LE(n * 2, 40);
-  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin((i / rate) * 440 * 2 * Math.PI) * 8000), 44 + i * 2);
-  return b;
+  const bytes = new Uint8Array(44 + n * 2);
+  const v = new DataView(bytes.buffer);
+  const text = (s: string, at: number) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  text("RIFF", 0);
+  v.setUint32(4, 36 + n * 2, true);
+  text("WAVEfmt ", 8);
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  text("data", 36);
+  v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(Math.sin((i / rate) * 440 * 2 * Math.PI) * 8000), true);
+  // Playwright takes a Node Buffer.
+  return Buffer.from(bytes);
 }
 
 async function startSheet(page: Page) {
