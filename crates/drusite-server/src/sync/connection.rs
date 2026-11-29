@@ -258,6 +258,7 @@ impl Connection {
             kind,
             create,
             self.origin,
+            uuid(&s.tree),
         )
         .await
         {

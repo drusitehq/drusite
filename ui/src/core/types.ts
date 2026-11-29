@@ -1001,6 +1001,8 @@ export type PageInfo = {
 	properties: Property[],
 	/**  Shared to the web, as the workspace last heard from the server. */
 	published: boolean,
+	/**  Where it shows: for everyone in the workspace, private, or shared with some people. */
+	section: Section,
 };
 
 /**  What a page is for. */
@@ -1172,6 +1174,15 @@ export type SearchHit = {
 	block: BlockId | null,
 	snippet: SnippetPart[],
 };
+
+/**  Where a page shows in the sidebar. */
+export type Section = 
+/**  Every member sees it. */
+"workspace" | 
+/**  Only this person. */
+"private" | 
+/**  Some people: given to this person, or by them. */
+"shared";
 
 /**  A choice in a select, multi-select or status property. */
 export type SelectOption = {

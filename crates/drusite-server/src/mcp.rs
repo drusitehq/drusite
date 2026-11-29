@@ -280,6 +280,7 @@ async fn save(
             DocKind::Page,
             snapshot,
             origin,
+            None,
         )
         .await
         .map_err(doc_error)?;

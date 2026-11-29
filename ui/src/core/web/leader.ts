@@ -429,7 +429,15 @@ export class Leader {
           this.after();
         }
       }
-      join = this.core.workspaceToJoin(JSON.stringify(list));
+      // The restricted trees of the open workspace this person can reach.
+      if (list.some((w) => w.id === this.workspace)) {
+        const trees = await server.api<unknown[]>("GET", `/api/v1/workspaces/${this.workspace}/trees`).catch(() => null);
+        if (trees) {
+          this.core.setTrees(JSON.stringify(trees));
+          this.after();
+        }
+      }
+      join = this.core.workspaceToJoin(JSON.stringify(list.filter((w) => w.role !== "guest")));
     } catch (e) {
       this.setStatus("offline", e instanceof Error ? e.message : String(e));
       return "never";

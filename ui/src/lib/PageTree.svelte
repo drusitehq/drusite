@@ -2,7 +2,7 @@
 <script lang="ts">
   import { SvelteSet } from "svelte/reactivity";
 
-  import type { PageId, PageInfo } from "../core/types";
+  import type { PageId, PageInfo, Section } from "../core/types";
   import type { IconName } from "./icons/icons";
   import Icon from "./ui/Icon.svelte";
   import Menu, { type MenuItem } from "./ui/Menu.svelte";
@@ -17,8 +17,17 @@
     oncreatetasks,
     ondelete,
     onmove,
+    section = null,
+    label = "Pages",
+    newPage = true,
   }: {
     pages: PageInfo[];
+    /** Only the top pages of this sidebar section (all of them when `null`). */
+    section?: Section | null;
+    /** The tree's name, for screen readers. */
+    label?: string;
+    /** Offer New page at its foot. */
+    newPage?: boolean;
     current: PageId | null;
     /** The open page is lit elsewhere in the sidebar (Today), so its row here isn't. */
     unlit?: boolean;
@@ -33,7 +42,7 @@
   } = $props();
 
   const byId = $derived(new Map(pages.map((p) => [p.id, p])));
-  const roots = $derived(pages.filter((p) => p.parent === null).map((p) => p.id));
+  const roots = $derived(pages.filter((p) => p.parent === null && (section === null || p.section === section)).map((p) => p.id));
   // Folded until you unfold a page, so a large workspace shows its top level. What you unfold is
   // remembered across restarts, and the open page's ancestors always unfold.
   const EXPANDED = "drusite.expanded";
@@ -187,6 +196,9 @@
           {#if kids(page).length > 0}<Icon name="chevron-right" class="tree-chevron" />{/if}
         </button>
         <span class="tree-title">{page.title || "Untitled"}</span>
+        {#if page.section !== "workspace" && (page.parent === null || byId.get(page.parent)?.section === "workspace")}
+          <span class="tree-published" title={page.section === "private" ? "Only you can see it" : "Shared with some people"} aria-label={page.section === "private" ? "Private" : "Shared with some people"} role="img"><Icon name="lock" size={12} /></span>
+        {/if}
         {#if page.published}
           <span class="tree-published" title="Published to web" aria-label="Published to web" role="img"><Icon name="globe" size={12} /></span>
         {/if}
@@ -223,22 +235,24 @@
   {/if}
 {/snippet}
 
-<nav class="tree" aria-label="Pages">
+<nav class="tree" aria-label={label}>
   <ul role="tree">
     {#each roots as id (id)}
       {@render node(id, 0)}
     {/each}
   </ul>
-  <div
-    class="tree-root-drop"
-    class:drop={dropTarget === "root"}
-    role="presentation"
-    ondragover={(e) => over(e, "root")}
-    ondrop={drop}
-  >
-    <button class="new-page" onclick={() => oncreate(null)}><Icon name="plus" />New page</button>
-    {#if oncreatetasks}<button class="new-page" onclick={() => oncreatetasks()}><Icon name="square-kanban" />New task board</button>{/if}
-  </div>
+  {#if newPage}
+    <div
+      class="tree-root-drop"
+      class:drop={dropTarget === "root"}
+      role="presentation"
+      ondragover={(e) => over(e, "root")}
+      ondrop={drop}
+    >
+      <button class="new-page" onclick={() => oncreate(null)}><Icon name="plus" />New page</button>
+      {#if oncreatetasks}<button class="new-page" onclick={() => oncreatetasks()}><Icon name="square-kanban" />New task board</button>{/if}
+    </div>
+  {/if}
 </nav>
 
 {#if menu}

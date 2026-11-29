@@ -124,6 +124,15 @@ impl WasmCore {
         self.core.current_on_server()
     }
 
+    /// The restricted trees of the open workspace this person can reach, as the server lists
+    /// them (`GET …/trees`, JSON).
+    #[wasm_bindgen(js_name = setTrees)]
+    pub fn set_trees(&mut self, list: &str) -> Result<(), JsError> {
+        let list: Vec<drusite_core::trees::TreeAccess> =
+            serde_json::from_str(list).map_err(js_error)?;
+        self.core.set_trees(&list).map_err(js_error)
+    }
+
     /// The open workspace isn't this person's any more: `removed` or `deleted`.
     #[wasm_bindgen(js_name = loseWorkspace)]
     pub fn lose_workspace(&mut self, why: &str) -> Result<(), JsError> {

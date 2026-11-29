@@ -94,6 +94,7 @@ fn subscribe(
     kind: WireKind,
     after: u64,
     create: Vec<u8>,
+    tree: Option<WorkspaceId>,
 ) -> ClientMessage {
     ClientMessage::new(client_message::Body::Subscribe(Subscribe {
         doc: doc.as_bytes().to_vec(),
@@ -101,6 +102,9 @@ fn subscribe(
         kind: kind as i32,
         after_seq: after,
         create,
+        tree: tree
+            .map(|t| t.as_uuid().as_bytes().to_vec())
+            .unwrap_or_default(),
     }))
 }
 
@@ -231,6 +235,8 @@ impl Core {
         self.store.set_sync_state(&id.to_string(), &state)?;
         self.workspace = workspace;
         self.wanted_workspace = None;
+        self.wanted_trees.clear();
+        self.tree_at.clear();
         self.search.reset();
         (self.events)(Event::WorkspaceChanged { workspace: id });
         self.announce_workspace()
@@ -302,7 +308,14 @@ impl Core {
             },
         );
         self.sync = Some(session);
-        Ok(vec![subscribe(doc, id, WireKind::Workspace, 0, Vec::new())])
+        Ok(vec![subscribe(
+            doc,
+            id,
+            WireKind::Workspace,
+            0,
+            Vec::new(),
+            None,
+        )])
     }
 
     /// The connection is gone. Unacknowledged pushes are pushed again next time.
@@ -321,7 +334,12 @@ impl Core {
             return Ok(Vec::new());
         }
         let ws = self.workspace.id();
-        let mut wanted: Vec<(Uuid, WireKind)> = vec![(*ws.as_uuid(), WireKind::Workspace)];
+        // A guest's stand-in is never synced: only the trees shared with them are.
+        let mut wanted: Vec<(Uuid, WireKind)> = if self.workspace.is_guest() {
+            Vec::new()
+        } else {
+            vec![(*ws.as_uuid(), WireKind::Workspace)]
+        };
         let mut pages: HashSet<Uuid> = HashSet::new();
         for id in self.store.docs(DocKind::Page)? {
             if let Ok(uuid) = id.parse::<Uuid>() {
@@ -331,6 +349,15 @@ impl Core {
         // Pages another device made: in the tree (or its trash), not here yet.
         for id in self.workspace.all_pages() {
             pages.insert(*id.as_uuid());
+        }
+        // Restricted trees: those here, and those the server listed that haven't come yet.
+        for tree in self
+            .workspace
+            .tree_ids()
+            .into_iter()
+            .chain(self.wanted_trees())
+        {
+            wanted.push((*tree.as_uuid(), WireKind::Tree));
         }
         wanted.extend(pages.into_iter().map(|p| (p, WireKind::Page)));
 
@@ -349,6 +376,8 @@ impl Core {
                     WireKind::Workspace => {
                         Some((self.workspace.export_snapshot()?, self.workspace.version()))
                     }
+                    // The server makes restricted trees; a device only receives them.
+                    WireKind::Tree => None,
                     // `None` for a page that isn't here yet: it comes from the server.
                     _ => self.page_snapshot(PageId::from_uuid(doc))?,
                 }
@@ -357,7 +386,10 @@ impl Core {
                 Some((bytes, version)) => (bytes, Some(version)),
                 None => (Vec::new(), None),
             };
-            out.push(subscribe(doc, ws, kind, state.server_seq, create));
+            let tree = (kind == WireKind::Page)
+                .then(|| self.workspace.tree_of(PageId::from_uuid(doc)))
+                .flatten();
+            out.push(subscribe(doc, ws, kind, state.server_seq, create, tree));
             new_subs.push((doc, kind, state.server_vv, create_version));
         }
         let session = self
@@ -413,6 +445,16 @@ impl Core {
             }
             let v = self.workspace.version();
             return Ok(Some((v, self.workspace.export_updates(since)?)));
+        }
+        if kind == WireKind::Tree {
+            let tree = WorkspaceId::from_uuid(doc);
+            if !self.workspace.tree_ids().contains(&tree) {
+                return Ok(None);
+            }
+            return Ok(Some((
+                self.workspace.tree_version(tree)?,
+                self.workspace.tree_export_updates(tree, since)?,
+            )));
         }
         let id = PageId::from_uuid(doc);
         if let Some(open) = self.open.get(&id) {
@@ -694,6 +736,34 @@ impl Core {
         // The version this device holds once the entries are in. An update that needs another
         // writer's changes not here yet waits in memory, unapplied: see `keep_waiting`.
         let local: VersionVector;
+        let tree = WorkspaceId::from_uuid(doc);
+        if self.workspace.tree_ids().contains(&tree) || self.wanted_trees.contains(&tree) {
+            if self.workspace.tree_ids().contains(&tree) {
+                for part in &parts {
+                    self.workspace.tree_import(tree, part)?;
+                }
+                if let Some(at) = self.tree_at.get_mut(&tree) {
+                    self.store.save_tree(&self.workspace, tree, at)?;
+                }
+            } else {
+                self.adopt_tree(&parts)?;
+                state.on_server = true;
+            }
+            local = self.workspace.tree_version(tree)?;
+            self.search.workspace_changed();
+            self.announce_workspace()
+                .map_err(|e| Error::Corrupt(e.message))?;
+            self.keep_waiting(&key, entries, &local)?;
+            state.server_vv.merge(&reached);
+            state.server_seq = state
+                .server_seq
+                .max(entries.iter().map(|e| e.seq).max().unwrap_or(0));
+            self.store.set_sync_state(&key, &state)?;
+            if let Some(sub) = self.sync.as_mut().and_then(|s| s.subscribed.get_mut(&doc)) {
+                sub.pushed.merge(&reached);
+            }
+            return Ok(());
+        }
         self.search_changed(doc);
         if doc == *self.workspace.id().as_uuid() {
             for part in &parts {

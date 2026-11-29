@@ -29,7 +29,7 @@ use crate::{Error, Result};
 pub const STORE_FILE: &str = "workspace.drusite";
 
 /// The layout of the database itself (not of the documents in it).
-const STORE_SCHEMA: i32 = 11;
+const STORE_SCHEMA: i32 = 12;
 
 /// A token the person made for an agent on this computer (the token itself isn't kept).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,12 +116,15 @@ pub const COMPACT_AFTER_BYTES: u64 = 1024 * 1024;
 pub enum DocKind {
     Workspace,
     Page,
+    /// A restricted tree of the open workspace: stored as a workspace-format document that
+    /// belongs to the workspace (a workspace document belongs to itself).
+    Tree,
 }
 
 impl DocKind {
     fn as_str(self) -> &'static str {
         match self {
-            Self::Workspace => "workspace",
+            Self::Workspace | Self::Tree => "workspace",
             Self::Page => "page",
         }
     }
@@ -448,6 +451,23 @@ impl Store {
             )?;
             tx.commit()?;
         }
+        if version < 12 {
+            // The restricted trees of each workspace this person can reach, as the server last
+            // listed them: their role, and whether only they have it (Private) or every member
+            // does (a workspace page also shared with guests).
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS trees (
+                     id        TEXT PRIMARY KEY,
+                     workspace TEXT NOT NULL,
+                     role      TEXT NOT NULL,
+                     private   INTEGER NOT NULL,
+                     everyone  INTEGER NOT NULL
+                 ) STRICT;
+                 PRAGMA user_version = 12;",
+            )?;
+            tx.commit()?;
+        }
         Ok(())
     }
 
@@ -507,7 +527,7 @@ impl Store {
         // A workspace document belongs to itself; anything else to the workspace open now.
         let workspace = match kind {
             DocKind::Workspace => Some(id.to_owned()),
-            DocKind::Page => self.current.clone(),
+            DocKind::Page | DocKind::Tree => self.current.clone(),
         };
         let tx = self.conn.transaction()?;
         tx.execute(
@@ -598,13 +618,32 @@ impl Store {
     /// The documents of a kind in the open workspace (every workspace's, for
     /// [`DocKind::Workspace`]).
     pub fn docs(&self, kind: DocKind) -> Result<Vec<String>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id FROM docs WHERE kind = ?1
-               AND (?1 = 'workspace' OR ?2 IS NULL OR workspace = ?2)
-             ORDER BY id",
-        )?;
+        if kind == DocKind::Workspace {
+            // Workspace documents belong to themselves (a tree belongs to its workspace).
+            let mut stmt = self.conn.prepare(
+                "SELECT id FROM docs WHERE kind = 'workspace'
+                   AND (workspace IS NULL OR workspace = id)
+                 ORDER BY id",
+            )?;
+            let ids = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            return Ok(ids);
+        }
+        let sql = match kind {
+            DocKind::Workspace => unreachable!("answered above"),
+            DocKind::Tree => {
+                "SELECT id FROM docs WHERE kind = 'workspace' AND workspace = ?1 AND id <> ?1
+                 ORDER BY id"
+            }
+            DocKind::Page => {
+                "SELECT id FROM docs WHERE kind = 'page' AND (?1 IS NULL OR workspace = ?1)
+                 ORDER BY id"
+            }
+        };
+        let mut stmt = self.conn.prepare(sql)?;
         let ids = stmt
-            .query_map(params![kind.as_str(), self.current], |r| r.get(0))?
+            .query_map(params![self.current], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(ids)
     }
@@ -663,6 +702,59 @@ impl Store {
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(rows)
+    }
+
+    /// The open workspace's restricted trees as the server last listed them.
+    pub fn tree_access(&self) -> Result<Vec<crate::trees::TreeAccess>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, role, private, everyone FROM trees WHERE workspace = ?1 ORDER BY id",
+        )?;
+        let rows = stmt
+            .query_map(params![self.current], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, role, private, everyone)| {
+                Some(crate::trees::TreeAccess {
+                    id: id.parse().ok()?,
+                    role,
+                    private: private != 0,
+                    everyone: everyone != 0,
+                })
+            })
+            .collect())
+    }
+
+    /// Keeps the open workspace's restricted trees as the server listed them.
+    pub fn set_tree_access(&mut self, list: &[crate::trees::TreeAccess]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM trees WHERE workspace = ?1",
+            params![self.current],
+        )?;
+        for t in list {
+            tx.execute(
+                "INSERT INTO trees (id, workspace, role, private, everyone) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT (id) DO UPDATE SET role = excluded.role, private = excluded.private,
+                     everyone = excluded.everyone",
+                params![
+                    t.id.to_string(),
+                    self.current,
+                    t.role,
+                    i64::from(t.private),
+                    i64::from(t.everyone)
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Keeps the account's workspaces as the server listed them.
@@ -1270,6 +1362,49 @@ impl Store {
         }
         let at = SavePoint::loaded(ws.version(), &stored);
         Ok((ws, at))
+    }
+
+    /// Stores a restricted tree of the open workspace for the first time.
+    pub fn create_tree(&mut self, ws: &Workspace, tree: WorkspaceId) -> Result<SavePoint> {
+        self.create_doc(
+            &tree.to_string(),
+            DocKind::Tree,
+            &ws.tree_export_snapshot(tree)?,
+        )?;
+        Ok(SavePoint::created(ws.tree_version(tree)?))
+    }
+
+    /// Saves what changed in a restricted tree since `at`.
+    pub fn save_tree(
+        &mut self,
+        ws: &Workspace,
+        tree: WorkspaceId,
+        at: &mut SavePoint,
+    ) -> Result<()> {
+        let id = tree.to_string();
+        self.save(
+            &id,
+            at,
+            ws.tree_version(tree)?,
+            |since| ws.tree_export_updates(tree, since),
+            || {
+                Ok((
+                    ws.tree_export_snapshot(tree)?,
+                    ws.tree_export_pending(tree)?,
+                ))
+            },
+        )
+    }
+
+    /// Attaches a stored restricted tree to `ws`; answers where saving it goes on from.
+    pub fn load_tree_into(&self, ws: &mut Workspace, tree: &str) -> Result<Option<SavePoint>> {
+        let Some(stored) = self.load(tree)? else {
+            return Ok(None);
+        };
+        let mut parts: Vec<&[u8]> = vec![stored.snapshot.as_slice()];
+        parts.extend(stored.updates.iter().map(Vec::as_slice));
+        let id = ws.attach_tree(&parts)?;
+        Ok(Some(SavePoint::loaded(ws.tree_version(id)?, &stored)))
     }
 
     pub fn save_workspace(&mut self, ws: &Workspace, at: &mut SavePoint) -> Result<()> {

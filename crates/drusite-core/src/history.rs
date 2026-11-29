@@ -208,12 +208,13 @@ struct Timeline {
 impl Timeline {
     fn read(page: &Page, ws: &Workspace, id: PageId) -> Result<Self, ApiError> {
         let page_changes = page.changes()?;
-        let ws_changes = ws.changes()?;
+        // The document that lists the page: the workspace's, or its restricted tree's.
+        let ws_changes = ws.entry_changes(id)?;
         let mine = ws.entry_containers(id)?;
         let entry: Vec<usize> = ws_changes
             .iter()
             .enumerate()
-            .filter(|(_, c)| ws.change_touches(c, &mine))
+            .filter(|(_, c)| ws.entry_change_touches(Some(id), c, &mine))
             .map(|(i, _)| i)
             .collect();
         // Merge the two by time, keeping each one's own order.
@@ -495,16 +496,15 @@ impl Core {
         let names = self.field_names(id);
         self.with_page(id, |core, page| {
             let at_page = page.fork_at(&pv)?;
-            let at_ws = core.workspace.fork_at(&wv)?;
             let blocks = at_page.blocks()?;
-            let entry = at_ws.entry(id)?.unwrap_or_else(|| Entry {
+            let entry = core.workspace.entry_at(id, &wv)?.unwrap_or_else(|| Entry {
                 title: String::new(),
                 keys: BTreeMap::new(),
             });
             let (old_blocks, old_entry) = match &base {
                 Some((bp, bw)) => (
                     page.fork_at(bp)?.blocks()?,
-                    core.workspace.fork_at(bw)?.entry(id)?,
+                    core.workspace.entry_at(id, bw)?,
                 ),
                 None => (Vec::new(), None),
             };
@@ -543,7 +543,7 @@ impl Core {
     ) -> Result<(), ApiError> {
         let (pv, wv) = decode_id(version)?;
         let kind = Kind::Restore(made);
-        let old = self.workspace.fork_at(&wv)?.entry(id)?;
+        let old = self.workspace.entry_at(id, &wv)?;
         // The page's text.
         let doc = id.to_string();
         if let Some(open) = self.open.get_mut(&id) {

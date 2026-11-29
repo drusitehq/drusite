@@ -11,6 +11,9 @@ pub enum DocKind {
     /// The workspace document: the page tree.
     Workspace = 1,
     Page = 2,
+    /// A restricted tree: pages that aren't for everyone in the workspace, which only the people
+    /// it's shared with may subscribe to.
+    Tree = 3,
 }
 
 /// Anything a device sends.
@@ -89,6 +92,10 @@ pub struct Subscribe {
     /// already exists.
     #[prost(bytes = "vec", tag = "5")]
     pub create: Vec<u8>,
+    /// For a new page: the restricted tree it's listed in (16 bytes), so only the people who
+    /// have that tree can reach it. Empty for a page of the workspace's own tree.
+    #[prost(bytes = "vec", tag = "6")]
+    pub tree: Vec<u8>,
 }
 
 #[derive(Clone, PartialEq, prost::Message)]

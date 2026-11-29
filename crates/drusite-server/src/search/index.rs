@@ -169,7 +169,8 @@ async fn round(state: &AppState) -> anyhow::Result<usize> {
 fn rows_of(doc: &store::OpenedDoc, id: Uuid) -> anyhow::Result<Vec<(Uuid, Uuid, String)>> {
     let parts = doc.parts();
     Ok(match doc.kind.as_str() {
-        "workspace" => {
+        // A restricted tree lists its pages' titles as the workspace document does.
+        "workspace" | "tree" => {
             let ws = Workspace::load_all(&parts)?;
             let values = row_values(&ws)?;
             ws.pages()?
@@ -237,7 +238,7 @@ async fn index_doc(state: &AppState, doc: Uuid) -> anyhow::Result<()> {
         return Ok(()); // deleted
     };
     let ws = opened.workspace;
-    let titles = opened.kind == "workspace";
+    let titles = opened.kind == "workspace" || opened.kind == "tree";
     let rows = rows_of(&opened, doc)?;
     let key = state
         .keys()
@@ -253,13 +254,19 @@ async fn index_doc(state: &AppState, doc: Uuid) -> anyhow::Result<()> {
     // What's indexed now: titles (for the workspace document) or this page's blocks.
     let existing: Vec<(Uuid, Uuid, Vec<u8>)> = sqlx::query_as(
         "SELECT page_id, block_id, content_hash FROM search_blocks
-         WHERE workspace_id = $1 AND (CASE WHEN $2 THEN block_id = $3
-                                          ELSE page_id = $4 AND block_id <> $3 END)",
+         WHERE workspace_id = $1 AND (CASE
+             -- A tree's titles: its own pages'. The workspace's: every page not in a tree.
+             WHEN $2 AND $5 THEN block_id = $3
+                 AND page_id IN (SELECT id FROM documents WHERE tree_id = $4)
+             WHEN $2 THEN block_id = $3
+                 AND page_id NOT IN (SELECT id FROM documents WHERE tree_id IS NOT NULL)
+             ELSE page_id = $4 AND block_id <> $3 END)",
     )
     .bind(ws)
     .bind(titles)
     .bind(TITLE_BLOCK)
     .bind(doc)
+    .bind(opened.kind == "tree")
     .fetch_all(&mut *tx)
     .await?;
     let existing: HashMap<Key, Vec<u8>> =

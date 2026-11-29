@@ -158,12 +158,21 @@ impl Core {
             let (ws, at) = self.store.load_workspace(id)?;
             return self.open_workspace(ws, at);
         }
-        let known = self
+        let role = self
             .store
             .account_workspaces()?
-            .iter()
-            .any(|(a, _, _)| *a == id.to_string());
-        if !known {
+            .into_iter()
+            .find(|(a, _, _)| *a == id.to_string())
+            .map(|(_, _, r)| r);
+        // A guest can't have the workspace document: a stand-in holds the pages shared with
+        // them, which come as their trees.
+        if role.as_deref() == Some("guest") {
+            let ws = Workspace::guest(id)?;
+            self.store.set_current(&id.to_string())?;
+            let at = self.store.create_workspace(&ws)?;
+            return self.open_workspace(ws, at);
+        }
+        if role.is_none() {
             return Err(ApiError::new(
                 ErrorCode::Invalid,
                 "That workspace isn't on this device or in your account.",
@@ -184,6 +193,9 @@ impl Core {
         let peer = ws.peer();
         self.workspace = ws;
         self.workspace_at = at;
+        self.wanted_trees.clear();
+        self.attach_trees()
+            .map_err(|e| ApiError::new(ErrorCode::Storage, e.to_string()))?;
         self.search.reset();
         self.bridge_dirty.clear();
         self.bridge_last = None;

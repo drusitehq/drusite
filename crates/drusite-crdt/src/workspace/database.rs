@@ -131,16 +131,16 @@ impl Workspace {
 
     fn with_meta<T>(&mut self, page: PageId, f: impl FnOnce(&LoroMap) -> Result<T>) -> Result<T> {
         let out = self.guard.run(|| {
-            let meta = self.tree().get_meta(self.node(page)?)?;
+            let meta = self.tree_for(page)?.get_meta(self.node(page)?)?;
             let out = f(&meta)?;
-            self.doc.commit();
+            self.commit_all();
             Ok(out)
         })?;
         Ok(out)
     }
 
     fn database_meta(&self, db: PageId) -> Result<LoroMap> {
-        let meta = self.tree().get_meta(self.node(db)?)?;
+        let meta = self.tree_for(db)?.get_meta(self.node(db)?)?;
         if attrs::get_str(&meta, "kind").as_deref() != Some(PageKind::Database.name()) {
             return Err(Error::Invalid("that page isn't a database".into()));
         }
@@ -154,9 +154,10 @@ impl Workspace {
 
     /// The database a row belongs to: its parent, when that is a database.
     pub fn database_of(&self, row: PageId) -> Option<PageId> {
-        let tree = self.tree();
+        let slot = self.slot(row).ok()?;
+        let tree = self.tree_at(slot);
         let parent = match tree.parent(self.node(row).ok()?)? {
-            loro::TreeParentId::Node(p) => self.page_of(p)?,
+            loro::TreeParentId::Node(p) => self.page_of(slot, p)?,
             _ => return None,
         };
         self.is_database(parent).then_some(parent)
@@ -350,7 +351,7 @@ impl Workspace {
                     }
                 }
             }
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
     }
@@ -363,7 +364,7 @@ impl Workspace {
         self.guard.run(|| {
             let meta = self.database_meta(db)?;
             meta.insert(&format!("db:o:{prop}:{}", option.id), json.as_str())?;
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
     }
@@ -372,7 +373,7 @@ impl Workspace {
         self.guard.run(|| {
             let meta = self.database_meta(db)?;
             meta.delete(&format!("db:o:{prop}:{option}"))?;
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
     }
@@ -396,7 +397,7 @@ impl Workspace {
             for k in gone {
                 meta.delete(&k)?;
             }
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
     }
@@ -426,7 +427,7 @@ impl Workspace {
                     meta.insert(&format!("db:v:{}:{field}", view.id), value.to_string())?;
                 }
             }
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
     }
@@ -444,21 +445,21 @@ impl Workspace {
             for k in gone {
                 meta.delete(&k)?;
             }
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
     }
 
     /// A database's rows, in their own order, leaving out those in the trash.
     pub fn rows(&self, db: PageId) -> Result<Vec<PageId>> {
-        Ok(self.children_of(loro::TreeParentId::Node(self.node(db)?)))
+        Ok(self.children_of(self.slot(db)?, loro::TreeParentId::Node(self.node(db)?)))
     }
 
     /// A row's values, read against its database's `schema` (values whose kind no longer
     /// matches its property are left out).
     pub fn row(&self, row: PageId, schema: &Schema) -> Result<RowData> {
         self.guard.run(|| {
-            let meta = self.tree().get_meta(self.node(row)?)?;
+            let meta = self.tree_for(row)?.get_meta(self.node(row)?)?;
             let mut singles: HashMap<String, Value> = HashMap::new();
             let mut items: HashMap<String, Vec<(f64, String, serde_json::Value)>> = HashMap::new();
             let mut out = RowData::default();
@@ -576,7 +577,7 @@ impl Workspace {
             _ => None,
         };
         self.guard.run(|| {
-            let meta = self.tree().get_meta(self.node(row)?)?;
+            let meta = self.tree_for(row)?.get_meta(self.node(row)?)?;
             let prefix = format!("v:{prop}#");
             let mut have: HashMap<String, f64> = HashMap::new();
             meta.for_each(|key, value| {
@@ -615,7 +616,7 @@ impl Workspace {
                     }
                 }
             }
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
     }
@@ -626,7 +627,7 @@ impl Workspace {
     pub fn touch_row(&mut self, row: PageId, now: i64, by: Option<&Person>) -> Result<()> {
         let by_json = by.map(to_json).transpose()?;
         self.guard.run(|| {
-            let meta = self.tree().get_meta(self.node(row)?)?;
+            let meta = self.tree_for(row)?.get_meta(self.node(row)?)?;
             let last = attrs::get_int(&meta, "edited");
             let same_by = match (&by_json, meta.get("editedBy")) {
                 (Some(j), Some(ValueOrContainer::Value(LoroValue::String(s)))) => **s == *j,
@@ -643,7 +644,7 @@ impl Workspace {
                     meta.insert("createdBy", j.as_str())?;
                 }
             }
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
     }

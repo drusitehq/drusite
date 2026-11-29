@@ -442,11 +442,29 @@ async fn invite(
             });
             continue;
         }
-        if req.page.is_some() && !crate::access::guests_allowed(&state, &mut tx, ws).await? {
-            return Err(AuthError::Forbidden(
-                "guests_off",
-                "this workspace doesn't allow guests: only its members can be added",
-            ));
+        if let Some(page) = req.page {
+            if !crate::access::guests_allowed(&state, &mut tx, ws).await? {
+                return Err(AuthError::Forbidden(
+                    "guests_off",
+                    "this workspace doesn't allow guests: only its members can be added",
+                ));
+            }
+            // A page every member sees, shared with someone outside: it moves to a tree of its
+            // own that every member still has, so the guest can have it without the rest.
+            if crate::access::tree_of(&mut tx, page).await?.is_none() {
+                tx.commit().await.map_err(internal)?;
+                crate::access::move_to(
+                    &state,
+                    auth.user,
+                    ws,
+                    page,
+                    crate::access::Target::NewTree {
+                        everyone: Some("editor"),
+                    },
+                )
+                .await?;
+                tx = state.db().as_system().await.map_err(internal)?;
+            }
         }
         let link = make_invite(&state, &mut tx, ws, auth.user, &email, wanted, req.page).await?;
         let what = match req.page {

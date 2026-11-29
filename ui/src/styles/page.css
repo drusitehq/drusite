@@ -408,3 +408,16 @@
   flex-direction: column;
   padding: var(--space-2);
 }
+
+/* A page that isn't for everyone in the workspace says so, above its title. */
+.page-access-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: calc(var(--page-width) + 2 * var(--page-pad));
+  margin: var(--space-4) auto 0;
+  padding: 0 var(--page-pad);
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}

@@ -119,7 +119,7 @@ fn check_first_snapshot(doc: Uuid, kind: DocKind, snapshot: &[u8]) -> Result<(),
         DocKind::Page => drusite_crdt::Page::load(snapshot)
             .map(|p| *p.id().as_uuid())
             .map_err(|e| DocError::Invalid(format!("not a page: {e}")))?,
-        DocKind::Workspace => drusite_crdt::Workspace::load(snapshot)
+        DocKind::Workspace | DocKind::Tree => drusite_crdt::Workspace::load(snapshot)
             .map(|w| *w.id().as_uuid())
             .map_err(|e| DocError::Invalid(format!("not a workspace: {e}")))?,
         DocKind::Unspecified => return Err(DocError::Invalid("no document kind".to_owned())),
@@ -154,6 +154,7 @@ pub async fn open(
     kind: DocKind,
     create: &[u8],
     origin: Uuid,
+    tree: Option<Uuid>,
 ) -> Result<Opened, DocError> {
     if kind == DocKind::Workspace && doc != workspace {
         return Err(DocError::Invalid(
@@ -162,12 +163,92 @@ pub async fn open(
     }
     let mut tx = state.db().as_user(user).await?;
     let mut role = role(&mut tx, workspace).await?;
-    let existing: Option<(Uuid, String)> =
-        sqlx::query_as("SELECT workspace_id, kind FROM documents WHERE id = $1")
+    // Row-level security hides a restricted tree, and the pages listed in it, from anyone
+    // it isn't shared with: to them it doesn't exist.
+    let existing: Option<(Uuid, String, Option<Uuid>)> =
+        sqlx::query_as("SELECT workspace_id, kind, tree_id FROM documents WHERE id = $1")
             .bind(doc)
             .fetch_optional(&mut *tx)
             .await?;
-    let created = match existing {
+    // A restricted tree, or a page in one: what the person's access to the tree says.
+    let restricted = match (&existing, kind) {
+        (_, DocKind::Tree) => Some(doc),
+        (Some((_, _, Some(t))), _) => Some(*t),
+        (None, DocKind::Page) => tree,
+        _ => None,
+    };
+    if let Some(t) = restricted {
+        let tree_role: Option<String> = sqlx::query_scalar("SELECT drusite_tree_role($1)")
+            .bind(t)
+            .fetch_one(&mut *tx)
+            .await?;
+        let Some(tree_role) = tree_role else {
+            return Err(DocError::Forbidden);
+        };
+        let writable = tree_role == "editor";
+        let created = match &existing {
+            Some((ws, stored_kind, _)) => {
+                let expected = if kind == DocKind::Tree {
+                    "tree"
+                } else {
+                    "page"
+                };
+                if *ws != workspace || stored_kind != expected {
+                    return Err(DocError::Invalid(
+                        "the document belongs elsewhere".to_owned(),
+                    ));
+                }
+                false
+            }
+            // Trees are made by the server, when a page is shared.
+            None if kind == DocKind::Tree => return Err(DocError::NotFound),
+            None if create.is_empty() => false,
+            None => {
+                if !writable {
+                    return Err(DocError::Forbidden);
+                }
+                check_first_snapshot(doc, kind, create)?;
+                let inserted = sqlx::query(
+                    "INSERT INTO documents (id, workspace_id, kind, created_by, tree_id)
+                     VALUES ($1, $2, 'page', $3, $4) ON CONFLICT DO NOTHING",
+                )
+                .bind(doc)
+                .bind(workspace)
+                .bind(user.as_uuid())
+                .bind(t)
+                .execute(&mut *tx)
+                .await?;
+                if inserted.rows_affected() == 0 {
+                    return Err(DocError::Forbidden);
+                }
+                append_as(
+                    state,
+                    &mut tx,
+                    user,
+                    writer,
+                    doc,
+                    workspace,
+                    create,
+                    Some(origin),
+                )
+                .await?;
+                true
+            }
+        };
+        let version: Option<Vec<u8>> =
+            sqlx::query_scalar("SELECT known_version FROM documents WHERE id = $1")
+                .bind(doc)
+                .fetch_optional(&mut *tx)
+                .await?;
+        tx.commit().await?;
+        return Ok(Opened {
+            workspace,
+            writable,
+            created,
+            version: version.unwrap_or_default(),
+        });
+    }
+    let created = match existing.map(|(w, k, _)| (w, k)) {
         Some((ws, stored_kind)) => {
             let expected = if kind == DocKind::Workspace {
                 "workspace"
@@ -704,6 +785,20 @@ pub async fn workspaces(state: &AppState, user: UserId) -> Result<Vec<(Uuid, Str
          WHERE m.user_id = drusite_user_id() AND w.deleting_at IS NULL
          ORDER BY m.added_at",
     )
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(rows)
+}
+
+/// The workspaces where `user` is a guest (has some pages, isn't a member).
+pub async fn guest_workspaces(state: &AppState, user: UserId) -> Result<Vec<Uuid>, DocError> {
+    let mut tx = state.db().as_system().await?;
+    let rows = sqlx::query_scalar(
+        "SELECT g.workspace_id FROM workspace_guests g JOIN workspaces w ON w.id = g.workspace_id
+         WHERE g.user_id = $1 AND w.deleting_at IS NULL ORDER BY g.added_at",
+    )
+    .bind(user.as_uuid())
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;

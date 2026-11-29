@@ -162,6 +162,21 @@ async fn workspaces(
             .unwrap_or_default();
         out.push(WorkspaceInfo { id, role, name });
     }
+    // Workspaces where someone has only some pages, as a guest.
+    for id in store::guest_workspaces(&state, auth.user)
+        .await
+        .map_err(|e| AuthError::internal(anyhow::anyhow!("{e}")))?
+    {
+        if out.iter().any(|w| w.id == id) {
+            continue;
+        }
+        let name = crate::members::system_workspace_name(&state, id).await;
+        out.push(WorkspaceInfo {
+            id,
+            role: "guest".to_owned(),
+            name,
+        });
+    }
     Ok(Json(out))
 }
 

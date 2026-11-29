@@ -71,7 +71,7 @@ ALTER TABLE workspace_guests FORCE ROW LEVEL SECURITY;
 -- checking who may share.
 CREATE POLICY page_access_select ON page_access FOR SELECT
     USING (drusite_is_system() OR user_id = drusite_user_id()
-           OR drusite_tree_role(tree_id) IS NOT NULL);
+           OR (user_id IS NULL AND drusite_role(workspace_id) IS NOT NULL));
 CREATE POLICY page_access_write ON page_access FOR ALL
     USING (drusite_is_system()) WITH CHECK (drusite_is_system());
 CREATE POLICY guests_select ON workspace_guests FOR SELECT
@@ -94,3 +94,74 @@ CREATE POLICY documents_update ON documents FOR UPDATE
            OR (kind <> 'tree' AND tree_id IS NULL AND drusite_role(workspace_id) IN ('owner', 'editor'))
            OR (kind = 'tree' AND drusite_tree_role(id) = 'editor')
            OR (tree_id IS NOT NULL AND drusite_tree_role(tree_id) = 'editor'));
+
+-- Whether the current person may read document `doc` (or, for search, the page `doc`): its
+-- row in `documents` is visible to them, which that table's policy decides (a member for the
+-- workspace's own documents, someone the tree is shared with for a tree and its pages).
+CREATE FUNCTION drusite_doc_readable(doc uuid, ws uuid) RETURNS boolean
+    LANGUAGE plpgsql STABLE PARALLEL SAFE
+    AS $$
+    BEGIN
+        RETURN EXISTS (SELECT 1 FROM documents WHERE id = doc AND workspace_id = ws);
+    END
+    $$;
+
+-- The same, for writing.
+CREATE FUNCTION drusite_doc_writable(doc uuid, ws uuid) RETURNS boolean
+    LANGUAGE plpgsql STABLE PARALLEL SAFE
+    AS $$
+    DECLARE
+        k text;
+        t uuid;
+    BEGIN
+        SELECT kind, tree_id INTO k, t FROM documents WHERE id = doc;
+        IF NOT FOUND THEN
+            RETURN false;
+        END IF;
+        IF k = 'tree' THEN
+            RETURN drusite_tree_role(doc) = 'editor';
+        END IF;
+        IF t IS NOT NULL THEN
+            RETURN drusite_tree_role(t) = 'editor';
+        END IF;
+        RETURN drusite_role(ws) IN ('owner', 'editor');
+    END
+    $$;
+
+-- A page made inside a restricted tree, by someone who can edit that tree (a guest, say).
+DROP POLICY documents_insert ON documents;
+CREATE POLICY documents_insert ON documents FOR INSERT
+    WITH CHECK (
+        drusite_is_system()
+        OR (created_by = drusite_user_id() AND tree_id IS NULL
+            AND drusite_role(workspace_id) IN ('owner', 'editor'))
+        OR (created_by = drusite_user_id() AND tree_id IS NOT NULL
+            AND drusite_tree_role(tree_id) = 'editor')
+    );
+
+DROP POLICY updates_select ON document_updates;
+CREATE POLICY updates_select ON document_updates FOR SELECT
+    USING (drusite_is_system() OR drusite_doc_readable(doc_id, workspace_id));
+DROP POLICY updates_insert ON document_updates;
+CREATE POLICY updates_insert ON document_updates FOR INSERT
+    WITH CHECK (
+        drusite_is_system()
+        OR (
+            drusite_doc_writable(doc_id, workspace_id)
+            AND EXISTS (
+                SELECT 1 FROM documents d
+                WHERE d.id = doc_id AND d.workspace_id = document_updates.workspace_id
+            )
+        )
+    );
+DROP POLICY snapshots_select ON document_snapshots;
+CREATE POLICY snapshots_select ON document_snapshots FOR SELECT
+    USING (drusite_is_system() OR drusite_doc_readable(doc_id, workspace_id));
+
+-- Search: a restricted page's words are found only by those who have its tree.
+DROP POLICY search_blocks_select ON search_blocks;
+CREATE POLICY search_blocks_select ON search_blocks FOR SELECT
+    USING (drusite_is_system() OR drusite_doc_readable(page_id, workspace_id));
+DROP POLICY search_embeddings_select ON search_embeddings;
+CREATE POLICY search_embeddings_select ON search_embeddings FOR SELECT
+    USING (drusite_is_system() OR drusite_doc_readable(page_id, workspace_id));

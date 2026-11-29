@@ -126,7 +126,24 @@ pub struct Workspace {
     doc: LoroDoc,
     id: WorkspaceId,
     nodes: HashMap<PageId, TreeID>,
+    /// Which document each page is listed in: 0 for this one, `n` for `trees[n - 1]`.
+    slots: HashMap<PageId, usize>,
+    /// Restricted trees attached to it: pages that aren't for everyone in the workspace (private
+    /// ones, or shared with some people), each tree a document of its own that only the people
+    /// it's shared with receive. See [`Self::attach_tree`].
+    trees: Vec<Tree>,
 }
+
+/// A restricted tree: a document laid out as a workspace document, with only pages in it.
+#[derive(Debug)]
+struct Tree {
+    id: WorkspaceId,
+    doc: LoroDoc,
+}
+
+/// The tree entry key, on a restricted tree's top page, of the page it shows under (in the
+/// workspace or another tree), when the person can see that page.
+const UNDER: &str = "under";
 
 impl Workspace {
     /// Creates a new, empty workspace. Like a page, a workspace is created once.
@@ -144,7 +161,39 @@ impl Workspace {
             doc,
             id,
             nodes: HashMap::new(),
+            slots: HashMap::new(),
+            trees: Vec::new(),
         })
+    }
+
+    /// A local stand-in for a workspace this person is only a guest of: they can't have its
+    /// workspace document, only the restricted trees shared with them, which attach to this.
+    /// It's never synced.
+    pub fn guest(id: WorkspaceId) -> Result<Self> {
+        let doc = LoroDoc::new();
+        crate::history::configure_workspace(&doc);
+        let meta = doc.get_map("meta");
+        meta.insert("schema", i64::from(SCHEMA_VERSION))?;
+        meta.insert("workspace", id.to_string())?;
+        meta.insert("guest", true)?;
+        doc.get_tree("pages").enable_fractional_index(0);
+        doc.commit();
+        Ok(Self {
+            guard: Guard::default(),
+            doc,
+            id,
+            nodes: HashMap::new(),
+            slots: HashMap::new(),
+            trees: Vec::new(),
+        })
+    }
+
+    /// Whether this is a guest's stand-in ([`Self::guest`]).
+    pub fn is_guest(&self) -> bool {
+        matches!(
+            self.doc.get_map("meta").get("guest"),
+            Some(ValueOrContainer::Value(LoroValue::Bool(true)))
+        )
     }
 
     pub fn load(bytes: &[u8]) -> Result<Self> {
@@ -183,6 +232,8 @@ impl Workspace {
             doc,
             id,
             nodes: HashMap::new(),
+            slots: HashMap::new(),
+            trees: Vec::new(),
         };
         ws.reindex();
         Ok(ws)
@@ -196,22 +247,65 @@ impl Workspace {
         self.guard.is_poisoned()
     }
 
-    fn tree(&self) -> LoroTree {
-        self.doc.get_tree("pages")
+    /// The document at `slot`: 0 for this one, `n` for the `n`th restricted tree.
+    fn doc_at(&self, slot: usize) -> &LoroDoc {
+        match slot {
+            0 => &self.doc,
+            n => self.trees.get(n - 1).map_or(&self.doc, |t| &t.doc),
+        }
+    }
+
+    fn tree_at(&self, slot: usize) -> LoroTree {
+        self.doc_at(slot).get_tree("pages")
+    }
+
+    /// Where page `id` is listed.
+    fn slot(&self, id: PageId) -> Result<usize> {
+        self.slots.get(&id).copied().ok_or(Error::UnknownPage(id))
+    }
+
+    /// The tree page `id` is listed in.
+    fn tree_for(&self, id: PageId) -> Result<LoroTree> {
+        Ok(self.tree_at(self.slot(id)?))
+    }
+
+    /// Commits whatever is pending in this document and every restricted tree (an edit touches
+    /// one of them; committing the others does nothing).
+    fn commit_all(&self) {
+        self.doc.commit();
+        for t in &self.trees {
+            t.doc.commit();
+        }
     }
 
     fn reindex(&mut self) {
-        let tree = self.tree();
-        self.nodes = tree
-            .nodes()
-            .into_iter()
-            .filter(|n| !tree.is_node_deleted(n).unwrap_or(true))
-            .filter_map(|n| {
-                let meta = tree.get_meta(n).ok()?;
-                let id = attrs::get_str(&meta, "page")?.parse().ok()?;
-                Some((id, n))
-            })
-            .collect();
+        let mut nodes = HashMap::new();
+        let mut slots = HashMap::new();
+        for slot in 0..=self.trees.len() {
+            let tree = self.tree_at(slot);
+            for n in tree.nodes() {
+                if tree.is_node_deleted(&n).unwrap_or(true) {
+                    continue;
+                }
+                let Some(id) = tree
+                    .get_meta(n)
+                    .ok()
+                    .and_then(|m| attrs::get_str(&m, "page"))
+                    .and_then(|s| s.parse::<PageId>().ok())
+                else {
+                    continue;
+                };
+                // A page listed twice (moved between trees on two devices at once) shows once,
+                // in the workspace's own tree first.
+                if slots.contains_key(&id) {
+                    continue;
+                }
+                nodes.insert(id, n);
+                slots.insert(id, slot);
+            }
+        }
+        self.nodes = nodes;
+        self.slots = slots;
     }
 
     fn node(&self, id: PageId) -> Result<TreeID> {
@@ -223,6 +317,11 @@ impl Workspace {
             Some(p) => TreeParentId::Node(self.node(p)?),
             None => TreeParentId::Root,
         })
+    }
+
+    /// The slot a page made under `parent` goes in: its parent's.
+    fn slot_under(&self, parent: Option<PageId>) -> Result<usize> {
+        parent.map_or(Ok(0), |p| self.slot(p))
     }
 
     /// Creates a page as the last child of `parent` (or at the top level) and returns its
@@ -241,8 +340,9 @@ impl Workspace {
     ) -> Result<Page> {
         let page = Page::create()?;
         let id = page.id();
+        let slot = self.slot_under(parent)?;
         let node = self.guard.run(|| {
-            let tree = self.tree();
+            let tree = self.tree_at(slot);
             let parent = self.parent_of(parent)?;
             let index = tree.children_num(parent).unwrap_or(0);
             let node = tree.create_at(parent, index)?;
@@ -256,10 +356,11 @@ impl Workspace {
             for p in properties {
                 meta.insert(&prop_key(&p.name), encode_value(&p.value))?;
             }
-            self.doc.commit();
+            self.commit_all();
             Ok(node)
         })?;
         self.nodes.insert(id, node);
+        self.slots.insert(id, slot);
         Ok(page)
     }
 
@@ -277,7 +378,13 @@ impl Workspace {
             {
                 return Err(Error::Invalid("that page is in the trash".into()));
             }
-            let tree = self.tree();
+            let slot = self.slot(id)?;
+            if self.slot_under(parent)? != slot {
+                return Err(Error::Invalid(
+                    "that page is shared with other people: move it there with its sharing".into(),
+                ));
+            }
+            let tree = self.tree_at(slot);
             let parent = self.parent_of(parent)?;
             let siblings = tree.children_num(parent).unwrap_or(0);
             let already_there = tree.parent(node) == Some(parent);
@@ -287,7 +394,7 @@ impl Workspace {
                 siblings
             };
             tree.mov_to(node, parent, index.min(max))?;
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
     }
@@ -298,9 +405,10 @@ impl Workspace {
     pub fn delete_page(&mut self, id: PageId) -> Result<Vec<PageId>> {
         let gone = self.guard.run(|| {
             let mut gone = vec![id];
-            gone.extend(self.descendants(self.node(id)?));
-            self.tree().delete(self.node(id)?)?;
-            self.doc.commit();
+            let slot = self.slot(id)?;
+            gone.extend(self.descendants(slot, self.node(id)?));
+            self.tree_at(slot).delete(self.node(id)?)?;
+            self.commit_all();
             Ok(gone)
         })?;
         self.reindex();
@@ -312,10 +420,10 @@ impl Workspace {
     /// was, and a concurrent edit or move on another device is kept.
     pub fn trash_page(&mut self, id: PageId, now: i64) -> Result<()> {
         self.guard.run(|| {
-            let meta = self.tree().get_meta(self.node(id)?)?;
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
             if attrs::get_int(&meta, TRASHED) == 0 {
                 meta.insert(TRASHED, now)?;
-                self.doc.commit();
+                self.commit_all();
             }
             Ok(())
         })
@@ -326,13 +434,14 @@ impl Workspace {
     pub fn restore_page(&mut self, id: PageId) -> Result<()> {
         self.guard.run(|| {
             let node = self.node(id)?;
-            let tree = self.tree();
+            let slot = self.slot(id)?;
+            let tree = self.tree_at(slot);
             tree.get_meta(node)?.delete(TRASHED)?;
-            if self.hidden_above(node) {
+            if self.hidden_above(slot, node) {
                 let index = tree.children_num(TreeParentId::Root).unwrap_or(0);
                 tree.mov_to(node, TreeParentId::Root, index)?;
             }
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
     }
@@ -341,16 +450,17 @@ impl Workspace {
     /// aren't listed on their own.
     pub fn trash(&self) -> Result<Vec<TrashedPage>> {
         self.guard.run(|| {
-            let tree = self.tree();
             let mut out = Vec::new();
             for (&id, &node) in &self.nodes {
+                let slot = self.slot(id)?;
+                let tree = self.tree_at(slot);
                 let meta = tree.get_meta(node)?;
                 let at = attrs::get_int(&meta, TRASHED);
                 if at == 0 {
                     continue;
                 }
                 let parent = match tree.parent(node) {
-                    Some(TreeParentId::Node(p)) => self.page_of(p),
+                    Some(TreeParentId::Node(p)) => self.page_of(slot, p),
                     _ => None,
                 };
                 out.push(TrashedPage {
@@ -358,7 +468,7 @@ impl Workspace {
                     title: self.title_text(id)?.to_string(),
                     parent,
                     trashed_at: at,
-                    subpages: self.descendants(node).len(),
+                    subpages: self.descendants(slot, node).len(),
                 });
             }
             out.sort_by(|a, b| b.trashed_at.cmp(&a.trashed_at).then(a.id.cmp(&b.id)));
@@ -370,14 +480,15 @@ impl Workspace {
     pub fn is_trashed(&self, id: PageId) -> Result<bool> {
         self.guard.run(|| {
             let node = self.node(id)?;
-            let meta = self.tree().get_meta(node)?;
-            Ok(attrs::get_int(&meta, TRASHED) != 0 || self.hidden_above(node))
+            let slot = self.slot(id)?;
+            let meta = self.tree_at(slot).get_meta(node)?;
+            Ok(attrs::get_int(&meta, TRASHED) != 0 || self.hidden_above(slot, node))
         })
     }
 
     /// Whether some page above `node` is in the trash.
-    fn hidden_above(&self, node: TreeID) -> bool {
-        let tree = self.tree();
+    fn hidden_above(&self, slot: usize, node: TreeID) -> bool {
+        let tree = self.tree_at(slot);
         let mut at = tree.parent(node);
         while let Some(TreeParentId::Node(n)) = at {
             if tree
@@ -392,12 +503,12 @@ impl Workspace {
     }
 
     /// Every page below `node`, at any depth.
-    fn descendants(&self, node: TreeID) -> Vec<PageId> {
-        let tree = self.tree();
+    fn descendants(&self, slot: usize, node: TreeID) -> Vec<PageId> {
+        let tree = self.tree_at(slot);
         let mut out = Vec::new();
         let mut stack = tree.children(TreeParentId::Node(node)).unwrap_or_default();
         while let Some(n) = stack.pop() {
-            out.extend(self.page_of(n));
+            out.extend(self.page_of(slot, n));
             stack.extend(tree.children(TreeParentId::Node(n)).unwrap_or_default());
         }
         out
@@ -429,14 +540,14 @@ impl Workspace {
             if !inserted.is_empty() {
                 text.insert(prefix, &inserted)?;
             }
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
     }
 
     pub fn kind(&self, id: PageId) -> Result<PageKind> {
         self.guard.run(|| {
-            let meta = self.tree().get_meta(self.node(id)?)?;
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
             Ok(attrs::get_str(&meta, "kind").map_or(PageKind::Page, |k| PageKind::from_name(&k)))
         })
     }
@@ -444,7 +555,7 @@ impl Workspace {
     /// A page's properties, in name order. Values this build can't read are left out.
     pub fn properties(&self, id: PageId) -> Result<Vec<Property>> {
         self.guard.run(|| {
-            let meta = self.tree().get_meta(self.node(id)?)?;
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
             Ok(read_props(&meta))
         })
     }
@@ -464,12 +575,12 @@ impl Workspace {
             return Err(Error::Invalid(format!("not a property name: {name:?}")));
         }
         self.guard.run(|| {
-            let meta = self.tree().get_meta(self.node(id)?)?;
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
             match value {
                 Some(v) => meta.insert(&prop_key(name), encode_value(v))?,
                 None => meta.delete(&prop_key(name))?,
             }
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
     }
@@ -509,13 +620,13 @@ impl Workspace {
                 Some(SettingValue::Bool(b)) => map.insert(key, b)?,
                 None => map.delete(key)?,
             }
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
     }
 
     fn title_text(&self, id: PageId) -> Result<LoroText> {
-        let meta = self.tree().get_meta(self.node(id)?)?;
+        let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
         match meta.get("title") {
             Some(ValueOrContainer::Container(c)) => c
                 .into_text()
@@ -524,14 +635,14 @@ impl Workspace {
         }
     }
 
-    fn page_of(&self, node: TreeID) -> Option<PageId> {
-        attrs::get_str(&self.tree().get_meta(node).ok()?, "page")?
+    fn page_of(&self, slot: usize, node: TreeID) -> Option<PageId> {
+        attrs::get_str(&self.tree_at(slot).get_meta(node).ok()?, "page")?
             .parse()
             .ok()
     }
 
     fn is_descendant(&self, maybe_child: PageId, ancestor: PageId) -> Result<bool> {
-        let tree = self.tree();
+        let tree = self.tree_for(maybe_child)?;
         let target = self.node(ancestor)?;
         let mut at = tree.parent(self.node(maybe_child)?);
         while let Some(TreeParentId::Node(n)) = at {
@@ -549,14 +660,35 @@ impl Workspace {
         self.nodes.keys().copied().collect()
     }
 
-    /// The top-level pages, in order.
+    /// The top-level pages, in order: the workspace's own, then each restricted tree's that
+    /// doesn't show under a page of the workspace.
     pub fn roots(&self) -> Vec<PageId> {
-        self.children_of(TreeParentId::Root)
+        let mut out = self.children_of(0, TreeParentId::Root);
+        for slot in 1..=self.trees.len() {
+            for id in self.children_of(slot, TreeParentId::Root) {
+                if self.under(id).is_none() {
+                    out.push(id);
+                }
+            }
+        }
+        out
     }
 
-    /// The pages directly under `parent`, in order, leaving out those in the trash.
-    fn children_of(&self, parent: TreeParentId) -> Vec<PageId> {
-        let tree = self.tree();
+    /// The page a restricted tree's top page shows under, if this device has it.
+    fn under(&self, id: PageId) -> Option<PageId> {
+        let slot = self.slots.get(&id).copied()?;
+        if slot == 0 {
+            return None;
+        }
+        let meta = self.tree_at(slot).get_meta(*self.nodes.get(&id)?).ok()?;
+        let under: PageId = attrs::get_str(&meta, UNDER)?.parse().ok()?;
+        self.nodes.contains_key(&under).then_some(under)
+    }
+
+    /// The pages directly under `parent` in the tree at `slot`, in order, leaving out those in
+    /// the trash.
+    fn children_of(&self, slot: usize, parent: TreeParentId) -> Vec<PageId> {
+        let tree = self.tree_at(slot);
         tree.children(parent)
             .unwrap_or_default()
             .into_iter()
@@ -564,8 +696,23 @@ impl Workspace {
                 tree.get_meta(n)
                     .is_ok_and(|m| attrs::get_int(&m, TRASHED) == 0)
             })
-            .filter_map(|n| self.page_of(n))
+            .filter_map(|n| self.page_of(slot, n))
             .collect()
+    }
+
+    /// The pages shown under `id`: its children, and the top pages of restricted trees that
+    /// show under it.
+    fn shown_children(&self, id: PageId) -> Result<Vec<PageId>> {
+        let slot = self.slot(id)?;
+        let mut out = self.children_of(slot, TreeParentId::Node(self.node(id)?));
+        for s in 1..=self.trees.len() {
+            for top in self.children_of(s, TreeParentId::Root) {
+                if self.under(top) == Some(id) {
+                    out.push(top);
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Every page in the tree, parents before children, siblings in order.
@@ -576,12 +723,12 @@ impl Workspace {
                 self.roots().into_iter().rev().map(|r| (None, r)).collect();
             while let Some((parent, id)) = stack.pop() {
                 let node = self.node(id)?;
-                let meta = self.tree().get_meta(node)?;
+                let meta = self.tree_for(id)?.get_meta(node)?;
                 // A page in the trash is hidden, and its subpages with it.
                 if attrs::get_int(&meta, TRASHED) != 0 {
                     continue;
                 }
-                let children = self.children_of(TreeParentId::Node(node));
+                let children = self.shown_children(id)?;
                 stack.extend(children.iter().rev().map(|&c| (Some(id), c)));
                 out.push(PageNode {
                     id,
@@ -600,7 +747,7 @@ impl Workspace {
     /// How a page is shared to the web, if it is (see [`ShareMirror`]).
     pub fn share(&self, id: PageId) -> Result<Option<ShareMirror>> {
         self.guard.run(|| {
-            let meta = self.tree().get_meta(self.node(id)?)?;
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
             Ok(match meta.get(SHARE) {
                 Some(ValueOrContainer::Value(v)) => decode_share(&v),
                 _ => None,
@@ -610,14 +757,13 @@ impl Workspace {
 
     /// The pages shared to the web, whether or not they're in the trash.
     pub fn shared_pages(&self) -> Vec<PageId> {
-        let tree = self.tree();
         let mut out: Vec<PageId> = self
             .nodes
             .iter()
-            .filter(|(_, n)| {
-                tree.get_meta(**n).is_ok_and(|m| {
+            .filter(|(id, n)| {
+                self.tree_for(**id).is_ok_and(|tree| tree.get_meta(**n).is_ok_and(|m| {
                     matches!(m.get(SHARE), Some(ValueOrContainer::Value(v)) if decode_share(&v).is_some())
-                })
+                }))
             })
             .map(|(id, _)| *id)
             .collect();
@@ -629,12 +775,12 @@ impl Workspace {
     /// it changes its own record.
     pub fn set_share(&mut self, id: PageId, share: Option<&ShareMirror>) -> Result<()> {
         self.guard.run(|| {
-            let meta = self.tree().get_meta(self.node(id)?)?;
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
             match share {
                 Some(s) => meta.insert(SHARE, encode_share(s))?,
                 None => meta.delete(SHARE)?,
             }
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
     }
@@ -686,7 +832,7 @@ impl Workspace {
     /// database columns. A change that wrote to one of them changed the page.
     pub fn entry_containers(&self, id: PageId) -> Result<HashSet<loro::ContainerID>> {
         self.guard.run(|| {
-            let meta = self.tree().get_meta(self.node(id)?)?;
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
             let mut out = HashSet::new();
             out.insert(meta.id());
             meta.for_each(|_, v| {
@@ -704,9 +850,21 @@ impl Workspace {
         change: &crate::history::Change,
         containers: &HashSet<loro::ContainerID>,
     ) -> bool {
+        self.entry_change_touches(None, change, containers)
+    }
+
+    /// Whether `change`, in the document that lists `page` (or this one, for `None`), wrote to
+    /// any of `containers`.
+    pub fn entry_change_touches(
+        &self,
+        page: Option<PageId>,
+        change: &crate::history::Change,
+        containers: &HashSet<loro::ContainerID>,
+    ) -> bool {
+        let slot = page.and_then(|p| self.slot(p).ok()).unwrap_or(0);
         self.guard
             .run(|| {
-                Ok(crate::history::touched(&self.doc, change)
+                Ok(crate::history::touched(self.doc_at(slot), change)
                     .iter()
                     .any(|c| containers.contains(c)))
             })
@@ -738,6 +896,8 @@ impl Workspace {
             doc,
             id: self.id,
             nodes: HashMap::new(),
+            slots: HashMap::new(),
+            trees: Vec::new(),
         };
         ws.reindex();
         Ok(ws)
@@ -752,7 +912,7 @@ impl Workspace {
         }
         let title = self.title(id)?;
         self.guard.run(|| {
-            let meta = self.tree().get_meta(self.node(id)?)?;
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
             let mut keys = BTreeMap::new();
             meta.for_each(|key, value| {
                 if let ValueOrContainer::Value(v) = value
@@ -782,13 +942,20 @@ impl Workspace {
         if &now == old {
             return Ok(());
         }
-        self.label_next(kind);
+        let label = kind.message();
+        let doc_label = |ws: &Self| -> Result<()> {
+            if let Some(m) = &label {
+                ws.doc_at(ws.slot(id)?).set_next_commit_message(m);
+            }
+            Ok(())
+        };
         if now.title != old.title {
+            doc_label(self)?;
             self.set_title(id, &old.title)?;
-            self.label_next(kind);
         }
+        doc_label(self)?;
         self.guard.run(|| {
-            let meta = self.tree().get_meta(self.node(id)?)?;
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
             for (key, value) in &old.keys {
                 if now.keys.get(key) != Some(value) {
                     meta.insert(
@@ -803,9 +970,252 @@ impl Workspace {
                     meta.delete(key)?;
                 }
             }
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
+    }
+
+    // ---- A page's entry, wherever it's listed ----
+
+    /// Every change of the document that lists page `id` (this workspace's, or its restricted
+    /// tree's), oldest first.
+    pub fn entry_changes(&self, id: PageId) -> Result<Vec<crate::history::Change>> {
+        let slot = self.slot(id)?;
+        self.guard
+            .run(|| Ok(crate::history::changes(self.doc_at(slot))))
+    }
+
+    /// Page `id`'s entry as it was at `version` of the document that lists it.
+    pub fn entry_at(&self, id: PageId, version: &VersionVector) -> Result<Option<Entry>> {
+        let slot = self.slot(id)?;
+        let doc = self.doc_at(slot);
+        let guard = Guard::default();
+        let forked = guard.run(|| {
+            if !doc.oplog_vv().includes_vv(version) {
+                return Err(Error::Invalid(
+                    "that version isn't in this page's history".into(),
+                ));
+            }
+            let f = doc.fork_at(&doc.vv_to_frontiers(version))?;
+            f.set_peer_id(u64::MAX - (LoroDoc::new().peer_id() >> 16))?;
+            Ok(f)
+        })?;
+        let mut ws = Self {
+            guard,
+            doc: forked,
+            id: self.id,
+            nodes: HashMap::new(),
+            slots: HashMap::new(),
+            trees: Vec::new(),
+        };
+        ws.reindex();
+        ws.entry(id)
+    }
+
+    // ---- Restricted trees ----
+
+    /// The restricted trees attached, by ID.
+    pub fn tree_ids(&self) -> Vec<WorkspaceId> {
+        self.trees.iter().map(|t| t.id).collect()
+    }
+
+    /// The restricted tree page `id` is listed in, or `None` for the workspace's own.
+    pub fn tree_of(&self, id: PageId) -> Option<WorkspaceId> {
+        match self.slots.get(&id) {
+            Some(0) | None => None,
+            Some(n) => self.trees.get(n - 1).map(|t| t.id),
+        }
+    }
+
+    fn tree_slot(&self, tree: WorkspaceId) -> Result<usize> {
+        self.trees
+            .iter()
+            .position(|t| t.id == tree)
+            .map(|i| i + 1)
+            .ok_or_else(|| Error::Invalid("no such restricted tree here".into()))
+    }
+
+    /// Makes a new, empty restricted tree, attached. It's created once, here; every other copy
+    /// comes from its changes ([`Self::attach_tree`]).
+    pub fn create_tree(&mut self) -> Result<WorkspaceId> {
+        let doc = LoroDoc::new();
+        crate::history::configure_workspace(&doc);
+        let id = WorkspaceId::new();
+        let meta = doc.get_map("meta");
+        meta.insert("schema", i64::from(SCHEMA_VERSION))?;
+        meta.insert("workspace", id.to_string())?;
+        meta.insert("tree", true)?;
+        doc.get_tree("pages").enable_fractional_index(0);
+        doc.commit();
+        self.trees.push(Tree { id, doc });
+        Ok(id)
+    }
+
+    /// Attaches a restricted tree from its saved parts (a snapshot and updates). Attaching one
+    /// already here imports the parts into it.
+    pub fn attach_tree(&mut self, parts: &[&[u8]]) -> Result<WorkspaceId> {
+        let loaded = Self::load_all(parts)?;
+        if let Some(t) = self.trees.iter().find(|t| t.id == loaded.id) {
+            for part in parts {
+                crate::guard::import_checked(&t.doc, part)?;
+            }
+        } else {
+            self.trees.push(Tree {
+                id: loaded.id,
+                doc: loaded.doc,
+            });
+        }
+        let id = loaded.id;
+        self.reindex();
+        Ok(id)
+    }
+
+    /// Detaches a restricted tree (this person can't reach it any more). Returns the pages it
+    /// listed, whose documents the caller drops.
+    pub fn detach_tree(&mut self, tree: WorkspaceId) -> Vec<PageId> {
+        let Ok(slot) = self.tree_slot(tree) else {
+            return Vec::new();
+        };
+        let gone: Vec<PageId> = self
+            .slots
+            .iter()
+            .filter(|(_, s)| **s == slot)
+            .map(|(id, _)| *id)
+            .collect();
+        self.trees.remove(slot - 1);
+        self.reindex();
+        gone
+    }
+
+    pub fn tree_import(&mut self, tree: WorkspaceId, bytes: &[u8]) -> Result<()> {
+        let slot = self.tree_slot(tree)?;
+        self.guard
+            .run(|| crate::guard::import_checked(self.doc_at(slot), bytes))?;
+        self.reindex();
+        Ok(())
+    }
+
+    pub fn tree_export_snapshot(&self, tree: WorkspaceId) -> Result<Vec<u8>> {
+        let slot = self.tree_slot(tree)?;
+        self.guard
+            .run(|| Ok(self.doc_at(slot).export(ExportMode::Snapshot)?))
+    }
+
+    pub fn tree_export_updates(&self, tree: WorkspaceId, since: &VersionVector) -> Result<Vec<u8>> {
+        let slot = self.tree_slot(tree)?;
+        self.guard
+            .run(|| Ok(self.doc_at(slot).export(ExportMode::updates(since))?))
+    }
+
+    pub fn tree_export_pending(&self, tree: WorkspaceId) -> Result<Option<Vec<u8>>> {
+        let slot = self.tree_slot(tree)?;
+        self.guard
+            .run(|| Ok(self.doc_at(slot).export_pending_updates()?))
+    }
+
+    pub fn tree_version(&self, tree: WorkspaceId) -> Result<VersionVector> {
+        Ok(self.doc_at(self.tree_slot(tree)?).oplog_vv())
+    }
+
+    pub fn tree_peer(&self, tree: WorkspaceId) -> Result<u64> {
+        Ok(self.doc_at(self.tree_slot(tree)?).peer_id())
+    }
+
+    /// Moves page `id`, with every page under it, into restricted tree `target`, or back into
+    /// the workspace's own tree (`None`). The pages keep their IDs (their documents don't
+    /// move), titles, properties, row values and order; the top page shows under the page it
+    /// was under, for whoever can see that page. Returns the pages moved.
+    pub fn move_to_tree(&mut self, id: PageId, target: Option<WorkspaceId>) -> Result<Vec<PageId>> {
+        let from = self.slot(id)?;
+        let to = match target {
+            Some(t) => self.tree_slot(t)?,
+            None => 0,
+        };
+        if from == to {
+            return Ok(Vec::new());
+        }
+        let source = self.tree_at(from);
+        let root = self.node(id)?;
+        // Where it shows: under its parent page, or the page its tree showed under.
+        let above: Option<PageId> = match source.parent(root) {
+            Some(TreeParentId::Node(p)) => self.page_of(from, p),
+            _ => self
+                .tree_at(from)
+                .get_meta(root)
+                .ok()
+                .and_then(|m| attrs::get_str(&m, UNDER))
+                .and_then(|s| s.parse().ok()),
+        };
+        // The subtree, parents before children, each with its plain keys and title.
+        struct Item {
+            id: PageId,
+            parent: Option<PageId>,
+            title: String,
+            keys: Vec<(String, LoroValue)>,
+        }
+        let mut items = Vec::new();
+        let mut stack = vec![(root, None::<PageId>)];
+        while let Some((node, parent)) = stack.pop() {
+            let Some(page) = self.page_of(from, node) else {
+                continue;
+            };
+            let meta = source.get_meta(node)?;
+            let mut keys = Vec::new();
+            meta.for_each(|k, v| {
+                if let ValueOrContainer::Value(v) = v
+                    && k != UNDER
+                {
+                    keys.push((k.to_owned(), v));
+                }
+            });
+            items.push(Item {
+                id: page,
+                parent,
+                title: self.title(page)?,
+                keys,
+            });
+            let kids = source
+                .children(TreeParentId::Node(node))
+                .unwrap_or_default();
+            stack.extend(kids.into_iter().rev().map(|k| (k, Some(page))));
+        }
+        let dest = self.tree_at(to);
+        self.guard.run(|| {
+            let mut placed: HashMap<PageId, TreeID> = HashMap::new();
+            for item in &items {
+                let parent = match item.parent {
+                    Some(p) => TreeParentId::Node(placed[&p]),
+                    None => match (to, above) {
+                        // Into the workspace's own tree: under the page it showed under, when
+                        // that's in the workspace's tree too.
+                        (0, Some(a)) if self.slots.get(&a) == Some(&0) => {
+                            TreeParentId::Node(self.node(a)?)
+                        }
+                        _ => TreeParentId::Root,
+                    },
+                };
+                let index = dest.children_num(parent).unwrap_or(0);
+                let node = dest.create_at(parent, index)?;
+                let meta = dest.get_meta(node)?;
+                for (k, v) in &item.keys {
+                    meta.insert(k, v.clone())?;
+                }
+                let text = meta.insert_container("title", LoroText::new())?;
+                text.insert(0, &item.title)?;
+                if item.parent.is_none()
+                    && to != 0
+                    && let Some(a) = above
+                {
+                    meta.insert(UNDER, a.to_string())?;
+                }
+                placed.insert(item.id, node);
+            }
+            source.delete(root)?;
+            self.commit_all();
+            Ok(())
+        })?;
+        self.reindex();
+        Ok(items.into_iter().map(|i| i.id).collect())
     }
 
     /// The versions of page `id` someone named, newest first. They're kept in a map of their
@@ -849,7 +1259,7 @@ impl Workspace {
                 )?,
                 None => map.delete(&key)?,
             }
-            self.doc.commit();
+            self.commit_all();
             Ok(())
         })
     }

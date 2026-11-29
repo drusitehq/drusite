@@ -1061,7 +1061,33 @@ async fn workspace_to_join(
                 .map_err(|e| JoinProblem::Network(e.to_string()))?;
         }
     }
-    let ids: Vec<(WorkspaceId, bool)> = list.iter().map(|w| (w.id, w.role == "owner")).collect();
+    // A guest's workspaces aren't anyone's to take or sync whole: only their trees sync.
+    let ids: Vec<(WorkspaceId, bool)> = list
+        .iter()
+        .filter(|w| w.role != "guest")
+        .map(|w| (w.id, w.role == "owner"))
+        .collect();
+    // The restricted trees of the open workspace this person can reach (an older server has
+    // none to list).
+    let open_ws = inner
+        .core
+        .lock()
+        .map_err(|_| JoinProblem::Network("the core crashed".to_owned()))?
+        .workspace_id();
+    if list.iter().any(|w| w.id == open_ws) {
+        let path = format!("api/v1/workspaces/{open_ws}/trees");
+        match get_json::<Vec<crate::trees::TreeAccess>>(server, &path, access_token, &inner.key)
+            .await
+        {
+            Ok(trees) => {
+                if let Ok(mut core) = inner.core.lock() {
+                    let _ = core.set_trees(&trees);
+                }
+            }
+            Err(HttpError::Network(m)) => return Err(JoinProblem::Network(m)),
+            Err(HttpError::Refused { .. }) => {}
+        }
+    }
     let mut core = inner
         .core
         .lock()

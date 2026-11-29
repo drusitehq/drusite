@@ -1285,6 +1285,8 @@ pub struct PageInfo {
     pub properties: Vec<Property>,
     /// Shared to the web, as the workspace last heard from the server.
     pub published: bool,
+    /// Where it shows: for everyone in the workspace, private, or shared with some people.
+    pub section: crate::trees::Section,
 }
 
 /// An open page: everything the editor needs to show it.

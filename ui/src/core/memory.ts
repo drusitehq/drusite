@@ -40,6 +40,7 @@ import type {
   Span,
   TrashItem,
   WorkspaceInfo,
+  Section,
 } from "./types";
 import { MemoryHistory } from "./memory-history";
 import { MemoryServer } from "./memory-server";
@@ -68,6 +69,8 @@ interface MemPage {
   properties: Property[];
   /** When it went in the trash (Unix ms), if it did. */
   trashedAt?: number;
+  /** Where it shows: everyone's, private, or shared with some people (the server says). */
+  section?: Section;
 }
 
 /** How long the trash keeps a page, as in the core. */
@@ -174,6 +177,20 @@ export class MemoryCore {
     return this.pages.find((p) => p.id === id) ?? fail("unknownPage", `no page ${id}`);
   }
 
+  /** A page's section: its own, or its parent's (subpages go with their page). */
+  private sectionOf(p: MemPage): Section {
+    for (let at: MemPage | undefined = p; at; at = at.parent ? this.pages.find((x) => x.id === at!.parent) : undefined) {
+      if (at.section) return at.section;
+    }
+    return "workspace";
+  }
+
+  /** The test server moved a page between sections. */
+  setSection(page: PageId, section: Section): void {
+    this.page(page).section = section;
+    this.emit({ type: "pagesChanged", pages: this.info() });
+  }
+
   private info(): PageInfo[] {
     const out: PageInfo[] = [];
     const shown = (id: PageId) => this.page(id).trashedAt === undefined;
@@ -186,6 +203,7 @@ export class MemoryCore {
         kind: p.kind,
         properties: this.propertiesOf(p).sort((a, b) => (a.name < b.name ? -1 : 1)),
         published: this.shares.has(p.id),
+        section: this.sectionOf(p),
       });
       for (const c of p.children.filter(shown)) walk(this.page(c));
     };
@@ -548,7 +566,10 @@ export class MemoryCore {
   /** Version history: a snapshot of each page after each change. */
   readonly history = new MemoryHistory();
   /** The server's API, as far as the UI's tests need it. */
-  readonly server = new MemoryServer();
+  readonly server = new MemoryServer({
+    section: (page) => this.sectionOf(this.page(page)),
+    setSection: (page, s) => this.setSection(page, s),
+  });
   /** Workspaces: the open one's pages and settings are `pages` and `settings`; the others are kept here. */
   private workspaceId = "00000000-0000-7000-a000-000000000001";
   private workspaceName = "";

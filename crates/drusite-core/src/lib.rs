@@ -35,6 +35,7 @@ pub mod store;
 pub mod sync;
 #[cfg(feature = "sqlite")]
 mod trash;
+pub mod trees;
 pub mod workspaces;
 
 #[cfg(feature = "sqlite")]

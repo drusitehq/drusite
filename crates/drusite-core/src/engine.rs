@@ -47,6 +47,10 @@ pub struct Core {
     pub(crate) wanted_workspace: Option<drusite_model::WorkspaceId>,
     /// Called when the open workspace changes, so the sync driver reconnects for it.
     pub(crate) on_switch: Option<Box<dyn Fn() + Send>>,
+    /// Where saving each restricted tree of the open workspace goes on from.
+    pub(crate) tree_at: HashMap<drusite_model::WorkspaceId, SavePoint>,
+    /// Restricted trees the server listed that haven't arrived yet.
+    pub(crate) wanted_trees: HashSet<drusite_model::WorkspaceId>,
 }
 
 pub(crate) struct OpenPage {
@@ -102,7 +106,10 @@ impl Core {
             bridge_last: None,
             wanted_workspace: None,
             on_switch: None,
+            tree_at: HashMap::new(),
+            wanted_trees: HashSet::new(),
         };
+        core.attach_trees()?;
         let (doc, peer) = (core.workspace.id().to_string(), core.workspace.peer());
         core.own_peer(&doc, peer);
         core.purge_trash(crate::trash::now_ms())
@@ -593,11 +600,13 @@ impl Core {
     pub(crate) fn pages(&self) -> Result<Vec<PageInfo>, ApiError> {
         let shared: std::collections::HashSet<PageId> =
             self.workspace.shared_pages().into_iter().collect();
+        let access = self.store.tree_access().unwrap_or_default();
         let mut pages: Vec<PageInfo> = self
             .workspace
             .pages()?
             .into_iter()
             .map(|n| PageInfo {
+                section: self.section_of(n.id, &access),
                 published: shared.contains(&n.id),
                 id: n.id,
                 parent: n.parent,
@@ -646,6 +655,10 @@ impl Core {
     pub(crate) fn save_workspace(&mut self) -> Result<(), ApiError> {
         self.store
             .save_workspace(&self.workspace, &mut self.workspace_at)?;
+        self.save_trees()?;
+        for tree in self.workspace.tree_ids() {
+            self.mark_changed(*tree.as_uuid());
+        }
         self.changed(*self.workspace.id().as_uuid());
         self.announce_workspace()
     }

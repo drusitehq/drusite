@@ -4,7 +4,7 @@
 
   import mark from "./assets/mark-64.png";
   import type { CoreClient } from "./core/client";
-  import type { AccountStatus, BlockId, PageId, PageInfo, SearchHit, Settings, WorkspaceInfo } from "./core/types";
+  import type { AccountStatus, BlockId, PageId, PageInfo, SearchHit, Section, Settings, WorkspaceInfo } from "./core/types";
   import { setAttachmentClient } from "./editor/attachments";
   import { setQueryHost } from "./editor/query";
   import { today } from "./journal/dates";
@@ -61,6 +61,20 @@
   /** After switching: the page to open once the new workspace's pages arrive. */
   let reopen: string | null = null;
   const currentWorkspace = $derived(workspaces.find((w) => w.current) ?? null);
+  /** A workspace this person is only a guest of: just the pages shared with them. */
+  const guest = $derived(currentWorkspace?.role === "guest");
+  /** The sidebar splits pages into Workspace, Private and Shared with me once any page isn't everyone's. */
+  const sectioned = $derived(guest || pages.some((p) => p.section !== "workspace"));
+  const signedInHere = $derived(account.phase !== "signedOut" && !!account.server);
+
+  /** Moves a page into the person's Private, or back to everyone in the workspace (the server does it). */
+  async function moveSection(id: PageId, to: "private" | "workspace") {
+    try {
+      await client.api("POST", `ws/pages/${id}/move`, { to });
+    } catch (e) {
+      show(e);
+    }
+  }
   let showHistory = $state<PageId | null>(null);
   /** The toast after a restore, with Undo (another restore, to the version before it). */
   let restored = $state<{ page: PageId; when: string; undo: string | null } | null>(null);
@@ -235,7 +249,10 @@
           else if (gone) select(null);
         }
       }
-      if (event.type === "accountChanged") account = event.status;
+      if (event.type === "accountChanged") {
+        account = event.status;
+        void client.listWorkspaces().then((w) => (workspaces = w), () => {});
+      }
       if (event.type === "workspacesChanged") workspaces = event.workspaces;
       if (event.type === "workspaceChanged") {
         // Each workspace remembers its own last page on this device.
@@ -501,6 +518,11 @@
       { label: "Add a task board inside", icon: "square-kanban", run: () => createDatabase(id, "tasks") },
       { label: "Record a meeting", icon: "mic", run: () => (newMeeting = { link: null }) },
       { label: "Version history", icon: "file-clock", run: () => (showHistory = id) },
+      ...(signedInHere && !guest && currentWorkspace?.role !== "viewer"
+        ? byId.get(id)?.section === "workspace"
+          ? [{ label: "Move to Private", icon: "lock", run: () => void moveSection(id, "private") } as MenuItem]
+          : [{ label: "Move to Workspace", icon: "users", run: () => void moveSection(id, "workspace") } as MenuItem]
+        : []),
       { label: "Search", icon: "search", hint: "⌘K", run: () => (showSearch = true) },
       { label: "Move to Trash", icon: "trash-2", danger: true, run: () => deletePage(id) },
     ];
@@ -635,23 +657,55 @@
           >
         </button>
       </div>
-      <div class="nav-section">
-        <span class="nav-section-label">Pages</span>
-        <button class="icon-btn nav-section-add" aria-label="Add a page" title="Add a page" onclick={() => createPage(null)}>
-          <Icon name="plus" size={14} />
-        </button>
-      </div>
-      <PageTree
-        {pages}
-        current={shown}
-        unlit={onToday}
-        journalParent={settings.journalParent}
-        onselect={select}
-        oncreate={createPage}
-        oncreatetasks={() => createDatabase(null, "tasks")}
-        ondelete={deletePage}
-        onmove={movePage}
-      />
+      {#if !sectioned}
+        <div class="nav-section">
+          <span class="nav-section-label">Pages</span>
+          <button class="icon-btn nav-section-add" aria-label="Add a page" title="Add a page" onclick={() => createPage(null)}>
+            <Icon name="plus" size={14} />
+          </button>
+        </div>
+      {/if}
+      {#if !guest}
+        {#if sectioned}
+          <div class="nav-section">
+            <span class="nav-section-label">Workspace</span>
+            <button class="icon-btn nav-section-add" aria-label="Add a page" title="Add a page" onclick={() => createPage(null)}>
+              <Icon name="plus" size={14} />
+            </button>
+          </div>
+        {/if}
+        <PageTree
+          {pages}
+          section={sectioned ? "workspace" : null}
+          label={sectioned ? "Workspace pages" : "Pages"}
+          current={shown}
+          unlit={onToday}
+          journalParent={settings.journalParent}
+          onselect={select}
+          oncreate={createPage}
+          oncreatetasks={() => createDatabase(null, "tasks")}
+          ondelete={deletePage}
+          onmove={movePage}
+        />
+      {/if}
+      {#each [{ s: "private", label: "Private" }, { s: "shared", label: "Shared with me" }] as part (part.s)}
+        {#if pages.some((p) => p.parent === null && p.section === part.s)}
+          <div class="nav-section"><span class="nav-section-label">{part.label}</span></div>
+          <PageTree
+            {pages}
+            section={part.s as Section}
+            label="{part.label} pages"
+            newPage={false}
+            current={shown}
+            unlit={onToday}
+            journalParent={settings.journalParent}
+            onselect={select}
+            oncreate={createPage}
+            ondelete={deletePage}
+            onmove={movePage}
+          />
+        {/if}
+      {/each}
     </div>
     <div class="sidebar-foot">
       <button
@@ -768,6 +822,12 @@
           <JournalViews {pages} weekStart={settings.weekStart} onday={openDay} onselect={(p) => select(p.id)} />
         </article>
       {:else if current}
+        {#if info && info.section !== "workspace"}
+          <p class="page-access-line">
+            <Icon name="lock" size={14} />{info.section === "private" ? "Only you can see this page" : "Shared with some people"}
+            {#if signedInHere}<button class="btn ghost small" onclick={() => (sharing = { anchor: phone() ? null : shareButton })}>Share</button>{/if}
+          </p>
+        {/if}
         {#if info && settings.meetingsParent && info.parent === settings.meetingsParent}
           {#key current}<MeetingBar {client} page={current} onerror={show} />{/key}
         {/if}
@@ -860,6 +920,8 @@
       {client}
       page={shown}
       {title}
+      invite={signedInHere && !!currentWorkspace?.role}
+      workspace={currentWorkspace?.name ?? "this workspace"}
       anchor={sharing.anchor}
       phone={sharing.anchor === null}
       onclose={() => (sharing = null)}

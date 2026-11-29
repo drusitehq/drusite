@@ -484,6 +484,7 @@ async fn early_subscriptions_wait_and_pushes_with_gaps_are_refused() {
         DocKind::Page,
         &[],
         phone,
+        None,
     )
     .await
     .unwrap();
@@ -503,6 +504,7 @@ async fn early_subscriptions_wait_and_pushes_with_gaps_are_refused() {
         DocKind::Page,
         &page.export_snapshot().unwrap(),
         uuid::Uuid::now_v7(),
+        None,
     )
     .await
     .unwrap();
