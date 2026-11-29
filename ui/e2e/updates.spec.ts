@@ -5,7 +5,7 @@
 
 import { type Page, expect, test } from "@playwright/test";
 
-import { openApp } from "./helpers";
+import { openApp, wasm } from "./helpers";
 
 async function signIn(page: Page): Promise<void> {
   await page.evaluate(() =>
@@ -33,6 +33,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("updates show what changed, version by version", async ({ page }) => {
+  test.skip(wasm(), "it moves the in-memory core's clock");
   await page.keyboard.type("A first line");
   await page.evaluate(() => window.drusiteMemoryCore!.history.advance(3600));
   await page.keyboard.press("Enter");
@@ -55,6 +56,7 @@ test("all pages need the server, and analytics too", async ({ page }) => {
 });
 
 test("a page looked at for five seconds is a view, and view history can be turned off", async ({ page }) => {
+  test.skip(wasm(), "it signs in to the in-memory core's server");
   await signIn(page);
   await page.keyboard.type("Read me");
   await page.waitForTimeout(5600);

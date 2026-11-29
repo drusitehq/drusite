@@ -5,7 +5,7 @@
 
 import { type Page, expect, test } from "@playwright/test";
 
-import { openApp } from "./helpers";
+import { openApp, wasm } from "./helpers";
 
 async function signIn(page: Page): Promise<void> {
   await page.evaluate(() =>
@@ -32,6 +32,7 @@ test("signed out there are no sections and no Move to Private", async ({ page })
 });
 
 test("a page moves to Private and back, and says who can see it", async ({ page }) => {
+  test.skip(wasm(), "it signs in to the in-memory core's server");
   await signIn(page);
   await page.getByRole("button", { name: "Page actions" }).click();
   await page.getByRole("menuitem", { name: "Move to Private" }).click();
@@ -46,6 +47,7 @@ test("a page moves to Private and back, and says who can see it", async ({ page 
 });
 
 test("Share › Invite adds people to a page, and a guest gets a link", async ({ page }) => {
+  test.skip(wasm(), "it signs in to the in-memory core's server");
   await signIn(page);
   await page.evaluate(() => window.drusiteMemoryCore!.server.addMember("00000000-0000-7000-a000-000000000001", "sam@example.test", "editor"));
   await page.getByRole("button", { name: "Page actions" }).click();

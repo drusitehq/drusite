@@ -5,7 +5,7 @@
 
 import { type Page, expect, test } from "@playwright/test";
 
-import { openApp, openSettings } from "./helpers";
+import { openApp, openSettings, wasm } from "./helpers";
 
 async function signIn(page: Page): Promise<void> {
   await page.evaluate(() =>
@@ -57,6 +57,7 @@ test("renaming the workspace in Settings, and Members needs a server", async ({ 
 });
 
 test("inviting people gives a link to send, and roles keep an owner", async ({ page }) => {
+  test.skip(wasm(), "it signs in to the in-memory core's server");
   await signIn(page);
   await page.evaluate(() => {
     const core = window.drusiteMemoryCore!;

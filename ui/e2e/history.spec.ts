@@ -5,7 +5,7 @@
 
 import { type Page, expect, test } from "@playwright/test";
 
-import { openApp } from "./helpers";
+import { openApp, wasm } from "./helpers";
 
 /** Moves the in-memory core's clock on, so the next edit is a version of its own. */
 async function later(page: Page, seconds: number): Promise<void> {
@@ -26,6 +26,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("versions are grouped by the window, newest first, and show their changes", async ({ page }) => {
+  test.skip(wasm(), "it moves the in-memory core's clock");
   await page.keyboard.type("First draft");
   await later(page, 3600);
   await page.keyboard.press("Enter");
@@ -51,6 +52,7 @@ test("versions are grouped by the window, newest first, and show their changes",
 });
 
 test("restoring a version is a new edit, with Undo", async ({ page }) => {
+  test.skip(wasm(), "it moves the in-memory core's clock");
   await page.keyboard.type("Keep this");
   await later(page, 3600);
   await page.keyboard.press("Enter");
@@ -81,6 +83,7 @@ test("restoring a version is a new edit, with Undo", async ({ page }) => {
 });
 
 test("a version can be named, and the list can show only named ones", async ({ page }) => {
+  test.skip(wasm(), "it moves the in-memory core's clock");
   await page.keyboard.type("Before the rewrite");
   await later(page, 3600);
   await page.keyboard.type(" and after");
@@ -104,6 +107,7 @@ test("a page with no changes says so", async ({ page }) => {
 });
 
 test("on a phone the list comes first and a version opens over it", async ({ page }) => {
+  test.skip(wasm(), "it moves the in-memory core's clock");
   await page.keyboard.type("One");
   await later(page, 3600);
   await page.keyboard.type(" two");
