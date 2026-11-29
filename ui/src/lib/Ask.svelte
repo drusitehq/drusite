@@ -21,6 +21,8 @@
   import { blocks, citedIn, type Inline } from "./ask/render";
   import Icon from "./ui/Icon.svelte";
   import Menu from "./ui/Menu.svelte";
+  import ModelMenu from "./ai/ModelMenu.svelte";
+  import { type Catalog, defaultRef, findModel, forUse, loadCatalog, unavailable as whyUnusable } from "./ai/catalog";
 
   let {
     client,
@@ -46,7 +48,7 @@
     onmode: (mode: AskMode) => void;
     onclose: () => void;
     oncite: (page: PageId, block: BlockId | null) => void;
-    onsettings: (section: "account" | "journal") => void;
+    onsettings: (section: "account" | "journal" | "ai") => void;
   } = $props();
 
   /** A message as the panel shows it; an answer may still be streaming. */
@@ -58,9 +60,27 @@
     sources: AskSource[];
     error: string | null;
     streaming: boolean;
+    /** The model that wrote an answer, by name. */
+    model: string | null;
+    /** Said before an answer: the model asked for couldn't, and which one did. */
+    notice: string | null;
   };
 
   let status = $state<AskStatus | null>(null);
+  /** Every model this person can use, grouped by provider. */
+  let catalog = $state<Catalog | null>(null);
+  /** The model this chat answers with, as `place:provider/model`; the default when null. */
+  let chosen = $state<string | null>(null);
+  /** What the chat's model was called, for when it's gone. */
+  let chosenName = $state<string | null>(null);
+  const chatGroups = $derived(catalog ? forUse(catalog.groups, "chat") : []);
+  const defaultChat = $derived(catalog ? defaultRef(catalog, "chat") : (status?.modelRef ?? null));
+  const answering = $derived(chosen && findModel(chatGroups, chosen) ? chosen : defaultChat);
+  const chosenProblem = $derived(catalog && chosen ? whyUnusable(catalog, chosen) : null);
+
+  async function refreshCatalog() {
+    catalog = await loadCatalog(client);
+  }
   let view = $state<"chat" | "history">("chat");
   let list = $state<ConversationSummary[]>([]);
   let conversation = $state<string | null>(null);
@@ -106,6 +126,7 @@
         message: String(e),
         reason: "unreachable",
         model: null,
+        modelRef: null,
         semantic: false,
         embeddingModel: null,
         indexing: 0,
@@ -126,10 +147,12 @@
   $effect(() => {
     void signedIn;
     void refreshStatus().then(refreshList);
+    void refreshCatalog();
   });
 
   onMount(() => {
     const stop = client.subscribe((event) => {
+      if (event.type === "aiChanged") void refreshCatalog();
       if (event.type !== "ask" || event.request !== request) return;
       const u = event.update;
       const last = messages[messages.length - 1];
@@ -137,6 +160,10 @@
         conversation = u.conversation;
         title = u.title;
         phase = "searching";
+        if (u.model) chosen = u.model;
+        if (last?.streaming) last.model = u.modelName;
+      } else if (u.type === "notice") {
+        if (last?.streaming) last.notice = u.text;
       } else if (u.type === "sources") {
         if (last?.streaming) last.sources = u.sources;
         phase = "writing";
@@ -148,13 +175,17 @@
         if (last?.streaming) {
           last.streaming = false;
           if (u.type === "failed") last.error = u.message;
+          else if (u.model) last.model = u.model;
         }
         request = null;
         phase = null;
         void refreshList();
       }
     });
-    const focus = () => void refreshStatus().then(refreshList);
+    const focus = () => {
+      void refreshStatus().then(refreshList);
+      void refreshCatalog();
+    };
     window.addEventListener("focus", focus);
     const vv = window.visualViewport;
     const measure = () => {
@@ -187,17 +218,18 @@
 
   async function send() {
     const q = question.trim();
-    if (!q || request || !status?.available) return;
+    if (!q || request || unavailable) return;
     question = "";
     problem = null;
     const id = newRequest();
-    messages.push({ key: `${id}-q`, role: "user", text: q, sources: [], error: null, streaming: false });
-    messages.push({ key: `${id}-a`, role: "assistant", text: "", sources: [], error: null, streaming: true });
+    messages.push({ key: `${id}-q`, role: "user", text: q, sources: [], error: null, streaming: false, model: null, notice: null });
+    messages.push({ key: `${id}-a`, role: "assistant", text: "", sources: [], error: null, streaming: true, model: null, notice: null });
     request = id;
     phase = "searching";
     void follow(true);
     try {
-      await client.ask(id, conversation, q, today(), scope);
+      // A chat's own model, or the one picked; null lets the server use the chat's or the default.
+      await client.ask(id, conversation, q, today(), scope, chosen ?? answering ?? null);
     } catch (e) {
       const last = messages[messages.length - 1];
       if (last) {
@@ -231,6 +263,8 @@
     conversation = null;
     title = "";
     messages = [];
+    chosen = null;
+    chosenName = null;
     view = "chat";
     problem = null;
     void tick().then(() => input?.focus());
@@ -242,6 +276,8 @@
       const c = await client.conversation(id);
       conversation = c.id;
       title = c.title;
+      chosen = c.model;
+      chosenName = c.messages.findLast((m) => m.modelRef === c.model)?.model ?? null;
       messages = c.messages.map((m) => ({
         key: m.id,
         role: m.role,
@@ -249,6 +285,8 @@
         sources: m.sources,
         error: m.error,
         streaming: false,
+        model: m.model,
+        notice: null,
       }));
       view = "chat";
       problem = null;
@@ -327,7 +365,19 @@
     ];
   }
 
-  const unavailable = $derived(status !== null && !status.available);
+  /** Whether nothing can answer: the server says so, and this device has no model either. */
+  const unavailable = $derived(
+    status !== null && !status.available && !(status.reason === "no_chat_model" && chatGroups.some((g) => g.place === "device")),
+  );
+
+  async function makeDefault(ref: string) {
+    try {
+      await client.setAiChoice("chat", ref);
+      await refreshCatalog();
+    } catch (e) {
+      problem = e instanceof Error ? e.message : String(e);
+    }
+  }
 </script>
 
 {#snippet line(m: Shown, parts: Inline[])}
@@ -437,10 +487,12 @@
       {#if unavailable}
         <div class="ask-empty">
           <Icon name="sparkles" size={28} />
-          <p class="ask-empty-title">Ask your notes isn't available</p>
+          <p class="ask-empty-title">{status?.reason === "no_chat_model" ? "No AI models yet" : "Ask your notes isn't available"}</p>
           <p class="ask-empty-text">{status?.message}</p>
           {#if status?.reason === "not_signed_in"}
             <button class="btn primary" onclick={() => onsettings("account")}>Sign in to sync</button>
+          {:else if status?.reason === "no_chat_model"}
+            <button class="btn primary" onclick={() => onsettings("ai")}>Add a provider</button>
           {/if}
         </div>
       {:else if messages.length === 0}
@@ -468,6 +520,9 @@
               {#if m.role === "user"}
                 <p class="ask-question">{m.text}</p>
               {:else}
+                {#if m.notice}
+                  <p class="ask-notice" role="status"><Icon name="info" size={14} />{m.notice}</p>
+                {/if}
                 {#if m.streaming && m.text === ""}
                   <p class="ask-phase" role="status">
                     <Icon name="loader-circle" size={14} />
@@ -489,6 +544,9 @@
                 </div>
                 {#if m.error}
                   <p class="ask-error" role="alert"><Icon name="circle-alert" size={14} />{m.error}</p>
+                {/if}
+                {#if !m.streaming && m.model}
+                  <p class="ask-answer-model">{m.model}</p>
                 {/if}
                 {#if !m.streaming && cited(m).length > 0}
                   <div class="ask-sources" aria-label="Sources">
@@ -546,8 +604,21 @@
           {/if}
         {/if}
         <span class="ask-compose-gap"></span>
-        {#if status?.available && status.model}
-          <span class="ask-model" title="The model your server answers with">{status.model}</span>
+        {#if !unavailable && (chatGroups.length > 0 || status?.model)}
+          <ModelMenu
+            groups={chatGroups}
+            value={chosenProblem ? chosen : answering}
+            valueName={chosenName ?? status?.model ?? null}
+            defaultRef={defaultChat}
+            note={chosenProblem}
+            label="Model"
+            onpick={(ref) => {
+              chosen = ref;
+              chosenName = null;
+            }}
+            onmakedefault={makeDefault}
+            onmanage={() => onsettings("ai")}
+          />
         {/if}
         {#if request}
           <button type="button" class="icon-btn ask-send" aria-label="Stop" title="Stop" onclick={stop}>

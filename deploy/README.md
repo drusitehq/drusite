@@ -139,6 +139,65 @@ works but misses blocks that say the same thing in other words.
 | `DRUSITE__ASK__IDLE_SECS` | `120` | the longest the model may go quiet once it has started answering |
 | `DRUSITE__ASK__AUDIT_DAYS` | `90` | how long the record of what was sent is kept |
 
+## Several models, and people's own providers
+
+`[ask.chat]` is one model. A server can offer several, from several providers, under `[ai]`; the
+apps list them in Ask's model menu and in Settings › AI as the server's, next to whatever people
+add to their own account. Each provider has an ID of your choosing (lowercase letters, digits, `-`
+and `_`), so every value can come from the environment:
+
+```toml
+[ai.providers.lab]
+name = "Home lab"                      # what the apps show
+kind = "openai-compatible"             # or anthropic, openai, google, mistral, openrouter
+base_url = "http://llm.internal:4000/v1"
+api_key_file = "/run/secrets/llm"
+# Which models to offer: "listed" (the default) offers whatever the endpoint lists. Or name them,
+# with a display name and what each is for (chat, embeddings or transcription; guessed from the ID
+# unless said):
+models = ["big-model", { id = "whisper-large-v3", name = "Whisper", use = "transcription" }]
+max_tokens = 4096
+
+[ai.defaults]                           # what new chats and meetings start with: provider/model
+chat = "lab/big-model"
+transcription = "lab/whisper-large-v3"
+summaries = "lab/big-model"             # meeting summaries; the chat default unless set
+
+[ai.accounts]
+enabled = true                          # people may add providers to their own account
+reach = "public"                        # which addresses the server calls for them
+```
+
+```sh
+DRUSITE__AI__PROVIDERS__LAB__BASE_URL=http://llm.internal:4000/v1
+DRUSITE__AI__PROVIDERS__LAB__API_KEY_FILE=/run/secrets/llm
+DRUSITE__AI__PROVIDERS__LAB__MODELS='["big-model", "whisper-large-v3"]'
+DRUSITE__AI__DEFAULTS__CHAT=lab/big-model
+```
+
+A listed provider is asked for its models when the server starts and every hour after. `[ask.chat]`
+keeps working; it's offered as one more provider, with the ID `ask`, and is the default chat model
+unless `[ai.defaults] chat` says otherwise.
+
+**People's own providers.** With `[ai.accounts] enabled`, people can add a provider to their
+account in Settings › AI, and use it from every device and the browser. The server keeps its API
+key encrypted (XChaCha20-Poly1305) with a data key of the account's own, which is stored only
+wrapped by the key source (`[keys]`), like the workspaces' keys: a database dump holds ciphertext.
+A key is bound to its provider and address: changing the address drops it. No API returns a key;
+the apps see its last four characters. `reach = "public"` (the default) lets the server call only
+public addresses for them, so nobody can point it at your network; set `"any"` when everyone on
+the server may reach private addresses (a home lab where you're the only user).
+
+## Meeting notes
+
+A meeting's recording is transcribed and summarised into its page by a job on the server, with a
+transcription model and a chat model from the server's or the person's account. Transcription goes
+to `POST /audio/transcriptions` for OpenAI, Mistral and OpenAI-compatible servers (Speaches and
+faster-whisper, vLLM, LocalAI, a gateway in front of them), or to Gemini with the audio inline.
+Long recordings are cut into parts of up to ten minutes at pauses. The recording is an attachment
+of the page, so `[attachments] max_bytes` (100 MiB by default) caps it: about three hours of speech.
+
+
 What to know before turning it on:
 
 - **The provider sees the blocks it's sent.** Each question sends up to `SOURCES` blocks of the

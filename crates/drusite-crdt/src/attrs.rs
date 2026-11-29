@@ -2,7 +2,7 @@
 
 //! Block attributes in a Loro map, and inline marks in Loro text styles.
 
-use drusite_model::{BlockKind, HeadingLevel, MAX_INDENT, Mark, Marks};
+use drusite_model::{BlockKind, HeadingLevel, MAX_INDENT, Mark, Marks, MeetingPart};
 use loro::{
     ExpandType, LoroDoc, LoroMap, LoroResult, LoroValue, StyleConfig, StyleConfigMap,
     ValueOrContainer,
@@ -85,6 +85,7 @@ pub(crate) fn write_kind(map: &LoroMap, kind: &BlockKind) -> LoroResult<()> {
             map.insert("mime", mime.as_str())?;
             map.insert("size", i64::from(*size))
         }
+        BlockKind::MeetingSection { part } => map.insert("part", part.name()),
         BlockKind::Paragraph
         | BlockKind::Bulleted
         | BlockKind::Numbered
@@ -134,6 +135,12 @@ pub(crate) fn read_kind(map: Option<&LoroMap>) -> BlockKind {
             mime: get_str(map, "mime").unwrap_or_default(),
             size: u32::try_from(get_int(map, "size")).unwrap_or(0),
         },
+        Some("meetingSection") => {
+            match get_str(map, "part").and_then(|p| MeetingPart::from_name(&p)) {
+                Some(part) => BlockKind::MeetingSection { part },
+                None => BlockKind::Paragraph,
+            }
+        }
         _ => BlockKind::Paragraph,
     }
 }

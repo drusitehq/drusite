@@ -129,6 +129,16 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
             Some("  "),
         ),
         BlockKind::Toggle => (vec![with_id("> [!toggle]- ")], Some("> ")),
+        // A meeting's tab: a callout of its own kind, titled with the tab's name, holding the
+        // tab's blocks.
+        BlockKind::MeetingSection { part } => (
+            vec![format!(
+                "> [!meeting-{}]- {} ^{id}",
+                part.name(),
+                part.title()
+            )],
+            Some("> "),
+        ),
         BlockKind::Quote => (vec![with_id("> ")], Some("> ")),
         BlockKind::Callout { icon } => {
             let marker = match CALLOUTS.iter().find(|(_, i)| i == icon) {

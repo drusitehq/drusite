@@ -186,3 +186,49 @@ pub(crate) async fn local_network<R: Runtime>(
         ))
     }
 }
+
+#[derive(Serialize)]
+struct RecordArgs<'a> {
+    /// Where to write the recording (an `.aac` file).
+    path: &'a str,
+}
+
+/// Starts the platform's recorder. It asks for the microphone the first time, so the call
+/// waits off the async threads.
+pub(crate) async fn start_recording<R: Runtime>(
+    handle: &PluginHandle<R>,
+    path: &std::path::Path,
+) -> Result<crate::record::Started> {
+    let handle = handle.clone();
+    let path = path.to_string_lossy().into_owned();
+    tokio::task::spawn_blocking(move || {
+        handle
+            .run_mobile_plugin::<crate::record::Started>(
+                "startRecording",
+                RecordArgs { path: &path },
+            )
+            .map_err(|e| Error::Platform(plain(&e)))
+    })
+    .await
+    .map_err(|e| Error::Platform(e.to_string()))?
+}
+
+/// One of the recorder's calls that takes nothing.
+pub(crate) fn recorder_call<R: Runtime, T: serde::de::DeserializeOwned>(
+    handle: &PluginHandle<R>,
+    command: &str,
+) -> Result<T> {
+    handle
+        .run_mobile_plugin::<T>(command, ())
+        .map_err(|e| Error::Platform(plain(&e)))
+}
+
+/// The platform's message, without the plugin's wrapping, for the person to read.
+fn plain(e: &tauri::plugin::mobile::PluginInvokeError) -> String {
+    match e {
+        tauri::plugin::mobile::PluginInvokeError::InvokeRejected(r) => {
+            r.message.clone().unwrap_or_else(|| e.to_string())
+        }
+        other => other.to_string(),
+    }
+}

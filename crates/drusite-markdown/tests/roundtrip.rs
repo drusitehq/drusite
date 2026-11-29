@@ -144,6 +144,12 @@ fn kind() -> impl Strategy<Value = BlockKind> {
             .prop_map(|i| BlockKind::Callout { icon: i.to_owned() }),
         1 => Just(BlockKind::Toggle),
         1 => prop_oneof![
+            Just(drusite_model::MeetingPart::Summary),
+            Just(drusite_model::MeetingPart::Notes),
+            Just(drusite_model::MeetingPart::Transcript),
+        ]
+        .prop_map(|part| BlockKind::MeetingSection { part }),
+        1 => prop_oneof![
             Just(r#"{"filter":[],"sort":null}"#),
             Just("```\nnot json"),
         ]
@@ -173,9 +179,10 @@ fn block() -> impl Strategy<Value = Block> {
                         vec![Span::plain(code)]
                     }
                 }
-                BlockKind::Divider | BlockKind::Query { .. } | BlockKind::Database { .. } => {
-                    Vec::new()
-                }
+                BlockKind::Divider
+                | BlockKind::Query { .. }
+                | BlockKind::Database { .. }
+                | BlockKind::MeetingSection { .. } => Vec::new(),
                 BlockKind::Attachment { .. } => {
                     let caption: String = spans.iter().map(|s| s.text.as_str()).collect();
                     let caption = caption.replace(['\n', '\t'], " ").trim().to_owned();

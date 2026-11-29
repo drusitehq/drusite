@@ -6,6 +6,7 @@
 import { DATE, MOOD } from "../journal/mood";
 import { runQuery } from "../journal/query";
 import { dayTitle } from "../journal/dates";
+import { MemoryAi } from "./memory-ai";
 import { MemDatabases } from "./memory-db";
 import type { Transport } from "./client";
 import type {
@@ -111,29 +112,21 @@ function checkPos(b: MemBlock, pos: number): void {
   if (pos > 0 && pos < b.text.length && c >= 0xd800 && c <= 0xdbff) fail("invalidPosition", `position ${pos} is inside a character`);
 }
 
-/** The kinds of provider, as the native core describes them. */
-const AI_KINDS: AiKindInfo[] = [
-  { kind: "anthropic", label: "Anthropic", defaultBaseUrl: "https://api.anthropic.com/v1", needsKey: true, embeds: false },
-  { kind: "openAi", label: "OpenAI", defaultBaseUrl: "https://api.openai.com/v1", needsKey: true, embeds: true },
-  { kind: "google", label: "Google Gemini", defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta", needsKey: true, embeds: true },
-  { kind: "mistral", label: "Mistral", defaultBaseUrl: "https://api.mistral.ai/v1", needsKey: true, embeds: true },
-  { kind: "openRouter", label: "OpenRouter", defaultBaseUrl: "https://openrouter.ai/api/v1", needsKey: true, embeds: true },
-  { kind: "openAiCompatible", label: "OpenAI-compatible", defaultBaseUrl: null, needsKey: false, embeds: true },
-];
-
 export class MemoryCore {
   private pages: MemPage[] = [];
   /** How many views have each page open, as the core counts them. */
   private readonly open = new Map<PageId, number>();
   /** Attachments, in base64, by ID (here a counter, not a hash: nothing checks it). */
   private readonly files = new Map<string, string>();
+  /** Files "on this device", in base64 by path: what a native recorder would have written. The
+   *  browser tests' stand-in recorder puts its recordings here. */
+  readonly recordingFiles = new Map<string, string>();
   private readonly listeners = new Set<(e: Event) => void>();
   /** Agents on "this computer": a stand-in, since nothing here can listen on a port. */
   private localAgents = { enabled: false, port: 47321 };
   private agentTokens: AgentToken[] = [];
-  /** AI providers: kept, but never reached (nothing here makes requests). */
-  private aiProviders: (AiProvider & { key: string | null })[] = [];
-  private aiFeatures = new Map<AiFeature, AiChoice>();
+  /** AI providers and models: kept, but never reached (nothing here makes requests). */
+  private readonly ai = new MemoryAi(() => this.emit({ type: "aiChanged" }));
   private readonly dbs = new MemDatabases({
     title: (id) => this.page(id).title,
     rows: (db) => this.page(db).children.filter((c) => !this.trashed(c)),
@@ -247,7 +240,16 @@ export class MemoryCore {
     this.workspaceChanged();
   }
 
-  private settings: Settings = { journalParent: null, journalTemplate: null, weekStart: 1, askJournal: false };
+  private settings: Settings = {
+    journalParent: null,
+    journalTemplate: null,
+    weekStart: 1,
+    askJournal: false,
+    meetingsParent: null,
+    meetingInstructions: null,
+  };
+  /** Meetings being "transcribed": their timers, to stop them. */
+  private transcribing = new Map<PageId, ReturnType<typeof setTimeout>>();
 
   /**
    * Ask your notes, faked: the blocks sharing the most words with the question, quoted and
@@ -295,15 +297,28 @@ export class MemoryCore {
     return { sources, text };
   }
 
-  private ask(request: string, conversationId: string | null, question: string, page: PageId | null): void {
+  private ask(request: string, conversationId: string | null, question: string, page: PageId | null, model: string | null): void {
     let conversation = conversationId ? this.conversations.find((c) => c.id === conversationId) : undefined;
     if (conversationId && !conversation) fail("account", "not found");
+    const wanted = model ?? conversation?.model ?? null;
+    const wantedName = conversation?.messages.findLast((m) => m.modelRef === wanted)?.model ?? null;
+    const { model: answering, notice } = this.ai.pick(wanted, wantedName);
     if (!conversation) {
-      conversation = { id: newId(), title: question.trim().slice(0, 60), messages: [] };
+      conversation = { id: newId(), title: question.trim().slice(0, 60), model: null, messages: [] };
       this.conversations.push(conversation);
     }
     const c = conversation;
-    const asked: AskMessage = { id: newId(), role: "user", text: question.trim(), sources: [], model: null, error: null, at: Date.now() };
+    c.model = answering.ref;
+    const asked: AskMessage = {
+      id: newId(),
+      role: "user",
+      text: question.trim(),
+      sources: [],
+      model: null,
+      modelRef: null,
+      error: null,
+      at: Date.now(),
+    };
     c.messages.push(asked);
     this.conversationTimes.set(c.id, Date.now());
     const { sources, text } = this.askAnswer(question, page);
@@ -314,7 +329,8 @@ export class MemoryCore {
     const step = () => {
       if (!this.asking.has(request)) return;
       if (i === 0) {
-        send({ type: "started", conversation: c.id, title: c.title, message: asked.id });
+        send({ type: "started", conversation: c.id, title: c.title, message: asked.id, model: answering.ref, modelName: answering.name });
+        if (notice) send({ type: "notice", text: notice });
         send({ type: "sources", sources });
       }
       if (i < pieces.length) {
@@ -329,14 +345,15 @@ export class MemoryCore {
         role: "assistant",
         text,
         sources: sources.filter((s) => cited.includes(s.n)),
-        model: "Memory",
+        model: answering.name,
+        modelRef: answering.ref,
         error: null,
         at: Date.now(),
       };
       c.messages.push(answer);
       this.conversationTimes.set(c.id, Date.now());
       this.asking.delete(request);
-      send({ type: "done", message: answer.id, cited, model: "Memory" });
+      send({ type: "done", message: answer.id, cited, model: answering.name, modelRef: answering.ref });
     };
     setTimeout(step, 30);
   }
@@ -355,6 +372,7 @@ export class MemoryCore {
       ...this.settings,
       journalParent: exists(this.settings.journalParent),
       journalTemplate: ((id) => (id !== null && this.canBeTemplate(id) ? id : null))(exists(this.settings.journalTemplate)),
+      meetingsParent: exists(this.settings.meetingsParent),
     };
   }
 
@@ -411,6 +429,69 @@ export class MemoryCore {
     return { page: this.info().find((p) => p.id === page.id)!, created: true };
   }
 
+  private meetingStatus(page: PageId, status: string | null): void {
+    const parent = this.page(page).parent;
+    if (parent === null || !this.dbs.isDatabase(parent)) return;
+    this.dbs.setCell(page, "status", status ? { type: "text", value: status } : null);
+    this.workspaceChanged();
+  }
+
+  /** An open page's blocks changed here: the editor takes them as they are now. */
+  private reloaded(page: PageId): void {
+    const p = this.page(page);
+    if (this.open.has(page)) this.emit({ type: "pageReloaded", view: { id: p.id, title: p.title, blocks: this.blocks(p.id) }, reason: "meeting" });
+  }
+
+  /** A made-up transcript and summary, as a model might write them. */
+  private fakeMeeting(page: PageId, transcription: string, summaries: string): void {
+    this.transcribing.delete(page);
+    const p = this.page(page);
+    const name = (ref: string) => ref.slice(ref.indexOf("/") + 1);
+    const notes = p.blocks
+      .slice(p.blocks.findIndex((b) => b.kind.type === "meetingSection" && b.kind.part === "notes") + 1)
+      .filter((b, i, all) => all.slice(0, i + 1).every((x) => x.indent > 0))
+      .map((b) => b.text)
+      .filter(Boolean);
+    const line = (kind: BlockKind, text: string, marks: MarkSet = {}): MemBlock => ({
+      id: newId(),
+      kind,
+      indent: 1,
+      text,
+      marks: text.split("").map(() => marks),
+    });
+    const out: MemBlock[] = [];
+    let i = 0;
+    while (i < p.blocks.length) {
+      const b = p.blocks[i]!;
+      i += 1;
+      out.push(b);
+      if (b.kind.type !== "meetingSection") continue;
+      const children: MemBlock[] = [];
+      while (i < p.blocks.length && p.blocks[i]!.indent > 0) children.push(p.blocks[i++]!);
+      if (b.kind.part === "notes") out.push(...children);
+      else if (b.kind.part === "summary") {
+        out.push(
+          line({ type: "paragraph" }, `The meeting went over what was planned${notes.length ? `, starting from your notes: ${notes.join("; ")}` : ""}.`),
+          line({ type: "heading", level: "h3" }, "Action items"),
+          line({ type: "todo", checked: false }, "Sam: send the draft by Friday"),
+          line({ type: "paragraph" }, `Transcribed by ${name(transcription)} · Summarised by ${name(summaries)}`, { italic: true }),
+        );
+      } else {
+        out.push(...children.filter((c) => c.kind.type === "attachment"));
+        out.push(line({ type: "paragraph" }, "00:00 Speaker 1: Shall we start?"), line({ type: "paragraph" }, "00:04 Speaker 2: Yes, the budget first."));
+      }
+    }
+    p.blocks = out;
+    if (p.title.startsWith("Meeting, ")) p.title = "Budget review";
+    const parent = p.parent;
+    if (parent !== null && this.dbs.isDatabase(parent)) {
+      this.dbs.setCell(page, "attendees", { type: "text", value: "Sam" });
+      this.dbs.setCell(page, "duration", { type: "text", value: "1 min" });
+    }
+    this.reloaded(page);
+    this.meetingStatus(page, "Done");
+  }
+
   /** A plain stand-in for the core's index: every word must start a word in the text. */
   private search(query: string, limit: number): SearchHit[] {
     const fold = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -462,6 +543,8 @@ export class MemoryCore {
   }
 
   async handle(command: Command): Promise<Response> {
+    const ai = this.ai.handle(command);
+    if (ai) return ai;
     switch (command.type) {
       case "listPages":
         return { type: "pages", pages: this.info() };
@@ -540,6 +623,62 @@ export class MemoryCore {
         const mime = command.mime || "application/octet-stream";
         return { type: "attachment", kind: { type: "attachment", blob, name, mime, size: atob(command.data).length } };
       }
+      case "startMeeting": {
+        let db = this.currentSettings().meetingsParent;
+        if (db === null || !this.dbs.isDatabase(db)) {
+          db = this.addPage(null, "Meetings", "database", []).id;
+          this.dbs.create(db, false, "meetings");
+          this.settings.meetingsParent = db;
+        }
+        const page = this.addPage(db, command.title.trim() || "Meeting", "page", []);
+        this.dbs.setCell(page.id, "date", { type: "date", value: { start: command.at, end: null } });
+        const tab = (part: "summary" | "notes" | "transcript"): MemBlock => ({ id: newId(), kind: { type: "meetingSection", part }, indent: 0, text: "", marks: [] });
+        const line = (): MemBlock => ({ id: newId(), kind: { type: "paragraph" }, indent: 1, text: "", marks: [] });
+        page.blocks = [tab("summary"), line(), tab("notes"), line(), tab("transcript"), line()];
+        this.workspaceChanged();
+        return { type: "meetingStarted", page: this.info().find((p) => p.id === page.id)! };
+      }
+      case "attachMeetingRecording":
+      case "attachMeetingAudio": {
+        const data = command.type === "attachMeetingAudio" ? command.data : this.recordingFiles.get(command.path);
+        if (data === undefined) fail("storage", "the recording couldn't be read: no such file");
+        if (command.type === "attachMeetingRecording") this.recordingFiles.delete(command.path);
+        const added = await this.handle({ type: "addAttachment", name: command.name, mime: command.mime, data });
+        if (added.type !== "attachment") fail("internal", "no attachment");
+        const p = this.page(command.page);
+        const at = p.blocks.findIndex((b) => b.kind.type === "meetingSection" && b.kind.part === "transcript");
+        const audio: MemBlock = { id: newId(), kind: added.kind, indent: 1, text: "", marks: [] };
+        if (at < 0) p.blocks.push({ id: newId(), kind: { type: "meetingSection", part: "transcript" }, indent: 0, text: "", marks: [] }, audio);
+        else {
+          const next = p.blocks[at + 1];
+          if (next && next.indent === 1 && next.kind.type === "paragraph" && next.text === "" && (p.blocks[at + 2]?.indent ?? 0) === 0) p.blocks.splice(at + 1, 1);
+          p.blocks.splice(at + 1, 0, audio);
+        }
+        this.reloaded(p.id);
+        return added;
+      }
+      case "setMeetingStatus":
+        this.meetingStatus(command.page, command.status);
+        return { type: "done" };
+      case "transcribeMeeting": {
+        const here = (m: string) => m.startsWith("device:");
+        if (here(command.transcription) !== here(command.summaries))
+          fail("invalid", "Choose both models from this device, or both from your server or account: they run in the same place.");
+        if (!this.files.has(command.blob)) fail("invalid", "The recording isn't here.");
+        this.meetingStatus(command.page, "Transcribing: part 1 of 1");
+        const timer = setTimeout(() => this.fakeMeeting(command.page, command.transcription, command.summaries), 400);
+        this.transcribing.set(command.page, timer);
+        return { type: "done" };
+      }
+      case "stopMeeting": {
+        const timer = this.transcribing.get(command.page);
+        if (timer) {
+          clearTimeout(timer);
+          this.transcribing.delete(command.page);
+          this.meetingStatus(command.page, "Stopped");
+        }
+        return { type: "done" };
+      }
       case "readAttachment": {
         const data = this.files.get(command.blob);
         if (data === undefined) fail("notHere", "the file is on its way from the server");
@@ -588,67 +727,6 @@ export class MemoryCore {
         return { type: "done" };
       case "undoAgentCall":
         fail("invalid", "no such agent call");
-      case "ai":
-        return {
-          type: "ai",
-          available: true,
-          kinds: AI_KINDS,
-          providers: this.aiProviders.map(({ key: _, ...p }) => p),
-          features: (["chat", "embeddings"] as const).map((feature) => ({
-            feature,
-            choice: this.aiFeatures.get(feature) ?? null,
-          })),
-        };
-      case "saveAiProvider": {
-        const info = AI_KINDS.find((k) => k.kind === command.kind) ?? fail("invalid", "unknown kind");
-        const old = command.id ? this.aiProviders.find((p) => p.id === command.id) : undefined;
-        if (command.id && !old) fail("invalid", "no such provider");
-        const key = command.apiKey === null ? (old?.key ?? null) : command.apiKey.trim() || null;
-        const baseUrl = command.baseUrl?.trim() || null;
-        if (baseUrl && !/^https?:\/\/\S+$/.test(baseUrl)) fail("invalid", `“${baseUrl}” isn't an address (http://…)`);
-        if (!baseUrl && !info.defaultBaseUrl) fail("invalid", "an OpenAI-compatible endpoint needs its address, such as http://localhost:11434/v1");
-        if (info.needsKey && !key) fail("invalid", `${info.label} needs an API key`);
-        const provider = {
-          id: old?.id ?? newId(),
-          kind: command.kind,
-          name: command.name.trim() || info.label,
-          baseUrl,
-          keyHint: key ? `…${key.slice(-4)}` : null,
-          key,
-        };
-        this.aiProviders = old ? this.aiProviders.map((p) => (p.id === old.id ? provider : p)) : [...this.aiProviders, provider];
-        if (!info.embeds && this.aiFeatures.get("embeddings")?.provider === provider.id) this.aiFeatures.delete("embeddings");
-        this.emit({ type: "aiChanged" });
-        const { key: _, ...shown } = provider;
-        return { type: "aiProviderSaved", provider: shown };
-      }
-      case "deleteAiProvider":
-        if (!this.aiProviders.some((p) => p.id === command.id)) fail("invalid", "no such provider");
-        this.aiProviders = this.aiProviders.filter((p) => p.id !== command.id);
-        for (const [f, c] of this.aiFeatures) if (c.provider === command.id) this.aiFeatures.delete(f);
-        this.emit({ type: "aiChanged" });
-        return { type: "done" };
-      case "setAiFeature": {
-        const c = command.choice;
-        if (c) {
-          const p = this.aiProviders.find((x) => x.id === c.provider) ?? fail("invalid", "no such provider");
-          const info = AI_KINDS.find((k) => k.kind === p.kind);
-          if (command.feature === "embeddings" && !info?.embeds) fail("invalid", `${info?.label} doesn't make embeddings`);
-          if (!c.model.trim()) fail("invalid", "pick a model");
-          this.aiFeatures.set(command.feature, { provider: c.provider, model: c.model.trim() });
-        } else {
-          this.aiFeatures.delete(command.feature);
-        }
-        this.emit({ type: "aiChanged" });
-        return { type: "done" };
-      }
-      case "aiModels":
-        return { type: "aiModels", models: [] };
-      case "testAiProvider":
-        return {
-          type: "aiCheck",
-          steps: [{ what: "Models", ok: false, detail: "This preview can't reach providers", millis: 0 }],
-        };
       case "emptyTrash":
         this.deleteForever(this.trash().map((t) => t.id));
         return { type: "done" };
@@ -701,6 +779,8 @@ export class MemoryCore {
         const s = command.setting;
         if (s.type === "askJournal") {
           this.settings.askJournal = s.value;
+        } else if (s.type === "meetingInstructions") {
+          this.settings.meetingInstructions = s.value?.trim() || null;
         } else if (s.type === "weekStart") {
           if (s.value < 0 || s.value > 6) fail("invalid", `week start ${s.value} isn't a weekday (0-6)`);
           this.settings.weekStart = s.value;
@@ -720,7 +800,18 @@ export class MemoryCore {
       case "askStatus":
         return {
           type: "askStatus",
-          status: { signedIn: true, available: true, message: null, reason: null, model: "Memory", semantic: false, embeddingModel: null, indexing: 0, pageScope: true },
+          status: {
+            signedIn: true,
+            available: true,
+            message: null,
+            reason: null,
+            model: this.ai.defaultChat().name,
+            modelRef: this.ai.defaultChat().ref,
+            semantic: false,
+            embeddingModel: null,
+            indexing: 0,
+            pageScope: true,
+          },
         };
       case "conversations":
         return {
@@ -756,7 +847,7 @@ export class MemoryCore {
         this.conversations = this.conversations.filter((c) => c.id !== command.id);
         return { type: "done" };
       case "ask":
-        this.ask(command.request, command.conversation, command.question, command.page ?? null);
+        this.ask(command.request, command.conversation, command.question, command.page ?? null, command.model ?? null);
         return { type: "done" };
       case "cancelAsk":
         this.asking.delete(command.request);
@@ -865,6 +956,9 @@ export class MemoryCore {
         // As in the core, only an open page takes edits.
         if (!this.open.has(command.page)) fail("pageNotOpen", `page ${command.page} isn't open`);
         return { type: "edited", outcome: this.edit(command.page, command.edits) };
+      default:
+        // The AI commands, answered by `this.ai` above.
+        fail("unsupported", `${command.type} isn't here`);
     }
   }
 

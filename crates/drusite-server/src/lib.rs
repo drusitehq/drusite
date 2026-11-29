@@ -4,6 +4,7 @@
 //! pgvector, and any S3-compatible store; nothing else.
 
 pub mod account;
+pub mod ai;
 pub mod app;
 pub mod ask;
 pub mod attachments;
@@ -14,6 +15,7 @@ pub mod db;
 pub mod health;
 pub mod keys;
 pub mod mcp;
+pub mod meetings;
 pub mod policy;
 pub mod publish;
 pub mod search;

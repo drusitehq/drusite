@@ -19,10 +19,12 @@ class AuthenticateArgs: Decodable {
 }
 
 /// The iOS half of the Drusite plugin: the device key in the Secure Enclave, signing in with
-/// ASWebAuthenticationSession, and a keyboard without WKWebView's accessory bar.
+/// ASWebAuthenticationSession, recording meetings (`MeetingRecorder.swift`), and a keyboard
+/// without WKWebView's accessory bar.
 class DrusitePlugin: Plugin, ASWebAuthenticationPresentationContextProviding {
   private var session: ASWebAuthenticationSession?
   private var pending: Invoke?
+  let meetings = MeetingRecorder()
 
   /// Swiping in from the left edge goes back, as in Notion's and other iOS apps: the app keeps
   /// its pages and what's open over them (sheets, menus, Settings sections) in the webview's

@@ -155,13 +155,45 @@ fn sse(events: Vec<String>) -> axum::response::Response {
 
 async fn openai_chat(
     State(seen): State<Seen>,
+    headers: axum::http::HeaderMap,
     Json(body): Json<Value>,
 ) -> axum::response::Response {
-    seen.0.lock().unwrap().push(body.clone());
+    // What it was sent, with the key it came with.
+    let mut kept = body.clone();
+    kept["_auth"] = json!(
+        headers
+            .get("authorization")
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or("")
+    );
+    seen.0.lock().unwrap().push(kept);
     let user = body["messages"].as_array().unwrap().last().unwrap()["content"]
         .as_str()
         .unwrap()
         .to_owned();
+    // Asked to write meeting notes: answers with their JSON, from what it was told.
+    let system = body["messages"][0]["content"].as_str().unwrap_or("");
+    if system.contains("meeting notes") {
+        let summary = json!({
+            "title": "Budget review",
+            "summary": [format!("They talked it through. Heard: {}", user.lines().nth(1).unwrap_or(""))],
+            "decisions": ["Keep the budget"],
+            "actions": ["Sam: send the draft by Friday"],
+            "attendees": ["Sam", "Speaker 1"],
+        });
+        let text = format!("```json\n{summary}\n```");
+        return sse(vec![
+            format!(
+                "data: {}\n\n",
+                json!({"choices": [{"delta": {"content": text}}]})
+            ),
+            format!(
+                "data: {}\n\n",
+                json!({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+            ),
+            "data: [DONE]\n\n".to_owned(),
+        ]);
+    }
     // Thinks first, as Qwen on SGLang does, split awkwardly.
     let mut text = "<think>Which source? Maybe 1.</think>\n\n".to_owned();
     text.push_str(&fake_answer(&user));
@@ -256,10 +288,73 @@ async fn embeddings(Json(body): Json<Value>) -> Json<Value> {
     Json(json!({ "data": data }))
 }
 
+/// The models the fake OpenAI-compatible endpoint lists, as a gateway in front of several
+/// would.
+async fn models() -> Json<Value> {
+    Json(json!({ "object": "list", "data": [
+        { "id": "fake-qwen", "object": "model" },
+        { "id": "fake-big", "object": "model" },
+        { "id": "vendor/fake-gem", "object": "model" },
+        { "id": "fake-small", "object": "model" },
+        { "id": "fake-embedding-3", "object": "model" },
+        { "id": "fake-whisper-1", "object": "model" },
+    ]}))
+}
+
+/// A fake Whisper server: one segment per five seconds of the WAV it's sent.
+async fn transcriptions(body: axum::body::Bytes) -> Json<Value> {
+    let text = String::from_utf8_lossy(&body);
+    assert!(
+        text.contains("name=\"model\"\r\n\r\nfake-whisper-1"),
+        "{}",
+        &text[..200.min(text.len())]
+    );
+    let wav = body.windows(4).position(|w| w == b"RIFF").unwrap();
+    let samples = (body.len() - wav - 44) / 2;
+    let secs = samples as f64 / 16_000.0;
+    let segments: Vec<Value> = (0..)
+        .map(|i| f64::from(i) * 5.0)
+        .take_while(|&t| t < secs - 0.5)
+        .enumerate()
+        .map(|(i, t)| json!({ "start": t, "end": (t + 5.0).min(secs), "text": format!(" Line {} about the budget.", i + 1) }))
+        .collect();
+    Json(json!({ "text": "…", "segments": segments }))
+}
+
+/// A WAV: a tone (someone talking, as far as the audio code can tell) for `secs`.
+fn spoken(secs: u32) -> Vec<u8> {
+    let rate = 16_000u32;
+    let samples: Vec<i16> = (0..rate * secs)
+        .map(|i| {
+            ((f64::from(i) / f64::from(rate) * 300.0 * std::f64::consts::TAU).sin() * 8000.0) as i16
+        })
+        .collect();
+    let mut out = Vec::new();
+    let data = (samples.len() * 2) as u32;
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data.to_le_bytes());
+    for s in samples {
+        out.extend_from_slice(&s.to_le_bytes());
+    }
+    out
+}
+
 /// The fake providers: `/v1` OpenAI-compatible, `/anthropic/v1`, `/google/v1beta`.
 async fn fake_providers() -> (Url, Seen) {
     let seen = Seen::default();
     let app = Router::new()
+        .route("/v1/models", axum::routing::get(models))
+        .route("/v1/audio/transcriptions", post(transcriptions))
         .route("/v1/embeddings", post(embeddings))
         .route("/v1/chat/completions", post(openai_chat))
         .route("/anthropic/v1/messages", post(anthropic_chat))
@@ -449,13 +544,29 @@ impl Device {
         question: &str,
         page: Option<PageId>,
     ) -> Result<Answer, (u16, Value)> {
+        self.ask_with(server, conversation, question, page, None)
+            .await
+    }
+
+    /// [`Self::ask_within`], with a model picked.
+    async fn ask_with(
+        &self,
+        server: &Url,
+        conversation: Option<&str>,
+        question: &str,
+        page: Option<PageId>,
+        model: Option<&str>,
+    ) -> Result<Answer, (u16, Value)> {
         let ws = self.workspace();
         let r = self
             .request(
                 "POST",
                 server,
                 &format!("api/v1/workspaces/{ws}/ask"),
-                Some(json!({ "conversation": conversation, "question": question, "today": "2026-11-27", "page": page })),
+                Some(json!({
+                    "conversation": conversation, "question": question, "today": "2026-11-27",
+                    "page": page, "model": model,
+                })),
             )
             .await;
         let status = r.status().as_u16();
@@ -951,7 +1062,12 @@ async fn words_only_without_embeddings_and_unavailable_without_chat() {
     let (_, status) = device.json("GET", &bare.url, "api/v1/ask", None).await;
     assert_eq!(status["available"], false);
     assert_eq!(status["reason"], "no_chat_model");
-    assert!(status["message"].as_str().unwrap().contains("[ask.chat]"));
+    assert!(
+        status["message"]
+            .as_str()
+            .unwrap()
+            .contains("Settings › AI")
+    );
     for _ in 0..50 {
         match device.ask(&bare.url, None, "flour?").await {
             Err((403, _)) => tokio::time::sleep(Duration::from_millis(200)).await, // not synced yet
@@ -1231,4 +1347,571 @@ async fn a_question_from_a_page_keeps_to_it_and_the_pages_inside() {
         .await
         .unwrap();
     assert_eq!(pages_of(&office_only), HashSet::from([office.to_string()]));
+}
+
+/// Asks until the question is answered: the workspace has to sync to the server first.
+async fn ask_synced(
+    device: &Device,
+    server: &Url,
+    conversation: Option<&str>,
+    question: &str,
+    model: Option<&str>,
+) -> Answer {
+    for _ in 0..50 {
+        match device
+            .ask_with(server, conversation, question, None, model)
+            .await
+        {
+            Err((403, _)) => tokio::time::sleep(Duration::from_millis(200)).await,
+            Err(e) => panic!("{e:?}"),
+            Ok(a) => return a,
+        }
+    }
+    panic!("never synced");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn models_come_from_the_config_and_the_account() {
+    logs();
+    let (base, seen) = fake_providers().await;
+    let v1 = base.join("v1").unwrap().to_string();
+    let Some(server) = serve(
+        "openai-compatible",
+        None,
+        &base,
+        &[
+            ("DRUSITE__AI__PROVIDERS__LAB__NAME", "Home lab"),
+            ("DRUSITE__AI__PROVIDERS__LAB__BASE_URL", &v1),
+            (
+                "DRUSITE__AI__PROVIDERS__LAB__MODELS",
+                r#"["fake-big", "fake-whisper-1"]"#,
+            ),
+            ("DRUSITE__AI__ACCOUNTS__REACH", "any"),
+        ],
+    )
+    .await
+    else {
+        return;
+    };
+    let user = account(&server.state, "models-ai@example.com").await;
+    let device = Device::new(&server.state, user).await;
+    device.page("Pantry", &["The flour is in the blue tin."]);
+    device.connect(&server.url);
+
+    // The config's providers, and the server's defaults.
+    let (code, ai) = device.json("GET", &server.url, "api/v1/ai", None).await;
+    assert_eq!(code, 200, "{ai}");
+    let server_ids: Vec<&str> = ai["server"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(server_ids, ["ask", "lab"]);
+    assert_eq!(ai["server"][1]["name"], "Home lab");
+    assert_eq!(ai["server"][1]["models"][1]["usedFor"], "transcription");
+    assert_eq!(ai["serverDefaults"]["chat"], "server:ask/fake-qwen");
+    assert_eq!(
+        ai["serverDefaults"]["transcription"],
+        "server:lab/fake-whisper-1"
+    );
+    assert_eq!(ai["account"], json!([]));
+
+    // A server model, picked for one question.
+    let a = ask_synced(
+        &device,
+        &server.url,
+        None,
+        "Where is the flour?",
+        Some("server:lab/fake-big"),
+    )
+    .await;
+    assert_eq!(a.one("started")["model"], "server:lab/fake-big");
+    assert_eq!(a.one("done")["modelRef"], "server:lab/fake-big");
+    assert_eq!(seen.chats().last().unwrap()["model"], "fake-big");
+
+    // A provider in the account: the key is sealed, and only its last characters come back.
+    let key = "sk-test-key-9f3a7c";
+    let (code, saved) = device
+        .json(
+            "POST",
+            &server.url,
+            "api/v1/ai/providers",
+            Some(json!({ "kind": "openai-compatible", "name": "My gateway", "baseUrl": v1, "apiKey": key })),
+        )
+        .await;
+    assert_eq!(code, 201, "{saved}");
+    assert!(!saved.to_string().contains(key));
+    assert_eq!(saved["provider"]["keyHint"], "…3a7c");
+    let id = saved["provider"]["id"].as_str().unwrap().to_owned();
+    let sealed: Vec<u8> = {
+        let mut tx = server.state.db().as_system().await.unwrap();
+        sqlx::query_scalar("SELECT api_key FROM ai_providers WHERE id = $1::uuid")
+            .bind(&id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap()
+    };
+    assert!(!sealed.windows(key.len()).any(|w| w == key.as_bytes()));
+
+    // Its list, then which of it shows in Ask.
+    let (code, listed) = device
+        .json(
+            "GET",
+            &server.url,
+            &format!("api/v1/ai/providers/{id}/models"),
+            None,
+        )
+        .await;
+    assert_eq!(code, 200, "{listed}");
+    let uses: Vec<(&str, &str)> = listed["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["id"].as_str().unwrap(), m["usedFor"].as_str().unwrap()))
+        .collect();
+    assert!(uses.contains(&("vendor/fake-gem", "chat")));
+    assert!(uses.contains(&("fake-embedding-3", "embeddings")));
+    assert!(uses.contains(&("fake-whisper-1", "transcription")));
+    let (code, _) = device
+        .json(
+            "PUT",
+            &server.url,
+            &format!("api/v1/ai/providers/{id}/models"),
+            Some(json!([
+                { "id": "vendor/fake-gem", "name": "Fake Gem", "usedFor": "chat" },
+                { "id": "hand-added", "usedFor": "chat", "manual": true },
+            ])),
+        )
+        .await;
+    assert_eq!(code, 204);
+
+    // Asked with it: the key reaches the provider, and the chat remembers the model.
+    let gem = format!("account:{id}/vendor/fake-gem");
+    let a = ask_synced(
+        &device,
+        &server.url,
+        None,
+        "Where is the flour?",
+        Some(&gem),
+    )
+    .await;
+    assert_eq!(a.one("started")["modelName"], "Fake Gem");
+    let sent = seen.chats().last().unwrap().clone();
+    assert_eq!(sent["model"], "vendor/fake-gem");
+    assert_eq!(sent["_auth"], format!("Bearer {key}"));
+    let chat = a.conversation();
+    let ws = device.workspace();
+    let (_, conversation) = device
+        .json(
+            "GET",
+            &server.url,
+            &format!("api/v1/workspaces/{ws}/conversations/{chat}"),
+            None,
+        )
+        .await;
+    assert_eq!(conversation["model"], gem.as_str());
+    assert_eq!(conversation["messages"][1]["model"], "Fake Gem");
+    assert_eq!(conversation["messages"][1]["modelRef"], gem.as_str());
+    // A follow-up without a model keeps the chat's.
+    let a = ask_synced(&device, &server.url, Some(&chat), "And the sugar?", None).await;
+    assert_eq!(a.one("started")["model"], gem.as_str());
+
+    // Unticked, it's gone: the next answer says so and uses the default.
+    device
+        .json(
+            "PUT",
+            &server.url,
+            &format!("api/v1/ai/providers/{id}/models"),
+            Some(json!([])),
+        )
+        .await;
+    let a = ask_synced(&device, &server.url, Some(&chat), "Flour?", None).await;
+    assert_eq!(a.one("started")["model"], "server:ask/fake-qwen");
+    assert_eq!(
+        a.one("notice")["text"],
+        "Fake Gem isn't available any more, so this answer uses Fake Qwen."
+    );
+
+    // Someone else can't use it, or see it.
+    let other = account(&server.state, "other-ai@example.com").await;
+    let stranger = Device::new(&server.state, other).await;
+    let (_, theirs) = stranger.json("GET", &server.url, "api/v1/ai", None).await;
+    assert_eq!(theirs["account"], json!([]));
+    let (code, _) = stranger
+        .json(
+            "GET",
+            &server.url,
+            &format!("api/v1/ai/providers/{id}/models"),
+            None,
+        )
+        .await;
+    assert_eq!(code, 404);
+
+    // A new address drops the key: it goes only where it was saved for.
+    let (code, moved) = device
+        .json(
+            "PATCH",
+            &server.url,
+            &format!("api/v1/ai/providers/{id}"),
+            Some(json!({ "kind": "openai-compatible", "name": "My gateway", "baseUrl": format!("{v1}/") })),
+        )
+        .await;
+    assert_eq!(code, 200, "{moved}");
+    assert_eq!(moved["keyDropped"], true);
+    assert_eq!(moved["provider"]["keyHint"], Value::Null);
+
+    // Choices: a default per feature, checked against what it's for.
+    let (code, _) = device
+        .json(
+            "PUT",
+            &server.url,
+            "api/v1/ai/choices/chat",
+            Some(json!({ "model": "server:lab/fake-big" })),
+        )
+        .await;
+    assert_eq!(code, 204);
+    let (_, status) = device.json("GET", &server.url, "api/v1/ask", None).await;
+    assert_eq!(status["modelRef"], "server:lab/fake-big");
+    let (code, refused) = device
+        .json(
+            "PUT",
+            &server.url,
+            "api/v1/ai/choices/transcription",
+            Some(json!({ "model": "server:lab/fake-big" })),
+        )
+        .await;
+    assert_eq!(code, 400);
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("doesn't take audio")
+    );
+
+    // Typed addresses are checked, with the fix named.
+    let (code, bad) = device
+        .json(
+            "POST",
+            &server.url,
+            "api/v1/ai/providers",
+            Some(json!({ "kind": "openai-compatible", "baseUrl": "https//ai.example.com/v1" })),
+        )
+        .await;
+    assert_eq!(code, 400);
+    assert_eq!(
+        bad["message"],
+        "The address is missing a colon after https. Did you mean https://ai.example.com/v1?"
+    );
+
+    // Deleted, it's gone.
+    let r = device
+        .request(
+            "DELETE",
+            &server.url,
+            &format!("api/v1/ai/providers/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(r.status().as_u16(), 204);
+    assert!(!logs_contain(key));
+    assert_no_secrets_logged();
+}
+
+fn logs_contain(text: &str) -> bool {
+    String::from_utf8_lossy(&logs().lock().unwrap()).contains(text)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_server_calls_only_public_addresses_for_accounts() {
+    let (base, _) = fake_providers().await;
+    let Some(server) = serve("openai-compatible", None, &base, &[]).await else {
+        return;
+    };
+    let user = account(&server.state, "reach@example.com").await;
+    let device = Device::new(&server.state, user).await;
+    for address in [
+        base.join("v1").unwrap().to_string(),
+        "http://10.0.0.5:4000/v1".to_owned(),
+        "http://gateway.ai.svc:4000/v1".to_owned(),
+    ] {
+        let (code, refused) = device
+            .json(
+                "POST",
+                &server.url,
+                "api/v1/ai/providers",
+                Some(json!({ "kind": "openai-compatible", "baseUrl": address })),
+            )
+            .await;
+        assert_eq!(code, 400, "{address}");
+        assert!(
+            refused["message"]
+                .as_str()
+                .unwrap()
+                .contains("public addresses"),
+            "{refused}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_model_gets_the_notes_and_saves_its_answer() {
+    logs();
+    let (base, seen) = fake_providers().await;
+    let Some(server) = serve("openai-compatible", None, &base, &[]).await else {
+        return;
+    };
+    let user = account(&server.state, "device-ai@example.com").await;
+    let device = Device::new(&server.state, user).await;
+    device.page("Garden", &["The tomatoes go in the south bed."]);
+    device.connect(&server.url);
+    let ws = device.workspace();
+    let model = "device:0190c3a4-0000-7000-8000-000000000001/llama3.2:3b";
+    let mut context = Value::Null;
+    for _ in 0..50 {
+        let (code, body) = device
+            .json(
+                "POST",
+                &server.url,
+                &format!("api/v1/workspaces/{ws}/ask/context"),
+                Some(json!({ "question": "Where do the tomatoes go?", "model": model, "host": "localhost" })),
+            )
+            .await;
+        if code == 403 {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            continue;
+        }
+        assert_eq!(code, 200, "{body}");
+        if body["sources"].as_array().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(200)).await; // not indexed yet
+            continue;
+        }
+        context = body;
+        break;
+    }
+    assert!(context["system"].as_str().unwrap().contains("notes"));
+    let turn = context["messages"].as_array().unwrap().last().unwrap()["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(turn.contains("tomatoes"));
+    // The server sent nothing to any provider itself.
+    assert!(seen.chats().is_empty());
+
+    let chat = context["conversation"].as_str().unwrap();
+    let (code, saved) = device
+        .json(
+            "POST",
+            &server.url,
+            &format!("api/v1/workspaces/{ws}/conversations/{chat}/answers"),
+            Some(json!({
+                "question": context["message"],
+                "text": "In the south bed [1]. Also [7].",
+                "model": model,
+                "modelName": "llama3.2:3b",
+            })),
+        )
+        .await;
+    assert_eq!(code, 200, "{saved}");
+    assert_eq!(saved["cited"], json!([1]));
+    let (_, conversation) = device
+        .json(
+            "GET",
+            &server.url,
+            &format!("api/v1/workspaces/{ws}/conversations/{chat}"),
+            None,
+        )
+        .await;
+    assert_eq!(conversation["model"], model);
+    let answer = &conversation["messages"][1];
+    assert_eq!(answer["model"], "llama3.2:3b");
+    assert_eq!(answer["sources"][0]["n"], 1);
+    // The record says the notes went to the device, for its provider.
+    let (provider, host): (String, String) = {
+        let mut tx = server.state.db().as_system().await.unwrap();
+        sqlx::query_as("SELECT provider, host FROM ai_audit WHERE user_id = $1 AND feature = 'ask'")
+            .bind(user.as_uuid())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap()
+    };
+    assert_eq!((provider.as_str(), host.as_str()), ("device", "localhost"));
+    // A device's model can't be asked to answer on the server.
+    let (code, _) = device
+        .ask_with(&server.url, None, "tomatoes?", None, Some(model))
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(code, 400);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recording_becomes_a_meeting_page() {
+    logs();
+    let (base, _seen) = fake_providers().await;
+    let v1 = base.join("v1").unwrap().to_string();
+    let Some(server) = serve(
+        "openai-compatible",
+        None,
+        &base,
+        &[
+            ("DRUSITE__AI__PROVIDERS__LAB__BASE_URL", &v1),
+            (
+                "DRUSITE__AI__PROVIDERS__LAB__MODELS",
+                r#"["fake-whisper-1"]"#,
+            ),
+        ],
+    )
+    .await
+    else {
+        return;
+    };
+    let meetings = drusite_server::meetings::spawn_worker(server.state.clone());
+    let user = account(&server.state, "meetings@example.com").await;
+    let device = Device::new(&server.state, user).await;
+    let (page, _) = device.page("Meeting, 28 Nov 2026, 14:05", &["Ask about the budget"]);
+    device.connect(&server.url);
+    let ws = device.workspace();
+
+    // The recording, uploaded as the page's attachment.
+    let audio = spoken(12);
+    let blob = blake3::hash(&audio).to_hex().to_string();
+    let url = server
+        .url
+        .join(&format!("api/v1/workspaces/{ws}/attachments/{blob}"))
+        .unwrap();
+    for _ in 0..50 {
+        let proof =
+            drusite_core::auth::proof(&device.key, "PUT", &url, Some(&device.access), now())
+                .unwrap();
+        let r = reqwest::Client::new()
+            .put(url.clone())
+            .header("authorization", format!("DPoP {}", device.access))
+            .header("dpop", proof)
+            .body(audio.clone())
+            .send()
+            .await
+            .unwrap();
+        if r.status().is_success() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    // A device's model can't be asked of the server; a chat model can't transcribe.
+    let start = |transcription: &str| {
+        json!({
+            "blob": blob, "name": "meeting.wav", "mime": "audio/wav",
+            "transcription": transcription, "summaries": "server:ask/fake-qwen",
+        })
+    };
+    let path = format!("api/v1/workspaces/{ws}/meetings/{page}/transcribe");
+    let (code, body) = device
+        .json("POST", &server.url, &path, Some(start("device:x/whisper")))
+        .await;
+    assert_eq!(code, 400, "{body}");
+    let (code, body) = device
+        .json(
+            "POST",
+            &server.url,
+            &path,
+            Some(start("server:ask/fake-qwen")),
+        )
+        .await;
+    assert_eq!(code, 400, "{body}");
+    assert!(
+        body["message"]
+            .as_str()
+            .unwrap()
+            .contains("doesn't take audio")
+    );
+
+    let mut started = false;
+    for _ in 0..50 {
+        let (code, _) = device
+            .json(
+                "POST",
+                &server.url,
+                &path,
+                Some(start("server:lab/fake-whisper-1")),
+            )
+            .await;
+        if code == 202 {
+            started = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(started, "the job never started");
+
+    // The job runs; the page fills.
+    let mut state = Value::Null;
+    for _ in 0..100 {
+        let (_, s) = device
+            .json(
+                "GET",
+                &server.url,
+                &format!("api/v1/workspaces/{ws}/meetings/{page}"),
+                None,
+            )
+            .await;
+        if s["state"] == "done" || s["state"] == "failed" {
+            state = s;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert_eq!(state["state"], "done", "{state}");
+    let text = {
+        let mut tx = server.state.db().as_system().await.unwrap();
+        let doc = drusite_server::sync::store::load(&server.state, &mut tx, *page.as_uuid())
+            .await
+            .unwrap()
+            .unwrap();
+        tx.commit().await.unwrap();
+        let p = drusite_crdt::Page::load_all(&doc.parts()).unwrap();
+        p.blocks()
+            .unwrap()
+            .iter()
+            .map(|b| b.text())
+            .collect::<Vec<_>>()
+    };
+    let all = text.join("\n");
+    // The person's own line stayed; the summary used the transcript; three lines for 12 s.
+    assert!(all.contains("Ask about the budget"), "{all}");
+    assert!(all.contains("They talked it through."), "{all}");
+    assert!(all.contains("Sam: send the draft by Friday"), "{all}");
+    assert!(all.contains("00:00 Line 1 about the budget."), "{all}");
+    assert!(all.contains("00:10 Line 3 about the budget."), "{all}");
+    assert!(
+        all.contains("Transcribed by fake-whisper-1 · Summarised by Fake Qwen"),
+        "{all}"
+    );
+    // The title the summary suggested replaced the made-up one.
+    let ws_doc = {
+        let mut tx = server.state.db().as_system().await.unwrap();
+        let doc = drusite_server::sync::store::load(
+            &server.state,
+            &mut tx,
+            uuid::Uuid::parse_str(&ws).unwrap(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        tx.commit().await.unwrap();
+        drusite_crdt::Workspace::load_all(&doc.parts()).unwrap()
+    };
+    assert_eq!(ws_doc.title(page).unwrap(), "Budget review");
+    // The record says what went where, without the text.
+    let features: Vec<String> = {
+        let mut tx = server.state.db().as_system().await.unwrap();
+        sqlx::query_scalar("SELECT feature FROM ai_audit WHERE user_id = $1 ORDER BY at")
+            .bind(user.as_uuid())
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap()
+    };
+    assert_eq!(features, ["transcription", "summary"]);
+    meetings.abort();
+    assert_no_secrets_logged();
 }

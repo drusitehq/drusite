@@ -200,6 +200,93 @@ pub enum Command {
         chat_model: Option<String>,
         embedding_model: Option<String>,
     },
+    /// Which of a device provider's models show in Ask, and models added by hand.
+    SetAiModels {
+        provider: String,
+        models: Vec<AiModel>,
+    },
+    /// The AI on the server: its own providers, this account's, and the account's choices.
+    /// Answered with [`Response::AccountAi`].
+    AccountAi,
+    /// Adds a provider to the account (`id` none) or changes one; its key is kept on the
+    /// server. A `None` key keeps the one already saved; an empty one removes it. Answered with
+    /// [`Response::AccountAiProviderSaved`].
+    SaveAccountAiProvider {
+        id: Option<String>,
+        kind: AiKind,
+        name: String,
+        base_url: Option<String>,
+        api_key: Option<String>,
+    },
+    DeleteAccountAiProvider {
+        id: String,
+    },
+    /// What a server or account provider lists now. Answered with [`Response::AiModels`].
+    AccountAiModels {
+        provider: String,
+    },
+    /// Which of an account provider's models show in Ask, and models added by hand.
+    SetAccountAiModels {
+        provider: String,
+        models: Vec<AiModel>,
+    },
+    /// *Test connection* for a server or account provider, run by the server. Answered with
+    /// [`Response::AiCheck`].
+    TestAccountAiProvider {
+        provider: String,
+        chat_model: Option<String>,
+        embedding_model: Option<String>,
+    },
+    /// The model a feature starts with, as `place:provider/model`, synced with the account.
+    SetAiChoice {
+        feature: AiTask,
+        model: Option<String>,
+    },
+    /// A new meeting: a row of the meetings database (made on first use) titled `title`, dated
+    /// `at`, with Summary, Notes and Transcript tabs. Answered with [`Response::MeetingStarted`].
+    StartMeeting {
+        title: String,
+        at: drusite_model::database::DateTime,
+    },
+    /// Adds a meeting's recording (base64) to the top of its Transcript tab, as an attachment.
+    /// Answered with [`Response::Attachment`].
+    AttachMeetingAudio {
+        page: PageId,
+        name: String,
+        mime: String,
+        data: String,
+    },
+    /// Adds a meeting's recording from a file on this device (one the app's recorder wrote), as
+    /// [`Command::AttachMeetingAudio`] does from base64. Answered with [`Response::Attachment`].
+    /// The apps only take files from their recordings folder, and delete them once kept.
+    AttachMeetingRecording {
+        page: PageId,
+        path: String,
+        name: String,
+        mime: String,
+    },
+    /// What a meeting is doing, in its row's Status: "Recording", "Uploading 40%", ….
+    SetMeetingStatus {
+        page: PageId,
+        status: Option<String>,
+    },
+    /// Transcribes and summarises a meeting's recording with these models (as
+    /// `place:provider/model`): on the server for server and account models, here for a
+    /// device's. Both run in the same place. Answered with [`Response::Done`] once started;
+    /// progress shows in the row's Status.
+    TranscribeMeeting {
+        page: PageId,
+        blob: String,
+        name: String,
+        mime: String,
+        transcription: String,
+        summaries: String,
+        language: Option<String>,
+    },
+    /// Stops transcribing a meeting.
+    StopMeeting {
+        page: PageId,
+    },
     /// Whether Ask your notes works with this device's server, and with what. Answered with
     /// [`Response::AskStatus`].
     AskStatus,
@@ -229,6 +316,10 @@ pub enum Command {
         /// where [`AskStatus::page_scope`] says the server can.
         #[serde(default)]
         page: Option<PageId>,
+        /// The model to answer with, as `place:provider/model`; the chat's, or the default,
+        /// when none.
+        #[serde(default)]
+        model: Option<String>,
     },
     /// Stops following an answer. The server still finishes and saves it.
     CancelAsk {
@@ -427,8 +518,10 @@ pub struct AskStatus {
     pub message: Option<String>,
     /// `not_signed_in`, `unreachable`, `disabled`, `search_off`, `no_chat_model`, `old_server`.
     pub reason: Option<String>,
-    /// The chat model's name.
+    /// The name of the model a new chat starts with.
     pub model: Option<String>,
+    /// That model, as `place:provider/model`. Older servers leave it out.
+    pub model_ref: Option<String>,
     /// Whether meaning is searched too (the server has an embedding model).
     pub semantic: bool,
     /// The server's embedding model, when it has one.
@@ -478,6 +571,8 @@ pub struct AskMessage {
     /// The sources it cites (answers only).
     pub sources: Vec<AskSource>,
     pub model: Option<String>,
+    /// The model, as `place:provider/model` (answers only; older servers leave it out).
+    pub model_ref: Option<String>,
     /// Why the answer stopped short, if it did.
     pub error: Option<String>,
     /// Unix milliseconds.
@@ -490,6 +585,8 @@ pub struct AskMessage {
 pub struct Conversation {
     pub id: String,
     pub title: String,
+    /// The model it was last answered with, as `place:provider/model`.
+    pub model: Option<String>,
     pub messages: Vec<AskMessage>,
 }
 
@@ -506,7 +603,12 @@ pub enum AskUpdate {
         conversation: String,
         title: String,
         message: String,
+        /// What answers it, as `place:provider/model`, and its name.
+        model: Option<String>,
+        model_name: Option<String>,
     },
+    /// The model asked for can't answer, and which one does instead, in a sentence.
+    Notice { text: String },
     /// The blocks the answer may cite, by number.
     Sources { sources: Vec<AskSource> },
     /// More of the answer.
@@ -516,6 +618,7 @@ pub enum AskUpdate {
         message: Option<String>,
         cited: Vec<u32>,
         model: Option<String>,
+        model_ref: Option<String>,
     },
     /// It stopped; what came before is saved.
     Failed { message: String },
@@ -583,6 +686,8 @@ pub struct AiProvider {
     pub base_url: Option<String>,
     /// The key's last four characters, when there is one.
     pub key_hint: Option<String>,
+    /// The models it shows in Ask, and models added by hand.
+    pub models: Vec<AiModel>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -598,7 +703,86 @@ pub struct AiModel {
     pub id: String,
     pub name: Option<String>,
     /// Whether it looks like an embedding model.
+    #[serde(default)]
     pub embeddings: bool,
+    /// What it's for, as the provider says or its name suggests; people can change it.
+    #[serde(default = "AiUse::chat")]
+    pub used_for: AiUse,
+    /// Added by hand rather than listed by the provider.
+    #[serde(default)]
+    pub manual: bool,
+}
+
+/// What a model is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum AiUse {
+    Chat,
+    Embeddings,
+    Transcription,
+    /// Images, speech, moderation: listed, not offered for anything.
+    Other,
+}
+
+impl AiUse {
+    pub const fn chat() -> Self {
+        Self::Chat
+    }
+}
+
+/// A feature that starts with a model of the account's choosing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum AiTask {
+    Chat,
+    Summaries,
+    Transcription,
+}
+
+impl AiTask {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Chat => "chat",
+            Self::Summaries => "summaries",
+            Self::Transcription => "transcription",
+        }
+    }
+}
+
+/// A provider in the server's config, for everyone signed in to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerAiProvider {
+    pub id: String,
+    pub name: String,
+    pub kind: AiKind,
+    pub models: Vec<AiModel>,
+}
+
+/// The model each feature starts with, as `place:provider/model`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiChoices {
+    pub chat: Option<String>,
+    pub summaries: Option<String>,
+    pub transcription: Option<String>,
+}
+
+/// The AI on the server, as this account sees it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountAi {
+    pub signed_in: bool,
+    /// Why the server's AI couldn't be read, if it couldn't.
+    pub message: Option<String>,
+    pub server: Vec<ServerAiProvider>,
+    /// The account's own providers, keys kept on the server.
+    pub account: Vec<AiProvider>,
+    /// Whether the server lets people add providers to their account, and private addresses.
+    pub accounts_enabled: bool,
+    pub accounts_private: bool,
+    pub choices: AiChoices,
+    pub server_defaults: AiChoices,
 }
 
 /// One step of *Test connection*.
@@ -753,6 +937,10 @@ pub struct Settings {
     pub week_start: u8,
     /// Whether Ask your notes may read journal entries. Off unless switched on.
     pub ask_journal: bool,
+    /// The database meetings are rows of. Made with the first meeting.
+    pub meetings_parent: Option<PageId>,
+    /// Extra instructions for meeting summaries ("Use British spelling").
+    pub meeting_instructions: Option<String>,
 }
 
 impl Default for Settings {
@@ -762,6 +950,8 @@ impl Default for Settings {
             journal_template: None,
             week_start: 1,
             ask_journal: false,
+            meetings_parent: None,
+            meeting_instructions: None,
         }
     }
 }
@@ -774,6 +964,7 @@ pub enum Setting {
     JournalTemplate(Option<PageId>),
     WeekStart(u8),
     AskJournal(bool),
+    MeetingInstructions(Option<String>),
 }
 
 /// One change to a page, as the editor makes it.
@@ -905,6 +1096,17 @@ pub enum Response {
     },
     AiProviderSaved {
         provider: AiProvider,
+    },
+    AccountAi {
+        ai: AccountAi,
+    },
+    MeetingStarted {
+        page: PageInfo,
+    },
+    AccountAiProviderSaved {
+        provider: AiProvider,
+        /// The saved key was removed because the address changed.
+        key_dropped: bool,
     },
     AiModels {
         models: Vec<AiModel>,

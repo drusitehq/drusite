@@ -20,7 +20,9 @@ COPY . .
 # The commit the image is built from, which the server logs next to its version.
 ARG DRUSITE_COMMIT
 ENV DRUSITE_COMMIT=${DRUSITE_COMMIT}
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+# Each stage has its own registry cache: the server and the WebAssembly core build at the same
+# time, and two cargos unpacking the same crate into one shared cache collide ("File exists").
+RUN --mount=type=cache,id=cargo-registry-server,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked --package drusite-server \
     && install -D target/release/drusite-server /out/drusite-server
@@ -36,7 +38,7 @@ RUN apt-get update \
     && rustup component add llvm-tools
 WORKDIR /src
 COPY . .
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,id=cargo-registry-wasm,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/version = |"/, ""); print; exit }' Cargo.lock) \
     && cargo install wasm-bindgen-cli --version "$version" --locked \

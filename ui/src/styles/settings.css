@@ -79,6 +79,9 @@
 .settings-page {
   flex: 1;
   min-width: 0;
+  /* On a phone the page stacks in a column: without this it grows to its content's height and
+     the window clips it, so a long section (AI) can't be scrolled. */
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -257,6 +260,11 @@ p.set-desc {
   margin-left: auto;
 }
 
+/* The name and address keep a readable width: on a phone the buttons go under them instead. */
+.ai-provider .list-row-text {
+  flex-basis: 200px;
+}
+
 .ai-check {
   list-style: none;
   margin: 0 0 var(--space-2) var(--space-8);
@@ -288,24 +296,135 @@ p.set-desc {
   color: var(--text-3);
 }
 
-.ai-feature-row {
+.ai-default-row {
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-6);
 }
 
-.ai-feature {
+.ai-default {
   display: flex;
+  align-items: center;
   gap: var(--space-2);
   flex: 0 1 340px;
   min-width: 0;
 }
 
-.ai-feature > .select {
-  flex: 0 0 140px;
+.ai-default > .model-button {
+  flex: 1;
 }
 
-.ai-feature > .input {
+/* Where a provider runs, after its name: Server, Account, This device. */
+.ai-place {
+  margin-left: var(--space-1);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+
+.ai-server-models {
+  color: var(--text-3);
+}
+
+.ai-models-toggle {
+  align-self: flex-start;
+  font-size: var(--text-sm);
+}
+
+.ai-keep {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.ai-keep legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+  font-weight: 500;
+}
+
+.ai-keep label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row);
+}
+
+.field-note {
+  min-height: 1.2em;
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+
+.field-note.field-error {
+  color: var(--danger);
+}
+
+/* A provider's models: Show in Ask, and what each is for. */
+.ai-models {
+  margin: 0 0 var(--space-3) var(--space-8);
+}
+
+.ai-models-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.ai-models-search {
+  flex: 0 1 240px;
+}
+
+.ai-models-gap {
   flex: 1;
+}
+
+.ai-models-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.ai-models-add .input {
+  flex: 1 1 160px;
+}
+
+.ai-models-add .select {
+  flex: 0 0 150px;
+}
+
+.ai-models-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.ai-model-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row);
+}
+
+.ai-model-show {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ai-model-id {
+  color: var(--text-3);
+  font-size: var(--text-xs);
 }
 
 .code-copy {
@@ -432,8 +551,10 @@ p.set-desc {
     color: var(--text-2);
   }
 
+  /* On a phone the list is its own screen, with no section beside it: none of its rows is
+     current, so each keeps the card's background (Account & sync, the default section, lost it). */
   .settings-nav-row.current {
-    background: transparent;
+    background: var(--bg-elevated);
   }
 
   .settings-nav-chevron {
@@ -470,8 +591,12 @@ p.set-desc {
     max-width: 100%;
   }
 
-  .ai-feature {
+  .ai-default {
     flex: 1 1 100%;
+  }
+
+  .ai-models {
+    margin-left: 0;
   }
 }
 
@@ -502,4 +627,20 @@ p.set-desc {
 .notion-unmapped ul {
   margin: var(--space-2) 0 0;
   padding-left: var(--space-5);
+}
+
+.ai-instructions {
+  flex: 0 1 340px;
+  min-width: 0;
+  height: auto;
+  padding: var(--space-2);
+  resize: vertical;
+  font: inherit;
+}
+
+/* On a phone the box goes under its label, as the model pickers do. */
+@media (max-width: 700px) {
+  .ai-instructions {
+    flex: 1 1 100%;
+  }
 }

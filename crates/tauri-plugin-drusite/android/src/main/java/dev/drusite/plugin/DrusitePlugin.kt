@@ -48,16 +48,24 @@ class SignArgs {
 }
 
 @InvokeArg
+class RecordArgs {
+  lateinit var path: String
+}
+
+@InvokeArg
 class AuthenticateArgs {
   lateinit var url: String
   lateinit var scheme: String
 }
 
 /// The Android half of the Drusite plugin: the device key and the store key in the Android
-/// Keystore, signing in through the browser, and the local-network permission.
+/// Keystore, signing in through the browser, the local-network permission, and recording
+/// meetings (`MeetingRecorder.kt`).
 @TauriPlugin(
   permissions = [
-    Permission(strings = ["android.permission.ACCESS_LOCAL_NETWORK"], alias = "localNetwork")
+    Permission(strings = ["android.permission.ACCESS_LOCAL_NETWORK"], alias = "localNetwork"),
+    Permission(strings = ["android.permission.RECORD_AUDIO"], alias = "microphone"),
+    Permission(strings = ["android.permission.POST_NOTIFICATIONS"], alias = "notifications"),
   ]
 )
 class DrusitePlugin(private val activity: Activity) : Plugin(activity) {
@@ -204,6 +212,98 @@ class DrusitePlugin(private val activity: Activity) : Plugin(activity) {
   private fun localNetworkAnswered(invoke: Invoke) {
     invoke.resolve(
       JSObject().put("granted", getPermissionState("localNetwork") == PermissionState.GRANTED))
+  }
+
+  // ---- Recording meetings ----
+
+  private var recordPath: String? = null
+
+  /// Starts recording to `path`, asking for the microphone (and, from Android 13, to show the
+  /// "Recording meeting" notification) the first time.
+  @Command
+  fun startRecording(invoke: Invoke) {
+    val args = invoke.parseArgs(RecordArgs::class.java)
+    recordPath = args.path
+    val wanted = mutableListOf<String>()
+    if (getPermissionState("microphone") != PermissionState.GRANTED) wanted += "microphone"
+    if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) {
+      wanted += "notifications"
+    }
+    if (wanted.isEmpty()) {
+      beginRecording(invoke, args.path)
+    } else {
+      requestPermissionForAliases(wanted.toTypedArray(), invoke, "recordingAnswered")
+    }
+  }
+
+  @PermissionCallback
+  private fun recordingAnswered(invoke: Invoke) {
+    val path = recordPath
+    if (getPermissionState("microphone") != PermissionState.GRANTED || path == null) {
+      invoke.reject(
+        "Drusite can't use the microphone. Allow it in Settings › Apps › Drusite › Permissions › Microphone.")
+      return
+    }
+    // Without the notification permission it still records; the notification just stays in
+    // the task manager.
+    beginRecording(invoke, path)
+  }
+
+  private fun beginRecording(invoke: Invoke, path: String) {
+    try {
+      MeetingRecorder.start(activity.applicationContext, path)
+      invoke.resolve(
+        JSObject().put("device", microphoneName(activity)).put("computerSound", false))
+    } catch (e: Exception) {
+      invoke.reject(e.message ?: "The microphone couldn't start.")
+    }
+  }
+
+  @Command
+  fun recordingStatus(invoke: Invoke) {
+    val outside = MeetingRecorder.stoppedOutside
+    val ret = JSObject()
+      .put("recording", MeetingRecorder.recording || outside != null)
+      .put("seconds", outside?.second ?: MeetingRecorder.seconds)
+      .put("level", MeetingRecorder.level())
+      .put("paused", MeetingRecorder.paused)
+      .put("interrupted", false)
+      .put("stopped", outside != null)
+      .put("device", microphoneName(activity))
+    MeetingRecorder.problem?.let { ret.put("problem", it) }
+    invoke.resolve(ret)
+  }
+
+  @Command
+  fun pauseRecording(invoke: Invoke) {
+    MeetingRecorder.pause(activity.applicationContext)
+    invoke.resolve()
+  }
+
+  @Command
+  fun resumeRecording(invoke: Invoke) {
+    try {
+      MeetingRecorder.resume(activity.applicationContext)
+      invoke.resolve()
+    } catch (e: Exception) {
+      invoke.reject("The recording couldn't go on: ${e.message}")
+    }
+  }
+
+  @Command
+  fun stopRecording(invoke: Invoke) {
+    val finished = MeetingRecorder.stop(activity.applicationContext)
+    if (finished == null) {
+      invoke.reject("Nothing is being recorded.")
+    } else {
+      invoke.resolve(JSObject().put("path", finished.first).put("seconds", finished.second))
+    }
+  }
+
+  @Command
+  fun discardRecording(invoke: Invoke) {
+    MeetingRecorder.discard(activity.applicationContext)
+    invoke.resolve()
   }
 
   // ---- Signing in ----

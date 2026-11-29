@@ -94,6 +94,56 @@ pub(crate) enum Dialect {
     Google,
 }
 
+/// What a model is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Use {
+    Chat,
+    Embeddings,
+    Transcription,
+    /// Images, speech, moderation and the like: listed, but not offered for anything here.
+    Other,
+}
+
+impl Use {
+    /// A guess from a model's ID, for providers that don't say. Names guess wrong sometimes,
+    /// so people can change it.
+    pub fn guess(id: &str) -> Self {
+        let id = id.to_ascii_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| id.contains(w));
+        if looks_like_embeddings(&id) {
+            Self::Embeddings
+        } else if has(&[
+            "whisper",
+            "transcribe",
+            "-stt",
+            "stt-",
+            "speech-to-text",
+            "parakeet",
+            "canary-",
+        ]) {
+            Self::Transcription
+        } else if has(&[
+            "tts",
+            "dall-e",
+            "gpt-image",
+            "imagen",
+            "moderation",
+            "realtime",
+            "rerank",
+            "-image",
+            "veo-",
+            "sora",
+            "babbage",
+            "davinci-00",
+        ]) {
+            Self::Other
+        } else {
+            Self::Chat
+        }
+    }
+}
+
 /// A model a provider offers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Model {
@@ -104,6 +154,8 @@ pub struct Model {
     /// Whether it looks like an embedding model. Google says so; for the others it's a guess
     /// from the name.
     pub embeddings: bool,
+    /// What it's for, as far as the provider says or its name suggests.
+    pub used_for: Use,
 }
 
 /// One configured provider.
@@ -170,6 +222,23 @@ impl Provider {
 
     pub fn base(&self) -> &Url {
         &self.base
+    }
+
+    /// The same provider one `/v1` deeper, when its address doesn't end in one: most
+    /// OpenAI-compatible servers answer there.
+    pub fn v1_variant(&self) -> Option<Self> {
+        let path = self.base.path().trim_end_matches('/');
+        if path.ends_with("/v1") || path.ends_with("/v1beta") {
+            return None;
+        }
+        let mut base = self.base.clone();
+        base.set_path(&format!("{path}/v1"));
+        Some(Self {
+            http: self.http.clone(),
+            kind: self.kind,
+            base,
+            key: self.key.clone(),
+        })
     }
 
     /// `path` under the base address.
@@ -249,6 +318,7 @@ impl Provider {
                             id: m["id"].as_str()?.to_owned(),
                             name: m["display_name"].as_str().map(str::to_owned),
                             embeddings: false,
+                            used_for: Use::Chat,
                         })
                     })
                     .collect()
@@ -262,9 +332,11 @@ impl Provider {
                     .iter()
                     .filter_map(|m| {
                         let id = m["id"].as_str()?.to_owned();
+                        let used_for = Use::guess(&id);
                         Some(Model {
-                            embeddings: looks_like_embeddings(&id),
+                            embeddings: used_for == Use::Embeddings,
                             name: m["name"].as_str().map(str::to_owned),
+                            used_for,
                             id,
                         })
                     })
@@ -299,10 +371,22 @@ impl Provider {
                 if !embeddings && !methods.contains(&"generateContent") && !methods.is_empty() {
                     continue;
                 }
+                let id = name.strip_prefix("models/").unwrap_or(name).to_owned();
+                let used_for = if embeddings {
+                    Use::Embeddings
+                } else {
+                    match Use::guess(&id) {
+                        // Gemini's own models take audio in generateContent; the name decides
+                        // nothing else here.
+                        Use::Embeddings | Use::Transcription => Use::Chat,
+                        other => other,
+                    }
+                };
                 out.push(Model {
-                    id: name.strip_prefix("models/").unwrap_or(name).to_owned(),
+                    id,
                     name: m["displayName"].as_str().map(str::to_owned),
                     embeddings,
+                    used_for,
                 });
             }
             match v["nextPageToken"].as_str() {
@@ -319,7 +403,7 @@ fn list<'a>(v: &'a serde_json::Value, field: &str) -> Result<&'a Vec<serde_json:
         .ok_or_else(|| AiError::Malformed(format!("no “{field}” list of models")))
 }
 
-fn looks_like_embeddings(id: &str) -> bool {
+pub(crate) fn looks_like_embeddings(id: &str) -> bool {
     let id = id.to_ascii_lowercase();
     id.contains("embed") || id.contains("bge-") || id.contains("e5-") || id.contains("minilm")
 }
@@ -367,5 +451,27 @@ mod tests {
             serde_json::to_string(&Kind::OpenAiCompatible).ok(),
             Some("\"openai-compatible\"".to_owned())
         );
+    }
+
+    #[test]
+    fn uses_are_guessed_from_names() {
+        for (id, want) in [
+            ("gpt-5", Use::Chat),
+            ("claude-sonnet-5-5", Use::Chat),
+            ("text-embedding-3-small", Use::Embeddings),
+            ("qwen3-embedding-4b", Use::Embeddings),
+            ("BAAI/bge-m3", Use::Embeddings),
+            ("whisper-1", Use::Transcription),
+            ("Systran/faster-whisper-large-v3", Use::Transcription),
+            ("gpt-4o-transcribe", Use::Transcription),
+            ("gpt-4o-mini-transcribe-diarize", Use::Transcription),
+            ("tts-1-hd", Use::Other),
+            ("dall-e-3", Use::Other),
+            ("omni-moderation-latest", Use::Other),
+            ("gemini/gemini-3.5-flash", Use::Chat),
+            ("llama3.2:3b", Use::Chat),
+        ] {
+            assert_eq!(Use::guess(id), want, "{id}");
+        }
     }
 }

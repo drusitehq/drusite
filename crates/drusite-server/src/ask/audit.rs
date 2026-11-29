@@ -83,6 +83,43 @@ pub async fn begin(conn: &mut PgConnection, call: &Call<'_>) -> Result<Uuid, sql
     Ok(id)
 }
 
+/// A call a device makes to a provider kept on it: the server found the blocks, and records
+/// that they went to the device for its provider.
+#[derive(Debug)]
+pub struct DeviceCall<'a> {
+    pub workspace: Uuid,
+    pub user: Uuid,
+    /// The provider's host, as the device says.
+    pub host: &'a str,
+    pub model: &'a str,
+    pub blocks: serde_json::Value,
+    pub items: usize,
+    pub chars: usize,
+}
+
+pub async fn begin_device(
+    conn: &mut PgConnection,
+    call: &DeviceCall<'_>,
+) -> Result<Uuid, sqlx::Error> {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO ai_audit (id, workspace_id, user_id, feature, provider, host, model, blocks,
+             items, chars, outcome)
+         VALUES ($1, $2, $3, 'ask', 'device', $4, $5, $6, $7, $8, 'sent-to-device')",
+    )
+    .bind(id)
+    .bind(call.workspace)
+    .bind(call.user)
+    .bind(call.host)
+    .bind(call.model)
+    .bind(&call.blocks)
+    .bind(clamp(call.items))
+    .bind(clamp(call.chars))
+    .execute(&mut *conn)
+    .await?;
+    Ok(id)
+}
+
 /// Records how a call went.
 pub async fn finish(
     state: &AppState,

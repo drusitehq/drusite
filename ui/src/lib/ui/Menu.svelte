@@ -1,5 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- A popover menu of actions, opened from `anchor`. Arrow keys move, Enter runs, Escape closes. -->
+<!--
+  A popover menu of actions, opened from `anchor`. Arrow keys move, Enter runs, Escape closes.
+  It opens with nothing lit, as native menus do: the pointer or the first arrow key lights one.
+-->
 <script lang="ts" module>
   import type { IconName } from "../icons/icons";
 
@@ -40,7 +43,8 @@
   } = $props();
 
   let menu: HTMLElement;
-  let active = $state(0);
+  /** The item lit, or -1 for none. */
+  let active = $state(-1);
   let place = $state<Place>({ top: 0, left: 0 });
 
   // The anchor as it was when the menu opened: the prop can go away once the menu closes.
@@ -77,8 +81,9 @@
   }
 
   function key(e: KeyboardEvent) {
+    // From nothing lit, Down lights the first item and Up the last.
     if (e.key === "ArrowDown") active = (active + 1) % items.length;
-    else if (e.key === "ArrowUp") active = (active - 1 + items.length) % items.length;
+    else if (e.key === "ArrowUp") active = active < 0 ? items.length - 1 : (active - 1 + items.length) % items.length;
     else if (e.key === "Enter" || e.key === " ") run(active);
     else if (e.key === "Tab") close();
     else return;
@@ -108,6 +113,7 @@
       role="menuitem"
       tabindex="-1"
       onpointerenter={() => (active = i)}
+      onpointerleave={() => (active = -1)}
       onclick={() => run(i)}
     >
       {#if item.icon}<Icon name={item.icon} />{/if}

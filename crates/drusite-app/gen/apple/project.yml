@@ -45,6 +45,9 @@ targets:
       path: drusite-app_iOS/Info.plist
       properties:
         LSRequiresIPhoneOS: true
+        NSMicrophoneUsageDescription: Drusite records meetings you start, to turn them into a page.
+        # A meeting goes on recording with the screen locked.
+        UIBackgroundModes: [audio]
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:

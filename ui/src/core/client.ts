@@ -5,6 +5,7 @@
 // browser) is a `Transport`, chosen once at startup. Nothing else in the UI knows which.
 
 import type {
+  AccountAi,
   AccountStatus,
   AgentAccess,
   AgentSource,
@@ -14,6 +15,7 @@ import type {
   AiKind,
   AiModel,
   AiProvider,
+  AiTask,
   ApiError,
   AskStatus,
   BlockKind,
@@ -62,6 +64,66 @@ export function clock(): Clock {
 
 export type * from "./types";
 
+/** A recording that has started on the platform's recorder. */
+export interface NativeStarted {
+  id: string;
+  /** The microphone's name, for "No sound from …". */
+  device: string;
+  /** Whether the computer's sound is being recorded too. */
+  computerSound: boolean;
+  /** Something to say that didn't stop the recording (the computer's sound not allowed). */
+  problem?: string | null;
+}
+
+/** How a recording on the platform's recorder is going. */
+export interface NativeStatus {
+  recording: boolean;
+  /** Seconds recorded, pauses left out. */
+  seconds: number;
+  /** How loud it is now, 0 to 1. */
+  level: number;
+  paused: boolean;
+  /** Paused by the system: a phone call on iOS. */
+  interrupted?: boolean;
+  /** Stopped outside the app (the notification's Stop on Android): finish it. */
+  stopped?: boolean;
+  device?: string;
+  problem?: string | null;
+}
+
+/** A finished recording, a file on this device for `attachMeetingRecording`. */
+export interface NativeFinished {
+  id: string;
+  path: string;
+  seconds: number;
+  mime: string;
+}
+
+/** A recording left from before, not yet kept with its meeting. */
+export interface UnfinishedRecording extends NativeFinished {
+  /** Milliseconds since 1970. */
+  startedAt: number;
+  /** What the UI gave at the start. */
+  meta: string;
+}
+
+/** The apps' own meeting recorder, which goes on with the screen locked or the window hidden:
+ *  AVAudioRecorder on iOS, a foreground service on Android, cpal on desktops. */
+export interface NativeRecorder {
+  /** Whether it can mix in the computer's sound (desktops). */
+  abilities(): Promise<{ computerSound: boolean }>;
+  start(computerSound: boolean, meta: string): Promise<NativeStarted>;
+  /** Replaces the `meta` kept beside the recording being made. */
+  note(meta: string): Promise<void>;
+  status(): Promise<NativeStatus>;
+  pause(): Promise<void>;
+  resume(): Promise<void>;
+  stop(): Promise<NativeFinished>;
+  discard(): Promise<void>;
+  unfinished(): Promise<UnfinishedRecording[]>;
+  delete(id: string): Promise<void>;
+}
+
 /** Carries commands to the core and events back. */
 export interface Transport {
   call(command: Command): Promise<Response>;
@@ -74,6 +136,8 @@ export interface Transport {
   pickFile?: (title: string, extensions: string[]) => Promise<string | null>;
   /** The browser version: the server is the one the page came from, and signing in goes there. */
   web?: boolean;
+  /** The apps' native meeting recorder; the browser records with its own instead. */
+  recorder?: NativeRecorder;
 }
 
 /** A failed command, with the core's error code. */
@@ -96,6 +160,11 @@ export class CoreClient {
 
   subscribe(handler: (event: Event) => void): () => void {
     return this.transport.subscribe(handler);
+  }
+
+  /** The platform's meeting recorder, or null in the browser. */
+  get recorder(): NativeRecorder | null {
+    return this.transport.recorder ?? null;
   }
 
   private async call<T extends Response["type"]>(
@@ -238,6 +307,90 @@ export class CoreClient {
   /** Test connection: the models, then a tiny request to each model given. */
   async testAiProvider(provider: string, chatModel: string | null, embeddingModel: string | null): Promise<AiCheckStep[]> {
     return (await this.call({ type: "testAiProvider", provider, chatModel, embeddingModel }, "aiCheck")).steps;
+  }
+
+  /** Which of a device provider's models show in Ask, and models added by hand. */
+  async setAiModels(provider: string, models: AiModel[]): Promise<void> {
+    await this.call({ type: "setAiModels", provider, models }, "done");
+  }
+
+  /** The AI on the server: its own providers, this account's, and the account's choices. */
+  async accountAi(): Promise<AccountAi> {
+    return (await this.call({ type: "accountAi" }, "accountAi")).ai;
+  }
+
+  /** Adds a provider to the account (its key kept on the server) or changes one. */
+  async saveAccountAiProvider(p: {
+    id: string | null;
+    kind: AiKind;
+    name: string;
+    baseUrl: string | null;
+    apiKey: string | null;
+  }): Promise<{ provider: AiProvider; keyDropped: boolean }> {
+    const { provider, keyDropped } = await this.call({ type: "saveAccountAiProvider", ...p }, "accountAiProviderSaved");
+    return { provider, keyDropped };
+  }
+
+  async deleteAccountAiProvider(id: string): Promise<void> {
+    await this.call({ type: "deleteAccountAiProvider", id }, "done");
+  }
+
+  /** What a server or account provider lists now. */
+  async accountAiModels(provider: string): Promise<AiModel[]> {
+    return (await this.call({ type: "accountAiModels", provider }, "aiModels")).models;
+  }
+
+  async setAccountAiModels(provider: string, models: AiModel[]): Promise<void> {
+    await this.call({ type: "setAccountAiModels", provider, models }, "done");
+  }
+
+  /** Test connection for a server or account provider, run by the server. */
+  async testAccountAiProvider(provider: string, chatModel: string | null, embeddingModel: string | null): Promise<AiCheckStep[]> {
+    return (await this.call({ type: "testAccountAiProvider", provider, chatModel, embeddingModel }, "aiCheck")).steps;
+  }
+
+  /** The model a feature starts with, as `place:provider/model`, synced with the account. */
+  async setAiChoice(feature: AiTask, model: string | null): Promise<void> {
+    await this.call({ type: "setAiChoice", feature, model }, "done");
+  }
+
+  /** A new meeting: a row of the meetings database (made on first use) with its tabs. */
+  /** `at` is local, `YYYY-MM-DDTHH:MM`. */
+  async startMeeting(title: string, at: string): Promise<PageInfo> {
+    return (await this.call({ type: "startMeeting", title, at }, "meetingStarted")).page;
+  }
+
+  /** Puts a meeting's recording at the top of its Transcript tab. */
+  async attachMeetingAudio(page: PageId, name: string, mime: string, data: string): Promise<BlockKind> {
+    return (await this.call({ type: "attachMeetingAudio", page, name, mime, data }, "attachment")).kind;
+  }
+
+  /** Puts a recording the app's recorder made at the top of a meeting's Transcript tab, read
+   *  from its file (then deleted), rather than sent over as base64. */
+  async attachMeetingRecording(page: PageId, path: string, name: string, mime: string): Promise<BlockKind> {
+    return (await this.call({ type: "attachMeetingRecording", page, path, name, mime }, "attachment")).kind;
+  }
+
+  /** What a meeting is doing, in its row's Status. */
+  async setMeetingStatus(page: PageId, status: string | null): Promise<void> {
+    await this.call({ type: "setMeetingStatus", page, status }, "done");
+  }
+
+  /** Transcribes and summarises a meeting's recording: on the server, or on this device for its own models. */
+  async transcribeMeeting(m: {
+    page: PageId;
+    blob: string;
+    name: string;
+    mime: string;
+    transcription: string;
+    summaries: string;
+    language: string | null;
+  }): Promise<void> {
+    await this.call({ type: "transcribeMeeting", ...m }, "done");
+  }
+
+  async stopMeeting(page: PageId): Promise<void> {
+    await this.call({ type: "stopMeeting", page }, "done");
   }
 
   /** Asks for a folder; null if the person cancels or the platform can't. */
@@ -418,8 +571,9 @@ export class CoreClient {
     question: string,
     today: string | null,
     page: PageId | null = null,
+    model: string | null = null,
   ): Promise<void> {
-    await this.call({ type: "ask", request, conversation, question, today, page }, "done");
+    await this.call({ type: "ask", request, conversation, question, today, page, model }, "done");
   }
 
   /** Stops following an answer; the server still finishes and saves it. */

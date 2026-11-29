@@ -134,6 +134,8 @@ pub struct NewMessage<'a> {
     pub text: &'a str,
     pub sources: &'a [SourceRef],
     pub model: Option<&'a str>,
+    /// The model as `place:provider/model`, for an answer.
+    pub model_ref: Option<&'a str>,
     pub error: Option<&'a str>,
 }
 
@@ -146,8 +148,8 @@ pub async fn add_message(
     let sealed = seal(state, conn, m.ws, b"message", id, m.text).await?;
     sqlx::query(
         "INSERT INTO ask_messages (id, conversation_id, workspace_id, user_id, role, content,
-             sources, model, error)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+             sources, model, error, model_ref)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(id)
     .bind(m.conversation)
@@ -158,13 +160,90 @@ pub async fn add_message(
     .bind(serde_json::to_value(m.sources)?)
     .bind(m.model)
     .bind(m.error)
+    .bind(m.model_ref)
     .execute(&mut *conn)
     .await?;
-    sqlx::query("UPDATE ask_conversations SET updated_at = now() WHERE id = $1")
-        .bind(m.conversation)
+    // A conversation keeps the model it was last answered with.
+    sqlx::query(
+        "UPDATE ask_conversations SET updated_at = now(), model = coalesce($2, model)
+         WHERE id = $1",
+    )
+    .bind(m.conversation)
+    .bind(m.model_ref)
+    .execute(&mut *conn)
+    .await?;
+    Ok(id)
+}
+
+/// The sources found for a question, kept on the question for an answer a device writes.
+pub async fn question_sources(
+    conn: &mut PgConnection,
+    ws: Uuid,
+    conversation: Uuid,
+    message: Uuid,
+) -> Result<Option<Vec<SourceRef>>, sqlx::Error> {
+    let row: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT sources FROM ask_messages
+         WHERE id = $1 AND conversation_id = $2 AND workspace_id = $3 AND role = 'user'",
+    )
+    .bind(message)
+    .bind(conversation)
+    .bind(ws)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(row.map(|v| serde_json::from_value(v).unwrap_or_default()))
+}
+
+/// The model a conversation was last answered with, as `place:provider/model`.
+pub async fn model_of(
+    conn: &mut PgConnection,
+    ws: Uuid,
+    id: Uuid,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar::<_, Option<String>>(
+        "SELECT model FROM ask_conversations WHERE id = $1 AND workspace_id = $2",
+    )
+    .bind(id)
+    .bind(ws)
+    .fetch_optional(&mut *conn)
+    .await
+    .map(Option::flatten)
+}
+
+/// The name an earlier answer in the conversation showed a model by.
+pub async fn model_name(
+    conn: &mut PgConnection,
+    ws: Uuid,
+    id: Uuid,
+    model_ref: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar::<_, Option<String>>(
+        "SELECT model FROM ask_messages
+         WHERE conversation_id = $1 AND workspace_id = $2 AND model_ref = $3
+         ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(id)
+    .bind(ws)
+    .bind(model_ref)
+    .fetch_optional(&mut *conn)
+    .await
+    .map(Option::flatten)
+}
+
+/// Remembers the model picked for a conversation before it's answered.
+pub async fn set_model(
+    conn: &mut PgConnection,
+    ws: Uuid,
+    id: Uuid,
+    model: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE ask_conversations SET model = $3 WHERE id = $1 AND workspace_id = $2")
+        .bind(id)
+        .bind(ws)
+        .bind(model)
         .execute(&mut *conn)
         .await?;
-    Ok(id)
+    Ok(())
 }
 
 /// A message, opened. Its `Debug` leaves the text out.
@@ -174,6 +253,7 @@ pub struct Stored {
     pub text: String,
     pub sources: Vec<SourceRef>,
     pub model: Option<String>,
+    pub model_ref: Option<String>,
     pub error: Option<String>,
     pub at: OffsetDateTime,
 }
@@ -186,6 +266,7 @@ type MessageRow = (
     Option<String>,
     Option<String>,
     OffsetDateTime,
+    Option<String>,
 );
 
 /// A conversation's messages, oldest first.
@@ -196,7 +277,7 @@ pub async fn messages(
     conversation: Uuid,
 ) -> anyhow::Result<Vec<Stored>> {
     let rows: Vec<MessageRow> = sqlx::query_as(
-        "SELECT id, role, content, sources, model, error, created_at FROM ask_messages
+        "SELECT id, role, content, sources, model, error, created_at, model_ref FROM ask_messages
          WHERE conversation_id = $1 AND workspace_id = $2 ORDER BY created_at, id",
     )
     .bind(conversation)
@@ -204,13 +285,14 @@ pub async fn messages(
     .fetch_all(&mut *conn)
     .await?;
     let mut out = Vec::with_capacity(rows.len());
-    for (id, role, sealed, sources, model, error, at) in rows {
+    for (id, role, sealed, sources, model, error, at, model_ref) in rows {
         out.push(Stored {
             text: open(state, conn, ws, b"message", id, &sealed).await?,
             id,
             role,
             sources: serde_json::from_value(sources).unwrap_or_default(),
             model,
+            model_ref,
             error,
             at,
         });
@@ -299,6 +381,7 @@ pub(super) struct MessageView {
     text: String,
     sources: Vec<SourceView>,
     model: Option<String>,
+    model_ref: Option<String>,
     error: Option<String>,
     at: i64,
 }
@@ -308,6 +391,9 @@ pub(super) struct MessageView {
 pub(super) struct ConversationView {
     id: Uuid,
     title: String,
+    /// The model it was last answered with, as `place:provider/model`. Older servers leave it
+    /// out.
+    model: Option<String>,
     messages: Vec<MessageView>,
 }
 
@@ -323,6 +409,7 @@ pub(super) async fn get(
         .await?
         .ok_or(AskError::NotFound)?;
     let stored = messages(&state, &mut tx, ws, id).await?;
+    let model = model_of(&mut tx, ws, id).await?;
     let pages: HashMap<Uuid, String> = super::readable_pages(&state, &mut tx, ws)
         .await?
         .map(|r| r.pages)
@@ -346,6 +433,7 @@ pub(super) async fn get(
                 })
                 .collect(),
             model: m.model,
+            model_ref: m.model_ref,
             error: m.error,
             at: millis(m.at),
         })
@@ -353,6 +441,7 @@ pub(super) async fn get(
     Ok(Json(ConversationView {
         id,
         title,
+        model,
         messages,
     }))
 }

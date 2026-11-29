@@ -21,7 +21,8 @@ use crate::app::AppState;
 
 /// What the page may load and run.
 pub const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
-                       style-src 'self'; img-src 'self' data: blob:; font-src 'self'; \
+                       style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; \
+                       font-src 'self'; \
                        connect-src 'self'; worker-src 'self'; object-src 'none'; \
                        base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
@@ -111,4 +112,23 @@ async fn index(State(state): State<AppState>) -> Response {
 
 async fn service_worker(State(state): State<AppState>) -> Response {
     serve(file(&state, "sw.js"), "text/javascript; charset=utf-8").await
+}
+
+#[cfg(test)]
+mod tests {
+    /// Attachments (a meeting's recording, an image) are shown from `blob:` URLs.
+    #[test]
+    fn the_csp_lets_attachments_play_and_show() {
+        for directive in ["media-src", "img-src"] {
+            let value = super::CSP
+                .split(';')
+                .map(str::trim)
+                .find_map(|d| d.strip_prefix(directive))
+                .unwrap_or_default();
+            assert!(
+                value.split(' ').any(|s| s == "blob:"),
+                "{directive}: {value:?}"
+            );
+        }
+    }
 }

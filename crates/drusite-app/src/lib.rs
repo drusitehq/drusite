@@ -11,6 +11,9 @@
 //! than by the core, since they need the browser and the device's key store
 //! (`tauri-plugin-drusite`); the sync connection itself is [`drusite_core::account`]'s.
 //!
+//! Meetings are recorded natively (the plugin's recorders), reached from the UI through a second
+//! command, `recorder`; see [`recordings`].
+//!
 //! Environment, for benchmarks and tests:
 //! - `DRUSITE_DATA_DIR`: the folder holding the store, instead of the app's data folder.
 //! - `DRUSITE_BENCH_KEY_FILE`: the store key as hex, instead of the platform's key store. The
@@ -27,6 +30,8 @@ use drusite_core::{Core, StoreKey};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_drusite::DrusiteExt;
 use tokio::sync::OnceCell;
+
+mod recordings;
 
 /// The Tauri event the core's events are sent on.
 const EVENT: &str = "drusite://event";
@@ -54,6 +59,15 @@ struct AppState {
     /// phones runs on the main thread). Commands wait for it.
     ready: OnceCell<Ready>,
     ready_file: Option<PathBuf>,
+    recordings: recordings::Recordings,
+}
+
+/// The folder holding the store (and the recordings).
+fn data_dir(handle: &AppHandle) -> Result<PathBuf, String> {
+    match std::env::var_os("DRUSITE_DATA_DIR") {
+        Some(dir) => Ok(PathBuf::from(dir)),
+        None => handle.path().app_data_dir().map_err(|e| e.to_string()),
+    }
 }
 
 fn internal(message: impl std::fmt::Display) -> ApiError {
@@ -84,10 +98,7 @@ async fn open(handle: AppHandle) -> Result<Ready, ApiError> {
     let opening = handle.clone();
     let (core, key, device_name) = tauri::async_runtime::spawn_blocking(move || {
         let handle = opening;
-        let data_dir = match std::env::var_os("DRUSITE_DATA_DIR") {
-            Some(dir) => PathBuf::from(dir),
-            None => handle.path().app_data_dir().map_err(|e| e.to_string())?,
-        };
+        let data_dir = data_dir(&handle)?;
         let (store_key, device_key) = keys(&handle)?;
         let events = handle.clone();
         let core = Core::open(
@@ -278,6 +289,16 @@ impl Ready {
     }
 }
 
+/// Meetings being transcribed on this device, and how to stop each.
+fn meetings_running() -> &'static Mutex<
+    std::collections::HashMap<drusite_model::PageId, Arc<std::sync::atomic::AtomicBool>>,
+> {
+    static RUNNING: std::sync::OnceLock<
+        Mutex<std::collections::HashMap<drusite_model::PageId, Arc<std::sync::atomic::AtomicBool>>>,
+    > = std::sync::OnceLock::new();
+    RUNNING.get_or_init(Mutex::default)
+}
+
 /// The whole Core API, as one IPC command.
 #[tauri::command]
 async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Response, ApiError> {
@@ -337,28 +358,221 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
             question,
             today,
             page,
+            model,
         } => {
             let events = state.handle.clone();
-            ready
-                .supervisor
-                .ask(
-                    request,
-                    conversation,
-                    question,
-                    today,
-                    page,
-                    move |request, update| {
-                        emit(
-                            &events,
-                            Event::Ask {
-                                request: request.to_owned(),
-                                update,
-                            },
-                        );
+            let on_update = move |request: &str, update| {
+                emit(
+                    &events,
+                    Event::Ask {
+                        request: request.to_owned(),
+                        update,
                     },
+                );
+            };
+            let device = match model.as_deref().filter(|m| m.starts_with("device:")) {
+                Some(reference) => Some(
+                    ready
+                        .core
+                        .lock()
+                        .map_err(|_| internal("the core crashed earlier; restart Drusite"))?
+                        .device_model(reference)?,
+                ),
+                None => None,
+            };
+            let q = drusite_core::account::Question {
+                request,
+                conversation,
+                question,
+                today,
+                page,
+                model,
+            };
+            // A model on this device: the server finds the notes, this device asks it.
+            match device {
+                Some(device) => ready.supervisor.ask_device(q, device, on_update).await,
+                None => ready.supervisor.ask(q, on_update).await,
+            }
+            .map_err(account_error)?;
+            Ok(Response::Done)
+        }
+        Command::TranscribeMeeting {
+            page,
+            blob,
+            name,
+            mime,
+            transcription,
+            summaries,
+            language,
+        } => {
+            let device = |m: &str| m.starts_with("device:");
+            match (device(&transcription), device(&summaries)) {
+                // Both here: this device transcribes, and the app has to stay open.
+                (true, true) => {
+                    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    meetings_running()
+                        .lock()
+                        .map_err(|_| internal("meetings lock"))?
+                        .insert(page, Arc::clone(&stop));
+                    let core = Arc::clone(&ready.core);
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(error) = drusite_core::ai::transcribe_meeting(
+                            core,
+                            page,
+                            blob,
+                            name,
+                            mime,
+                            transcription,
+                            summaries,
+                            language,
+                            stop,
+                        )
+                        .await
+                        {
+                            eprintln!("transcribing a meeting here: {}", error.message);
+                        }
+                        if let Ok(mut running) = meetings_running().lock() {
+                            running.remove(&page);
+                        }
+                    });
+                }
+                (false, false) => ready
+                    .supervisor
+                    .transcribe_meeting(
+                        page,
+                        &blob,
+                        &name,
+                        &mime,
+                        &transcription,
+                        &summaries,
+                        language.as_deref(),
+                    )
+                    .await
+                    .map_err(account_error)?,
+                _ => {
+                    return Err(ApiError::new(
+                        ErrorCode::Invalid,
+                        "Choose both models from this device, or both from your server or account: they run in the same place.",
+                    ));
+                }
+            }
+            Ok(Response::Done)
+        }
+        // A recording from this app's recorder, read from its file; the file goes once kept.
+        Command::AttachMeetingRecording {
+            page,
+            path,
+            name,
+            mime,
+        } => {
+            let id = state.recordings.id_of(&path)?;
+            let core = Arc::clone(&ready.core);
+            // Reads the whole recording: off the async threads.
+            let response = tauri::async_runtime::spawn_blocking(move || {
+                core.lock()
+                    .map_err(|_| internal("the core crashed earlier; restart Drusite"))?
+                    .handle(Command::AttachMeetingRecording {
+                        page,
+                        path,
+                        name,
+                        mime,
+                    })
+            })
+            .await
+            .map_err(internal)??;
+            state.recordings.kept(&id);
+            Ok(response)
+        }
+        Command::StopMeeting { page } => {
+            let here = meetings_running()
+                .lock()
+                .map_err(|_| internal("meetings lock"))?
+                .remove(&page);
+            match here {
+                Some(stop) => stop.store(true, std::sync::atomic::Ordering::SeqCst),
+                None => ready
+                    .supervisor
+                    .stop_meeting(page)
+                    .await
+                    .map_err(account_error)?,
+            }
+            Ok(Response::Done)
+        }
+        Command::AccountAi => Ok(Response::AccountAi {
+            ai: ready.supervisor.account_ai().await,
+        }),
+        Command::SaveAccountAiProvider {
+            id,
+            kind,
+            name,
+            base_url,
+            api_key,
+        } => {
+            let (provider, key_dropped) = ready
+                .supervisor
+                .save_account_ai_provider(
+                    id.as_deref(),
+                    kind,
+                    &name,
+                    base_url.as_deref(),
+                    api_key.as_deref(),
                 )
                 .await
                 .map_err(account_error)?;
+            emit(&state.handle, Event::AiChanged);
+            Ok(Response::AccountAiProviderSaved {
+                provider,
+                key_dropped,
+            })
+        }
+        Command::DeleteAccountAiProvider { id } => {
+            ready
+                .supervisor
+                .delete_account_ai_provider(&id)
+                .await
+                .map_err(account_error)?;
+            emit(&state.handle, Event::AiChanged);
+            Ok(Response::Done)
+        }
+        Command::AccountAiModels { provider } => Ok(Response::AiModels {
+            models: ready
+                .supervisor
+                .account_ai_models(&provider)
+                .await
+                .map_err(account_error)?,
+        }),
+        Command::SetAccountAiModels { provider, models } => {
+            let models = drusite_core::ai::clean_models(models)?;
+            ready
+                .supervisor
+                .set_account_ai_models(&provider, &models)
+                .await
+                .map_err(account_error)?;
+            emit(&state.handle, Event::AiChanged);
+            Ok(Response::Done)
+        }
+        Command::TestAccountAiProvider {
+            provider,
+            chat_model,
+            embedding_model,
+        } => Ok(Response::AiCheck {
+            steps: ready
+                .supervisor
+                .test_account_ai_provider(
+                    &provider,
+                    chat_model.as_deref(),
+                    embedding_model.as_deref(),
+                )
+                .await
+                .map_err(account_error)?,
+        }),
+        Command::SetAiChoice { feature, model } => {
+            ready
+                .supervisor
+                .set_ai_choice(feature, model.as_deref())
+                .await
+                .map_err(account_error)?;
+            emit(&state.handle, Event::AiChanged);
             Ok(Response::Done)
         }
         Command::CancelAsk { request } => {
@@ -492,6 +706,15 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
     }
 }
 
+/// The meeting recorder: start, pause, stop, and recordings left unfinished.
+#[tauri::command]
+async fn recorder(
+    state: tauri::State<'_, AppState>,
+    call: recordings::Call,
+) -> Result<serde_json::Value, ApiError> {
+    state.recordings.call(&state.handle, call).await
+}
+
 /// The folder picker, on desktops; nothing on phones.
 #[cfg(desktop)]
 fn dialog() -> tauri::plugin::TauriPlugin<tauri::Wry> {
@@ -508,13 +731,15 @@ pub fn run() {
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_drusite::init())
         .plugin(dialog())
-        .invoke_handler(tauri::generate_handler![core])
+        .invoke_handler(tauri::generate_handler![core, recorder])
         .setup(|app| {
             let handle = app.handle().clone();
+            let folder = data_dir(&handle).unwrap_or_else(|_| std::env::temp_dir().join("drusite"));
             app.manage(AppState {
                 handle: handle.clone(),
                 ready: OnceCell::new(),
                 ready_file: std::env::var_os("DRUSITE_BENCH_READY_FILE").map(PathBuf::from),
+                recordings: recordings::Recordings::new(&folder),
             });
             // Start opening now rather than at the UI's first command.
             tauri::async_runtime::spawn(async move {
@@ -540,5 +765,48 @@ pub fn run() {
     if let Err(err) = result {
         eprintln!("drusite: {err}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every command the app registers (build.rs, `generate_handler!`) is let through the
+    /// isolation frame; one left out is refused before it reaches Rust.
+    #[test]
+    fn the_isolation_frame_lets_every_command_through() {
+        let isolation = include_str!("../isolation/index.js");
+        let build = include_str!("../build.rs");
+        let list = build
+            .split(".commands(&[")
+            .nth(1)
+            .and_then(|s| s.split(']').next())
+            .expect("build.rs lists the commands");
+        let commands: Vec<&str> = list
+            .split(',')
+            .map(|c| c.trim().trim_matches('"'))
+            .collect();
+        assert!(commands.contains(&"recorder"), "{commands:?}");
+        for command in commands {
+            assert!(
+                isolation.contains(&format!("\"{command}\",")),
+                "isolation/index.js doesn't let `{command}` through"
+            );
+        }
+    }
+
+    /// Attachments (a meeting's recording, an image) are shown from `blob:` URLs, which the
+    /// webview refuses unless the CSP lets them load.
+    #[test]
+    fn the_csp_lets_attachments_play_and_show() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
+        let csp = &conf["app"]["security"]["csp"];
+        for directive in ["media-src", "img-src"] {
+            let value = csp[directive].as_str().unwrap_or_default();
+            assert!(
+                value.split(' ').any(|s| s == "blob:"),
+                "{directive}: {value:?}"
+            );
+        }
     }
 }

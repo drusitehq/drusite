@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Desktops: a software device key, the browser, and a loopback redirect.
+//! Desktops: a software device key, the browser, a loopback redirect, and the meeting recorder.
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 use url::Url;
 
 use crate::{Error, Result};
+
+pub(crate) mod record;
 
 /// The device key. On macOS it is kept in the Keychain, this device only; it is a software key
 /// until the app is signed and can use the Secure Enclave.

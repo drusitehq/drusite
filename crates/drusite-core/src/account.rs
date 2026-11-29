@@ -34,8 +34,13 @@ use crate::engine::Core;
 use crate::sync::SyncError;
 use crate::sync::net::{self, NetError};
 
-mod ask;
+pub mod ai;
+pub(crate) mod ask;
 mod share;
+
+#[cfg(feature = "ai")]
+pub use ask::DeviceModel;
+pub use ask::Question;
 
 /// Refresh the access token when it has less than this left (or less than half its life, for
 /// tokens shorter than two minutes).
@@ -159,6 +164,11 @@ fn read<T: serde::de::DeserializeOwned>(
 ) -> Result<T, HttpError> {
     let mut response = response.map_err(|e| HttpError::Network(e.to_string()))?;
     let status = response.status();
+    if status == http::StatusCode::NO_CONTENT {
+        // Nothing to read: as JSON, `null`.
+        return serde_json::from_value(serde_json::Value::Null)
+            .map_err(|e| HttpError::Network(format!("unexpected answer: {e}")));
+    }
     if status.is_success() {
         return response
             .body_mut()

@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 
-import type { Transport } from "./client";
+import type { NativeRecorder, Transport } from "./client";
 import type { Command, Event, Response } from "./types";
 
 /** The Tauri event the core's events arrive on (see crates/drusite-app). */
@@ -31,8 +31,23 @@ const pickers: Pick<Transport, "pickFolder" | "pickFile"> = {
   },
 };
 
+/** The native meeting recorder (crates/drusite-app/src/recordings.rs). */
+const recorder: NativeRecorder = {
+  abilities: () => invoke("recorder", { call: { type: "abilities" } }),
+  start: (computerSound, meta) => invoke("recorder", { call: { type: "start", computerSound, meta } }),
+  note: (meta) => invoke("recorder", { call: { type: "note", meta } }),
+  status: () => invoke("recorder", { call: { type: "status" } }),
+  pause: () => invoke("recorder", { call: { type: "pause" } }),
+  resume: () => invoke("recorder", { call: { type: "resume" } }),
+  stop: () => invoke("recorder", { call: { type: "stop" } }),
+  discard: () => invoke("recorder", { call: { type: "discard" } }),
+  unfinished: () => invoke("recorder", { call: { type: "unfinished" } }),
+  delete: (id) => invoke("recorder", { call: { type: "delete", id } }),
+};
+
 export const tauriTransport: Transport = {
   ...(mobile ? {} : pickers),
+  recorder,
 
   call(command: Command): Promise<Response> {
     return invoke<Response>("core", { command });

@@ -83,3 +83,57 @@ test("dragging the sidebar's edge resizes it, within limits, and the width is ke
   await edge.click();
   await expect(sidebar).toBeHidden();
 });
+
+test("on a phone, every row of Settings' list is drawn the same", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.getByRole("button", { name: "Pages", exact: true }).last().click();
+  await fromAccountMenu(page, "Settings");
+  const rows = page.getByRole("navigation", { name: "Settings sections" }).locator(".settings-nav-row");
+  await expect(rows.first()).toHaveText(/Account & sync/);
+  // Account & sync, the section a desktop opens on, used to lose its card here.
+  const backgrounds = await rows.evaluateAll((all) => all.map((r) => getComputedStyle(r).backgroundColor));
+  expect(new Set(backgrounds).size, backgrounds.join(", ")).toBe(1);
+  expect(backgrounds[0]).not.toBe("rgba(0, 0, 0, 0)");
+});
+
+test("on a phone, a long Settings section scrolls, and its boxes go under their labels", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.getByRole("button", { name: "Pages", exact: true }).last().click();
+  await fromAccountMenu(page, "Settings");
+  await page.getByRole("navigation", { name: "Settings sections" }).getByText("AI", { exact: true }).click();
+  const body = page.locator(".settings-page-body");
+  await expect(body).toContainText("Extra instructions for summaries");
+  // The section is taller than the screen: its body scrolls, rather than the window clipping it.
+  const scrolled = await body.evaluate((b) => {
+    b.scrollTop = 200;
+    return b.scrollTop;
+  });
+  expect(scrolled).toBeGreaterThan(0);
+  // The instructions box takes the row's width under its label, not a sliver beside it.
+  const label = await page.locator("label[for='ai-instructions']").boundingBox();
+  const box = await page.locator("#ai-instructions").boundingBox();
+  expect(box!.y).toBeGreaterThanOrEqual(label!.y + label!.height);
+  expect(box!.width).toBeGreaterThan(300);
+});
+
+test("a menu opens with nothing lit, and the arrow keys light its items", async ({ page }) => {
+  const button = page.getByRole("button", { name: /^Account:/ });
+  const menu = page.getByRole("menu", { name: "Account" });
+  const lit = menu.locator(".menu-item.active");
+  await button.click();
+  await expect(menu).toBeVisible();
+  // Clicked open: no item is lit until the pointer or a key picks one.
+  await expect(lit).toHaveCount(0);
+  await page.keyboard.press("ArrowDown");
+  await expect(lit).toHaveText(/Settings/);
+  await page.keyboard.press("Escape");
+  await button.click();
+  // Up from nothing lights the last item.
+  await page.keyboard.press("ArrowUp");
+  await expect(lit).toHaveText(/Sign in to sync/);
+  await page.keyboard.press("ArrowDown");
+  await expect(lit).toHaveText(/Settings/);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+});

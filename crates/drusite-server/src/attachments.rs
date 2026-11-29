@@ -210,3 +210,31 @@ async fn download(
     )
         .into_response())
 }
+
+/// A workspace's file, read as `user` (row-level security decides): for the server's own jobs,
+/// such as transcribing a meeting's recording. None if there's no such file.
+pub async fn read(
+    state: &AppState,
+    user: drusite_model::UserId,
+    ws: Uuid,
+    blob: &str,
+) -> anyhow::Result<Option<Vec<u8>>> {
+    let Some(blob) = BlobId::parse(blob) else {
+        return Ok(None);
+    };
+    let mut tx = state.db().as_user(user).await?;
+    let Some((version, address)) = find_blob(state, &mut tx, ws, &blob).await? else {
+        return Ok(None);
+    };
+    let key = state
+        .keys()
+        .version(
+            &mut tx,
+            WorkspaceId::from_uuid(ws),
+            u32::try_from(version).unwrap_or(0),
+        )
+        .await?;
+    tx.commit().await?;
+    let address = BlobId::parse(&address).ok_or_else(|| anyhow::anyhow!("bad address"))?;
+    Ok(Some(state.blobs().get(&key, &address).await?.to_vec()))
+}

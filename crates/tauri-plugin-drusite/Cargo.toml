@@ -1,6 +1,6 @@
 [package]
 name = "tauri-plugin-drusite"
-description = "The platform side of the Drusite app: device keys, the store key, and signing in through the system browser."
+description = "The platform side of the Drusite app: device keys, the store key, signing in through the system browser, and recording meetings."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -19,6 +19,21 @@ tauri.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "io-util", "rt"] }
 url.workspace = true
+
+# Recording meetings on desktops: the microphone (and the computer's sound) through cpal, as
+# Ogg Opus.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+cpal.workspace = true
+drusite-audio = { workspace = true, features = ["encode"] }
+
+# PulseAudio (and PipeWire's PulseAudio server), spoken in pure Rust: it has the monitor
+# sources that carry the computer's sound.
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { workspace = true, features = ["pulseaudio"] }
+
+# The computer's sound on macOS.
+[target.'cfg(target_os = "macos")'.dependencies]
+screencapturekit.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }

@@ -217,6 +217,8 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     }
     let _indexer = drusite_server::search::spawn_indexer(state.clone());
     let _ask = drusite_server::ask::spawn_housekeeping(state.clone());
+    let _models = state.ai().catalog.spawn_refresher();
+    let _meetings = drusite_server::meetings::spawn_worker(state.clone());
     let listener = tokio::net::TcpListener::bind(listen)
         .await
         .with_context(|| format!("listening on {listen}"))?;
