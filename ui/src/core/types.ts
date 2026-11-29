@@ -220,6 +220,18 @@ model: string | null; modelName: string | null } |
 /**  It stopped; what came before is saved. */
 { type: "failed"; message: string };
 
+/**  Who made a version. */
+export type Author = {
+	name: string,
+	email: string | null,
+	/**  The device, when known ("MacBook", "This device"). */
+	device: string | null,
+	/**  This account. */
+	you: boolean,
+	/**  An agent acting for the person: its name. */
+	agent: string | null,
+};
+
 /**  A block as the editor sees it. */
 export type Block = {
 	id: BlockId,
@@ -276,6 +288,9 @@ size: number } |
  *  text of its own: the tab's name comes from `part`.
  */
 { type: "meetingSection"; part: MeetingPart };
+
+/**  How a block differs from the version before. */
+export type BlockStatus = "same" | "added" | "removed" | "changed" | "moved";
 
 /**  What one round of the Markdown bridge did. */
 export type BridgeRound = {
@@ -386,6 +401,59 @@ export type Command =
  *  only.
  */
 { type: "importFolder"; folder: string } | 
+/**
+ *  One call to the server's API, signed as this device: `path` is under `api/v1/`, and
+ *  `ws/…` is the open workspace's. `body` is JSON. Answered with [`Response::Api`] (the
+ *  server's JSON), or [`ErrorCode::Account`] with the server's words. Not in a core
+ *  without a server connection (the adapter answers it).
+ */
+{ type: "api"; method: string; path: string; body: string | null } | 
+/**
+ *  A page was looked at (in the foreground for a few seconds): noted for analytics, at most
+ *  once per page per 30 minutes, until the server has it. Answered with [`Response::Done`].
+ */
+{ type: "recordView"; page: PageId } | 
+/**  The views not sent to the server yet. Answered with [`Response::Views`]. */
+{ type: "pendingViews" } | 
+/**  The server has these views (their `id`s). */
+{ type: "viewsSent"; ids: number[] } | 
+/**
+ *  The workspaces on this device and in the account. Answered with
+ *  [`Response::Workspaces`].
+ */
+{ type: "listWorkspaces" } | 
+/**
+ *  Makes a new workspace on this device and opens it. Answered with
+ *  [`Response::Workspaces`].
+ */
+{ type: "createWorkspace"; name: string; icon: string } | 
+/**
+ *  Opens another workspace: [`Event::WorkspaceChanged`] follows, at once for one on this
+ *  device, once it arrives for one only on the server.
+ */
+{ type: "switchWorkspace"; workspace: WorkspaceId } | 
+/**  Renames the open workspace or changes its icon (`None` leaves it). */
+{ type: "updateWorkspace"; name: string | null; icon: string | null } | 
+/**
+ *  Deletes this device's copy of a workspace (not the open one); it stays on the server.
+ *  Refused while it has unsynced changes, unless `force`.
+ */
+{ type: "removeWorkspace"; workspace: WorkspaceId; force: boolean } | 
+/**
+ *  A page's versions, newest first, grouped by `window` seconds (0: every change).
+ *  Answered with [`Response::History`].
+ */
+{ type: "pageHistory"; page: PageId; window: number } | 
+/**
+ *  Version `version` of a page as it looked, with what changed since `compare` (another
+ *  version's ID) highlighted; nothing is highlighted without one. Answered with
+ *  [`Response::Version`].
+ */
+{ type: "pageVersion"; page: PageId; version: string; compare: string | null } | 
+/**  Puts a page back to how it was at `version`, as a new edit that history keeps. */
+{ type: "restoreVersion"; page: PageId; version: string } | 
+/**  Names a version of a page, or takes its name away (`None`). */
+{ type: "nameVersion"; page: PageId; version: string; name: string | null } | 
 /**
  *  Loads a page for editing. Answered with [`Response::Opened`]. Each open is matched by a
  *  [`Command::ClosePage`]; the page stays open until every view that opened it has closed it.
@@ -675,6 +743,13 @@ export type DateValue = {
 	end: string | null,
 };
 
+/**  A run of a block's text, and whether it was inserted or deleted. */
+export type DiffSpan = {
+	text: string,
+	/**  `same`, `ins` or `del`. */
+	op: string,
+};
+
 /**  One change to a page, as the editor makes it. */
 export type Edit = { type: "insertText"; block: BlockId; pos: number; text: string } | { type: "deleteText"; block: BlockId; pos: number; len: number } | { type: "format"; block: BlockId; start: number; end: number; mark: Mark; on: boolean } | 
 /**  Enter: the text after `pos` moves to a new block of kind `kind`. */
@@ -740,6 +815,15 @@ export type Event =
  *  The editor should replace what it shows with `view`.
  */
 { type: "pageReloaded"; view: PageView; reason: string } | 
+/**  Another workspace is open now: everything the UI shows of the old one is gone. */
+{ type: "workspaceChanged"; workspace: WorkspaceId } | 
+/**
+ *  The open workspace isn't this person's any more, so this device deleted its copy:
+ *  `reason` is `removed` (someone removed them) or `deleted` (its owner deleted it).
+ */
+{ type: "workspaceLost"; name: string; reason: string } | 
+/**  The list of workspaces changed (one made, renamed, removed, or the account's listed). */
+{ type: "workspacesChanged"; workspaces: WorkspaceInfo[] } | 
 /**  The account or sync status changed. */
 { type: "accountChanged"; status: AccountStatus } | 
 /**  The settings changed, here or on another device. */
@@ -752,6 +836,14 @@ export type Event =
 export type ExpiryChange = 
 /**  Unix milliseconds, in the future. */
 { type: "set"; at: number } | { type: "clear" };
+
+/**  A property (or a database's column, view or row value) that changed. */
+export type FieldChange = {
+	/**  What changed, in words ("Status", "The column Priority"). */
+	name: string,
+	old: string | null,
+	new: string | null,
+};
 
 /**  A file in a files property: one stored with the workspace, or a link. */
 export type FileRef = {
@@ -820,6 +912,27 @@ export type Grouping = {
 
 /**  Heading levels 1 to 3, as in Notion. Serialized as `"h1"`, `"h2"`, `"h3"`. */
 export type HeadingLevel = "h1" | "h2" | "h3";
+
+/**  The list of versions, newest first. */
+export type History = {
+	versions: HistoryVersion[],
+};
+
+/**  One version in the list. */
+export type HistoryVersion = {
+	id: string,
+	/**  When its last change was made, in Unix seconds; 0 when that isn't known. */
+	at: number,
+	author: Author | null,
+	/**  The devices its changes came from, when more than one or not this one. */
+	devices: string[],
+	kind: VersionKind,
+	named: VersionName | null,
+	/**  The page as it is now. */
+	current: boolean,
+	/**  How many changes it holds. */
+	changes: number,
+};
 
 /**  What an import made. */
 export type ImportReport = {
@@ -897,6 +1010,8 @@ export type PageInfo = {
 	properties: Property[],
 	/**  Shared to the web, as the workspace last heard from the server. */
 	published: boolean,
+	/**  Where it shows: for everyone in the workspace, private, or shared with some people. */
+	section: Section,
 };
 
 /**  What a page is for. */
@@ -942,6 +1057,14 @@ export type PageView = {
 };
 
 export type PasswordChange = { type: "set"; password: string } | { type: "clear" };
+
+/**  A view waiting to go to the server. */
+export type PendingView = {
+	id: number,
+	page: PageId,
+	/**  Unix milliseconds. (A plain number for TypeScript: never NaN.) */
+	at: number,
+};
 
 /**
  *  A person in a people property. Drusite's people are accounts on its server, named by email;
@@ -1011,7 +1134,9 @@ export type RelativeDay = "today" | "tomorrow" | "yesterday" | "oneWeekAgo" | "o
 /**  The core's answer to a [`Command`]. */
 export type Response = { type: "pages"; pages: PageInfo[] } | { type: "pageCreated"; page: PageInfo } | { type: "opened"; view: PageView } | { type: "edited"; outcome: EditOutcome } | { type: "account"; status: AccountStatus } | 
 /**  The journal entry for a day; `created` when it was made just now. */
-{ type: "journalDay"; page: PageInfo; created: boolean } | { type: "settings"; settings: Settings } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "attachment"; kind: BlockKind } | 
+{ type: "journalDay"; page: PageInfo; created: boolean } | { type: "settings"; settings: Settings } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "history"; history: History } | { type: "workspaces"; workspaces: WorkspaceInfo[] } | { type: "views"; views: PendingView[] } | 
+/**  The server's answer to [`Command::Api`], as JSON text. */
+{ type: "api"; body: string } | { type: "version"; version: VersionView } | { type: "attachment"; kind: BlockKind } | 
 /**  A file, in base64. */
 { type: "attachmentData"; data: string } | { type: "bridge"; status: BridgeStatus } | { type: "imported"; report: ImportReport } | { type: "agents"; local: LocalAgents; tokens: AgentToken[]; 
 /**  Newest first. */
@@ -1066,6 +1191,15 @@ export type SearchHit = {
 	block: BlockId | null,
 	snippet: SnippetPart[],
 };
+
+/**  Where a page shows in the sidebar. */
+export type Section = 
+/**  Every member sees it. */
+"workspace" | 
+/**  Only this person. */
+"private" | 
+/**  Some people: given to this person, or by them. */
+"shared";
 
 /**  A choice in a select, multi-select or status property. */
 export type SelectOption = {
@@ -1212,6 +1346,52 @@ export type Value = { type: "text"; value: string } | { type: "number"; value: n
 /**  A unique ID's number. */
 { type: "uniqueId"; value: number };
 
+/**  A block of a version, as shown with its changes. */
+export type VersionBlock = {
+	id: BlockId,
+	kind: BlockKind,
+	indent: number,
+	status: BlockStatus,
+	/**  What kind it was before, if that changed. */
+	wasKind: BlockKind | null,
+	spans: DiffSpan[],
+};
+
+/**  What kind of version it was. */
+export type VersionKind = { type: "edit" } | 
+/**  The page's first version. */
+{ type: "created" } | 
+/**  A version put back: when that version was made, in Unix seconds. */
+{ type: "restore"; from: number } | 
+/**  Imported: `notion`, `markdown`. */
+{ type: "import"; source: string } | 
+/**  Edited in the Markdown folder. */
+{ type: "folder" } | 
+/**  An agent's edit. */
+{ type: "agent" } | 
+/**  A meeting's transcript or summary. */
+{ type: "meeting" } | 
+/**  Changes made before Drusite recorded history: no time, no person. */
+{ type: "earlier" };
+
+/**  A version someone named. */
+export type VersionName = {
+	name: string,
+	by: string,
+};
+
+/**  A version as it looked, with what changed highlighted. */
+export type VersionView = {
+	id: string,
+	title: string,
+	/**  The title before, when it changed. */
+	oldTitle: string | null,
+	fields: FieldChange[],
+	blocks: VersionBlock[],
+	/**  How many changes are highlighted: changed blocks, the title and fields. */
+	changes: number,
+};
+
 /**  A view of a database: how it lays the rows out, which it shows, in what order, grouped how. */
 export type View = {
 	id: string,
@@ -1262,4 +1442,28 @@ export type ViewResult = {
 export type ViewSort = {
 	property: string,
 	descending: boolean,
+};
+
+/**
+ *  A workspace: one page tree and the pages in it.
+ * 
+ *  Serialized as the UUID's hyphenated string.
+ */
+export type WorkspaceId = string;
+
+/**  A workspace, as the switcher lists it. */
+export type WorkspaceInfo = {
+	id: WorkspaceId,
+	name: string,
+	/**  An emoji, or empty for the name's first letter. */
+	icon: string,
+	/**
+	 *  `owner`, `editor` or `viewer`, as the server last said; `None` for a workspace only on
+	 *  this device.
+	 */
+	role: string | null,
+	/**  This device has it. */
+	here: boolean,
+	/**  It's the one open. */
+	current: boolean,
 };

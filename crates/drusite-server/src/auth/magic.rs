@@ -62,7 +62,11 @@ async fn start(State(state): State<AppState>, Json(body): Json<StartBody>) -> Au
     let user = match &account {
         Some(a) if a.disabled => None,
         Some(a) => Some(Some(a.id)),
-        None if state.config().auth.self_signup => Some(None),
+        None if state.config().auth.self_signup
+            || crate::members::invited(&state, &email).await =>
+        {
+            Some(None)
+        }
         None => None,
     };
     if let Some(user) = user {

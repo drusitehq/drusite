@@ -644,3 +644,127 @@ p.set-desc {
     flex: 1 1 100%;
   }
 }
+
+/* ---- Workspace settings: General and Members (lib/workspaces/) ---- */
+
+.workspace-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-5) var(--space-5);
+}
+
+.workspace-form .field {
+  margin-bottom: 0;
+}
+
+.form-error {
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+.workspace-name-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.workspace-icon-input {
+  width: 56px;
+  text-align: center;
+}
+
+.inline-confirm {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.settings-problem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.settings-empty {
+  padding: var(--space-10) 0;
+}
+
+.invite-row {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.invite-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.invite-results {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.invite-link {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.invite-link .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.input.mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.member-row {
+  gap: var(--space-3);
+}
+
+.member-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  background: var(--accent-soft-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.member-role {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 700px) {
+  .invite-row,
+  .workspace-name-controls {
+    flex-wrap: wrap;
+  }
+}
+
+/* A boxed role menu beside the address field keeps to its own width. */
+.invite-row .select.boxed,
+.share-invite .select.boxed {
+  width: auto;
+  flex: none;
+  min-width: 120px;
+}

@@ -39,7 +39,11 @@ import type {
   ShareInfo,
   Span,
   TrashItem,
+  WorkspaceInfo,
+  Section,
 } from "./types";
+import { MemoryHistory } from "./memory-history";
+import { MemoryServer } from "./memory-server";
 
 type MarkKey = "bold" | "italic" | "underline" | "strikethrough" | "code" | "link";
 type MarkSet = Partial<Record<MarkKey, string | true>>;
@@ -65,6 +69,8 @@ interface MemPage {
   properties: Property[];
   /** When it went in the trash (Unix ms), if it did. */
   trashedAt?: number;
+  /** Where it shows: everyone's, private, or shared with some people (the server says). */
+  section?: Section;
 }
 
 /** How long the trash keeps a page, as in the core. */
@@ -171,6 +177,20 @@ export class MemoryCore {
     return this.pages.find((p) => p.id === id) ?? fail("unknownPage", `no page ${id}`);
   }
 
+  /** A page's section: its own, or its parent's (subpages go with their page). */
+  private sectionOf(p: MemPage): Section {
+    for (let at: MemPage | undefined = p; at; at = at.parent ? this.pages.find((x) => x.id === at!.parent) : undefined) {
+      if (at.section) return at.section;
+    }
+    return "workspace";
+  }
+
+  /** The test server moved a page between sections. */
+  setSection(page: PageId, section: Section): void {
+    this.page(page).section = section;
+    this.emit({ type: "pagesChanged", pages: this.info() });
+  }
+
   private info(): PageInfo[] {
     const out: PageInfo[] = [];
     const shown = (id: PageId) => this.page(id).trashedAt === undefined;
@@ -183,6 +203,7 @@ export class MemoryCore {
         kind: p.kind,
         properties: this.propertiesOf(p).sort((a, b) => (a.name < b.name ? -1 : 1)),
         published: this.shares.has(p.id),
+        section: this.sectionOf(p),
       });
       for (const c of p.children.filter(shown)) walk(this.page(c));
     };
@@ -542,7 +563,74 @@ export class MemoryCore {
     return out;
   }
 
+  /** Version history: a snapshot of each page after each change. */
+  readonly history = new MemoryHistory();
+  /** Views noted for analytics, as the store keeps them. */
+  private readonly views: { id: number; page: PageId; at: number; sent: boolean }[] = [];
+  /** The server's API, as far as the UI's tests need it. */
+  readonly server = new MemoryServer({
+    section: (page) => this.sectionOf(this.page(page)),
+    setSection: (page, s) => this.setSection(page, s),
+  });
+  /** Workspaces: the open one's pages and settings are `pages` and `settings`; the others are kept here. */
+  private workspaceId = "00000000-0000-7000-a000-000000000001";
+  private workspaceName = "";
+  private workspaceIcon = "";
+  private readonly otherWorkspaces = new Map<string, { name: string; icon: string; pages: MemPage[]; settings: Settings }>();
+
+  private workspaceList(): WorkspaceInfo[] {
+    const signedIn = this.account.phase !== "signedOut";
+    const mine = { id: this.workspaceId, name: this.workspaceName || "Personal", icon: this.workspaceIcon, role: signedIn ? "owner" : null, here: true, current: true };
+    const others = [...this.otherWorkspaces.entries()].map(([id, w]) => ({
+      id,
+      name: w.name || "Personal",
+      icon: w.icon,
+      role: signedIn ? "owner" : null,
+      here: true,
+      current: false,
+    }));
+    return [mine, ...others].sort((a, b) => (a.id < b.id ? -1 : 1));
+  }
+
+  private openWorkspace(id: string): void {
+    const next = this.otherWorkspaces.get(id) ?? fail("invalid", "That workspace isn't on this device or in your account.");
+    this.otherWorkspaces.delete(id);
+    this.otherWorkspaces.set(this.workspaceId, { name: this.workspaceName, icon: this.workspaceIcon, pages: this.pages, settings: this.settings });
+    this.workspaceId = id;
+    this.workspaceName = next.name;
+    this.workspaceIcon = next.icon;
+    this.pages = next.pages;
+    this.settings = next.settings;
+    this.open.clear();
+    this.emit({ type: "workspaceChanged", workspace: id });
+    this.workspaceChanged();
+    this.emit({ type: "workspacesChanged", workspaces: this.workspaceList() });
+  }
+
+  private snapshot(id: PageId, kind?: { from: number }): void {
+    const p = this.pages.find((x) => x.id === id);
+    if (!p) return;
+    this.history.record(id, {
+      title: p.title,
+      blocks: p.blocks.map((b) => ({ id: b.id, kind: b.kind, indent: b.indent, text: b.text })),
+      properties: p.properties,
+      ...(kind ? { kind: "restore" as const, from: kind.from } : {}),
+    });
+  }
+
   async handle(command: Command): Promise<Response> {
+    const out = await this.run(command);
+    if (command.type === "createPage" && out.type === "pageCreated") this.snapshot(out.page.id);
+    if (
+      (command.type === "edit" || command.type === "renamePage" || command.type === "setProperty" || command.type === "openPage") &&
+      "page" in command
+    ) {
+      this.snapshot(command.page);
+    }
+    return out;
+  }
+
+  private async run(command: Command): Promise<Response> {
     const ai = this.ai.handle(command);
     if (ai) return ai;
     switch (command.type) {
@@ -599,6 +687,69 @@ export class MemoryCore {
       }
       case "trash":
         return { type: "trash", pages: this.trash() };
+      case "recordView": {
+        this.page(command.page);
+        const now = this.history.now() * 1000;
+        if (!this.views.some((v) => v.page === command.page && v.at > now - 30 * 60_000)) {
+          this.views.push({ id: this.views.length + 1, page: command.page, at: now, sent: false });
+        }
+        return { type: "done" };
+      }
+      case "pendingViews":
+        return { type: "views", views: this.views.filter((v) => !v.sent).map(({ id, page, at }) => ({ id, page, at })) };
+      case "viewsSent":
+        for (const v of this.views) if (command.ids.includes(v.id)) v.sent = true;
+        return { type: "done" };
+      case "listWorkspaces":
+        return { type: "workspaces", workspaces: this.workspaceList() };
+      case "createWorkspace": {
+        if (!command.name.trim()) fail("invalid", "A workspace needs a name.");
+        const ws = `00000000-0000-7000-a000-${newId().slice(-12)}`;
+        this.otherWorkspaces.set(ws, { name: command.name.trim(), icon: command.icon.trim(), pages: [], settings: { ...this.settings, journalParent: null, meetingsParent: null } });
+        this.openWorkspace(ws);
+        return { type: "workspaces", workspaces: this.workspaceList() };
+      }
+      case "switchWorkspace":
+        if (command.workspace !== this.workspaceId) this.openWorkspace(command.workspace);
+        return { type: "done" };
+      case "updateWorkspace":
+        if (command.name !== null) {
+          if (!command.name.trim()) fail("invalid", "A workspace needs a name.");
+          this.workspaceName = command.name.trim();
+        }
+        if (command.icon !== null) this.workspaceIcon = command.icon.trim();
+        this.emit({ type: "workspacesChanged", workspaces: this.workspaceList() });
+        return { type: "done" };
+      case "removeWorkspace":
+        if (command.workspace === this.workspaceId) fail("invalid", "Open another workspace first: the open one can't be removed.");
+        if (!command.force && this.account.phase === "signedOut") fail("invalid", "1 page's changes haven't synced yet. Connect to your server first, or remove anyway and lose them.");
+        this.otherWorkspaces.delete(command.workspace);
+        this.emit({ type: "workspacesChanged", workspaces: this.workspaceList() });
+        return { type: "done" };
+      case "api":
+        if (this.account.phase === "signedOut") fail("unsupported", "Sign in to a Drusite server for this.");
+        return { type: "api", body: JSON.stringify(this.server.call(this.workspaceId, command.method, command.path, command.body ? JSON.parse(command.body) : null) ?? null) };
+      case "pageHistory":
+        this.page(command.page);
+        return { type: "history", history: this.history.history(command.page, command.window) };
+      case "pageVersion":
+        this.page(command.page);
+        return { type: "version", version: this.history.version(command.page, command.version, command.compare) };
+      case "restoreVersion": {
+        const p = this.page(command.page);
+        const snap = this.history.restoring(command.page, command.version);
+        p.title = snap.title;
+        p.properties = snap.properties.map((x) => ({ ...x }));
+        p.blocks = snap.blocks.map((b) => ({ ...b, marks: Array.from({ length: b.text.length }, () => ({})) }));
+        this.snapshot(p.id, { from: snap.at });
+        if (this.open.has(p.id)) this.emit({ type: "pageReloaded", view: { id: p.id, title: p.title, blocks: this.blocks(p.id) }, reason: "restored" });
+        this.emit({ type: "pagesChanged", pages: this.info() });
+        return { type: "done" };
+      }
+      case "nameVersion":
+        this.page(command.page);
+        this.history.name(command.page, command.version, command.name);
+        return { type: "done" };
       case "restorePage": {
         const p = this.page(command.page);
         delete p.trashedAt;

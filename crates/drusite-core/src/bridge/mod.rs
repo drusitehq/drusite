@@ -583,7 +583,9 @@ impl Core {
                 &md.front.properties,
             )?;
             let base = page.version();
+            page.set_label(Some(&drusite_crdt::history::Kind::Folder));
             merge::merge(&mut page, &base, &wanted_of(&md))?;
+            page.set_label(None);
             self.store.create_page(&page)?;
             // A new file in a database's folder is a new row: its frontmatter is its values.
             for p in &md.front.properties {
@@ -715,7 +717,10 @@ impl Core {
                 .clone()
                 .filter(|b| page.version().includes_vv(b))
                 .unwrap_or_else(|| page.version());
-            Ok(merge::merge(page, &base, wanted)?)
+            page.set_label(Some(&drusite_crdt::history::Kind::Folder));
+            let out = merge::merge(page, &base, wanted);
+            page.set_label(None);
+            Ok(out?)
         };
         if let Some(open) = self.open.get_mut(&id) {
             let patch = run(&mut open.page)?;

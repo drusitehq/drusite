@@ -20,6 +20,8 @@ The code is the other half of the standard:
 | Share to web | `ui/src/styles/share.css` |
 | Published pages (served by the server) | `crates/drusite-server/assets/publish.css` |
 | Databases (views, cells, their editors) | `ui/src/styles/database.css` |
+| Version history | `ui/src/styles/history.css` |
+| Updates & analytics, the views chart | `ui/src/styles/updates.css` |
 | Icons | `ui/src/lib/icons/icons.ts` (Lucide, ISC) |
 | Server pages (sign-in, consent) | `crates/drusite-server/assets/signin.css` |
 
@@ -58,7 +60,7 @@ tint where Notion's are warm.
 | Warm grey neutrals | Neutrals with a faint violet tint (`#f8f7fa` sidebar) | They sit next to the amethyst without clashing. |
 | Inter-like custom font on some surfaces | **System font stack only** | Zero bundle cost, native rendering on every OS, and no font licence to track. |
 | Page icons and covers | No covers. User emoji stay only where they're content: the callout's icon. | Covers are a feature Drusite doesn't have. Don't add UI for them. |
-| Workspace switcher | One workspace, shown as the Drusite mark and name. The foot of the sidebar is the **account menu** instead: who and where, Settings, Trash, sign in or out. | Drusite has one workspace per account. Notion splits Trash and the like into a second menu beside the switcher, which is easy to miss; Drusite keeps them in one. |
+| Workspace switcher with account items | The **workspace switcher** at the top of the sidebar lists workspaces, New workspace and Workspace settings only. The foot of the sidebar is the **account menu**: who and where, Settings, Trash, sign in or out. | Notion mixes account items into its switcher, which makes them easy to miss; Drusite keeps the account's in one menu and the workspaces' in another. |
 | Grey mood-less journal | **Mood colours** (`--mood-1`…`--mood-5`) and Lucide faces | The journal is a Drusite feature. Mood is the only other colour scale. |
 | Sync is invisible | **Sync status** is always on screen: a dot in the top bar and at the foot of the sidebar | Drusite is local-first and self-hosted, so whether a device is synced matters. |
 | Settings mixes workspace and account | Settings groups: Account, Notes, Connections | Drusite's settings are mostly this device's and the account's. |
@@ -208,6 +210,10 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 | Restore | `rotate-ccw` |
 | Ask your notes | `sparkles` |
 | Saved chats / a chat | `history` / `message-square-text` |
+| Version history / a named version | `file-clock` / `bookmark` |
+| Updates & analytics / the views chart | `activity` / `chart-column` |
+| Page outline | `table-of-contents` |
+| A workspace / members / a private page | `building-2` / `users` / `lock` |
 | Ask (send) / stop | `arrow-up` / `square` |
 | Meetings, record a meeting | `mic` |
 | Record / upload a recording | `circle-dot` / `upload` |
@@ -236,7 +242,11 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 ### 7.2 Frame (`App.svelte`, `shell.css`)
 
 - **Sidebar**, 248 px, `--bg-sidebar`, hairline on the right. From top to bottom:
-  - the Drusite mark and name, with a "close sidebar" button (⌘\\ toggles it);
+  - the **workspace switcher** (`lib/workspaces/Switcher.svelte`): the workspace's mark (its emoji, or
+    its initial on `--accent-soft-2`, radius 5) and name with `chevrons-up-down`, a 28 px quiet
+    button; it opens a menu of the workspaces (the open one ticked, a role after one you don't own,
+    ⌘⇧1–9 as hints), then New workspace and Workspace settings. Beside it, a "close sidebar" button
+    (⌘\\ toggles it);
   - Search (⌘K), Ask (⌘J), Today, and Journals once there is a journal;
   - one row is lit at a time, the most specific place: Journals on its screen, Today on today's
     entry, and otherwise the open page in the tree;
@@ -298,6 +308,16 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
   The form is a `--bg-subtle` panel of `.input`s and styled native selects (`.select-native`), since
   the editor's node views are plain DOM.
 - **Attachments**: images at radius 6. Files are a hairline card with a paperclip, the name and size.
+- **Page outline** (`lib/Outline.svelte`, `editor/outline.ts`): on a page with three or more
+  headings, a column of 2 px dashes by the right edge of the page area, 24 px under the top bar:
+  16, 12 and 8 px wide for H1–H3, `--text-3`, the heading you're reading `--text` and 2 px longer,
+  headings in a folded toggle or a hidden meeting tab at half opacity. Hover or focus opens a
+  240 px card (`--bg-elevated`, `--shadow-md`, radius 12, at most 70 vh) of the headings, indented
+  12 px a level, the current one `--accent-text`, folded ones `--text-3` with a `chevron-right`,
+  a hidden meeting tab's under its name. A click scrolls there and flashes the heading, unfolding
+  or switching tabs first. It needs 48 px clear beside the column; without it (and on phones) the
+  page's "…" has Outline (`table-of-contents`), a sheet of the same list. Settings → Appearance →
+  Show page outline turns it off on the device.
 - **Block handles** (drag to reorder, the ⋮⋮ menu) aren't drawn, because Drusite has no block
   reordering yet. When it does, they go 24 px left of the block, appear on hover, and are `--text-3`.
 
@@ -329,8 +349,9 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 ### 7.7 Settings (`Settings.svelte`, `settings.css`)
 
 - **Desktop**: a 1040×760 modal. On the left, a 232 px nav on `--bg-sidebar`, with groups **Account**
-  (Account & sync, Appearance), **Notes** (Journal, Markdown folder, Import) and **Connections** (AI,
-  Agents). The section page is on the right: a 22/600 title, a one-line description, then **groups**.
+  (Account & sync, Appearance), **Workspace** (General, Members), **Notes** (Journal, Markdown folder,
+  Import) and **Connections** (AI, Agents). Members needs the server; signed out it's the empty state
+  "Sign in to a Drusite server to share … with other people." The section page is on the right: a 22/600 title, a one-line description, then **groups**.
   - A group has a 16/500 title over a hairline.
   - A **row** is a label (14/500) and description (13, `--text-2`) on the left, with the control on
     the right: a quiet Select, a Switch or a button.
@@ -484,9 +505,65 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   hairline. Each tab's blocks sit flush under it; the others are hidden. A time in the transcript
   (`code`) plays the recording from there; recordings show as an audio player with the file's name.
 
+### 7.13 Version history (`lib/history/`, `history.css`)
+
+- **Where**: the page's "…" › Version history (not for viewers). A `lg` modal; full screen on
+  phones, where the list comes first and a version opens over it with a back chevron.
+- **List** (280 px, `--bg-sidebar`): "Version history" in `--text-xs` `--text-3` over the page's
+  title, then Group by (a quiet Select: Every change, 1 minute, 10 minutes (default), 1 hour,
+  1 day, kept per device) and Only named (a Switch). Rows: a named version's name at 500, the
+  time ("Today at 09:14", "19 Sep at 12:02"), a "Current version" chip on the newest, and who
+  (a 16 px initial on `--accent-soft-2` and a `--text-sm` line: "Created by You", "Sam · MacBook,
+  iPhone", "You restored the version from …"). The selected row is `--bg-active`; a `bookmark`
+  shows on hover (always on touch) to name it, accent when named.
+- **The version**: a 44 px head (its time and chip, Compare with current, Restore this version
+  as a small primary button, disabled with a reason on the current one), then the page as it
+  was: title, changed fields as old (struck, `--danger-soft`) then new (`--accent-soft`), and
+  blocks with inserted text on `--accent-soft` and deleted text struck in `--text-2` on
+  `--danger-soft`. A changed block has a 2 px `--accent` bar in the left margin (`--danger` for
+  a removed one). A pill at the bottom centre: "3 / 14 changes" with previous and next (⌥↑ ⌥↓).
+- **Restore** confirms in a raised card in the version pane, then closes and toasts "Restored
+  the version from …" with Undo.
+
+### 7.14 Updates & analytics (`lib/updates/`, `updates.css`)
+
+- **Where**: the page's "…" › Updates & analytics. The right panel (Ask's place, its width), full
+  screen on phones. Two tabs, Updates and Analytics, the last chosen kept per device.
+- **Updates**: This page (from its history at the 10-minute window) or All pages (the server's
+  feed). An entry: a 24 px initial, "**You** edited **Title**", a `--text-xs` time and who, and
+  up to three changes on `--bg-subtle` (inserted text on `--accent-soft`), "View n more" and a
+  `file-clock` button to Version history.
+- **Analytics**: "Views (n total)" with a range Select (7, 28, 90 days, 12 months); a bar chart,
+  one bar per day (per week over a year), bars at most 24 px, 4 px rounded tops, square at the
+  baseline, a hairline axis, ticks in `--text-3`; members' views in `--chart-1`, the public link's
+  stacked above with a 2 px gap in `--chart-2`, a legend when there are both, a tooltip on hover
+  or tap, and a hidden table with the numbers. Then Viewers (owners and editors only), with
+  Show your view history as a row and Select, and Editors: Created by, Recently edited by. A page
+  only the person can reach says "these are your own views".
+- **Chart colours** (`--chart-1`, `--chart-2` in `tokens.css`): the accent and an aqua, each mode
+  its own steps, checked with the dataviz validator (colour-blind separation, lightness band,
+  normal-vision floor). They're for charts only.
+
+### 7.15 Private pages and sharing a page
+
+- **Sidebar**: once any page isn't for everyone (or in a guest's workspace), "Pages" becomes
+  three sections: **Workspace** (with +), **Private** and **Shared with me**, each only when it
+  has pages. A restricted page's top row shows a 12 px `lock` in `--text-3` after its title.
+- **On the page**: above the title, a `--text-sm` `--text-2` line with a `lock`: "Only you can
+  see this page" or "Shared with some people", and a ghost Share.
+- **Share**: signed in to a server, the popover has two tabs, **Invite** (first) and **Publish**
+  (as §7.10). Invite: an email field, a boxed Can edit / Can view Select and a small primary
+  Invite; "Everyone in Work" as a row with a `users` circle and a Select (Can edit, Can view, No
+  access); then each person (initial, name, "· Guest", email, their access as a Select, a
+  `user-x` remove). A guest's link shows once, in a mono field with Copy.
+- **The page menu**: Move to Private (`lock`) on a workspace page, Move to Workspace (`users`) on
+  a restricted one, for members who can edit, signed in.
+
 ### 7.8 Server pages
 
-Sign-in, account, agent consent and errors are served by `drusite-server` without the app. They use the
+Sign-in, account, agent consent, joining a workspace (`/join/<token>`: the workspace, who
+invited you and the role, then Join, or Sign in to join) and errors are served by
+`drusite-server` without the app. They use the
 same tokens, trimmed, in `assets/signin.css`. A 26 rem card sits on `--bg-sidebar`, with a gem mark on
 the icon's gradient, 40 px inputs and buttons, and an accent primary. On phones the card fills the
 screen.

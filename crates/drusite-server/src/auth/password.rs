@@ -346,13 +346,13 @@ async fn signup(
     State(state): State<AppState>,
     Json(body): Json<SignupBody>,
 ) -> AuthResult<Response> {
-    if !state.config().auth.self_signup {
+    let email = users::normalize_email(&body.email)?;
+    if !state.config().auth.self_signup && !crate::members::invited(&state, &email).await {
         return Err(AuthError::Forbidden(
             "signup_closed",
             "this server doesn't let anyone create an account",
         ));
     }
-    let email = users::normalize_email(&body.email)?;
     check_strength(&body.password)?;
     // The email isn't verified: a magic link or a trusted OIDC provider can verify it later.
     let account = users::create(&state, &email, &body.name, false).await?;

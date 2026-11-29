@@ -20,6 +20,7 @@ pub mod database;
 #[cfg(feature = "sqlite")]
 mod engine;
 #[cfg(feature = "sqlite")]
+pub mod history;
 pub mod import;
 #[cfg(feature = "sqlite")]
 pub mod journal;
@@ -34,6 +35,8 @@ pub mod store;
 pub mod sync;
 #[cfg(feature = "sqlite")]
 mod trash;
+pub mod trees;
+pub mod workspaces;
 
 #[cfg(feature = "sqlite")]
 pub use engine::{Core, EventSink};

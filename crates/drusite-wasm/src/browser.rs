@@ -30,6 +30,8 @@ thread_local! {
     static POOL: RefCell<Option<OpfsSAHPoolUtil>> = const { RefCell::new(None) };
 }
 static CHANGED: AtomicBool = AtomicBool::new(false);
+/// Set when the open workspace changes: sync reconnects.
+static SWITCHED: AtomicBool = AtomicBool::new(false);
 
 fn js_error(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
@@ -79,6 +81,7 @@ impl WasmCore {
         let sink = Box::new(|event: Event| EVENTS.with(|e| e.borrow_mut().push(event)));
         let mut core = Core::open(Path::new(DATA_DIR), &key, sink).map_err(js_error)?;
         core.set_change_listener(Some(Box::new(|| CHANGED.store(true, Ordering::SeqCst))));
+        core.set_switch_listener(Some(Box::new(|| SWITCHED.store(true, Ordering::SeqCst))));
         Ok(Self { core, persistent })
     }
 
@@ -109,6 +112,33 @@ impl WasmCore {
         CHANGED.swap(false, Ordering::SeqCst)
     }
 
+    /// Whether the open workspace changed since the last call: then sync reconnects for it.
+    #[wasm_bindgen(js_name = takeSwitched)]
+    pub fn take_switched(&mut self) -> bool {
+        SWITCHED.swap(false, Ordering::SeqCst)
+    }
+
+    /// Whether the open workspace has been on the server (see `Core::current_on_server`).
+    #[wasm_bindgen(js_name = currentOnServer)]
+    pub fn current_on_server(&self) -> bool {
+        self.core.current_on_server()
+    }
+
+    /// The restricted trees of the open workspace this person can reach, as the server lists
+    /// them (`GET …/trees`, JSON).
+    #[wasm_bindgen(js_name = setTrees)]
+    pub fn set_trees(&mut self, list: &str) -> Result<(), JsError> {
+        let list: Vec<drusite_core::trees::TreeAccess> =
+            serde_json::from_str(list).map_err(js_error)?;
+        self.core.set_trees(&list).map_err(js_error)
+    }
+
+    /// The open workspace isn't this person's any more: `removed` or `deleted`.
+    #[wasm_bindgen(js_name = loseWorkspace)]
+    pub fn lose_workspace(&mut self, why: &str) -> Result<(), JsError> {
+        self.core.lose_workspace(why).map_err(js_error)
+    }
+
     /// Whether this browser holds nothing of its own yet (a first visit, or just signed out).
     #[wasm_bindgen(js_name = isBlank)]
     pub fn is_blank(&self) -> bool {
@@ -128,8 +158,15 @@ impl WasmCore {
         struct Info {
             id: WorkspaceId,
             role: String,
+            #[serde(default)]
+            name: String,
         }
         let list: Vec<Info> = serde_json::from_str(account).map_err(js_error)?;
+        let named: Vec<(String, String, String)> = list
+            .iter()
+            .map(|w| (w.id.to_string(), w.name.clone(), w.role.clone()))
+            .collect();
+        let _ = self.core.set_account_workspaces(&named);
         let ids: Vec<(WorkspaceId, bool)> =
             list.iter().map(|w| (w.id, w.role == "owner")).collect();
         Ok(match self.core.workspace_to_join(&ids).map_err(js_error)? {

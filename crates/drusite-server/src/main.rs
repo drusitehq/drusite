@@ -201,6 +201,21 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     let state = AppState::new(config, db, blobs, Keyring::new(source), policy, auth);
     let _sweeper = drusite_server::auth::spawn_sweeper(state.clone());
     let _sync = drusite_server::sync::Hub::spawn_workers(&state);
+    // Workspaces deleted more than 30 days ago go for good, and old analytics with them.
+    let _purge = {
+        let state = state.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(error) = drusite_server::members::purge(&state).await {
+                    tracing::warn!(%error, "deleting old workspaces");
+                }
+                if let Err(error) = drusite_server::analytics::prune(&state).await {
+                    tracing::warn!(%error, "pruning page analytics");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        })
+    };
     // After dropping an earlier model's vectors (below would queue for them anyway).
     match drusite_server::search::backfill(&state).await {
         Ok(0) => {}

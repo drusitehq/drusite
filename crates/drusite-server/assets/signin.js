@@ -423,9 +423,65 @@ function agentTokenForm() {
   return out;
 }
 
+// An invitation: what it's for, then Join (signing in, or making an account, first).
+async function showJoin(token, joined) {
+  const path = `/api/v1/join/${encodeURIComponent(token)}`;
+  let info = joined;
+  try {
+    info = info || (await api(path));
+  } catch (e) {
+    show(h("h2", {}, "This invitation doesn't work"),
+      h("p", {}, e.status === 404
+        ? "It was used already, it has expired, or it was taken back. Ask whoever invited you for a new one."
+        : e.message));
+    return;
+  }
+  const what = info.page ? `a page in ${info.workspace}` : info.workspace;
+  const lines = [
+    h("h2", {}, info.page ? `Open ${what}` : `Join ${info.workspace}`),
+    h("p", {}, info.invitedBy ? `${info.invitedBy} invited you to ${what}` : `You're invited to ${what}`,
+      info.role ? ` as ${info.role === "viewer" ? "a viewer" : info.role === "owner" ? "an owner" : "an editor"}.` : "."),
+  ];
+  if (info.already) {
+    show(...lines, h("p", {}, "You're in. Open Drusite on any of your devices: it's there."),
+      h("a", { href: "/", class: "button" }, "Open Drusite"));
+    return;
+  }
+  if (!info.signedIn) {
+    sessionStorage.setItem("drusite.join", token);
+    show(...lines,
+      h("p", {}, info.email ? `Sign in as ${info.email}, or make an account with that address, to join.` : "Sign in, or make an account, to join."),
+      h("a", { href: "/login", class: "button" }, "Sign in to join"));
+    return;
+  }
+  errorLine = h("p", { class: "error", role: "alert" });
+  if (info.problem) {
+    show(...lines, h("p", { class: "error" }, info.problem),
+      h("button", { onclick: action(async () => {
+        sessionStorage.setItem("drusite.join", token);
+        await api("/api/v1/account/logout", {}).catch(() => {});
+        location.assign("/login");
+      }) }, "Sign in as someone else"), errorLine);
+    return;
+  }
+  show(...lines, h("p", { class: "muted" }, `Signed in as ${info.signedIn}.`),
+    h("button", { onclick: action(async () => {
+      sessionStorage.removeItem("drusite.join");
+      // The invitation is used now: show what joining answered, not the invitation again.
+      await showJoin(token, await api(path, {}));
+    }) }, info.page ? "Open the page" : "Join"), errorLine);
+}
+
 async function main() {
   try {
-    if (location.pathname === "/auth/magic") await showLink("magic");
+    // Back from signing in, on the way to join a workspace.
+    const joining = sessionStorage.getItem("drusite.join");
+    if (location.pathname === "/account" && joining) {
+      location.assign(`/join/${encodeURIComponent(joining)}`);
+      return;
+    }
+    if (location.pathname.startsWith("/join/")) await showJoin(decodeURIComponent(location.pathname.slice(6)));
+    else if (location.pathname === "/auth/magic") await showLink("magic");
     else if (location.pathname === "/auth/recover") await showLink("recover");
     else if (location.pathname === "/account") await showAccount();
     else await showSignIn(false);

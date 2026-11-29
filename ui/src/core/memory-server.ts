@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// A stand-in for the server's API (`Command::Api`) in the in-memory core: members and
+// invitations, page access and analytics, kept in memory the way the server keeps them
+// (`crates/drusite-server/src/members.rs`, `access.rs`, `analytics.rs`). Enough for the UI's
+// tests; it checks roles as the server does where the UI shows the difference.
+
+import type { ApiError } from "./types";
+
+function fail(code: ApiError["code"], message: string): never {
+  throw { code, message } satisfies ApiError;
+}
+
+interface Member {
+  user: string;
+  name: string;
+  email: string;
+  role: string;
+  addedAt: number;
+  you: boolean;
+}
+
+interface Invite {
+  id: string;
+  email: string;
+  role: string;
+  page: string | null;
+  expiresAt: number;
+}
+
+interface WorkspaceServer {
+  members: Member[];
+  invites: Invite[];
+  editorsCanInvite: boolean;
+  allowGuests: boolean;
+  inviteLink: string | null;
+  inviteLinkDomains: string;
+  deletedAt: number | null;
+  /** Page access: page → people (by email) and their role, and whether every member has it. */
+  access: Map<string, { everyone: string | null; people: { email: string; name: string; role: string; guest: boolean }[] }>;
+  /** Views per page per day (yyyy-mm-dd → count), and the viewers who allow it. */
+  views: Map<string, Map<string, number>>;
+  viewers: Map<string, Map<string, { name: string; email: string; last: number }>>;
+  showViews: boolean;
+}
+
+let counter = 0;
+const id = () => `00000000-0000-7000-9000-${(++counter).toString(16).padStart(12, "0")}`;
+
+/** What the test server asks of the in-memory core: a page's section, and moving it. */
+export interface MemoryPages {
+  section(page: string): "workspace" | "private" | "shared";
+  setSection(page: string, section: "workspace" | "private" | "shared"): void;
+}
+
+export class MemoryServer {
+  private readonly spaces = new Map<string, WorkspaceServer>();
+
+  constructor(private readonly pages: MemoryPages) {}
+  /** Who this device is signed in as: the in-memory core's account. */
+  me: { email: string; name: string } = { email: "you@example.test", name: "You" };
+
+  /** The workspace's state, made with this device's person as its owner the first time. */
+  space(ws: string): WorkspaceServer {
+    let s = this.spaces.get(ws);
+    if (!s) {
+      s = {
+        members: [{ user: id(), name: this.me.name, email: this.me.email, role: "owner", addedAt: Date.now(), you: true }],
+        invites: [],
+        editorsCanInvite: false,
+        allowGuests: true,
+        inviteLink: null,
+        inviteLinkDomains: "",
+        deletedAt: null,
+        access: new Map(),
+        views: new Map(),
+        viewers: new Map(),
+        showViews: true,
+      };
+      this.spaces.set(ws, s);
+    }
+    return s;
+  }
+
+  /** Tests: someone else is in the workspace. */
+  addMember(ws: string, email: string, role: string): void {
+    const s = this.space(ws);
+    s.members.push({ user: id(), name: email.split("@")[0]!, email, role, addedAt: Date.now(), you: false });
+  }
+
+  private role(ws: string): string {
+    return this.space(ws).members.find((m) => m.you)?.role ?? fail("account", "not found");
+  }
+
+  call(ws: string, method: string, path: string, body: unknown): unknown {
+    if (path === "api/v1/workspaces/deleted") {
+      return [...this.spaces.entries()]
+        .filter(([, s]) => s.deletedAt !== null && s.members.some((m) => m.you && m.role === "owner"))
+        .map(([w, s]) => ({ id: w, name: "Deleted workspace", deletedForGoodAt: s.deletedAt! + 30 * 86400_000 }));
+    }
+    const restore = /^api\/v1\/workspaces\/([^/]+)\/restore$/.exec(path);
+    if (restore) {
+      this.space(restore[1]!).deletedAt = null;
+      return null;
+    }
+    const b = (body ?? {}) as Record<string, unknown>;
+    const s = this.space(ws);
+    const role = this.role(ws);
+    const owner = role === "owner";
+    const route = path.replace(/^ws\/?/, "").replace(`api/v1/workspaces/${ws}/`, "");
+    const [head, second, third, fourth] = route.split("/");
+    switch (`${method} ${head ?? ""}${second ? "/:" : ""}${third ? `/${third}` : ""}`) {
+      case "GET members":
+        return {
+          members: s.members,
+          invites: role === "viewer" ? [] : s.invites,
+          editorsCanInvite: s.editorsCanInvite,
+          allowGuests: s.allowGuests,
+          inviteLink: owner ? s.inviteLink : null,
+          inviteLinkDomains: s.inviteLinkDomains,
+          role,
+          canEmail: false,
+          invitesCreateAccounts: true,
+        };
+      case "POST invites": {
+        if (typeof b.page !== "string" && !(owner || (role === "editor" && s.editorsCanInvite))) fail("account", "only owners can invite people to this workspace");
+        const out = [];
+        for (const email of b.emails as string[]) {
+          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fail("account", `“${email}” isn't an email address`);
+          if (typeof b.page === "string") {
+            const { added } = this.sharePage(s, b.page, email, b.role as string);
+            out.push({ email, link: added ? null : `https://notes.example.test/join/${id()}`, sent: false, added });
+            continue;
+          }
+          if (s.members.some((m) => m.email.toLowerCase() === email.toLowerCase())) {
+            out.push({ email, link: null, sent: false, added: true });
+            continue;
+          }
+          const invite = { id: id(), email, role: b.role as string, page: (b.page as string) ?? null, expiresAt: Date.now() + 7 * 86400_000 };
+          s.invites.unshift(invite);
+          out.push({ email, link: `https://notes.example.test/join/${invite.id}`, sent: false, added: false });
+        }
+        return out;
+      }
+      case "DELETE invites/:":
+        s.invites = s.invites.filter((i) => i.id !== second);
+        return null;
+      case "POST invites/:/renew": {
+        const i = s.invites.find((x) => x.id === second) ?? fail("account", "not found");
+        return { email: i.email, link: `https://notes.example.test/join/${id()}`, sent: false, added: false };
+      }
+      case "PATCH members/:": {
+        if (!owner) fail("account", "only the workspace's owners can do that");
+        const m = s.members.find((x) => x.user === second) ?? fail("account", "not found");
+        if (m.role === "owner" && b.role !== "owner" && s.members.filter((x) => x.role === "owner").length <= 1)
+          fail("account", "make someone else an owner first: a workspace needs one");
+        m.role = b.role as string;
+        return null;
+      }
+      case "DELETE members/:": {
+        const m = s.members.find((x) => x.user === second) ?? fail("account", "not found");
+        if (!m.you && !owner) fail("account", "only the workspace's owners can do that");
+        if (m.role === "owner" && s.members.filter((x) => x.role === "owner").length <= 1)
+          fail("account", "make someone else an owner first: a workspace needs one");
+        s.members = s.members.filter((x) => x !== m);
+        return null;
+      }
+      case "PATCH settings":
+        if (!owner) fail("account", "only the workspace's owners can do that");
+        if (typeof b.editorsCanInvite === "boolean") s.editorsCanInvite = b.editorsCanInvite;
+        if (typeof b.allowGuests === "boolean") s.allowGuests = b.allowGuests;
+        return null;
+      case "POST invite-link":
+        if (!owner) fail("account", "only the workspace's owners can do that");
+        s.inviteLink = (b.role as string | null) ?? null;
+        s.inviteLinkDomains = (b.domains as string) ?? "";
+        return { link: s.inviteLink ? `https://notes.example.test/join/${id()}` : null };
+      case "DELETE ":
+        if (!owner) fail("account", "only the workspace's owners can do that");
+        s.deletedAt = Date.now();
+        return null;
+      default:
+        return this.more(ws, s, role, method, head ?? "", second, third, b, fourth);
+    }
+  }
+
+  /** Page access, and analytics. */
+  more(
+    ws: string,
+    s: WorkspaceServer,
+    role: string,
+    method: string,
+    head: string,
+    second: string | undefined,
+    third: string | undefined,
+    body: Record<string, unknown>,
+    fourth?: string,
+  ): unknown {
+    const me = s.members.find((m) => m.you)!;
+    if (head === "trees" && method === "GET") return [];
+    if (head === "views" && method === "POST") {
+      for (const v of (body.views as { page: string; at: number }[]) ?? []) {
+        const day = new Date(v.at).toISOString().slice(0, 10);
+        const days = s.views.get(v.page) ?? new Map<string, number>();
+        days.set(day, (days.get(day) ?? 0) + 1);
+        s.views.set(v.page, days);
+        if (s.showViews) {
+          const who = s.viewers.get(v.page) ?? new Map();
+          who.set(me.email, { name: me.name, email: me.email, last: v.at });
+          s.viewers.set(v.page, who);
+        }
+      }
+      return { counted: ((body.views as unknown[]) ?? []).length };
+    }
+    if (head === "view-history") {
+      if (method === "PUT") {
+        s.showViews = !!body.show;
+        if (!s.showViews) for (const who of s.viewers.values()) who.delete(me.email);
+      }
+      return { show: s.showViews };
+    }
+    if (head === "updates" && method === "GET") return [];
+    if (head === "pages" && second && third?.startsWith("analytics")) {
+      const days = [...(s.views.get(second) ?? new Map<string, number>()).entries()].map(([day, members]) => ({ day, members, public: 0 }));
+      const total = days.reduce((n, d) => n + d.members, 0);
+      return {
+        enabled: true,
+        days,
+        total,
+        publicTotal: 0,
+        viewers: role === "viewer" ? null : [...(s.viewers.get(second)?.values() ?? [])].map((v) => ({ name: v.name, email: v.email, at: v.last, you: v.email === me.email, agent: null })),
+        createdBy: { name: me.name, email: me.email, at: Date.now() - 3600_000, you: true, agent: null },
+        editedBy: [{ name: me.name, email: me.email, at: Date.now() - 60_000, you: true, agent: null }],
+        showViews: s.showViews,
+        onlyYou: s.members.length < 2,
+      };
+    }
+    if (head === "pages" && second) {
+      const page = second;
+      const access = () => {
+        const a = s.access.get(page);
+        const section = this.pages.section(page);
+        const people = section === "workspace" ? [] : [{ user: me.user, name: me.name, email: me.email, role: "editor", guest: false, you: true }, ...(a?.people ?? []).map((p) => ({ user: p.email, name: p.name, email: p.email, role: p.role, guest: p.guest, you: false }))];
+        return {
+          tree: section === "workspace" ? null : `tree-${page}`,
+          everyone: section === "workspace" ? "editor" : (a?.everyone ?? null),
+          people,
+          private: section === "private",
+          canShare: role !== "viewer",
+          guestsAllowed: s.allowGuests,
+        };
+      };
+      if (third === "access" && method === "GET") return access();
+      if (third === "move" && method === "POST") {
+        if (role === "viewer") fail("account", "only members who can edit can move pages");
+        const to = body.to === "private" ? "private" : "workspace";
+        if (to === "workspace") s.access.delete(page);
+        this.pages.setSection(page, to);
+        return access();
+      }
+      if (third === "access" && method === "PATCH" && !fourth) {
+        const a = s.access.get(page) ?? { everyone: null, people: [] };
+        a.everyone = (body.everyone as string | null) ?? null;
+        s.access.set(page, a);
+        if (this.pages.section(page) === "workspace" && a.everyone === null) this.pages.setSection(page, "private");
+        return access();
+      }
+      if (third === "access" && fourth) {
+        const a = s.access.get(page) ?? { everyone: null, people: [] };
+        if (method === "DELETE") a.people = a.people.filter((p) => p.email !== fourth);
+        else a.people = a.people.map((p) => (p.email === fourth ? { ...p, role: body.role as string } : p));
+        s.access.set(page, a);
+        if (this.pages.section(page) !== "workspace") this.pages.setSection(page, a.people.length > 0 ? "shared" : "private");
+        return access();
+      }
+    }
+    void ws;
+    fail("account", `the test server has no ${method} ${head}/${second ?? ""}/${third ?? ""}`);
+  }
+
+  /** Inviting to a page: a member gets it at once; anyone else a link, as a guest. */
+  private sharePage(s: WorkspaceServer, page: string, email: string, role: string): { added: boolean } {
+    const a = s.access.get(page) ?? { everyone: null, people: [] };
+    const member = s.members.find((m) => m.email.toLowerCase() === email.toLowerCase());
+    if (!a.people.some((p) => p.email === email)) a.people.push({ email, name: email.split("@")[0]!, role, guest: !member });
+    s.access.set(page, a);
+    if (this.pages.section(page) === "private") this.pages.setSection(page, "shared");
+    if (this.pages.section(page) === "workspace" && !member) a.everyone = "editor";
+    return { added: !!member };
+  }
+}

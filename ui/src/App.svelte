@@ -4,7 +4,7 @@
 
   import mark from "./assets/mark-64.png";
   import type { CoreClient } from "./core/client";
-  import type { AccountStatus, BlockId, PageId, PageInfo, SearchHit, Settings } from "./core/types";
+  import type { AccountStatus, BlockId, PageId, PageInfo, SearchHit, Section, Settings, WorkspaceInfo } from "./core/types";
   import { setAttachmentClient } from "./editor/attachments";
   import { setQueryHost } from "./editor/query";
   import { today } from "./journal/dates";
@@ -14,6 +14,12 @@
   import { openLayer, pushPage, replacePage, startHistory } from "./lib/back";
   import JournalViews from "./lib/JournalViews.svelte";
   import PageEditor from "./lib/PageEditor.svelte";
+  import OutlineSheet from "./lib/OutlineSheet.svelte";
+  import VersionHistory from "./lib/history/VersionHistory.svelte";
+  import Switcher from "./lib/workspaces/Switcher.svelte";
+  import UpdatesPanel from "./lib/updates/UpdatesPanel.svelte";
+  import NewWorkspace from "./lib/workspaces/NewWorkspace.svelte";
+  import { outlineInMenu } from "./lib/outline-state.svelte";
   import PageTree from "./lib/PageTree.svelte";
   import SearchPalette from "./lib/Search.svelte";
   import SettingsSheet, { type Opening } from "./lib/Settings.svelte";
@@ -48,6 +54,78 @@
   let settingsAt = $state<Opening | null>(null);
   let showSearch = $state(false);
   let showTrash = $state(false);
+  let showOutline = $state(false);
+  let workspaces = $state<WorkspaceInfo[]>([]);
+  let newWorkspace = $state(false);
+  /** The workspace that went away from this device, to say so once. */
+  let lost = $state<{ name: string; reason: string } | null>(null);
+  /** After switching: the page to open once the new workspace's pages arrive. */
+  let reopen: string | null = null;
+  const currentWorkspace = $derived(workspaces.find((w) => w.current) ?? null);
+  /** A workspace this person is only a guest of: just the pages shared with them. */
+  const guest = $derived(currentWorkspace?.role === "guest");
+  /** The sidebar splits pages into Workspace, Private and Shared with me once any page isn't everyone's. */
+  const sectioned = $derived(guest || pages.some((p) => p.section !== "workspace"));
+  const signedInHere = $derived(account.phase !== "signedOut" && !!account.server);
+
+  /** Sends the views this device noted to the server, when it can. */
+  async function sendViews() {
+    if (account.phase !== "online") return;
+    try {
+      const pending = await client.pendingViews();
+      if (pending.length === 0) return;
+      await client.api("POST", "ws/views", { views: pending.map((v) => ({ page: v.page, at: v.at })) });
+      await client.viewsSent(pending.map((v) => v.id));
+    } catch {
+      // Kept until next time.
+    }
+  }
+
+  // A page shown for five seconds in the foreground counts as a view.
+  $effect(() => {
+    const page = shown;
+    if (!page) return;
+    const timer = setTimeout(() => {
+      if (document.visibilityState !== "visible") return;
+      void client.recordView(page).then(sendViews, () => {});
+    }, 5000);
+    return () => clearTimeout(timer);
+  });
+  $effect(() => {
+    if (account.phase === "online") void sendViews();
+  });
+
+  /** Moves a page into the person's Private, or back to everyone in the workspace (the server does it). */
+  async function moveSection(id: PageId, to: "private" | "workspace") {
+    try {
+      await client.api("POST", `ws/pages/${id}/move`, { to });
+    } catch (e) {
+      show(e);
+    }
+  }
+  let showHistory = $state<PageId | null>(null);
+  /** Updates & analytics, beside the page (it takes Ask's place there). */
+  let showUpdates = $state(false);
+  /** The toast after a restore, with Undo (another restore, to the version before it). */
+  let restored = $state<{ page: PageId; when: string; undo: string | null } | null>(null);
+  let restoredTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function afterRestore(page: PageId, when: string, undo: string | null) {
+    clearTimeout(restoredTimer);
+    restored = { page, when, undo };
+    restoredTimer = setTimeout(() => (restored = null), 6000);
+  }
+
+  async function undoRestore() {
+    const r = restored;
+    restored = null;
+    if (!r?.undo) return;
+    try {
+      await client.restoreVersion(r.page, r.undo);
+    } catch (e) {
+      show(e);
+    }
+  }
   /**
    * Ask your notes: beside the open page when opened from it ("side", which asks about that page
    * and stays open across launches), or over the page from the sidebar and ⌘J ("overlay", which
@@ -58,6 +136,7 @@
   let askMode = $state<AskMode | null>(!phone() && (kept === "side" || kept === "open") ? "side" : null);
   function setAsk(mode: AskMode | null) {
     askMode = mode;
+    if (mode === "side") showUpdates = false;
     drawer = false;
     if (!phone()) localStorage.setItem("drusite.ask", mode === "side" ? "side" : "closed");
   }
@@ -186,13 +265,35 @@
         // With none left, nothing is open. And pages arriving while none is open (another
         // device's, or restored from the trash) open the first, unless a page made here opens itself.
         const gone = current !== null && !pages.some((p) => p.id === current);
+        // Just switched workspace: back to the page last open in it.
+        if (reopen !== null) {
+          const again = pages.find((p) => p.id === reopen);
+          reopen = null;
+          if (again) {
+            select(again.id, "replace");
+            return;
+          }
+        }
         if (gone || (current === null && loaded && making === 0)) {
           const first = pages[0];
           if (first) select(first.id, "replace");
           else if (gone) select(null);
         }
       }
-      if (event.type === "accountChanged") account = event.status;
+      if (event.type === "accountChanged") {
+        account = event.status;
+        void client.listWorkspaces().then((w) => (workspaces = w), () => {});
+      }
+      if (event.type === "workspacesChanged") workspaces = event.workspaces;
+      if (event.type === "workspaceChanged") {
+        // Each workspace remembers its own last page on this device.
+        if (current) localStorage.setItem(`${LAST}.${currentWorkspace?.id ?? ""}`, current);
+        reopen = localStorage.getItem(`${LAST}.${event.workspace}`);
+        journals = false;
+        showHistory = null;
+        void client.listWorkspaces().then((w) => (workspaces = w), show);
+      }
+      if (event.type === "workspaceLost") lost = { name: event.name, reason: event.reason };
       if (event.type === "settingsChanged") settings = event.settings;
     });
     setQueryHost({ client, open: (id) => select(id), pages: () => pages });
@@ -200,6 +301,7 @@
     (async () => {
       try {
         account = await client.accountStatus();
+        workspaces = await client.listWorkspaces().catch(() => []);
         settings = await client.settings();
         pages = await client.listPages();
         // A new install opens on a blank page, so there's somewhere to type. A workspace that
@@ -436,6 +538,7 @@
 
   function pageActions(id: PageId): MenuItem[] {
     return [
+      ...(outlineInMenu() ? [{ label: "Outline", icon: "table-of-contents", run: () => (showOutline = true) } as MenuItem] : []),
       { label: "Add a page inside", icon: "plus", run: () => createPage(id) },
       {
         label: byId.get(id)?.published ? "Published to web" : "Share to web",
@@ -445,6 +548,14 @@
       { label: "Add a database inside", icon: "table", run: () => createDatabase(id, "empty") },
       { label: "Add a task board inside", icon: "square-kanban", run: () => createDatabase(id, "tasks") },
       { label: "Record a meeting", icon: "mic", run: () => (newMeeting = { link: null }) },
+      // Viewers don't get history: it shows text that was deleted, which they never saw.
+      ...(currentWorkspace?.role === "viewer" ? [] : [{ label: "Version history", icon: "file-clock", run: () => (showHistory = id) } as MenuItem]),
+      { label: "Updates & analytics", icon: "activity", run: () => ((showUpdates = true), setAsk(null)) },
+      ...(signedInHere && !guest && currentWorkspace?.role !== "viewer"
+        ? byId.get(id)?.section === "workspace"
+          ? [{ label: "Move to Private", icon: "lock", run: () => void moveSection(id, "private") } as MenuItem]
+          : [{ label: "Move to Workspace", icon: "users", run: () => void moveSection(id, "workspace") } as MenuItem]
+        : []),
       { label: "Search", icon: "search", hint: "⌘K", run: () => (showSearch = true) },
       { label: "Move to Trash", icon: "trash-2", danger: true, run: () => deletePage(id) },
     ];
@@ -515,15 +626,25 @@
   class:collapsed
   class:writing
   class:resizing
-  class:right-open={askMode === "side"}
+  class:right-open={askMode === "side" || (showUpdates && !!shown)}
   style:--sidebar-width="{sidebarWidth}px"
 >
   <aside class="sidebar" aria-label="Sidebar">
     <div class="sidebar-head">
-      <div class="workspace">
-        <img class="workspace-mark" src={mark} alt="" width="20" height="20" />
-        <span class="workspace-name">Drusite</span>
-      </div>
+      {#if workspaces.length > 0}
+        <Switcher
+          {client}
+          {workspaces}
+          onnew={() => ((drawer = false), (newWorkspace = true))}
+          onsettings={() => ((drawer = false), (settingsAt = "workspace"))}
+          onerror={show}
+        />
+      {:else}
+        <div class="workspace">
+          <img class="workspace-mark" src={mark} alt="" width="20" height="20" />
+          <span class="workspace-name">Drusite</span>
+        </div>
+      {/if}
       <button class="icon-btn sidebar-collapse" aria-label="Close sidebar" title="Close sidebar (⌘\)" onclick={() => (drawer ? (drawer = false) : toggleSidebar())}>
         <Icon name="panel-left-close" />
       </button>
@@ -569,23 +690,55 @@
           >
         </button>
       </div>
-      <div class="nav-section">
-        <span class="nav-section-label">Pages</span>
-        <button class="icon-btn nav-section-add" aria-label="Add a page" title="Add a page" onclick={() => createPage(null)}>
-          <Icon name="plus" size={14} />
-        </button>
-      </div>
-      <PageTree
-        {pages}
-        current={shown}
-        unlit={onToday}
-        journalParent={settings.journalParent}
-        onselect={select}
-        oncreate={createPage}
-        oncreatetasks={() => createDatabase(null, "tasks")}
-        ondelete={deletePage}
-        onmove={movePage}
-      />
+      {#if !sectioned}
+        <div class="nav-section">
+          <span class="nav-section-label">Pages</span>
+          <button class="icon-btn nav-section-add" aria-label="Add a page" title="Add a page" onclick={() => createPage(null)}>
+            <Icon name="plus" size={14} />
+          </button>
+        </div>
+      {/if}
+      {#if !guest}
+        {#if sectioned}
+          <div class="nav-section">
+            <span class="nav-section-label">Workspace</span>
+            <button class="icon-btn nav-section-add" aria-label="Add a page" title="Add a page" onclick={() => createPage(null)}>
+              <Icon name="plus" size={14} />
+            </button>
+          </div>
+        {/if}
+        <PageTree
+          {pages}
+          section={sectioned ? "workspace" : null}
+          label={sectioned ? "Workspace pages" : "Pages"}
+          current={shown}
+          unlit={onToday}
+          journalParent={settings.journalParent}
+          onselect={select}
+          oncreate={createPage}
+          oncreatetasks={() => createDatabase(null, "tasks")}
+          ondelete={deletePage}
+          onmove={movePage}
+        />
+      {/if}
+      {#each [{ s: "private", label: "Private" }, { s: "shared", label: "Shared with me" }] as part (part.s)}
+        {#if pages.some((p) => p.parent === null && p.section === part.s)}
+          <div class="nav-section"><span class="nav-section-label">{part.label}</span></div>
+          <PageTree
+            {pages}
+            section={part.s as Section}
+            label="{part.label} pages"
+            newPage={false}
+            current={shown}
+            unlit={onToday}
+            journalParent={settings.journalParent}
+            onselect={select}
+            oncreate={createPage}
+            ondelete={deletePage}
+            onmove={movePage}
+          />
+        {/if}
+      {/each}
     </div>
     <div class="sidebar-foot">
       <button
@@ -702,6 +855,12 @@
           <JournalViews {pages} weekStart={settings.weekStart} onday={openDay} onselect={(p) => select(p.id)} />
         </article>
       {:else if current}
+        {#if info && info.section !== "workspace"}
+          <p class="page-access-line">
+            <Icon name="lock" size={14} />{info.section === "private" ? "Only you can see this page" : "Shared with some people"}
+            {#if signedInHere}<button class="btn ghost small" onclick={() => (sharing = { anchor: phone() ? null : shareButton })}>Share</button>{/if}
+          </p>
+        {/if}
         {#if info && settings.meetingsParent && info.parent === settings.meetingsParent}
           {#key current}<MeetingBar {client} page={current} onerror={show} />{/key}
         {/if}
@@ -745,7 +904,23 @@
       onsettings={(s) => (settingsAt = s)}
     />
   {/snippet}
-  {#if askMode === "side"}
+  {#if showUpdates && shown}
+    <RightPanel label="Updates and analytics" width={askWidth} min={PANEL.min} max={PANEL.max} onwidth={setAskWidth}>
+      {#key shown}
+        <UpdatesPanel
+          {client}
+          page={shown}
+          {title}
+          {pages}
+          {account}
+          workspace={currentWorkspace?.name ?? "this workspace"}
+          onopen={select}
+          onhistory={(p) => (showHistory = p)}
+          onclose={() => (showUpdates = false)}
+        />
+      {/key}
+    </RightPanel>
+  {:else if askMode === "side"}
     <RightPanel label="Ask panel" width={askWidth} min={PANEL.min} max={PANEL.max} onwidth={setAskWidth}>
       {@render askPanel("side")}
     </RightPanel>
@@ -794,6 +969,8 @@
       {client}
       page={shown}
       {title}
+      invite={signedInHere && !!currentWorkspace?.role}
+      workspace={currentWorkspace?.name ?? "this workspace"}
       anchor={sharing.anchor}
       phone={sharing.anchor === null}
       onclose={() => (sharing = null)}
@@ -802,6 +979,40 @@
 {/if}
 {#if showSearch}
   <SearchPalette {client} {pages} onopen={openHit} onclose={() => (showSearch = false)} />
+{/if}
+{#if showHistory}
+  {#key showHistory}
+    <VersionHistory
+      {client}
+      page={showHistory}
+      title={byId.get(showHistory)?.title ?? ""}
+      onclose={() => (showHistory = null)}
+      onrestored={(when, undo) => showHistory && afterRestore(showHistory, when, undo)}
+    />
+  {/key}
+{/if}
+{#if restored}
+  <div class="toast" role="status">
+    <Icon name="rotate-ccw" />
+    <span class="toast-text">Restored the version from {restored.when}</span>
+    {#if restored.undo}<button class="toast-action" onclick={undoRestore}>Undo</button>{/if}
+  </div>
+{/if}
+{#if newWorkspace}
+  <NewWorkspace {client} onclose={() => (newWorkspace = false)} />
+{/if}
+{#if lost}
+  <div class="toast" role="status">
+    <Icon name="info" />
+    <span class="toast-text">
+      {lost.reason === "deleted" ? `${lost.name} was deleted by its owner` : `You were removed from ${lost.name}`}, so this device deleted
+      its copy.
+    </span>
+    <button class="toast-action" onclick={() => (lost = null)}>OK</button>
+  </div>
+{/if}
+{#if showOutline}
+  <OutlineSheet onclose={() => (showOutline = false)} />
 {/if}
 {#if showTrash}
   <TrashSheet {client} onrestore={select} onclose={() => (showTrash = false)} onerror={show} />
@@ -822,6 +1033,7 @@
     {settings}
     {pages}
     {account}
+    {workspaces}
     section={settingsAt}
     onsection={(s) => (settingsAt = s)}
     onclose={() => (settingsAt = null)}

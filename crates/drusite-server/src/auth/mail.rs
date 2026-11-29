@@ -64,6 +64,11 @@ impl Mailer {
         (Self::Memory(Arc::clone(&sent)), sent)
     }
 
+    /// Whether this server can send email at all.
+    pub fn can_send(&self) -> bool {
+        !matches!(self, Self::None)
+    }
+
     pub async fn send(&self, to: &str, subject: &str, body: String) -> anyhow::Result<()> {
         match self {
             Self::None => anyhow::bail!("email isn't configured ([smtp])"),

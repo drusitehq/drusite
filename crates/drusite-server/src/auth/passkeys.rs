@@ -226,13 +226,13 @@ async fn signup_start(
     State(state): State<AppState>,
     Json(body): Json<SignupStartBody>,
 ) -> AuthResult<Json<Challenge>> {
-    if !state.config().auth.self_signup {
+    let email = users::normalize_email(&body.email)?;
+    if !state.config().auth.self_signup && !crate::members::invited(&state, &email).await {
         return Err(AuthError::Forbidden(
             "signup_closed",
             "this server doesn't let anyone create an account",
         ));
     }
-    let email = users::normalize_email(&body.email)?;
     if users::by_email(&state, &email).await?.is_some() {
         return Err(AuthError::bad(
             "account_exists",

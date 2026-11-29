@@ -44,6 +44,10 @@ export function startHistory(first: string | null, onpage: (page: string) => voi
   entries.length = 0;
   own = 0;
   queued = [];
+  // Every move through these entries is the app's own (a sheet closing steps back), so the
+  // browser mustn't put back an old scroll position over it: Firefox did, ending a jump from the
+  // outline short.
+  history.scrollRestoration = "manual";
   history.replaceState({ drusite: 0, page } satisfies State, "");
   if (!started) {
     started = true;

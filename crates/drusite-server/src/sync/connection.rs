@@ -11,8 +11,8 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use drusite_model::UserId;
 use drusite_proto::{
-    Ack, ClientMessage, DocKind, ErrorCode, MAX_FRAME_BYTES, PROTOCOL_VERSION, Pong, Push,
-    SUBPROTOCOL, ServerMessage, Subscribe, Subscribed, Updates, Welcome, client_message,
+    Ack, ClientMessage, DocKind, ErrorCode, MAX_FRAME_BYTES, PROTOCOL_VERSION, PeerAuthor, Pong,
+    Push, SUBPROTOCOL, ServerMessage, Subscribe, Subscribed, Updates, Welcome, client_message,
     server_message::Body,
 };
 use tokio::sync::broadcast::error::RecvError;
@@ -31,6 +31,8 @@ const RECHECK: Duration = Duration::from_secs(60);
 const SILENT_FOR: Duration = Duration::from_secs(150);
 /// Close codes (4000–4999 are the application's).
 const CLOSE_SIGNED_OUT: u16 = 4001;
+/// The person's workspaces or pages changed: reconnect and look again.
+const CLOSE_MEMBERSHIP: u16 = 4002;
 
 pub(super) async fn upgrade(
     State(state): State<AppState>,
@@ -75,6 +77,8 @@ struct Subscription {
     /// The highest sequence number sent (or skipped as this connection's own).
     cursor: i64,
     writable: bool,
+    /// The last row of the document's writers (`document_peers`) this device was sent.
+    peers: i64,
 }
 
 struct Connection {
@@ -164,6 +168,15 @@ impl Connection {
                 announced = announcements.recv() => {
                     match announced {
                         Ok(doc) if doc == EVERYTHING => self.deliver_all().await?,
+                        Ok(doc) if doc == *self.user.as_uuid() => {
+                            // This person's access changed: start over, so every subscription
+                            // is checked again.
+                            let _ = self.socket.send(Message::Close(Some(CloseFrame {
+                                code: CLOSE_MEMBERSHIP,
+                                reason: "access changed".into(),
+                            }))).await;
+                            return Ok(());
+                        }
                         Ok(doc) => {
                             if self.subscriptions.contains_key(&doc) {
                                 self.deliver(doc).await?;
@@ -239,11 +252,13 @@ impl Connection {
         let opened = match store::open(
             &self.state,
             self.user,
+            store::Writer::app(self.grant.0),
             doc,
             workspace,
             kind,
             create,
             self.origin,
+            uuid(&s.tree),
         )
         .await
         {
@@ -257,17 +272,20 @@ impl Connection {
                 workspace: opened.workspace,
                 cursor: after,
                 writable: opened.writable && self.can_write,
+                peers: 0,
             },
         );
         // The catch-up includes the creating snapshot only if the device didn't send it.
         let skip = opened.created.then_some(self.origin);
         let head = self.deliver_from(doc, skip).await?;
+        let peers = self.new_peers(doc).await;
         self.send(&ServerMessage::new(Body::Subscribed(Subscribed {
             doc: s.doc,
             head_seq: u64::try_from(head).unwrap_or_default(),
             created: opened.created,
             writable: opened.writable && self.can_write,
             version: opened.version,
+            peers,
         })))
         .await
     }
@@ -302,6 +320,7 @@ impl Connection {
         match store::append(
             &self.state,
             self.user,
+            store::Writer::app(self.grant.0),
             doc,
             workspace,
             &p.update,
@@ -370,14 +389,40 @@ impl Connection {
         Ok(high)
     }
 
+    /// Who wrote the document's changes, that this device hasn't been told yet. History is
+    /// for owners and editors; row-level security gives a viewer nothing. A failure here only
+    /// costs names in history, so it isn't the connection's problem.
+    async fn new_peers(&mut self, doc: Uuid) -> Vec<PeerAuthor> {
+        let Some(sub) = self.subscriptions.get(&doc) else {
+            return Vec::new();
+        };
+        let after = sub.peers;
+        let rows = async {
+            let mut tx = self.state.db().as_user(self.user).await?;
+            let rows = store::peers_after(&mut tx, doc, after).await?;
+            tx.commit().await?;
+            Ok::<_, DocError>(rows)
+        }
+        .await
+        .unwrap_or_default();
+        if let (Some(sub), Some((last, _, _))) = (self.subscriptions.get_mut(&doc), rows.last()) {
+            sub.peers = *last;
+        }
+        rows.into_iter()
+            .map(|(_, peer, author)| PeerAuthor { peer, author })
+            .collect()
+    }
+
     async fn send_updates(
         &mut self,
         doc: Uuid,
         entries: Vec<drusite_proto::Entry>,
     ) -> anyhow::Result<()> {
+        let peers = self.new_peers(doc).await;
         self.send(&ServerMessage::new(Body::Updates(Updates {
             doc: doc.as_bytes().to_vec(),
             entries,
+            peers,
         })))
         .await
     }

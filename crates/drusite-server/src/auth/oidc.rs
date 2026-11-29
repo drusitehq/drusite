@@ -463,7 +463,15 @@ async fn find_or_create(
                      this provider can't be joined to it automatically",
                 ));
             }
-            None if config.auto_create => {
+            // An invitation lets a verified email in even where the provider doesn't make
+            // accounts by itself (its other rules, domains and groups, were checked above).
+            None if config.auto_create
+                || (person.email_verified
+                    && match person.email.as_deref() {
+                        Some(e) => crate::members::invited(state, e).await,
+                        None => false,
+                    }) =>
+            {
                 let email = person.email.as_deref().ok_or(AuthError::Forbidden(
                     "no_email",
                     "the provider didn't share your email address, which a new account needs",

@@ -90,6 +90,76 @@ pub enum Command {
     ImportFolder {
         folder: String,
     },
+    /// One call to the server's API, signed as this device: `path` is under `api/v1/`, and
+    /// `ws/…` is the open workspace's. `body` is JSON. Answered with [`Response::Api`] (the
+    /// server's JSON), or [`ErrorCode::Account`] with the server's words. Not in a core
+    /// without a server connection (the adapter answers it).
+    Api {
+        method: String,
+        path: String,
+        body: Option<String>,
+    },
+    /// A page was looked at (in the foreground for a few seconds): noted for analytics, at most
+    /// once per page per 30 minutes, until the server has it. Answered with [`Response::Done`].
+    RecordView {
+        page: PageId,
+    },
+    /// The views not sent to the server yet. Answered with [`Response::Views`].
+    PendingViews,
+    /// The server has these views (their `id`s).
+    ViewsSent {
+        ids: Vec<u32>,
+    },
+    /// The workspaces on this device and in the account. Answered with
+    /// [`Response::Workspaces`].
+    ListWorkspaces,
+    /// Makes a new workspace on this device and opens it. Answered with
+    /// [`Response::Workspaces`].
+    CreateWorkspace {
+        name: String,
+        icon: String,
+    },
+    /// Opens another workspace: [`Event::WorkspaceChanged`] follows, at once for one on this
+    /// device, once it arrives for one only on the server.
+    SwitchWorkspace {
+        workspace: drusite_model::WorkspaceId,
+    },
+    /// Renames the open workspace or changes its icon (`None` leaves it).
+    UpdateWorkspace {
+        name: Option<String>,
+        icon: Option<String>,
+    },
+    /// Deletes this device's copy of a workspace (not the open one); it stays on the server.
+    /// Refused while it has unsynced changes, unless `force`.
+    RemoveWorkspace {
+        workspace: drusite_model::WorkspaceId,
+        force: bool,
+    },
+    /// A page's versions, newest first, grouped by `window` seconds (0: every change).
+    /// Answered with [`Response::History`].
+    PageHistory {
+        page: PageId,
+        window: u32,
+    },
+    /// Version `version` of a page as it looked, with what changed since `compare` (another
+    /// version's ID) highlighted; nothing is highlighted without one. Answered with
+    /// [`Response::Version`].
+    PageVersion {
+        page: PageId,
+        version: String,
+        compare: Option<String>,
+    },
+    /// Puts a page back to how it was at `version`, as a new edit that history keeps.
+    RestoreVersion {
+        page: PageId,
+        version: String,
+    },
+    /// Names a version of a page, or takes its name away (`None`).
+    NameVersion {
+        page: PageId,
+        version: String,
+        name: Option<String>,
+    },
     /// Loads a page for editing. Answered with [`Response::Opened`]. Each open is matched by a
     /// [`Command::ClosePage`]; the page stays open until every view that opened it has closed it.
     OpenPage {
@@ -1062,6 +1132,22 @@ pub enum Response {
     Trash {
         pages: Vec<TrashItem>,
     },
+    History {
+        history: crate::history::History,
+    },
+    Workspaces {
+        workspaces: Vec<crate::workspaces::WorkspaceInfo>,
+    },
+    Views {
+        views: Vec<PendingView>,
+    },
+    /// The server's answer to [`Command::Api`], as JSON text.
+    Api {
+        body: String,
+    },
+    Version {
+        version: crate::history::VersionView,
+    },
     Attachment {
         kind: BlockKind,
     },
@@ -1179,6 +1265,17 @@ pub enum Event {
     /// An open page had to be reloaded from its last saved state (after an internal error).
     /// The editor should replace what it shows with `view`.
     PageReloaded { view: PageView, reason: String },
+    /// Another workspace is open now: everything the UI shows of the old one is gone.
+    WorkspaceChanged {
+        workspace: drusite_model::WorkspaceId,
+    },
+    /// The open workspace isn't this person's any more, so this device deleted its copy:
+    /// `reason` is `removed` (someone removed them) or `deleted` (its owner deleted it).
+    WorkspaceLost { name: String, reason: String },
+    /// The list of workspaces changed (one made, renamed, removed, or the account's listed).
+    WorkspacesChanged {
+        workspaces: Vec<crate::workspaces::WorkspaceInfo>,
+    },
     /// The account or sync status changed.
     AccountChanged { status: AccountStatus },
     /// The settings changed, here or on another device.
@@ -1187,6 +1284,17 @@ pub enum Event {
     Ask { request: String, update: AskUpdate },
     /// How an import from Notion's API is going.
     NotionProgress { done: u32, total: u32, what: String },
+}
+
+/// A view waiting to go to the server.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingView {
+    pub id: u32,
+    pub page: PageId,
+    /// Unix milliseconds. (A plain number for TypeScript: never NaN.)
+    #[specta(type = u32)]
+    pub at: f64,
 }
 
 /// A page's place in the tree.
@@ -1202,6 +1310,8 @@ pub struct PageInfo {
     pub properties: Vec<Property>,
     /// Shared to the web, as the workspace last heard from the server.
     pub published: bool,
+    /// Where it shows: for everyone in the workspace, private, or shared with some people.
+    pub section: crate::trees::Section,
 }
 
 /// An open page: everything the editor needs to show it.

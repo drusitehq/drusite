@@ -16,7 +16,7 @@ import { queryView } from "./query";
 import { attrsOf } from "./convert";
 import { blockDom, blockType, schema } from "./schema";
 
-type MeetingPart = "summary" | "notes" | "transcript";
+export type MeetingPart = "summary" | "notes" | "transcript";
 
 interface Display {
   /** Toggles that are folded, by block ID (view state only, never saved). */
@@ -31,14 +31,14 @@ const FOLD = "drusite-fold";
 const TAB = "drusite-meeting-tab";
 
 /** A meeting's tabs: consecutive meeting sections at one indent, each owning the blocks under it. */
-interface TabGroup {
+export interface TabGroup {
   first: string;
   indent: number;
   parts: { part: MeetingPart; pos: number; text: boolean }[];
 }
 
 /** The meetings' tab groups, and the group each meeting section is in. */
-function tabGroups(doc: Node): Map<number, TabGroup> {
+export function tabGroups(doc: Node): Map<number, TabGroup> {
   const byPos = new Map<number, TabGroup>();
   let group: TabGroup | null = null;
   let current: TabGroup["parts"][number] | null = null;
@@ -60,7 +60,7 @@ function tabGroups(doc: Node): Map<number, TabGroup> {
 }
 
 /** The tab a group shows: the one chosen here, else the Summary once it has words, else Notes. */
-function shownTab(group: TabGroup, tabs: ReadonlyMap<string, MeetingPart>): MeetingPart {
+export function shownTab(group: TabGroup, tabs: ReadonlyMap<string, MeetingPart>): MeetingPart {
   const chosen = tabs.get(group.first);
   if (chosen && group.parts.some((p) => p.part === chosen)) return chosen;
   if (group.parts.some((p) => p.part === "summary" && p.text)) return "summary";
@@ -236,6 +236,10 @@ export function toggleFold(view: EditorView, id: string): void {
     if (hiddenTo > end && to > end && from < hiddenTo) tr.setSelection(TextSelection.create(tr.doc, end - 1));
   }
   view.dispatch(tr);
+  // The arrow's node view isn't redrawn for a change of view state alone (the outline unfolds
+  // toggles too), so set it here.
+  const arrow = view.dom.querySelector(`[data-block-id="${id}"] > .toggle-arrow`);
+  arrow?.setAttribute("aria-expanded", String(!isFolded(view.state, id)));
 }
 
 /** Where block `id` starts, or null. */
@@ -253,6 +257,11 @@ export function childrenEnd(doc: Node, pos: number): number {
   let at = pos + doc.nodeAt(pos)!.nodeSize;
   for (let next = doc.nodeAt(at); next && attrsOf(next).indent > indent; next = doc.nodeAt(at)) at += next.nodeSize;
   return at;
+}
+
+/** The tab chosen in each meeting's tab bar on this view, by its first tab's block ID. */
+export function chosenTabs(state: EditorState): ReadonlyMap<string, MeetingPart> {
+  return key.getState(state)?.tabs ?? new Map();
 }
 
 export function isFolded(state: EditorState, id: string): boolean {

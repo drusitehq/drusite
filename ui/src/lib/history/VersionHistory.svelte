@@ -1,0 +1,317 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Version history: a page's versions on the left, the chosen one on the right with its changes
+     highlighted, and Restore. A modal on desktops, full screen on phones. -->
+<script lang="ts">
+  import { onMount } from "svelte";
+
+  import { CoreError, type CoreClient } from "../../core/client";
+  import type { HistoryVersion, PageId, VersionView } from "../../core/types";
+  import Icon from "../ui/Icon.svelte";
+  import Modal from "../ui/Modal.svelte";
+  import Select from "../ui/Select.svelte";
+  import Switch from "../ui/Switch.svelte";
+  import VersionPage from "./VersionPage.svelte";
+  import { authorLine, versionTime } from "./words";
+
+  let {
+    client,
+    page,
+    title,
+    canEdit = true,
+    onclose,
+    onrestored,
+  }: {
+    client: CoreClient;
+    page: PageId;
+    title: string;
+    /** Viewers see history? No: the menu item is greyed for them. Kept for a shared page's guests. */
+    canEdit?: boolean;
+    onclose: () => void;
+    /** After a restore: when the version put back was made, and the version to go back to. */
+    onrestored: (when: string, undo: string | null) => void;
+  } = $props();
+
+  const WINDOW_KEY = "drusite.historyWindow";
+  const WINDOWS = [
+    { value: "0", label: "Every change" },
+    { value: "60", label: "1 minute" },
+    { value: "600", label: "10 minutes" },
+    { value: "3600", label: "1 hour" },
+    { value: "86400", label: "1 day" },
+  ];
+
+  function storedWindow(): string {
+    try {
+      const v = localStorage.getItem(WINDOW_KEY);
+      return v && WINDOWS.some((w) => w.value === v) ? v : "600";
+    } catch {
+      return "600";
+    }
+  }
+
+  let window_ = $state(storedWindow());
+  let onlyNamed = $state(false);
+  let versions = $state<HistoryVersion[]>([]);
+  let loading = $state(true);
+  let problem = $state<string | null>(null);
+  let selected = $state<string | null>(null);
+  let shown = $state<VersionView | null>(null);
+  let compareCurrent = $state(false);
+  let confirming = $state(false);
+  let restoring = $state(false);
+  let naming = $state<string | null>(null);
+  let draftName = $state("");
+  /** On phones the list comes first; a version opens over it. */
+  let phoneShowsVersion = $state(false);
+
+  const listed = $derived(onlyNamed ? versions.filter((v) => v.named) : versions);
+  const chosen = $derived(versions.find((v) => v.id === selected) ?? null);
+
+  async function load() {
+    loading = true;
+    problem = null;
+    try {
+      versions = (await client.pageHistory(page, Number(window_))).versions;
+      if (!selected || !versions.some((v) => v.id === selected)) selected = versions[0]?.id ?? null;
+    } catch (e) {
+      problem = e instanceof CoreError ? e.message : String(e);
+    } finally {
+      loading = false;
+    }
+  }
+
+  // The version shown, compared with the one before it in the list (or with the page now).
+  let showing = 0;
+  $effect(() => {
+    const id = selected;
+    const vs = versions;
+    const current = compareCurrent;
+    if (!id) {
+      shown = null;
+      return;
+    }
+    const at = vs.findIndex((v) => v.id === id);
+    const before = vs[at + 1]?.id ?? null;
+    const base = current ? (vs[0]?.id === id ? null : vs[0]?.id ?? null) : before;
+    const ticket = ++showing;
+    void client
+      .pageVersion(page, id, base)
+      .then((v) => {
+        if (ticket === showing) shown = v;
+      })
+      .catch((e: unknown) => {
+        if (ticket === showing) problem = e instanceof CoreError ? e.message : String(e);
+      });
+  });
+
+  function pickWindow(v: string) {
+    window_ = v;
+    try {
+      localStorage.setItem(WINDOW_KEY, v);
+    } catch {
+      // Private browsing: it lasts until the window closes.
+    }
+    void load();
+  }
+
+  function choose(v: HistoryVersion) {
+    selected = v.id;
+    confirming = false;
+    phoneShowsVersion = true;
+  }
+
+  async function restore() {
+    if (!chosen) return;
+    restoring = true;
+    try {
+      const undo = versions.find((v) => v.current)?.id ?? null;
+      await client.restoreVersion(page, chosen.id);
+      onrestored(versionTime(chosen.at), undo);
+      onclose();
+    } catch (e) {
+      problem = `Couldn't restore that version: ${e instanceof CoreError ? e.message : String(e)}. Nothing was changed.`;
+    } finally {
+      restoring = false;
+      confirming = false;
+    }
+  }
+
+  function startNaming(v: HistoryVersion) {
+    naming = v.id;
+    draftName = v.named?.name ?? "";
+  }
+
+  async function saveName(v: HistoryVersion, name: string | null) {
+    naming = null;
+    try {
+      await client.nameVersion(page, v.id, name && name.trim() ? name.trim() : null);
+      await load();
+    } catch (e) {
+      problem = e instanceof CoreError ? e.message : String(e);
+    }
+  }
+
+  function nameKey(e: KeyboardEvent, v: HistoryVersion) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void saveName(v, draftName);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      naming = null;
+    }
+  }
+
+  onMount(() => {
+    void load();
+    const stop = client.subscribe((event) => {
+      if ((event.type === "pageChanged" && event.page === page) || event.type === "pagesChanged") void load();
+    });
+    return stop;
+  });
+
+  const restoreBlocked = $derived(
+    !canEdit
+      ? "Only people who can edit see version history."
+      : chosen?.current
+        ? "This is how the page is now."
+        : null,
+  );
+</script>
+
+<Modal label="Version history" size="lg" phone="full" class="history" {onclose}>
+  <div class="history-frame" class:phone-version={phoneShowsVersion}>
+    <aside class="history-list" aria-label="Versions">
+      <div class="history-list-head">
+        <div class="history-heading">
+          <span class="history-kicker">Version history</span>
+          <span class="history-page-title">{title || "Untitled"}</span>
+        </div>
+        <button class="icon-btn history-close-phone" aria-label="Close" onclick={onclose}><Icon name="x" size={18} /></button>
+      </div>
+      <div class="history-controls">
+        <label class="history-group">
+          <span>Group by</span>
+          <Select value={window_} options={WINDOWS} onchange={pickWindow} label="Group by" />
+        </label>
+        <label class="history-named">
+          <span>Only named</span>
+          <Switch checked={onlyNamed} onchange={(on) => (onlyNamed = on)} label="Only named versions" />
+        </label>
+      </div>
+      {#if loading && versions.length === 0}
+        <p class="history-empty">Loading…</p>
+      {:else if versions.length === 0 || (versions.length === 1 && versions[0]?.kind.type !== "earlier" && !onlyNamed)}
+        <p class="history-empty">No changes yet. Versions appear here as the page is edited.</p>
+      {:else if listed.length === 0}
+        <p class="history-empty">No named versions yet. Hover a version and choose the bookmark to name it.</p>
+      {/if}
+      <ul class="history-rows" role="listbox" aria-label="Versions">
+        {#each listed as v (v.id)}
+          <li
+            class="history-row"
+            class:selected={v.id === selected}
+            role="option"
+            aria-selected={v.id === selected}
+            tabindex="0"
+            onclick={() => choose(v)}
+            onkeydown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                choose(v);
+              }
+            }}
+          >
+            <div class="history-row-main">
+              {#if v.named}<span class="history-row-name">{v.named.name}</span>{/if}
+              <span class="history-row-time">
+                {v.kind.type === "earlier" ? "Earlier changes, before history was recorded" : versionTime(v.at)}
+              </span>
+              {#if v.current}<span class="history-chip">Current version</span>{/if}
+              <span class="history-row-who">
+                {#if v.author}<span class="history-avatar" aria-hidden="true">{(v.author.name[0] ?? "?").toUpperCase()}</span>{/if}
+                {authorLine(v)}
+              </span>
+            </div>
+            {#if v.kind.type !== "earlier" && canEdit}
+              <button
+                class="icon-btn history-bookmark"
+                class:on={!!v.named}
+                aria-label={v.named ? `Rename “${v.named.name}”` : "Name this version"}
+                title={v.named ? "Rename or unname" : "Name this version"}
+                onclick={(e) => {
+                  e.stopPropagation();
+                  startNaming(v);
+                }}
+              >
+                <Icon name="bookmark" size={14} />
+              </button>
+            {/if}
+            {#if naming === v.id}
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <div class="history-name-form" onclick={(e) => e.stopPropagation()}>
+                <!-- svelte-ignore a11y_autofocus -->
+                <input
+                  class="input"
+                  maxlength="80"
+                  placeholder="Name this version"
+                  aria-label="Version name"
+                  bind:value={draftName}
+                  onkeydown={(e) => nameKey(e, v)}
+                  autofocus
+                />
+                <button class="btn small primary" onclick={() => saveName(v, draftName)}>Save</button>
+                {#if v.named}<button class="btn small ghost" onclick={() => saveName(v, null)}>Unname</button>{/if}
+              </div>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </aside>
+
+    <section class="history-version" aria-label="Selected version">
+      <header class="history-version-head">
+        <button class="icon-btn history-back" aria-label="Back to versions" onclick={() => (phoneShowsVersion = false)}>
+          <Icon name="chevron-left" size={18} />
+        </button>
+        <div class="history-version-title">
+          {#if chosen}
+            <span>{chosen.named?.name ?? (chosen.kind.type === "earlier" ? "Earlier changes" : versionTime(chosen.at))}</span>
+            {#if chosen.current}<span class="history-chip">Current version</span>{/if}
+          {/if}
+        </div>
+        <label class="history-compare">
+          <span>Compare with current</span>
+          <Switch checked={compareCurrent} onchange={(on) => (compareCurrent = on)} label="Compare with current" />
+        </label>
+        <button
+          class="btn primary small"
+          disabled={!!restoreBlocked || restoring || !chosen}
+          title={restoreBlocked ?? ""}
+          onclick={() => (confirming = true)}
+        >
+          <Icon name="rotate-ccw" size={14} />Restore this version
+        </button>
+        <button class="icon-btn history-close" aria-label="Close" onclick={onclose}><Icon name="x" size={18} /></button>
+      </header>
+      {#if problem}
+        <p class="history-problem" role="alert"><Icon name="info" size={14} />{problem}</p>
+      {/if}
+      {#if confirming && chosen}
+        <div class="history-confirm" role="alertdialog" aria-label="Restore this version?">
+          <p>
+            <strong>Restore the version from {versionTime(chosen.at)}?</strong> The page goes back to how it was then.
+            This is saved as a new change, so the current version stays in history and you can go back to it.
+          </p>
+          <div class="history-confirm-actions">
+            <button class="btn ghost small" onclick={() => (confirming = false)}>Cancel</button>
+            <button class="btn primary small" disabled={restoring} onclick={restore}>Restore</button>
+          </div>
+        </div>
+      {/if}
+      {#if shown}
+        <VersionPage version={shown} />
+      {/if}
+    </section>
+  </div>
+</Modal>

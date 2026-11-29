@@ -1,0 +1,237 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* Updates & analytics (lib/updates/): a right panel beside the page. */
+
+.updates {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--space-4) var(--space-8);
+}
+
+.updates-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--topbar);
+  background: var(--bg);
+  box-shadow: inset 0 -1px 0 var(--divider);
+  margin: 0 calc(-1 * var(--space-4)) var(--space-3);
+  padding: 0 var(--space-3);
+  z-index: 1;
+}
+
+.updates-tabs {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.updates-scope {
+  margin-bottom: var(--space-2);
+}
+
+.updates-empty {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  padding: var(--space-4) 0;
+}
+
+.updates-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.update {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  box-shadow: inset 0 -1px 0 var(--divider);
+}
+
+.update .member-avatar {
+  width: 24px;
+  height: 24px;
+  font-size: var(--text-xs);
+}
+
+.update-main {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.update-meta {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  margin-top: var(--space-0);
+}
+
+.update-excerpt {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.update-excerpt p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.update-excerpt ins {
+  text-decoration: none;
+  background: var(--accent-soft);
+}
+
+.update-excerpt del {
+  color: var(--text-2);
+}
+
+.link-button {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
+.analytics-section {
+  margin-bottom: var(--space-6);
+}
+
+.analytics-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.who-label {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--text-3);
+}
+
+.who-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  font-size: var(--text-sm);
+}
+
+.who-row .member-avatar {
+  width: 22px;
+  height: 22px;
+  font-size: var(--text-xs);
+}
+
+.who-name {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The views chart. */
+
+.views-chart {
+  position: relative;
+  margin-top: var(--space-2);
+}
+
+.views-chart svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.chart-axis {
+  stroke: var(--divider);
+  stroke-width: 1;
+}
+
+.chart-tick {
+  fill: var(--text-3);
+  font-size: 10px;
+}
+
+.chart-bar.members {
+  fill: var(--chart-1);
+}
+
+.chart-bar.public {
+  fill: var(--chart-2);
+}
+
+.chart-hit {
+  fill: transparent;
+}
+
+.chart-hit:hover {
+  fill: var(--bg-hover);
+}
+
+.chart-legend {
+  display: flex;
+  gap: var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--text-2);
+  margin-bottom: var(--space-1);
+}
+
+.chart-legend .swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: var(--space-1);
+}
+
+.swatch.members {
+  background: var(--chart-1);
+}
+
+.swatch.public {
+  background: var(--chart-2);
+}
+
+.chart-tip {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  font-size: var(--text-xs);
+  color: var(--text);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* Phones: no room beside the page, so the panel takes the whole screen, like Ask. */
+@media (max-width: 700px) {
+  .updates {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-modal);
+    height: auto;
+    background: var(--bg);
+    padding: env(safe-area-inset-top) max(var(--space-4), env(safe-area-inset-right))
+      calc(var(--space-8) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+  }
+}

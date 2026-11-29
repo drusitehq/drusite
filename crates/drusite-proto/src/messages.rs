@@ -11,6 +11,9 @@ pub enum DocKind {
     /// The workspace document: the page tree.
     Workspace = 1,
     Page = 2,
+    /// A restricted tree: pages that aren't for everyone in the workspace, which only the people
+    /// it's shared with may subscribe to.
+    Tree = 3,
 }
 
 /// Anything a device sends.
@@ -89,6 +92,10 @@ pub struct Subscribe {
     /// already exists.
     #[prost(bytes = "vec", tag = "5")]
     pub create: Vec<u8>,
+    /// For a new page: the restricted tree it's listed in (16 bytes), so only the people who
+    /// have that tree can reach it. Empty for a page of the workspace's own tree.
+    #[prost(bytes = "vec", tag = "6")]
+    pub tree: Vec<u8>,
 }
 
 #[derive(Clone, PartialEq, prost::Message)]
@@ -140,6 +147,21 @@ pub struct Updates {
     pub doc: Vec<u8>,
     #[prost(message, repeated, tag = "2")]
     pub entries: Vec<Entry>,
+    /// Who wrote changes the device hasn't been told about yet (for history). Only to those
+    /// who may see history.
+    #[prost(message, repeated, tag = "3")]
+    pub peers: Vec<PeerAuthor>,
+}
+
+/// Who a Loro peer of a document is: the person and the device or agent that pushed its
+/// changes.
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct PeerAuthor {
+    #[prost(uint64, tag = "1")]
+    pub peer: u64,
+    /// `{"name", "email", "device", "agent"}`, as JSON.
+    #[prost(string, tag = "2")]
+    pub author: String,
 }
 
 /// The catch-up for a [`Subscribe`] is complete; live updates follow.
@@ -160,6 +182,9 @@ pub struct Subscribed {
     /// device pushes whatever goes beyond it. Empty for a page that doesn't exist yet.
     #[prost(bytes = "vec", tag = "5")]
     pub version: Vec<u8>,
+    /// Who wrote the document's changes, for history (see [`Updates::peers`]).
+    #[prost(message, repeated, tag = "6")]
+    pub peers: Vec<PeerAuthor>,
 }
 
 /// A [`Push`] is stored.

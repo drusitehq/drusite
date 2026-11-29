@@ -736,3 +736,51 @@ button.crumb:hover {
     min-height: 48px;
   }
 }
+
+/* ---- The workspace switcher (lib/workspaces/Switcher.svelte) ---- */
+
+.workspace-switcher {
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  margin-left: calc(-1 * var(--space-2));
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  color: var(--text);
+}
+
+.workspace-switcher:hover {
+  background: var(--bg-hover);
+}
+
+.workspace-switcher .workspace-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-switcher .icon {
+  flex: none;
+  color: var(--text-3);
+}
+
+.workspace-mark-letter {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--mark-size, 20px);
+  height: var(--mark-size, 20px);
+  border-radius: 5px;
+  background: var(--accent-soft-2);
+  color: var(--text);
+  font-size: calc(var(--mark-size, 20px) * 0.55);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.workspace-mark-letter.emoji {
+  background: none;
+  font-size: calc(var(--mark-size, 20px) * 0.85);
+}

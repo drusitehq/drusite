@@ -29,7 +29,7 @@ use crate::{Error, Result};
 pub const STORE_FILE: &str = "workspace.drusite";
 
 /// The layout of the database itself (not of the documents in it).
-const STORE_SCHEMA: i32 = 9;
+const STORE_SCHEMA: i32 = 13;
 
 /// A token the person made for an agent on this computer (the token itself isn't kept).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,12 +116,15 @@ pub const COMPACT_AFTER_BYTES: u64 = 1024 * 1024;
 pub enum DocKind {
     Workspace,
     Page,
+    /// A restricted tree of the open workspace: stored as a workspace-format document that
+    /// belongs to the workspace (a workspace document belongs to itself).
+    Tree,
 }
 
 impl DocKind {
     fn as_str(self) -> &'static str {
         match self {
-            Self::Workspace => "workspace",
+            Self::Workspace | Self::Tree => "workspace",
             Self::Page => "page",
         }
     }
@@ -173,6 +176,9 @@ impl StoredDoc {
 #[derive(Debug)]
 pub struct Store {
     conn: Connection,
+    /// The workspace the store is working in: new documents belong to it, and the lists of
+    /// pages and the Markdown folder are its. See [`Self::set_current`].
+    current: Option<String>,
 }
 
 impl Store {
@@ -197,7 +203,8 @@ impl Store {
         conn.execute_batch(
             "PRAGMA cipher_memory_security = ON;
              PRAGMA synchronous = FULL;
-             PRAGMA foreign_keys = ON;",
+             PRAGMA foreign_keys = ON;
+             PRAGMA secure_delete = ON;",
         )?;
         // Browsers' OPFS VFS has no shared memory, so no WAL: a rollback journal, and the one
         // connection holds the lock (several tabs share it through one of them).
@@ -205,7 +212,10 @@ impl Store {
         conn.execute_batch("PRAGMA journal_mode = WAL;")?;
         #[cfg(target_family = "wasm")]
         conn.execute_batch("PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = DELETE;")?;
-        let mut store = Self { conn };
+        let mut store = Self {
+            conn,
+            current: None,
+        };
         store.migrate()?;
         Ok(store)
     }
@@ -394,6 +404,122 @@ impl Store {
             )?;
             tx.commit()?;
         }
+        if version < 10 {
+            // History: who each writer (a Loro peer) of each document is. Peers this device
+            // wrote as are kept as `own`; others as the server named them.
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS peers (
+                     doc    TEXT NOT NULL,
+                     peer   TEXT NOT NULL,
+                     author TEXT NOT NULL,
+                     PRIMARY KEY (doc, peer)
+                 ) STRICT;
+                 PRAGMA user_version = 10;",
+            )?;
+            tx.commit()?;
+        }
+        if version < 11 {
+            // Several workspaces: every document belongs to one (the one workspace a store held
+            // until now, for what's already here), the store remembers which is open, and the
+            // Markdown folder is set per workspace.
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "ALTER TABLE docs ADD COLUMN workspace TEXT;
+                 UPDATE docs SET workspace = (SELECT id FROM docs WHERE kind = 'workspace' LIMIT 1);
+                 CREATE INDEX docs_workspace ON docs (workspace, kind);
+                 CREATE TABLE IF NOT EXISTS device (
+                     key   TEXT PRIMARY KEY,
+                     value TEXT NOT NULL
+                 ) STRICT;
+                 INSERT OR IGNORE INTO device (key, value)
+                     SELECT 'workspace', id FROM docs WHERE kind = 'workspace' LIMIT 1;
+                 CREATE TABLE bridge_folders (
+                     workspace TEXT PRIMARY KEY,
+                     folder    TEXT NOT NULL
+                 ) STRICT;
+                 INSERT INTO bridge_folders (workspace, folder)
+                     SELECT (SELECT id FROM docs WHERE kind = 'workspace' LIMIT 1), folder
+                     FROM bridge WHERE id = 1
+                       AND EXISTS (SELECT 1 FROM docs WHERE kind = 'workspace');
+                 CREATE TABLE account_workspaces (
+                     id   TEXT PRIMARY KEY,
+                     name TEXT NOT NULL,
+                     role TEXT NOT NULL
+                 ) STRICT;
+                 PRAGMA user_version = 11;",
+            )?;
+            tx.commit()?;
+        }
+        if version < 12 {
+            // The restricted trees of each workspace this person can reach, as the server last
+            // listed them: their role, and whether only they have it (Private) or every member
+            // does (a workspace page also shared with guests).
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS trees (
+                     id        TEXT PRIMARY KEY,
+                     workspace TEXT NOT NULL,
+                     role      TEXT NOT NULL,
+                     private   INTEGER NOT NULL,
+                     everyone  INTEGER NOT NULL
+                 ) STRICT;
+                 PRAGMA user_version = 12;",
+            )?;
+            tx.commit()?;
+        }
+        if version < 13 {
+            // Page views this device saw, for analytics: kept until the server has them (at
+            // most 7 days), and for 30 minutes after, so a page isn't counted twice in that time.
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS views (
+                     id        INTEGER PRIMARY KEY,
+                     workspace TEXT NOT NULL,
+                     page      TEXT NOT NULL,
+                     at        INTEGER NOT NULL,
+                     sent      INTEGER NOT NULL DEFAULT 0
+                 ) STRICT;
+                 CREATE INDEX IF NOT EXISTS views_page ON views (page, at);
+                 PRAGMA user_version = 13;",
+            )?;
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    /// Who each known writer of `doc` is, as JSON (`own` for this device's), by peer.
+    pub fn peers(&self, doc: &str) -> Result<std::collections::HashMap<u64, String>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT peer, author FROM peers WHERE doc = ?1")?;
+        let rows = stmt.query_map(params![doc], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut out = std::collections::HashMap::new();
+        for row in rows {
+            let (peer, author) = row?;
+            if let Ok(p) = peer.parse() {
+                out.insert(p, author);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Records who writers of `doc` are. An `own` peer stays own: the server can't rename it.
+    pub fn set_peers(&mut self, doc: &str, peers: &[(u64, String)]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT INTO peers (doc, peer, author) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (doc, peer) DO UPDATE SET author = excluded.author
+                 WHERE peers.author <> 'own'",
+            )?;
+            for (peer, author) in peers {
+                stmt.execute(params![doc, peer.to_string(), author])?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -415,10 +541,15 @@ impl Store {
 
     /// Stores a new document, starting from `snapshot` (its creation).
     pub fn create_doc(&mut self, id: &str, kind: DocKind, snapshot: &[u8]) -> Result<()> {
+        // A workspace document belongs to itself; anything else to the workspace open now.
+        let workspace = match kind {
+            DocKind::Workspace => Some(id.to_owned()),
+            DocKind::Page | DocKind::Tree => self.current.clone(),
+        };
         let tx = self.conn.transaction()?;
         tx.execute(
-            "INSERT INTO docs (id, kind) VALUES (?1, ?2)",
-            params![id, kind.as_str()],
+            "INSERT INTO docs (id, kind, workspace) VALUES (?1, ?2, ?3)",
+            params![id, kind.as_str(), workspace],
         )?;
         tx.execute(
             "INSERT INTO snapshots (doc, seq, bytes) VALUES (?1, 0, ?2)",
@@ -501,14 +632,209 @@ impl Store {
     }
 
     /// The IDs of every stored document of a kind.
+    /// The documents of a kind in the open workspace (every workspace's, for
+    /// [`DocKind::Workspace`]).
     pub fn docs(&self, kind: DocKind) -> Result<Vec<String>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id FROM docs WHERE kind = ?1 ORDER BY id")?;
+        if kind == DocKind::Workspace {
+            // Workspace documents belong to themselves (a tree belongs to its workspace).
+            let mut stmt = self.conn.prepare(
+                "SELECT id FROM docs WHERE kind = 'workspace'
+                   AND (workspace IS NULL OR workspace = id)
+                 ORDER BY id",
+            )?;
+            let ids = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            return Ok(ids);
+        }
+        let sql = match kind {
+            DocKind::Workspace => unreachable!("answered above"),
+            DocKind::Tree => {
+                "SELECT id FROM docs WHERE kind = 'workspace' AND workspace = ?1 AND id <> ?1
+                 ORDER BY id"
+            }
+            DocKind::Page => {
+                "SELECT id FROM docs WHERE kind = 'page' AND (?1 IS NULL OR workspace = ?1)
+                 ORDER BY id"
+            }
+        };
+        let mut stmt = self.conn.prepare(sql)?;
         let ids = stmt
-            .query_map(params![kind.as_str()], |r| r.get(0))?
+            .query_map(params![self.current], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(ids)
+    }
+
+    /// Opens workspace `id` here: documents made from now on belong to it, and it's the one
+    /// this device opens next time.
+    pub fn set_current(&mut self, id: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO device (key, value) VALUES ('workspace', ?1)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![id],
+        )?;
+        self.current = Some(id.to_owned());
+        Ok(())
+    }
+
+    /// Every workspace this device holds.
+    pub fn workspaces(&self) -> Result<Vec<WorkspaceId>> {
+        self.docs(DocKind::Workspace)?
+            .iter()
+            .map(|id| {
+                id.parse()
+                    .map_err(|_| Error::Corrupt(format!("bad workspace ID {id:?}")))
+            })
+            .collect()
+    }
+
+    /// Deletes everything this device holds of workspace `id`: its documents, their logs and
+    /// sync state, and its Markdown folder setting. The workspace stays on the server.
+    pub fn remove_workspace(&mut self, id: &str) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM bridge_files WHERE page IN
+                 (SELECT id FROM docs WHERE workspace = ?1 AND kind = 'page')",
+            params![id],
+        )?;
+        tx.execute(
+            "DELETE FROM peers WHERE doc IN (SELECT id FROM docs WHERE workspace = ?1)",
+            params![id],
+        )?;
+        tx.execute("DELETE FROM docs WHERE workspace = ?1", params![id])?;
+        tx.execute(
+            "DELETE FROM bridge_folders WHERE workspace = ?1",
+            params![id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The account's workspaces on the server, as last listed: `(id, name, role)`.
+    pub fn account_workspaces(&self) -> Result<Vec<(String, String, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, name, role FROM account_workspaces ORDER BY name, id")?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Notes a view of `page` at `at` (Unix ms), unless it was viewed in the 30 minutes before.
+    /// Answers whether it was noted.
+    pub fn queue_view(&mut self, page: &str, at: i64) -> Result<bool> {
+        const WINDOW: i64 = 30 * 60 * 1000;
+        let recent: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM views WHERE page = ?1 AND at > ?2)",
+            params![page, at - WINDOW],
+            |r| r.get(0),
+        )?;
+        if recent {
+            return Ok(false);
+        }
+        self.conn.execute(
+            "INSERT INTO views (workspace, page, at) VALUES (?1, ?2, ?3)",
+            params![self.current, page, at],
+        )?;
+        Ok(true)
+    }
+
+    /// The open workspace's views not sent yet, oldest first, as `(id, page, at)`. Views older
+    /// than 7 days are dropped instead, and sent ones once they're past their 30 minutes.
+    pub fn pending_views(&mut self, now: i64) -> Result<Vec<(i64, String, i64)>> {
+        const WEEK: i64 = 7 * 24 * 60 * 60 * 1000;
+        const WINDOW: i64 = 30 * 60 * 1000;
+        self.conn.execute(
+            "DELETE FROM views WHERE (sent = 0 AND at < ?1) OR (sent = 1 AND at < ?2)",
+            params![now - WEEK, now - WINDOW],
+        )?;
+        let mut stmt = self.conn.prepare(
+            "SELECT id, page, at FROM views WHERE sent = 0 AND workspace = ?1 ORDER BY at LIMIT 500",
+        )?;
+        let rows = stmt
+            .query_map(params![self.current], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// The server has these views.
+    pub fn views_sent(&mut self, ids: &[i64]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for id in ids {
+            tx.execute("UPDATE views SET sent = 1 WHERE id = ?1", params![id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The open workspace's restricted trees as the server last listed them.
+    pub fn tree_access(&self) -> Result<Vec<crate::trees::TreeAccess>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, role, private, everyone FROM trees WHERE workspace = ?1 ORDER BY id",
+        )?;
+        let rows = stmt
+            .query_map(params![self.current], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, role, private, everyone)| {
+                Some(crate::trees::TreeAccess {
+                    id: id.parse().ok()?,
+                    role,
+                    private: private != 0,
+                    everyone: everyone != 0,
+                })
+            })
+            .collect())
+    }
+
+    /// Keeps the open workspace's restricted trees as the server listed them.
+    pub fn set_tree_access(&mut self, list: &[crate::trees::TreeAccess]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM trees WHERE workspace = ?1",
+            params![self.current],
+        )?;
+        for t in list {
+            tx.execute(
+                "INSERT INTO trees (id, workspace, role, private, everyone) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT (id) DO UPDATE SET role = excluded.role, private = excluded.private,
+                     everyone = excluded.everyone",
+                params![
+                    t.id.to_string(),
+                    self.current,
+                    t.role,
+                    i64::from(t.private),
+                    i64::from(t.everyone)
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Keeps the account's workspaces as the server listed them.
+    pub fn set_account_workspaces(&mut self, list: &[(String, String, String)]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM account_workspaces", [])?;
+        for (id, name, role) in list {
+            tx.execute(
+                "INSERT INTO account_workspaces (id, name, role) VALUES (?1, ?2, ?3)",
+                params![id, name, role],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     // ---- Sync state ----
@@ -659,8 +985,13 @@ impl Store {
     /// Removes every document: for a device that hasn't synced yet giving up its own empty
     /// workspace for its account's.
     pub fn clear(&mut self) -> Result<()> {
-        self.conn.execute("DELETE FROM docs", [])?;
-        Ok(())
+        match self.current.clone() {
+            Some(ws) => self.remove_workspace(&ws),
+            None => {
+                self.conn.execute("DELETE FROM docs", [])?;
+                Ok(())
+            }
+        }
     }
 
     /// Removes a document and everything kept about it. Its log, snapshots and sync state go
@@ -924,24 +1255,51 @@ impl Store {
 
     // ---- The Markdown bridge ----
 
+    /// The open workspace's Markdown folder.
     pub fn bridge_folder(&self) -> Result<Option<String>> {
         Ok(self
             .conn
-            .query_row("SELECT folder FROM bridge WHERE id = 1", [], |r| r.get(0))
+            .query_row(
+                "SELECT folder FROM bridge_folders WHERE workspace = ?1",
+                params![self.current],
+                |r| r.get(0),
+            )
             .optional()?)
     }
 
     /// Sets the bridge's folder (or turns it off), forgetting every file of the old one.
     pub fn set_bridge_folder(&mut self, folder: Option<&str>) -> Result<()> {
+        if let Some(f) = folder {
+            let taken: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT workspace FROM bridge_folders WHERE folder = ?1 AND workspace <> ?2",
+                    params![f, self.current],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if taken.is_some() {
+                return Err(Error::Corrupt(
+                    "another workspace already uses that folder; choose another".into(),
+                ));
+            }
+        }
         let tx = self.conn.transaction()?;
-        tx.execute("DELETE FROM bridge_files", [])?;
+        tx.execute(
+            "DELETE FROM bridge_files WHERE page IN
+                 (SELECT id FROM docs WHERE kind = 'page' AND workspace = ?1)",
+            params![self.current],
+        )?;
         match folder {
             Some(f) => tx.execute(
-                "INSERT INTO bridge (id, folder) VALUES (1, ?1)
-                 ON CONFLICT (id) DO UPDATE SET folder = excluded.folder",
-                [f],
+                "INSERT INTO bridge_folders (workspace, folder) VALUES (?1, ?2)
+                 ON CONFLICT (workspace) DO UPDATE SET folder = excluded.folder",
+                params![self.current, f],
             )?,
-            None => tx.execute("DELETE FROM bridge", [])?,
+            None => tx.execute(
+                "DELETE FROM bridge_folders WHERE workspace = ?1",
+                params![self.current],
+            )?,
         };
         tx.commit()?;
         Ok(())
@@ -1072,6 +1430,49 @@ impl Store {
         Ok((ws, at))
     }
 
+    /// Stores a restricted tree of the open workspace for the first time.
+    pub fn create_tree(&mut self, ws: &Workspace, tree: WorkspaceId) -> Result<SavePoint> {
+        self.create_doc(
+            &tree.to_string(),
+            DocKind::Tree,
+            &ws.tree_export_snapshot(tree)?,
+        )?;
+        Ok(SavePoint::created(ws.tree_version(tree)?))
+    }
+
+    /// Saves what changed in a restricted tree since `at`.
+    pub fn save_tree(
+        &mut self,
+        ws: &Workspace,
+        tree: WorkspaceId,
+        at: &mut SavePoint,
+    ) -> Result<()> {
+        let id = tree.to_string();
+        self.save(
+            &id,
+            at,
+            ws.tree_version(tree)?,
+            |since| ws.tree_export_updates(tree, since),
+            || {
+                Ok((
+                    ws.tree_export_snapshot(tree)?,
+                    ws.tree_export_pending(tree)?,
+                ))
+            },
+        )
+    }
+
+    /// Attaches a stored restricted tree to `ws`; answers where saving it goes on from.
+    pub fn load_tree_into(&self, ws: &mut Workspace, tree: &str) -> Result<Option<SavePoint>> {
+        let Some(stored) = self.load(tree)? else {
+            return Ok(None);
+        };
+        let mut parts: Vec<&[u8]> = vec![stored.snapshot.as_slice()];
+        parts.extend(stored.updates.iter().map(Vec::as_slice));
+        let id = ws.attach_tree(&parts)?;
+        Ok(Some(SavePoint::loaded(ws.tree_version(id)?, &stored)))
+    }
+
     pub fn save_workspace(&mut self, ws: &Workspace, at: &mut SavePoint) -> Result<()> {
         let id = ws.id().to_string();
         self.save(
@@ -1083,19 +1484,26 @@ impl Store {
         )
     }
 
-    /// The one workspace in this store, if it has been created.
+    /// The workspace this device opens: the one open last, or the only one, if there is any.
     pub fn workspace_id(&self) -> Result<Option<WorkspaceId>> {
         let ids = self.docs(DocKind::Workspace)?;
-        match ids.as_slice() {
-            [] => Ok(None),
-            [id] => id
-                .parse()
-                .map(Some)
-                .map_err(|_| Error::Corrupt(format!("bad workspace ID {id:?}"))),
-            _ => Err(Error::Corrupt(
-                "more than one workspace in the store".into(),
-            )),
-        }
+        let last: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM device WHERE key = 'workspace'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let id = match last {
+            Some(l) if ids.contains(&l) => Some(l),
+            _ => ids.into_iter().next(),
+        };
+        id.map(|id| {
+            id.parse()
+                .map_err(|_| Error::Corrupt(format!("bad workspace ID {id:?}")))
+        })
+        .transpose()
     }
 
     fn save(
@@ -1247,6 +1655,12 @@ mod tests {
                 .conn
                 .execute_batch(
                     "ALTER TABLE ai_providers DROP COLUMN models;
+                     DROP TABLE peers;
+                     DROP INDEX docs_workspace;
+                     ALTER TABLE docs DROP COLUMN workspace;
+                     DROP TABLE device;
+                     DROP TABLE bridge_folders;
+                     DROP TABLE account_workspaces;
                      INSERT INTO ai_providers (id, kind, name, base_url, api_key, created_at)
                          VALUES ('p1', 'openai-compatible', 'Gateway', 'https://x/v1', NULL, 1),
                                 ('p2', 'openai', 'OpenAI', NULL, 'sk-x', 2);

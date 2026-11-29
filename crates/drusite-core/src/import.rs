@@ -411,6 +411,9 @@ impl Core {
                 .collect();
             if !wanted.is_empty() {
                 let (mut page, mut at) = self.store.load_page(id)?;
+                page.set_label(Some(&drusite_crdt::history::Kind::Import(
+                    "markdown".to_owned(),
+                )));
                 merge::apply(&mut page, &wanted)?;
                 self.store.save_page(&page, &mut at)?;
             }

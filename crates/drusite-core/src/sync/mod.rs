@@ -94,6 +94,7 @@ fn subscribe(
     kind: WireKind,
     after: u64,
     create: Vec<u8>,
+    tree: Option<WorkspaceId>,
 ) -> ClientMessage {
     ClientMessage::new(client_message::Body::Subscribe(Subscribe {
         doc: doc.as_bytes().to_vec(),
@@ -101,6 +102,9 @@ fn subscribe(
         kind: kind as i32,
         after_seq: after,
         create,
+        tree: tree
+            .map(|t| t.as_uuid().as_bytes().to_vec())
+            .unwrap_or_default(),
     }))
 }
 
@@ -119,8 +123,10 @@ fn choose(mine: WorkspaceId, blank: bool, account: &[(WorkspaceId, bool)]) -> Jo
     if account.is_empty() || account.iter().any(|(id, _)| *id == mine) {
         return Join::Own;
     }
+    // A device with notes of its own keeps them: they become another of the account's
+    // workspaces.
     if !blank {
-        return Join::Conflict;
+        return Join::Own;
     }
     account
         .iter()
@@ -142,8 +148,8 @@ fn a_device_syncs_its_own_workspace_or_takes_the_accounts() {
     // A blank device takes the account's, the one it owns first.
     let account = [(shared, false), (other, true)];
     assert_eq!(choose(mine, true, &account), Join::Take(other));
-    // A device with notes of its own can't, yet.
-    assert_eq!(choose(mine, false, &account), Join::Conflict);
+    // A device with notes of its own adds them as another workspace.
+    assert_eq!(choose(mine, false, &account), Join::Own);
 }
 
 impl Core {
@@ -180,6 +186,13 @@ impl Core {
     /// that this device synced before: if it no longer has this device's workspace (its data
     /// was reset, or this is another account), what this device believed it had is forgotten.
     pub fn workspace_to_join(&mut self, account: &[(WorkspaceId, bool)]) -> Result<Join> {
+        // One the person asked to open, which this device doesn't have yet.
+        if let Some(wanted) = self.wanted_workspace {
+            if account.iter().any(|(id, _)| *id == wanted) {
+                return Ok(Join::Take(wanted));
+            }
+            self.wanted_workspace = None;
+        }
         let mine = self.workspace_id();
         if account.iter().any(|(id, _)| *id == mine) {
             return Ok(Join::Own);
@@ -194,7 +207,8 @@ impl Core {
     /// Replaces this blank device's workspace with the account's, from the server's entries for
     /// it. See [`Self::is_blank`].
     pub fn adopt_workspace(&mut self, id: WorkspaceId, entries: &[Entry]) -> Result<()> {
-        if !self.is_blank()? {
+        let wanted = self.wanted_workspace == Some(id);
+        if !wanted && !self.is_blank()? {
             return Err(Error::Corrupt(
                 "this device already has notes of its own; it can't take another workspace".into(),
             ));
@@ -204,7 +218,12 @@ impl Core {
         if workspace.id() != id {
             return Err(Error::Corrupt("the server sent another workspace".into()));
         }
-        self.store.clear()?;
+        // A blank device's own empty workspace goes; one the person asked to open joins the
+        // others here.
+        if !wanted || self.is_blank()? {
+            self.store.clear()?;
+        }
+        self.store.set_current(&id.to_string())?;
         self.open.clear();
         self.workspace_at = self.store.create_workspace(&workspace)?;
         self.keep_waiting(&id.to_string(), entries, &workspace.version())?;
@@ -215,9 +234,16 @@ impl Core {
         };
         self.store.set_sync_state(&id.to_string(), &state)?;
         self.workspace = workspace;
+        self.wanted_workspace = None;
+        self.wanted_trees.clear();
+        self.tree_at.clear();
         self.search.reset();
+        (self.events)(Event::WorkspaceChanged { workspace: id });
         self.announce_workspace()
             .map_err(|e| Error::Corrupt(e.message))?;
+        if let Ok(workspaces) = self.list_workspaces() {
+            (self.events)(Event::WorkspacesChanged { workspaces });
+        }
         Ok(())
     }
 
@@ -261,7 +287,7 @@ impl Core {
         if id == self.workspace.id() {
             return self.sync_start();
         }
-        if !self.is_blank()? {
+        if self.wanted_workspace != Some(id) && !self.is_blank()? {
             return Err(Error::Corrupt(
                 "this device already has notes of its own; it can't take another workspace".into(),
             ));
@@ -282,7 +308,14 @@ impl Core {
             },
         );
         self.sync = Some(session);
-        Ok(vec![subscribe(doc, id, WireKind::Workspace, 0, Vec::new())])
+        Ok(vec![subscribe(
+            doc,
+            id,
+            WireKind::Workspace,
+            0,
+            Vec::new(),
+            None,
+        )])
     }
 
     /// The connection is gone. Unacknowledged pushes are pushed again next time.
@@ -301,7 +334,12 @@ impl Core {
             return Ok(Vec::new());
         }
         let ws = self.workspace.id();
-        let mut wanted: Vec<(Uuid, WireKind)> = vec![(*ws.as_uuid(), WireKind::Workspace)];
+        // A guest's stand-in is never synced: only the trees shared with them are.
+        let mut wanted: Vec<(Uuid, WireKind)> = if self.workspace.is_guest() {
+            Vec::new()
+        } else {
+            vec![(*ws.as_uuid(), WireKind::Workspace)]
+        };
         let mut pages: HashSet<Uuid> = HashSet::new();
         for id in self.store.docs(DocKind::Page)? {
             if let Ok(uuid) = id.parse::<Uuid>() {
@@ -311,6 +349,15 @@ impl Core {
         // Pages another device made: in the tree (or its trash), not here yet.
         for id in self.workspace.all_pages() {
             pages.insert(*id.as_uuid());
+        }
+        // Restricted trees: those here, and those the server listed that haven't come yet.
+        for tree in self
+            .workspace
+            .tree_ids()
+            .into_iter()
+            .chain(self.wanted_trees())
+        {
+            wanted.push((*tree.as_uuid(), WireKind::Tree));
         }
         wanted.extend(pages.into_iter().map(|p| (p, WireKind::Page)));
 
@@ -329,6 +376,8 @@ impl Core {
                     WireKind::Workspace => {
                         Some((self.workspace.export_snapshot()?, self.workspace.version()))
                     }
+                    // The server makes restricted trees; a device only receives them.
+                    WireKind::Tree => None,
                     // `None` for a page that isn't here yet: it comes from the server.
                     _ => self.page_snapshot(PageId::from_uuid(doc))?,
                 }
@@ -337,7 +386,10 @@ impl Core {
                 Some((bytes, version)) => (bytes, Some(version)),
                 None => (Vec::new(), None),
             };
-            out.push(subscribe(doc, ws, kind, state.server_seq, create));
+            let tree = (kind == WireKind::Page)
+                .then(|| self.workspace.tree_of(PageId::from_uuid(doc)))
+                .flatten();
+            out.push(subscribe(doc, ws, kind, state.server_seq, create, tree));
             new_subs.push((doc, kind, state.server_vv, create_version));
         }
         let session = self
@@ -393,6 +445,16 @@ impl Core {
             }
             let v = self.workspace.version();
             return Ok(Some((v, self.workspace.export_updates(since)?)));
+        }
+        if kind == WireKind::Tree {
+            let tree = WorkspaceId::from_uuid(doc);
+            if !self.workspace.tree_ids().contains(&tree) {
+                return Ok(None);
+            }
+            return Ok(Some((
+                self.workspace.tree_version(tree)?,
+                self.workspace.tree_export_updates(tree, since)?,
+            )));
         }
         let id = PageId::from_uuid(doc);
         if let Some(open) = self.open.get(&id) {
@@ -469,6 +531,15 @@ impl Core {
         Ok(out)
     }
 
+    /// Keeps who wrote a document's changes, as the server named them, for history.
+    fn keep_peers(&mut self, doc: Uuid, peers: &[drusite_proto::PeerAuthor]) {
+        if peers.is_empty() {
+            return;
+        }
+        let rows: Vec<(u64, String)> = peers.iter().map(|p| (p.peer, p.author.clone())).collect();
+        let _ = self.store.set_peers(&doc.to_string(), &rows);
+    }
+
     /// Handles one message from the server; returns what to send back.
     pub fn sync_receive(
         &mut self,
@@ -481,6 +552,7 @@ impl Core {
                     return Ok(Vec::new());
                 };
                 self.import_entries(doc, &u.entries)?;
+                self.keep_peers(doc, &u.peers);
                 // Pages another device made appear in the workspace: subscribe to them.
                 Ok(self.sync_subscribe_missing()?)
             }
@@ -488,6 +560,7 @@ impl Core {
                 let Ok(doc) = Uuid::from_slice(&s.doc) else {
                     return Ok(Vec::new());
                 };
+                self.keep_peers(doc, &s.peers);
                 let key = doc.to_string();
                 let create_version = self
                     .sync
@@ -663,6 +736,34 @@ impl Core {
         // The version this device holds once the entries are in. An update that needs another
         // writer's changes not here yet waits in memory, unapplied: see `keep_waiting`.
         let local: VersionVector;
+        let tree = WorkspaceId::from_uuid(doc);
+        if self.workspace.tree_ids().contains(&tree) || self.wanted_trees.contains(&tree) {
+            if self.workspace.tree_ids().contains(&tree) {
+                for part in &parts {
+                    self.workspace.tree_import(tree, part)?;
+                }
+                if let Some(at) = self.tree_at.get_mut(&tree) {
+                    self.store.save_tree(&self.workspace, tree, at)?;
+                }
+            } else {
+                self.adopt_tree(&parts)?;
+                state.on_server = true;
+            }
+            local = self.workspace.tree_version(tree)?;
+            self.search.workspace_changed();
+            self.announce_workspace()
+                .map_err(|e| Error::Corrupt(e.message))?;
+            self.keep_waiting(&key, entries, &local)?;
+            state.server_vv.merge(&reached);
+            state.server_seq = state
+                .server_seq
+                .max(entries.iter().map(|e| e.seq).max().unwrap_or(0));
+            self.store.set_sync_state(&key, &state)?;
+            if let Some(sub) = self.sync.as_mut().and_then(|s| s.subscribed.get_mut(&doc)) {
+                sub.pushed.merge(&reached);
+            }
+            return Ok(());
+        }
         self.search_changed(doc);
         if doc == *self.workspace.id().as_uuid() {
             for part in &parts {
@@ -768,6 +869,7 @@ mod tests {
                 created: false,
                 writable: true,
                 version: Vec::new(),
+                peers: Vec::new(),
             })))
             .unwrap();
         assert_eq!(pushes(&replies), 0);
@@ -816,6 +918,7 @@ mod tests {
                 created: true,
                 writable: true,
                 version,
+                peers: Vec::new(),
             }))
         };
         mac.sync_receive(subscribed(VersionVector::default().encode()))
@@ -910,6 +1013,7 @@ mod tests {
                         data,
                         snapshot: false,
                     }],
+                    peers: Vec::new(),
                 })))
                 .unwrap();
         };

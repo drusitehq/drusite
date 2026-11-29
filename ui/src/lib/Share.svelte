@@ -13,6 +13,7 @@
   import Icon from "./ui/Icon.svelte";
   import Modal from "./ui/Modal.svelte";
   import Switch from "./ui/Switch.svelte";
+  import PageInvite from "./workspaces/PageInvite.svelte";
   import { dismissable, placeBelow, portal, type Place } from "./ui/floating";
 
   let {
@@ -21,17 +22,25 @@
     title,
     anchor = null,
     phone = false,
+    invite = false,
+    workspace = "this workspace",
     onclose,
   }: {
     client: CoreClient;
     page: PageId;
     title: string;
+    /** Signed in to a server: the Invite tab (who has this page) comes first. */
+    invite?: boolean;
+    /** The open workspace's name. */
+    workspace?: string;
     /** The button it opened from, on desktops. */
     anchor?: HTMLElement | null;
     phone?: boolean;
     onclose: () => void;
   } = $props();
 
+  // svelte-ignore state_referenced_locally
+  let tab = $state<"invite" | "publish">(invite ? "invite" : "publish");
   let share = $state<ShareInfo | null>(null);
   let busy = $state(false);
   let problem = $state<string | null>(null);
@@ -286,9 +295,23 @@
   </div>
 {/snippet}
 
+{#snippet tabs()}
+  {#if invite}
+    <div class="share-tabs" role="tablist" aria-label="Share">
+      <button role="tab" class="share-tab" aria-selected={tab === "invite"} onclick={() => (tab = "invite")}>Invite</button>
+      <button role="tab" class="share-tab" aria-selected={tab === "publish"} onclick={() => (tab = "publish")}>Publish</button>
+    </div>
+  {/if}
+  {#if tab === "invite" && invite}
+    <PageInvite {client} {page} {title} {workspace} />
+  {:else}
+    {@render body()}
+  {/if}
+{/snippet}
+
 {#if phone}
   <Modal title="Share" onclose={onclose} phone="sheet" size="sm" class="share-sheet">
-    {@render body()}
+    {@render tabs()}
   </Modal>
 {:else}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -309,6 +332,6 @@
     }}
   >
     <div class="share-head">Share</div>
-    {@render body()}
+    {@render tabs()}
   </div>
 {/if}
