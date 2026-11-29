@@ -21,7 +21,13 @@ on:
     secrets:
       DOPPLER_TOKEN:
         required: false
+  # By hand: unsigned, or with `release` signed and uploaded, for a release whose iOS build
+  # failed (the release doesn't wait for it).
   workflow_dispatch:
+    inputs:
+      release:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -74,6 +80,9 @@ jobs:
           # altool looks for the API key here, by its ID.
           mkdir -p ~/.appstoreconnect/private_keys
           get APPLE_API_KEY | base64 -d > ~/.appstoreconnect/private_keys/"AuthKey_$(get APPLE_API_KEY_ID).p8"
+          # And for Tauri's CLI, which wants the key's ID as APPLE_API_KEY and the file's path.
+          echo "APPLE_API_KEY=$(get APPLE_API_KEY_ID)" >> "$GITHUB_ENV"
+          echo "APPLE_API_KEY_PATH=$HOME/.appstoreconnect/private_keys/AuthKey_$(get APPLE_API_KEY_ID).p8" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.keys.outputs.skip != 'true'
         with:
