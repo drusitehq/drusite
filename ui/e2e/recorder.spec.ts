@@ -107,6 +107,9 @@ test("a meeting recorded natively, through a call, becomes a page", async ({ pag
   const bar = page.getByRole("status", { name: "Recording" });
   await expect(bar).toBeVisible();
   await expect(bar.locator(".meeting-time")).not.toHaveText("00:00");
+  // The tabs are drawn clear: no "Press / for blocks" over them, wherever the cursor starts.
+  await expect(page.getByRole("tablist", { name: "Meeting notes" })).toBeVisible();
+  await expect(page.locator(".editor .is-empty-current")).toHaveCount(0);
   const calls = () => page.evaluate(() => window.drusiteFake!.calls);
   const start = (await calls()).find((c) => c.type === "start")!;
   expect(start.computerSound).toBe(true);

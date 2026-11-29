@@ -83,6 +83,9 @@ function trigger(state: EditorState): { from: number; query: string } | null {
   return { from: $from.pos - query.length - 1, query };
 }
 
+/** Blocks that hold no typing, so never get the "Press / for blocks" hint. */
+const UNTYPED: ReadonlySet<BlockKind["type"]> = new Set(["meetingSection", "divider", "attachment", "database", "query"]);
+
 export function matches(query: string): Item[] {
   const q = query.toLowerCase();
   if (q === "") return SLASH_ITEMS;
@@ -356,11 +359,12 @@ export function slashMenu(): Plugin<SlashState> {
             Decoration.widget(s.from + 1, filterHint, { side: 1, key: "slash-hint", ignoreSelection: true }),
           ]);
         // "Press / for blocks" on the empty block the cursor is in, unless it's the page's only one
-        // (that one has the longer hint).
+        // (that one has the longer hint), or one that isn't typed in: a meeting's tabs, a divider,
+        // a file, a database. Those draw themselves, and the hint would sit on top.
         const { $from, empty } = state.selection;
         if (!empty || $from.depth < 1 || state.doc.childCount === 1) return null;
         const block = $from.node(1);
-        if (block.content.size !== 0) return null;
+        if (block.content.size !== 0 || UNTYPED.has(attrsOf(block).kind.type)) return null;
         const pos = $from.before(1);
         return DecorationSet.create(state.doc, [Decoration.node(pos, pos + block.nodeSize, { class: "is-empty-current" })]);
       },
