@@ -96,3 +96,24 @@ test("on a phone, every row of Settings' list is drawn the same", async ({ page 
   expect(new Set(backgrounds).size, backgrounds.join(", ")).toBe(1);
   expect(backgrounds[0]).not.toBe("rgba(0, 0, 0, 0)");
 });
+
+test("a menu opens with nothing lit, and the arrow keys light its items", async ({ page }) => {
+  const button = page.getByRole("button", { name: /^Account:/ });
+  const menu = page.getByRole("menu", { name: "Account" });
+  const lit = menu.locator(".menu-item.active");
+  await button.click();
+  await expect(menu).toBeVisible();
+  // Clicked open: no item is lit until the pointer or a key picks one.
+  await expect(lit).toHaveCount(0);
+  await page.keyboard.press("ArrowDown");
+  await expect(lit).toHaveText(/Settings/);
+  await page.keyboard.press("Escape");
+  await button.click();
+  // Up from nothing lights the last item.
+  await page.keyboard.press("ArrowUp");
+  await expect(lit).toHaveText(/Sign in to sync/);
+  await page.keyboard.press("ArrowDown");
+  await expect(lit).toHaveText(/Settings/);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+});

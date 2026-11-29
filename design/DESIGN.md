@@ -228,7 +228,7 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 | `Select.svelte` | A button and a listbox popover. Inline (quiet, in rows) or `boxed` (in forms). Keys: ↑ ↓ Home End, Enter or Space to pick, Esc, and type a letter to jump. The selected option shows a tick. |
 | `Switch.svelte` | `role="switch"`, 32×18 (44×26 on touch). The accent means on. |
 | `.checkbox` | 16 px, 3 px radius. Checked: an accent fill with a white tick. |
-| `Menu.svelte` | A popover of `menuitem`s with an icon, label and optional shortcut, and `.danger` for destructive items. Arrow keys move, Enter runs, Esc closes and returns focus to the button. |
+| `Menu.svelte` | A popover of `menuitem`s with an icon, label and optional shortcut, and `.danger` for destructive items. It opens with nothing lit, as native menus do; the pointer lights an item, Down lights the first and Up the last. Arrow keys move, Enter runs the lit item, Esc closes and returns focus to the button. |
 | `Modal.svelte` | On desktop, a centred card (`sm` 400, `md` 480, `lg` 1040×760, `palette` 640). On phones, a bottom sheet with a grabber (`phone="sheet"`) or the full screen (`phone="full"`). Esc or the backdrop closes it, and focus goes back to where it was. |
 | Toast | Dark pill at the bottom centre (above the tab bar on phones). Icon, message, one action. 6 s. |
 | Empty state | `.empty`: a 28 px `--text-3` icon and one line of `--text-2`. |
