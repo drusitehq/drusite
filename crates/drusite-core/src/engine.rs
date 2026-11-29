@@ -45,6 +45,8 @@ pub struct Core {
     pub(crate) bridge_last: Option<crate::api::BridgeRound>,
     /// A workspace of the account's to open once it comes from the server.
     pub(crate) wanted_workspace: Option<drusite_model::WorkspaceId>,
+    /// Approvals this device answered and hasn't finished.
+    pub(crate) e2ee_answers: crate::e2ee::Answers,
     /// Called when the open workspace changes, so the sync driver reconnects for it.
     pub(crate) on_switch: Option<Box<dyn Fn() + Send>>,
     /// Where saving each restricted tree of the open workspace goes on from.
@@ -71,6 +73,16 @@ impl std::fmt::Debug for Core {
 }
 
 impl Core {
+    fn e2ee_status(&self, status: crate::api::E2eeStatus) -> Result<Response, ApiError> {
+        Ok(Response::E2ee {
+            safety_code: match status {
+                crate::api::E2eeStatus::Ready { .. } => crate::e2ee::safety_code(&self.store)?,
+                _ => None,
+            },
+            status,
+        })
+    }
+
     /// Opens the workspace stored in `data_dir`, creating the store and an empty workspace the
     /// first time.
     pub fn open(data_dir: &Path, key: &StoreKey, events: EventSink) -> Result<Self> {
@@ -105,6 +117,7 @@ impl Core {
             on_bridge_change: None,
             bridge_last: None,
             wanted_workspace: None,
+            e2ee_answers: crate::e2ee::Answers::default(),
             on_switch: None,
             tree_at: HashMap::new(),
             wanted_trees: HashSet::new(),
@@ -202,6 +215,66 @@ impl Core {
                 self.store.views_sent(&ids)?;
                 Ok(Response::Done)
             }
+            Command::E2eeLocal => self.e2ee_status(crate::e2ee::local_status(&self.store)?),
+            Command::E2eeSetUp { user, device } => {
+                let (body, words) = crate::e2ee::set_up(&mut self.store, &user, &device)?;
+                Ok(Response::E2eeSetUp {
+                    body: body.to_string(),
+                    words: crate::api::SecretText(words.to_string()),
+                })
+            }
+            Command::E2eeSync { keys } => {
+                let status = crate::e2ee::sync(&mut self.store, &keys)?;
+                self.e2ee_status(status)
+            }
+            Command::E2eeRequestApproval => Ok(Response::E2eeBody {
+                body: crate::e2ee::request_approval(&mut self.store)?.to_string(),
+            }),
+            Command::E2eeReveal {
+                approval,
+                account_signing,
+            } => {
+                let (body, code) = crate::e2ee::reveal(&self.store, &approval, &account_signing)?;
+                Ok(Response::E2eeCode {
+                    code,
+                    body: Some(body.to_string()),
+                })
+            }
+            Command::E2eeAnswer { approval } => Ok(Response::E2eeBody {
+                body: crate::e2ee::answer(&self.store, &mut self.e2ee_answers, &approval)?
+                    .to_string(),
+            }),
+            Command::E2eeApproverCode { approval } => Ok(Response::E2eeCode {
+                code: crate::e2ee::approver_code(&self.store, &self.e2ee_answers, &approval)?,
+                body: None,
+            }),
+            Command::E2eeApprove { approval } => Ok(Response::E2eeBody {
+                body: crate::e2ee::approve(&self.store, &mut self.e2ee_answers, &approval)?
+                    .to_string(),
+            }),
+            Command::E2eeRecover { words, keys } => Ok(Response::E2eeBody {
+                body: crate::e2ee::recover(&mut self.store, &words.0, &keys)?.to_string(),
+            }),
+            Command::E2eeRegister => Ok(Response::E2eeBody {
+                body: crate::e2ee::register(&self.store)?.to_string(),
+            }),
+            Command::E2eeNewRecoveryKey => {
+                let (body, words) = crate::e2ee::new_recovery_key(&self.store)?;
+                Ok(Response::E2eeSetUp {
+                    body: body.to_string(),
+                    words: crate::api::SecretText(words.to_string()),
+                })
+            }
+            Command::E2eeRotate { keys, remove } => Ok(Response::E2eeBody {
+                body: crate::e2ee::rotate(&self.store, &keys, &remove)?.to_string(),
+            }),
+            Command::E2eeForget => {
+                crate::e2ee::forget(&mut self.store)?;
+                Ok(Response::Done)
+            }
+            Command::E2eeCheckWord { word } => Ok(Response::E2eeWord {
+                known: crate::e2ee::is_word(&word),
+            }),
             Command::Api { .. } => Err(ApiError::new(
                 ErrorCode::Unsupported,
                 "Sign in to a Drusite server for this.",

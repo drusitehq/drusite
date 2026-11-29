@@ -45,6 +45,7 @@ import type {
   Section,
 } from "./types";
 import { MemoryHistory } from "./memory-history";
+import { MemoryE2ee } from "./memory-e2ee";
 import { MemoryServer } from "./memory-server";
 
 type MarkKey = "bold" | "italic" | "underline" | "strikethrough" | "code" | "link";
@@ -572,6 +573,8 @@ export class MemoryCore {
   /** Views noted for analytics, as the store keeps them. */
   private readonly views: { id: number; page: PageId; at: number; sent: boolean }[] = [];
   /** The server's API, as far as the UI's tests need it. */
+  /** End-to-end encryption's stand-in (see `memory-e2ee.ts`). */
+  readonly e2ee = new MemoryE2ee();
   readonly server = new MemoryServer({
     section: (page) => this.sectionOf(this.page(page)),
     setSection: (page, s) => this.setSection(page, s),
@@ -730,9 +733,25 @@ export class MemoryCore {
         this.otherWorkspaces.delete(command.workspace);
         this.emit({ type: "workspacesChanged", workspaces: this.workspaceList() });
         return { type: "done" };
-      case "api":
+      case "api": {
         if (this.account.phase === "signedOut") fail("unsupported", "Sign in to a Drusite server for this.");
+        const keys = this.e2ee.api(command.method, command.path);
+        if (keys !== undefined) return { type: "api", body: JSON.stringify(keys) };
         return { type: "api", body: JSON.stringify(this.server.call(this.workspaceId, command.method, command.path, command.body ? JSON.parse(command.body) : null) ?? null) };
+      }
+      case "e2eeLocal":
+        return { type: "e2ee", ...this.e2ee.local() };
+      case "e2eeSync":
+        return { type: "e2ee", ...this.e2ee.sync() };
+      case "e2eeSetUp":
+        return { type: "e2eeSetUp", ...this.e2ee.setUp() };
+      case "e2eeNewRecoveryKey":
+        return { type: "e2eeSetUp", ...this.e2ee.newRecoveryKey() };
+      case "e2eeForget":
+        this.e2ee.forget();
+        return { type: "done" };
+      case "e2eeCheckWord":
+        return { type: "e2eeWord", known: this.e2ee.isWord(command.word) };
       case "pageHistory":
         this.page(command.page);
         return { type: "history", history: this.history.history(command.page, command.window) };

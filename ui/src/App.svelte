@@ -1084,6 +1084,12 @@
     <button class="toast-action" onclick={undoDelete}>Undo</button>
   </div>
 {/if}
+{#if signedInHere}
+  <!-- Another device asking for this account's encryption keys. -->
+  {#await import("./lib/security/Approvals.svelte") then { default: Approvals }}
+    <Approvals {client} online={account.phase === "online"} />
+  {/await}
+{/if}
 {#if settingsAt}
   <SettingsSheet
     {client}

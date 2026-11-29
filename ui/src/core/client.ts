@@ -268,6 +268,14 @@ export class CoreClient {
     return JSON.parse(out.body || "null") as T;
   }
 
+  /**
+   * End-to-end encryption's commands (Phase 11), which `lib/security/flow.ts` makes: the core does
+   * the cryptography and keeps the keys.
+   */
+  async e2ee<T extends Response["type"]>(command: Command, expected: T): Promise<Extract<Response, { type: T }>> {
+    return this.call(command, expected);
+  }
+
   /** A page's versions, newest first, grouped by `window` seconds (0: every change). */
   async pageHistory(page: PageId, window: number): Promise<History> {
     return (await this.call({ type: "pageHistory", page, window }, "history")).history;

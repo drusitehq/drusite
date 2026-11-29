@@ -17,6 +17,7 @@ pub mod auth;
 pub mod bridge;
 #[cfg(feature = "sqlite")]
 pub mod database;
+mod e2ee;
 #[cfg(feature = "sqlite")]
 mod engine;
 #[cfg(feature = "sqlite")]

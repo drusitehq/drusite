@@ -29,7 +29,7 @@ use crate::{Error, Result};
 pub const STORE_FILE: &str = "workspace.drusite";
 
 /// The layout of the database itself (not of the documents in it).
-const STORE_SCHEMA: i32 = 13;
+const STORE_SCHEMA: i32 = 14;
 
 /// A token the person made for an agent on this computer (the token itself isn't kept).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -485,6 +485,19 @@ impl Store {
             )?;
             tx.commit()?;
         }
+        if version < 14 {
+            // End-to-end encryption: this device's keys and the account's (see `crate::e2ee`).
+            // Forgotten on sign-out.
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS e2ee (
+                     name  TEXT PRIMARY KEY,
+                     value BLOB NOT NULL
+                 ) STRICT;
+                 PRAGMA user_version = 14;",
+            )?;
+            tx.commit()?;
+        }
         Ok(())
     }
 
@@ -909,6 +922,35 @@ impl Store {
         Ok(())
     }
 
+    // ---- End-to-end encryption ----
+
+    /// A value of `crate::e2ee`'s, by name. The store is encrypted; these are its keys.
+    pub fn e2ee(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM e2ee WHERE name = ?1",
+                params![name],
+                |r| r.get::<_, Vec<u8>>(0),
+            )
+            .optional()?)
+    }
+
+    /// Keeps a value of `crate::e2ee`'s, or forgets it (`None`).
+    pub fn set_e2ee(&mut self, name: &str, value: Option<&[u8]>) -> Result<()> {
+        match value {
+            Some(v) => self.conn.execute(
+                "INSERT INTO e2ee (name, value) VALUES (?1, ?2)
+                 ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+                params![name, v],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM e2ee WHERE name = ?1", params![name])?,
+        };
+        Ok(())
+    }
+
     // ---- Account ----
 
     /// The server this device syncs with, if it ever signed in.
@@ -975,10 +1017,13 @@ impl Store {
         Ok(())
     }
 
-    /// Forgets the refresh token: signed out. The server is kept (see [`Self::sign_in`]).
+    /// Forgets the refresh token: signed out. The server is kept (see [`Self::sign_in`]). The
+    /// encryption keys go: a device signed out holds no keys.
     pub fn sign_out(&mut self) -> Result<()> {
-        self.conn
-            .execute("UPDATE account SET refresh_token = NULL WHERE id = 1", [])?;
+        let tx = self.conn.transaction()?;
+        tx.execute("UPDATE account SET refresh_token = NULL WHERE id = 1", [])?;
+        tx.execute("DELETE FROM e2ee", [])?;
+        tx.commit()?;
         Ok(())
     }
 

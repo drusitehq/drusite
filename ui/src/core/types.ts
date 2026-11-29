@@ -426,6 +426,72 @@ export type Command =
  */
 { type: "api"; method: string; path: string; body: string | null } | 
 /**
+ *  End-to-end encryption (Phase 11): what this device holds, without asking the server.
+ *  Answered with [`Response::E2ee`].
+ */
+{ type: "e2eeLocal" } | 
+/**
+ *  Makes the account's first encryption keys, held by this device. `user` and `device` are
+ *  from `GET api/v1/account/keys`. Answered with [`Response::E2eeSetUp`]: the body for
+ *  `POST api/v1/account/keys`, and the recovery key's words, shown once.
+ */
+{ type: "e2eeSetUp"; user: string; device: string } | 
+/**
+ *  Brings this device up to date with the server's record of its keys (the JSON of
+ *  `GET api/v1/account/keys?since=<version>`). Answered with [`Response::E2ee`].
+ */
+{ type: "e2eeSync"; keys: string } | 
+/**
+ *  This device asks for the keys. Answered with [`Response::E2eeBody`]: the body for
+ *  `POST api/v1/account/approvals`.
+ */
+{ type: "e2eeRequestApproval" } | 
+/**
+ *  The waiting device's code, once another device answered (`approval` is the server's JSON
+ *  of the request; `account_signing` is from `GET api/v1/account/keys`). Answered with
+ *  [`Response::E2eeCode`], whose body is for `…/approvals/{id}/reveal`.
+ */
+{ type: "e2eeReveal"; approval: string; accountSigning: string } | 
+/**
+ *  An approving device takes up a request. Answered with [`Response::E2eeBody`]: the body
+ *  for `…/approvals/{id}/answer`.
+ */
+{ type: "e2eeAnswer"; approval: string } | 
+/**
+ *  The approving device's code, once the new device revealed its own. Answered with
+ *  [`Response::E2eeCode`] (no body).
+ */
+{ type: "e2eeApproverCode"; approval: string } | 
+/**
+ *  The approving device's yes, after the person compared the codes. Answered with
+ *  [`Response::E2eeBody`]: the body for `…/approvals/{id}/approve`.
+ */
+{ type: "e2eeApprove"; approval: string } | 
+/**
+ *  Opens the keys with the recovery key's words. Answered with [`Response::E2eeBody`]: the
+ *  body for `POST api/v1/account/devices/keys`.
+ */
+{ type: "e2eeRecover"; words: SecretText; keys: string } | 
+/**
+ *  This device's registration again, after a recovery whose upload failed. Answered with
+ *  [`Response::E2eeBody`].
+ */
+{ type: "e2eeRegister" } | 
+/**
+ *  A new recovery key. Answered with [`Response::E2eeSetUp`]: the body for
+ *  `POST api/v1/account/keys/recovery`, and the new words.
+ */
+{ type: "e2eeNewRecoveryKey" } | 
+/**
+ *  New account keys held by every device in `keys` except those in `remove` (device IDs).
+ *  Answered with [`Response::E2eeBody`]: the body for `POST api/v1/account/keys`.
+ */
+{ type: "e2eeRotate"; keys: string; remove: string[] } | 
+/**  Forgets every key this device holds. Answered with [`Response::Done`]. */
+{ type: "e2eeForget" } | 
+/**  Whether a word is on the recovery key's list. Answered with [`Response::E2eeWord`]. */
+{ type: "e2eeCheckWord"; word: string } | 
+/**
  *  A page was looked at (in the foreground for a few seconds): noted for analytics, at most
  *  once per page per 30 minutes, until the server has it. Answered with [`Response::Done`].
  */
@@ -792,6 +858,26 @@ export type DiffSpan = {
 	/**  `same`, `ins` or `del`. */
 	op: string,
 };
+
+/**  Where this device stands with the account's encryption keys. */
+export type E2eeStatus = 
+/**  Not compared with the server yet. */
+{ state: "unknown" } | 
+/**  The account has no encryption keys yet. */
+{ state: "notSetUp" } | 
+/**  The account has keys; this device needs approving, or the recovery key. */
+{ state: "needsDevice" } | 
+/**  This device asked for the keys and waits for another to approve it. */
+{ state: "waiting" } | 
+/**  This device holds the keys, at this version. */
+{ state: "ready"; version: number } | 
+/**  This device held keys that the account no longer gives it (it was removed). */
+{ state: "removed" } | 
+/**
+ *  What this device holds doesn't follow from the server's keys: they were reset elsewhere,
+ *  or aren't what they claim.
+ */
+{ state: "mismatch" };
 
 /**  One change to a page, as the editor makes it. */
 export type Edit = { type: "insertText"; block: BlockId; pos: number; text: string } | { type: "deleteText"; block: BlockId; pos: number; len: number } | { type: "format"; block: BlockId; start: number; end: number; mark: Mark; on: boolean } | 
@@ -1212,6 +1298,16 @@ export type Release = {
 export type Response = { type: "pages"; pages: PageInfo[] } | { type: "pageCreated"; page: PageInfo } | { type: "opened"; view: PageView } | { type: "edited"; outcome: EditOutcome } | { type: "account"; status: AccountStatus } | 
 /**  The journal entry for a day; `created` when it was made just now. */
 { type: "journalDay"; page: PageInfo; created: boolean } | { type: "settings"; settings: Settings } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "history"; history: History } | { type: "workspaces"; workspaces: WorkspaceInfo[] } | { type: "views"; views: PendingView[] } | 
+/**  What this device holds of the account's encryption keys. */
+{ type: "e2ee"; status: E2eeStatus; 
+/**  This person's safety code, once this device holds the keys. */
+safetyCode: string | null } | 
+/**  New keys or a new recovery key: the body to send, and the recovery key's words. */
+{ type: "e2eeSetUp"; body: string; words: SecretText } | 
+/**  A body to send to the server, as JSON text. */
+{ type: "e2eeBody"; body: string } | 
+/**  The six-digit code to show, and (for the waiting device) the body to send. */
+{ type: "e2eeCode"; code: string; body: string | null } | { type: "e2eeWord"; known: boolean } | 
 /**  The server's answer to [`Command::Api`], as JSON text. */
 { type: "api"; body: string } | { type: "version"; version: VersionView } | { type: "attachment"; kind: BlockKind } | 
 /**  A file, in base64. */
@@ -1268,6 +1364,9 @@ export type SearchHit = {
 	block: BlockId | null,
 	snippet: SnippetPart[],
 };
+
+/**  Text that mustn't be logged, such as a recovery key's words: shown as `…` by `Debug`. */
+export type SecretText = string;
 
 /**  Where a page shows in the sidebar. */
 export type Section = 

@@ -14,6 +14,7 @@ pub mod auth;
 pub mod config;
 pub mod crypto;
 pub mod db;
+pub mod e2ee;
 pub mod health;
 pub mod keys;
 pub mod mcp;

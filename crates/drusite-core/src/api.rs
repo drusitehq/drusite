@@ -99,6 +99,70 @@ pub enum Command {
         path: String,
         body: Option<String>,
     },
+    /// End-to-end encryption (Phase 11): what this device holds, without asking the server.
+    /// Answered with [`Response::E2ee`].
+    E2eeLocal,
+    /// Makes the account's first encryption keys, held by this device. `user` and `device` are
+    /// from `GET api/v1/account/keys`. Answered with [`Response::E2eeSetUp`]: the body for
+    /// `POST api/v1/account/keys`, and the recovery key's words, shown once.
+    E2eeSetUp {
+        user: String,
+        device: String,
+    },
+    /// Brings this device up to date with the server's record of its keys (the JSON of
+    /// `GET api/v1/account/keys?since=<version>`). Answered with [`Response::E2ee`].
+    E2eeSync {
+        keys: String,
+    },
+    /// This device asks for the keys. Answered with [`Response::E2eeBody`]: the body for
+    /// `POST api/v1/account/approvals`.
+    E2eeRequestApproval,
+    /// The waiting device's code, once another device answered (`approval` is the server's JSON
+    /// of the request; `account_signing` is from `GET api/v1/account/keys`). Answered with
+    /// [`Response::E2eeCode`], whose body is for `…/approvals/{id}/reveal`.
+    E2eeReveal {
+        approval: String,
+        account_signing: String,
+    },
+    /// An approving device takes up a request. Answered with [`Response::E2eeBody`]: the body
+    /// for `…/approvals/{id}/answer`.
+    E2eeAnswer {
+        approval: String,
+    },
+    /// The approving device's code, once the new device revealed its own. Answered with
+    /// [`Response::E2eeCode`] (no body).
+    E2eeApproverCode {
+        approval: String,
+    },
+    /// The approving device's yes, after the person compared the codes. Answered with
+    /// [`Response::E2eeBody`]: the body for `…/approvals/{id}/approve`.
+    E2eeApprove {
+        approval: String,
+    },
+    /// Opens the keys with the recovery key's words. Answered with [`Response::E2eeBody`]: the
+    /// body for `POST api/v1/account/devices/keys`.
+    E2eeRecover {
+        words: SecretText,
+        keys: String,
+    },
+    /// This device's registration again, after a recovery whose upload failed. Answered with
+    /// [`Response::E2eeBody`].
+    E2eeRegister,
+    /// A new recovery key. Answered with [`Response::E2eeSetUp`]: the body for
+    /// `POST api/v1/account/keys/recovery`, and the new words.
+    E2eeNewRecoveryKey,
+    /// New account keys held by every device in `keys` except those in `remove` (device IDs).
+    /// Answered with [`Response::E2eeBody`]: the body for `POST api/v1/account/keys`.
+    E2eeRotate {
+        keys: String,
+        remove: Vec<String>,
+    },
+    /// Forgets every key this device holds. Answered with [`Response::Done`].
+    E2eeForget,
+    /// Whether a word is on the recovery key's list. Answered with [`Response::E2eeWord`].
+    E2eeCheckWord {
+        word: String,
+    },
     /// A page was looked at (in the foreground for a few seconds): noted for analytics, at most
     /// once per page per 30 minutes, until the server has it. Answered with [`Response::Done`].
     RecordView {
@@ -1170,6 +1234,29 @@ pub enum Response {
     Views {
         views: Vec<PendingView>,
     },
+    /// What this device holds of the account's encryption keys.
+    E2ee {
+        status: E2eeStatus,
+        /// This person's safety code, once this device holds the keys.
+        safety_code: Option<String>,
+    },
+    /// New keys or a new recovery key: the body to send, and the recovery key's words.
+    E2eeSetUp {
+        body: String,
+        words: SecretText,
+    },
+    /// A body to send to the server, as JSON text.
+    E2eeBody {
+        body: String,
+    },
+    /// The six-digit code to show, and (for the waiting device) the body to send.
+    E2eeCode {
+        code: String,
+        body: Option<String>,
+    },
+    E2eeWord {
+        known: bool,
+    },
     /// The server's answer to [`Command::Api`], as JSON text.
     Api {
         body: String,
@@ -1480,6 +1567,48 @@ pub enum ErrorCode {
     /// The file isn't on this device yet; it's being fetched.
     NotHere,
     Internal,
+}
+
+/// Where this device stands with the account's encryption keys.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(
+    tag = "state",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum E2eeStatus {
+    /// Not compared with the server yet.
+    Unknown,
+    /// The account has no encryption keys yet.
+    NotSetUp,
+    /// The account has keys; this device needs approving, or the recovery key.
+    NeedsDevice,
+    /// This device asked for the keys and waits for another to approve it.
+    Waiting,
+    /// This device holds the keys, at this version.
+    Ready { version: u32 },
+    /// This device held keys that the account no longer gives it (it was removed).
+    Removed,
+    /// What this device holds doesn't follow from the server's keys: they were reset elsewhere,
+    /// or aren't what they claim.
+    Mismatch,
+}
+
+/// Text that mustn't be logged, such as a recovery key's words: shown as `…` by `Debug`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(transparent)]
+pub struct SecretText(pub String);
+
+impl std::fmt::Debug for SecretText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretText(…)")
+    }
+}
+
+impl Drop for SecretText {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.0);
+    }
 }
 
 impl ApiError {
