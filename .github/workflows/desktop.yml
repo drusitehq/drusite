@@ -160,10 +160,13 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           BUNDLES: ${{ matrix.bundles }}
+          # What `npm run tauri` sets, set here: on Windows npm runs scripts through cmd.
+          TAURI_APP_PATH: ../crates/drusite-app
+          TAURI_FRONTEND_PATH: .
         run: |
           args=(--ci --bundles "$BUNDLES" --config '{"bundle":{"createUpdaterArtifacts":true}}')
           [ -n "$TARGET" ] && args+=(--target "$TARGET")
-          npm run tauri -- build "${args[@]}"
+          npx tauri build "${args[@]}"
 
       - name: Name the files
         env:
