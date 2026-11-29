@@ -23,7 +23,8 @@ PR, merged after #37. Where the build differs from the plan, it says so just bel
   and links to the page when it's published too, rather than showing its title.
 - **The frame list is a panel** from the board's "…" menu, not a strip at the right edge.
 - **A frame is renamed** by double-clicking it (a name prompt).
-- **On phones the canvas's title isn't shown** (the top bar has it), so the board has the room.
+- **On phones the canvas's title isn't shown** (the top bar has it), and the app's tab bar stays
+  under the canvas's toolbar rather than stepping aside, so the board fills what's between them.
 - **Making a canvas needs a server at the app's major.minor or newer**: an older one refuses canvas
   documents, so New canvas says why instead of making one that can't sync.
 - **The updater's public key is a file**, `crates/drusite-app/updater-key.pub`, which build.rs
@@ -36,6 +37,9 @@ PR, merged after #37. Where the build differs from the plan, it says so just bel
   refuses as unmaintained.
 - **The web app's main bundle keeps its budget** because the app is built as one chunk again
   (`manualChunks`): split up for the canvas, the pieces compressed 10 KB worse.
+- **Linux's idle RAM is close to its limit**: 446–451 MiB measured on CI's software-rendered
+  runners against 450 (Phase 9 measured 443). The Mac and Windows figures are about 116 and 103
+  of 250.
 - **The updater's own test is partial**: pull requests build and sign every update bundle with a
   throwaway key; installing one over an older app and relaunching is on the list of things only
   Pranava can check, on his own Mac, Windows and Linux machines.
