@@ -53,6 +53,11 @@ class RecordArgs {
 }
 
 @InvokeArg
+class LinkArgs {
+  lateinit var url: String
+}
+
+@InvokeArg
 class AuthenticateArgs {
   lateinit var url: String
   lateinit var scheme: String
@@ -183,6 +188,19 @@ class DrusitePlugin(private val activity: Activity) : Plugin(activity) {
       invoke.resolve(ret)
     } catch (e: Exception) {
       invoke.reject("can't open the store key: ${e.javaClass.simpleName}: ${e.message}")
+    }
+  }
+
+  /** Opens a link in the browser (a release page, or an APK to download and install). */
+  @Command
+  fun openLink(invoke: Invoke) {
+    val args = invoke.parseArgs(LinkArgs::class.java)
+    try {
+      activity.startActivity(
+        Intent(Intent.ACTION_VIEW, Uri.parse(args.url)).addCategory(Intent.CATEGORY_BROWSABLE))
+      invoke.resolve()
+    } catch (e: Exception) {
+      invoke.reject("can't open the link: ${e.message}")
     }
   }
 

@@ -50,6 +50,11 @@ pub(crate) fn device_name() -> String {
 }
 
 /// Opens `url` in the default browser.
+/// Opens `url` in the browser, without waiting for anything to come back.
+pub(crate) fn open_link(url: &Url) -> Result<()> {
+    open_browser(url)
+}
+
 fn open_browser(url: &Url) -> Result<()> {
     #[cfg(target_os = "macos")]
     let mut command = std::process::Command::new("open");

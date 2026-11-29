@@ -398,6 +398,10 @@ criteria = "safe-to-deploy"
 version = "0.4.2"
 criteria = "safe-to-deploy"
 
+[[exemptions.constant_time_eq]]
+version = "0.6.2"
+criteria = "safe-to-deploy"
+
 [[exemptions.cookie]]
 version = "0.18.3"
 criteria = "safe-to-deploy"
@@ -772,6 +776,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.file-id]]
 version = "0.2.3"
+criteria = "safe-to-deploy"
+
+[[exemptions.filetime]]
+version = "0.2.30"
 criteria = "safe-to-deploy"
 
 [[exemptions.find-msvc-tools]]
@@ -1280,6 +1288,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.linux-raw-sys]]
 version = "0.12.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.linux-raw-sys]]
+version = "0.12.1"
 criteria = "safe-to-run"
 
 [[exemptions.litemap]]
@@ -1416,6 +1428,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.minimal-lexical]]
 version = "0.2.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.minisign-verify]]
+version = "0.3.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.miniz_oxide]]
@@ -1566,6 +1582,10 @@ criteria = "safe-to-deploy"
 version = "0.3.2"
 criteria = "safe-to-deploy"
 
+[[exemptions.objc2-osa-kit]]
+version = "0.3.2"
+criteria = "safe-to-deploy"
+
 [[exemptions.objc2-system-configuration]]
 version = "0.3.2"
 criteria = "safe-to-deploy"
@@ -1652,6 +1672,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.ordered-float]]
 version = "5.5.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.osakit]]
+version = "0.3.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.ownedbytes]]
@@ -2016,6 +2040,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.rusticata-macros]]
 version = "4.1.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.rustix]]
+version = "1.1.6"
 criteria = "safe-to-deploy"
 
 [[exemptions.rustix]]
@@ -2538,6 +2566,10 @@ criteria = "safe-to-deploy"
 version = "0.1.4"
 criteria = "safe-to-deploy"
 
+[[exemptions.tar]]
+version = "0.4.46"
+criteria = "safe-to-deploy"
+
 [[exemptions.target-lexicon]]
 version = "0.12.16"
 criteria = "safe-to-deploy"
@@ -2570,6 +2602,10 @@ criteria = "safe-to-deploy"
 version = "2.7.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.tauri-plugin-updater]]
+version = "2.14.1"
+criteria = "safe-to-deploy"
+
 [[exemptions.tauri-runtime]]
 version = "2.12.4"
 criteria = "safe-to-deploy"
@@ -2584,6 +2620,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.tauri-winres]]
 version = "0.3.7"
+criteria = "safe-to-deploy"
+
+[[exemptions.tempfile]]
+version = "3.27.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.tendril]]
@@ -2736,6 +2776,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.typed-arena]]
 version = "2.0.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.typed-path]]
+version = "0.13.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.typeid]]
@@ -3182,6 +3226,10 @@ criteria = "safe-to-deploy"
 version = "0.18.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.xattr]]
+version = "1.7.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.xxhash-rust]]
 version = "0.8.21"
 criteria = "safe-to-deploy"
@@ -3236,6 +3284,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.zerovec-derive]]
 version = "0.11.7"
+criteria = "safe-to-deploy"
+
+[[exemptions.zip]]
+version = "9.9.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.zlib-rs]]

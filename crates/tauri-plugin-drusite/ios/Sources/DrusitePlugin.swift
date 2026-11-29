@@ -13,6 +13,7 @@ class SignArgs: Decodable {
   let alias: String
   let message: String
 }
+class LinkArgs: Decodable { let url: String }
 class AuthenticateArgs: Decodable {
   let url: String
   let scheme: String
@@ -155,6 +156,20 @@ class DrusitePlugin: Plugin, ASWebAuthenticationPresentationContextProviding {
       return
     }
     invoke.resolve(["signature": signature.base64EncodedString()])
+  }
+
+  /// Opens a link in Safari (a release page).
+  @objc public func openLink(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(LinkArgs.self)
+    guard let url = URL(string: args.url) else {
+      invoke.reject("not a link")
+      return
+    }
+    DispatchQueue.main.async {
+      UIApplication.shared.open(url) { opened in
+        if opened { invoke.resolve() } else { invoke.reject("can't open the link") }
+      }
+    }
   }
 
   @objc public func deviceName(_ invoke: Invoke) throws {

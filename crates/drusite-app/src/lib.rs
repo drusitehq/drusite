@@ -742,7 +742,6 @@ fn dialog() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_drusite::init())
-        .plugin(tauri_plugin_opener::init())
         .plugin(dialog());
     // The updater, on desktops (see `updates`). The UI never calls it: only the core command does.
     #[cfg(desktop)]

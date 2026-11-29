@@ -118,16 +118,17 @@ pub(crate) async fn install(_: &AppHandle, _: &str) -> Result<Response, ApiError
 /// Opens a release page or file in the system's browser (an APK on Android downloads and
 /// installs from there).
 pub(crate) fn open_link(handle: &AppHandle, url: &str) -> Result<Response, ApiError> {
-    use tauri_plugin_opener::OpenerExt;
+    use tauri_plugin_drusite::DrusiteExt;
     if !release::is_release_link(url) {
         return Err(ApiError::new(
             ErrorCode::Invalid,
             "not a Drusite release link",
         ));
     }
+    let url = url::Url::parse(url).map_err(|e| ApiError::new(ErrorCode::Invalid, e.to_string()))?;
     handle
-        .opener()
-        .open_url(url, None::<&str>)
+        .drusite()
+        .open_link(&url)
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
     Ok(Response::Done)
 }
