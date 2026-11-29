@@ -1,7 +1,8 @@
 # Phase 11: end-to-end encryption, and 1.0.0
 
-**Status: plan, waiting for approval. Nothing here is built.** Revised once: agents reaching
-encrypted workspaces over MCP, through an agent device, are part of 1.0 (§6.4), not later.
+**Status: approved, with every recommendation in §16, and with agents reaching encrypted
+workspaces over MCP through an agent device as part of 1.0 (§6.4). Being built in the order of
+§13.**
 
 ## The plan in brief
 
