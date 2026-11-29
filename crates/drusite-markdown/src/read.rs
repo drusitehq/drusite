@@ -585,6 +585,7 @@ impl Reader<'_> {
                 BlockKind::Code { .. }
                     | BlockKind::Query { .. }
                     | BlockKind::Database { .. }
+                    | BlockKind::Canvas { .. }
                     | BlockKind::Divider
             );
             if holds_text {
@@ -602,6 +603,7 @@ impl Reader<'_> {
                     BlockKind::Code { .. }
                         | BlockKind::Query { .. }
                         | BlockKind::Database { .. }
+                        | BlockKind::Canvas { .. }
                         | BlockKind::Divider
                 )
             {
