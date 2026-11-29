@@ -29,7 +29,7 @@ use crate::{Error, Result};
 pub const STORE_FILE: &str = "workspace.drusite";
 
 /// The layout of the database itself (not of the documents in it).
-const STORE_SCHEMA: i32 = 9;
+const STORE_SCHEMA: i32 = 10;
 
 /// A token the person made for an agent on this computer (the token itself isn't kept).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -394,6 +394,56 @@ impl Store {
             )?;
             tx.commit()?;
         }
+        if version < 10 {
+            // History: who each writer (a Loro peer) of each document is. Peers this device
+            // wrote as are kept as `own`; others as the server named them.
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS peers (
+                     doc    TEXT NOT NULL,
+                     peer   TEXT NOT NULL,
+                     author TEXT NOT NULL,
+                     PRIMARY KEY (doc, peer)
+                 ) STRICT;
+                 PRAGMA user_version = 10;",
+            )?;
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    /// Who each known writer of `doc` is, as JSON (`own` for this device's), by peer.
+    pub fn peers(&self, doc: &str) -> Result<std::collections::HashMap<u64, String>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT peer, author FROM peers WHERE doc = ?1")?;
+        let rows = stmt.query_map(params![doc], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut out = std::collections::HashMap::new();
+        for row in rows {
+            let (peer, author) = row?;
+            if let Ok(p) = peer.parse() {
+                out.insert(p, author);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Records who writers of `doc` are. An `own` peer stays own: the server can't rename it.
+    pub fn set_peers(&mut self, doc: &str, peers: &[(u64, String)]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT INTO peers (doc, peer, author) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (doc, peer) DO UPDATE SET author = excluded.author
+                 WHERE peers.author <> 'own'",
+            )?;
+            for (peer, author) in peers {
+                stmt.execute(params![doc, peer.to_string(), author])?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 

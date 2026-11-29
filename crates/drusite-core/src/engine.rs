@@ -93,6 +93,8 @@ impl Core {
             on_bridge_change: None,
             bridge_last: None,
         };
+        let (doc, peer) = (core.workspace.id().to_string(), core.workspace.peer());
+        core.own_peer(&doc, peer);
         core.purge_trash(crate::trash::now_ms())
             .map_err(|e| Error::Corrupt(format!("emptying old trash: {}", e.message)))?;
         Ok(core)
@@ -155,6 +157,34 @@ impl Core {
             Command::DeletePage { page } => {
                 self.workspace.trash_page(page, crate::trash::now_ms())?;
                 self.save_workspace()?;
+                Ok(Response::Done)
+            }
+            Command::PageHistory { page, window } => Ok(Response::History {
+                history: self.page_history(page, window)?,
+            }),
+            Command::PageVersion {
+                page,
+                version,
+                compare,
+            } => Ok(Response::Version {
+                version: self.page_version(page, &version, compare.as_deref())?,
+            }),
+            Command::RestoreVersion { page, version } => {
+                let made = self
+                    .page_history(page, 0)?
+                    .versions
+                    .iter()
+                    .find(|v| v.id == version)
+                    .map_or(0, |v| v.at as i64);
+                self.restore_version(page, &version, made)?;
+                Ok(Response::Done)
+            }
+            Command::NameVersion {
+                page,
+                version,
+                name,
+            } => {
+                self.name_version(page, &version, name)?;
                 Ok(Response::Done)
             }
             Command::Trash => Ok(Response::Trash {
@@ -604,6 +634,7 @@ impl Core {
             // Only pages in the tree can be opened.
             self.workspace.title(id)?;
             let (page, at) = self.store.load_page(id)?;
+            self.own_peer(&id.to_string(), page.peer());
             self.open.insert(id, OpenPage { page, at, views: 0 });
         }
         self.view(id)

@@ -142,9 +142,11 @@ pub struct Opened {
 
 /// Opens a document for `user`, creating it (and, for a workspace document, the workspace) from
 /// `create` if it doesn't exist yet.
+#[allow(clippy::too_many_arguments)]
 pub async fn open(
     state: &AppState,
     user: UserId,
+    writer: Writer,
     doc: Uuid,
     workspace: Uuid,
     kind: DocKind,
@@ -221,7 +223,17 @@ pub async fn open(
                 // Taken by a document this user can't see.
                 return Err(DocError::Forbidden);
             }
-            append_in(state, &mut tx, user, doc, workspace, create, Some(origin)).await?;
+            append_as(
+                state,
+                &mut tx,
+                user,
+                writer,
+                doc,
+                workspace,
+                create,
+                Some(origin),
+            )
+            .await?;
             true
         }
     };
@@ -279,12 +291,68 @@ async fn claim_workspace(
     Ok(())
 }
 
-/// Appends an update inside the caller's transaction; returns its sequence number and whether
-/// the document is due for compaction.
+/// Who is writing an update: the sign-in (a device's or an agent's grant) and what kind of
+/// writer it is, for history's record of who wrote each change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Writer {
+    pub grant: Option<Uuid>,
+    /// `app`, `agent` or `server`.
+    pub kind: &'static str,
+}
+
+impl Writer {
+    /// The server's own writes (a meeting job, a publish mirror), for the person they're for.
+    pub const SERVER: Self = Self {
+        grant: None,
+        kind: "server",
+    };
+
+    pub fn app(grant: Uuid) -> Self {
+        Self {
+            grant: Some(grant),
+            kind: "app",
+        }
+    }
+
+    pub fn agent(grant: Uuid) -> Self {
+        Self {
+            grant: Some(grant),
+            kind: "agent",
+        }
+    }
+}
+
+/// Appends an update inside the caller's transaction, as the server's own write; returns its
+/// sequence number and whether the document is due for compaction.
 pub(crate) async fn append_in(
     state: &AppState,
     tx: &mut PgConnection,
     user: UserId,
+    doc: Uuid,
+    workspace: Uuid,
+    update: &[u8],
+    origin: Option<Uuid>,
+) -> Result<(i64, bool), DocError> {
+    append_as(
+        state,
+        tx,
+        user,
+        Writer::SERVER,
+        doc,
+        workspace,
+        update,
+        origin,
+    )
+    .await
+}
+
+/// Appends an update inside the caller's transaction, written by `writer`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn append_as(
+    state: &AppState,
+    tx: &mut PgConnection,
+    user: UserId,
+    writer: Writer,
     doc: Uuid,
     workspace: Uuid,
     update: &[u8],
@@ -306,6 +374,16 @@ pub(crate) async fn append_in(
     if !known.includes_vv(&meta.partial_start_vv) {
         return Err(DocError::Gap(known.encode()));
     }
+    record_peers(
+        tx,
+        user,
+        writer,
+        doc,
+        workspace,
+        &known,
+        &meta.partial_end_vv,
+    )
+    .await?;
     known.merge(&meta.partial_end_vv);
     let seq = head + 1;
     let key = state
@@ -342,17 +420,138 @@ pub(crate) async fn append_in(
     Ok((seq, seq - snapshot >= COMPACT_AFTER))
 }
 
+/// Records who wrote the changes an update brings that the log doesn't have yet: each Loro
+/// peer with new changes, the first time it's seen, belongs to `user` through `writer`. New
+/// changes from a peer someone else already wrote as are refused: nobody can make their edits
+/// look like someone else's. (Changes the log already has, sent again, are fine.)
+async fn record_peers(
+    tx: &mut PgConnection,
+    user: UserId,
+    writer: Writer,
+    doc: Uuid,
+    workspace: Uuid,
+    known: &loro::VersionVector,
+    end: &loro::VersionVector,
+) -> Result<(), DocError> {
+    for (peer, counter) in end.iter() {
+        if *counter <= known.get(peer).copied().unwrap_or(0) {
+            continue;
+        }
+        let bits = i64::from_ne_bytes(peer.to_ne_bytes());
+        let owner: Option<Option<Uuid>> = sqlx::query_scalar(
+            "WITH ins AS (
+                 INSERT INTO document_peers (doc_id, workspace_id, peer, user_id, grant_id, kind)
+                 VALUES ($1, $2, $3, $4, $5, $6)
+                 ON CONFLICT (doc_id, peer) DO NOTHING
+                 RETURNING user_id)
+             SELECT user_id FROM ins
+             UNION ALL
+             SELECT user_id FROM document_peers WHERE doc_id = $1 AND peer = $3
+             LIMIT 1",
+        )
+        .bind(doc)
+        .bind(workspace)
+        .bind(bits)
+        .bind(user.as_uuid())
+        .bind(writer.grant)
+        .bind(writer.kind)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(Some(owner)) = owner
+            && owner != *user.as_uuid()
+        {
+            return Err(DocError::Invalid(
+                "changes from this device couldn't be checked; restart Drusite".to_owned(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A writer as `peers_after` reads it: row ID, peer, kind, name, email, device, agent.
+type PeerRow = (
+    i64,
+    i64,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+/// Who wrote `doc`'s changes, for history: the peers recorded after `after` (a row ID), as
+/// `(row id, peer, author JSON)`. Row-level security leaves out everything for a viewer.
+pub async fn peers_after(
+    tx: &mut PgConnection,
+    doc: Uuid,
+    after: i64,
+) -> Result<Vec<(i64, u64, String)>, DocError> {
+    let rows: Vec<PeerRow> = sqlx::query_as(
+        "SELECT p.id, p.peer, p.kind, u.display_name, u.email, g.device_name,
+                    (SELECT a.agent_name FROM agent_activity a
+                     WHERE a.grant_id = p.grant_id ORDER BY a.created_at LIMIT 1)
+             FROM document_peers p
+             LEFT JOIN users u ON u.id = p.user_id
+             LEFT JOIN oauth_grants g ON g.id = p.grant_id
+             WHERE p.doc_id = $1 AND p.id > $2
+             ORDER BY p.id",
+    )
+    .bind(doc)
+    .bind(after)
+    .fetch_all(&mut *tx)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, peer, kind, name, email, device, agent)| {
+            let name = name
+                .filter(|n| !n.is_empty())
+                .or_else(|| {
+                    email
+                        .as_ref()
+                        .map(|e| e.split('@').next().unwrap_or(e).to_owned())
+                })
+                .unwrap_or_else(|| "Deleted user".to_owned());
+            let author = serde_json::json!({
+                "name": name,
+                "email": email,
+                "device": match kind.as_str() {
+                    "server" => Some("Server".to_owned()),
+                    _ => device.filter(|d| !d.is_empty()),
+                },
+                "you": false,
+                "agent": (kind == "agent").then(|| agent.unwrap_or_else(|| "An agent".to_owned())),
+            });
+            (
+                id,
+                u64::from_ne_bytes(peer.to_ne_bytes()),
+                author.to_string(),
+            )
+        })
+        .collect())
+}
+
 /// Appends a pushed update. The caller has checked the subscription may write.
 pub async fn append(
     state: &AppState,
     user: UserId,
+    writer: Writer,
     doc: Uuid,
     workspace: Uuid,
     update: &[u8],
     origin: Uuid,
 ) -> Result<(i64, bool), DocError> {
     let mut tx = state.db().as_user(user).await?;
-    let result = append_in(state, &mut tx, user, doc, workspace, update, Some(origin)).await?;
+    let result = append_as(
+        state,
+        &mut tx,
+        user,
+        writer,
+        doc,
+        workspace,
+        update,
+        Some(origin),
+    )
+    .await?;
     tx.commit().await?;
     Ok(result)
 }

@@ -39,6 +39,8 @@ import type {
   ShareChange,
   ShareInfo,
   TrashItem,
+  History,
+  VersionView,
   Template,
   Schema,
   ViewResult,
@@ -210,6 +212,26 @@ export class CoreClient {
 
   async restorePage(page: PageId): Promise<void> {
     await this.call({ type: "restorePage", page }, "done");
+  }
+
+  /** A page's versions, newest first, grouped by `window` seconds (0: every change). */
+  async pageHistory(page: PageId, window: number): Promise<History> {
+    return (await this.call({ type: "pageHistory", page, window }, "history")).history;
+  }
+
+  /** A version as it looked, with what changed since `compare` highlighted. */
+  async pageVersion(page: PageId, version: string, compare: string | null): Promise<VersionView> {
+    return (await this.call({ type: "pageVersion", page, version, compare }, "version")).version;
+  }
+
+  /** Puts a page back to a version, as a new edit. */
+  async restoreVersion(page: PageId, version: string): Promise<void> {
+    await this.call({ type: "restoreVersion", page, version }, "done");
+  }
+
+  /** Names a version, or takes its name away (`null`). */
+  async nameVersion(page: PageId, version: string, name: string | null): Promise<void> {
+    await this.call({ type: "nameVersion", page, version, name }, "done");
   }
 
   async deleteForever(page: PageId): Promise<void> {

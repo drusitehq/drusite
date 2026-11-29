@@ -251,6 +251,7 @@ fn subscribe(
                 created: false,
                 writable: true,
                 version: Vec::new(),
+                peers: Vec::new(),
             }))];
         }
         if s.create.is_empty() {
@@ -281,6 +282,7 @@ fn subscribe(
         out.push(ServerMessage::new(Body::Updates(Updates {
             doc: s.doc.clone(),
             entries,
+            peers: Vec::new(),
         })));
     }
     let version = st.docs[&doc].known.encode();
@@ -290,6 +292,7 @@ fn subscribe(
         created,
         writable: true,
         version,
+        peers: Vec::new(),
     })));
     out
 }
@@ -310,6 +313,7 @@ fn deliver(
                 out.push(ServerMessage::new(Body::Updates(Updates {
                     doc: doc.as_bytes().to_vec(),
                     entries,
+                    peers: Vec::new(),
                 })));
             }
         }

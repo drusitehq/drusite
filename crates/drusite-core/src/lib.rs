@@ -20,6 +20,7 @@ pub mod database;
 #[cfg(feature = "sqlite")]
 mod engine;
 #[cfg(feature = "sqlite")]
+pub mod history;
 pub mod import;
 #[cfg(feature = "sqlite")]
 pub mod journal;

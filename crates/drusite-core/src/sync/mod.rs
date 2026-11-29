@@ -469,6 +469,15 @@ impl Core {
         Ok(out)
     }
 
+    /// Keeps who wrote a document's changes, as the server named them, for history.
+    fn keep_peers(&mut self, doc: Uuid, peers: &[drusite_proto::PeerAuthor]) {
+        if peers.is_empty() {
+            return;
+        }
+        let rows: Vec<(u64, String)> = peers.iter().map(|p| (p.peer, p.author.clone())).collect();
+        let _ = self.store.set_peers(&doc.to_string(), &rows);
+    }
+
     /// Handles one message from the server; returns what to send back.
     pub fn sync_receive(
         &mut self,
@@ -481,6 +490,7 @@ impl Core {
                     return Ok(Vec::new());
                 };
                 self.import_entries(doc, &u.entries)?;
+                self.keep_peers(doc, &u.peers);
                 // Pages another device made appear in the workspace: subscribe to them.
                 Ok(self.sync_subscribe_missing()?)
             }
@@ -488,6 +498,7 @@ impl Core {
                 let Ok(doc) = Uuid::from_slice(&s.doc) else {
                     return Ok(Vec::new());
                 };
+                self.keep_peers(doc, &s.peers);
                 let key = doc.to_string();
                 let create_version = self
                     .sync
@@ -768,6 +779,7 @@ mod tests {
                 created: false,
                 writable: true,
                 version: Vec::new(),
+                peers: Vec::new(),
             })))
             .unwrap();
         assert_eq!(pushes(&replies), 0);
@@ -816,6 +828,7 @@ mod tests {
                 created: true,
                 writable: true,
                 version,
+                peers: Vec::new(),
             }))
         };
         mac.sync_receive(subscribed(VersionVector::default().encode()))
@@ -910,6 +923,7 @@ mod tests {
                         data,
                         snapshot: false,
                     }],
+                    peers: Vec::new(),
                 })))
                 .unwrap();
         };

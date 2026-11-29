@@ -1275,6 +1275,9 @@ impl Core {
                 .collect();
             if !wanted.is_empty() {
                 let (mut doc, mut at) = self.store.load_page(page)?;
+                doc.set_label(Some(&drusite_crdt::history::Kind::Import(
+                    "notion".to_owned(),
+                )));
                 merge::apply(&mut doc, &wanted)?;
                 self.store.save_page(&doc, &mut at)?;
             }

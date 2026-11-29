@@ -220,6 +220,18 @@ model: string | null; modelName: string | null } |
 /**  It stopped; what came before is saved. */
 { type: "failed"; message: string };
 
+/**  Who made a version. */
+export type Author = {
+	name: string,
+	email: string | null,
+	/**  The device, when known ("MacBook", "This device"). */
+	device: string | null,
+	/**  This account. */
+	you: boolean,
+	/**  An agent acting for the person: its name. */
+	agent: string | null,
+};
+
 /**  A block as the editor sees it. */
 export type Block = {
 	id: BlockId,
@@ -276,6 +288,9 @@ size: number } |
  *  text of its own: the tab's name comes from `part`.
  */
 { type: "meetingSection"; part: MeetingPart };
+
+/**  How a block differs from the version before. */
+export type BlockStatus = "same" | "added" | "removed" | "changed" | "moved";
 
 /**  What one round of the Markdown bridge did. */
 export type BridgeRound = {
@@ -386,6 +401,21 @@ export type Command =
  *  only.
  */
 { type: "importFolder"; folder: string } | 
+/**
+ *  A page's versions, newest first, grouped by `window` seconds (0: every change).
+ *  Answered with [`Response::History`].
+ */
+{ type: "pageHistory"; page: PageId; window: number } | 
+/**
+ *  Version `version` of a page as it looked, with what changed since `compare` (another
+ *  version's ID) highlighted; nothing is highlighted without one. Answered with
+ *  [`Response::Version`].
+ */
+{ type: "pageVersion"; page: PageId; version: string; compare: string | null } | 
+/**  Puts a page back to how it was at `version`, as a new edit that history keeps. */
+{ type: "restoreVersion"; page: PageId; version: string } | 
+/**  Names a version of a page, or takes its name away (`None`). */
+{ type: "nameVersion"; page: PageId; version: string; name: string | null } | 
 /**
  *  Loads a page for editing. Answered with [`Response::Opened`]. Each open is matched by a
  *  [`Command::ClosePage`]; the page stays open until every view that opened it has closed it.
@@ -675,6 +705,13 @@ export type DateValue = {
 	end: string | null,
 };
 
+/**  A run of a block's text, and whether it was inserted or deleted. */
+export type DiffSpan = {
+	text: string,
+	/**  `same`, `ins` or `del`. */
+	op: string,
+};
+
 /**  One change to a page, as the editor makes it. */
 export type Edit = { type: "insertText"; block: BlockId; pos: number; text: string } | { type: "deleteText"; block: BlockId; pos: number; len: number } | { type: "format"; block: BlockId; start: number; end: number; mark: Mark; on: boolean } | 
 /**  Enter: the text after `pos` moves to a new block of kind `kind`. */
@@ -753,6 +790,14 @@ export type ExpiryChange =
 /**  Unix milliseconds, in the future. */
 { type: "set"; at: number } | { type: "clear" };
 
+/**  A property (or a database's column, view or row value) that changed. */
+export type FieldChange = {
+	/**  What changed, in words ("Status", "The column Priority"). */
+	name: string,
+	old: string | null,
+	new: string | null,
+};
+
 /**  A file in a files property: one stored with the workspace, or a link. */
 export type FileRef = {
 	name: string,
@@ -820,6 +865,27 @@ export type Grouping = {
 
 /**  Heading levels 1 to 3, as in Notion. Serialized as `"h1"`, `"h2"`, `"h3"`. */
 export type HeadingLevel = "h1" | "h2" | "h3";
+
+/**  The list of versions, newest first. */
+export type History = {
+	versions: HistoryVersion[],
+};
+
+/**  One version in the list. */
+export type HistoryVersion = {
+	id: string,
+	/**  When its last change was made, in Unix seconds; 0 when that isn't known. */
+	at: number,
+	author: Author | null,
+	/**  The devices its changes came from, when more than one or not this one. */
+	devices: string[],
+	kind: VersionKind,
+	named: VersionName | null,
+	/**  The page as it is now. */
+	current: boolean,
+	/**  How many changes it holds. */
+	changes: number,
+};
 
 /**  What an import made. */
 export type ImportReport = {
@@ -1011,7 +1077,7 @@ export type RelativeDay = "today" | "tomorrow" | "yesterday" | "oneWeekAgo" | "o
 /**  The core's answer to a [`Command`]. */
 export type Response = { type: "pages"; pages: PageInfo[] } | { type: "pageCreated"; page: PageInfo } | { type: "opened"; view: PageView } | { type: "edited"; outcome: EditOutcome } | { type: "account"; status: AccountStatus } | 
 /**  The journal entry for a day; `created` when it was made just now. */
-{ type: "journalDay"; page: PageInfo; created: boolean } | { type: "settings"; settings: Settings } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "attachment"; kind: BlockKind } | 
+{ type: "journalDay"; page: PageInfo; created: boolean } | { type: "settings"; settings: Settings } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "history"; history: History } | { type: "version"; version: VersionView } | { type: "attachment"; kind: BlockKind } | 
 /**  A file, in base64. */
 { type: "attachmentData"; data: string } | { type: "bridge"; status: BridgeStatus } | { type: "imported"; report: ImportReport } | { type: "agents"; local: LocalAgents; tokens: AgentToken[]; 
 /**  Newest first. */
@@ -1211,6 +1277,52 @@ export type TrashItem = {
 export type Value = { type: "text"; value: string } | { type: "number"; value: number } | { type: "select"; value: string } | { type: "multiSelect"; value: string[] } | { type: "status"; value: string } | { type: "date"; value: DateValue } | { type: "checkbox"; value: boolean } | { type: "url"; value: string } | { type: "email"; value: string } | { type: "phone"; value: string } | { type: "files"; value: FileRef[] } | { type: "people"; value: Person[] } | { type: "relation"; value: PageId[] } | 
 /**  A unique ID's number. */
 { type: "uniqueId"; value: number };
+
+/**  A block of a version, as shown with its changes. */
+export type VersionBlock = {
+	id: BlockId,
+	kind: BlockKind,
+	indent: number,
+	status: BlockStatus,
+	/**  What kind it was before, if that changed. */
+	wasKind: BlockKind | null,
+	spans: DiffSpan[],
+};
+
+/**  What kind of version it was. */
+export type VersionKind = { type: "edit" } | 
+/**  The page's first version. */
+{ type: "created" } | 
+/**  A version put back: when that version was made, in Unix seconds. */
+{ type: "restore"; from: number } | 
+/**  Imported: `notion`, `markdown`. */
+{ type: "import"; source: string } | 
+/**  Edited in the Markdown folder. */
+{ type: "folder" } | 
+/**  An agent's edit. */
+{ type: "agent" } | 
+/**  A meeting's transcript or summary. */
+{ type: "meeting" } | 
+/**  Changes made before Drusite recorded history: no time, no person. */
+{ type: "earlier" };
+
+/**  A version someone named. */
+export type VersionName = {
+	name: string,
+	by: string,
+};
+
+/**  A version as it looked, with what changed highlighted. */
+export type VersionView = {
+	id: string,
+	title: string,
+	/**  The title before, when it changed. */
+	oldTitle: string | null,
+	fields: FieldChange[],
+	blocks: VersionBlock[],
+	/**  How many changes are highlighted: changed blocks, the title and fields. */
+	changes: number,
+};
 
 /**  A view of a database: how it lays the rows out, which it shows, in what order, grouped how. */
 export type View = {

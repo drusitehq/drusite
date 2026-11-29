@@ -90,6 +90,31 @@ pub enum Command {
     ImportFolder {
         folder: String,
     },
+    /// A page's versions, newest first, grouped by `window` seconds (0: every change).
+    /// Answered with [`Response::History`].
+    PageHistory {
+        page: PageId,
+        window: u32,
+    },
+    /// Version `version` of a page as it looked, with what changed since `compare` (another
+    /// version's ID) highlighted; nothing is highlighted without one. Answered with
+    /// [`Response::Version`].
+    PageVersion {
+        page: PageId,
+        version: String,
+        compare: Option<String>,
+    },
+    /// Puts a page back to how it was at `version`, as a new edit that history keeps.
+    RestoreVersion {
+        page: PageId,
+        version: String,
+    },
+    /// Names a version of a page, or takes its name away (`None`).
+    NameVersion {
+        page: PageId,
+        version: String,
+        name: Option<String>,
+    },
     /// Loads a page for editing. Answered with [`Response::Opened`]. Each open is matched by a
     /// [`Command::ClosePage`]; the page stays open until every view that opened it has closed it.
     OpenPage {
@@ -1061,6 +1086,12 @@ pub enum Response {
     },
     Trash {
         pages: Vec<TrashItem>,
+    },
+    History {
+        history: crate::history::History,
+    },
+    Version {
+        version: crate::history::VersionView,
     },
     Attachment {
         kind: BlockKind,

@@ -265,10 +265,16 @@ async fn save(
         ));
     }
     let origin = Uuid::now_v7();
+    // History names an agent's edits as the agent's, for the person; an undo is the person's.
+    let writer = match &record {
+        Record::New(agent, _) => store::Writer::agent(agent.grant),
+        Record::Undone(_) => store::Writer::SERVER,
+    };
     for (page, snapshot) in &change.created {
         store::open(
             state,
             user,
+            writer,
             *page.as_uuid(),
             ws,
             DocKind::Page,
@@ -286,9 +292,10 @@ async fn save(
         .map(|(p, u)| (*p.as_uuid(), u))
         .chain(change.workspace.as_ref().map(|u| (ws, u)));
     for (doc, update) in updates {
-        let (_, due) = store::append_in(state, &mut tx, user, doc, ws, update, Some(origin))
-            .await
-            .map_err(doc_error)?;
+        let (_, due) =
+            store::append_as(state, &mut tx, user, writer, doc, ws, update, Some(origin))
+                .await
+                .map_err(doc_error)?;
         if due {
             compact.push(doc);
         }

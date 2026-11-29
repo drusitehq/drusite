@@ -40,6 +40,7 @@ import type {
   Span,
   TrashItem,
 } from "./types";
+import { MemoryHistory } from "./memory-history";
 
 type MarkKey = "bold" | "italic" | "underline" | "strikethrough" | "code" | "link";
 type MarkSet = Partial<Record<MarkKey, string | true>>;
@@ -542,7 +543,33 @@ export class MemoryCore {
     return out;
   }
 
+  /** Version history: a snapshot of each page after each change. */
+  readonly history = new MemoryHistory();
+
+  private snapshot(id: PageId, kind?: { from: number }): void {
+    const p = this.pages.find((x) => x.id === id);
+    if (!p) return;
+    this.history.record(id, {
+      title: p.title,
+      blocks: p.blocks.map((b) => ({ id: b.id, kind: b.kind, indent: b.indent, text: b.text })),
+      properties: p.properties,
+      ...(kind ? { kind: "restore" as const, from: kind.from } : {}),
+    });
+  }
+
   async handle(command: Command): Promise<Response> {
+    const out = await this.run(command);
+    if (command.type === "createPage" && out.type === "pageCreated") this.snapshot(out.page.id);
+    if (
+      (command.type === "edit" || command.type === "renamePage" || command.type === "setProperty" || command.type === "openPage") &&
+      "page" in command
+    ) {
+      this.snapshot(command.page);
+    }
+    return out;
+  }
+
+  private async run(command: Command): Promise<Response> {
     const ai = this.ai.handle(command);
     if (ai) return ai;
     switch (command.type) {
@@ -599,6 +626,27 @@ export class MemoryCore {
       }
       case "trash":
         return { type: "trash", pages: this.trash() };
+      case "pageHistory":
+        this.page(command.page);
+        return { type: "history", history: this.history.history(command.page, command.window) };
+      case "pageVersion":
+        this.page(command.page);
+        return { type: "version", version: this.history.version(command.page, command.version, command.compare) };
+      case "restoreVersion": {
+        const p = this.page(command.page);
+        const snap = this.history.restoring(command.page, command.version);
+        p.title = snap.title;
+        p.properties = snap.properties.map((x) => ({ ...x }));
+        p.blocks = snap.blocks.map((b) => ({ ...b, marks: Array.from({ length: b.text.length }, () => ({})) }));
+        this.snapshot(p.id, { from: snap.at });
+        if (this.open.has(p.id)) this.emit({ type: "pageReloaded", view: { id: p.id, title: p.title, blocks: this.blocks(p.id) }, reason: "restored" });
+        this.emit({ type: "pagesChanged", pages: this.info() });
+        return { type: "done" };
+      }
+      case "nameVersion":
+        this.page(command.page);
+        this.history.name(command.page, command.version, command.name);
+        return { type: "done" };
       case "restorePage": {
         const p = this.page(command.page);
         delete p.trashedAt;

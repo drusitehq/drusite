@@ -115,7 +115,9 @@ impl Core {
             // Keep the row's first block as the first line of the Summary, so nothing is lost.
             w.id = Some(first.id);
         }
+        page.set_label(Some(&drusite_crdt::history::Kind::Meeting));
         apply(&mut page, &wanted)?;
+        page.set_label(None);
         self.store.create_page(&page)?;
         self.save_workspace()?;
         self.pages()?

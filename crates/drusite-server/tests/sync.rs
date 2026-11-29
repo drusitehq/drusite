@@ -475,9 +475,18 @@ async fn early_subscriptions_wait_and_pushes_with_gaps_are_refused() {
     let mut page = drusite_crdt::Page::create().unwrap();
     let id = *page.id().as_uuid();
     let phone = uuid::Uuid::now_v7();
-    let waiting = store::open(&server.state, user, id, ws, DocKind::Page, &[], phone)
-        .await
-        .unwrap();
+    let waiting = store::open(
+        &server.state,
+        user,
+        store::Writer::SERVER,
+        id,
+        ws,
+        DocKind::Page,
+        &[],
+        phone,
+    )
+    .await
+    .unwrap();
     assert!(!waiting.created && waiting.version.is_empty());
     let (entries, _) = store::entries_after(&server.state, user, id, ws, 0, Some(phone))
         .await
@@ -488,6 +497,7 @@ async fn early_subscriptions_wait_and_pushes_with_gaps_are_refused() {
     let made = store::open(
         &server.state,
         user,
+        store::Writer::SERVER,
         id,
         ws,
         DocKind::Page,
@@ -512,6 +522,7 @@ async fn early_subscriptions_wait_and_pushes_with_gaps_are_refused() {
     let refused = store::append(
         &server.state,
         user,
+        store::Writer::SERVER,
         id,
         ws,
         &page.export_updates(&middle).unwrap(),
@@ -525,6 +536,7 @@ async fn early_subscriptions_wait_and_pushes_with_gaps_are_refused() {
     store::append(
         &server.state,
         user,
+        store::Writer::SERVER,
         id,
         ws,
         &page.export_updates(&before).unwrap(),
@@ -532,4 +544,57 @@ async fn early_subscriptions_wait_and_pushes_with_gaps_are_refused() {
     )
     .await
     .unwrap();
+}
+
+/// History: the server records who wrote each change as it arrives, keeps that past
+/// compaction, and tells the account's other devices, so their history names the person and the
+/// device.
+#[tokio::test(flavor = "multi_thread")]
+async fn devices_learn_who_wrote_each_change() {
+    let Some(server) = common::serve(&password_server()).await else {
+        return;
+    };
+    let user = account(&server.state, "ada@example.com").await;
+    let mut mac = Device::new(&server.state, user, "read write").await;
+    let notes = mac.create_page("Notes");
+    mac.type_text(notes, "from the Mac");
+    mac.connect(&server.url, None);
+    let ws = mac.workspace();
+    eventually("the Mac's page is on the server", || {
+        server_has_doc(&server, *notes.as_uuid())
+    })
+    .await;
+
+    // The server knows the Mac's writers, as ada's, through the Mac's sign-in.
+    let rows: Vec<(String, Option<uuid::Uuid>)> =
+        sqlx::query_as("SELECT kind, user_id FROM document_peers WHERE doc_id = $1")
+            .bind(notes.as_uuid())
+            .fetch_all(server.db.admin.pool())
+            .await
+            .unwrap();
+    assert!(!rows.is_empty());
+    assert!(
+        rows.iter()
+            .all(|(k, u)| k == "app" && *u == Some(*user.as_uuid()))
+    );
+
+    // The phone joins, and its history names ada and the Mac's device for the Mac's typing.
+    let mut phone = Device::new(&server.state, user, "read write").await;
+    phone.connect(&server.url, Some(ws));
+    eventually("the phone has the page", || phone.text(notes).is_some()).await;
+    let history = || match phone.handle(Command::PageHistory {
+        page: notes,
+        window: 3600,
+    }) {
+        Response::History { history } => history,
+        other => panic!("{other:?}"),
+    };
+    eventually("the phone knows who wrote it", || {
+        history().versions.iter().any(|v| {
+            v.author
+                .as_ref()
+                .is_some_and(|a| a.name == "ada" && a.device.as_deref() == Some("test"))
+        })
+    })
+    .await;
 }

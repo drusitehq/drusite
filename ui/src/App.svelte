@@ -15,6 +15,7 @@
   import JournalViews from "./lib/JournalViews.svelte";
   import PageEditor from "./lib/PageEditor.svelte";
   import OutlineSheet from "./lib/OutlineSheet.svelte";
+  import VersionHistory from "./lib/history/VersionHistory.svelte";
   import { outlineInMenu } from "./lib/outline-state.svelte";
   import PageTree from "./lib/PageTree.svelte";
   import SearchPalette from "./lib/Search.svelte";
@@ -51,6 +52,27 @@
   let showSearch = $state(false);
   let showTrash = $state(false);
   let showOutline = $state(false);
+  let showHistory = $state<PageId | null>(null);
+  /** The toast after a restore, with Undo (another restore, to the version before it). */
+  let restored = $state<{ page: PageId; when: string; undo: string | null } | null>(null);
+  let restoredTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function afterRestore(page: PageId, when: string, undo: string | null) {
+    clearTimeout(restoredTimer);
+    restored = { page, when, undo };
+    restoredTimer = setTimeout(() => (restored = null), 6000);
+  }
+
+  async function undoRestore() {
+    const r = restored;
+    restored = null;
+    if (!r?.undo) return;
+    try {
+      await client.restoreVersion(r.page, r.undo);
+    } catch (e) {
+      show(e);
+    }
+  }
   /**
    * Ask your notes: beside the open page when opened from it ("side", which asks about that page
    * and stays open across launches), or over the page from the sidebar and ⌘J ("overlay", which
@@ -449,6 +471,7 @@
       { label: "Add a database inside", icon: "table", run: () => createDatabase(id, "empty") },
       { label: "Add a task board inside", icon: "square-kanban", run: () => createDatabase(id, "tasks") },
       { label: "Record a meeting", icon: "mic", run: () => (newMeeting = { link: null }) },
+      { label: "Version history", icon: "file-clock", run: () => (showHistory = id) },
       { label: "Search", icon: "search", hint: "⌘K", run: () => (showSearch = true) },
       { label: "Move to Trash", icon: "trash-2", danger: true, run: () => deletePage(id) },
     ];
@@ -806,6 +829,24 @@
 {/if}
 {#if showSearch}
   <SearchPalette {client} {pages} onopen={openHit} onclose={() => (showSearch = false)} />
+{/if}
+{#if showHistory}
+  {#key showHistory}
+    <VersionHistory
+      {client}
+      page={showHistory}
+      title={byId.get(showHistory)?.title ?? ""}
+      onclose={() => (showHistory = null)}
+      onrestored={(when, undo) => showHistory && afterRestore(showHistory, when, undo)}
+    />
+  {/key}
+{/if}
+{#if restored}
+  <div class="toast" role="status">
+    <Icon name="rotate-ccw" />
+    <span class="toast-text">Restored the version from {restored.when}</span>
+    {#if restored.undo}<button class="toast-action" onclick={undoRestore}>Undo</button>{/if}
+  </div>
 {/if}
 {#if showOutline}
   <OutlineSheet onclose={() => (showOutline = false)} />

@@ -62,6 +62,9 @@ struct Inner {
     id: PageId,
     genesis: BlockId,
     layout: Layout,
+    /// The kind every change is labelled with while it's set (an import, the Markdown folder);
+    /// see [`Page::set_label`].
+    label: Option<String>,
 }
 
 impl Page {
@@ -70,6 +73,7 @@ impl Page {
     pub fn create() -> Result<Self> {
         let doc = LoroDoc::new();
         attrs::configure_styles(&doc);
+        crate::history::configure(&doc);
         let id = PageId::new();
         let genesis = BlockId::new();
         let meta = doc.get_map("meta");
@@ -93,6 +97,7 @@ impl Page {
                 id,
                 genesis,
                 layout,
+                label: None,
             },
         })
     }
@@ -109,6 +114,7 @@ impl Page {
         let inner = guard.run(|| {
             let doc = LoroDoc::new();
             attrs::configure_styles(&doc);
+            crate::history::configure(&doc);
             for part in parts {
                 doc.import(part)?;
             }
@@ -136,6 +142,7 @@ impl Page {
                 id,
                 genesis,
                 layout,
+                label: None,
             })
         })?;
         Ok(Self { guard, inner })
@@ -161,6 +168,7 @@ impl Page {
             let frontiers = self.inner.doc.vv_to_frontiers(version);
             let doc = self.inner.doc.fork_at(&frontiers)?;
             attrs::configure_styles(&doc);
+            crate::history::configure(&doc);
             // Never the original's peer: its counters there may already be taken. A fresh one
             // from the top of the range: where the copy and the page inserted at the same spot,
             // Loro puts the lower peer's insert first, so text typed in the app at the end of a
@@ -172,6 +180,7 @@ impl Page {
                 id: self.inner.id,
                 genesis: self.inner.genesis,
                 layout,
+                label: self.inner.label.clone(),
             })
         })?;
         Ok(Self { guard, inner })
@@ -193,10 +202,66 @@ impl Page {
         fork.guard.run(|| {
             let frontiers = fork.inner.doc.vv_to_frontiers(before);
             fork.inner.doc.revert_to(&frontiers)?;
-            fork.inner.doc.commit();
+            fork.inner.commit();
             Ok(())
         })?;
         let updates = fork.export_updates(after)?;
+        self.import(&updates)
+    }
+
+    /// The Loro peer this copy of the page writes as.
+    pub fn peer(&self) -> u64 {
+        self.inner.doc.peer_id()
+    }
+
+    /// Every change in this page's history, oldest first. See [`crate::history`].
+    pub fn changes(&self) -> Result<Vec<crate::history::Change>> {
+        self.guard
+            .run(|| Ok(crate::history::changes(&self.inner.doc)))
+    }
+
+    /// Names the kind of the next edit (a restore, an import…) in its change, so history can
+    /// say what it was. An ordinary edit needs nothing.
+    pub fn label_next(&self, kind: &crate::history::Kind) {
+        if let Some(m) = kind.message() {
+            self.inner.doc.set_next_commit_message(&m);
+        }
+    }
+
+    /// Labels every change made through this copy of the page with `kind` until it's set back
+    /// to `None`: an import or a merge from the Markdown folder is many edits.
+    pub fn set_label(&mut self, kind: Option<&crate::history::Kind>) {
+        self.inner.label = kind.and_then(crate::history::Kind::message);
+    }
+
+    /// Puts the page back to how it was at `version`, as one new edit labelled `kind` (a
+    /// [`crate::history::Kind::Restore`]): whatever changed since is taken back, and nothing is
+    /// removed from history. Edits made concurrently elsewhere still merge with it.
+    pub fn restore(
+        &mut self,
+        version: &VersionVector,
+        kind: &crate::history::Kind,
+    ) -> Result<Patch> {
+        let now = self.version();
+        if !now.includes_vv(version) {
+            return Err(Error::Invalid(
+                "that version isn't in this page's history".into(),
+            ));
+        }
+        if &now == version {
+            return Ok(Patch::default());
+        }
+        let fork = self.fork_at(&now)?;
+        fork.guard.run(|| {
+            let frontiers = fork.inner.doc.vv_to_frontiers(version);
+            if let Some(m) = kind.message() {
+                fork.inner.doc.set_next_commit_message(&m);
+            }
+            fork.inner.doc.revert_to(&frontiers)?;
+            fork.inner.commit();
+            Ok(())
+        })?;
+        let updates = fork.export_updates(&now)?;
         self.import(&updates)
     }
 
@@ -287,7 +352,7 @@ impl Page {
                 let before = inner.layout.clone();
                 return inner.finish(before, vec![id]);
             }
-            inner.doc.commit();
+            inner.commit();
             Ok(Patch {
                 updated: vec![id],
                 ..Patch::default()
@@ -317,7 +382,7 @@ impl Page {
                 let before = inner.layout.clone();
                 return inner.finish(before, vec![id]);
             }
-            inner.doc.commit();
+            inner.commit();
             Ok(Patch {
                 updated: vec![id],
                 ..Patch::default()
@@ -348,7 +413,7 @@ impl Page {
             } else {
                 inner.body().unmark(from..to, mark.key())?;
             }
-            inner.doc.commit();
+            inner.commit();
             Ok(Patch {
                 updated: vec![id],
                 ..Patch::default()
@@ -363,7 +428,7 @@ impl Page {
         self.guard.run(|| {
             let at = inner.body_pos(id, pos)?;
             let new = inner.insert_marker(id, at, &kind, true)?;
-            inner.doc.commit();
+            inner.commit();
             Ok((
                 new,
                 Patch {
@@ -386,7 +451,7 @@ impl Page {
             Some(a) => {
                 let (_, end) = inner.layout.text_range(a).ok_or(Error::UnknownBlock(a))?;
                 let new = inner.insert_marker(a, end, &kind, true)?;
-                inner.doc.commit();
+                inner.commit();
                 Ok((
                     new,
                     Patch {
@@ -428,7 +493,7 @@ impl Page {
                 inner.forget(id)?;
                 let doc = &inner.doc;
                 let reindented = inner.layout.remove_joined(id, |b| stored_indent(doc, b));
-                inner.doc.commit();
+                inner.commit();
                 let mut updated = vec![prev];
                 updated.extend(reindented.into_iter().filter(|&b| b != prev));
                 return Ok((
@@ -489,7 +554,7 @@ impl Page {
             let map = inner.attrs_map(id)?;
             attrs::write_kind(&map, kind)?;
             // A kind is shown inside the block only; nothing else moves.
-            inner.doc.commit();
+            inner.commit();
             Ok(Patch {
                 updated: vec![id],
                 ..Patch::default()
@@ -628,6 +693,14 @@ impl Page {
 }
 
 impl Inner {
+    /// Commits what's pending, labelled with the page's label, if any.
+    fn commit(&self) {
+        if let Some(label) = &self.label {
+            self.doc.set_next_commit_message(label);
+        }
+        self.doc.commit();
+    }
+
     fn body(&self) -> LoroText {
         self.doc.get_text("body")
     }
@@ -839,7 +912,7 @@ impl Inner {
     /// Commits, recomputes the layout and reports what changed against `before`, the layout as
     /// it was before the edit started.
     fn finish(&mut self, before: Layout, touched: Vec<BlockId>) -> Result<Patch> {
-        self.doc.commit();
+        self.commit();
         self.layout = Layout::compute(&self.doc, Some(self.genesis));
         let after = &self.layout;
         let was: HashMap<BlockId, u8> = before.shown().collect();

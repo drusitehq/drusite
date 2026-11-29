@@ -6,12 +6,12 @@
 //! a cycle is refused. Titles live here rather than in the page documents, so the sidebar can
 //! show the whole tree without loading any page.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use drusite_model::{PageId, PageKind, Property, PropertyValue, SCHEMA_VERSION, WorkspaceId};
 use loro::{
-    ExportMode, LoroDoc, LoroMap, LoroText, LoroTree, LoroValue, TreeID, TreeParentId,
-    ValueOrContainer, VersionVector,
+    ContainerTrait, ExportMode, LoroDoc, LoroMap, LoroText, LoroTree, LoroValue, TreeID,
+    TreeParentId, ValueOrContainer, VersionVector,
 };
 
 use crate::guard::Guard;
@@ -68,6 +68,50 @@ pub struct ShareMirror {
     pub has_password: bool,
 }
 
+/// A page's entry as history sees it: its title, and its plain keys as JSON.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub title: String,
+    pub keys: BTreeMap<String, serde_json::Value>,
+}
+
+impl Entry {
+    /// Whether history covers `key`. Not: the page's ID and kind, the trash, publishing, or who
+    /// made and last edited a row (which a restore sets anew).
+    pub fn covers(key: &str) -> bool {
+        !matches!(
+            key,
+            "page"
+                | "kind"
+                | "title"
+                | TRASHED
+                | SHARE
+                | "created"
+                | "createdBy"
+                | "edited"
+                | "editedBy"
+        )
+    }
+}
+
+/// A version of a page someone gave a name.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NamedVersion {
+    /// Its key (short, from the version's ID); filled in when read.
+    #[serde(skip)]
+    pub id: String,
+    pub name: String,
+    /// The version itself: its page and workspace versions, as history encodes them.
+    pub version: String,
+    /// Who named it: an email or a name, as the core knows them.
+    pub by: String,
+    /// When it was named, in Unix seconds.
+    pub at: i64,
+}
+
+/// The root map that holds named versions, by `<page>/<version key>`.
+const NAMED: &str = "named";
+
 /// A setting's value, as the workspace document stores it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingValue {
@@ -88,6 +132,7 @@ impl Workspace {
     /// Creates a new, empty workspace. Like a page, a workspace is created once.
     pub fn create() -> Result<Self> {
         let doc = LoroDoc::new();
+        crate::history::configure_workspace(&doc);
         let id = WorkspaceId::new();
         let meta = doc.get_map("meta");
         meta.insert("schema", i64::from(SCHEMA_VERSION))?;
@@ -110,6 +155,7 @@ impl Workspace {
         let guard = Guard::default();
         let (doc, id) = guard.run(|| {
             let doc = LoroDoc::new();
+            crate::history::configure_workspace(&doc);
             for part in parts {
                 doc.import(part)?;
             }
@@ -626,6 +672,188 @@ impl Workspace {
         self.doc.oplog_vv()
     }
 
+    /// The Loro peer this copy of the workspace writes as.
+    pub fn peer(&self) -> u64 {
+        self.doc.peer_id()
+    }
+
+    /// Every change in this workspace's history, oldest first. See [`crate::history`].
+    pub fn changes(&self) -> Result<Vec<crate::history::Change>> {
+        self.guard.run(|| Ok(crate::history::changes(&self.doc)))
+    }
+
+    /// The containers that hold page `id`'s entry: its title, properties, row values and
+    /// database columns. A change that wrote to one of them changed the page.
+    pub fn entry_containers(&self, id: PageId) -> Result<HashSet<loro::ContainerID>> {
+        self.guard.run(|| {
+            let meta = self.tree().get_meta(self.node(id)?)?;
+            let mut out = HashSet::new();
+            out.insert(meta.id());
+            meta.for_each(|_, v| {
+                if let ValueOrContainer::Container(c) = v {
+                    out.insert(c.id());
+                }
+            });
+            Ok(out)
+        })
+    }
+
+    /// Whether `change` wrote to any of `containers`.
+    pub fn change_touches(
+        &self,
+        change: &crate::history::Change,
+        containers: &HashSet<loro::ContainerID>,
+    ) -> bool {
+        self.guard
+            .run(|| {
+                Ok(crate::history::touched(&self.doc, change)
+                    .iter()
+                    .any(|c| containers.contains(c)))
+            })
+            .unwrap_or(false)
+    }
+
+    /// Names the kind of the next edit; see [`crate::Page::label_next`].
+    pub fn label_next(&self, kind: &crate::history::Kind) {
+        if let Some(m) = kind.message() {
+            self.doc.set_next_commit_message(&m);
+        }
+    }
+
+    /// The workspace as it was at `version`, to read from. Edits made to the copy go nowhere.
+    pub fn fork_at(&self, version: &VersionVector) -> Result<Self> {
+        let guard = Guard::default();
+        let doc = guard.run(|| {
+            if !self.doc.oplog_vv().includes_vv(version) {
+                return Err(Error::Invalid(
+                    "that version isn't in this workspace's history".into(),
+                ));
+            }
+            let doc = self.doc.fork_at(&self.doc.vv_to_frontiers(version))?;
+            doc.set_peer_id(u64::MAX - (LoroDoc::new().peer_id() >> 16))?;
+            Ok(doc)
+        })?;
+        let mut ws = Self {
+            guard,
+            doc,
+            id: self.id,
+            nodes: HashMap::new(),
+        };
+        ws.reindex();
+        Ok(ws)
+    }
+
+    /// What page `id`'s entry holds that history covers: its title, and every plain key
+    /// (properties, row values, database columns and views) except those [`Entry`] leaves out.
+    /// `None` when the page didn't exist at this version.
+    pub fn entry(&self, id: PageId) -> Result<Option<Entry>> {
+        if !self.nodes.contains_key(&id) {
+            return Ok(None);
+        }
+        let title = self.title(id)?;
+        self.guard.run(|| {
+            let meta = self.tree().get_meta(self.node(id)?)?;
+            let mut keys = BTreeMap::new();
+            meta.for_each(|key, value| {
+                if let ValueOrContainer::Value(v) = value
+                    && Entry::covers(key)
+                {
+                    keys.insert(
+                        key.to_owned(),
+                        serde_json::to_value(&v).unwrap_or(serde_json::Value::Null),
+                    );
+                }
+            });
+            Ok(Some(Entry { title, keys }))
+        })
+    }
+
+    /// Puts page `id`'s entry back to `old` (from [`Self::entry`] on a fork), changing only
+    /// what differs, as one edit labelled `kind`.
+    pub fn restore_entry(
+        &mut self,
+        id: PageId,
+        old: &Entry,
+        kind: &crate::history::Kind,
+    ) -> Result<()> {
+        let Some(now) = self.entry(id)? else {
+            return Err(Error::UnknownPage(id));
+        };
+        if &now == old {
+            return Ok(());
+        }
+        self.label_next(kind);
+        if now.title != old.title {
+            self.set_title(id, &old.title)?;
+            self.label_next(kind);
+        }
+        self.guard.run(|| {
+            let meta = self.tree().get_meta(self.node(id)?)?;
+            for (key, value) in &old.keys {
+                if now.keys.get(key) != Some(value) {
+                    meta.insert(
+                        key,
+                        serde_json::from_value::<LoroValue>(value.clone())
+                            .map_err(|e| Error::Invalid(e.to_string()))?,
+                    )?;
+                }
+            }
+            for key in now.keys.keys() {
+                if !old.keys.contains_key(key) {
+                    meta.delete(key)?;
+                }
+            }
+            self.doc.commit();
+            Ok(())
+        })
+    }
+
+    /// The versions of page `id` someone named, newest first. They're kept in a map of their
+    /// own, not in the page's entry, so naming a version isn't a change to the page.
+    pub fn named_versions(&self, id: PageId) -> Result<Vec<NamedVersion>> {
+        self.guard.run(|| {
+            let prefix = format!("{id}/");
+            let mut out = Vec::new();
+            self.doc.get_map(NAMED).for_each(|key, value| {
+                if let Some(vid) = key.strip_prefix(&prefix)
+                    && let ValueOrContainer::Value(LoroValue::String(json)) = value
+                    && let Ok(mut v) = serde_json::from_str::<NamedVersion>(&json)
+                {
+                    vid.clone_into(&mut v.id);
+                    out.push(v);
+                }
+            });
+            out.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| b.id.cmp(&a.id)));
+            Ok(out)
+        })
+    }
+
+    /// Names a version of page `id` (or renames it), or takes its name away (`None`).
+    pub fn name_version(
+        &mut self,
+        id: PageId,
+        vid: &str,
+        named: Option<&NamedVersion>,
+    ) -> Result<()> {
+        if vid.is_empty() || vid.chars().any(|c| c.is_control() || c == '/') {
+            return Err(Error::Invalid("not a version id".into()));
+        }
+        self.node(id)?;
+        self.guard.run(|| {
+            let map = self.doc.get_map(NAMED);
+            let key = format!("{id}/{vid}");
+            match named {
+                Some(v) => map.insert(
+                    &key,
+                    serde_json::to_string(v).map_err(|e| Error::Invalid(e.to_string()))?,
+                )?,
+                None => map.delete(&key)?,
+            }
+            self.doc.commit();
+            Ok(())
+        })
+    }
+
     /// Takes back what changed between `before` and `after` as a new edit, keeping everything
     /// else; see [`crate::Page::revert_change`]. For titles and properties: a page an edit
     /// created is better put in the trash than taken back, since that can be undone too.
@@ -637,6 +865,7 @@ impl Workspace {
         }
         let updates = self.guard.run(|| {
             let doc = self.doc.fork_at(&self.doc.vv_to_frontiers(after))?;
+            crate::history::configure_workspace(&doc);
             doc.set_peer_id(u64::MAX - (LoroDoc::new().peer_id() >> 16))?;
             doc.revert_to(&doc.vv_to_frontiers(before))?;
             doc.commit();
