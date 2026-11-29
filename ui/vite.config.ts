@@ -75,8 +75,9 @@ export default defineConfig(({ mode }) => ({
           // app chunk, which mustn't be what's waiting.
           if (id.endsWith("/src/main.ts")) return undefined;
           if (id.includes("/src/lib/canvas/") || id.includes("/src/core/web/") || id.includes("/src/core/memory")) return undefined;
-          // End-to-end encryption's screens: loaded once you're signed in, or Security opens.
-          if (id.includes("/src/lib/security/")) return "security";
+          // End-to-end encryption's screens, and New workspace (which asks whether it's encrypted):
+          // loaded once you're signed in, or when one opens.
+          if (id.includes("/src/lib/security/") || id.endsWith("/src/lib/workspaces/NewWorkspace.svelte")) return "security";
           if (id.includes("/node_modules/") || id.includes("/src/")) return "app";
           return undefined;
         },

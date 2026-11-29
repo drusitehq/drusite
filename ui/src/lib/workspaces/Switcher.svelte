@@ -50,7 +50,8 @@
     return [
       ...workspaces.map((w, i) => ({
         label: w.id === opening ? `${w.name} (opening…)` : w.name,
-        icon: w.current ? ("check" as const) : ("building-2" as const),
+        // A lock for an end-to-end encrypted workspace (docs/phase11.md §2).
+        icon: w.current ? ("check" as const) : w.encrypted ? ("lock" as const) : ("building-2" as const),
         hint: [w.role ? (ROLES[w.role] ?? "") : "", i < 9 ? `⌘⇧${i + 1}` : ""].filter(Boolean).join("  "),
         run: () => void open(w),
       })),

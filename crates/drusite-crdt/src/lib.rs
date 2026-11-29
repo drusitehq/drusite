@@ -64,3 +64,18 @@ pub use loro::VersionVector;
 pub fn blob_version(bytes: &[u8]) -> Result<VersionVector> {
     Ok(loro::LoroDoc::decode_import_blob_meta(bytes, true)?.partial_end_vv)
 }
+
+/// The Loro peers whose changes an update or snapshot carries, ascending: what a sealed entry
+/// declares in its header, and what a device checks it declared (docs/phase11.md §4.2).
+pub fn blob_peers(bytes: &[u8]) -> Result<Vec<u64>> {
+    let meta = loro::LoroDoc::decode_import_blob_meta(bytes, true)?;
+    let mut peers: Vec<u64> = meta
+        .partial_end_vv
+        .iter()
+        .filter(|(peer, end)| **end > meta.partial_start_vv.get(peer).copied().unwrap_or(0))
+        .map(|(peer, _)| *peer)
+        .collect();
+    peers.sort_unstable();
+    peers.dedup();
+    Ok(peers)
+}

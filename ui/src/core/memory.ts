@@ -587,7 +587,7 @@ export class MemoryCore {
 
   private workspaceList(): WorkspaceInfo[] {
     const signedIn = this.account.phase !== "signedOut";
-    const mine = { id: this.workspaceId, name: this.workspaceName || "Personal", icon: this.workspaceIcon, role: signedIn ? "owner" : null, here: true, current: true };
+    const mine = { id: this.workspaceId, name: this.workspaceName || "Personal", icon: this.workspaceIcon, role: signedIn ? "owner" : null, here: true, current: true, encrypted: false };
     const others = [...this.otherWorkspaces.entries()].map(([id, w]) => ({
       id,
       name: w.name || "Personal",
@@ -595,6 +595,7 @@ export class MemoryCore {
       role: signedIn ? "owner" : null,
       here: true,
       current: false,
+      encrypted: false,
     }));
     return [mine, ...others].sort((a, b) => (a.id < b.id ? -1 : 1));
   }

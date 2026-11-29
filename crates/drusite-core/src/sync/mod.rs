@@ -51,6 +51,8 @@ pub struct Session {
     joining: Option<Uuid>,
     /// Documents whose push failed on the server, to push again on the next retry tick.
     retry: HashSet<Uuid>,
+    /// Encrypted documents the server asked this device to compact (docs/phase11.md §4.4).
+    compact: HashSet<Uuid>,
 }
 
 #[derive(Debug)]
@@ -63,6 +65,8 @@ struct Subscription {
     pushed: VersionVector,
     /// The version of the first snapshot this subscription offered to create the document with.
     create_version: Option<VersionVector>,
+    /// End-to-end encrypted: entries are sealed (docs/phase11.md §4).
+    encrypted: bool,
 }
 
 /// How one document stands with the server.
@@ -88,6 +92,7 @@ pub enum SyncError {
     Core(#[from] Error),
 }
 
+#[allow(clippy::too_many_arguments)]
 fn subscribe(
     doc: Uuid,
     workspace: WorkspaceId,
@@ -95,6 +100,8 @@ fn subscribe(
     after: u64,
     create: Vec<u8>,
     tree: Option<WorkspaceId>,
+    encrypted: bool,
+    create_keys: Vec<drusite_proto::ContainerKey>,
 ) -> ClientMessage {
     ClientMessage::new(client_message::Body::Subscribe(Subscribe {
         doc: doc.as_bytes().to_vec(),
@@ -105,6 +112,8 @@ fn subscribe(
         tree: tree
             .map(|t| t.as_uuid().as_bytes().to_vec())
             .unwrap_or_default(),
+        encrypted,
+        create_keys,
     }))
 }
 
@@ -293,6 +302,8 @@ impl Core {
             ));
         }
         let doc = *id.as_uuid();
+        let encrypted =
+            crate::e2ee::is_encrypted(&self.store, &doc).map_err(|e| Error::Corrupt(e.message))?;
         let mut session = Session {
             joining: Some(doc),
             ..Session::default()
@@ -305,6 +316,7 @@ impl Core {
                 writable: false,
                 pushed: VersionVector::default(),
                 create_version: None,
+                encrypted,
             },
         );
         self.sync = Some(session);
@@ -315,6 +327,8 @@ impl Core {
             0,
             Vec::new(),
             None,
+            encrypted,
+            Vec::new(),
         )])
     }
 
@@ -334,6 +348,18 @@ impl Core {
             return Ok(Vec::new());
         }
         let ws = self.workspace.id();
+        // An end-to-end encrypted workspace syncs only once this device holds the keys: until
+        // then it has nothing to seal or open with.
+        let encrypted = crate::e2ee::is_encrypted(&self.store, ws.as_uuid())
+            .map_err(|e| Error::Corrupt(e.message))?;
+        let sealer = if encrypted {
+            match crate::e2ee::Sealer::load(&self.store).map_err(|e| Error::Corrupt(e.message))? {
+                Some(s) => Some(s),
+                None => return Ok(Vec::new()),
+            }
+        } else {
+            None
+        };
         // A guest's stand-in is never synced: only the trees shared with them are.
         let mut wanted: Vec<(Uuid, WireKind)> = if self.workspace.is_guest() {
             Vec::new()
@@ -389,7 +415,35 @@ impl Core {
             let tree = (kind == WireKind::Page)
                 .then(|| self.workspace.tree_of(PageId::from_uuid(doc)))
                 .flatten();
-            out.push(subscribe(doc, ws, kind, state.server_seq, create, tree));
+            let (create, create_keys) = match &sealer {
+                Some(sealer) => {
+                    let sealed = if create.is_empty() {
+                        create
+                    } else {
+                        sealer
+                            .seal(ws.as_uuid(), &doc, kind, &create, None)
+                            .map_err(|e| Error::Corrupt(e.message))?
+                    };
+                    let keys = if kind == WireKind::Workspace && !state.on_server {
+                        crate::e2ee::create_keys(&self.store, ws.as_uuid())
+                            .map_err(|e| Error::Corrupt(e.message))?
+                    } else {
+                        Vec::new()
+                    };
+                    (sealed, keys)
+                }
+                None => (create, Vec::new()),
+            };
+            out.push(subscribe(
+                doc,
+                ws,
+                kind,
+                state.server_seq,
+                create,
+                tree,
+                encrypted,
+                create_keys,
+            ));
             new_subs.push((doc, kind, state.server_vv, create_version));
         }
         let session = self
@@ -405,6 +459,7 @@ impl Core {
                     writable: false,
                     pushed: vv,
                     create_version,
+                    encrypted,
                 },
             );
         }
@@ -421,6 +476,12 @@ impl Core {
         }
         let (page, _) = self.store.load_page(id)?;
         Ok(Some((page.export_snapshot()?, page.version())))
+    }
+
+    /// How many encrypted entries didn't check out and weren't applied since the app started
+    /// (docs/phase11.md §4.2).
+    pub fn quarantined(&self) -> u64 {
+        self.quarantined
     }
 
     /// Notes that a document changed here, so the next [`Self::sync_outgoing`] looks at it.
@@ -491,21 +552,69 @@ impl Core {
         if session.joining.is_some() {
             return Ok(out);
         }
-        let ready: Vec<(Uuid, WireKind, VersionVector)> = session
+        let ready: Vec<(Uuid, WireKind, VersionVector, bool)> = session
             .dirty
             .iter()
             .filter_map(|d| session.subscribed.get(d).map(|s| (d, s)))
             .filter(|(_, s)| s.ready && s.writable)
-            .map(|(d, s)| (*d, s.kind, s.pushed.clone()))
+            .map(|(d, s)| (*d, s.kind, s.pushed.clone(), s.encrypted))
             .collect();
+        let compact: Vec<(Uuid, WireKind)> = session
+            .compact
+            .iter()
+            .filter_map(|d| session.subscribed.get(d).map(|s| (d, s)))
+            .filter(|(_, s)| s.ready && s.writable && s.encrypted)
+            .map(|(d, s)| (*d, s.kind))
+            .collect();
+        let ws = *self.workspace.id().as_uuid();
+        let sealer = if ready.iter().any(|r| r.3) || !compact.is_empty() {
+            crate::e2ee::Sealer::load(&self.store).map_err(|e| Error::Corrupt(e.message))?
+        } else {
+            None
+        };
         let mut pushes = Vec::new();
-        for (doc, kind, pushed) in ready {
+        for (doc, kind, pushed, encrypted) in ready {
             let Some((version, updates)) = self.local_changes(doc, kind, &pushed)? else {
                 continue;
             };
             if !pushed.includes_vv(&version) {
-                pushes.push((doc, version, updates));
+                let update = if encrypted {
+                    let Some(sealer) = &sealer else { continue };
+                    sealer
+                        .seal(&ws, &doc, kind, &updates, None)
+                        .map_err(|e| Error::Corrupt(e.message))?
+                } else {
+                    updates
+                };
+                pushes.push((doc, version, update));
             }
+        }
+        // Snapshots the server asked for: everything this device has, history included, replacing
+        // the log through what it has imported.
+        for (doc, kind) in compact {
+            let Some(sealer) = &sealer else { break };
+            let through = self.store.sync_state(&doc.to_string())?.server_seq;
+            if through == 0 {
+                continue;
+            }
+            let Some((snapshot, version)) = (match kind {
+                WireKind::Workspace => {
+                    Some((self.workspace.export_snapshot()?, self.workspace.version()))
+                }
+                _ => self.page_snapshot(PageId::from_uuid(doc))?,
+            }) else {
+                continue;
+            };
+            let sealed = sealer
+                .seal(
+                    &ws,
+                    &doc,
+                    kind,
+                    &snapshot,
+                    Some((through, &version.encode())),
+                )
+                .map_err(|e| Error::Corrupt(e.message))?;
+            pushes.push((doc, version, sealed));
         }
         let session = self
             .sync
@@ -514,6 +623,9 @@ impl Core {
         // Ready documents have been looked at; ones still waiting for `Subscribed` stay dirty.
         session
             .dirty
+            .retain(|d| session.subscribed.get(d).is_some_and(|s| !s.ready));
+        session
+            .compact
             .retain(|d| session.subscribed.get(d).is_some_and(|s| !s.ready));
         for (doc, version, update) in pushes {
             session.next_push += 1;
@@ -551,10 +663,18 @@ impl Core {
                 let Ok(doc) = Uuid::from_slice(&u.doc) else {
                     return Ok(Vec::new());
                 };
-                self.import_entries(doc, &u.entries)?;
+                let mut out = Vec::new();
+                if u.encrypted {
+                    let (entries, more) = self.open_entries(doc, &u)?;
+                    out.extend(more);
+                    self.import_entries(doc, &entries)?;
+                } else {
+                    self.import_entries(doc, &u.entries)?;
+                }
                 self.keep_peers(doc, &u.peers);
                 // Pages another device made appear in the workspace: subscribe to them.
-                Ok(self.sync_subscribe_missing()?)
+                out.extend(self.sync_subscribe_missing()?);
+                Ok(out)
             }
             Some(Body::Subscribed(s)) => {
                 let Ok(doc) = Uuid::from_slice(&s.doc) else {
@@ -569,11 +689,17 @@ impl Core {
                     .and_then(|sub| {
                         sub.ready = true;
                         sub.writable = s.writable;
+                        sub.encrypted |= s.encrypted;
                         sub.create_version.take()
                     });
                 if self.store.load(&key)?.is_some() {
                     let mut state = self.store.sync_state(&key)?;
                     state.on_server = true;
+                    if s.encrypted {
+                        // The catch-up brought everything up to the server's head (this device's own
+                        // creating entry aside, which it has): a snapshot it makes may cover that far.
+                        state.server_seq = state.server_seq.max(s.head_seq);
+                    }
                     if !s.version.is_empty() {
                         // The server says exactly what its log holds: that, not this device's
                         // own bookkeeping, is what the next push starts from.
@@ -616,6 +742,12 @@ impl Core {
                     state.server_seq = a.seq;
                 }
                 self.store.set_sync_state(&key, &state)?;
+                if a.compact_wanted {
+                    if let Some(session) = self.sync.as_mut() {
+                        session.compact.insert(doc);
+                    }
+                    return Ok(self.sync_outgoing()?);
+                }
                 Ok(Vec::new())
             }
             Some(Body::Error(e)) => {
@@ -631,6 +763,12 @@ impl Core {
                 let Some(doc) = doc else {
                     return Ok(Vec::new());
                 };
+                if code == ErrorCode::Encrypted {
+                    return Ok(self.resubscribe_encrypted(doc)?);
+                }
+                if is_workspace && code == ErrorCode::NeedsUpdate {
+                    return Err(SyncError::Forbidden(e.message));
+                }
                 if e.push_id != 0 {
                     return Ok(self.push_failed(doc, code, &e.version)?);
                 }
@@ -684,7 +822,11 @@ impl Core {
             sub.pushed = state.server_vv.clone();
             match code {
                 // Pushing again won't help.
-                ErrorCode::Forbidden | ErrorCode::InvalidUpdate | ErrorCode::TooLarge => {
+                ErrorCode::Forbidden
+                | ErrorCode::InvalidUpdate
+                | ErrorCode::TooLarge
+                | ErrorCode::BadEntry
+                | ErrorCode::NeedsUpdate => {
                     sub.writable = false;
                 }
                 _ => {}
@@ -698,7 +840,10 @@ impl Core {
             }
             // Try again on the driver's next retry tick (see [`Self::sync_retry`]), so a failing
             // server isn't hammered.
-            ErrorCode::Internal | ErrorCode::NotSubscribed | ErrorCode::Unspecified => {
+            ErrorCode::Internal
+            | ErrorCode::NotSubscribed
+            | ErrorCode::Unspecified
+            | ErrorCode::StaleEpoch => {
                 if let Some(session) = self.sync.as_mut() {
                     session.retry.insert(doc);
                 }
@@ -706,6 +851,112 @@ impl Core {
             }
             _ => Ok(Vec::new()),
         }
+    }
+
+    /// The server says a document is end-to-end encrypted: note its workspace is, and subscribe
+    /// to it again as encrypted.
+    fn resubscribe_encrypted(&mut self, doc: Uuid) -> Result<Vec<ClientMessage>> {
+        let joining = self.sync.as_ref().and_then(|s| s.joining);
+        let ws = joining.unwrap_or(*self.workspace.id().as_uuid());
+        let already =
+            crate::e2ee::is_encrypted(&self.store, &ws).map_err(|e| Error::Corrupt(e.message))?;
+        crate::e2ee::mark_encrypted(&mut self.store, &ws).map_err(|e| Error::Corrupt(e.message))?;
+        if already {
+            // Subscribed as encrypted and still refused: nothing more to try now.
+            return Ok(Vec::new());
+        }
+        if joining == Some(doc) {
+            if let Some(sub) = self.sync.as_mut().and_then(|s| s.subscribed.get_mut(&doc)) {
+                sub.encrypted = true;
+            }
+            return Ok(vec![subscribe(
+                doc,
+                WorkspaceId::from_uuid(ws),
+                WireKind::Workspace,
+                0,
+                Vec::new(),
+                None,
+                true,
+                Vec::new(),
+            )]);
+        }
+        if let Some(session) = self.sync.as_mut() {
+            session.subscribed.clear();
+            session.in_flight.clear();
+        }
+        self.sync_subscribe_missing()
+    }
+
+    /// Checks and opens an encrypted document's entries (docs/phase11.md §4.2), taking the keys
+    /// and certificates that came with them first. An entry that doesn't check out is left out
+    /// (quarantined): never imported. Also checks a compacted snapshot covers what this device
+    /// knows the server had (§4.4), and answers with what to send if it doesn't.
+    fn open_entries(
+        &mut self,
+        doc: Uuid,
+        u: &drusite_proto::Updates,
+    ) -> Result<(Vec<Entry>, Vec<ClientMessage>)> {
+        let joining = self.sync.as_ref().and_then(|s| s.joining);
+        let ws = joining.unwrap_or(*self.workspace.id().as_uuid());
+        crate::e2ee::mark_encrypted(&mut self.store, &ws).map_err(|e| Error::Corrupt(e.message))?;
+        crate::e2ee::accept(&mut self.store, &u.keys, &u.certificates)
+            .map_err(|e| Error::Corrupt(e.message))?;
+        let kind = self
+            .sync
+            .as_ref()
+            .and_then(|s| s.subscribed.get(&doc))
+            .map_or(
+                if doc == ws {
+                    WireKind::Workspace
+                } else {
+                    WireKind::Page
+                },
+                |s| s.kind,
+            );
+        let Some(sealer) =
+            crate::e2ee::Sealer::load(&self.store).map_err(|e| Error::Corrupt(e.message))?
+        else {
+            return Ok((Vec::new(), Vec::new()));
+        };
+        let mut opened = Vec::with_capacity(u.entries.len());
+        for entry in &u.entries {
+            match sealer.open(&ws, &doc, kind, &entry.data) {
+                Ok(data) => opened.push(Entry {
+                    seq: entry.seq,
+                    data,
+                    snapshot: entry.snapshot,
+                }),
+                Err(_) => self.quarantined += 1,
+            }
+        }
+        let mut out = Vec::new();
+        if let Some(c) = &u.compacted {
+            let key = doc.to_string();
+            let known = self.store.sync_state(&key)?.server_vv;
+            match sealer
+                .snapshot_version(&ws, &doc, &c.header, &c.sealed_version)
+                .and_then(|v| VersionVector::decode(&v).ok())
+            {
+                Some(covered) if covered.includes_vv(&known) => {}
+                Some(covered) => {
+                    // Missing changes the server had: say so, and push everything beyond it.
+                    out.push(ClientMessage::new(client_message::Body::BadSnapshot(
+                        drusite_proto::BadSnapshot {
+                            doc: doc.as_bytes().to_vec(),
+                            through_seq: c.through_seq,
+                        },
+                    )));
+                    if let Some(sub) = self.sync.as_mut().and_then(|s| s.subscribed.get_mut(&doc)) {
+                        sub.pushed = covered;
+                    }
+                    self.mark_changed(doc);
+                    out.extend(self.sync_outgoing()?);
+                }
+                // Sealed under a key this device doesn't have: checked when it does.
+                None => {}
+            }
+        }
+        Ok((opened, out))
     }
 
     /// Imports a server's entries for one document, creating it here if it's new to this
@@ -878,6 +1129,7 @@ mod tests {
                 writable: true,
                 version: Vec::new(),
                 peers: Vec::new(),
+                ..Default::default()
             })))
             .unwrap();
         assert_eq!(pushes(&replies), 0);
@@ -927,6 +1179,7 @@ mod tests {
                 writable: true,
                 version,
                 peers: Vec::new(),
+                ..Default::default()
             }))
         };
         mac.sync_receive(subscribed(VersionVector::default().encode()))
@@ -958,6 +1211,7 @@ mod tests {
             doc: doc.clone(),
             push_id: second[0],
             seq: 2,
+            ..Default::default()
         })))
         .unwrap();
         // So the server isn't known to have either page yet: the next push carries both.
@@ -1022,6 +1276,7 @@ mod tests {
                         snapshot: false,
                     }],
                     peers: Vec::new(),
+                    ..Default::default()
                 })))
                 .unwrap();
         };

@@ -47,6 +47,8 @@ pub struct Core {
     pub(crate) wanted_workspace: Option<drusite_model::WorkspaceId>,
     /// Approvals this device answered and hasn't finished.
     pub(crate) e2ee_answers: crate::e2ee::Answers,
+    /// Encrypted entries that didn't check out and weren't applied, since the app started.
+    pub(crate) quarantined: u64,
     /// Called when the open workspace changes, so the sync driver reconnects for it.
     pub(crate) on_switch: Option<Box<dyn Fn() + Send>>,
     /// Where saving each restricted tree of the open workspace goes on from.
@@ -118,6 +120,7 @@ impl Core {
             bridge_last: None,
             wanted_workspace: None,
             e2ee_answers: crate::e2ee::Answers::default(),
+            quarantined: 0,
             on_switch: None,
             tree_at: HashMap::new(),
             wanted_trees: HashSet::new(),
@@ -282,8 +285,21 @@ impl Core {
             Command::ListWorkspaces => Ok(Response::Workspaces {
                 workspaces: self.list_workspaces()?,
             }),
-            Command::CreateWorkspace { name, icon } => {
-                self.create_workspace(&name, &icon)?;
+            Command::CreateWorkspace {
+                name,
+                icon,
+                encrypted,
+            } => {
+                if encrypted && !crate::e2ee::ready(&self.store)? {
+                    return Err(ApiError::new(
+                        ErrorCode::Invalid,
+                        "Set up encryption first, in Settings → Security.",
+                    ));
+                }
+                let id = self.create_workspace(&name, &icon)?;
+                if encrypted {
+                    crate::e2ee::new_workspace(&mut self.store, id.as_uuid())?;
+                }
                 Ok(Response::Workspaces {
                     workspaces: self.list_workspaces()?,
                 })

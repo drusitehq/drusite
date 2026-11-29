@@ -17,7 +17,8 @@ const BACKOFF_MIN = 1_000;
 const BACKOFF_MAX = 5 * 60_000;
 const FAILED_RETRY = 5 * 60_000;
 const FILES_AT_ONCE = 4;
-const SUBPROTOCOL = "drusite.sync.v1";
+/** Protocol 2 first (end-to-end encrypted workspaces); an older server picks 1. */
+const SUBPROTOCOLS = ["drusite.sync.v2", "drusite.sync.v1"];
 /** The close code the server ends a connection with when it signed this device out. */
 const SIGNED_OUT_CLOSE = 4001;
 
@@ -452,7 +453,7 @@ export class Leader {
     const url = new URL("/api/v1/sync", location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     return new Promise((resolve) => {
-      const socket = new WebSocket(url, SUBPROTOCOL);
+      const socket = new WebSocket(url, SUBPROTOCOLS);
       socket.binaryType = "arraybuffer";
       this.socket = socket;
       let welcomed = false;

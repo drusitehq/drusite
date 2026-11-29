@@ -182,6 +182,10 @@ pub enum Command {
     CreateWorkspace {
         name: String,
         icon: String,
+        /// End-to-end encrypted (docs/phase11.md §2): only its members' devices can read it.
+        /// Needs this device to hold the account's keys (Settings → Security).
+        #[serde(default)]
+        encrypted: bool,
     },
     /// Opens another workspace: [`Event::WorkspaceChanged`] follows, at once for one on this
     /// device, once it arrives for one only on the server.

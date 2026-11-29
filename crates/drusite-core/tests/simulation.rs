@@ -252,6 +252,7 @@ fn subscribe(
                 writable: true,
                 version: Vec::new(),
                 peers: Vec::new(),
+                ..Default::default()
             }))];
         }
         if s.create.is_empty() {
@@ -283,6 +284,7 @@ fn subscribe(
             doc: s.doc.clone(),
             entries,
             peers: Vec::new(),
+            ..Default::default()
         })));
     }
     let version = st.docs[&doc].known.encode();
@@ -293,6 +295,7 @@ fn subscribe(
         writable: true,
         version,
         peers: Vec::new(),
+        ..Default::default()
     })));
     out
 }
@@ -314,6 +317,7 @@ fn deliver(
                     doc: doc.as_bytes().to_vec(),
                     entries,
                     peers: Vec::new(),
+                    ..Default::default()
                 })));
             }
         }
@@ -354,7 +358,7 @@ async fn serve_connection(
                             match appended {
                                 Ok(seq) => {
                                     let _ = announce.send(doc);
-                                    vec![ServerMessage::new(Body::Ack(Ack { doc: p.doc, push_id: p.push_id, seq }))]
+                                    vec![ServerMessage::new(Body::Ack(Ack { doc: p.doc, push_id: p.push_id, seq, ..Default::default() }))]
                                 }
                                 Err(version) => vec![ServerMessage::new(Body::Error(drusite_proto::Error {
                                     code: ErrorCode::MissingDependencies as i32,
@@ -372,6 +376,8 @@ async fn serve_connection(
                         subs.remove(&Uuid::from_slice(&u.doc).unwrap());
                         Vec::new()
                     }
+                    // The simulated server has no encrypted documents.
+                    Some(client_message::Body::BadSnapshot(_)) => Vec::new(),
                     Some(client_message::Body::Ping(p)) => {
                         vec![ServerMessage::new(Body::Pong(drusite_proto::Pong { nonce: p.nonce }))]
                     }

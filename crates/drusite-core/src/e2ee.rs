@@ -917,3 +917,366 @@ pub(crate) fn is_word(word: &str) -> bool {
 pub(crate) fn safety_code(store: &Store) -> Result<Option<String>, ApiError> {
     Ok(load::<Held>(store, HELD)?.map(|h| h.current.keys().signing.public().safety_code(&h.user)))
 }
+
+// ---- Encrypted workspaces and their documents (docs/phase11.md §4) ------------------------------
+
+/// The keys of the containers this device can open, by container and epoch, and which
+/// workspaces are end-to-end encrypted.
+#[derive(Default, Serialize, Deserialize)]
+struct Containers {
+    /// Container ID → epoch → key.
+    keys: HashMap<String, HashMap<u32, [u8; 32]>>,
+    /// Workspaces known to be end-to-end encrypted (even before their key is here).
+    encrypted: Vec<String>,
+    /// Devices whose certificates checked out: device ID → (user ID, signing key).
+    devices: HashMap<String, ([u8; 16], [u8; 32])>,
+}
+
+impl Drop for Containers {
+    fn drop(&mut self) {
+        for epochs in self.keys.values_mut() {
+            for k in epochs.values_mut() {
+                k.zeroize();
+            }
+        }
+    }
+}
+
+const CONTAINERS: &str = "containers";
+
+fn containers(store: &Store) -> Result<Containers, ApiError> {
+    Ok(load::<Containers>(store, CONTAINERS)?.unwrap_or_default())
+}
+
+/// Whether workspace `ws` is end-to-end encrypted, as far as this device knows.
+pub(crate) fn is_encrypted(store: &Store, ws: &Uuid) -> Result<bool, ApiError> {
+    Ok(containers(store)?.encrypted.contains(&ws.to_string()))
+}
+
+/// Notes that workspace `ws` is end-to-end encrypted.
+pub(crate) fn mark_encrypted(store: &mut Store, ws: &Uuid) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    let id = ws.to_string();
+    if !c.encrypted.contains(&id) {
+        c.encrypted.push(id);
+        save(store, CONTAINERS, Some(&c))?;
+    }
+    Ok(())
+}
+
+/// Whether this device holds the account's keys (it can seal and open).
+pub(crate) fn ready(store: &Store) -> Result<bool, ApiError> {
+    Ok(load::<Held>(store, HELD)?.is_some())
+}
+
+/// A new encrypted workspace's first key, kept here. Needs the account's keys.
+pub(crate) fn new_workspace(store: &mut Store, ws: &Uuid) -> Result<(), ApiError> {
+    if load::<Held>(store, HELD)?.is_none() {
+        return Err(ApiError::new(
+            ErrorCode::Invalid,
+            "Set up encryption first, in Settings → Security.",
+        ));
+    }
+    let key = SymKey::generate(&mut OsRandom).map_err(crypto)?;
+    let mut c = containers(store)?;
+    c.keys
+        .entry(ws.to_string())
+        .or_default()
+        .insert(1, *key.as_bytes());
+    c.encrypted.push(ws.to_string());
+    save(store, CONTAINERS, Some(&c))?;
+    Ok(())
+}
+
+/// A workspace's first key wrapped to this account's own key, for the subscription that makes
+/// it on the server.
+pub(crate) fn create_keys(
+    store: &Store,
+    ws: &Uuid,
+) -> Result<Vec<drusite_proto::ContainerKey>, ApiError> {
+    let held =
+        load::<Held>(store, HELD)?.ok_or_else(|| invalid("this device doesn't hold your keys"))?;
+    let c = containers(store)?;
+    let key = c
+        .keys
+        .get(&ws.to_string())
+        .and_then(|e| e.get(&1))
+        .ok_or_else(|| invalid("this workspace's key isn't on this device"))?;
+    let account = held.current.keys();
+    let wrapped = wrap_key(
+        account.encryption.public(),
+        WrapPurpose::ContainerToMember,
+        &drusite_e2ee::wrap::container_context(ws.as_bytes(), 1, &held.user, held.current.version),
+        &SymKey::from_bytes(*key),
+        &mut OsRandom,
+    )
+    .map_err(crypto)?;
+    Ok(vec![drusite_proto::ContainerKey {
+        container: ws.as_bytes().to_vec(),
+        epoch: 1,
+        account_version: held.current.version,
+        wrapped,
+        chain: Vec::new(),
+    }])
+}
+
+/// Takes container keys the server sent (wrapped to this account's keys) and the certificates
+/// of devices that sealed entries, checking each. A key or certificate that doesn't check out
+/// is left out; the entries that need it are then quarantined.
+pub(crate) fn accept(
+    store: &mut Store,
+    keys: &[drusite_proto::ContainerKey],
+    certificates: &[drusite_proto::DeviceCertificate],
+) -> Result<(), ApiError> {
+    if keys.is_empty() && certificates.is_empty() {
+        return Ok(());
+    }
+    let Some(held) = load::<Held>(store, HELD)? else {
+        return Ok(());
+    };
+    let mut c = containers(store)?;
+    let versions: Vec<&Seeds> = std::iter::once(&held.current)
+        .chain(held.earlier.iter())
+        .collect();
+    let mut sorted: Vec<&drusite_proto::ContainerKey> = keys.iter().collect();
+    // Newest epoch first, so the chain can open older ones a wrap doesn't reach.
+    sorted.sort_by_key(|k| std::cmp::Reverse(k.epoch));
+    for k in sorted {
+        let Ok(container) = Uuid::from_slice(&k.container) else {
+            continue;
+        };
+        let Some(seeds) = versions.iter().find(|s| s.version == k.account_version) else {
+            continue;
+        };
+        let account = seeds.keys();
+        let context = drusite_e2ee::wrap::container_context(
+            container.as_bytes(),
+            k.epoch,
+            &held.user,
+            k.account_version,
+        );
+        let Ok(key) = unwrap_key(
+            &account.encryption,
+            WrapPurpose::ContainerToMember,
+            &context,
+            &k.wrapped,
+        ) else {
+            continue;
+        };
+        let epochs = c.keys.entry(container.to_string()).or_default();
+        if !k.chain.is_empty()
+            && k.epoch > 1
+            && let Ok(previous) =
+                drusite_e2ee::wrap::chain_open(&key, container.as_bytes(), k.epoch, &k.chain)
+        {
+            epochs.entry(k.epoch - 1).or_insert(*previous.as_bytes());
+        }
+        epochs.insert(k.epoch, *key.as_bytes());
+    }
+    for cert in certificates {
+        let (Ok(device), Ok(user)) = (
+            Uuid::from_slice(&cert.device),
+            <[u8; 16]>::try_from(cert.user.as_slice()),
+        ) else {
+            continue;
+        };
+        // Other people's devices are checked against their account keys, which come with sharing
+        // (step 4 of the plan); until then only this account's own devices are known.
+        if user != held.user {
+            continue;
+        }
+        let Some(seeds) = versions.iter().find(|s| s.version == cert.account_version) else {
+            continue;
+        };
+        if let Ok(checked) =
+            DeviceCertificate::verify(&cert.certificate, &seeds.keys().signing.public())
+            && checked.device == *device.as_bytes()
+            && checked.user == user
+        {
+            c.devices
+                .insert(device.to_string(), (user, checked.signing.0));
+        }
+    }
+    save(store, CONTAINERS, Some(&c))?;
+    Ok(())
+}
+
+/// What sealing a document's entry needs, read once.
+pub(crate) struct Sealer {
+    held: Held,
+    containers: Containers,
+}
+
+impl std::fmt::Debug for Sealer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Sealer(…)")
+    }
+}
+
+/// Why a sealed entry wasn't opened.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum OpenError {
+    #[error("this device doesn't have the key for it yet")]
+    NoKey,
+    #[error("the device that sealed it isn't known yet")]
+    UnknownDevice,
+    #[error("{0}")]
+    Bad(String),
+}
+
+impl Sealer {
+    pub(crate) fn load(store: &Store) -> Result<Option<Self>, ApiError> {
+        let Some(held) = load::<Held>(store, HELD)? else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            held,
+            containers: containers(store)?,
+        }))
+    }
+
+    fn current(&self, container: &Uuid) -> Option<(u32, SymKey)> {
+        self.containers
+            .keys
+            .get(&container.to_string())?
+            .iter()
+            .max_by_key(|(e, _)| **e)
+            .map(|(e, k)| (*e, SymKey::from_bytes(*k)))
+    }
+
+    /// Seals Loro bytes for document `doc` of workspace `ws`: an update, or a snapshot replacing
+    /// the log through `through_seq` with its version vector.
+    pub(crate) fn seal(
+        &self,
+        ws: &Uuid,
+        doc: &Uuid,
+        kind: drusite_proto::DocKind,
+        loro: &[u8],
+        snapshot: Option<(u64, &[u8])>,
+    ) -> Result<Vec<u8>, ApiError> {
+        use drusite_e2ee::entry::{EntryHeader, EntryKind, seal_entry};
+        let (epoch, container_key) = self
+            .current(ws)
+            .ok_or_else(|| invalid("this workspace's key isn't on this device yet"))?;
+        let doc_key =
+            drusite_e2ee::key::document_key(&container_key, ws.as_bytes(), epoch, doc.as_bytes());
+        // A snapshot carries everyone's changes, already registered through their updates, so it
+        // declares none; an update declares the peers whose changes it brings.
+        let peers = match snapshot {
+            Some(_) => Vec::new(),
+            None => drusite_crdt::blob_peers(loro)
+                .map_err(|e| invalid(&format!("not a Loro update: {e}")))?,
+        };
+        let header = EntryHeader {
+            kind: if snapshot.is_some() {
+                EntryKind::Snapshot
+            } else {
+                EntryKind::Update
+            },
+            workspace: *ws.as_bytes(),
+            document: *doc.as_bytes(),
+            document_kind: kind as u8,
+            container: *ws.as_bytes(),
+            epoch,
+            device: self.held.device,
+            through_seq: snapshot.map_or(0, |(t, _)| t),
+            peers,
+        };
+        let signer = SigningKeyPair::from_seed(&self.held.device_signing);
+        seal_entry(
+            &header,
+            &doc_key,
+            &signer,
+            loro,
+            snapshot.map(|(_, v)| v),
+            &mut OsRandom,
+        )
+        .map_err(crypto)
+    }
+
+    /// Opens a sealed entry of document `doc` of workspace `ws`, after checking it as §4.2 says:
+    /// its header is this document's, the device that signed it is known and its signature
+    /// verifies, it opens under the container's key at its epoch, and an update carries only
+    /// the peers it declares.
+    pub(crate) fn open(
+        &self,
+        ws: &Uuid,
+        doc: &Uuid,
+        kind: drusite_proto::DocKind,
+        bytes: &[u8],
+    ) -> Result<Vec<u8>, OpenError> {
+        use drusite_e2ee::entry::{EntryKind, ParsedEntry};
+        let entry = ParsedEntry::parse(bytes).map_err(|e| OpenError::Bad(e.to_string()))?;
+        let h = &entry.header;
+        if h.workspace != *ws.as_bytes()
+            || h.document != *doc.as_bytes()
+            || h.container != *ws.as_bytes()
+            || h.document_kind != kind as u8
+        {
+            return Err(OpenError::Bad("sealed for another document".to_owned()));
+        }
+        let device = Uuid::from_bytes(h.device).to_string();
+        let (_, signing) = self
+            .containers
+            .devices
+            .get(&device)
+            .ok_or(OpenError::UnknownDevice)?;
+        entry
+            .verify(&SigningPublic(*signing))
+            .map_err(|_| OpenError::Bad("its signature doesn't verify".to_owned()))?;
+        let key = self
+            .containers
+            .keys
+            .get(&ws.to_string())
+            .and_then(|e| e.get(&h.epoch))
+            .ok_or(OpenError::NoKey)?;
+        let doc_key = drusite_e2ee::key::document_key(
+            &SymKey::from_bytes(*key),
+            ws.as_bytes(),
+            h.epoch,
+            doc.as_bytes(),
+        );
+        let loro = entry
+            .open(&doc_key)
+            .map_err(|_| OpenError::Bad("it doesn't open".to_owned()))?;
+        if h.kind == EntryKind::Update {
+            let carried = drusite_crdt::blob_peers(&loro)
+                .map_err(|e| OpenError::Bad(format!("not a Loro update: {e}")))?;
+            if !carried.iter().all(|p| h.peers.binary_search(p).is_ok()) {
+                return Err(OpenError::Bad(
+                    "it carries changes it doesn't declare".to_owned(),
+                ));
+            }
+        }
+        Ok(loro)
+    }
+
+    /// A compacted snapshot's version vector, from its header and sealed version.
+    pub(crate) fn snapshot_version(
+        &self,
+        ws: &Uuid,
+        doc: &Uuid,
+        header: &[u8],
+        sealed: &[u8],
+    ) -> Option<Vec<u8>> {
+        // The header names the epoch; try the key of each epoch this device has, newest first.
+        let epochs = self.containers.keys.get(&ws.to_string())?;
+        let mut sorted: Vec<(&u32, &[u8; 32])> = epochs.iter().collect();
+        sorted.sort_by(|a, b| b.0.cmp(a.0));
+        for (epoch, key) in sorted {
+            let doc_key = drusite_e2ee::key::document_key(
+                &SymKey::from_bytes(*key),
+                ws.as_bytes(),
+                *epoch,
+                doc.as_bytes(),
+            );
+            if let Ok((h, v)) = drusite_e2ee::entry::open_detached_version(&doc_key, header, sealed)
+                && h.document == *doc.as_bytes()
+                && h.epoch == *epoch
+            {
+                return Some(v);
+            }
+        }
+        None
+    }
+}

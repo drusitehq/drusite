@@ -35,11 +35,16 @@ mod messages;
 pub use frame::{FrameError, decode, encode};
 pub use messages::*;
 
-/// The protocol version this crate speaks.
-pub const PROTOCOL_VERSION: u32 = 1;
+/// The protocol version this crate speaks. Version 2 adds end-to-end encrypted documents
+/// (docs/phase11.md §4): their entries are sealed, and keys and certificates travel with them.
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// The WebSocket subprotocol for [`PROTOCOL_VERSION`].
-pub const SUBPROTOCOL: &str = "drusite.sync.v1";
+pub const SUBPROTOCOL: &str = "drusite.sync.v2";
+
+/// The subprotocol of version 1, which servers still accept: such a device syncs standard
+/// workspaces and is told to update for encrypted ones.
+pub const SUBPROTOCOL_V1: &str = "drusite.sync.v1";
 
 /// The largest frame either side accepts, compressed or not.
 pub const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use drusite_model::WorkspaceId;
 use drusite_proto::{
-    ClientMessage, Ping, SUBPROTOCOL, ServerMessage, client_message, server_message,
+    ClientMessage, Ping, SUBPROTOCOL, SUBPROTOCOL_V1, ServerMessage, client_message, server_message,
 };
 use futures_util::{SinkExt as _, StreamExt as _};
 use tokio::sync::Notify;
@@ -111,7 +111,11 @@ pub async fn run_observed(
         "dpop",
         header(&proof(key, "GET", &http, Some(access_token), now)?)?,
     );
-    headers.insert("sec-websocket-protocol", header(SUBPROTOCOL)?);
+    // Protocol 2 first; an older server picks 1, and encrypted workspaces wait for it to update.
+    headers.insert(
+        "sec-websocket-protocol",
+        header(&format!("{SUBPROTOCOL}, {SUBPROTOCOL_V1}"))?,
+    );
 
     let (mut socket, _) = match tokio_tungstenite::connect_async(request).await {
         Ok(ok) => ok,

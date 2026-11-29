@@ -509,7 +509,12 @@ export type Command =
  *  Makes a new workspace on this device and opens it. Answered with
  *  [`Response::Workspaces`].
  */
-{ type: "createWorkspace"; name: string; icon: string } | 
+{ type: "createWorkspace"; name: string; icon: string; 
+/**
+ *  End-to-end encrypted (docs/phase11.md §2): only its members' devices can read it.
+ *  Needs this device to hold the account's keys (Settings → Security).
+ */
+encrypted?: boolean } | 
 /**
  *  Opens another workspace: [`Event::WorkspaceChanged`] follows, at once for one on this
  *  device, once it arrives for one only on the server.
@@ -1756,4 +1761,6 @@ export type WorkspaceInfo = {
 	here: boolean,
 	/**  It's the one open. */
 	current: boolean,
+	/**  End-to-end encrypted (docs/phase11.md §2): the switcher shows a lock. */
+	encrypted: boolean,
 };

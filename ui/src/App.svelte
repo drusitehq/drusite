@@ -19,7 +19,6 @@
   import VersionHistory from "./lib/history/VersionHistory.svelte";
   import Switcher from "./lib/workspaces/Switcher.svelte";
   import UpdatesPanel from "./lib/updates/UpdatesPanel.svelte";
-  import NewWorkspace from "./lib/workspaces/NewWorkspace.svelte";
   import { outlineInMenu } from "./lib/outline-state.svelte";
   import PageTree from "./lib/PageTree.svelte";
   import SearchPalette from "./lib/Search.svelte";
@@ -1041,7 +1040,9 @@
   </div>
 {/if}
 {#if newWorkspace}
-  <NewWorkspace {client} onclose={() => (newWorkspace = false)} />
+  {#await import("./lib/workspaces/NewWorkspace.svelte") then { default: NewWorkspace }}
+    <NewWorkspace {client} onclose={() => (newWorkspace = false)} />
+  {/await}
 {/if}
 {#if updateOut}
   <div class="toast" role="status">

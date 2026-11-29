@@ -10,10 +10,13 @@ mod common;
 
 use std::sync::{Arc, Mutex};
 
-use drusite_core::api::{Command, E2eeStatus, Response, SecretText};
+use std::time::Duration;
+
+use drusite_core::api::{Command, E2eeStatus, Edit, Response, SecretText};
 use drusite_core::{Core, StoreKey};
 use drusite_dpop::SoftwareKey;
 use drusite_model::UserId;
+use drusite_model::{PageId, WorkspaceId};
 use drusite_server::app::AppState;
 use drusite_server::auth::session::Method;
 use drusite_server::auth::tokens::{self, NewGrant};
@@ -40,6 +43,7 @@ struct Device {
     key: SoftwareKey,
     access: String,
     server: Url,
+    task: Option<tokio::task::JoinHandle<()>>,
     _dir: tempfile::TempDir,
 }
 
@@ -74,8 +78,75 @@ impl Device {
             key,
             access: tokens.access_token,
             server: server.url.clone(),
+            task: None,
             _dir: dir,
         }
+    }
+
+    fn connect(&mut self, join: Option<WorkspaceId>) {
+        let core = Arc::clone(&self.core);
+        let server = self.server.clone();
+        let key = self.key.clone();
+        let access = self.access.clone();
+        self.task = Some(tokio::spawn(async move {
+            let _ = drusite_core::sync::net::run(core, &server, &access, &key, join, now()).await;
+        }));
+    }
+
+    fn disconnect(&mut self) {
+        if let Some(t) = self.task.take() {
+            t.abort();
+        }
+    }
+
+    fn workspace(&self) -> WorkspaceId {
+        self.core.lock().unwrap().workspace_id()
+    }
+
+    fn create_page(&self, title: &str) -> PageId {
+        match self.handle(Command::CreatePage {
+            parent: None,
+            title: title.to_owned(),
+        }) {
+            Response::PageCreated { page } => page.id,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn type_text(&self, page: PageId, text: &str) {
+        let Response::Opened { view } = self.handle(Command::OpenPage { page }) else {
+            panic!()
+        };
+        let block = &view.blocks[0];
+        let pos = u32::try_from(block.text().encode_utf16().count()).unwrap();
+        self.handle(Command::Edit {
+            page,
+            edits: vec![Edit::InsertText {
+                block: block.id,
+                pos,
+                text: text.to_owned(),
+            }],
+        });
+        self.handle(Command::ClosePage { page });
+    }
+
+    fn text(&self, page: PageId) -> Option<String> {
+        let mut core = self.core.lock().unwrap();
+        let Ok(Response::Opened { view }) = core.handle(Command::OpenPage { page }) else {
+            return None;
+        };
+        core.handle(Command::ClosePage { page }).unwrap();
+        Some(
+            view.blocks
+                .iter()
+                .map(drusite_model::Block::text)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    }
+
+    fn quarantined(&self) -> u64 {
+        self.core.lock().unwrap().quarantined()
     }
 
     async fn api(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
@@ -428,4 +499,334 @@ async fn a_rotation_not_signed_by_the_old_keys_is_refused() {
     let (status, _) = mac.api("POST", "api/v1/account/keys", Some(forged)).await;
     assert_eq!(status, 400);
     assert_eq!(mac.sync().await.0, E2eeStatus::Ready { version: 1 });
+}
+
+/// Waits until `check` holds, for up to fifteen seconds.
+async fn eventually(what: &str, mut check: impl FnMut() -> bool) {
+    for _ in 0..300 {
+        if check() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+/// Like [`eventually`], for checks that ask the database.
+async fn eventually_db<F, Fut>(what: &str, mut check: F)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    for _ in 0..300 {
+        if check().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+/// Sets up encryption on `device`, its account's first.
+async fn set_up(device: &Device) -> String {
+    let keys = device.keys().await;
+    let Response::E2eeSetUp { body, words } = device.handle(Command::E2eeSetUp {
+        user: keys["user"].as_str().unwrap().to_owned(),
+        device: keys["thisDevice"].as_str().unwrap().to_owned(),
+    }) else {
+        panic!("no setup");
+    };
+    device
+        .ok(
+            "POST",
+            "api/v1/account/keys",
+            Some(serde_json::from_str(&body).unwrap()),
+        )
+        .await;
+    assert_eq!(device.sync().await.0, E2eeStatus::Ready { version: 1 });
+    words.0.clone()
+}
+
+/// Every stored byte of a workspace's documents: what the server's operator could read.
+async fn stored_bytes(server: &common::Server, ws: WorkspaceId) -> Vec<Vec<u8>> {
+    let pool = server.db.admin.pool();
+    let mut out: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT data FROM document_updates WHERE workspace_id = $1")
+            .bind(ws.as_uuid())
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    out.extend(
+        sqlx::query_scalar::<_, Vec<u8>>(
+            "SELECT data FROM document_snapshots WHERE workspace_id = $1",
+        )
+        .bind(ws.as_uuid())
+        .fetch_all(pool)
+        .await
+        .unwrap(),
+    );
+    out
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_encrypted_workspace_syncs_and_the_server_reads_none_of_it() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let sam = account(&server.state, "sam@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    let words = set_up(&mac).await;
+
+    // A new encrypted workspace, with a page in it.
+    mac.handle(Command::CreateWorkspace {
+        name: "Secrets".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let page = mac.create_page("Rhubarb plans");
+    mac.type_text(page, "the password is marmalade");
+    mac.connect(None);
+
+    let pool = server.db.admin.pool().clone();
+    eventually_db("the page on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
+                .bind(page.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    })
+    .await;
+    let (encryption, server_keys, wraps): (String, i64, i64) = sqlx::query_as(
+        "SELECT w.encryption,
+                (SELECT count(*) FROM workspace_keys k WHERE k.workspace_id = w.id),
+                (SELECT count(*) FROM e2ee_container_keys c WHERE c.workspace_id = w.id)
+         FROM workspaces w WHERE w.id = $1",
+    )
+    .bind(ws.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (encryption.as_str(), server_keys, wraps),
+        ("encrypted", 0, 1)
+    );
+
+    // What the server holds says nothing: not the text, not the title, not the name.
+    let stored = stored_bytes(&server, ws).await;
+    assert!(stored.len() >= 2);
+    for bytes in &stored {
+        for secret in [&b"marmalade"[..], b"Rhubarb", b"Secrets"] {
+            assert!(
+                !contains(bytes, secret),
+                "the server can read {:?}",
+                String::from_utf8_lossy(secret)
+            );
+        }
+    }
+    // Nor can its own features.
+    let mut tx = server.state.db().as_system().await.unwrap();
+    assert!(
+        drusite_server::sync::store::load(&server.state, &mut tx, *page.as_uuid())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    tx.commit().await.unwrap();
+    // A protocol 1 app is told to update.
+    let old = drusite_server::sync::store::open(
+        &server.state,
+        sam,
+        drusite_server::sync::store::Writer::app(uuid::Uuid::now_v7()),
+        *ws.as_uuid(),
+        *ws.as_uuid(),
+        drusite_proto::DocKind::Workspace,
+        &[],
+        uuid::Uuid::now_v7(),
+        None,
+    )
+    .await;
+    assert!(matches!(
+        old,
+        Err(drusite_server::sync::store::DocError::NeedsUpdate)
+    ));
+
+    // The phone is approved and joins: it gets the key with the entries, and reads the page.
+    let mut phone = Device::new(&server, sam, "Phone").await;
+    approve(&mac, &phone).await;
+    assert_eq!(phone.sync().await.0, E2eeStatus::Ready { version: 1 });
+    phone.connect(Some(ws));
+    eventually("the page on the phone", || {
+        phone.text(page).is_some_and(|t| t.contains("marmalade"))
+    })
+    .await;
+
+    // Edits go both ways.
+    phone.type_text(page, " and jam");
+    eventually("the phone's edit on the Mac", || {
+        mac.text(page).is_some_and(|t| t.contains("and jam"))
+    })
+    .await;
+    assert_eq!(mac.quarantined() + phone.quarantined(), 0);
+
+    // An entry changed on the server is caught: a device that joins later doesn't apply it.
+    mac.type_text(page, " plus toast");
+    eventually("the toast on the phone", || {
+        phone.text(page).is_some_and(|t| t.contains("toast"))
+    })
+    .await;
+    sqlx::query(
+        "UPDATE document_updates SET data = overlay(data placing '\\x00'::bytea from 200 for 1)
+         WHERE doc_id = $1 AND seq = (SELECT max(seq) FROM document_updates WHERE doc_id = $1)",
+    )
+    .bind(page.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut laptop = Device::new(&server, sam, "Laptop").await;
+    let registration = laptop.body(Command::E2eeRecover {
+        words: SecretText(words),
+        keys: laptop.keys().await.to_string(),
+    });
+    laptop
+        .ok("POST", "api/v1/account/devices/keys", Some(registration))
+        .await;
+    laptop.sync().await;
+    laptop.connect(Some(ws));
+    eventually("the page on the laptop", || {
+        laptop.text(page).is_some_and(|t| t.contains("and jam"))
+    })
+    .await;
+    eventually("the changed entry quarantined", || {
+        laptop.quarantined() == 1
+    })
+    .await;
+    assert!(!laptop.text(page).unwrap().contains("toast"));
+
+    mac.disconnect();
+    phone.disconnect();
+    laptop.disconnect();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_compacts_an_encrypted_page_and_a_bad_snapshot_is_undone() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let sam = account(&server.state, "sam@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Secrets".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let page = mac.create_page("Long");
+    mac.connect(None);
+    let pool = server.db.admin.pool().clone();
+    // Separate pushes, so the log has a few updates.
+    for word in ["one", " two", " three"] {
+        let before: i64 =
+            sqlx::query_scalar("SELECT coalesce(max(head_seq), 0) FROM documents WHERE id = $1")
+                .bind(page.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        mac.type_text(page, word);
+        eventually_db("the push", || {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT coalesce(max(head_seq), 0) FROM documents WHERE id = $1",
+                )
+                .bind(page.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                    > before
+            }
+        })
+        .await;
+    }
+    // As if the log had grown long: the next push is asked to compact.
+    sqlx::query("UPDATE documents SET snapshot_seq = head_seq - 499 WHERE id = $1")
+        .bind(page.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    mac.type_text(page, " four");
+    eventually_db("the Mac's snapshot", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM document_snapshots WHERE doc_id = $1 AND made_by IS NOT NULL)",
+            )
+            .bind(page.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    })
+    .await;
+    let replaced: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM document_updates WHERE doc_id = $1 AND replaced_at IS NOT NULL",
+    )
+    .bind(page.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        replaced >= 3,
+        "the snapshot replaces the log (kept 14 days)"
+    );
+    for bytes in stored_bytes(&server, ws).await {
+        assert!(!contains(&bytes, b"three"));
+    }
+
+    // A new device gets the page from the snapshot, history included.
+    let mut phone = Device::new(&server, sam, "Phone").await;
+    approve(&mac, &phone).await;
+    phone.sync().await;
+    phone.connect(Some(ws));
+    eventually("the page on the phone", || {
+        phone
+            .text(page)
+            .is_some_and(|t| t.contains("one two three four"))
+    })
+    .await;
+    assert_eq!(phone.quarantined(), 0);
+
+    // A device that reports the snapshot puts the replaced log back.
+    let through: i64 =
+        sqlx::query_scalar("SELECT through_seq FROM document_snapshots WHERE doc_id = $1")
+            .bind(page.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let mut tx = server.state.db().as_system().await.unwrap();
+    assert!(
+        drusite_server::sync::sealed::bad_snapshot(&mut tx, *page.as_uuid(), through)
+            .await
+            .unwrap()
+    );
+    tx.commit().await.unwrap();
+    let (snapshots, replaced): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM document_snapshots WHERE doc_id = $1),
+                (SELECT count(*) FROM document_updates WHERE doc_id = $1 AND replaced_at IS NOT NULL)",
+    )
+    .bind(page.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((snapshots, replaced), (0, 0));
+    mac.disconnect();
+    phone.disconnect();
 }

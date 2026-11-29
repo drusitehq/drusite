@@ -240,8 +240,8 @@ export class CoreClient {
   }
 
   /** Makes a new workspace here and opens it. */
-  async createWorkspace(name: string, icon: string): Promise<WorkspaceInfo[]> {
-    return (await this.call({ type: "createWorkspace", name, icon }, "workspaces")).workspaces;
+  async createWorkspace(name: string, icon: string, encrypted = false): Promise<WorkspaceInfo[]> {
+    return (await this.call({ type: "createWorkspace", name, icon, encrypted }, "workspaces")).workspaces;
   }
 
   /** Opens another workspace; `workspaceChanged` follows. */

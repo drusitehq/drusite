@@ -10,9 +10,11 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use drusite_model::UserId;
+use std::collections::HashSet;
+
 use drusite_proto::{
-    Ack, ClientMessage, DocKind, ErrorCode, MAX_FRAME_BYTES, PROTOCOL_VERSION, PeerAuthor, Pong,
-    Push, SUBPROTOCOL, ServerMessage, Subscribe, Subscribed, Updates, Welcome, client_message,
+    Ack, ClientMessage, DocKind, ErrorCode, MAX_FRAME_BYTES, PeerAuthor, Pong, Push, SUBPROTOCOL,
+    SUBPROTOCOL_V1, ServerMessage, Subscribe, Subscribed, Updates, Welcome, client_message,
     server_message::Body,
 };
 use tokio::sync::broadcast::error::RecvError;
@@ -40,20 +42,26 @@ pub(super) async fn upgrade(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let offered = headers
+    let offered: Vec<String> = headers
         .get_all("sec-websocket-protocol")
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(','))
-        .any(|p| p.trim() == SUBPROTOCOL);
-    if !offered {
+        .map(|p| p.trim().to_owned())
+        .collect();
+    // Protocol 2 when the device offers it; protocol 1 devices still sync standard workspaces.
+    let protocol = if offered.iter().any(|p| p == SUBPROTOCOL) {
+        SUBPROTOCOL
+    } else if offered.iter().any(|p| p == SUBPROTOCOL_V1) {
+        SUBPROTOCOL_V1
+    } else {
         return (
             StatusCode::BAD_REQUEST,
             format!("offer the WebSocket subprotocol {SUBPROTOCOL}"),
         )
             .into_response();
-    }
-    ws.protocols([SUBPROTOCOL])
+    };
+    ws.protocols([protocol])
         .max_message_size(MAX_FRAME_BYTES)
         .on_upgrade(move |socket| async move {
             let mut connection = Connection {
@@ -61,6 +69,9 @@ pub(super) async fn upgrade(
                 user: auth.user,
                 grant: auth.grant,
                 can_write: auth.can_write(),
+                protocol2: protocol == SUBPROTOCOL,
+                sent_keys: HashSet::new(),
+                sent_certificates: HashSet::new(),
                 origin: Uuid::now_v7(),
                 subscriptions: HashMap::new(),
                 socket,
@@ -79,6 +90,10 @@ struct Subscription {
     writable: bool,
     /// The last row of the document's writers (`document_peers`) this device was sent.
     peers: i64,
+    /// End-to-end encrypted: entries are sealed, and keys and certificates go with them.
+    encrypted: bool,
+    /// The last snapshot this device was told of (its `through_seq`), for an encrypted document.
+    compacted_seen: i64,
 }
 
 struct Connection {
@@ -87,6 +102,12 @@ struct Connection {
     grant: GrantId,
     /// The token's scope allows writing.
     can_write: bool,
+    /// The device speaks protocol 2: it can take end-to-end encrypted documents.
+    protocol2: bool,
+    /// Workspaces whose container keys this connection was sent.
+    sent_keys: HashSet<Uuid>,
+    /// Devices whose certificates this connection was sent.
+    sent_certificates: HashSet<Uuid>,
     /// Marks this connection's pushes, so they aren't sent back to it.
     origin: Uuid,
     subscriptions: HashMap<Uuid, Subscription>,
@@ -109,6 +130,10 @@ fn doc_error(e: &DocError, doc: &[u8], push_id: u64) -> ServerMessage {
         DocError::NotFound => ErrorCode::NotFound,
         DocError::Invalid(_) => ErrorCode::InvalidUpdate,
         DocError::TooLarge => ErrorCode::TooLarge,
+        DocError::NeedsUpdate => ErrorCode::NeedsUpdate,
+        DocError::Encrypted => ErrorCode::Encrypted,
+        DocError::StaleEpoch => ErrorCode::StaleEpoch,
+        DocError::BadEntry(_) => ErrorCode::BadEntry,
         DocError::Gap(version) => {
             return ServerMessage::new(Body::Error(drusite_proto::Error {
                 code: ErrorCode::MissingDependencies as i32,
@@ -145,7 +170,7 @@ impl Connection {
 
     async fn run(&mut self) -> anyhow::Result<()> {
         self.send(&ServerMessage::new(Body::Welcome(Welcome {
-            protocol_version: PROTOCOL_VERSION,
+            protocol_version: if self.protocol2 { 2 } else { 1 },
             server_version: env!("CARGO_PKG_VERSION").to_owned(),
             max_frame_bytes: u32::try_from(MAX_FRAME_BYTES).unwrap_or(u32::MAX),
         })))
@@ -221,6 +246,7 @@ impl Connection {
                 Ok(())
             }
             Some(client_message::Body::Push(p)) => self.push(p).await,
+            Some(client_message::Body::BadSnapshot(b)) => self.bad_snapshot(b).await,
             Some(client_message::Body::Ping(p)) => {
                 self.send(&ServerMessage::new(Body::Pong(Pong { nonce: p.nonce })))
                     .await
@@ -249,7 +275,12 @@ impl Connection {
         } else {
             &[]
         };
-        let opened = match store::open(
+        let sealing = store::Sealing {
+            protocol2: self.protocol2,
+            encrypted: s.encrypted && self.protocol2,
+            create_keys: s.create_keys.clone(),
+        };
+        let opened = match store::open_with(
             &self.state,
             self.user,
             store::Writer::app(self.grant.0),
@@ -259,6 +290,7 @@ impl Connection {
             create,
             self.origin,
             uuid(&s.tree),
+            &sealing,
         )
         .await
         {
@@ -273,6 +305,8 @@ impl Connection {
                 cursor: after,
                 writable: opened.writable && self.can_write,
                 peers: 0,
+                encrypted: opened.encrypted,
+                compacted_seen: 0,
             },
         );
         // The catch-up includes the creating snapshot only if the device didn't send it.
@@ -286,6 +320,8 @@ impl Connection {
             writable: opened.writable && self.can_write,
             version: opened.version,
             peers,
+            encrypted: opened.encrypted,
+            compact_wanted: false,
         })))
         .await
     }
@@ -317,6 +353,42 @@ impl Connection {
                 .await;
         }
         let workspace = sub.workspace;
+        if sub.encrypted {
+            let kind = if doc == workspace {
+                DocKind::Workspace
+            } else {
+                DocKind::Page
+            };
+            let stored = async {
+                let mut tx = self.state.db().as_user(self.user).await?;
+                let stored = super::sealed::append(
+                    &mut tx,
+                    self.user,
+                    store::Writer::app(self.grant.0),
+                    doc,
+                    workspace,
+                    kind,
+                    &p.update,
+                    Some(self.origin),
+                )
+                .await?;
+                tx.commit().await?;
+                Ok::<_, DocError>(stored)
+            }
+            .await;
+            return match stored {
+                Ok(stored) => {
+                    self.send(&ServerMessage::new(Body::Ack(Ack {
+                        doc: p.doc,
+                        push_id: p.push_id,
+                        seq: u64::try_from(stored.seq).unwrap_or_default(),
+                        compact_wanted: stored.compact_wanted,
+                    })))
+                    .await
+                }
+                Err(e) => self.send(&doc_error(&e, &p.doc, p.push_id)).await,
+            };
+        }
         match store::append(
             &self.state,
             self.user,
@@ -336,6 +408,7 @@ impl Connection {
                     doc: p.doc,
                     push_id: p.push_id,
                     seq: u64::try_from(seq).unwrap_or_default(),
+                    compact_wanted: false,
                 })))
                 .await
             }
@@ -386,7 +459,68 @@ impl Connection {
         if !batch.is_empty() {
             self.send_updates(doc, batch).await?;
         }
+        self.tell_compacted(doc).await?;
         Ok(high)
+    }
+
+    /// For an encrypted document compacted past what this device has: the snapshot's header and
+    /// sealed version, so the device can check it covers everything (§4.4).
+    async fn tell_compacted(&mut self, doc: Uuid) -> anyhow::Result<()> {
+        let Some(sub) = self.subscriptions.get(&doc) else {
+            return Ok(());
+        };
+        if !sub.encrypted {
+            return Ok(());
+        }
+        let (seen, cursor) = (sub.compacted_seen, sub.cursor);
+        let notice = async {
+            let mut tx = self.state.db().as_user(self.user).await?;
+            let notice = super::sealed::compacted_notice(&mut tx, doc).await?;
+            tx.commit().await?;
+            Ok::<_, DocError>(notice)
+        }
+        .await
+        .ok()
+        .flatten();
+        let Some(notice) = notice else {
+            return Ok(());
+        };
+        let through = i64::try_from(notice.through_seq).unwrap_or_default();
+        if through <= seen || through > cursor {
+            return Ok(());
+        }
+        if let Some(sub) = self.subscriptions.get_mut(&doc) {
+            sub.compacted_seen = through;
+        }
+        self.send(&ServerMessage::new(Body::Updates(Updates {
+            doc: doc.as_bytes().to_vec(),
+            encrypted: true,
+            compacted: Some(notice),
+            ..Updates::default()
+        })))
+        .await
+    }
+
+    /// A device found an encrypted document's snapshot missing changes (§4.4).
+    async fn bad_snapshot(&mut self, b: drusite_proto::BadSnapshot) -> anyhow::Result<()> {
+        let Some(doc) = uuid(&b.doc) else {
+            return Ok(());
+        };
+        if !self.subscriptions.get(&doc).is_some_and(|s| s.encrypted) {
+            return Ok(());
+        }
+        let through = i64::try_from(b.through_seq).unwrap_or_default();
+        let restored = async {
+            let mut tx = self.state.db().as_system().await?;
+            let restored = super::sealed::bad_snapshot(&mut tx, doc, through).await?;
+            tx.commit().await?;
+            Ok::<_, DocError>(restored)
+        }
+        .await;
+        if let Err(e) = restored {
+            tracing::error!(%doc, error = %e, "restoring a document's log after a bad snapshot");
+        }
+        Ok(())
     }
 
     /// Who wrote the document's changes, that this device hasn't been told yet. History is
@@ -419,10 +553,53 @@ impl Connection {
         entries: Vec<drusite_proto::Entry>,
     ) -> anyhow::Result<()> {
         let peers = self.new_peers(doc).await;
+        let Some(sub) = self.subscriptions.get(&doc) else {
+            return Ok(());
+        };
+        let (encrypted, workspace) = (sub.encrypted, sub.workspace);
+        let mut keys = Vec::new();
+        let mut certificates = Vec::new();
+        if encrypted {
+            // The container keys first, then the certificates of whoever sealed these entries.
+            let new_keys = !self.sent_keys.contains(&workspace);
+            let signers: Vec<Uuid> = super::sealed::signers(&entries)
+                .into_iter()
+                .filter(|d| !self.sent_certificates.contains(d))
+                .collect();
+            let fetched = async {
+                let mut tx = self.state.db().as_user(self.user).await?;
+                let keys = if new_keys {
+                    super::sealed::keys_for(&mut tx, self.user, workspace).await?
+                } else {
+                    Vec::new()
+                };
+                let certs = super::sealed::certificates_for(&mut tx, &signers).await?;
+                tx.commit().await?;
+                Ok::<_, DocError>((keys, certs))
+            }
+            .await;
+            match fetched {
+                Ok((k, c)) => {
+                    if new_keys {
+                        self.sent_keys.insert(workspace);
+                    }
+                    self.sent_certificates.extend(signers);
+                    keys = k;
+                    certificates = c;
+                }
+                Err(e) => {
+                    tracing::error!(%doc, error = %e, "keys and certificates for an encrypted document")
+                }
+            }
+        }
         self.send(&ServerMessage::new(Body::Updates(Updates {
             doc: doc.as_bytes().to_vec(),
             entries,
             peers,
+            encrypted,
+            keys,
+            certificates,
+            compacted: None,
         })))
         .await
     }

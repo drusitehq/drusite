@@ -4,6 +4,31 @@
 workspaces over MCP through an agent device as part of 1.0 (§6.4). Being built in the order of
 §13.**
 
+## Changed from the plan, so far
+
+Kept up to date as each step of §13 lands.
+
+- **Keys and certificates travel inside sync** (step 3). A workspace's container keys (wrapped to
+  the member) and the certificates of the devices that sealed a batch of entries come with
+  `Updates`, the first time a connection needs them. There are no extra REST calls, so the
+  browser's worker and the native driver only pass frames, as before.
+- **A device that doesn't know a workspace is encrypted is told so** (step 3). The server answers
+  its subscription with a new error code, `Encrypted`, and the device subscribes again sealed.
+  The workspace list (`GET /api/v1/workspaces`) also says `encrypted`, and the native app notes
+  it ahead of time.
+- **A snapshot declares no peers** (step 3). A snapshot carries everyone's changes, which their
+  own updates already registered. So the server records no peers for it, and devices check peers
+  only on updates. Snapshots are trusted as written by a member who may edit, as §4.4's checks
+  already assume. A member with the key could slip forged changes into one. That's listed for
+  the independent review (decision 6).
+- **Device snapshots are stored by the server as the system** (step 3). Only the server's own
+  compactor ever wrote `document_snapshots` and changed `document_updates`. Once a sealed
+  snapshot passes every check, the push's own transaction finishes as the system. A new
+  row-level policy lets only the system mark updates replaced.
+- **The Updates & analytics, Ask and search code on the server see encrypted documents as
+  missing** (`store::load` answers nothing for them), and the search queue never takes one. §6
+  replaces each with its device-side version in step 5.
+
 ## The plan in brief
 
 1. **End-to-end encrypted workspaces.** A workspace is either *end-to-end encrypted* or

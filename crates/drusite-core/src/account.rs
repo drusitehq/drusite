@@ -129,6 +129,9 @@ struct WorkspaceInfo {
     /// Older servers don't name workspaces.
     #[serde(default)]
     name: String,
+    /// End-to-end encrypted (newer servers say).
+    #[serde(default)]
+    encrypted: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1097,6 +1100,9 @@ async fn workspace_to_join(
         .map(|w| (w.id.to_string(), w.name.clone(), w.role.clone()))
         .collect();
     let _ = core.set_account_workspaces(&named);
+    for w in list.iter().filter(|w| w.encrypted) {
+        let _ = core.mark_workspace_encrypted(w.id);
+    }
     match core.workspace_to_join(&ids) {
         Ok(crate::sync::Join::Own) => Ok(None),
         Ok(crate::sync::Join::Take(id)) => Ok(Some(id)),

@@ -8,6 +8,7 @@
 //! serve any device, and nothing is skipped or delivered out of order.
 
 mod connection;
+pub mod sealed;
 pub mod store;
 
 use std::time::Duration;
@@ -142,8 +143,11 @@ pub fn spawn_compactor(state: AppState) -> tokio::task::JoinHandle<()> {
 struct WorkspaceInfo {
     id: Uuid,
     role: String,
-    /// Its name, as its workspace document says ("Personal" when it was never named).
+    /// Its name, as its workspace document says ("Personal" when it was never named). Empty for
+    /// an end-to-end encrypted workspace: the server can't read it, and devices have it.
     name: String,
+    /// End-to-end encrypted (docs/phase11.md §2).
+    encrypted: bool,
 }
 
 /// `GET /api/v1/workspaces`: the signed-in account's workspaces, so a new device syncs the
@@ -152,15 +156,24 @@ async fn workspaces(
     State(state): State<AppState>,
     auth: Authenticated,
 ) -> Result<Json<Vec<WorkspaceInfo>>, AuthError> {
-    let list = store::workspaces(&state, auth.user)
+    let list = store::workspaces_with_encryption(&state, auth.user)
         .await
         .map_err(|e| AuthError::internal(anyhow::anyhow!("{e}")))?;
     let mut out = Vec::with_capacity(list.len());
-    for (id, role) in list {
-        let name = store::workspace_name(&state, auth.user, id)
-            .await
-            .unwrap_or_default();
-        out.push(WorkspaceInfo { id, role, name });
+    for (id, role, encrypted) in list {
+        let name = if encrypted {
+            String::new()
+        } else {
+            store::workspace_name(&state, auth.user, id)
+                .await
+                .unwrap_or_default()
+        };
+        out.push(WorkspaceInfo {
+            id,
+            role,
+            name,
+            encrypted,
+        });
     }
     // Workspaces where someone has only some pages, as a guest.
     for id in store::guest_workspaces(&state, auth.user)
@@ -175,6 +188,7 @@ async fn workspaces(
             id,
             role: "guest".to_owned(),
             name,
+            encrypted: false,
         });
     }
     Ok(Json(out))
