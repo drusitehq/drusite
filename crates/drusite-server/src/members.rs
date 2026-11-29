@@ -681,6 +681,24 @@ pub(crate) async fn remove_in(
         .execute(&mut *conn)
         .await
         .map_err(internal)?;
+    // Their own document (their Ask chats, in an encrypted workspace) goes with them, and its key.
+    sqlx::query(
+        "DELETE FROM e2ee_container_epochs WHERE workspace_id = $1 AND container IN
+             (SELECT id FROM documents WHERE workspace_id = $1 AND kind = 'account' AND created_by = $2)",
+    )
+    .bind(ws)
+    .bind(user)
+    .execute(&mut *conn)
+    .await
+    .map_err(internal)?;
+    sqlx::query(
+        "DELETE FROM documents WHERE workspace_id = $1 AND kind = 'account' AND created_by = $2",
+    )
+    .bind(ws)
+    .bind(user)
+    .execute(&mut *conn)
+    .await
+    .map_err(internal)?;
     sqlx::query("DELETE FROM page_access WHERE workspace_id = $1 AND user_id = $2")
         .bind(ws)
         .bind(user)

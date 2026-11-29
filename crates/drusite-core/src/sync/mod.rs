@@ -350,6 +350,19 @@ impl Core {
             return Ok(Vec::new());
         }
         let ws = self.workspace.id();
+        let encrypted_here = crate::e2ee::is_encrypted(&self.store, ws.as_uuid())
+            .map_err(|e| Error::Corrupt(e.message))?;
+        // This account's own document, with its Ask chats (docs/phase11.md §6.3). A device makes
+        // it with its first chat; until then, this one waits for another's.
+        let account = if encrypted_here && !self.workspace.is_guest() {
+            crate::e2ee::account_document(&self.store, ws.as_uuid())
+                .map_err(|e| Error::Corrupt(e.message))?
+        } else {
+            None
+        };
+        let Some(session) = &self.sync else {
+            return Ok(Vec::new());
+        };
         // An end-to-end encrypted workspace syncs only once this device holds the keys: until
         // then it has nothing to seal or open with.
         let encrypted = crate::e2ee::is_encrypted(&self.store, ws.as_uuid())
@@ -388,6 +401,11 @@ impl Core {
             wanted.push((*tree.as_uuid(), WireKind::Tree));
         }
         wanted.extend(pages.into_iter().map(|p| (p, WireKind::Page)));
+        if let Some(doc) = account.filter(|_| sealer.is_some())
+            && !wanted.iter().any(|(d, _)| *d == doc)
+        {
+            wanted.push((doc, WireKind::Page));
+        }
 
         let mut out = Vec::new();
         let mut new_subs = Vec::new();
@@ -436,6 +454,9 @@ impl Core {
                     let keys = if kind == WireKind::Workspace && !state.on_server {
                         crate::e2ee::create_keys(&self.store, ws.as_uuid())
                             .map_err(|e| Error::Corrupt(e.message))?
+                    } else if Some(doc) == account && !state.on_server && !sealed.is_empty() {
+                        crate::e2ee::account_document_keys(&mut self.store, ws.as_uuid(), &doc)
+                            .map_err(|e| Error::Corrupt(e.message))?
                     } else {
                         Vec::new()
                     };
@@ -475,6 +496,59 @@ impl Core {
         Ok(out)
     }
 
+    /// This account's own document in the open (encrypted) workspace: its ID, made here first if
+    /// this device doesn't have it (and `make`). None until this device holds the account's
+    /// keys, or when it isn't here and isn't to be made.
+    pub(crate) fn ensure_account_document(&mut self, make: bool) -> Result<Option<Uuid>> {
+        let ws = *self.workspace.id().as_uuid();
+        let Some(doc) = crate::e2ee::account_document(&self.store, &ws)
+            .map_err(|e| Error::Corrupt(e.message))?
+        else {
+            return Ok(None);
+        };
+        if self.store.load(&doc.to_string())?.is_none() {
+            if !make {
+                return Ok(None);
+            }
+            // Its key first: what seals its first snapshot.
+            crate::e2ee::account_document_keys(&mut self.store, &ws, &doc)
+                .map_err(|e| Error::Corrupt(e.message))?;
+            let page = drusite_crdt::Page::create_account(PageId::from_uuid(doc))?;
+            self.store.create_page(&page)?;
+            // Subscribed while it wasn't here: again, with its first snapshot.
+            if let Some(session) = self.sync.as_mut() {
+                session.subscribed.remove(&doc);
+            }
+        }
+        Ok(Some(doc))
+    }
+
+    /// Two devices each made this account's own document before either heard of the other's:
+    /// the server's copy is the one, and the chats made here go into it.
+    fn adopt_account_copy(&mut self, mine: &Page, parts: &[&[u8]]) -> Result<VersionVector> {
+        let mut theirs = Page::load_all(parts)?;
+        for c in mine.chats()? {
+            if let Some((summary, messages)) = mine.chat(&c.id)? {
+                theirs.chat_add(&c.id, &summary.title, summary.updated_at, &messages)?;
+            }
+        }
+        let key = mine.id().to_string();
+        let state = self.store.sync_state(&key)?;
+        self.store.delete_doc(&key)?;
+        self.store.create_page(&theirs)?;
+        self.store.set_sync_state(&key, &state)?;
+        self.mark_changed(*mine.id().as_uuid());
+        Ok(theirs.version())
+    }
+
+    /// Whether `doc` is this account's own document in the open workspace.
+    pub(crate) fn is_account_document(&self, doc: Uuid) -> bool {
+        crate::e2ee::account_document(&self.store, self.workspace.id().as_uuid())
+            .ok()
+            .flatten()
+            == Some(doc)
+    }
+
     /// A page's snapshot and the version it holds, if this device has the page.
     pub(crate) fn page_snapshot(&self, id: PageId) -> Result<Option<(Vec<u8>, VersionVector)>> {
         if let Some(open) = self.open.get(&id) {
@@ -491,6 +565,10 @@ impl Core {
     /// restricted tree's key for the tree and the pages listed in it, the workspace's otherwise.
     pub(crate) fn container_of(&self, doc: Uuid) -> Uuid {
         let ws = *self.workspace.id().as_uuid();
+        // This account's own document is sealed under its own key.
+        if self.is_account_document(doc) {
+            return doc;
+        }
         let as_tree = WorkspaceId::from_uuid(doc);
         if self.workspace.tree_ids().contains(&as_tree) {
             return doc;
@@ -1084,12 +1162,25 @@ impl Core {
                 }
             } else if self.store.load(&key)?.is_some() {
                 let (mut page, mut at) = self.store.load_page(id)?;
+                let mut other = false;
                 for part in &parts {
-                    page.import(part)?;
+                    match page.import(part) {
+                        Err(drusite_crdt::Error::WrongDocument) if page.is_account() => {
+                            other = true;
+                            break;
+                        }
+                        r => {
+                            r?;
+                        }
+                    }
                 }
-                local = page.version();
-                self.store.save_page(&page, &mut at)?;
-            } else if !self.workspace.all_pages().contains(&id) {
+                if other {
+                    local = self.adopt_account_copy(&page, &parts)?;
+                } else {
+                    local = page.version();
+                    self.store.save_page(&page, &mut at)?;
+                }
+            } else if !self.workspace.all_pages().contains(&id) && !self.is_account_document(doc) {
                 // Deleted for good here while its subscription was still open: not brought back.
                 return Ok(());
             } else {

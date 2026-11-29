@@ -2185,6 +2185,7 @@ dependencies = [
 name = "drusite-model"
 version = "1.0.0-beta.1"
 dependencies = [
+ "blake3",
  "serde",
  "serde_json",
  "specta",

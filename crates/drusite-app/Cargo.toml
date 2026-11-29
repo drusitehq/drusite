@@ -28,7 +28,7 @@ serde.workspace = true
 serde_json.workspace = true
 tauri.workspace = true
 tauri-plugin-drusite.workspace = true
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["sync", "time"] }
 url.workspace = true
 
 # The Markdown bridge, with its folder watcher and folder picker, is for desktops.

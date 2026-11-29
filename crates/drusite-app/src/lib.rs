@@ -143,7 +143,30 @@ async fn open(handle: AppHandle) -> Result<Ready, ApiError> {
     ready.start_bridge();
     #[cfg(desktop)]
     ready.restart_agents().await;
+    #[cfg(desktop)]
+    make_vectors(Arc::clone(&ready.core));
     Ok(ready)
+}
+
+/// Search by meaning in end-to-end encrypted workspaces: this device makes the vectors, with its
+/// own embedding model, in the background (docs/phase11.md §6.1). A batch at a time until all
+/// are made, then a look every half minute for what changed.
+#[cfg(desktop)]
+fn make_vectors(core: Arc<Mutex<Core>>) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let made = drusite_core::ai::make_vectors(&core).await;
+            let pause = match made {
+                Ok(n) if n > 0 => std::time::Duration::from_millis(200),
+                Ok(_) => std::time::Duration::from_secs(30),
+                Err(e) => {
+                    eprintln!("drusite: making vectors: {}", e.message);
+                    std::time::Duration::from_secs(300)
+                }
+            };
+            tokio::time::sleep(pause).await;
+        }
+    });
 }
 
 impl AppState {

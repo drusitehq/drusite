@@ -1561,3 +1561,218 @@ async fn a_published_page_of_an_encrypted_workspace_is_read_from_its_copy() {
     );
     mac.disconnect();
 }
+
+/// A fake self-hosted model: vectors that tell roofs from taxes, and an answer citing [1].
+async fn fake_models() -> String {
+    use axum::routing::post;
+    async fn chat() -> ([(&'static str, &'static str); 1], &'static str) {
+        (
+            [("content-type", "text/event-stream")],
+            "data: {\"choices\":[{\"delta\":{\"content\":\"The roofer comes on Tuesday [1].\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+        )
+    }
+    async fn embed(axum::Json(body): axum::Json<Value>) -> axum::Json<Value> {
+        let data: Vec<Value> = body["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let t = t.as_str().unwrap().to_lowercase();
+                let roof = if t.contains("roof") || t.contains("shingle") {
+                    1.0
+                } else {
+                    0.0
+                };
+                let tax = if t.contains("tax") { 1.0 } else { 0.0 };
+                json!({"index": i, "embedding": [roof, tax, 0.05]})
+            })
+            .collect();
+        axum::Json(json!({ "data": data }))
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = axum::Router::new()
+        .route("/v1/chat/completions", post(chat))
+        .route("/v1/embeddings", post(embed));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    base
+}
+
+impl Device {
+    /// A model on this device for chat and embeddings, as Settings → AI saves them.
+    fn use_models(&self, base: &str) {
+        let Response::AiProviderSaved { provider } = self.handle(Command::SaveAiProvider {
+            id: None,
+            kind: drusite_core::api::AiKind::OpenAiCompatible,
+            name: "Box".into(),
+            base_url: Some(base.to_owned()),
+            api_key: None,
+        }) else {
+            panic!()
+        };
+        for (feature, model) in [
+            (drusite_core::api::AiFeature::Chat, "qwen3"),
+            (drusite_core::api::AiFeature::Embeddings, "nomic-embed-text"),
+        ] {
+            self.handle(Command::SetAiFeature {
+                feature,
+                choice: Some(drusite_core::api::AiChoice {
+                    provider: provider.id.clone(),
+                    model: model.into(),
+                }),
+            });
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ask_runs_on_the_device_and_chats_stay_sealed() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let ada = account(&server.state, "ada@example.com").await;
+    let mut mac = Device::new(&server, ada, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "House".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let roof = mac.create_page("Repairs");
+    mac.type_text(
+        roof,
+        "Shingles blew off in the storm; the roofer comes on Tuesday",
+    );
+    let taxes = mac.create_page("Paperwork");
+    mac.type_text(taxes, "File the property tax form by April");
+    let base = fake_models().await;
+    mac.use_models(&base);
+
+    // Vectors, made here in batches until there's nothing left to make.
+    let mut made = 0;
+    loop {
+        let n = drusite_core::ai::make_vectors(&mac.core).await.unwrap();
+        if n == 0 {
+            break;
+        }
+        made += n;
+    }
+    assert!(made >= 4, "titles and blocks: {made}");
+    assert_eq!(drusite_core::ai::make_vectors(&mac.core).await.unwrap(), 0);
+    // A question with none of the note's words still finds it by meaning.
+    let (name, vector) = drusite_core::ai::embed_question(&mac.core, "shingle fix date")
+        .await
+        .unwrap();
+    let sources = mac
+        .core
+        .lock()
+        .unwrap()
+        .ask_retrieve("shingle fix date", None, Some((&name, &vector)))
+        .unwrap();
+    assert_eq!(sources[0].page, roof, "{sources:?}");
+    assert!(sources.iter().all(|s| s.page != taxes), "{sources:?}");
+    // By words alone, the telling word finds it too, and the prompt quotes it.
+    let prompt = mac
+        .core
+        .lock()
+        .unwrap()
+        .ask_prompt("who is the roofer", &[], "2026-11-29", None, None, [7; 6])
+        .unwrap();
+    assert_eq!(prompt.sources[0].page, roof);
+    assert!(
+        prompt
+            .messages
+            .last()
+            .unwrap()
+            .text
+            .contains("the roofer comes on Tuesday")
+    );
+    assert!(prompt.system.contains("note-070707070707"));
+
+    // A chat kept in the account's own document, which syncs sealed.
+    let asked = drusite_core::asking::user_message("Who is the roofer?", 1);
+    let mut answer = drusite_core::asking::user_message("The roofer comes on Tuesday [1].", 2);
+    answer.role = drusite_core::api::AskRole::Assistant;
+    answer.sources = drusite_core::asking::numbered(&prompt.sources);
+    let chat = drusite_core::asking::new_id();
+    mac.core
+        .lock()
+        .unwrap()
+        .local_chat_add(&chat, "Who is the roofer?", &[asked, answer])
+        .unwrap();
+    mac.connect(None);
+    let doc = drusite_model::ask::account_document(*ws.as_uuid(), *ada.as_uuid());
+    eventually_db("the account document on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM document_updates WHERE doc_id = $1")
+                .bind(doc)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                > 0
+        }
+    })
+    .await;
+    let (kind, tree, sealed_under): (String, Option<uuid::Uuid>, Vec<uuid::Uuid>) = (
+        sqlx::query_scalar("SELECT kind FROM documents WHERE id = $1")
+            .bind(doc)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        sqlx::query_scalar("SELECT tree_id FROM documents WHERE id = $1")
+            .bind(doc)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        containers_of(&pool, PageId::from_uuid(doc)).await,
+    );
+    assert_eq!((kind.as_str(), tree), ("account", Some(doc)));
+    assert_eq!(sealed_under, [doc], "its own key, not the workspace's");
+    let holders: Vec<uuid::Uuid> =
+        sqlx::query_scalar("SELECT DISTINCT user_id FROM e2ee_container_keys WHERE container = $1")
+            .bind(doc)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(holders, [*ada.as_uuid()]);
+    for stored in stored_bytes(&server, ws).await {
+        assert!(!contains(&stored, b"Who is the roofer") && !contains(&stored, b"Tuesday"));
+    }
+    assert!(
+        !mac.titles().iter().any(|t| t.is_empty()),
+        "not in the page tree"
+    );
+
+    // Another of Ada's devices has the chat; the device made the same first key.
+    let mut phone = Device::new(&server, ada, "Phone").await;
+    approve(&mac, &phone).await;
+    phone.sync().await;
+    phone.connect(Some(ws));
+    let mut listed = Vec::new();
+    eventually("the chat on the phone", || {
+        listed = phone
+            .core
+            .lock()
+            .unwrap()
+            .local_conversations()
+            .unwrap_or_default();
+        !listed.is_empty()
+    })
+    .await;
+    assert_eq!(listed[0].title, "Who is the roofer?");
+    let c = phone
+        .core
+        .lock()
+        .unwrap()
+        .local_conversation(&chat)
+        .unwrap();
+    assert_eq!(c.messages.len(), 2);
+    assert_eq!(c.messages[1].sources[0].page, roof);
+    assert_eq!(phone.quarantined(), 0);
+    mac.disconnect();
+    phone.disconnect();
+}

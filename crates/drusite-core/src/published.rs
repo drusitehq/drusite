@@ -19,7 +19,7 @@ pub(crate) const SEND_AFTER_MS: i64 = 60_000;
 
 impl Core {
     /// Whether the open workspace is end-to-end encrypted.
-    fn encrypted_here(&self) -> bool {
+    pub(crate) fn encrypted_here(&self) -> bool {
         crate::e2ee::is_encrypted(&self.store, self.workspace.id().as_uuid()).unwrap_or(false)
     }
 

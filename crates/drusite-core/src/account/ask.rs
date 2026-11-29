@@ -231,8 +231,66 @@ impl Supervisor {
         Ok(format!("api/v1/workspaces/{}/{rest}", self.workspace()?))
     }
 
+    /// Whether the open workspace is end-to-end encrypted, so Ask runs on this device.
+    fn asks_here(&self) -> bool {
+        self.inner.core.lock().is_ok_and(|c| c.asks_here())
+    }
+
+    /// Ask in an end-to-end encrypted workspace: a model on this device answers, and this device
+    /// searches by meaning when it has an embedding model.
+    fn status_here(&self) -> AskStatus {
+        let none = |reason: &str, message: &str| AskStatus {
+            signed_in: true,
+            available: false,
+            message: Some(message.to_owned()),
+            reason: Some(reason.to_owned()),
+            model: None,
+            model_ref: None,
+            semantic: false,
+            embedding_model: None,
+            indexing: 0,
+            page_scope: true,
+        };
+        #[cfg(feature = "ai")]
+        {
+            let Ok(core) = self.inner.core.lock() else {
+                return none("unreachable", "Something went wrong; restart Drusite.");
+            };
+            let chat = core.device_chat_reference().ok().flatten();
+            let embedding = core.embedding_choice().ok().flatten().map(|(n, _, _)| n);
+            match chat.and_then(|r| core.device_model(&r).ok()) {
+                Some(m) => AskStatus {
+                    signed_in: true,
+                    available: true,
+                    message: None,
+                    reason: None,
+                    model: Some(m.name),
+                    model_ref: Some(m.reference),
+                    semantic: embedding.is_some(),
+                    embedding_model: embedding,
+                    indexing: 0,
+                    page_scope: true,
+                },
+                None => none(
+                    "no_device_model",
+                    "This workspace is end-to-end encrypted, so Ask answers with a model on this \
+                     device. Add one in Settings → AI.",
+                ),
+            }
+        }
+        #[cfg(not(feature = "ai"))]
+        none(
+            "no_device_model",
+            "This workspace is end-to-end encrypted, so Ask needs a model on the device, which \
+             this app can't use.",
+        )
+    }
+
     /// Whether Ask works with this device's server.
     pub async fn ask_status(&self) -> AskStatus {
+        if self.asks_here() {
+            return self.status_here();
+        }
         match self.access(None).await {
             Ok(_) => {}
             Err(TokenError::SignedOut) => return not_signed_in(),
@@ -310,6 +368,9 @@ impl Supervisor {
 
     /// The saved conversations, most recent first.
     pub async fn conversations(&self) -> Result<Vec<ConversationSummary>, String> {
+        if self.asks_here() {
+            return self.here(|c| c.local_conversations());
+        }
         let list: Vec<ServerSummary> = self
             .send_json("GET", &self.ws_path("conversations")?, None)
             .await?;
@@ -324,6 +385,9 @@ impl Supervisor {
     }
 
     pub async fn conversation(&self, id: &str) -> Result<Conversation, String> {
+        if self.asks_here() {
+            return self.here(|c| c.local_conversation(id));
+        }
         let c: ServerConversation = self
             .send_json("GET", &self.ws_path(&format!("conversations/{id}"))?, None)
             .await?;
@@ -353,6 +417,9 @@ impl Supervisor {
     }
 
     pub async fn rename_conversation(&self, id: &str, title: &str) -> Result<(), String> {
+        if self.asks_here() {
+            return self.here(|c| c.local_chat_rename(id, title));
+        }
         let _: serde_json::Value = self
             .send_json(
                 "PATCH",
@@ -364,6 +431,9 @@ impl Supervisor {
     }
 
     pub async fn delete_conversation(&self, id: &str) -> Result<(), String> {
+        if self.asks_here() {
+            return self.here(|c| c.local_chat_delete(id));
+        }
         let _: serde_json::Value = self
             .send_json(
                 "DELETE",
@@ -372,6 +442,19 @@ impl Supervisor {
             )
             .await?;
         Ok(())
+    }
+
+    /// Runs `f` on the core, for the chats kept on this device.
+    fn here<T>(
+        &self,
+        f: impl FnOnce(&mut crate::engine::Core) -> Result<T, crate::api::ApiError>,
+    ) -> Result<T, String> {
+        let mut core = self
+            .inner
+            .core
+            .lock()
+            .map_err(|_| "the core crashed earlier".to_owned())?;
+        f(&mut core).map_err(|e| e.message)
     }
 
     /// Stops following an answer.
@@ -390,6 +473,13 @@ impl Supervisor {
         q: Question,
         on_update: impl Fn(&str, AskUpdate) + Send + 'static,
     ) -> Result<(), String> {
+        if self.asks_here() {
+            return Err(
+                "This workspace is end-to-end encrypted, so Ask answers with a model on this \
+                 device. Choose one, or add one in Settings → AI."
+                    .to_owned(),
+            );
+        }
         let Question {
             request,
             conversation,
@@ -510,6 +600,9 @@ impl Supervisor {
         model: DeviceModel,
         on_update: impl Fn(&str, AskUpdate) + Send + Sync + 'static,
     ) -> Result<(), String> {
+        if self.asks_here() {
+            return self.ask_here(q, model, on_update).await;
+        }
         let Question {
             request,
             conversation,
@@ -604,6 +697,122 @@ impl Supervisor {
             }
             if let Ok(mut f) = following().lock() {
                 f.remove(&request);
+            }
+        });
+        Ok(())
+    }
+}
+
+#[cfg(feature = "ai")]
+impl Supervisor {
+    /// Asks in an end-to-end encrypted workspace with a model on this device (docs/phase11.md
+    /// §6.2): this device finds the blocks, builds the prompt, asks the model and keeps the chat
+    /// in this account's own document. The server sees none of it.
+    pub async fn ask_here(
+        &self,
+        q: Question,
+        model: DeviceModel,
+        on_update: impl Fn(&str, AskUpdate) + Send + Sync + 'static,
+    ) -> Result<(), String> {
+        let core = std::sync::Arc::clone(&self.inner.core);
+        let lock = || {
+            core.lock()
+                .map_err(|_| "the core crashed earlier".to_owned())
+        };
+        let conversation = q.conversation.clone().unwrap_or_else(crate::asking::new_id);
+        let history = match &q.conversation {
+            Some(id) => lock()?.local_history(id).map_err(|e| e.message)?,
+            None => Vec::new(),
+        };
+        let search = match history.iter().rev().find(|t| t.user) {
+            Some(p) => format!("{}\n{}", p.text, q.question),
+            None => q.question.clone(),
+        };
+        let meaning = crate::ai::embed_question(&core, &search).await;
+        let mut tag = [0u8; 6];
+        let _ = getrandom::fill(&mut tag);
+        let today = q.today.clone().unwrap_or_default();
+        let prompt = lock()?
+            .ask_prompt(
+                &q.question,
+                &history,
+                &today,
+                q.page,
+                meaning.as_ref().map(|(n, v)| (n.as_str(), v.as_slice())),
+                tag,
+            )
+            .map_err(|e| e.message)?;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        if let Ok(mut f) = following().lock() {
+            f.insert(q.request.clone(), Arc::clone(&cancelled));
+        }
+        tokio::spawn(async move {
+            let request = q.request.clone();
+            let update = |u: AskUpdate| on_update(&request, u);
+            let asked = crate::asking::user_message(&q.question, crate::trash::now_ms());
+            update(AskUpdate::Started {
+                conversation: conversation.clone(),
+                title: q.question.trim().chars().take(80).collect(),
+                message: asked.id.clone(),
+                model: Some(model.reference.clone()),
+                model_name: Some(model.name.clone()),
+            });
+            update(AskUpdate::Sources {
+                sources: crate::asking::numbered(&prompt.sources),
+            });
+            let chat = drusite_ai::ChatRequest {
+                model: model.model.clone(),
+                system: Some(prompt.system.clone()),
+                messages: prompt
+                    .messages
+                    .iter()
+                    .map(|t| {
+                        if t.user {
+                            drusite_ai::Message::user(t.text.clone())
+                        } else {
+                            drusite_ai::Message::assistant(t.text.clone())
+                        }
+                    })
+                    .collect(),
+                max_tokens: DEVICE_MAX_TOKENS,
+                temperature: None,
+            };
+            let (text, error) = stream_device(&model.provider, &chat, &cancelled, &update).await;
+            if let Ok(mut f) = following().lock() {
+                f.remove(&request);
+            }
+            if cancelled.load(Ordering::SeqCst) && error.is_none() && text.is_empty() {
+                return;
+            }
+            let (sources, cited) = crate::asking::cited_sources(&prompt.sources, &text);
+            let answer = crate::api::AskMessage {
+                id: crate::asking::new_id(),
+                role: AskRole::Assistant,
+                text,
+                sources,
+                model: Some(model.name.clone()),
+                model_ref: Some(model.reference.clone()),
+                error: error.clone(),
+                at: crate::trash::now_ms() + 1,
+            };
+            let saved = core
+                .lock()
+                .map_err(|_| "the core crashed earlier".to_owned())
+                .and_then(|mut c| {
+                    c.local_chat_add(&conversation, &q.question, &[asked, answer.clone()])
+                        .map_err(|e| e.message)
+                });
+            match (error, saved) {
+                (Some(message), _) => update(AskUpdate::Failed { message }),
+                (None, Ok(())) => update(AskUpdate::Done {
+                    message: Some(answer.id),
+                    cited,
+                    model: Some(model.name.clone()),
+                    model_ref: Some(model.reference.clone()),
+                }),
+                (None, Err(why)) => update(AskUpdate::Failed {
+                    message: format!("The answer couldn't be saved: {why}"),
+                }),
             }
         });
         Ok(())

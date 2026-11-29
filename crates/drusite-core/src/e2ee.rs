@@ -1023,7 +1023,7 @@ pub(crate) fn create_keys(
         .keys
         .get(&ws.to_string())
         .and_then(|e| e.get(&1))
-        .ok_or_else(|| invalid("this workspace's key isn't on this device"))?;
+        .ok_or_else(|| invalid("this container's first key isn't on this device"))?;
     let account = held.current.keys();
     let wrapped = wrap_key(
         account.encryption.public(),
@@ -1041,6 +1041,36 @@ pub(crate) fn create_keys(
         chain: Vec::new(),
         user: Vec::new(),
     }])
+}
+
+/// The ID of this account's own document in workspace `ws` (docs/phase11.md §6.3), once this
+/// device holds the account's keys.
+pub(crate) fn account_document(store: &Store, ws: &Uuid) -> Result<Option<Uuid>, ApiError> {
+    Ok(load::<Held>(store, HELD)?
+        .map(|h| drusite_model::ask::account_document(*ws, Uuid::from_bytes(h.user))))
+}
+
+/// The account document's first key, kept here, and wrapped to the account for the server to
+/// keep. It comes from the account's container seed, so every device of the account makes the
+/// same one: whichever makes the document first, the others' copies of it open.
+pub(crate) fn account_document_keys(
+    store: &mut Store,
+    ws: &Uuid,
+    doc: &Uuid,
+) -> Result<Vec<drusite_proto::ContainerKey>, ApiError> {
+    let held =
+        load::<Held>(store, HELD)?.ok_or_else(|| invalid("this device doesn't hold your keys"))?;
+    let mut context = ws.as_bytes().to_vec();
+    context.extend_from_slice(doc.as_bytes());
+    let key = blake3::keyed_hash(&held.current.container, &context);
+    let mut c = containers(store)?;
+    c.keys
+        .entry(doc.to_string())
+        .or_default()
+        .entry(1)
+        .or_insert(*key.as_bytes());
+    save(store, CONTAINERS, Some(&c))?;
+    create_keys(store, doc)
 }
 
 /// Takes container keys the server sent (wrapped to this account's keys) and the certificates

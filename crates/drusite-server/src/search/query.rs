@@ -19,7 +19,7 @@ use crate::sync::store;
 
 /// How far down each ranking reciprocal rank fusion looks, and its constant.
 const DEPTH: i64 = 100;
-const RRF_K: f64 = 60.0;
+use drusite_model::ask::RRF_K;
 
 #[derive(Deserialize)]
 pub(super) struct Params {

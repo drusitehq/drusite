@@ -197,6 +197,95 @@ pub struct Sealing {
     pub create_keys: Vec<drusite_proto::ContainerKey>,
 }
 
+/// Opens (or, the first time, makes) a member's own document in an encrypted workspace: listed
+/// in a tree of its own that only they are in, sealed under its own key, wrapped to them alone.
+#[allow(clippy::too_many_arguments)]
+async fn open_account(
+    mut tx: crate::db::UserTx<'static>,
+    user: UserId,
+    writer: Writer,
+    doc: Uuid,
+    workspace: Uuid,
+    create: &[u8],
+    origin: Uuid,
+    sealing: &Sealing,
+) -> Result<Opened, DocError> {
+    let existing: Option<(Uuid, String)> =
+        sqlx::query_as("SELECT workspace_id, kind FROM documents WHERE id = $1")
+            .bind(doc)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let created = match existing {
+        Some((ws, kind)) if ws == workspace && kind == "account" => false,
+        Some(_) => {
+            return Err(DocError::Invalid(
+                "the document belongs elsewhere".to_owned(),
+            ));
+        }
+        // Nothing to make it from yet: it waits, as a page does.
+        None if create.is_empty() => false,
+        None => {
+            let [key] = sealing.create_keys.as_slice() else {
+                return Err(DocError::BadEntry(
+                    "your own document needs its first key, wrapped to you".to_owned(),
+                ));
+            };
+            // The rows a tree's policies read are written as the system: the checks are done.
+            sqlx::query("SELECT set_config('drusite.system', 'on', true)")
+                .execute(&mut *tx)
+                .await?;
+            let inserted = sqlx::query(
+                "INSERT INTO documents (id, workspace_id, kind, created_by, tree_id, encrypted)
+                 VALUES ($1, $2, 'account', $3, $1, true) ON CONFLICT DO NOTHING",
+            )
+            .bind(doc)
+            .bind(workspace)
+            .bind(user.as_uuid())
+            .execute(&mut *tx)
+            .await?;
+            if inserted.rows_affected() == 0 {
+                return Err(DocError::Forbidden);
+            }
+            sqlx::query(
+                "INSERT INTO page_access (tree_id, workspace_id, user_id, role, added_by)
+                 VALUES ($1, $2, $3, 'editor', $3)",
+            )
+            .bind(doc)
+            .bind(workspace)
+            .bind(user.as_uuid())
+            .execute(&mut *tx)
+            .await?;
+            super::sealed::create_container_key(&mut tx, user, writer.grant, workspace, doc, key)
+                .await?;
+            super::sealed::append(
+                &mut tx,
+                user,
+                writer,
+                doc,
+                workspace,
+                DocKind::Page,
+                create,
+                Some(origin),
+            )
+            .await?;
+            true
+        }
+    };
+    let version: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT known_version FROM documents WHERE id = $1")
+            .bind(doc)
+            .fetch_optional(&mut *tx)
+            .await?;
+    tx.commit().await?;
+    Ok(Opened {
+        workspace,
+        writable: true,
+        created,
+        version: version.unwrap_or_default(),
+        encrypted: true,
+    })
+}
+
 /// [`open`], for a subscriber that may speak protocol 2.
 #[allow(clippy::too_many_arguments)]
 pub async fn open_with(
@@ -236,6 +325,16 @@ pub async fn open_with(
         return Err(DocError::Invalid(
             "this workspace isn't end-to-end encrypted".to_owned(),
         ));
+    }
+    // The asker's own document in an encrypted workspace: theirs alone (docs/phase11.md §6.3).
+    if kind == DocKind::Page
+        && ws_encrypted == Some(true)
+        && doc == drusite_model::ask::account_document(workspace, *user.as_uuid())
+    {
+        if role.is_none() {
+            return Err(DocError::Forbidden);
+        }
+        return open_account(tx, user, writer, doc, workspace, create, origin, sealing).await;
     }
     // Row-level security hides a restricted tree, and the pages listed in it, from anyone
     // it isn't shared with: to them it doesn't exist.

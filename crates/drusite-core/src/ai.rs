@@ -357,6 +357,35 @@ impl Core {
             .map_err(|e| bad(e.to_string()))
     }
 
+    /// The chat model chosen for this device in Settings → AI, as `device:provider/model`.
+    pub fn device_chat_reference(&self) -> Result<Option<String>, ApiError> {
+        Ok(self
+            .store
+            .ai_features()?
+            .into_iter()
+            .find(|(f, _, _)| feature_from_name(f) == Some(AiFeature::Chat))
+            .map(|(_, provider, model)| format!("device:{provider}/{model}")))
+    }
+
+    /// The embedding model this device searches by meaning with, if one is picked: its name for
+    /// the vectors it makes (provider and model, so another choice is another vector space), the
+    /// provider and the model.
+    pub fn embedding_choice(&self) -> Result<Option<(String, Provider, String)>, ApiError> {
+        let Some((_, provider, model)) = self
+            .store
+            .ai_features()?
+            .into_iter()
+            .find(|(f, _, _)| feature_from_name(f) == Some(AiFeature::Embeddings))
+        else {
+            return Ok(None);
+        };
+        Ok(Some((
+            format!("{provider}/{model}"),
+            self.ai_provider(&provider)?,
+            model,
+        )))
+    }
+
     /// The provider and model a feature uses, if one is picked.
     pub fn ai_for(&self, feature: AiFeature) -> Result<Option<(Provider, String)>, ApiError> {
         let Some((_, provider, model)) = self
@@ -516,6 +545,54 @@ pub async fn transcribe_meeting(
 fn lock(core: &SharedCore) -> Result<std::sync::MutexGuard<'_, Core>, ApiError> {
     core.lock()
         .map_err(|_| ApiError::new(ErrorCode::Internal, "the core crashed earlier"))
+}
+
+/// The most texts embedded in one call while making vectors in the background.
+pub const VECTORS_AT_ONCE: usize = 32;
+
+/// Makes vectors for what changed in an end-to-end encrypted workspace, one batch, with this
+/// device's embedding model (docs/phase11.md §6.1). Returns how many it made: the app calls it
+/// again until that's 0, then now and then. Nothing to do without an embedding model, and in a
+/// standard workspace (the server makes those vectors).
+pub async fn make_vectors(core: &SharedCore) -> Result<usize, ApiError> {
+    let (name, provider, model, jobs) = {
+        let mut c = lock(core)?;
+        if !c.asks_here() {
+            return Ok(0);
+        }
+        let Some((name, provider, model)) = c.embedding_choice()? else {
+            return Ok(0);
+        };
+        let jobs = c.vectors_wanted(&name, VECTORS_AT_ONCE)?;
+        (name, provider, model, jobs)
+    };
+    if jobs.is_empty() {
+        return Ok(0);
+    }
+    let texts: Vec<String> = jobs.iter().map(|j| j.text.clone()).collect();
+    let vectors = tokio::time::timeout(
+        Duration::from_secs(120),
+        provider.embed(&model, &texts, None),
+    )
+    .await
+    .map_err(|_| bad("The embedding model took too long."))?
+    .map_err(|e| bad(format!("The embedding model failed: {e}")))?;
+    lock(core)?.vectors_made(&name, &jobs, &vectors)?;
+    Ok(jobs.len())
+}
+
+/// A vector of `text` from this device's embedding model, and the vectors' name, if there is
+/// one and it answers: for searching by meaning here.
+pub async fn embed_question(core: &SharedCore, text: &str) -> Option<(String, Vec<f32>)> {
+    let (name, provider, model) = lock(core).ok()?.embedding_choice().ok()??;
+    let mut v = tokio::time::timeout(
+        Duration::from_secs(30),
+        provider.embed(&model, &[text.to_owned()], None),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    Some((name, v.pop()?))
 }
 
 /// What a meeting's Summary says when nothing was heard.

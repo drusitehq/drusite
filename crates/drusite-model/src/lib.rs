@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use uuid::Uuid;
 
+pub mod ask;
 pub mod canvas;
 pub mod database;
 pub mod journal;
