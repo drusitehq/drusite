@@ -90,7 +90,8 @@ pub(crate) fn run(root: &Path, version: &str) -> Result<bool> {
         bail!("the versions don't agree after the bump");
     }
     println!(
-        "\nEverything says {version}. Commit it, then tag it (signed) once it's merged:\n\n  git tag -s v{version} -m \"Drusite {version}\"\n  git push origin v{version}"
+        "\nEverything says {version}. Commit it and open a pull request: merging it releases \
+         {version} (add the pre-release label first for a pre-release)."
     );
     Ok(true)
 }

@@ -18,6 +18,10 @@ on:
         description: The release's version, to publish under. Empty builds without publishing.
         type: string
         default: ""
+      prerelease:
+        description: A pre-release gets only its own version as a tag; a release also 1.2, 1 and latest.
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -109,25 +113,32 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      - name: The version's parts
+        id: parts
+        run: |
+          core=${VERSION%%-*}
+          echo "major=${core%%.*}" >> "$GITHUB_OUTPUT"
+          echo "minor=$(cut -d. -f1-2 <<<"$core")" >> "$GITHUB_OUTPUT"
       - name: Tags
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
-          # A pre-release gets only its own version; metadata-action leaves 1.2 and 1 to releases.
-          flavor: latest=${{ !contains(inputs.version, '-') }}
+          # Its version always; a release (not a pre-release) also moves 1.2, 1 and latest to it,
+          # whether or not its version has a pre-release part (1.0.0-beta.1 can be a release).
+          flavor: latest=${{ !inputs.prerelease }}
           tags: |
             type=sha,format=long
-            type=semver,pattern={{version}},value=v${{ inputs.version }}
-            type=semver,pattern={{major}}.{{minor}},value=v${{ inputs.version }}
-            type=semver,pattern={{major}},value=v${{ inputs.version }}
+            type=raw,value=${{ inputs.version }}
+            type=raw,value=${{ steps.parts.outputs.minor }},enable=${{ !inputs.prerelease }}
+            type=raw,value=${{ steps.parts.outputs.major }},enable=${{ !inputs.prerelease }}
       - name: Join the platforms under the tags
         working-directory: ${{ runner.temp }}/digests
         run: |
           tags=$(jq -r '.tags | map("-t " + .) | join(" ")' <<<"$DOCKER_METADATA_OUTPUT_JSON")
           # shellcheck disable=SC2046,SC2086
           docker buildx imagetools create $tags $(printf "$IMAGE@sha256:%s " *)
-          docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}" \
+          docker buildx imagetools inspect "$IMAGE:$VERSION" \
             --format '{{json .Manifest}}' | jq -r .digest > "$RUNNER_TEMP/index-digest"
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
       - name: Sign
