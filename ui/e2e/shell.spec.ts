@@ -83,3 +83,16 @@ test("dragging the sidebar's edge resizes it, within limits, and the width is ke
   await edge.click();
   await expect(sidebar).toBeHidden();
 });
+
+test("on a phone, every row of Settings' list is drawn the same", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.getByRole("button", { name: "Pages", exact: true }).last().click();
+  await fromAccountMenu(page, "Settings");
+  const rows = page.getByRole("navigation", { name: "Settings sections" }).locator(".settings-nav-row");
+  await expect(rows.first()).toHaveText(/Account & sync/);
+  // Account & sync, the section a desktop opens on, used to lose its card here.
+  const backgrounds = await rows.evaluateAll((all) => all.map((r) => getComputedStyle(r).backgroundColor));
+  expect(new Set(backgrounds).size, backgrounds.join(", ")).toBe(1);
+  expect(backgrounds[0]).not.toBe("rgba(0, 0, 0, 0)");
+});

@@ -543,8 +543,10 @@ p.set-desc {
     color: var(--text-2);
   }
 
+  /* On a phone the list is its own screen, with no section beside it: none of its rows is
+     current, so each keeps the card's background (Account & sync, the default section, lost it). */
   .settings-nav-row.current {
-    background: transparent;
+    background: var(--bg-elevated);
   }
 
   .settings-nav-chevron {
