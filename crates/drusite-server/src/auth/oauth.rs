@@ -802,12 +802,32 @@ pub async fn consent_page(
                 "Sign in as the account you started with, then try connecting again.",
             ));
         };
-        let spaces = crate::sync::store::workspaces(&state, consent.user)
+        let all = crate::sync::store::workspaces_with_encryption(&state, consent.user)
             .await
             .map_err(|e| AuthError::internal(anyhow::anyhow!("{e}")))?;
+        // An agent signing in for an agent device sees the workspaces it serves; one signing in
+        // for this server's /mcp sees which agent device serves each encrypted one (§6.4).
+        let device = consent
+            .request
+            .resource
+            .as_deref()
+            .filter(|r| *r != mcp_resource(&state));
+        let through = crate::agent_devices::serving(&state, *consent.user.as_uuid(), device).await;
+        let for_device = device.is_some();
+        let spaces: Vec<(Uuid, String)> = all
+            .iter()
+            .filter(|(ws, _, encrypted, _)| !for_device || (*encrypted && through.contains_key(ws)))
+            .map(|(ws, role, _, _)| (*ws, role.clone()))
+            .collect();
         let mut choices = String::new();
         for (n, (ws, role)) in spaces.iter().enumerate() {
-            let label = describe_workspace(&state, consent.user, *ws, n, spaces.len()).await;
+            let mut label = describe_workspace(&state, consent.user, *ws, n, spaces.len()).await;
+            if all.iter().any(|(w, _, e, _)| w == ws && *e) {
+                label = match through.get(ws) {
+                    Some(name) => format!("{label} (end-to-end encrypted · through {name})"),
+                    None => format!("{label} (end-to-end encrypted · needs an agent device)"),
+                };
+            }
             let read_only = if role == "viewer" {
                 " (you can only read it)"
             } else {

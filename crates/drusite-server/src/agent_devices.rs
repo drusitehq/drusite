@@ -200,6 +200,38 @@ impl Scope {
     }
 }
 
+/// `user`'s enrolled agent devices, by the workspace each serves: only the one at `only`, when
+/// an agent signs in for that agent device.
+pub async fn serving(
+    state: &AppState,
+    user: Uuid,
+    only: Option<&str>,
+) -> std::collections::HashMap<Uuid, String> {
+    let mut out = std::collections::HashMap::new();
+    let Ok(mut tx) = state.db().as_system().await else {
+        return out;
+    };
+    let rows: Vec<(String, Vec<Uuid>, Option<String>)> = sqlx::query_as(
+        "SELECT name, workspaces, address FROM agent_devices
+         WHERE user_id = $1 AND grant_id IS NOT NULL ORDER BY last_seen DESC NULLS LAST",
+    )
+    .bind(user)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap_or_default();
+    let _ = tx.commit().await;
+    let only = only.map(|o| o.trim_end_matches('/'));
+    for (name, workspaces, address) in rows {
+        if only.is_some() && address.as_deref().map(|a| a.trim_end_matches('/')) != only {
+            continue;
+        }
+        for ws in workspaces {
+            out.entry(ws).or_insert_with(|| name.clone());
+        }
+    }
+    out
+}
+
 /// Whether `address` is an enrolled agent device's MCP endpoint (an OAuth resource of this
 /// server).
 pub async fn is_address(state: &AppState, address: &str) -> bool {

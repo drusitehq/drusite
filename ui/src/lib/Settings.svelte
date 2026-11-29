@@ -386,6 +386,7 @@
         <Ai {client} {onerror} />
       {:else if current === "agents"}
         <Agents {client} {server} {onerror} />
+        {#await import("./security/AgentDevices.svelte") then { default: AgentDevices }}<AgentDevices {client} {onerror} />{/await}
       {:else if current === "about"}
         {#await import("./About.svelte") then { default: About }}<About {client} {account} />{/await}
       {/if}
