@@ -119,8 +119,10 @@ fn choose(mine: WorkspaceId, blank: bool, account: &[(WorkspaceId, bool)]) -> Jo
     if account.is_empty() || account.iter().any(|(id, _)| *id == mine) {
         return Join::Own;
     }
+    // A device with notes of its own keeps them: they become another of the account's
+    // workspaces.
     if !blank {
-        return Join::Conflict;
+        return Join::Own;
     }
     account
         .iter()
@@ -142,8 +144,8 @@ fn a_device_syncs_its_own_workspace_or_takes_the_accounts() {
     // A blank device takes the account's, the one it owns first.
     let account = [(shared, false), (other, true)];
     assert_eq!(choose(mine, true, &account), Join::Take(other));
-    // A device with notes of its own can't, yet.
-    assert_eq!(choose(mine, false, &account), Join::Conflict);
+    // A device with notes of its own adds them as another workspace.
+    assert_eq!(choose(mine, false, &account), Join::Own);
 }
 
 impl Core {
@@ -180,6 +182,13 @@ impl Core {
     /// that this device synced before: if it no longer has this device's workspace (its data
     /// was reset, or this is another account), what this device believed it had is forgotten.
     pub fn workspace_to_join(&mut self, account: &[(WorkspaceId, bool)]) -> Result<Join> {
+        // One the person asked to open, which this device doesn't have yet.
+        if let Some(wanted) = self.wanted_workspace {
+            if account.iter().any(|(id, _)| *id == wanted) {
+                return Ok(Join::Take(wanted));
+            }
+            self.wanted_workspace = None;
+        }
         let mine = self.workspace_id();
         if account.iter().any(|(id, _)| *id == mine) {
             return Ok(Join::Own);
@@ -194,7 +203,8 @@ impl Core {
     /// Replaces this blank device's workspace with the account's, from the server's entries for
     /// it. See [`Self::is_blank`].
     pub fn adopt_workspace(&mut self, id: WorkspaceId, entries: &[Entry]) -> Result<()> {
-        if !self.is_blank()? {
+        let wanted = self.wanted_workspace == Some(id);
+        if !wanted && !self.is_blank()? {
             return Err(Error::Corrupt(
                 "this device already has notes of its own; it can't take another workspace".into(),
             ));
@@ -204,7 +214,12 @@ impl Core {
         if workspace.id() != id {
             return Err(Error::Corrupt("the server sent another workspace".into()));
         }
-        self.store.clear()?;
+        // A blank device's own empty workspace goes; one the person asked to open joins the
+        // others here.
+        if !wanted || self.is_blank()? {
+            self.store.clear()?;
+        }
+        self.store.set_current(&id.to_string())?;
         self.open.clear();
         self.workspace_at = self.store.create_workspace(&workspace)?;
         self.keep_waiting(&id.to_string(), entries, &workspace.version())?;
@@ -215,9 +230,14 @@ impl Core {
         };
         self.store.set_sync_state(&id.to_string(), &state)?;
         self.workspace = workspace;
+        self.wanted_workspace = None;
         self.search.reset();
+        (self.events)(Event::WorkspaceChanged { workspace: id });
         self.announce_workspace()
             .map_err(|e| Error::Corrupt(e.message))?;
+        if let Ok(workspaces) = self.list_workspaces() {
+            (self.events)(Event::WorkspacesChanged { workspaces });
+        }
         Ok(())
     }
 
@@ -261,7 +281,7 @@ impl Core {
         if id == self.workspace.id() {
             return self.sync_start();
         }
-        if !self.is_blank()? {
+        if self.wanted_workspace != Some(id) && !self.is_blank()? {
             return Err(Error::Corrupt(
                 "this device already has notes of its own; it can't take another workspace".into(),
             ));

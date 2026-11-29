@@ -117,6 +117,8 @@ export class Leader {
     const events = JSON.parse(this.core.takeEvents()) as Event[];
     for (const e of events) this.host.emit(e);
     if (this.core.takeChanged()) this.pushChanges();
+    // Another workspace is open: reconnect, for it.
+    if (this.core.takeSwitched()) this.socket?.close();
   }
 
   private get workspace(): string {
@@ -128,6 +130,13 @@ export class Leader {
     switch (command.type) {
       case "accountStatus":
         return { type: "account", status: this.status };
+      case "api": {
+        if (!this.signedIn) return null;
+        const path = command.path === "ws" ? `api/v1/workspaces/${this.workspace}` : command.path.replace(/^ws\//, `api/v1/workspaces/${this.workspace}/`);
+        if (!path.startsWith("api/v1/") || path.includes("..")) throw accountError(new Error("only the server's API can be called"));
+        const body = await server.api(command.method, `/${path}`, command.body === null ? undefined : JSON.parse(command.body));
+        return { type: "api", body: JSON.stringify(body ?? null) };
+      }
       case "signIn":
         this.host.navigate("/web/login", from);
         return { type: "done" };
@@ -410,7 +419,17 @@ export class Leader {
     this.setStatus("connecting");
     let join: string;
     try {
-      join = this.core.workspaceToJoin(JSON.stringify(await server.workspaces()));
+      const list = await server.workspaces();
+      // The open workspace was on the server and isn't in the list now: find out why.
+      const mine = this.workspace;
+      if (this.core.currentOnServer() && !list.some((w) => w.id === mine)) {
+        const s = await server.api<{ state: string }>("GET", `/api/v1/workspaces/${mine}/membership`).catch(() => null);
+        if (s && (s.state === "removed" || s.state === "deleted")) {
+          this.core.loseWorkspace(s.state);
+          this.after();
+        }
+      }
+      join = this.core.workspaceToJoin(JSON.stringify(list));
     } catch (e) {
       this.setStatus("offline", e instanceof Error ? e.message : String(e));
       return "never";

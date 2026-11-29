@@ -43,6 +43,10 @@ pub struct Core {
     pub(crate) on_bridge_change: Option<Box<dyn Fn() + Send>>,
     /// How the bridge's last round went.
     pub(crate) bridge_last: Option<crate::api::BridgeRound>,
+    /// A workspace of the account's to open once it comes from the server.
+    pub(crate) wanted_workspace: Option<drusite_model::WorkspaceId>,
+    /// Called when the open workspace changes, so the sync driver reconnects for it.
+    pub(crate) on_switch: Option<Box<dyn Fn() + Send>>,
 }
 
 pub(crate) struct OpenPage {
@@ -72,9 +76,13 @@ impl Core {
             .map_err(|e| Error::Corrupt(format!("can't create {}: {e}", data_dir.display())))?;
         let mut store = Store::open(&data_dir.join(STORE_FILE), key)?;
         let (workspace, workspace_at) = match store.workspace_id()? {
-            Some(id) => store.load_workspace(id)?,
+            Some(id) => {
+                store.set_current(&id.to_string())?;
+                store.load_workspace(id)?
+            }
             None => {
                 let ws = Workspace::create()?;
+                store.set_current(&ws.id().to_string())?;
                 let at = store.create_workspace(&ws)?;
                 (ws, at)
             }
@@ -92,6 +100,8 @@ impl Core {
             bridge_dirty: HashSet::new(),
             on_bridge_change: None,
             bridge_last: None,
+            wanted_workspace: None,
+            on_switch: None,
         };
         let (doc, peer) = (core.workspace.id().to_string(), core.workspace.peer());
         core.own_peer(&doc, peer);
@@ -157,6 +167,31 @@ impl Core {
             Command::DeletePage { page } => {
                 self.workspace.trash_page(page, crate::trash::now_ms())?;
                 self.save_workspace()?;
+                Ok(Response::Done)
+            }
+            Command::Api { .. } => Err(ApiError::new(
+                ErrorCode::Unsupported,
+                "Sign in to a Drusite server for this.",
+            )),
+            Command::ListWorkspaces => Ok(Response::Workspaces {
+                workspaces: self.list_workspaces()?,
+            }),
+            Command::CreateWorkspace { name, icon } => {
+                self.create_workspace(&name, &icon)?;
+                Ok(Response::Workspaces {
+                    workspaces: self.list_workspaces()?,
+                })
+            }
+            Command::SwitchWorkspace { workspace } => {
+                self.switch_workspace(workspace)?;
+                Ok(Response::Done)
+            }
+            Command::UpdateWorkspace { name, icon } => {
+                self.update_workspace(name.as_deref(), icon.as_deref())?;
+                Ok(Response::Done)
+            }
+            Command::RemoveWorkspace { workspace, force } => {
+                self.remove_workspace(workspace, force)?;
                 Ok(Response::Done)
             }
             Command::PageHistory { page, window } => Ok(Response::History {

@@ -35,6 +35,7 @@ use crate::sync::SyncError;
 use crate::sync::net::{self, NetError};
 
 pub mod ai;
+mod api;
 pub(crate) mod ask;
 mod share;
 
@@ -125,6 +126,9 @@ struct OAuthError {
 struct WorkspaceInfo {
     id: WorkspaceId,
     role: String,
+    /// Older servers don't name workspaces.
+    #[serde(default)]
+    name: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -293,6 +297,15 @@ impl Supervisor {
             refreshing: tokio::sync::Mutex::new(()),
             server_version: Mutex::new(None),
         });
+        // Opening another workspace reconnects, for it.
+        if let Ok(mut core) = inner.core.lock() {
+            let weak = Arc::downgrade(&inner);
+            core.set_switch_listener(Some(Box::new(move || {
+                if let Some(inner) = weak.upgrade() {
+                    inner.wake.notify_one();
+                }
+            })));
+        }
         runtime.spawn(run(Arc::clone(&inner)));
         Self { inner }
     }
@@ -1022,11 +1035,42 @@ async fn workspace_to_join(
             HttpError::Network(m) => JoinProblem::Network(m),
             HttpError::Refused { .. } => JoinProblem::Unauthorized,
         })?;
+    // The open workspace was on the server and isn't in the list now: ask what became of it.
+    let lost = {
+        let core = inner
+            .core
+            .lock()
+            .map_err(|_| JoinProblem::Network("the core crashed".to_owned()))?;
+        let mine = core.workspace_id();
+        (core.current_on_server() && !list.iter().any(|w| w.id == mine)).then_some(mine)
+    };
+    if let Some(mine) = lost {
+        #[derive(Deserialize)]
+        struct State {
+            state: String,
+        }
+        let path = format!("api/v1/workspaces/{mine}/membership");
+        if let Ok(s) = get_json::<State>(server, &path, access_token, &inner.key).await
+            && (s.state == "removed" || s.state == "deleted")
+        {
+            let mut core = inner
+                .core
+                .lock()
+                .map_err(|_| JoinProblem::Network("the core crashed".to_owned()))?;
+            core.lose_workspace(&s.state)
+                .map_err(|e| JoinProblem::Network(e.to_string()))?;
+        }
+    }
     let ids: Vec<(WorkspaceId, bool)> = list.iter().map(|w| (w.id, w.role == "owner")).collect();
     let mut core = inner
         .core
         .lock()
         .map_err(|_| JoinProblem::Network("the core crashed".to_owned()))?;
+    let named: Vec<(String, String, String)> = list
+        .iter()
+        .map(|w| (w.id.to_string(), w.name.clone(), w.role.clone()))
+        .collect();
+    let _ = core.set_account_workspaces(&named);
     match core.workspace_to_join(&ids) {
         Ok(crate::sync::Join::Own) => Ok(None),
         Ok(crate::sync::Join::Take(id)) => Ok(Some(id)),

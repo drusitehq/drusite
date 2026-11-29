@@ -3,6 +3,7 @@
 //! The Drusite server: one binary with its modules inside. It needs PostgreSQL 16+ with
 //! pgvector, and any S3-compatible store; nothing else.
 
+pub mod access;
 pub mod account;
 pub mod ai;
 pub mod app;
@@ -16,6 +17,7 @@ pub mod health;
 pub mod keys;
 pub mod mcp;
 pub mod meetings;
+pub mod members;
 pub mod policy;
 pub mod publish;
 pub mod search;

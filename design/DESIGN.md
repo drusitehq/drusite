@@ -58,7 +58,7 @@ tint where Notion's are warm.
 | Warm grey neutrals | Neutrals with a faint violet tint (`#f8f7fa` sidebar) | They sit next to the amethyst without clashing. |
 | Inter-like custom font on some surfaces | **System font stack only** | Zero bundle cost, native rendering on every OS, and no font licence to track. |
 | Page icons and covers | No covers. User emoji stay only where they're content: the callout's icon. | Covers are a feature Drusite doesn't have. Don't add UI for them. |
-| Workspace switcher | One workspace, shown as the Drusite mark and name. The foot of the sidebar is the **account menu** instead: who and where, Settings, Trash, sign in or out. | Drusite has one workspace per account. Notion splits Trash and the like into a second menu beside the switcher, which is easy to miss; Drusite keeps them in one. |
+| Workspace switcher with account items | The **workspace switcher** at the top of the sidebar lists workspaces, New workspace and Workspace settings only. The foot of the sidebar is the **account menu**: who and where, Settings, Trash, sign in or out. | Notion mixes account items into its switcher, which makes them easy to miss; Drusite keeps the account's in one menu and the workspaces' in another. |
 | Grey mood-less journal | **Mood colours** (`--mood-1`…`--mood-5`) and Lucide faces | The journal is a Drusite feature. Mood is the only other colour scale. |
 | Sync is invisible | **Sync status** is always on screen: a dot in the top bar and at the foot of the sidebar | Drusite is local-first and self-hosted, so whether a device is synced matters. |
 | Settings mixes workspace and account | Settings groups: Account, Notes, Connections | Drusite's settings are mostly this device's and the account's. |
@@ -236,7 +236,11 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 ### 7.2 Frame (`App.svelte`, `shell.css`)
 
 - **Sidebar**, 248 px, `--bg-sidebar`, hairline on the right. From top to bottom:
-  - the Drusite mark and name, with a "close sidebar" button (⌘\\ toggles it);
+  - the **workspace switcher** (`lib/workspaces/Switcher.svelte`): the workspace's mark (its emoji, or
+    its initial on `--accent-soft-2`, radius 5) and name with `chevrons-up-down`, a 28 px quiet
+    button; it opens a menu of the workspaces (the open one ticked, a role after one you don't own,
+    ⌘⇧1–9 as hints), then New workspace and Workspace settings. Beside it, a "close sidebar" button
+    (⌘\\ toggles it);
   - Search (⌘K), Ask (⌘J), Today, and Journals once there is a journal;
   - one row is lit at a time, the most specific place: Journals on its screen, Today on today's
     entry, and otherwise the open page in the tree;
@@ -339,8 +343,9 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 ### 7.7 Settings (`Settings.svelte`, `settings.css`)
 
 - **Desktop**: a 1040×760 modal. On the left, a 232 px nav on `--bg-sidebar`, with groups **Account**
-  (Account & sync, Appearance), **Notes** (Journal, Markdown folder, Import) and **Connections** (AI,
-  Agents). The section page is on the right: a 22/600 title, a one-line description, then **groups**.
+  (Account & sync, Appearance), **Workspace** (General, Members), **Notes** (Journal, Markdown folder,
+  Import) and **Connections** (AI, Agents). Members needs the server; signed out it's the empty state
+  "Sign in to a Drusite server to share … with other people." The section page is on the right: a 22/600 title, a one-line description, then **groups**.
   - A group has a 16/500 title over a hairline.
   - A **row** is a label (14/500) and description (13, `--text-2`) on the left, with the control on
     the right: a quiet Select, a Switch or a button.

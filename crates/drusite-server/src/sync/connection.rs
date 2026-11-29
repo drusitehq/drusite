@@ -31,6 +31,8 @@ const RECHECK: Duration = Duration::from_secs(60);
 const SILENT_FOR: Duration = Duration::from_secs(150);
 /// Close codes (4000–4999 are the application's).
 const CLOSE_SIGNED_OUT: u16 = 4001;
+/// The person's workspaces or pages changed: reconnect and look again.
+const CLOSE_MEMBERSHIP: u16 = 4002;
 
 pub(super) async fn upgrade(
     State(state): State<AppState>,
@@ -166,6 +168,15 @@ impl Connection {
                 announced = announcements.recv() => {
                     match announced {
                         Ok(doc) if doc == EVERYTHING => self.deliver_all().await?,
+                        Ok(doc) if doc == *self.user.as_uuid() => {
+                            // This person's access changed: start over, so every subscription
+                            // is checked again.
+                            let _ = self.socket.send(Message::Close(Some(CloseFrame {
+                                code: CLOSE_MEMBERSHIP,
+                                reason: "access changed".into(),
+                            }))).await;
+                            return Ok(());
+                        }
                         Ok(doc) => {
                             if self.subscriptions.contains_key(&doc) {
                                 self.deliver(doc).await?;

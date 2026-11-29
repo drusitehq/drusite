@@ -1,0 +1,179 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Settings › General: the open workspace's name and icon, leaving or deleting it, the other
+     workspaces this device holds, and deleted workspaces an owner can still restore. -->
+<script lang="ts">
+  import { onMount } from "svelte";
+
+  import { CoreError, type CoreClient } from "../../core/client";
+  import type { AccountStatus, WorkspaceInfo } from "../../core/types";
+  import Icon from "../ui/Icon.svelte";
+  import WorkspaceMark from "./WorkspaceMark.svelte";
+
+  let {
+    client,
+    account,
+    workspaces,
+    onerror,
+  }: { client: CoreClient; account: AccountStatus; workspaces: WorkspaceInfo[]; onerror: (e: unknown) => void } = $props();
+
+  const current = $derived(workspaces.find((w) => w.current) ?? null);
+  const signedIn = $derived(account.phase !== "signedOut" && !!account.server);
+  const owner = $derived(!current?.role || current.role === "owner");
+
+  // svelte-ignore state_referenced_locally
+  let name = $state(current?.name ?? "");
+  // svelte-ignore state_referenced_locally
+  let icon = $state(current?.icon ?? "");
+  let saved = $state(false);
+  let confirmDelete = $state("");
+  let deleting = $state(false);
+  let leaving = $state(false);
+  let problem = $state<string | null>(null);
+  let deleted = $state<{ id: string; name: string; deletedForGoodAt: number }[]>([]);
+  let removing = $state<{ id: string; message: string } | null>(null);
+
+  const words = (e: unknown) => (e instanceof CoreError ? e.message : String(e));
+
+  async function save(e: Event) {
+    e.preventDefault();
+    try {
+      await client.updateWorkspace(name, icon);
+      saved = true;
+      setTimeout(() => (saved = false), 2000);
+    } catch (err) {
+      problem = words(err);
+    }
+  }
+
+  async function removeHere(w: WorkspaceInfo, force: boolean) {
+    try {
+      await client.removeWorkspace(w.id, force);
+      removing = null;
+    } catch (err) {
+      removing = { id: w.id, message: words(err) };
+    }
+  }
+
+  async function deleteWorkspace() {
+    try {
+      await client.api("DELETE", "ws");
+      deleting = false;
+    } catch (err) {
+      problem = words(err);
+    }
+  }
+
+  async function leave() {
+    try {
+      const me = await client.api<{ members: { user: string; you: boolean }[] }>("GET", "ws/members");
+      const mine = me.members.find((m) => m.you);
+      if (mine) await client.api("DELETE", `ws/members/${mine.user}`);
+      leaving = false;
+    } catch (err) {
+      problem = words(err);
+    }
+  }
+
+  async function restore(id: string) {
+    try {
+      await client.api("POST", `api/v1/workspaces/${id}/restore`);
+      deleted = deleted.filter((d) => d.id !== id);
+    } catch (err) {
+      onerror(err);
+    }
+  }
+
+  onMount(() => {
+    if (signedIn) {
+      client
+        .api<typeof deleted>("GET", "api/v1/workspaces/deleted")
+        .then((d) => (deleted = d ?? []))
+        .catch(() => {});
+    }
+  });
+</script>
+
+<div class="set-group">
+  <h3 class="set-title">This workspace</h3>
+  <form class="set-row workspace-name-row" onsubmit={save}>
+    <div class="set-row-text">
+      <label class="set-label" for="ws-name">Name and icon</label>
+      <span class="set-desc">Everyone in the workspace sees them, on every device.</span>
+    </div>
+    <div class="workspace-name-controls">
+      <WorkspaceMark name={name || "?"} {icon} size={28} />
+      <input id="ws-icon" class="input workspace-icon-input" aria-label="Icon" bind:value={icon} maxlength="8" placeholder="🗂️" />
+      <input id="ws-name" class="input" bind:value={name} maxlength="80" required disabled={!owner} />
+      <button class="btn small" type="submit" disabled={!owner || !name.trim()}>{saved ? "Saved" : "Save"}</button>
+    </div>
+  </form>
+  {#if problem}<p class="form-error" role="alert">{problem}</p>{/if}
+  {#if signedIn && current?.role && current.role !== "owner"}
+    <div class="set-row">
+      <div class="set-row-text">
+        <span class="set-label">Leave {current.name}</span>
+        <span class="set-desc">Your devices delete their copy the next time they sync. An owner can invite you again.</span>
+      </div>
+      {#if leaving}
+        <span class="inline-confirm">
+          <button class="btn small ghost" onclick={() => (leaving = false)}>Cancel</button>
+          <button class="btn small danger solid" onclick={leave}>Leave</button>
+        </span>
+      {:else}
+        <button class="btn small danger" onclick={() => (leaving = true)}>Leave workspace</button>
+      {/if}
+    </div>
+  {/if}
+  {#if signedIn && owner && current?.role}
+    <div class="set-row">
+      <div class="set-row-text">
+        <span class="set-label">Delete {current.name}</span>
+        <span class="set-desc">It goes from everyone's list at once. You can restore it for 30 days; after that it's gone for good.</span>
+      </div>
+      {#if deleting}
+        <span class="inline-confirm">
+          <input class="input" aria-label="Type the workspace's name to delete it" placeholder={current.name} bind:value={confirmDelete} />
+          <button class="btn small ghost" onclick={() => ((deleting = false), (confirmDelete = ""))}>Cancel</button>
+          <button class="btn small danger solid" disabled={confirmDelete !== current.name} onclick={deleteWorkspace}>Delete</button>
+        </span>
+      {:else}
+        <button class="btn small danger" disabled={workspaces.filter((w) => w.here).length < 2} title={workspaces.filter((w) => w.here).length < 2 ? "Make or open another workspace first." : ""} onclick={() => (deleting = true)}>Delete workspace</button>
+      {/if}
+    </div>
+  {/if}
+</div>
+
+{#if workspaces.some((w) => w.here && !w.current)}
+  <div class="set-group">
+    <h3 class="set-title">Also on this device</h3>
+    {#each workspaces.filter((w) => w.here && !w.current) as w (w.id)}
+      <div class="set-row">
+        <div class="set-row-text">
+          <span class="set-label"><WorkspaceMark name={w.name} icon={w.icon} size={16} /> {w.name}</span>
+          <span class="set-desc">Remove this device's copy. It stays {w.role ? "on your server" : "nowhere else: it isn't on a server"}.</span>
+          {#if removing?.id === w.id}<span class="form-error">{removing.message}</span>{/if}
+        </div>
+        {#if removing?.id === w.id}
+          <button class="btn small danger solid" onclick={() => removeHere(w, true)}>Remove anyway</button>
+        {:else}
+          <button class="btn small" onclick={() => removeHere(w, false)}>Remove from this device</button>
+        {/if}
+      </div>
+    {/each}
+  </div>
+{/if}
+
+{#if deleted.length > 0}
+  <div class="set-group">
+    <h3 class="set-title">Deleted workspaces</h3>
+    {#each deleted as d (d.id)}
+      <div class="set-row">
+        <div class="set-row-text">
+          <span class="set-label">{d.name}</span>
+          <span class="set-desc">Deleted for good on {new Date(d.deletedForGoodAt).toLocaleDateString()}.</span>
+        </div>
+        <button class="btn small" onclick={() => restore(d.id)}><Icon name="rotate-ccw" size={14} />Restore</button>
+      </div>
+    {/each}
+  </div>
+{/if}

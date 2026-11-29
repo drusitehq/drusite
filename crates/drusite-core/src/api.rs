@@ -90,6 +90,40 @@ pub enum Command {
     ImportFolder {
         folder: String,
     },
+    /// One call to the server's API, signed as this device: `path` is under `api/v1/`, and
+    /// `ws/…` is the open workspace's. `body` is JSON. Answered with [`Response::Api`] (the
+    /// server's JSON), or [`ErrorCode::Account`] with the server's words. Not in a core
+    /// without a server connection (the adapter answers it).
+    Api {
+        method: String,
+        path: String,
+        body: Option<String>,
+    },
+    /// The workspaces on this device and in the account. Answered with
+    /// [`Response::Workspaces`].
+    ListWorkspaces,
+    /// Makes a new workspace on this device and opens it. Answered with
+    /// [`Response::Workspaces`].
+    CreateWorkspace {
+        name: String,
+        icon: String,
+    },
+    /// Opens another workspace: [`Event::WorkspaceChanged`] follows, at once for one on this
+    /// device, once it arrives for one only on the server.
+    SwitchWorkspace {
+        workspace: drusite_model::WorkspaceId,
+    },
+    /// Renames the open workspace or changes its icon (`None` leaves it).
+    UpdateWorkspace {
+        name: Option<String>,
+        icon: Option<String>,
+    },
+    /// Deletes this device's copy of a workspace (not the open one); it stays on the server.
+    /// Refused while it has unsynced changes, unless `force`.
+    RemoveWorkspace {
+        workspace: drusite_model::WorkspaceId,
+        force: bool,
+    },
     /// A page's versions, newest first, grouped by `window` seconds (0: every change).
     /// Answered with [`Response::History`].
     PageHistory {
@@ -1090,6 +1124,13 @@ pub enum Response {
     History {
         history: crate::history::History,
     },
+    Workspaces {
+        workspaces: Vec<crate::workspaces::WorkspaceInfo>,
+    },
+    /// The server's answer to [`Command::Api`], as JSON text.
+    Api {
+        body: String,
+    },
     Version {
         version: crate::history::VersionView,
     },
@@ -1210,6 +1251,17 @@ pub enum Event {
     /// An open page had to be reloaded from its last saved state (after an internal error).
     /// The editor should replace what it shows with `view`.
     PageReloaded { view: PageView, reason: String },
+    /// Another workspace is open now: everything the UI shows of the old one is gone.
+    WorkspaceChanged {
+        workspace: drusite_model::WorkspaceId,
+    },
+    /// The open workspace isn't this person's any more, so this device deleted its copy:
+    /// `reason` is `removed` (someone removed them) or `deleted` (its owner deleted it).
+    WorkspaceLost { name: String, reason: String },
+    /// The list of workspaces changed (one made, renamed, removed, or the account's listed).
+    WorkspacesChanged {
+        workspaces: Vec<crate::workspaces::WorkspaceInfo>,
+    },
     /// The account or sync status changed.
     AccountChanged { status: AccountStatus },
     /// The settings changed, here or on another device.

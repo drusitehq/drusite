@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Workspaces with other people, against a real server and PostgreSQL: inviting, joining as the
+//! invited address only, roles and the last owner, removal, the invite link, deleting and
+//! restoring, and invitations making accounts when self-signup is off.
+
+#![allow(clippy::unwrap_used, clippy::too_many_lines)]
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use drusite_core::api::Command;
+use drusite_core::{Core, StoreKey};
+use drusite_dpop::SoftwareKey;
+use drusite_model::{UserId, WorkspaceId};
+use drusite_server::app::AppState;
+use drusite_server::auth::session::Method;
+use drusite_server::auth::tokens::{self, NewGrant};
+use serde_json::{Value, json};
+use url::Url;
+
+fn now() -> i64 {
+    time::OffsetDateTime::now_utc().unix_timestamp()
+}
+
+async fn account(state: &AppState, email: &str) -> UserId {
+    let id = UserId::new();
+    sqlx::query("INSERT INTO users (id, email, email_verified) VALUES ($1, $2, true)")
+        .bind(id.as_uuid())
+        .bind(email)
+        .execute(state.db().pool())
+        .await
+        .unwrap();
+    id
+}
+
+struct Device {
+    core: Arc<Mutex<Core>>,
+    key: SoftwareKey,
+    access: String,
+    _dir: tempfile::TempDir,
+}
+
+impl Device {
+    async fn new(state: &AppState, user: UserId) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let core =
+            Core::open(dir.path(), &StoreKey::generate().unwrap(), Box::new(|_| {})).unwrap();
+        let key = SoftwareKey::generate().unwrap();
+        let mut tx = state.db().pool().begin().await.unwrap();
+        let (_, tokens) = tokens::create_grant(
+            state,
+            &mut tx,
+            &NewGrant {
+                user,
+                client_id: "drusite-app",
+                scope: "read write".to_owned(),
+                dpop_jkt: Some(&key.jwk().thumbprint()),
+                method: Method::Password,
+                device_name: "test",
+                resource: None,
+                access: None,
+                client_name: "",
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        Self {
+            core: Arc::new(Mutex::new(core)),
+            key,
+            access: tokens.access_token,
+            _dir: dir,
+        }
+    }
+
+    fn connect(&self, server: &Url) {
+        let core = Arc::clone(&self.core);
+        let server = server.clone();
+        let key = self.key.clone();
+        let access = self.access.clone();
+        tokio::spawn(async move {
+            drusite_core::sync::net::run(core, &server, &access, &key, None, now()).await
+        });
+    }
+
+    fn workspace(&self) -> WorkspaceId {
+        self.core.lock().unwrap().workspace_id()
+    }
+
+    async fn api(
+        &self,
+        server: &Url,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> (u16, Value) {
+        let url = server.join(path).unwrap();
+        let proof =
+            drusite_core::auth::proof(&self.key, method, &url, Some(&self.access), now()).unwrap();
+        let mut request = reqwest::Client::new()
+            .request(method.parse().unwrap(), url)
+            .header("authorization", format!("DPoP {}", self.access))
+            .header("dpop", proof);
+        if let Some(b) = body {
+            request = request.json(&b);
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status().as_u16();
+        (status, response.json().await.unwrap_or(Value::Null))
+    }
+}
+
+/// A browser signed in as `user`, for the join page.
+async fn browser(state: &AppState, user: UserId) -> String {
+    let cookie = drusite_server::auth::session::start(state, user, Method::Password)
+        .await
+        .unwrap();
+    cookie
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+async fn join(server: &Url, cookie: Option<&str>, link: &str, post: bool) -> (u16, Value) {
+    let token = link.rsplit('/').next().unwrap();
+    let url = server.join(&format!("api/v1/join/{token}")).unwrap();
+    let client = reqwest::Client::new();
+    let mut request = if post {
+        client.post(url).json(&json!({}))
+    } else {
+        client.get(url)
+    };
+    if let Some(c) = cookie {
+        request = request.header("cookie", c);
+    }
+    let response = request.send().await.unwrap();
+    let status = response.status().as_u16();
+    (status, response.json().await.unwrap_or(Value::Null))
+}
+
+/// A workspace on the server, owned by ada, named "Work".
+async fn workspace(server: &common::Server, ada: UserId) -> (Device, WorkspaceId) {
+    let mac = Device::new(&server.state, ada).await;
+    mac.core
+        .lock()
+        .unwrap()
+        .handle(Command::UpdateWorkspace {
+            name: Some("Work".into()),
+            icon: None,
+        })
+        .unwrap();
+    mac.connect(&server.url);
+    let ws = mac.workspace();
+    for _ in 0..200 {
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM workspaces WHERE id = $1)")
+                .bind(ws.as_uuid())
+                .fetch_one(server.db.admin.pool())
+                .await
+                .unwrap();
+        if exists {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    (mac, ws)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn invite_join_roles_and_removal() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let ada = account(&server.state, "ada@example.com").await;
+    let (mac, ws) = workspace(&server, ada).await;
+    let base = format!("api/v1/workspaces/{ws}");
+
+    // Ada invites Bob as an editor; the link works once, for Bob's address only.
+    let (status, invited) = mac
+        .api(
+            &server.url,
+            "POST",
+            &format!("{base}/invites"),
+            Some(json!({"emails": ["bob@example.com"], "role": "editor"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{invited}");
+    let link = invited[0]["link"].as_str().unwrap().to_owned();
+    assert!(link.contains("/join/"));
+
+    let (status, info) = join(&server.url, None, &link, false).await;
+    assert_eq!(status, 200);
+    assert_eq!(info["workspace"], "Work");
+    assert_eq!(info["role"], "editor");
+    assert!(info["signedIn"].is_null());
+
+    // Signed in as someone else: refused, saying why.
+    let eve = account(&server.state, "eve@example.com").await;
+    let eve_browser = browser(&server.state, eve).await;
+    let (status, info) = join(&server.url, Some(&eve_browser), &link, true).await;
+    assert_eq!(status, 400, "{info}");
+
+    // Bob joins.
+    let bob = account(&server.state, "bob@example.com").await;
+    let bob_browser = browser(&server.state, bob).await;
+    let (status, info) = join(&server.url, Some(&bob_browser), &link, true).await;
+    assert_eq!(status, 200, "{info}");
+    assert_eq!(info["already"], true);
+    // Once only.
+    let (status, _) = join(&server.url, Some(&bob_browser), &link, true).await;
+    assert_eq!(status, 404);
+
+    // Bob sees the workspace in his list, by name, and the members.
+    let phone = Device::new(&server.state, bob).await;
+    let (_, list) = phone
+        .api(&server.url, "GET", "api/v1/workspaces", None)
+        .await;
+    assert!(
+        list.as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["name"] == "Work" && w["role"] == "editor")
+    );
+    let (status, members) = phone
+        .api(&server.url, "GET", &format!("{base}/members"), None)
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(members["members"].as_array().unwrap().len(), 2);
+    // An editor can't invite unless owners allow it, nor change roles.
+    let (status, _) = phone
+        .api(
+            &server.url,
+            "POST",
+            &format!("{base}/invites"),
+            Some(json!({"emails": ["carol@example.com"], "role": "viewer"})),
+        )
+        .await;
+    assert_eq!(status, 403);
+    let (status, _) = mac
+        .api(
+            &server.url,
+            "PATCH",
+            &format!("{base}/settings"),
+            Some(json!({"editorsCanInvite": true})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    let (status, _) = phone
+        .api(
+            &server.url,
+            "POST",
+            &format!("{base}/invites"),
+            Some(json!({"emails": ["carol@example.com"], "role": "viewer"})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    let (status, _) = phone
+        .api(
+            &server.url,
+            "PATCH",
+            &format!("{base}/members/{}", ada.as_uuid()),
+            Some(json!({"role": "viewer"})),
+        )
+        .await;
+    assert_eq!(status, 403);
+
+    // The last owner can't step down or leave.
+    let (status, body) = mac
+        .api(
+            &server.url,
+            "PATCH",
+            &format!("{base}/members/{}", ada.as_uuid()),
+            Some(json!({"role": "editor"})),
+        )
+        .await;
+    assert_eq!(status, 400, "{body}");
+    let (status, _) = mac
+        .api(
+            &server.url,
+            "DELETE",
+            &format!("{base}/members/{}", ada.as_uuid()),
+            None,
+        )
+        .await;
+    assert_eq!(status, 400);
+
+    // Removed: at once, and the device can find out why.
+    let (status, _) = mac
+        .api(
+            &server.url,
+            "DELETE",
+            &format!("{base}/members/{}", bob.as_uuid()),
+            None,
+        )
+        .await;
+    assert_eq!(status, 200);
+    let (_, state) = phone
+        .api(&server.url, "GET", &format!("{base}/membership"), None)
+        .await;
+    assert_eq!(state["state"], "removed");
+    let (status, _) = phone
+        .api(&server.url, "GET", &format!("{base}/members"), None)
+        .await;
+    assert_eq!(status, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_invite_link_and_deleting_a_workspace() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let ada = account(&server.state, "ada@example.com").await;
+    let (mac, ws) = workspace(&server, ada).await;
+    let base = format!("api/v1/workspaces/{ws}");
+
+    // A link for viewers, only for example.org addresses.
+    let (status, made) = mac
+        .api(
+            &server.url,
+            "POST",
+            &format!("{base}/invite-link"),
+            Some(json!({"role": "viewer", "domains": "@example.org"})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    let link = made["link"].as_str().unwrap().to_owned();
+    let outsider = account(&server.state, "sam@other.test").await;
+    let (status, _) = join(
+        &server.url,
+        Some(&browser(&server.state, outsider).await),
+        &link,
+        true,
+    )
+    .await;
+    assert_eq!(status, 400);
+    let carol = account(&server.state, "carol@example.org").await;
+    let (status, info) = join(
+        &server.url,
+        Some(&browser(&server.state, carol).await),
+        &link,
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{info}");
+    let role: String = sqlx::query_scalar(
+        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
+    )
+    .bind(ws.as_uuid())
+    .bind(carol.as_uuid())
+    .fetch_one(server.db.admin.pool())
+    .await
+    .unwrap();
+    assert_eq!(role, "viewer");
+    // Turned off, it stops working.
+    mac.api(
+        &server.url,
+        "POST",
+        &format!("{base}/invite-link"),
+        Some(json!({"role": null})),
+    )
+    .await;
+    let (status, _) = join(&server.url, None, &link, false).await;
+    assert_eq!(status, 404);
+
+    // Deleted: gone from Carol's list and refused, restorable by the owner for 30 days.
+    let carol_device = Device::new(&server.state, carol).await;
+    let (status, _) = mac.api(&server.url, "DELETE", &base, None).await;
+    assert_eq!(status, 200);
+    let (_, list) = carol_device
+        .api(&server.url, "GET", "api/v1/workspaces", None)
+        .await;
+    assert!(list.as_array().unwrap().is_empty());
+    let (_, state) = carol_device
+        .api(&server.url, "GET", &format!("{base}/membership"), None)
+        .await;
+    assert_eq!(state["state"], "deleted");
+    let (_, deleted) = mac
+        .api(&server.url, "GET", "api/v1/workspaces/deleted", None)
+        .await;
+    assert_eq!(deleted[0]["name"], "Work");
+    let (status, _) = mac
+        .api(&server.url, "POST", &format!("{base}/restore"), None)
+        .await;
+    assert_eq!(status, 200);
+    let (_, list) = carol_device
+        .api(&server.url, "GET", "api/v1/workspaces", None)
+        .await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // Purged only after 30 days.
+    sqlx::query("UPDATE workspaces SET deleting_at = now() - interval '31 days' WHERE id = $1")
+        .bind(ws.as_uuid())
+        .execute(server.db.admin.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        drusite_server::members::purge(&server.state).await.unwrap(),
+        1
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_invitation_makes_an_account_when_self_signup_is_off() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let ada = account(&server.state, "ada@example.com").await;
+    let (mac, ws) = workspace(&server, ada).await;
+    let signup = |email: &'static str| {
+        let url = server.url.join("api/v1/auth/password/signup").unwrap();
+        async move {
+            reqwest::Client::new()
+                .post(url)
+                .json(&json!({"email": email, "name": "", "password": "correct horse battery staple 9"}))
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .as_u16()
+        }
+    };
+    assert_eq!(signup("dan@example.com").await, 403, "self-signup is off");
+    mac.api(
+        &server.url,
+        "POST",
+        &format!("api/v1/workspaces/{ws}/invites"),
+        Some(json!({"emails": ["dan@example.com"], "role": "viewer"})),
+    )
+    .await;
+    assert_ne!(signup("dan@example.com").await, 403, "invited, so allowed");
+}

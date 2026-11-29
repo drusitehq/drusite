@@ -71,6 +71,11 @@ async function request(method: string, path: string, body?: unknown, accept = "a
   return response;
 }
 
+/** One call to the server's API, signed by this browser's session. */
+export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+  return json<T>(method, path, body);
+}
+
 async function json<T>(method: string, path: string, body?: unknown): Promise<T> {
   const r = await request(method, path, body);
   const text = await r.text();

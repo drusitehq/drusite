@@ -64,8 +64,10 @@ fn context(doc: Uuid, seq: i64, snapshot: bool) -> Vec<u8> {
 
 /// The user's role in a workspace, read through row-level security.
 pub async fn role(conn: &mut PgConnection, ws: Uuid) -> Result<Option<Role>, DocError> {
+    // A workspace its owner deleted is nobody's any more, until it's restored.
     let role: Option<String> = sqlx::query_scalar(
-        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = drusite_user_id()",
+        "SELECT m.role FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+         WHERE m.workspace_id = $1 AND m.user_id = drusite_user_id() AND w.deleting_at IS NULL",
     )
     .bind(ws)
     .fetch_optional(&mut *conn)
@@ -697,13 +699,39 @@ pub async fn load(
 pub async fn workspaces(state: &AppState, user: UserId) -> Result<Vec<(Uuid, String)>, DocError> {
     let mut tx = state.db().as_user(user).await?;
     let rows = sqlx::query_as(
-        "SELECT workspace_id, role FROM workspace_members WHERE user_id = drusite_user_id()
-         ORDER BY added_at",
+        "SELECT m.workspace_id, m.role FROM workspace_members m
+         JOIN workspaces w ON w.id = m.workspace_id
+         WHERE m.user_id = drusite_user_id() AND w.deleting_at IS NULL
+         ORDER BY m.added_at",
     )
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
     Ok(rows)
+}
+
+/// A workspace's name, read from its workspace document's settings ("Personal" when it was
+/// never named, as the apps say); empty when the document isn't on the server yet.
+pub async fn workspace_name(state: &AppState, user: UserId, ws: Uuid) -> Result<String, DocError> {
+    let mut tx = state.db().as_user(user).await?;
+    let opened = load(state, &mut tx, ws).await?;
+    tx.commit().await?;
+    let Some(opened) = opened else {
+        return Ok(String::new());
+    };
+    let doc = drusite_crdt::Workspace::load_all(&opened.parts())
+        .map_err(|e| DocError::Invalid(e.to_string()))?;
+    let name = doc
+        .settings()
+        .map_err(|e| DocError::Invalid(e.to_string()))?
+        .into_iter()
+        .find_map(|(k, v)| match v {
+            drusite_crdt::SettingValue::Text(t) if k == "workspaceName" => Some(t),
+            _ => None,
+        })
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| "Personal".to_owned());
+    Ok(name)
 }
 
 /// Folds a document's log into one snapshot and drops the updates it covers. Runs as the

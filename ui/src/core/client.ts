@@ -41,6 +41,8 @@ import type {
   TrashItem,
   History,
   VersionView,
+  WorkspaceId,
+  WorkspaceInfo,
   Template,
   Schema,
   ViewResult,
@@ -212,6 +214,40 @@ export class CoreClient {
 
   async restorePage(page: PageId): Promise<void> {
     await this.call({ type: "restorePage", page }, "done");
+  }
+
+  /** The workspaces on this device and in the account. */
+  async listWorkspaces(): Promise<WorkspaceInfo[]> {
+    return (await this.call({ type: "listWorkspaces" }, "workspaces")).workspaces;
+  }
+
+  /** Makes a new workspace here and opens it. */
+  async createWorkspace(name: string, icon: string): Promise<WorkspaceInfo[]> {
+    return (await this.call({ type: "createWorkspace", name, icon }, "workspaces")).workspaces;
+  }
+
+  /** Opens another workspace; `workspaceChanged` follows. */
+  async switchWorkspace(workspace: WorkspaceId): Promise<void> {
+    await this.call({ type: "switchWorkspace", workspace }, "done");
+  }
+
+  /** Renames the open workspace or changes its icon (`null` leaves it). */
+  async updateWorkspace(name: string | null, icon: string | null): Promise<void> {
+    await this.call({ type: "updateWorkspace", name, icon }, "done");
+  }
+
+  /** Deletes this device's copy of a workspace (not the open one). */
+  async removeWorkspace(workspace: WorkspaceId, force: boolean): Promise<void> {
+    await this.call({ type: "removeWorkspace", workspace, force }, "done");
+  }
+
+  /**
+   * One call to the server's API, as this device: `path` is under `api/v1/`, and `ws/…` is the
+   * open workspace's. Answers the server's JSON.
+   */
+  async api<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
+    const out = await this.call({ type: "api", method, path, body: body === undefined ? null : JSON.stringify(body) }, "api");
+    return JSON.parse(out.body || "null") as T;
   }
 
   /** A page's versions, newest first, grouped by `window` seconds (0: every change). */

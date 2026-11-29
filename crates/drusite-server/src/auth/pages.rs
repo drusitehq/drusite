@@ -23,6 +23,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/account", get(page))
         .route("/auth/magic", get(page))
         .route("/auth/recover", get(page))
+        .route("/join/{token}", get(page))
         .route(
             "/assets/signin.js",
             get(|| async { asset(JS, "text/javascript; charset=utf-8") }),

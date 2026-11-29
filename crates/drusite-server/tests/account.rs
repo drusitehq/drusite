@@ -320,7 +320,7 @@ async fn a_device_signed_out_from_the_server_says_so() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_device_with_its_own_notes_doesnt_take_another_workspace() {
+async fn a_device_with_its_own_notes_adds_them_as_another_workspace() {
     let Some(server) = common::serve(&password_server()).await else {
         return;
     };
@@ -329,19 +329,29 @@ async fn a_device_with_its_own_notes_doesnt_take_another_workspace() {
     mac.sign_in(&server.url, "ada@example.com", true).await;
     mac.wait_for(SyncPhase::Online).await;
 
+    // Another device with notes of its own: they become the account's second workspace, rather
+    // than replacing or merging with the Mac's.
     let mut other = Device::new();
     other.create_page("Somewhere else");
     other.sign_in(&server.url, "ada@example.com", false).await;
-    let status = other.wait_for(SyncPhase::Failed).await;
-    assert!(
-        status
-            .message
-            .as_deref()
-            .is_some_and(|m| m.contains("can't merge")),
-        "{status:?}"
-    );
+    other.wait_for(SyncPhase::Online).await;
     assert_eq!(other.titles(), ["Somewhere else"]);
     assert_eq!(mac.titles(), ["From the Mac"]);
+    let mut workspaces = 0;
+    for _ in 0..200 {
+        workspaces = sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM workspace_members m JOIN users u ON u.id = m.user_id
+             WHERE u.email = 'ada@example.com'",
+        )
+        .fetch_one(server.db.admin.pool())
+        .await
+        .unwrap();
+        if workspaces == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(workspaces, 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]

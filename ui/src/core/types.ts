@@ -402,6 +402,35 @@ export type Command =
  */
 { type: "importFolder"; folder: string } | 
 /**
+ *  One call to the server's API, signed as this device: `path` is under `api/v1/`, and
+ *  `ws/…` is the open workspace's. `body` is JSON. Answered with [`Response::Api`] (the
+ *  server's JSON), or [`ErrorCode::Account`] with the server's words. Not in a core
+ *  without a server connection (the adapter answers it).
+ */
+{ type: "api"; method: string; path: string; body: string | null } | 
+/**
+ *  The workspaces on this device and in the account. Answered with
+ *  [`Response::Workspaces`].
+ */
+{ type: "listWorkspaces" } | 
+/**
+ *  Makes a new workspace on this device and opens it. Answered with
+ *  [`Response::Workspaces`].
+ */
+{ type: "createWorkspace"; name: string; icon: string } | 
+/**
+ *  Opens another workspace: [`Event::WorkspaceChanged`] follows, at once for one on this
+ *  device, once it arrives for one only on the server.
+ */
+{ type: "switchWorkspace"; workspace: WorkspaceId } | 
+/**  Renames the open workspace or changes its icon (`None` leaves it). */
+{ type: "updateWorkspace"; name: string | null; icon: string | null } | 
+/**
+ *  Deletes this device's copy of a workspace (not the open one); it stays on the server.
+ *  Refused while it has unsynced changes, unless `force`.
+ */
+{ type: "removeWorkspace"; workspace: WorkspaceId; force: boolean } | 
+/**
  *  A page's versions, newest first, grouped by `window` seconds (0: every change).
  *  Answered with [`Response::History`].
  */
@@ -777,6 +806,15 @@ export type Event =
  *  The editor should replace what it shows with `view`.
  */
 { type: "pageReloaded"; view: PageView; reason: string } | 
+/**  Another workspace is open now: everything the UI shows of the old one is gone. */
+{ type: "workspaceChanged"; workspace: WorkspaceId } | 
+/**
+ *  The open workspace isn't this person's any more, so this device deleted its copy:
+ *  `reason` is `removed` (someone removed them) or `deleted` (its owner deleted it).
+ */
+{ type: "workspaceLost"; name: string; reason: string } | 
+/**  The list of workspaces changed (one made, renamed, removed, or the account's listed). */
+{ type: "workspacesChanged"; workspaces: WorkspaceInfo[] } | 
 /**  The account or sync status changed. */
 { type: "accountChanged"; status: AccountStatus } | 
 /**  The settings changed, here or on another device. */
@@ -1077,7 +1115,9 @@ export type RelativeDay = "today" | "tomorrow" | "yesterday" | "oneWeekAgo" | "o
 /**  The core's answer to a [`Command`]. */
 export type Response = { type: "pages"; pages: PageInfo[] } | { type: "pageCreated"; page: PageInfo } | { type: "opened"; view: PageView } | { type: "edited"; outcome: EditOutcome } | { type: "account"; status: AccountStatus } | 
 /**  The journal entry for a day; `created` when it was made just now. */
-{ type: "journalDay"; page: PageInfo; created: boolean } | { type: "settings"; settings: Settings } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "history"; history: History } | { type: "version"; version: VersionView } | { type: "attachment"; kind: BlockKind } | 
+{ type: "journalDay"; page: PageInfo; created: boolean } | { type: "settings"; settings: Settings } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "history"; history: History } | { type: "workspaces"; workspaces: WorkspaceInfo[] } | 
+/**  The server's answer to [`Command::Api`], as JSON text. */
+{ type: "api"; body: string } | { type: "version"; version: VersionView } | { type: "attachment"; kind: BlockKind } | 
 /**  A file, in base64. */
 { type: "attachmentData"; data: string } | { type: "bridge"; status: BridgeStatus } | { type: "imported"; report: ImportReport } | { type: "agents"; local: LocalAgents; tokens: AgentToken[]; 
 /**  Newest first. */
@@ -1374,4 +1414,28 @@ export type ViewResult = {
 export type ViewSort = {
 	property: string,
 	descending: boolean,
+};
+
+/**
+ *  A workspace: one page tree and the pages in it.
+ * 
+ *  Serialized as the UUID's hyphenated string.
+ */
+export type WorkspaceId = string;
+
+/**  A workspace, as the switcher lists it. */
+export type WorkspaceInfo = {
+	id: WorkspaceId,
+	name: string,
+	/**  An emoji, or empty for the name's first letter. */
+	icon: string,
+	/**
+	 *  `owner`, `editor` or `viewer`, as the server last said; `None` for a workspace only on
+	 *  this device.
+	 */
+	role: string | null,
+	/**  This device has it. */
+	here: boolean,
+	/**  It's the one open. */
+	current: boolean,
 };

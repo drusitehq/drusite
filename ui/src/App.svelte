@@ -4,7 +4,7 @@
 
   import mark from "./assets/mark-64.png";
   import type { CoreClient } from "./core/client";
-  import type { AccountStatus, BlockId, PageId, PageInfo, SearchHit, Settings } from "./core/types";
+  import type { AccountStatus, BlockId, PageId, PageInfo, SearchHit, Settings, WorkspaceInfo } from "./core/types";
   import { setAttachmentClient } from "./editor/attachments";
   import { setQueryHost } from "./editor/query";
   import { today } from "./journal/dates";
@@ -16,6 +16,8 @@
   import PageEditor from "./lib/PageEditor.svelte";
   import OutlineSheet from "./lib/OutlineSheet.svelte";
   import VersionHistory from "./lib/history/VersionHistory.svelte";
+  import Switcher from "./lib/workspaces/Switcher.svelte";
+  import NewWorkspace from "./lib/workspaces/NewWorkspace.svelte";
   import { outlineInMenu } from "./lib/outline-state.svelte";
   import PageTree from "./lib/PageTree.svelte";
   import SearchPalette from "./lib/Search.svelte";
@@ -52,6 +54,13 @@
   let showSearch = $state(false);
   let showTrash = $state(false);
   let showOutline = $state(false);
+  let workspaces = $state<WorkspaceInfo[]>([]);
+  let newWorkspace = $state(false);
+  /** The workspace that went away from this device, to say so once. */
+  let lost = $state<{ name: string; reason: string } | null>(null);
+  /** After switching: the page to open once the new workspace's pages arrive. */
+  let reopen: string | null = null;
+  const currentWorkspace = $derived(workspaces.find((w) => w.current) ?? null);
   let showHistory = $state<PageId | null>(null);
   /** The toast after a restore, with Undo (another restore, to the version before it). */
   let restored = $state<{ page: PageId; when: string; undo: string | null } | null>(null);
@@ -211,6 +220,15 @@
         // With none left, nothing is open. And pages arriving while none is open (another
         // device's, or restored from the trash) open the first, unless a page made here opens itself.
         const gone = current !== null && !pages.some((p) => p.id === current);
+        // Just switched workspace: back to the page last open in it.
+        if (reopen !== null) {
+          const again = pages.find((p) => p.id === reopen);
+          reopen = null;
+          if (again) {
+            select(again.id, "replace");
+            return;
+          }
+        }
         if (gone || (current === null && loaded && making === 0)) {
           const first = pages[0];
           if (first) select(first.id, "replace");
@@ -218,6 +236,16 @@
         }
       }
       if (event.type === "accountChanged") account = event.status;
+      if (event.type === "workspacesChanged") workspaces = event.workspaces;
+      if (event.type === "workspaceChanged") {
+        // Each workspace remembers its own last page on this device.
+        if (current) localStorage.setItem(`${LAST}.${currentWorkspace?.id ?? ""}`, current);
+        reopen = localStorage.getItem(`${LAST}.${event.workspace}`);
+        journals = false;
+        showHistory = null;
+        void client.listWorkspaces().then((w) => (workspaces = w), show);
+      }
+      if (event.type === "workspaceLost") lost = { name: event.name, reason: event.reason };
       if (event.type === "settingsChanged") settings = event.settings;
     });
     setQueryHost({ client, open: (id) => select(id), pages: () => pages });
@@ -225,6 +253,7 @@
     (async () => {
       try {
         account = await client.accountStatus();
+        workspaces = await client.listWorkspaces().catch(() => []);
         settings = await client.settings();
         pages = await client.listPages();
         // A new install opens on a blank page, so there's somewhere to type. A workspace that
@@ -547,10 +576,20 @@
 >
   <aside class="sidebar" aria-label="Sidebar">
     <div class="sidebar-head">
-      <div class="workspace">
-        <img class="workspace-mark" src={mark} alt="" width="20" height="20" />
-        <span class="workspace-name">Drusite</span>
-      </div>
+      {#if workspaces.length > 0}
+        <Switcher
+          {client}
+          {workspaces}
+          onnew={() => ((drawer = false), (newWorkspace = true))}
+          onsettings={() => ((drawer = false), (settingsAt = "workspace"))}
+          onerror={show}
+        />
+      {:else}
+        <div class="workspace">
+          <img class="workspace-mark" src={mark} alt="" width="20" height="20" />
+          <span class="workspace-name">Drusite</span>
+        </div>
+      {/if}
       <button class="icon-btn sidebar-collapse" aria-label="Close sidebar" title="Close sidebar (⌘\)" onclick={() => (drawer ? (drawer = false) : toggleSidebar())}>
         <Icon name="panel-left-close" />
       </button>
@@ -848,6 +887,19 @@
     {#if restored.undo}<button class="toast-action" onclick={undoRestore}>Undo</button>{/if}
   </div>
 {/if}
+{#if newWorkspace}
+  <NewWorkspace {client} onclose={() => (newWorkspace = false)} />
+{/if}
+{#if lost}
+  <div class="toast" role="status">
+    <Icon name="info" />
+    <span class="toast-text">
+      {lost.reason === "deleted" ? `${lost.name} was deleted by its owner` : `You were removed from ${lost.name}`}, so this device deleted
+      its copy.
+    </span>
+    <button class="toast-action" onclick={() => (lost = null)}>OK</button>
+  </div>
+{/if}
 {#if showOutline}
   <OutlineSheet onclose={() => (showOutline = false)} />
 {/if}
@@ -870,6 +922,7 @@
     {settings}
     {pages}
     {account}
+    {workspaces}
     section={settingsAt}
     onsection={(s) => (settingsAt = s)}
     onclose={() => (settingsAt = null)}

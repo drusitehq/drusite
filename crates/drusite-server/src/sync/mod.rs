@@ -66,6 +66,13 @@ impl Hub {
         self.tx.subscribe()
     }
 
+    /// Someone's memberships changed (added, removed, a new role, a page shared or taken
+    /// away): their connections, on every node, close so their devices reconnect and see it.
+    /// Announced like a document, under the user's ID, which no document has.
+    pub fn membership_changed(&self, user: drusite_model::UserId) {
+        let _ = self.tx.send(*user.as_uuid());
+    }
+
     fn announce(&self, doc: Uuid) {
         // No receivers is fine: nobody on this node has the document open.
         let _ = self.tx.send(doc);
@@ -135,6 +142,8 @@ pub fn spawn_compactor(state: AppState) -> tokio::task::JoinHandle<()> {
 struct WorkspaceInfo {
     id: Uuid,
     role: String,
+    /// Its name, as its workspace document says ("Personal" when it was never named).
+    name: String,
 }
 
 /// `GET /api/v1/workspaces`: the signed-in account's workspaces, so a new device syncs the
@@ -146,11 +155,14 @@ async fn workspaces(
     let list = store::workspaces(&state, auth.user)
         .await
         .map_err(|e| AuthError::internal(anyhow::anyhow!("{e}")))?;
-    Ok(Json(
-        list.into_iter()
-            .map(|(id, role)| WorkspaceInfo { id, role })
-            .collect(),
-    ))
+    let mut out = Vec::with_capacity(list.len());
+    for (id, role) in list {
+        let name = store::workspace_name(&state, auth.user, id)
+            .await
+            .unwrap_or_default();
+        out.push(WorkspaceInfo { id, role, name });
+    }
+    Ok(Json(out))
 }
 
 pub const SYNC_PATH: &str = "/api/v1/sync";

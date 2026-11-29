@@ -113,6 +113,63 @@ pub struct Config {
     pub publish: PublishConfig,
     #[serde(default)]
     pub web: WebConfig,
+    #[serde(default)]
+    pub workspaces: WorkspacesConfig,
+    #[serde(default)]
+    pub analytics: AnalyticsConfig,
+}
+
+/// Workspaces with other people.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspacesConfig {
+    /// An invitation lets its email make an account, with any login method this server has on,
+    /// even when `[auth] self_signup` is off. On unless set.
+    #[serde(default = "yes")]
+    pub invites_create_accounts: bool,
+    /// Pages can be shared with guests (people outside the workspace). Each workspace's owners
+    /// can turn it off for theirs; off here, it's off for every workspace. On unless set.
+    #[serde(default = "yes")]
+    pub guests: bool,
+}
+
+impl Default for WorkspacesConfig {
+    fn default() -> Self {
+        Self {
+            invites_create_accounts: true,
+            guests: true,
+        }
+    }
+}
+
+/// Page analytics: views counted per page per day, and who viewed (for those who allow it).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnalyticsConfig {
+    /// Count views. Off, nothing is recorded, the apps hide Analytics, and what was recorded is
+    /// deleted. On unless set.
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// Count views of published pages, as a number per day and nothing else. On unless set.
+    #[serde(default = "yes")]
+    pub count_public_views: bool,
+    /// How long daily counts are kept.
+    #[serde(default = "default_analytics_days")]
+    pub keep_days: u32,
+}
+
+impl Default for AnalyticsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            count_public_views: true,
+            keep_days: default_analytics_days(),
+        }
+    }
+}
+
+const fn default_analytics_days() -> u32 {
+    365
 }
 
 /// The browser version: the app itself, served from this server at `/`, signing in through it

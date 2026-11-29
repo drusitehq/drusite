@@ -1,0 +1,90 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- The workspace switcher, at the top of the sidebar: the open workspace, and a menu of the
+     others, New workspace and Workspace settings. ⌘⇧1–9 open the first nine. -->
+<script lang="ts">
+  import { onMount } from "svelte";
+
+  import type { CoreClient } from "../../core/client";
+  import type { WorkspaceInfo } from "../../core/types";
+  import Icon from "../ui/Icon.svelte";
+  import Menu, { type MenuItem } from "../ui/Menu.svelte";
+  import WorkspaceMark from "./WorkspaceMark.svelte";
+
+  let {
+    client,
+    workspaces,
+    onnew,
+    onsettings,
+    onerror,
+  }: {
+    client: CoreClient;
+    workspaces: WorkspaceInfo[];
+    onnew: () => void;
+    onsettings: () => void;
+    onerror: (e: unknown) => void;
+  } = $props();
+
+  let anchor = $state<HTMLElement | null>(null);
+  /** A workspace being fetched from the server. */
+  let opening = $state<string | null>(null);
+
+  const current = $derived(workspaces.find((w) => w.current) ?? null);
+  const ROLES: Record<string, string> = { owner: "", editor: "Editor", viewer: "Viewer" };
+
+  async function open(w: WorkspaceInfo) {
+    if (w.current) return;
+    if (!w.here) opening = w.id;
+    try {
+      await client.switchWorkspace(w.id);
+    } catch (e) {
+      opening = null;
+      onerror(e);
+    }
+  }
+
+  $effect(() => {
+    if (opening && workspaces.find((w) => w.id === opening)?.current) opening = null;
+  });
+
+  function items(): MenuItem[] {
+    return [
+      ...workspaces.map((w, i) => ({
+        label: w.id === opening ? `${w.name} (opening…)` : w.name,
+        icon: w.current ? ("check" as const) : ("building-2" as const),
+        hint: [w.role ? (ROLES[w.role] ?? "") : "", i < 9 ? `⌘⇧${i + 1}` : ""].filter(Boolean).join("  "),
+        run: () => void open(w),
+      })),
+      { label: "New workspace", icon: "plus" as const, group: true, run: onnew },
+      { label: "Workspace settings", icon: "settings" as const, run: onsettings },
+    ];
+  }
+
+  onMount(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey) return;
+      const n = Number(e.code.replace("Digit", ""));
+      if (!Number.isInteger(n) || n < 1 || n > 9) return;
+      const w = workspaces[n - 1];
+      if (!w) return;
+      e.preventDefault();
+      void open(w);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+</script>
+
+<button
+  class="workspace workspace-switcher"
+  aria-haspopup="menu"
+  aria-expanded={anchor !== null}
+  aria-label="Workspace: {current?.name ?? 'Drusite'}"
+  onclick={(e) => (anchor = anchor ? null : e.currentTarget)}
+>
+  <WorkspaceMark name={current?.name ?? "Drusite"} icon={current?.icon ?? ""} />
+  <span class="workspace-name">{current?.name ?? "Drusite"}</span>
+  <Icon name="chevrons-up-down" size={14} />
+</button>
+{#if anchor}
+  <Menu {anchor} label="Workspaces" wide items={items()} onclose={() => (anchor = null)} />
+{/if}

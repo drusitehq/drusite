@@ -575,6 +575,14 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
             emit(&state.handle, Event::AiChanged);
             Ok(Response::Done)
         }
+        Command::Api { method, path, body } => Ok(Response::Api {
+            body: ready
+                .supervisor
+                .api(&method, &path, body.as_deref())
+                .await
+                .map_err(account_error)?
+                .to_string(),
+        }),
         Command::CancelAsk { request } => {
             Supervisor::cancel_ask(&request);
             Ok(Response::Done)

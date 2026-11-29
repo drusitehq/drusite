@@ -6,13 +6,15 @@
 <script lang="ts" module>
   import type { IconName } from "./icons/icons";
 
-  export type Section = "account" | "appearance" | "journal" | "markdown" | "import" | "ai" | "agents";
+  export type Section = "account" | "appearance" | "workspace" | "members" | "journal" | "markdown" | "import" | "ai" | "agents";
   /** Where Settings opens: a section, or "home" (the first section on desktops, the list on phones). */
   export type Opening = Section | "home";
 
   const SECTIONS: { id: Section; label: string; icon: IconName; group: string; desc: string }[] = [
     { id: "account", label: "Account & sync", icon: "user-round", group: "Account", desc: "The server this device syncs your notes with." },
     { id: "appearance", label: "Appearance", icon: "palette", group: "Account", desc: "How Drusite looks on this device." },
+    { id: "workspace", label: "General", icon: "building-2", group: "Workspace", desc: "This workspace's name, and the workspaces on this device." },
+    { id: "members", label: "Members", icon: "users", group: "Workspace", desc: "Who's in this workspace, and inviting people." },
     {
       id: "journal",
       label: "Journal",
@@ -32,7 +34,9 @@
 
   import type { CoreClient } from "../core/client";
   import { setThemeChoice, themeChoice, type ThemeChoice } from "../core/theme";
-  import type { AccountStatus, BridgeRound, BridgeStatus, PageId, PageInfo, Setting, Settings } from "../core/types";
+  import type { AccountStatus, BridgeRound, BridgeStatus, PageId, PageInfo, Setting, Settings, WorkspaceInfo } from "../core/types";
+  import General from "./workspaces/General.svelte";
+  import Members from "./workspaces/Members.svelte";
   import { WEEKDAYS } from "../journal/dates";
   import Account from "./Account.svelte";
   import Agents from "./Agents.svelte";
@@ -50,6 +54,7 @@
     settings,
     pages,
     account,
+    workspaces = [],
     section,
     onsection,
     onclose,
@@ -60,6 +65,7 @@
     settings: Settings;
     pages: PageInfo[];
     account: AccountStatus;
+    workspaces?: WorkspaceInfo[];
     section: Opening;
     onsection: (s: Opening) => void;
     onclose: () => void;
@@ -359,6 +365,10 @@
           </div>
         </div>
         {/if}
+      {:else if current === "workspace"}
+        <General {client} {account} {workspaces} {onerror} />
+      {:else if current === "members"}
+        <Members {client} {account} name={workspaces.find((w) => w.current)?.name ?? "this workspace"} />
       {:else if current === "ai"}
         <Ai {client} {onerror} />
       {:else if current === "agents"}
