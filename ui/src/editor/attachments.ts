@@ -146,7 +146,21 @@ export function attachmentView(node: Node, setAttrs: (n: Node) => void, dom: HTM
     if (key === current) return;
     current = key;
     shown.replaceChildren();
-    if (kind.mime.startsWith("image/")) {
+    if (kind.mime.startsWith("audio/") || (kind.mime.startsWith("video/") && /\.(mp4|mov|m4v|webm)$/i.test(kind.name))) {
+      // A recording (a meeting's, say): a player, and its name.
+      const audio = document.createElement("audio");
+      audio.className = "attachment-audio";
+      audio.controls = true;
+      audio.preload = "metadata";
+      const name = document.createElement("span");
+      name.className = "attachment-audio-name";
+      name.textContent = kind.name;
+      shown.append(audio, name);
+      attachmentUrl(kind.blob, kind.mime).then(
+        (url) => (audio.src = url),
+        () => shown.classList.add("attachment-missing"),
+      );
+    } else if (kind.mime.startsWith("image/")) {
       const img = document.createElement("img");
       img.alt = kind.name;
       img.className = "attachment-image";

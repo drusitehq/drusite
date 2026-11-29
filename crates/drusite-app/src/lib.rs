@@ -278,6 +278,16 @@ impl Ready {
     }
 }
 
+/// Meetings being transcribed on this device, and how to stop each.
+fn meetings_running() -> &'static Mutex<
+    std::collections::HashMap<drusite_model::PageId, Arc<std::sync::atomic::AtomicBool>>,
+> {
+    static RUNNING: std::sync::OnceLock<
+        Mutex<std::collections::HashMap<drusite_model::PageId, Arc<std::sync::atomic::AtomicBool>>>,
+    > = std::sync::OnceLock::new();
+    RUNNING.get_or_init(Mutex::default)
+}
+
 /// The whole Core API, as one IPC command.
 #[tauri::command]
 async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Response, ApiError> {
@@ -373,6 +383,83 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
                 None => ready.supervisor.ask(q, on_update).await,
             }
             .map_err(account_error)?;
+            Ok(Response::Done)
+        }
+        Command::TranscribeMeeting {
+            page,
+            blob,
+            name,
+            mime,
+            transcription,
+            summaries,
+            language,
+        } => {
+            let device = |m: &str| m.starts_with("device:");
+            match (device(&transcription), device(&summaries)) {
+                // Both here: this device transcribes, and the app has to stay open.
+                (true, true) => {
+                    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    meetings_running()
+                        .lock()
+                        .map_err(|_| internal("meetings lock"))?
+                        .insert(page, Arc::clone(&stop));
+                    let core = Arc::clone(&ready.core);
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(error) = drusite_core::ai::transcribe_meeting(
+                            core,
+                            page,
+                            blob,
+                            name,
+                            mime,
+                            transcription,
+                            summaries,
+                            language,
+                            stop,
+                        )
+                        .await
+                        {
+                            eprintln!("transcribing a meeting here: {}", error.message);
+                        }
+                        if let Ok(mut running) = meetings_running().lock() {
+                            running.remove(&page);
+                        }
+                    });
+                }
+                (false, false) => ready
+                    .supervisor
+                    .transcribe_meeting(
+                        page,
+                        &blob,
+                        &name,
+                        &mime,
+                        &transcription,
+                        &summaries,
+                        language.as_deref(),
+                    )
+                    .await
+                    .map_err(account_error)?,
+                _ => {
+                    return Err(ApiError::new(
+                        ErrorCode::Invalid,
+                        "Choose both models from this device, or both from your server or account: they run in the same place.",
+                    ));
+                }
+            }
+            Ok(Response::Done)
+        }
+        Command::StopMeeting { page } => {
+            let here = meetings_running()
+                .lock()
+                .map_err(|_| internal("meetings lock"))?
+                .remove(&page);
+            match here {
+                Some(stop) => stop.store(true, std::sync::atomic::Ordering::SeqCst),
+                None => ready
+                    .supervisor
+                    .stop_meeting(page)
+                    .await
+                    .map_err(account_error)?,
+            }
             Ok(Response::Done)
         }
         Command::AccountAi => Ok(Response::AccountAi {

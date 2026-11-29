@@ -545,3 +545,84 @@
 .phone-toolbar.away {
   display: none;
 }
+
+/* ---- A meeting's tabs: Summary, Notes, Transcript (`blocks.ts`) ----
+   The first tab draws the bar for all three; the others draw nothing. The tab shown has its
+   blocks flush under the bar, as a page's would be. */
+.editor .meeting-tab-hidden {
+  display: none;
+}
+
+.editor .meeting-tabs-head {
+  margin: var(--space-2) 0 var(--space-3);
+}
+
+.editor .meeting-tabs {
+  display: flex;
+  gap: var(--space-1);
+  user-select: none;
+}
+
+.editor .meeting-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-full);
+  color: var(--text-2);
+  font-size: var(--text-md);
+  font-weight: 500;
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+
+.editor .meeting-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.editor .meeting-tab[aria-selected="true"] {
+  background: var(--bg-subtle);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.editor .meeting-tab .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.editor .meeting-body[data-indent="1"] { margin-left: 0; }
+.editor .meeting-body[data-indent="2"] { margin-left: 26px; }
+.editor .meeting-body[data-indent="3"] { margin-left: 52px; }
+.editor .meeting-body[data-indent="4"] { margin-left: 78px; }
+.editor .meeting-body[data-indent="5"] { margin-left: 104px; }
+.editor .meeting-body[data-indent="6"] { margin-left: 130px; }
+.editor .meeting-body[data-indent="7"] { margin-left: 156px; }
+.editor .meeting-body[data-indent="8"] { margin-left: 182px; }
+
+@media (pointer: coarse) {
+  .editor .meeting-tab {
+    height: 40px;
+  }
+}
+
+/* A recording: the player, and its name under it. */
+.editor .attachment-audio {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  height: 40px;
+}
+
+.editor .attachment-audio-name {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+/* A time in a meeting's transcript plays the recording from there. */
+.editor .meeting-body code {
+  cursor: pointer;
+}

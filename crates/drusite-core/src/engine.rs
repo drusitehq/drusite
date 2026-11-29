@@ -381,6 +381,26 @@ impl Core {
                 ErrorCode::Unsupported,
                 "Ask your notes needs a Drusite server, through the app",
             )),
+            Command::StartMeeting { title, at } => Ok(Response::MeetingStarted {
+                page: self.start_meeting(&title, at)?,
+            }),
+            Command::AttachMeetingAudio {
+                page,
+                name,
+                mime,
+                data,
+            } => Ok(Response::Attachment {
+                kind: self.attach_meeting_audio(page, &name, &mime, &data)?,
+            }),
+            Command::SetMeetingStatus { page, status } => {
+                self.set_meeting_status(page, status.as_deref())?;
+                Ok(Response::Done)
+            }
+            // Transcribing goes to the server, or to a model on this device, through the app.
+            Command::TranscribeMeeting { .. } | Command::StopMeeting { .. } => Err(ApiError::new(
+                ErrorCode::Unsupported,
+                "Sign in to a Drusite server to transcribe meetings.",
+            )),
             Command::LocalShare { page } => Ok(Response::Share {
                 share: self.local_share(page)?,
             }),

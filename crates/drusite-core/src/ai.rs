@@ -371,6 +371,158 @@ impl Core {
     }
 }
 
+/// Transcribes and summarises a meeting with models kept on this device, then writes the
+/// notes into its page. Progress goes into the meeting's row; `stop` ends it early.
+#[allow(clippy::too_many_arguments)]
+pub async fn transcribe_meeting(
+    core: SharedCore,
+    page: drusite_model::PageId,
+    blob: String,
+    name: String,
+    mime: String,
+    transcription: String,
+    summaries: String,
+    language: Option<String>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+) -> Result<(), ApiError> {
+    use drusite_ai::meeting::{self, Recording};
+    use std::sync::atomic::Ordering;
+
+    let status = |core: &SharedCore, text: &str| {
+        if let Ok(mut c) = core.lock() {
+            let _ = c.set_meeting_status(page, Some(text));
+        }
+    };
+    let (transcriber, summariser, audio, notes, extra) = {
+        let c = lock(&core)?;
+        let audio = c
+            .attachment(&blob)?
+            .ok_or_else(|| bad("The recording isn't on this device."))?;
+        (
+            c.device_model(&transcription)?,
+            c.device_model(&summaries)?,
+            audio,
+            c.meeting_notes(page)?,
+            c.settings()?.meeting_instructions,
+        )
+    };
+    status(&core, "Transcribing…");
+    let recording = Recording {
+        audio,
+        extension: name
+            .rsplit_once('.')
+            .map(|(_, e)| e.to_ascii_lowercase())
+            .filter(|e| e.len() <= 5),
+        mime,
+        language,
+    };
+    let progress = Arc::clone(&core);
+    let mut on_part = move |index: usize, total: Option<usize>, _: &[drusite_ai::meeting::Line]| {
+        let next = index + 2;
+        let text = match total {
+            Some(t) if next <= t => format!("Transcribing: part {next} of {t}"),
+            _ => "Transcribing…".to_owned(),
+        };
+        if let Ok(mut c) = progress.lock() {
+            let _ = c.set_meeting_status(page, Some(&text));
+        }
+    };
+    let stopped = || async {
+        while !stop.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    };
+    let done = std::collections::BTreeMap::new();
+    let transcribed = tokio::select! {
+        r = meeting::transcribe(&transcriber.provider, &transcriber.model, recording, &done, &mut on_part) => r,
+        () = stopped() => {
+            status(&core, "Stopped");
+            return Ok(());
+        }
+    };
+    let transcribed = match transcribed {
+        Ok(t) => t,
+        Err(e) => {
+            let why = format!("Failed: {e}");
+            status(&core, &why);
+            return Err(bad(why));
+        }
+    };
+    let footer = format!(
+        "Transcribed by {} · Summarised by {}",
+        transcriber.name, summariser.name
+    );
+    let lines: Vec<drusite_crdt::meeting::Line> = transcribed
+        .lines
+        .iter()
+        .map(|l| drusite_crdt::meeting::Line {
+            at: l.at,
+            speaker: l.speaker.clone(),
+            text: l.text.clone(),
+        })
+        .collect();
+    if transcribed.silent || transcribed.lines.is_empty() {
+        let content = drusite_crdt::meeting::Content {
+            transcript: lines,
+            footer: Some(footer),
+            message: Some(NOTHING_HEARD.to_owned()),
+            ..Default::default()
+        };
+        return lock(&core)?.finish_meeting(page, &content, None, &[], transcribed.seconds);
+    }
+    status(&core, "Summarising…");
+    let text = meeting::as_text(&transcribed.lines);
+    let summary = tokio::select! {
+        r = meeting::summarise(&summariser.provider, &summariser.model, 8192, &text, &notes, extra.as_deref()) => r,
+        () = stopped() => {
+            status(&core, "Stopped");
+            return Ok(());
+        }
+    };
+    let summary = match summary {
+        Ok(s) => s,
+        Err(e) => {
+            let content = drusite_crdt::meeting::Content {
+                transcript: lines,
+                footer: Some(footer),
+                ..Default::default()
+            };
+            let mut c = lock(&core)?;
+            c.finish_meeting(page, &content, None, &[], transcribed.seconds)?;
+            let why = format!("Failed: the summary model failed: {e}");
+            c.set_meeting_status(page, Some(&why))?;
+            return Err(bad(why));
+        }
+    };
+    let content = drusite_crdt::meeting::Content {
+        summary: drusite_crdt::meeting::Summary {
+            paragraphs: summary.paragraphs.clone(),
+            decisions: summary.decisions.clone(),
+            actions: summary.actions.clone(),
+        },
+        transcript: lines,
+        footer: Some(footer),
+        message: None,
+    };
+    lock(&core)?.finish_meeting(
+        page,
+        &content,
+        summary.title.as_deref(),
+        &summary.attendees,
+        transcribed.seconds,
+    )
+}
+
+fn lock(core: &SharedCore) -> Result<std::sync::MutexGuard<'_, Core>, ApiError> {
+    core.lock()
+        .map_err(|_| ApiError::new(ErrorCode::Internal, "the core crashed earlier"))
+}
+
+/// What a meeting's Summary says when nothing was heard.
+pub const NOTHING_HEARD: &str = "No speech was heard in the recording. Check that the right \
+     microphone is chosen and not muted, then record again. The recording is kept in the \
+     Transcript tab.";
+
 /// Whether [`run`] answers this command (it reaches the network).
 pub fn is_network(command: &Command) -> bool {
     matches!(

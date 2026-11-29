@@ -19,6 +19,11 @@
   import SettingsSheet, { type Opening } from "./lib/Settings.svelte";
   import ShareSheet from "./lib/Share.svelte";
   import TrashSheet from "./lib/Trash.svelte";
+  import MeetingBar from "./lib/meeting/MeetingBar.svelte";
+  import MeetingStart from "./lib/meeting/MeetingStart.svelte";
+  import { clock as recordingClock } from "./lib/meeting/recorder";
+  import { session as recording } from "./lib/meeting/session.svelte";
+  import type { NewMeeting } from "./editor/slash";
   import Icon from "./lib/ui/Icon.svelte";
   import Menu, { type MenuItem } from "./lib/ui/Menu.svelte";
   import RightPanel from "./lib/ui/RightPanel.svelte";
@@ -78,7 +83,16 @@
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   /** The block a search hit points at, for the editor to show; bumped so the same one can repeat. */
   let reveal = $state<{ block: BlockId; seq: number } | null>(null);
-  let settings = $state<Settings>({ journalParent: null, journalTemplate: null, weekStart: 1, askJournal: false });
+  let settings = $state<Settings>({
+    journalParent: null,
+    journalTemplate: null,
+    weekStart: 1,
+    askJournal: false,
+    meetingsParent: null,
+    meetingInstructions: null,
+  });
+  /** Starting a meeting: the sheet is open; from the slash menu, `link` puts a link to it there. */
+  let newMeeting = $state<{ link: ((page: PageId, title: string) => void) | null } | null>(null);
   /** On phones, the page list is a drawer over the page. */
   let drawer = $state(false);
   /** On desktops, the sidebar can be put away, and made wider or narrower. */
@@ -140,6 +154,12 @@
   });
 
   let pageMenu = $state<HTMLElement | null>(null);
+  // The slash menu's "Meeting notes".
+  onMount(() => {
+    const start = (e: Event) => (newMeeting = { link: (e as CustomEvent<NewMeeting>).detail.link });
+    window.addEventListener("drusite:new-meeting", start);
+    return () => window.removeEventListener("drusite:new-meeting", start);
+  });
   let shareButton = $state<HTMLElement | null>(null);
   /** Share to web: open, from the top bar's button (desktops) or the page actions (phones). */
   let sharing = $state<{ anchor: HTMLElement | null } | null>(null);
@@ -423,6 +443,7 @@
       },
       { label: "Add a database inside", icon: "table", run: () => createDatabase(id, "empty") },
       { label: "Add a task board inside", icon: "square-kanban", run: () => createDatabase(id, "tasks") },
+      { label: "Record a meeting", icon: "mic", run: () => (newMeeting = { link: null }) },
       { label: "Search", icon: "search", hint: "⌘K", run: () => (showSearch = true) },
       { label: "Move to Trash", icon: "trash-2", danger: true, run: () => deletePage(id) },
     ];
@@ -522,6 +543,30 @@
             <Icon name="notebook-tabs" /><span class="nav-label">Journals</span>
           </button>
         {/if}
+        <button
+          class="nav-row"
+          class:current={!!settings.meetingsParent && shown === settings.meetingsParent}
+          onclick={() => {
+            drawer = false;
+            if (settings.meetingsParent) select(settings.meetingsParent);
+            else newMeeting = { link: null };
+          }}
+        >
+          <Icon name="mic" /><span class="nav-label">Meetings</span>
+          <span
+            role="button"
+            tabindex="-1"
+            class="icon-btn nav-row-add"
+            aria-label="New meeting"
+            title="New meeting"
+            onclick={(e) => {
+              e.stopPropagation();
+              drawer = false;
+              newMeeting = { link: null };
+            }}
+            onkeydown={() => {}}><Icon name="plus" size={14} /></span
+          >
+        </button>
       </div>
       <div class="nav-section">
         <span class="nav-section-label">Pages</span>
@@ -598,6 +643,11 @@
       {:else}
         <span class="breadcrumb"></span>
       {/if}
+      {#if recording.recorder && recording.page && recording.page !== shown}
+        <button class="btn ghost small topbar-recording" onclick={() => recording.page && select(recording.page)}>
+          <span class="meeting-dot" aria-hidden="true"></span>Recording {(recording.tick, recordingClock(recording.recorder.elapsed()))}
+        </button>
+      {/if}
       <button class="topbar-sync" aria-label="Sync: {syncLabel}" title={syncLabel} onclick={() => (settingsAt = "account")}>
         {@render syncDot()}<span class="topbar-sync-label">{syncLabel}</span>
       </button>
@@ -651,6 +701,9 @@
           <JournalViews {pages} weekStart={settings.weekStart} onday={openDay} onselect={(p) => select(p.id)} />
         </article>
       {:else if current}
+        {#if info && settings.meetingsParent && info.parent === settings.meetingsParent}
+          {#key current}<MeetingBar {client} page={current} onerror={show} />{/key}
+        {/if}
         {#key current}
           <PageEditor
             {client}
@@ -718,6 +771,17 @@
     header={accountHead}
     onclose={() => (accountMenu = null)}
     items={accountItems().map((item) => ({ ...item, run: () => ((drawer = false), item.run()) }))}
+  />
+{/if}
+{#if newMeeting}
+  <MeetingStart
+    {client}
+    onclose={() => (newMeeting = null)}
+    onsettings={() => ((newMeeting = null), (settingsAt = "ai"))}
+    onstarted={(id, t) => {
+      newMeeting?.link?.(id, t);
+      select(id);
+    }}
   />
 {/if}
 {#if pageMenu && shown}

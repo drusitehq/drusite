@@ -24,7 +24,7 @@ interface Item {
   hint?: string;
   keywords: string;
   /** The block's new kind, or what else picking it does. */
-  kind: BlockKind | "divider" | "filter" | "file" | "database" | "tasks";
+  kind: BlockKind | "divider" | "filter" | "file" | "database" | "tasks" | "meeting";
 }
 
 export const SLASH_ITEMS: Item[] = [
@@ -44,7 +44,16 @@ export const SLASH_ITEMS: Item[] = [
   { label: "Database", icon: "table", keywords: "table inline database view rows", kind: "database" },
   { label: "Task board", icon: "square-kanban", keywords: "tasks kanban board status", kind: "tasks" },
   { label: "File or image", icon: "paperclip", keywords: "attachment upload image picture photo", kind: "file" },
+  { label: "Meeting notes", icon: "circle-dot", keywords: "meeting record transcribe transcript audio call", kind: "meeting" },
 ];
+
+/**
+ * Asks the app to start a meeting (`drusite:new-meeting` on the window); once it has, `link`
+ * puts a link to the meeting's page where the menu was.
+ */
+export interface NewMeeting {
+  link: (page: string, title: string) => void;
+}
 
 interface SlashState {
   /** Where the `/` is, while the menu is open. */
@@ -111,6 +120,17 @@ function apply(view: EditorView, from: number, item: Item) {
     paragraphAfter();
   } else if (item.kind === "file") {
     tr.setMeta(PICK_FILES, true);
+  } else if (item.kind === "meeting") {
+    const at = pos;
+    const detail: NewMeeting = {
+      link(page, title) {
+        const node = view.state.doc.nodeAt(at);
+        if (!node) return;
+        const mark = view.state.schema.marks.link!.create({ href: `drusite:page/${page}` });
+        view.dispatch(view.state.tr.insertText(title, at + 1 + node.content.size).addMark(at + 1 + node.content.size, at + 1 + node.content.size + title.length, mark));
+      },
+    };
+    queueMicrotask(() => window.dispatchEvent(new CustomEvent<NewMeeting>("drusite:new-meeting", { detail })));
   } else if (item.kind === "database" || item.kind === "tasks") {
     tr.setMeta(MAKE_DATABASE, item.kind === "tasks" ? "tasks" : "empty");
     paragraphAfter();

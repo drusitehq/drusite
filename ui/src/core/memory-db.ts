@@ -114,6 +114,20 @@ export class MemDatabases {
       calendar.dateProperty = "date";
       db.views = [calendar, table];
     }
+    if (template === "meetings") {
+      // As the core: Date, Attendees, Duration and Status with fixed IDs.
+      db.properties.push(
+        { id: "date", name: "Date", kind: { type: "date" }, options: [], position: 1, description: null },
+        { id: "attendees", name: "Attendees", kind: { type: "text" }, options: [], position: 2, description: null },
+        { id: "duration", name: "Duration", kind: { type: "text" }, options: [], position: 3, description: null },
+        { id: "status", name: "Status", kind: { type: "text" }, options: [], position: 4, description: null },
+      );
+      const table = view("All meetings", "table", 0, ["title", "date", "attendees", "duration", "status"]);
+      table.sorts = [{ property: "date", descending: true }];
+      const calendar = view("Calendar", "calendar", 1, ["title"]);
+      calendar.dateProperty = "date";
+      db.views = [table, calendar];
+    }
     this.dbs.set(id, db);
   }
 

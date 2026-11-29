@@ -490,6 +490,27 @@ export type Command =
 /**  The model a feature starts with, as `place:provider/model`, synced with the account. */
 { type: "setAiChoice"; feature: AiTask; model: string | null } | 
 /**
+ *  A new meeting: a row of the meetings database (made on first use) titled `title`, dated
+ *  `at`, with Summary, Notes and Transcript tabs. Answered with [`Response::MeetingStarted`].
+ */
+{ type: "startMeeting"; title: string; at: string } | 
+/**
+ *  Adds a meeting's recording (base64) to the top of its Transcript tab, as an attachment.
+ *  Answered with [`Response::Attachment`].
+ */
+{ type: "attachMeetingAudio"; page: PageId; name: string; mime: string; data: string } | 
+/**  What a meeting is doing, in its row's Status: "Recording", "Uploading 40%", …. */
+{ type: "setMeetingStatus"; page: PageId; status: string | null } | 
+/**
+ *  Transcribes and summarises a meeting's recording with these models (as
+ *  `place:provider/model`): on the server for server and account models, here for a
+ *  device's. Both run in the same place. Answered with [`Response::Done`] once started;
+ *  progress shows in the row's Status.
+ */
+{ type: "transcribeMeeting"; page: PageId; blob: string; name: string; mime: string; transcription: string; summaries: string; language: string | null } | 
+/**  Stops transcribing a meeting. */
+{ type: "stopMeeting"; page: PageId } | 
+/**
  *  Whether Ask your notes works with this device's server, and with what. Answered with
  *  [`Response::AskStatus`].
  */
@@ -992,7 +1013,7 @@ activity: AgentCall[];
 /**  Why the server's activity couldn't be listed, if it couldn't. */
 serverProblem: string | null } | { type: "agentToken"; token: string; url: string } | { type: "ai"; 
 /**  Whether this build can reach AI providers. */
-available: boolean; kinds: AiKindInfo[]; providers: AiProvider[]; features: AiFeatureChoice[] } | { type: "aiProviderSaved"; provider: AiProvider } | { type: "accountAi"; ai: AccountAi } | { type: "accountAiProviderSaved"; provider: AiProvider; 
+available: boolean; kinds: AiKindInfo[]; providers: AiProvider[]; features: AiFeatureChoice[] } | { type: "aiProviderSaved"; provider: AiProvider } | { type: "accountAi"; ai: AccountAi } | { type: "meetingStarted"; page: PageInfo } | { type: "accountAiProviderSaved"; provider: AiProvider; 
 /**  The saved key was removed because the address changed. */
 keyDropped: boolean } | { type: "aiModels"; models: AiModel[] } | { type: "askStatus"; status: AskStatus } | { type: "conversations"; conversations: ConversationSummary[] } | { type: "conversation"; conversation: Conversation } | { type: "aiCheck"; steps: AiCheckStep[] } | { type: "share"; share: ShareInfo } | { type: "databaseCreated"; page: PageInfo; schema: Schema } | { type: "database"; schema: Schema } | { type: "view"; result: ViewResult } | { type: "rowCells"; schema: Schema | null; row: RowView | null } | { type: "formulaCheck"; check: FormulaCheck } | { type: "notionImported"; report: NotionReport } | { type: "notionToken"; saved: boolean } | { type: "done" };
 
@@ -1063,7 +1084,7 @@ export type ServerAiProvider = {
 };
 
 /**  One setting's new value. */
-export type Setting = { type: "journalParent"; value?: PageId | null } | { type: "journalTemplate"; value?: PageId | null } | { type: "weekStart"; value: number } | { type: "askJournal"; value: boolean };
+export type Setting = { type: "journalParent"; value?: PageId | null } | { type: "journalTemplate"; value?: PageId | null } | { type: "weekStart"; value: number } | { type: "askJournal"; value: boolean } | { type: "meetingInstructions"; value?: string | null };
 
 /**
  *  The settings that live in the workspace, so they sync with the account and a new device has
@@ -1081,6 +1102,10 @@ export type Settings = {
 	weekStart: number,
 	/**  Whether Ask your notes may read journal entries. Off unless switched on. */
 	askJournal: boolean,
+	/**  The database meetings are rows of. Made with the first meeting. */
+	meetingsParent: PageId | null,
+	/**  Extra instructions for meeting summaries ("Use British spelling"). */
+	meetingInstructions: string | null,
 };
 
 /**  A change to how a page is shared. Fields left out stay as they are (off, for a new link). */
@@ -1155,7 +1180,9 @@ export type Template =
 /**  Tasks: status, due date, priority and assignee, with a board to work from. */
 "tasks" | 
 /**  The journal: an entry per day, with its date and mood, and a calendar. */
-"journal";
+"journal" | 
+/**  Meetings: their date, attendees, duration and status, and a calendar. */
+"meetings";
 
 /**  A page in the trash. */
 export type TrashItem = {

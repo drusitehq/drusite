@@ -16,25 +16,90 @@ import { queryView } from "./query";
 import { attrsOf } from "./convert";
 import { blockDom, blockType, schema } from "./schema";
 
+type MeetingPart = "summary" | "notes" | "transcript";
+
 interface Display {
   /** Toggles that are folded, by block ID (view state only, never saved). */
   folded: ReadonlySet<string>;
+  /** The tab shown of each meeting's tabs, by its first tab's block ID (view state only). */
+  tabs: ReadonlyMap<string, MeetingPart>;
   decorations: DecorationSet;
 }
 
 const key = new PluginKey<Display>("drusite-display");
 const FOLD = "drusite-fold";
+const TAB = "drusite-meeting-tab";
 
-/** Numbers for numbered lists and hiding for folded toggles' children. */
-function decorate(doc: Node, folded: ReadonlySet<string>): DecorationSet {
+/** A meeting's tabs: consecutive meeting sections at one indent, each owning the blocks under it. */
+interface TabGroup {
+  first: string;
+  indent: number;
+  parts: { part: MeetingPart; pos: number; text: boolean }[];
+}
+
+/** The meetings' tab groups, and the group each meeting section is in. */
+function tabGroups(doc: Node): Map<number, TabGroup> {
+  const byPos = new Map<number, TabGroup>();
+  let group: TabGroup | null = null;
+  let current: TabGroup["parts"][number] | null = null;
+  doc.forEach((node, pos) => {
+    const { id, kind, indent } = attrsOf(node);
+    if (kind.type === "meetingSection") {
+      if (!group || indent !== group.indent) group = { first: id ?? `at-${pos}`, indent, parts: [] };
+      current = { part: kind.part as MeetingPart, pos, text: false };
+      group.parts.push(current);
+      byPos.set(pos, group);
+      return;
+    }
+    if (group && indent <= group.indent) {
+      group = null;
+      current = null;
+    } else if (current && node.textContent.trim() !== "") current.text = true;
+  });
+  return byPos;
+}
+
+/** The tab a group shows: the one chosen here, else the Summary once it has words, else Notes. */
+function shownTab(group: TabGroup, tabs: ReadonlyMap<string, MeetingPart>): MeetingPart {
+  const chosen = tabs.get(group.first);
+  if (chosen && group.parts.some((p) => p.part === chosen)) return chosen;
+  if (group.parts.some((p) => p.part === "summary" && p.text)) return "summary";
+  return group.parts.find((p) => p.part === "notes")?.part ?? group.parts[0]!.part;
+}
+
+/** Numbers for numbered lists, hiding for folded toggles' children, and a meeting's tabs. */
+function decorate(doc: Node, folded: ReadonlySet<string>, tabs: ReadonlyMap<string, MeetingPart> = new Map()): DecorationSet {
   const decos: Decoration[] = [];
   // counters[indent] = the number of the last numbered block at that indent in the current run.
   const counters: number[] = [];
   let hideDeeperThan: number | null = null;
+  const groups = tabGroups(doc);
+  // The blocks under a tab that isn't shown are hidden, like a folded toggle's.
+  let tabHidesDeeperThan: number | null = null;
+  // The blocks of the tab shown sit flush under the tab bar, one indent less.
+  let tabBodyDeeperThan: number | null = null;
   doc.forEach((node, pos) => {
     const { id, kind, indent } = attrsOf(node);
     if (hideDeeperThan !== null && indent <= hideDeeperThan) hideDeeperThan = null;
-    const hidden = hideDeeperThan !== null;
+    if (tabHidesDeeperThan !== null && indent <= tabHidesDeeperThan) tabHidesDeeperThan = null;
+    if (tabBodyDeeperThan !== null && indent <= tabBodyDeeperThan) tabBodyDeeperThan = null;
+    const group = groups.get(pos);
+    if (group && kind.type === "meetingSection") {
+      const shown = shownTab(group, tabs);
+      const first = group.parts[0]!.pos === pos;
+      decos.push(
+        Decoration.node(
+          pos,
+          pos + node.nodeSize,
+          first ? { class: "meeting-tabs-head" } : { class: "meeting-tab-hidden" },
+          { tabs: group.parts.map((p) => p.part), shown, group: group.first, first },
+        ),
+      );
+      tabHidesDeeperThan = kind.part === shown ? null : indent;
+      tabBodyDeeperThan = kind.part === shown ? indent : null;
+      return;
+    }
+    const hidden = hideDeeperThan !== null || tabHidesDeeperThan !== null;
     counters.length = Math.min(counters.length, indent + 1);
     let attrs: Record<string, string> | null = null;
     if (kind.type === "numbered") {
@@ -45,6 +110,7 @@ function decorate(doc: Node, folded: ReadonlySet<string>): DecorationSet {
       counters[indent] = 0;
     }
     if (hidden) attrs = { ...attrs, class: "folded-away" };
+    else if (tabBodyDeeperThan !== null) attrs = { ...attrs, class: "meeting-body" };
     if (attrs) decos.push(Decoration.node(pos, pos + node.nodeSize, attrs));
     if (!hidden && kind.type === "toggle" && id !== null && folded.has(id)) hideDeeperThan = indent;
   });
@@ -70,24 +136,54 @@ function onlyText(tr: Transaction): boolean {
 export const displayPlugin = new Plugin<Display>({
   key,
   state: {
-    init: (_, state) => ({ folded: new Set(), decorations: decorate(state.doc, new Set()) }),
+    init: (_, state) => ({ folded: new Set(), tabs: new Map(), decorations: decorate(state.doc, new Set()) }),
     apply(tr, value) {
       const fold = tr.getMeta(FOLD) as string | undefined;
+      const tab = tr.getMeta(TAB) as { group: string; part: MeetingPart } | undefined;
       let folded = value.folded;
+      let tabs = value.tabs;
       if (fold !== undefined) {
         const next = new Set(folded);
         if (next.has(fold)) next.delete(fold);
         else next.add(fold);
         folded = next;
       }
-      if (fold === undefined && (!tr.docChanged || onlyText(tr))) {
-        return { folded, decorations: value.decorations.map(tr.mapping, tr.doc) };
+      if (tab !== undefined) tabs = new Map(tabs).set(tab.group, tab.part);
+      // Typing in a meeting's Summary can make it the tab shown first: decorate again then too.
+      if (fold === undefined && tab === undefined && (!tr.docChanged || (onlyText(tr) && !touchesMeeting(tr)))) {
+        return { folded, tabs, decorations: value.decorations.map(tr.mapping, tr.doc) };
       }
-      return { folded, decorations: decorate(tr.doc, folded) };
+      return { folded, tabs, decorations: decorate(tr.doc, folded, tabs) };
     },
   },
   props: {
     decorations: (state) => key.getState(state)?.decorations ?? DecorationSet.empty,
+    // A time in a meeting's transcript (`00:03:12`) plays the recording from there.
+    handleClickOn(view, _pos, _node, _nodePos, event) {
+      const target = event.target as HTMLElement | null;
+      const code = target?.closest("code");
+      const time = code?.textContent?.trim() ?? "";
+      if (!code || !/^\d{1,2}:\d{2}(:\d{2})?$/.test(time)) return false;
+      const audio = view.dom.querySelector<HTMLAudioElement>("audio.attachment-audio");
+      if (!audio) return false;
+      const seconds = time.split(":").reduce((t, n) => t * 60 + Number(n), 0);
+      audio.currentTime = seconds;
+      void audio.play().catch(() => {});
+      return true;
+    },
+    // A meeting's tab has no text: Backspace at the start of the line under it stays put, rather
+    // than merging that line into the tab.
+    handleKeyDown(view, event) {
+      if (event.key !== "Backspace") return false;
+      const { $from, empty } = view.state.selection;
+      if (!empty || $from.depth !== 1 || $from.parentOffset !== 0) return false;
+      const index = $from.index(0);
+      if (index === 0) return false;
+      const before = view.state.doc.child(index - 1);
+      if (attrsOf(before).kind.type !== "meetingSection") return false;
+      // An empty line under a tab can go back to the tab's indent no further.
+      return true;
+    },
     // A divider's text isn't shown, so typing with the cursor on one starts a new line below it.
     handleTextInput(view, from, to, text) {
       const $from = view.state.doc.resolve(from);
@@ -100,6 +196,32 @@ export const displayPlugin = new Plugin<Display>({
     },
   },
 });
+
+/** Whether a page has a meeting's tabs, whose choice of tab depends on what's typed. */
+function touchesMeeting(tr: Transaction): boolean {
+  let found = false;
+  tr.doc.forEach((n) => {
+    if (!found && attrsOf(n).kind.type === "meetingSection") found = true;
+  });
+  return found;
+}
+
+/** Shows one tab of a meeting. A cursor in what's hidden moves to the tab's first line. */
+export function showTab(view: EditorView, group: string, part: MeetingPart): void {
+  const tr = view.state.tr.setMeta(TAB, { group, part }).setMeta("addToHistory", false);
+  const groups = tabGroups(view.state.doc);
+  for (const g of new Set(groups.values())) {
+    if (g.first !== group) continue;
+    const section = g.parts.find((p) => p.part === part);
+    if (!section) break;
+    const header = view.state.doc.nodeAt(section.pos)!;
+    const start = section.pos + header.nodeSize;
+    const end = childrenEnd(view.state.doc, section.pos);
+    const { from } = view.state.selection;
+    if (end > start && (from < start || from > end)) tr.setSelection(TextSelection.create(tr.doc, start + 1));
+  }
+  view.dispatch(tr);
+}
 
 /** Folds or unfolds a toggle. A cursor inside what folds away moves to the end of the toggle. */
 export function toggleFold(view: EditorView, id: string): void {
@@ -145,10 +267,90 @@ function control(tag: string, className: string): HTMLElement {
 }
 
 /** Kinds whose view has more than text. */
-const CUSTOM: ReadonlySet<string> = new Set(["todo", "toggle", "callout", "divider", "query", "attachment", "database"]);
+const CUSTOM: ReadonlySet<string> = new Set(["todo", "toggle", "callout", "divider", "query", "attachment", "database", "meetingSection"]);
+
+const TAB_TITLES: Record<MeetingPart, string> = { summary: "Summary", notes: "Notes", transcript: "Transcript" };
+const TAB_ICONS: Record<MeetingPart, Parameters<typeof iconSvg>[0]> = {
+  summary: "list",
+  notes: "square-pen",
+  transcript: "text-quote",
+};
+
+/** A meeting's tab bar, drawn by the first of its tabs; the others draw nothing. */
+function meetingTabsView(
+  node: Node,
+  view: EditorView,
+  decorations: readonly Decoration[],
+  dom: HTMLElement,
+  contentDOM: HTMLElement,
+  setAttrs: (n: Node) => void,
+): NodeView {
+  const bar = control("div", "meeting-tabs");
+  bar.setAttribute("role", "tablist");
+  bar.setAttribute("aria-label", "Meeting notes");
+  contentDOM.classList.add("divider-text");
+  dom.append(bar, contentDOM);
+  type Spec = { tabs: MeetingPart[]; shown: MeetingPart; group: string; first: boolean };
+  const specOf = (decos: readonly Decoration[]): Spec | null =>
+    (decos.map((d) => (d as unknown as { spec: Partial<Spec> }).spec).find((s) => s?.tabs) as Spec | undefined) ?? null;
+  const render = (spec: Spec | null) => {
+    bar.replaceChildren();
+    if (!spec?.first) return;
+    for (const part of spec.tabs) {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = "meeting-tab";
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", String(part === spec.shown));
+      tab.tabIndex = part === spec.shown ? 0 : -1;
+      tab.innerHTML = iconSvg(TAB_ICONS[part]);
+      tab.append(TAB_TITLES[part]);
+      tab.addEventListener("mousedown", (e) => e.preventDefault());
+      tab.addEventListener("click", () => showTab(view, spec.group, part));
+      tab.addEventListener("keydown", (e) => {
+        const i = spec.tabs.indexOf(part);
+        const to = e.key === "ArrowRight" ? spec.tabs[i + 1] : e.key === "ArrowLeft" ? spec.tabs[i - 1] : undefined;
+        if (!to) return;
+        e.preventDefault();
+        showTab(view, spec.group, to);
+        requestAnimationFrame(() => (bar.querySelector(`[aria-selected="true"]`) as HTMLElement | null)?.focus());
+      });
+      bar.append(tab);
+    }
+  };
+  render(specOf(decorations));
+  return {
+    dom,
+    contentDOM,
+    update(next, decos) {
+      if (attrsOf(next).kind.type !== "meetingSection") return false;
+      node = next;
+      setAttrs(next);
+      render(specOf(decos));
+      return true;
+    },
+    stopEvent: (e) => bar.contains(e.target as globalThis.Node),
+    ignoreMutation: (m) => bar.contains(m.target as globalThis.Node),
+  };
+}
+
+/** Classes the display plugin puts on blocks, which a view's own attributes mustn't wipe. */
+const DECORATED = ["folded-away", "meeting-body", "meeting-tabs-head", "meeting-tab-hidden", "empty-hint"];
+
+/** Sets a block's own attributes, keeping the display plugin's classes. */
+function setBlockAttrs(dom: HTMLElement, attrs: Record<string, string>): void {
+  const kept = DECORATED.filter((c) => dom.classList.contains(c));
+  for (const [k, v] of Object.entries(attrs)) dom.setAttribute(k, v);
+  if (kept.length) dom.classList.add(...kept);
+}
 
 /** One view for every block: the text, plus whatever its kind shows next to the text. */
-export function blockView(node: Node, view: EditorView, getPos: () => number | undefined): NodeView {
+export function blockView(
+  node: Node,
+  view: EditorView,
+  getPos: () => number | undefined,
+  decorations: readonly Decoration[] = [],
+): NodeView {
   const kind = attrsOf(node).kind;
   if (!CUSTOM.has(kind.type)) {
     // Plain blocks: just the schema's DOM, with attributes kept up to date.
@@ -164,7 +366,7 @@ export function blockView(node: Node, view: EditorView, getPos: () => number | u
         // A different element (heading level, code, quote) means a fresh view.
         const fresh = blockDom(next) as [string, Record<string, string>];
         if (fresh[0].toUpperCase() !== dom.tagName) return false;
-        for (const [k, v] of Object.entries(fresh[1])) dom.setAttribute(k, v);
+        setBlockAttrs(dom, fresh[1]);
         if (!attrsOf(next).id) dom.removeAttribute("data-block-id");
         return true;
       },
@@ -176,7 +378,7 @@ export function blockView(node: Node, view: EditorView, getPos: () => number | u
   contentDOM.className = "block-text";
   const setAttrs = (n: Node) => {
     const spec = blockDom(n) as [string, Record<string, string>];
-    for (const [k, v] of Object.entries(spec[1])) dom.setAttribute(k, v);
+    setBlockAttrs(dom, spec[1]);
   };
   setAttrs(node);
   const id = () => attrsOf(node).id;
@@ -212,6 +414,7 @@ export function blockView(node: Node, view: EditorView, getPos: () => number | u
     };
   }
 
+  if (kind.type === "meetingSection") return meetingTabsView(node, view, decorations, dom, contentDOM, setAttrs);
   if (kind.type === "query") return queryView(node, view, getPos, setAttrs);
   if (kind.type === "database") return databaseView(node, view, getPos);
   if (kind.type === "attachment") return attachmentView(node, setAttrs, dom, contentDOM);

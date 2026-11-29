@@ -618,3 +618,12 @@ p.set-desc {
   margin: var(--space-2) 0 0;
   padding-left: var(--space-5);
 }
+
+.ai-instructions {
+  flex: 0 1 340px;
+  min-width: 0;
+  height: auto;
+  padding: var(--space-2);
+  resize: vertical;
+  font: inherit;
+}

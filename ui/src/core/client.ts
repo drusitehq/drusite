@@ -287,6 +287,39 @@ export class CoreClient {
     await this.call({ type: "setAiChoice", feature, model }, "done");
   }
 
+  /** A new meeting: a row of the meetings database (made on first use) with its tabs. */
+  /** `at` is local, `YYYY-MM-DDTHH:MM`. */
+  async startMeeting(title: string, at: string): Promise<PageInfo> {
+    return (await this.call({ type: "startMeeting", title, at }, "meetingStarted")).page;
+  }
+
+  /** Puts a meeting's recording at the top of its Transcript tab. */
+  async attachMeetingAudio(page: PageId, name: string, mime: string, data: string): Promise<BlockKind> {
+    return (await this.call({ type: "attachMeetingAudio", page, name, mime, data }, "attachment")).kind;
+  }
+
+  /** What a meeting is doing, in its row's Status. */
+  async setMeetingStatus(page: PageId, status: string | null): Promise<void> {
+    await this.call({ type: "setMeetingStatus", page, status }, "done");
+  }
+
+  /** Transcribes and summarises a meeting's recording: on the server, or on this device for its own models. */
+  async transcribeMeeting(m: {
+    page: PageId;
+    blob: string;
+    name: string;
+    mime: string;
+    transcription: string;
+    summaries: string;
+    language: string | null;
+  }): Promise<void> {
+    await this.call({ type: "transcribeMeeting", ...m }, "done");
+  }
+
+  async stopMeeting(page: PageId): Promise<void> {
+    await this.call({ type: "stopMeeting", page }, "done");
+  }
+
   /** Asks for a folder; null if the person cancels or the platform can't. */
   async pickFolder(title: string): Promise<string | null> {
     return (await this.transport.pickFolder?.(title)) ?? null;

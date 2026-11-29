@@ -237,7 +237,16 @@ export class MemoryCore {
     this.workspaceChanged();
   }
 
-  private settings: Settings = { journalParent: null, journalTemplate: null, weekStart: 1, askJournal: false };
+  private settings: Settings = {
+    journalParent: null,
+    journalTemplate: null,
+    weekStart: 1,
+    askJournal: false,
+    meetingsParent: null,
+    meetingInstructions: null,
+  };
+  /** Meetings being "transcribed": their timers, to stop them. */
+  private transcribing = new Map<PageId, ReturnType<typeof setTimeout>>();
 
   /**
    * Ask your notes, faked: the blocks sharing the most words with the question, quoted and
@@ -360,6 +369,7 @@ export class MemoryCore {
       ...this.settings,
       journalParent: exists(this.settings.journalParent),
       journalTemplate: ((id) => (id !== null && this.canBeTemplate(id) ? id : null))(exists(this.settings.journalTemplate)),
+      meetingsParent: exists(this.settings.meetingsParent),
     };
   }
 
@@ -414,6 +424,69 @@ export class MemoryCore {
     }
     this.workspaceChanged();
     return { page: this.info().find((p) => p.id === page.id)!, created: true };
+  }
+
+  private meetingStatus(page: PageId, status: string | null): void {
+    const parent = this.page(page).parent;
+    if (parent === null || !this.dbs.isDatabase(parent)) return;
+    this.dbs.setCell(page, "status", status ? { type: "text", value: status } : null);
+    this.workspaceChanged();
+  }
+
+  /** An open page's blocks changed here: the editor takes them as they are now. */
+  private reloaded(page: PageId): void {
+    const p = this.page(page);
+    if (this.open.has(page)) this.emit({ type: "pageReloaded", view: { id: p.id, title: p.title, blocks: this.blocks(p.id) }, reason: "meeting" });
+  }
+
+  /** A made-up transcript and summary, as a model might write them. */
+  private fakeMeeting(page: PageId, transcription: string, summaries: string): void {
+    this.transcribing.delete(page);
+    const p = this.page(page);
+    const name = (ref: string) => ref.slice(ref.indexOf("/") + 1);
+    const notes = p.blocks
+      .slice(p.blocks.findIndex((b) => b.kind.type === "meetingSection" && b.kind.part === "notes") + 1)
+      .filter((b, i, all) => all.slice(0, i + 1).every((x) => x.indent > 0))
+      .map((b) => b.text)
+      .filter(Boolean);
+    const line = (kind: BlockKind, text: string, marks: MarkSet = {}): MemBlock => ({
+      id: newId(),
+      kind,
+      indent: 1,
+      text,
+      marks: text.split("").map(() => marks),
+    });
+    const out: MemBlock[] = [];
+    let i = 0;
+    while (i < p.blocks.length) {
+      const b = p.blocks[i]!;
+      i += 1;
+      out.push(b);
+      if (b.kind.type !== "meetingSection") continue;
+      const children: MemBlock[] = [];
+      while (i < p.blocks.length && p.blocks[i]!.indent > 0) children.push(p.blocks[i++]!);
+      if (b.kind.part === "notes") out.push(...children);
+      else if (b.kind.part === "summary") {
+        out.push(
+          line({ type: "paragraph" }, `The meeting went over what was planned${notes.length ? `, starting from your notes: ${notes.join("; ")}` : ""}.`),
+          line({ type: "heading", level: "h3" }, "Action items"),
+          line({ type: "todo", checked: false }, "Sam: send the draft by Friday"),
+          line({ type: "paragraph" }, `Transcribed by ${name(transcription)} · Summarised by ${name(summaries)}`, { italic: true }),
+        );
+      } else {
+        out.push(...children.filter((c) => c.kind.type === "attachment"));
+        out.push(line({ type: "paragraph" }, "00:00 Speaker 1: Shall we start?"), line({ type: "paragraph" }, "00:04 Speaker 2: Yes, the budget first."));
+      }
+    }
+    p.blocks = out;
+    if (p.title.startsWith("Meeting, ")) p.title = "Budget review";
+    const parent = p.parent;
+    if (parent !== null && this.dbs.isDatabase(parent)) {
+      this.dbs.setCell(page, "attendees", { type: "text", value: "Sam" });
+      this.dbs.setCell(page, "duration", { type: "text", value: "1 min" });
+    }
+    this.reloaded(page);
+    this.meetingStatus(page, "Done");
   }
 
   /** A plain stand-in for the core's index: every word must start a word in the text. */
@@ -547,6 +620,58 @@ export class MemoryCore {
         const mime = command.mime || "application/octet-stream";
         return { type: "attachment", kind: { type: "attachment", blob, name, mime, size: atob(command.data).length } };
       }
+      case "startMeeting": {
+        let db = this.currentSettings().meetingsParent;
+        if (db === null || !this.dbs.isDatabase(db)) {
+          db = this.addPage(null, "Meetings", "database", []).id;
+          this.dbs.create(db, false, "meetings");
+          this.settings.meetingsParent = db;
+        }
+        const page = this.addPage(db, command.title.trim() || "Meeting", "page", []);
+        this.dbs.setCell(page.id, "date", { type: "date", value: { start: command.at, end: null } });
+        const tab = (part: "summary" | "notes" | "transcript"): MemBlock => ({ id: newId(), kind: { type: "meetingSection", part }, indent: 0, text: "", marks: [] });
+        const line = (): MemBlock => ({ id: newId(), kind: { type: "paragraph" }, indent: 1, text: "", marks: [] });
+        page.blocks = [tab("summary"), line(), tab("notes"), line(), tab("transcript"), line()];
+        this.workspaceChanged();
+        return { type: "meetingStarted", page: this.info().find((p) => p.id === page.id)! };
+      }
+      case "attachMeetingAudio": {
+        const added = await this.handle({ type: "addAttachment", name: command.name, mime: command.mime, data: command.data });
+        if (added.type !== "attachment") fail("internal", "no attachment");
+        const p = this.page(command.page);
+        const at = p.blocks.findIndex((b) => b.kind.type === "meetingSection" && b.kind.part === "transcript");
+        const audio: MemBlock = { id: newId(), kind: added.kind, indent: 1, text: "", marks: [] };
+        if (at < 0) p.blocks.push({ id: newId(), kind: { type: "meetingSection", part: "transcript" }, indent: 0, text: "", marks: [] }, audio);
+        else {
+          const next = p.blocks[at + 1];
+          if (next && next.indent === 1 && next.kind.type === "paragraph" && next.text === "" && (p.blocks[at + 2]?.indent ?? 0) === 0) p.blocks.splice(at + 1, 1);
+          p.blocks.splice(at + 1, 0, audio);
+        }
+        this.reloaded(p.id);
+        return added;
+      }
+      case "setMeetingStatus":
+        this.meetingStatus(command.page, command.status);
+        return { type: "done" };
+      case "transcribeMeeting": {
+        const here = (m: string) => m.startsWith("device:");
+        if (here(command.transcription) !== here(command.summaries))
+          fail("invalid", "Choose both models from this device, or both from your server or account: they run in the same place.");
+        if (!this.files.has(command.blob)) fail("invalid", "The recording isn't here.");
+        this.meetingStatus(command.page, "Transcribing: part 1 of 1");
+        const timer = setTimeout(() => this.fakeMeeting(command.page, command.transcription, command.summaries), 400);
+        this.transcribing.set(command.page, timer);
+        return { type: "done" };
+      }
+      case "stopMeeting": {
+        const timer = this.transcribing.get(command.page);
+        if (timer) {
+          clearTimeout(timer);
+          this.transcribing.delete(command.page);
+          this.meetingStatus(command.page, "Stopped");
+        }
+        return { type: "done" };
+      }
       case "readAttachment": {
         const data = this.files.get(command.blob);
         if (data === undefined) fail("notHere", "the file is on its way from the server");
@@ -647,6 +772,8 @@ export class MemoryCore {
         const s = command.setting;
         if (s.type === "askJournal") {
           this.settings.askJournal = s.value;
+        } else if (s.type === "meetingInstructions") {
+          this.settings.meetingInstructions = s.value?.trim() || null;
         } else if (s.type === "weekStart") {
           if (s.value < 0 || s.value > 6) fail("invalid", `week start ${s.value} isn't a weekday (0-6)`);
           this.settings.weekStart = s.value;

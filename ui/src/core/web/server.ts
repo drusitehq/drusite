@@ -482,3 +482,23 @@ export async function testAccountAiProvider(provider: string, chatModel: string 
 export async function setAiChoice(feature: AiTask, model: string | null): Promise<void> {
   await json("PUT", `/api/v1/ai/choices/${feature}`, { model });
 }
+
+// ---- Meetings ----
+
+export async function transcribeMeeting(
+  workspace: string,
+  m: { page: string; blob: string; name: string; mime: string; transcription: string; summaries: string; language: string | null },
+): Promise<void> {
+  await json("POST", ws(workspace, `meetings/${m.page}/transcribe`), {
+    blob: m.blob,
+    name: m.name,
+    mime: m.mime,
+    transcription: m.transcription,
+    summaries: m.summaries,
+    language: m.language,
+  });
+}
+
+export async function stopMeeting(workspace: string, page: string): Promise<void> {
+  await json("DELETE", ws(workspace, `meetings/${page}/transcribe`));
+}

@@ -24,9 +24,16 @@
 
   let catalog = $state<Catalog | null>(null);
   let status = $state<AskStatus | null>(null);
+  /** Extra instructions for meeting summaries, synced with the workspace. */
+  let instructions = $state("");
 
   async function load() {
     catalog = await loadCatalog(client);
+    try {
+      instructions = (await client.settings()).meetingInstructions ?? "";
+    } catch {
+      // Shown empty.
+    }
     try {
       status = await client.askStatus();
     } catch {
@@ -249,6 +256,21 @@
         </div>
       </div>
     {/each}
+    <div class="set-row ai-default-row">
+      <div class="set-row-text">
+        <label class="set-label" for="ai-instructions">Extra instructions for summaries</label>
+        <span class="set-desc">Added to what the summary model is asked, for every meeting.</span>
+      </div>
+      <textarea
+        id="ai-instructions"
+        class="input ai-instructions"
+        rows="2"
+        maxlength="1000"
+        placeholder="Use British spelling"
+        bind:value={instructions}
+        onblur={() => client.setSetting({ type: "meetingInstructions", value: instructions.trim() || null }).catch(onerror)}
+      ></textarea>
+    </div>
     <div class="set-row">
       <div class="set-row-text">
         <span class="set-label">Search by meaning</span>

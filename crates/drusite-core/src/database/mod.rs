@@ -33,6 +33,8 @@ pub enum Template {
     Tasks,
     /// The journal: an entry per day, with its date and mood, and a calendar.
     Journal,
+    /// Meetings: their date, attendees, duration and status, and a calendar.
+    Meetings,
 }
 
 /// The person's clock, which formulas and relative filters ("today") use.
@@ -84,7 +86,7 @@ fn option(name: &str, color: Color, group: Option<StatusGroup>, position: f64) -
     }
 }
 
-fn def(name: &str, kind: PropertyKind, position: f64) -> PropertyDef {
+pub(crate) fn def(name: &str, kind: PropertyKind, position: f64) -> PropertyDef {
     PropertyDef {
         id: short_id(),
         name: name.into(),
@@ -138,6 +140,7 @@ impl Core {
             Template::Empty => {}
             Template::Tasks => self.tasks_template(db, &mut schema)?,
             Template::Journal => self.journal_template(db, &mut schema)?,
+            Template::Meetings => self.meetings_template(db, &mut schema)?,
         }
         self.save_workspace()?;
         let info = self

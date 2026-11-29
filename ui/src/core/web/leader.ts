@@ -226,6 +226,15 @@ export class Leader {
         await server.setAiChoice(command.feature, command.model);
         this.host.emit({ type: "aiChanged" });
         return { type: "done" };
+      // Meetings are transcribed on the server: a browser keeps no models of its own.
+      case "transcribeMeeting":
+        if (command.transcription.startsWith("device:") || command.summaries.startsWith("device:"))
+          throw { code: "unsupported", message: "A browser can't use a device's models. Choose models from your server or account." } satisfies ApiError;
+        await server.transcribeMeeting(this.workspace, command);
+        return { type: "done" };
+      case "stopMeeting":
+        await server.stopMeeting(this.workspace, command.page);
+        return { type: "done" };
       case "cancelAsk":
         this.asking.get(command.request)?.abort();
         this.asking.delete(command.request);

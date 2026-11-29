@@ -242,6 +242,42 @@ pub enum Command {
         feature: AiTask,
         model: Option<String>,
     },
+    /// A new meeting: a row of the meetings database (made on first use) titled `title`, dated
+    /// `at`, with Summary, Notes and Transcript tabs. Answered with [`Response::MeetingStarted`].
+    StartMeeting {
+        title: String,
+        at: drusite_model::database::DateTime,
+    },
+    /// Adds a meeting's recording (base64) to the top of its Transcript tab, as an attachment.
+    /// Answered with [`Response::Attachment`].
+    AttachMeetingAudio {
+        page: PageId,
+        name: String,
+        mime: String,
+        data: String,
+    },
+    /// What a meeting is doing, in its row's Status: "Recording", "Uploading 40%", ….
+    SetMeetingStatus {
+        page: PageId,
+        status: Option<String>,
+    },
+    /// Transcribes and summarises a meeting's recording with these models (as
+    /// `place:provider/model`): on the server for server and account models, here for a
+    /// device's. Both run in the same place. Answered with [`Response::Done`] once started;
+    /// progress shows in the row's Status.
+    TranscribeMeeting {
+        page: PageId,
+        blob: String,
+        name: String,
+        mime: String,
+        transcription: String,
+        summaries: String,
+        language: Option<String>,
+    },
+    /// Stops transcribing a meeting.
+    StopMeeting {
+        page: PageId,
+    },
     /// Whether Ask your notes works with this device's server, and with what. Answered with
     /// [`Response::AskStatus`].
     AskStatus,
@@ -892,6 +928,10 @@ pub struct Settings {
     pub week_start: u8,
     /// Whether Ask your notes may read journal entries. Off unless switched on.
     pub ask_journal: bool,
+    /// The database meetings are rows of. Made with the first meeting.
+    pub meetings_parent: Option<PageId>,
+    /// Extra instructions for meeting summaries ("Use British spelling").
+    pub meeting_instructions: Option<String>,
 }
 
 impl Default for Settings {
@@ -901,6 +941,8 @@ impl Default for Settings {
             journal_template: None,
             week_start: 1,
             ask_journal: false,
+            meetings_parent: None,
+            meeting_instructions: None,
         }
     }
 }
@@ -913,6 +955,7 @@ pub enum Setting {
     JournalTemplate(Option<PageId>),
     WeekStart(u8),
     AskJournal(bool),
+    MeetingInstructions(Option<String>),
 }
 
 /// One change to a page, as the editor makes it.
@@ -1047,6 +1090,9 @@ pub enum Response {
     },
     AccountAi {
         ai: AccountAi,
+    },
+    MeetingStarted {
+        page: PageInfo,
     },
     AccountAiProviderSaved {
         provider: AiProvider,

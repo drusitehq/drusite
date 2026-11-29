@@ -4,7 +4,7 @@
 
 use drusite_crdt::SettingValue;
 use drusite_model::journal::ASK_JOURNAL_SETTING;
-use drusite_model::{Day, PageId, PageKind, PageQuery, Property, PropertyValue, journal};
+use drusite_model::{Day, PageId, PageKind, PageQuery, Property, PropertyValue, journal, meeting};
 
 use drusite_model::database::{DateTime, DateValue, Value};
 
@@ -13,6 +13,8 @@ use crate::database::Template;
 use crate::engine::Core;
 
 const JOURNAL_PARENT: &str = "journal.parent";
+/// As the server reads it (`drusite_server::meetings::SUMMARY_INSTRUCTIONS_SETTING`).
+const MEETING_INSTRUCTIONS: &str = "meetings.instructions";
 const JOURNAL_TEMPLATE: &str = "journal.template";
 const WEEK_START: &str = "weekStart";
 
@@ -36,6 +38,12 @@ impl Core {
                     settings.week_start = u8::try_from(day.clamp(0, 6)).unwrap_or(1);
                 }
                 (ASK_JOURNAL_SETTING, SettingValue::Bool(on)) => settings.ask_journal = on,
+                (meeting::MEETINGS_PARENT_SETTING, SettingValue::Text(id)) => {
+                    settings.meetings_parent = id.parse().ok().filter(|&id| exists(id));
+                }
+                (MEETING_INSTRUCTIONS, SettingValue::Text(t)) => {
+                    settings.meeting_instructions = Some(t).filter(|t| !t.trim().is_empty());
+                }
                 _ => {}
             }
         }
@@ -99,6 +107,16 @@ impl Core {
             // Off is stored as absent: the default, and what an older device knows.
             Setting::AskJournal(on) => {
                 (ASK_JOURNAL_SETTING, on.then_some(SettingValue::Bool(true)))
+            }
+            Setting::MeetingInstructions(text) => {
+                let text = text.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+                if text.as_ref().is_some_and(|t| t.chars().count() > 1000) {
+                    return Err(ApiError::new(
+                        ErrorCode::Invalid,
+                        "instructions for summaries are up to 1,000 characters",
+                    ));
+                }
+                (MEETING_INSTRUCTIONS, text.map(SettingValue::Text))
             }
             Setting::WeekStart(day) => {
                 return Err(ApiError::new(

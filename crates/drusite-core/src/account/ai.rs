@@ -297,6 +297,39 @@ impl Supervisor {
             .collect())
     }
 
+    /// Starts transcribing a meeting on the server, with a server or account model.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn transcribe_meeting(
+        &self,
+        page: drusite_model::PageId,
+        blob: &str,
+        name: &str,
+        mime: &str,
+        transcription: &str,
+        summaries: &str,
+        language: Option<&str>,
+    ) -> Result<(), String> {
+        let path = self.ws_path(&format!("meetings/{page}/transcribe"))?;
+        let _: serde_json::Value = self
+            .call(
+                "POST",
+                &path,
+                Some(serde_json::json!({
+                    "blob": blob, "name": name, "mime": mime,
+                    "transcription": transcription, "summaries": summaries, "language": language,
+                })),
+            )
+            .await
+            .map_err(failed)?;
+        Ok(())
+    }
+
+    pub async fn stop_meeting(&self, page: drusite_model::PageId) -> Result<(), String> {
+        let path = self.ws_path(&format!("meetings/{page}/transcribe"))?;
+        let _: serde_json::Value = self.call("DELETE", &path, None).await.map_err(failed)?;
+        Ok(())
+    }
+
     pub async fn set_ai_choice(&self, task: AiTask, model: Option<&str>) -> Result<(), String> {
         let _: serde_json::Value = self
             .call(

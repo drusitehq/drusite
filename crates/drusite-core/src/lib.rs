@@ -25,6 +25,8 @@ pub mod import;
 pub mod journal;
 pub mod key;
 #[cfg(feature = "sqlite")]
+pub mod meetings;
+#[cfg(feature = "sqlite")]
 pub mod search;
 #[cfg(feature = "sqlite")]
 pub mod store;
