@@ -158,11 +158,21 @@ fn background(supervisor: Supervisor) {
             if let Err(e) = supervisor.collect_meetings().await {
                 eprintln!("drusite: meeting notes from the server: {e}");
             }
+            // Converting the open workspace (docs/phase11.md §8): batch after batch while there's
+            // work.
+            let converted = match supervisor.convert().await {
+                Ok(n) => n,
+                Err(e) => {
+                    eprintln!("drusite: converting the workspace: {e}");
+                    0
+                }
+            };
             #[cfg(desktop)]
             let made = supervisor.make_vectors().await;
             #[cfg(not(desktop))]
             let made: Result<usize, String> = Ok(0);
             let pause = match made {
+                _ if converted > 0 => std::time::Duration::from_millis(200),
                 Ok(n) if n > 0 => std::time::Duration::from_millis(200),
                 Ok(_) => std::time::Duration::from_secs(30),
                 Err(e) => {
@@ -634,6 +644,18 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
                 Ok(Response::Share { share })
             }
         },
+        Command::SetEncryption { on, agent_device } => {
+            if on {
+                ready
+                    .supervisor
+                    .start_encryption(agent_device.as_deref())
+                    .await
+            } else {
+                ready.supervisor.stop_encryption().await
+            }
+            .map_err(account_error)?;
+            Ok(Response::Done)
+        }
         Command::SetServerAi { enabled } => {
             ready
                 .supervisor

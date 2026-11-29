@@ -39,6 +39,10 @@ pub enum DocError {
     /// An end-to-end encrypted document, subscribed to as a standard one.
     #[error("this workspace is end-to-end encrypted; subscribe to it as encrypted")]
     Encrypted,
+    /// A standard document (its workspace is being converted, docs/phase11.md §8), subscribed to
+    /// as an encrypted one.
+    #[error("this document isn't encrypted yet; subscribe to it as standard")]
+    Standard,
     /// A sealed entry under a container key that has been replaced.
     #[error("sealed with a key that has been replaced; seal with the current one")]
     StaleEpoch,
@@ -315,11 +319,21 @@ pub async fn open_with(
             .fetch_optional(&mut *tx)
             .await?;
     if ws_encrypted == Some(true) {
-        if !sealing.protocol2 {
-            return Err(DocError::NeedsUpdate);
-        }
-        if !sealing.encrypted {
-            return Err(DocError::Encrypted);
+        // While it's being converted (docs/phase11.md §8), each document is standard until its
+        // turn: one that isn't sealed yet is opened as standard, by any app.
+        let doc_encrypted: Option<bool> = sqlx::query_scalar(
+            "SELECT encrypted FROM documents WHERE id = $1 AND workspace_id = $2",
+        )
+        .bind(doc)
+        .bind(workspace)
+        .fetch_optional(&mut *tx)
+        .await?;
+        match (doc_encrypted, sealing.encrypted) {
+            (Some(false), false) => {}
+            (Some(false), true) => return Err(DocError::Standard),
+            (_, false) if !sealing.protocol2 => return Err(DocError::NeedsUpdate),
+            (_, false) => return Err(DocError::Encrypted),
+            (_, true) => {}
         }
     } else if sealing.encrypted && !(ws_encrypted.is_none() && kind == DocKind::Workspace) {
         return Err(DocError::Invalid(
@@ -560,6 +574,21 @@ async fn claim_workspace(
     grant: Option<Uuid>,
     sealing: &Sealing,
 ) -> Result<(), DocError> {
+    // What the server's owner offers (docs/phase11.md §2).
+    let e2ee = &state.config().e2ee;
+    use crate::config::NewWorkspaces;
+    if sealing.encrypted && (!e2ee.enabled || e2ee.new_workspaces == NewWorkspaces::Standard) {
+        return Err(DocError::Invalid(
+            "this server makes standard workspaces only".to_owned(),
+        ));
+    }
+    if !sealing.encrypted && e2ee.enabled && e2ee.new_workspaces == NewWorkspaces::Encrypted {
+        return Err(DocError::Invalid(
+            "this server makes end-to-end encrypted workspaces only: set up encryption in \
+             Settings → Security, then make the workspace again"
+                .to_owned(),
+        ));
+    }
     let inserted = sqlx::query(
         "INSERT INTO workspaces (id, created_by, encryption) VALUES ($1, $2, $3)
          ON CONFLICT DO NOTHING",
@@ -665,15 +694,19 @@ pub(crate) async fn append_as(
     origin: Option<Uuid>,
 ) -> Result<(i64, bool), DocError> {
     let meta = check_blob(update)?;
-    let row: Option<(i64, i64, Vec<u8>)> = sqlx::query_as(
-        "SELECT head_seq, snapshot_seq, known_version FROM documents
+    let row: Option<(i64, i64, Vec<u8>, bool)> = sqlx::query_as(
+        "SELECT head_seq, snapshot_seq, known_version, encrypted FROM documents
          WHERE id = $1 AND workspace_id = $2 FOR UPDATE",
     )
     .bind(doc)
     .bind(workspace)
     .fetch_optional(&mut *tx)
     .await?;
-    let (head, snapshot, known) = row.ok_or(DocError::NotFound)?;
+    let (head, snapshot, known, sealed) = row.ok_or(DocError::NotFound)?;
+    // Encrypted since this device subscribed (its workspace was converted): it seals from now.
+    if sealed {
+        return Err(DocError::Encrypted);
+    }
     // A log with a hole can't be compacted without losing what's after the hole, and nobody
     // could import it whole. Refuse, and say what the log has.
     let mut known = decode_version(&known)?;

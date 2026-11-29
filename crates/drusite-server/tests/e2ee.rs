@@ -2577,3 +2577,241 @@ async fn the_agent_device_serves_mcp_for_an_encrypted_workspace() {
     running.abort();
     mac.disconnect();
 }
+
+/// Converts `device`'s open workspace as the app does in the background, batch after batch, until
+/// the server says it's done.
+async fn convert_until_done(device: &Device, ws: WorkspaceId) {
+    for _ in 0..400 {
+        let status = device
+            .ok("GET", &format!("api/v1/workspaces/{ws}/encryption"), None)
+            .await;
+        let Some(to) = status["converting"].as_str() else {
+            let encrypted = status["encryption"] == "encrypted";
+            device
+                .core
+                .lock()
+                .unwrap()
+                .conversion_finished(encrypted)
+                .unwrap();
+            return;
+        };
+        device.core.lock().unwrap().conversion_started(to).unwrap();
+        let batch = device.core.lock().unwrap().conversion_batch(20).unwrap();
+        if let Some(batch) = batch {
+            let (status, done) = device
+                .api(
+                    "POST",
+                    &format!("api/v1/workspaces/{ws}/encryption/documents"),
+                    Some(batch),
+                )
+                .await;
+            assert_eq!(status, 200, "{done}");
+            let ids: Vec<uuid::Uuid> = serde_json::from_value(done["done"].clone()).unwrap();
+            let rekey: Vec<uuid::Uuid> = serde_json::from_value(done["rekey"].clone()).unwrap();
+            device
+                .core
+                .lock()
+                .unwrap()
+                .conversion_done(&ids, &rekey)
+                .unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the conversion never finished");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_standard_workspace_is_encrypted_and_back_again() {
+    use base64::Engine as _;
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let ada = account(&server.state, "ada@example.com").await;
+    let mut mac = Device::new(&server, ada, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Work".into(),
+        icon: String::new(),
+        encrypted: false,
+    });
+    let ws = mac.workspace();
+    let page = mac.create_page("Budget");
+    mac.type_text(page, "Rent is due on the first");
+    let picture = b"PNG pretend chart of the budget".to_vec();
+    let Response::Attachment { kind } = mac.handle(Command::AddAttachment {
+        name: "chart.png".into(),
+        mime: "image/png".into(),
+        data: base64::engine::general_purpose::STANDARD.encode(&picture),
+    }) else {
+        panic!()
+    };
+    let drusite_model::BlockKind::Attachment {
+        blob, sealed: None, ..
+    } = kind.clone()
+    else {
+        panic!("a standard workspace's file isn't sealed: {kind:?}")
+    };
+    mac.handle(Command::OpenPage { page });
+    mac.handle(Command::Edit {
+        page,
+        edits: vec![Edit::InsertBlock { after: None, kind }],
+    });
+    mac.handle(Command::ClosePage { page });
+    let other = mac.create_page("Plans");
+    mac.type_text(other, "Holiday in June");
+    let diary = mac.create_page("Diary");
+    mac.type_text(diary, "Private thoughts");
+    mac.connect(None);
+    eventually_db("the standard workspace and its file on the server", || {
+        let pool = pool.clone();
+        async move {
+            let docs: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM documents WHERE workspace_id = $1 AND head_seq > 0",
+            )
+            .bind(ws.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            let files: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM attachments WHERE workspace_id = $1")
+                    .bind(ws.as_uuid())
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            docs >= 4 && files == 1
+        }
+    })
+    .await;
+    // Her diary is private: a restricted tree, which her own device converts, with its own key.
+    mac.ok(
+        "POST",
+        &format!("api/v1/workspaces/{ws}/pages/{diary}/move"),
+        Some(json!({ "to": "private" })),
+    )
+    .await;
+    mac.refresh_trees(ws).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    mac.refresh_trees(ws).await;
+
+    // Ada turns encryption on, and her Mac converts it.
+    let body = mac.core.lock().unwrap().begin_encryption().unwrap();
+    mac.ok(
+        "POST",
+        &format!("api/v1/workspaces/{ws}/encryption"),
+        Some(body),
+    )
+    .await;
+    convert_until_done(&mac, ws).await;
+    let left: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM documents WHERE workspace_id = $1 AND NOT encrypted",
+    )
+    .bind(ws.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+    for stored in stored_bytes(&server, ws).await {
+        assert!(!contains(&stored, b"Rent is due") && !contains(&stored, b"Holiday"));
+        assert!(!contains(&stored, b"Private thoughts"));
+    }
+    let trees: i64 = sqlx::query_scalar(
+        "SELECT count(DISTINCT e.container) FROM e2ee_container_epochs e
+         JOIN documents d ON d.id = e.container AND d.kind = 'tree' WHERE e.workspace_id = $1",
+    )
+    .bind(ws.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(trees, 1, "the private tree has a key of its own");
+    let files: Vec<i32> =
+        sqlx::query_scalar("SELECT key_version FROM attachments WHERE workspace_id = $1")
+            .bind(ws.as_uuid())
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(files, [0], "only the sealed copy of the file is left");
+    let indexed: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM search_blocks WHERE workspace_id = $1")
+            .bind(ws.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(indexed, 0);
+    // Editing goes on, sealed.
+    mac.type_text(page, " of each month");
+
+    // Another of Ada's devices reads all of it, the file too.
+    let mut phone = Device::new(&server, ada, "Phone").await;
+    approve(&mac, &phone).await;
+    phone.sync().await;
+    phone.connect(Some(ws));
+    eventually("the workspace on the phone", || phone.workspace() == ws).await;
+    phone.refresh_trees(ws).await;
+    eventually("the diary on the phone", || {
+        phone
+            .text(diary)
+            .is_some_and(|t| t.contains("Private thoughts"))
+    })
+    .await;
+    eventually("the budget on the phone", || {
+        phone
+            .text(page)
+            .is_some_and(|t| t.contains("Rent is due on the first") && t.contains("of each month"))
+    })
+    .await;
+    assert_eq!(read_file(&phone, &blob).await, picture);
+    assert_eq!(phone.quarantined(), 0);
+    phone.disconnect();
+
+    // And off again: readable to the server, its file too.
+    mac.ok(
+        "POST",
+        &format!("api/v1/workspaces/{ws}/encryption"),
+        Some(json!({ "to": "standard" })),
+    )
+    .await;
+    convert_until_done(&mac, ws).await;
+    let encryption: String = sqlx::query_scalar("SELECT encryption FROM workspaces WHERE id = $1")
+        .bind(ws.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(encryption, "standard");
+    let text = {
+        let mut tx = server.state.db().as_system().await.unwrap();
+        let doc = drusite_server::sync::store::load(&server.state, &mut tx, *page.as_uuid())
+            .await
+            .unwrap()
+            .unwrap();
+        tx.commit().await.unwrap();
+        drusite_crdt::Page::load_all(&doc.parts())
+            .unwrap()
+            .blocks()
+            .unwrap()
+            .iter()
+            .map(drusite_model::Block::text)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert!(
+        text.contains("Rent is due on the first") && text.contains("of each month"),
+        "{text}"
+    );
+    eventually_db("the file kept the standard way again", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, Vec<i32>>(
+                "SELECT array_agg(key_version) FROM attachments WHERE workspace_id = $1",
+            )
+            .bind(ws.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap_or_default()
+            .iter()
+            .all(|v| *v > 0)
+        }
+    })
+    .await;
+    mac.disconnect();
+}

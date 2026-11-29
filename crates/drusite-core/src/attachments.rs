@@ -149,7 +149,8 @@ impl Core {
     pub fn attachments_to_upload(&mut self) -> Result<Vec<String>, ApiError> {
         let pending = self.store.blobs_to_upload()?;
         let ws = *self.workspace.id().as_uuid();
-        if pending.is_empty() || !crate::e2ee::is_encrypted(&self.store, &ws)? {
+        if pending.is_empty() || !crate::e2ee::is_encrypted(&self.store, &ws)? || self.decrypting()
+        {
             return Ok(pending);
         }
         // An encrypted workspace: only sealed files go up. Files that came in without a key (an
@@ -179,7 +180,17 @@ impl Core {
     }
 
     /// Where the server keeps a file: its sealed ID in an encrypted workspace, else its own.
+    /// The open workspace is being decrypted: files go up readable, under their own IDs.
+    fn decrypting(&self) -> bool {
+        self.converting_to().as_deref() == Some("decrypting")
+    }
+
     pub fn attachment_address(&mut self, blob: &str) -> Result<String, ApiError> {
+        // Being decrypted: a file here goes up readable, under its own ID; one still to fetch
+        // comes down sealed.
+        if self.decrypting() && self.store.blob(blob)?.is_some() {
+            return Ok(blob.to_owned());
+        }
         Ok(match self.file_ref(blob)? {
             Some(r) => r.id,
             None => blob.to_owned(),
@@ -192,7 +203,7 @@ impl Core {
             return Ok(None);
         };
         let ws = *self.workspace.id().as_uuid();
-        if !crate::e2ee::is_encrypted(&self.store, &ws)? {
+        if !crate::e2ee::is_encrypted(&self.store, &ws)? || self.decrypting() {
             return Ok(Some(bytes));
         }
         match crate::e2ee::file_ref(&self.store, blob)? {
@@ -235,7 +246,7 @@ impl Core {
 
     /// Gives the attachment blocks of `blobs` (files without a key yet) a key of their own each,
     /// sealing the files, so they can go to an encrypted workspace's server.
-    fn seal_attachment_blocks(&mut self, blobs: &[String]) -> Result<(), ApiError> {
+    pub(crate) fn seal_attachment_blocks(&mut self, blobs: &[String]) -> Result<(), ApiError> {
         let ws = *self.workspace.id().as_uuid();
         let mut changed_pages = Vec::new();
         for id in self.store.docs(crate::store::DocKind::Page)? {
@@ -276,6 +287,65 @@ impl Core {
                             mime: mime.clone(),
                             size: *size,
                             sealed: Some(r),
+                        },
+                    )?;
+                    changed = true;
+                }
+            }
+            if changed {
+                self.store.save_page(page, at)?;
+                changed_pages.push(*page_id.as_uuid());
+            }
+        }
+        for doc in changed_pages {
+            self.mark_changed(doc);
+        }
+        if let Some(notify) = &self.on_change {
+            notify();
+        }
+        Ok(())
+    }
+
+    /// The blocks showing `blobs` lose their keys: their workspace is being decrypted
+    /// (docs/phase11.md §8), and the files go up readable.
+    pub(crate) fn unseal_attachment_blocks(&mut self, blobs: &[String]) -> Result<(), ApiError> {
+        let mut changed_pages = Vec::new();
+        for id in self.store.docs(crate::store::DocKind::Page)? {
+            let Ok(page_id) = id.parse::<drusite_model::PageId>() else {
+                continue;
+            };
+            // An open page is edited where it is; any other is loaded and saved.
+            let mut loaded = None;
+            if !self.open.contains_key(&page_id) {
+                match self.store.load_page(page_id) {
+                    Ok(p) => loaded = Some(p),
+                    Err(_) => continue,
+                }
+            }
+            let (page, at) = match (&mut loaded, self.open.get_mut(&page_id)) {
+                (Some((p, a)), _) => (p, a),
+                (None, Some(o)) => (&mut o.page, &mut o.at),
+                (None, None) => continue,
+            };
+            let mut changed = false;
+            for block in page.blocks()? {
+                if let BlockKind::Attachment {
+                    blob,
+                    name,
+                    mime,
+                    size,
+                    sealed: Some(_),
+                } = &block.kind
+                    && blobs.contains(blob)
+                {
+                    page.set_kind(
+                        block.id,
+                        &BlockKind::Attachment {
+                            blob: blob.clone(),
+                            name: name.clone(),
+                            mime: mime.clone(),
+                            size: *size,
+                            sealed: None,
                         },
                     )?;
                     changed = true;

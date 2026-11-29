@@ -458,6 +458,30 @@ impl Supervisor {
         if self.asks_here() {
             return self.here(|c| c.local_conversation(id));
         }
+        self.server_conversation(id).await
+    }
+
+    /// The chats the server keeps, whatever this workspace is now: for moving them into this
+    /// account's own document when it's encrypted (docs/phase11.md §8).
+    pub(super) async fn server_conversations(&self) -> Result<Vec<String>, String> {
+        let list: Vec<ServerSummary> = self
+            .send_json("GET", &self.ws_path("conversations")?, None)
+            .await?;
+        Ok(list.into_iter().map(|c| c.id).collect())
+    }
+
+    pub(super) async fn forget_server_conversation(&self, id: &str) -> Result<(), String> {
+        let _: serde_json::Value = self
+            .send_json(
+                "DELETE",
+                &self.ws_path(&format!("conversations/{id}"))?,
+                None,
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub(super) async fn server_conversation(&self, id: &str) -> Result<Conversation, String> {
         let c: ServerConversation = self
             .send_json("GET", &self.ws_path(&format!("conversations/{id}"))?, None)
             .await?;

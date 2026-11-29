@@ -42,7 +42,7 @@ use crate::{Error, Result};
 #[derive(Debug, Default)]
 pub struct Session {
     /// Documents subscribed on this connection, and whether this device may write them.
-    subscribed: HashMap<Uuid, Subscription>,
+    pub(crate) subscribed: HashMap<Uuid, Subscription>,
     /// Pushes waiting for their `Ack`: the version each one brings the server to.
     in_flight: HashMap<u64, (Uuid, VersionVector)>,
     next_push: u64,
@@ -58,11 +58,11 @@ pub struct Session {
 }
 
 #[derive(Debug)]
-struct Subscription {
+pub(crate) struct Subscription {
     kind: WireKind,
     /// The server has answered `Subscribed`.
-    ready: bool,
-    writable: bool,
+    pub(crate) ready: bool,
+    pub(crate) writable: bool,
     /// Pushed on this connection, acknowledged or not: the next push starts from here.
     pushed: VersionVector,
     /// The version of the first snapshot this subscription offered to create the document with.
@@ -407,6 +407,14 @@ impl Core {
             wanted.push((doc, WireKind::Page));
         }
 
+        let standard: HashSet<Uuid> = if encrypted {
+            crate::e2ee::standard_docs(&self.store)
+                .map_err(|e| Error::Corrupt(e.message))?
+                .into_iter()
+                .collect()
+        } else {
+            HashSet::new()
+        };
         let mut out = Vec::new();
         let mut new_subs = Vec::new();
         for (doc, kind) in wanted {
@@ -435,7 +443,10 @@ impl Core {
             let tree = (kind == WireKind::Page)
                 .then(|| self.workspace.tree_of(PageId::from_uuid(doc)))
                 .flatten();
-            let (create, create_keys) = match &sealer {
+            // While its workspace is being converted (docs/phase11.md §8), a document is standard
+            // until its turn.
+            let sealed_doc = sealer.is_some() && !standard.contains(&doc);
+            let (create, create_keys) = match sealer.as_ref().filter(|_| sealed_doc) {
                 Some(sealer) => {
                     let sealed = if create.is_empty() {
                         create
@@ -471,16 +482,16 @@ impl Core {
                 state.server_seq,
                 create,
                 tree,
-                encrypted,
+                sealed_doc,
                 create_keys,
             ));
-            new_subs.push((doc, kind, state.server_vv, create_version));
+            new_subs.push((doc, kind, state.server_vv, create_version, sealed_doc));
         }
         let session = self
             .sync
             .as_mut()
             .ok_or_else(|| Error::Corrupt("no session".into()))?;
-        for (doc, kind, vv, create_version) in new_subs {
+        for (doc, kind, vv, create_version, encrypted) in new_subs {
             session.subscribed.insert(
                 doc,
                 Subscription {
@@ -867,6 +878,9 @@ impl Core {
                 if code == ErrorCode::Encrypted {
                     return Ok(self.resubscribe_encrypted(doc)?);
                 }
+                if code == ErrorCode::Standard {
+                    return Ok(self.resubscribe_standard(doc)?);
+                }
                 if is_workspace && code == ErrorCode::NeedsUpdate {
                     return Err(SyncError::Forbidden(e.message));
                 }
@@ -964,6 +978,15 @@ impl Core {
     fn resubscribe_encrypted(&mut self, doc: Uuid) -> Result<Vec<ClientMessage>> {
         let joining = self.sync.as_ref().and_then(|s| s.joining);
         let ws = joining.unwrap_or(*self.workspace.id().as_uuid());
+        // A document of a workspace being converted, sealed since: subscribed again, sealed.
+        if crate::e2ee::is_standard(&self.store, &doc).map_err(|e| Error::Corrupt(e.message))? {
+            crate::e2ee::set_standard(&mut self.store, &[doc], false)
+                .map_err(|e| Error::Corrupt(e.message))?;
+            if let Some(session) = self.sync.as_mut() {
+                session.subscribed.remove(&doc);
+            }
+            return self.sync_subscribe_missing();
+        }
         let already =
             crate::e2ee::is_encrypted(&self.store, &ws).map_err(|e| Error::Corrupt(e.message))?;
         crate::e2ee::mark_encrypted(&mut self.store, &ws).map_err(|e| Error::Corrupt(e.message))?;
@@ -989,6 +1012,21 @@ impl Core {
         if let Some(session) = self.sync.as_mut() {
             session.subscribed.clear();
             session.in_flight.clear();
+        }
+        self.sync_subscribe_missing()
+    }
+
+    /// The server says a document of an encrypted workspace isn't sealed yet (its workspace is
+    /// being converted, docs/phase11.md §8): subscribe to it again as standard.
+    fn resubscribe_standard(&mut self, doc: Uuid) -> Result<Vec<ClientMessage>> {
+        if crate::e2ee::is_standard(&self.store, &doc).map_err(|e| Error::Corrupt(e.message))? {
+            // Subscribed as standard and still refused: nothing more to try now.
+            return Ok(Vec::new());
+        }
+        crate::e2ee::set_standard(&mut self.store, &[doc], true)
+            .map_err(|e| Error::Corrupt(e.message))?;
+        if let Some(session) = self.sync.as_mut() {
+            session.subscribed.remove(&doc);
         }
         self.sync_subscribe_missing()
     }

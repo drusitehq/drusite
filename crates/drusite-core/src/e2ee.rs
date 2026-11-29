@@ -1150,6 +1150,12 @@ struct Containers {
     /// Encrypted workspaces whose owner lets the server's AI read pages when asked (§6).
     #[serde(default)]
     server_ai: Vec<String>,
+    /// Documents of encrypted workspaces still standard while their workspace is converted (§8).
+    #[serde(default)]
+    standard: std::collections::BTreeSet<String>,
+    /// Workspaces being converted, and which way (`encrypting` or `decrypting`).
+    #[serde(default)]
+    converting: HashMap<String, String>,
 }
 
 /// Someone's account keys as this device trusts them.
@@ -1223,6 +1229,104 @@ pub(crate) fn set_server_ai(store: &mut Store, ws: &Uuid, on: bool) -> Result<()
 /// Whether encrypted workspace `ws` lets the server's AI read pages when asked.
 pub(crate) fn server_ai(store: &Store, ws: &Uuid) -> Result<bool, ApiError> {
     Ok(containers(store)?.server_ai.contains(&ws.to_string()))
+}
+
+// ---- Converting a workspace (docs/phase11.md §8) ---------------------------------------------
+
+/// Whether `doc` of an encrypted workspace is still standard (its workspace is being converted).
+pub(crate) fn is_standard(store: &Store, doc: &Uuid) -> Result<bool, ApiError> {
+    Ok(containers(store)?.standard.contains(&doc.to_string()))
+}
+
+/// Notes that `doc` is standard (`true`) or sealed now.
+pub(crate) fn set_standard(
+    store: &mut Store,
+    docs: &[Uuid],
+    standard: bool,
+) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    for d in docs {
+        if standard {
+            c.standard.insert(d.to_string());
+        } else {
+            c.standard.remove(&d.to_string());
+        }
+    }
+    save(store, CONTAINERS, Some(&c))
+}
+
+/// The documents still standard, of any encrypted workspace.
+pub(crate) fn standard_docs(store: &Store) -> Result<Vec<Uuid>, ApiError> {
+    Ok(containers(store)?
+        .standard
+        .iter()
+        .filter_map(|d| Uuid::parse_str(d).ok())
+        .collect())
+}
+
+/// Which way workspace `ws` is being converted, as the server last said.
+pub(crate) fn converting(store: &Store, ws: &Uuid) -> Result<Option<String>, ApiError> {
+    Ok(containers(store)?.converting.get(&ws.to_string()).cloned())
+}
+
+pub(crate) fn set_converting(
+    store: &mut Store,
+    ws: &Uuid,
+    to: Option<&str>,
+) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    match to {
+        Some(t) => {
+            c.converting.insert(ws.to_string(), t.to_owned());
+        }
+        None => {
+            c.converting.remove(&ws.to_string());
+        }
+    }
+    save(store, CONTAINERS, Some(&c))
+}
+
+/// Workspace `ws` is standard again: its keys go, and it's no longer marked encrypted.
+pub(crate) fn unmark_encrypted(
+    store: &mut Store,
+    ws: &Uuid,
+    docs: &[Uuid],
+) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    let id = ws.to_string();
+    c.encrypted.retain(|w| *w != id);
+    c.server_ai.retain(|w| *w != id);
+    c.converting.remove(&id);
+    c.keys.remove(&id);
+    for d in docs {
+        c.standard.remove(&d.to_string());
+        c.keys.remove(&d.to_string());
+    }
+    save(store, CONTAINERS, Some(&c))
+}
+
+/// A standard workspace's first key, to turn encryption on (the owner): kept here, and wrapped to
+/// this account for the server to keep.
+pub(crate) fn conversion_keys(
+    store: &mut Store,
+    ws: &Uuid,
+) -> Result<Vec<drusite_proto::ContainerKey>, ApiError> {
+    if load::<Held>(store, HELD)?.is_none() {
+        return Err(invalid("Set up encryption first, in Settings → Security."));
+    }
+    let key = SymKey::generate(&mut OsRandom).map_err(crypto)?;
+    let mut c = containers(store)?;
+    c.keys
+        .insert(ws.to_string(), HashMap::from([(1, *key.as_bytes())]));
+    save(store, CONTAINERS, Some(&c))?;
+    create_keys(store, ws)
+}
+
+/// Forgets a container key this device made that the server already has another of.
+pub(crate) fn forget_container_key(store: &mut Store, container: &Uuid) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    c.keys.remove(&container.to_string());
+    save(store, CONTAINERS, Some(&c))
 }
 
 /// Whether this device holds the account's keys (it can seal and open).
@@ -1587,6 +1691,11 @@ impl Sealer {
             device_signing,
             containers: containers(store)?,
         }))
+    }
+
+    /// Whether it holds a key of `container`.
+    pub(crate) fn holds(&self, container: &Uuid) -> bool {
+        self.current(container).is_some()
     }
 
     fn current(&self, container: &Uuid) -> Option<(u32, SymKey)> {

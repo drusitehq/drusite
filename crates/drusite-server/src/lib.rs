@@ -13,6 +13,7 @@ pub mod ask;
 pub mod attachments;
 pub mod auth;
 pub mod config;
+pub mod conversion;
 pub mod crypto;
 pub mod db;
 pub mod e2ee;

@@ -140,7 +140,14 @@ async fn upload(
             AuthError::Forbidden("forbidden", "you can't add files to this workspace")
         });
     }
-    if crate::access::is_encrypted(&state, ws).await? {
+    // Being decrypted (docs/phase11.md §8): files come up readable, kept the standard way.
+    let decrypting: bool = sqlx::query_scalar(
+        "SELECT coalesce((SELECT converting = 'decrypting' FROM workspaces WHERE id = $1), false)",
+    )
+    .bind(ws)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !decrypting && crate::access::is_encrypted(&state, ws).await? {
         // End-to-end encrypted (docs/phase11.md §7.1): the device sealed the file with a key of
         // its own, and its ID is the hash of those bytes, checked above. Stored as it came.
         let exists: bool = sqlx::query_scalar(
@@ -218,10 +225,12 @@ async fn download(
         .bind(blob.as_str())
         .fetch_optional(&mut *tx)
         .await?;
+        // A file kept the standard way (its workspace is being converted): the server still
+        // opens it, for the device to seal.
+        let Some(address) = address.and_then(|a| BlobId::parse(&a)) else {
+            return standard_download(&state, tx, ws, &blob).await;
+        };
         tx.commit().await?;
-        let address = address
-            .and_then(|a| BlobId::parse(&a))
-            .ok_or(AuthError::NotFound)?;
         let bytes = state
             .blobs()
             .get_sealed(WorkspaceId::from_uuid(ws), &address)
@@ -242,7 +251,17 @@ async fn download(
         )
             .into_response());
     }
-    let Some((version, address)) = find(&state, &mut tx, ws, &blob).await? else {
+    standard_download(&state, tx, ws, &blob).await
+}
+
+/// A file kept the standard way, opened with the workspace's key.
+async fn standard_download(
+    state: &AppState,
+    mut tx: crate::db::UserTx<'static>,
+    ws: Uuid,
+    blob: &BlobId,
+) -> Result<Response, AuthError> {
+    let Some((version, address)) = find(state, &mut tx, ws, blob).await? else {
         return Err(AuthError::NotFound);
     };
     let key = state

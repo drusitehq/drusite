@@ -101,6 +101,9 @@ struct Subscription {
     kind: DocKind,
     /// The last snapshot this device was told of (its `through_seq`), for an encrypted document.
     compacted_seen: i64,
+    /// A standard document of an encrypted workspace: being converted (docs/phase11.md §8), it
+    /// may be sealed any time, and then this subscription must end.
+    converting: bool,
 }
 
 /// The container keys a device gets for `workspace`: its person's, or an agent device's own.
@@ -196,6 +199,7 @@ fn doc_error(e: &DocError, doc: &[u8], push_id: u64) -> ServerMessage {
         DocError::TooLarge => ErrorCode::TooLarge,
         DocError::NeedsUpdate => ErrorCode::NeedsUpdate,
         DocError::Encrypted => ErrorCode::Encrypted,
+        DocError::Standard => ErrorCode::Standard,
         DocError::StaleEpoch => ErrorCode::StaleEpoch,
         DocError::BadEntry(_) => ErrorCode::BadEntry,
         DocError::Gap(version) => {
@@ -394,6 +398,10 @@ impl Connection {
             Err(e) => return self.send(&doc_error(&e, &s.doc, 0)).await,
         };
         let after = i64::try_from(s.after_seq).unwrap_or(i64::MAX);
+        let converting = !opened.encrypted
+            && crate::access::is_encrypted(&self.state, opened.workspace)
+                .await
+                .unwrap_or(false);
         self.subscriptions.insert(
             doc,
             Subscription {
@@ -404,6 +412,7 @@ impl Connection {
                 encrypted: opened.encrypted,
                 kind,
                 compacted_seen: 0,
+                converting,
             },
         );
         // An encrypted document: the container's keys first, if this connection hasn't had them
@@ -566,7 +575,30 @@ impl Connection {
         let Some(sub) = self.subscriptions.get(&doc) else {
             return Ok(0);
         };
-        let (workspace, after) = (sub.workspace, sub.cursor);
+        let (workspace, after, converting) = (sub.workspace, sub.cursor, sub.converting);
+        // Sealed since this device subscribed to it as standard: it subscribes again, as
+        // encrypted, and never gets sealed bytes as an update.
+        if converting {
+            let sealed = async {
+                let mut tx = self.state.db().as_system().await?;
+                let sealed: bool = sqlx::query_scalar(
+                    "SELECT coalesce((SELECT encrypted FROM documents WHERE id = $1), false)",
+                )
+                .bind(doc)
+                .fetch_one(&mut *tx)
+                .await?;
+                tx.commit().await?;
+                Ok::<_, DocError>(sealed)
+            }
+            .await
+            .unwrap_or(false);
+            if sealed {
+                self.subscriptions.remove(&doc);
+                self.send(&doc_error(&DocError::Encrypted, doc.as_bytes(), 0))
+                    .await?;
+                return Ok(after);
+            }
+        }
         let (entries, high) =
             match store::entries_after(&self.state, self.user, doc, workspace, after, skip).await {
                 Ok(r) => r,

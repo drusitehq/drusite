@@ -152,3 +152,7 @@ text_config = "simple"
 # People may add agent devices, which hold keys for what they're given and serve MCP for
 # encrypted workspaces; false turns them off for the whole server:
 # agent_devices = true
+# Off, nobody can make an encrypted workspace or convert one (those that exist keep working):
+# enabled = true
+# What a new workspace is: "ask" (each person chooses), "encrypted" or "standard":
+# new_workspaces = "ask"

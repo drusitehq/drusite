@@ -37,6 +37,7 @@ use crate::sync::net::{self, NetError};
 pub mod ai;
 mod api;
 pub(crate) mod ask;
+mod convert;
 mod share;
 
 #[cfg(feature = "ai")]

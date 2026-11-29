@@ -406,6 +406,9 @@ pub enum ErrorCode {
     BadEntry = 11,
     /// Protocol 2: the document is end-to-end encrypted; subscribe to it as encrypted.
     Encrypted = 12,
+    /// Protocol 2: the document isn't encrypted yet (its workspace is being converted,
+    /// docs/phase11.md §8); subscribe to it as standard.
+    Standard = 13,
 }
 
 #[derive(Clone, PartialEq, prost::Message)]

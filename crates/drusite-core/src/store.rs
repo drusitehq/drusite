@@ -1210,6 +1210,13 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// Sends a file up again (as it's now kept: converted to or from sealed).
+    pub fn set_blob_pending(&mut self, id: &str) -> Result<()> {
+        self.conn
+            .execute("UPDATE blobs SET uploaded = 0 WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     pub fn blob_uploaded(&mut self, id: &str) -> Result<()> {
         self.conn
             .execute("UPDATE blobs SET uploaded = 1 WHERE id = ?1", [id])?;

@@ -212,6 +212,15 @@ pub enum Command {
     SetServerAi {
         enabled: bool,
     },
+    /// Turns end-to-end encryption on for the open workspace (owners; docs/phase11.md §8), or
+    /// off. Every device then converts its part in the background; `GET ws/encryption` says
+    /// where it's up to. `agent_device` serves the workspace's agents from then on. Through the
+    /// server; answered with [`Response::Done`].
+    SetEncryption {
+        on: bool,
+        #[serde(default)]
+        agent_device: Option<String>,
+    },
     /// Opens another workspace: [`Event::WorkspaceChanged`] follows, at once for one on this
     /// device, once it arrives for one only on the server.
     SwitchWorkspace {
