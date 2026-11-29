@@ -127,10 +127,11 @@
 
   function ago(ms: number): string {
     const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    const n = (v: number, one: string) => `${v} ${one}${v === 1 ? "" : "s"} ago`;
     if (s < 60) return "just now";
-    if (s < 3600) return `${Math.round(s / 60)} minutes ago`;
-    if (s < 86400) return `${Math.round(s / 3600)} hours ago`;
-    return `${Math.round(s / 86400)} days ago`;
+    if (s < 3600) return n(Math.round(s / 60), "minute");
+    if (s < 86400) return n(Math.round(s / 3600), "hour");
+    return n(Math.round(s / 86400), "day");
   }
 
   /** What a version did, in a few words, and its first changes. */

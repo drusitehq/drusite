@@ -760,3 +760,11 @@ p.set-desc {
     flex-wrap: wrap;
   }
 }
+
+/* A boxed role menu beside the address field keeps to its own width. */
+.invite-row .select.boxed,
+.share-invite .select.boxed {
+  width: auto;
+  flex: none;
+  min-width: 120px;
+}

@@ -72,3 +72,13 @@ test("a page looked at for five seconds is a view, and view history can be turne
   await page.getByRole("option", { name: "Don't allow" }).click();
   await expect(panel.locator(".who-row", { hasText: "(you)" })).toHaveCount(0);
 });
+
+test("on a phone the panel takes the whole screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const panel = await openPanel(page);
+  const box = await panel.boundingBox();
+  expect(box?.y).toBe(0);
+  expect(box?.height).toBe(844);
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toBeHidden();
+});

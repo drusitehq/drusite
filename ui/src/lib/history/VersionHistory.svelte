@@ -201,7 +201,7 @@
       </div>
       {#if loading && versions.length === 0}
         <p class="history-empty">Loading…</p>
-      {:else if versions.length <= 1 && !onlyNamed}
+      {:else if versions.length === 0 || (versions.length === 1 && versions[0].kind.type !== "earlier" && !onlyNamed)}
         <p class="history-empty">No changes yet. Versions appear here as the page is edited.</p>
       {:else if listed.length === 0}
         <p class="history-empty">No named versions yet. Hover a version and choose the bookmark to name it.</p>

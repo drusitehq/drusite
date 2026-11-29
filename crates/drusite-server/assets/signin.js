@@ -424,11 +424,11 @@ function agentTokenForm() {
 }
 
 // An invitation: what it's for, then Join (signing in, or making an account, first).
-async function showJoin(token) {
+async function showJoin(token, joined) {
   const path = `/api/v1/join/${encodeURIComponent(token)}`;
-  let info;
+  let info = joined;
   try {
-    info = await api(path);
+    info = info || (await api(path));
   } catch (e) {
     show(h("h2", {}, "This invitation doesn't work"),
       h("p", {}, e.status === 404
@@ -467,8 +467,8 @@ async function showJoin(token) {
   show(...lines, h("p", { class: "muted" }, `Signed in as ${info.signedIn}.`),
     h("button", { onclick: action(async () => {
       sessionStorage.removeItem("drusite.join");
-      await api(path, {});
-      await showJoin(token);
+      // The invitation is used now: show what joining answered, not the invitation again.
+      await showJoin(token, await api(path, {}));
     }) }, info.page ? "Open the page" : "Join"), errorLine);
 }
 
