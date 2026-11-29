@@ -164,6 +164,9 @@ jobs:
           TAURI_APP_PATH: ../crates/drusite-app
           TAURI_FRONTEND_PATH: .
         run: |
+          # Git's bash brings its own Perl, which can't configure the vendored OpenSSL under
+          # SQLCipher; the runner's Strawberry Perl can.
+          if [ "$RUNNER_OS" = Windows ]; then export PATH="/c/Strawberry/perl/bin:$PATH"; fi
           # The bundler checks the update bundles against the public key in the config, as the
           # app does at run time against the one built into it: the same file.
           config=$(jq -cn --rawfile key ../crates/drusite-app/updater-key.pub \
