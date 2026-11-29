@@ -482,6 +482,15 @@ impl Reader<'_> {
         if kind == "toggle" {
             return (BlockKind::Toggle, end);
         }
+        if let Some(part) = kind
+            .strip_prefix("meeting-")
+            .and_then(drusite_model::MeetingPart::from_name)
+        {
+            // The tab's name after the marker is for reading the file; the block has no text.
+            let rest = &self.src[end..line_end];
+            let title = rest.find(" ^").unwrap_or(rest.len());
+            return (BlockKind::MeetingSection { part }, end + title);
+        }
         let icon = match meta {
             Some(m) => m.trim().to_owned(),
             None => CALLOUTS

@@ -20,6 +20,7 @@ drusite-core = { path = "crates/drusite-core" }
 drusite-dpop = { path = "crates/drusite-dpop" }
 drusite-proto = { path = "crates/drusite-proto" }
 drusite-ai = { path = "crates/drusite-ai" }
+drusite-audio = { path = "crates/drusite-audio" }
 drusite-markdown = { path = "crates/drusite-markdown" }
 drusite-mcp = { path = "crates/drusite-mcp" }
 drusite-formula = { path = "crates/drusite-formula" }
@@ -27,6 +28,8 @@ drusite-db = { path = "crates/drusite-db" }
 tauri-plugin-drusite = { path = "crates/tauri-plugin-drusite" }
 
 # Third-party. Each is the newest stable release when added; bump them together.
+symphonia = { version = "0.6.1", default-features = false }
+symphonia-opus = "0.1.3"
 turmoil = "0.7.2"
 ureq = { version = "3.5.2", default-features = false }
 rustls = { version = "0.23.46", default-features = false }

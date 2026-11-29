@@ -1,0 +1,476 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! A meeting, from audio to notes: the recording cut into parts at pauses, each part
+//! transcribed in turn (with the end of the part before as context, so names carry over), then
+//! a summary written from the transcript and the person's own notes.
+//!
+//! The server runs this as a job, keeping each part's words as they come so a restart or a
+//! retry picks up where it stopped; an app runs it for a model kept on its device.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use drusite_audio::{Part, Parts, part_seconds_for};
+use serde::Deserialize;
+
+use crate::chat::{ChatRequest, Message, collect};
+use crate::error::AiError;
+use crate::provider::Provider;
+use crate::thoughts::Thoughts;
+use crate::transcribe::{TranscribeRequest, max_part_bytes};
+
+/// One turn of what was said.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+pub struct Line {
+    /// Seconds from the start of the recording, when the model gave times.
+    pub at: Option<f64>,
+    pub speaker: Option<String>,
+    pub text: String,
+}
+
+/// What the summary model wrote.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Summary {
+    /// A short title, when the model suggests one.
+    pub title: Option<String>,
+    pub paragraphs: Vec<String>,
+    pub decisions: Vec<String>,
+    pub actions: Vec<String>,
+    /// The names of the people heard.
+    pub attendees: Vec<String>,
+}
+
+/// Why transcribing stopped.
+#[derive(Debug, thiserror::Error)]
+pub enum MeetingError {
+    #[error("{0}")]
+    Audio(String),
+    /// A part failed after its retries; the parts before it are kept.
+    #[error("Part {} of the recording failed: {error}", index + 1)]
+    Part { index: usize, error: AiError },
+}
+
+/// How transcribing is going: `done` parts of `total` (known once the audio is all read).
+pub type OnPart<'a> = dyn FnMut(usize, Option<usize>, &[Line]) + Send + 'a;
+
+/// Tries a call up to three times, waiting longer each time, and longer still when the provider
+/// says to slow down. A refused key or an unknown model isn't retried.
+async fn with_retries<T, F, Fut>(mut call: F) -> Result<T, AiError>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, AiError>>,
+{
+    let waits = [2u64, 8, 30];
+    let mut last = None;
+    for (i, wait) in std::iter::once(0).chain(waits).enumerate() {
+        if i > 0 {
+            let wait = if matches!(last, Some(AiError::RateLimited(_))) {
+                wait.max(30)
+            } else {
+                wait
+            };
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+        }
+        match call().await {
+            Ok(v) => return Ok(v),
+            Err(
+                e @ (AiError::Unauthorized(_)
+                | AiError::NotFound(_)
+                | AiError::Unsupported(_)
+                | AiError::Invalid(_)),
+            ) => return Err(e),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| AiError::Malformed("no answer".to_owned())))
+}
+
+fn lines_of(part_start: f64, t: crate::Transcript) -> Vec<Line> {
+    if t.segments.is_empty() {
+        let text = t.text.trim();
+        if text.is_empty() {
+            return Vec::new();
+        }
+        return vec![Line {
+            at: Some(part_start),
+            speaker: None,
+            text: text.to_owned(),
+        }];
+    }
+    t.segments
+        .into_iter()
+        .map(|s| Line {
+            at: Some(part_start + s.start),
+            speaker: s.speaker,
+            text: s.text,
+        })
+        .collect()
+}
+
+/// The tail of what was said, as context for the next part.
+fn tail(lines: &[Line]) -> Option<String> {
+    let text: String = lines
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let chars: Vec<char> = text.chars().collect();
+    let from = chars.len().saturating_sub(200);
+    let t: String = chars[from..].iter().collect();
+    (!t.trim().is_empty()).then(|| t.trim().to_owned())
+}
+
+/// Parts with their media type, as they're read.
+type PartIter = Box<dyn Iterator<Item = Result<(Part, String), String>> + Send>;
+
+/// The audio as parts: decoded and cut where it can be, or whole when it can't be decoded but is
+/// small enough to send as it is.
+fn parts(
+    audio: Vec<u8>,
+    extension: Option<String>,
+    mime: String,
+    max_bytes: usize,
+) -> Result<PartIter, String> {
+    match Parts::new(
+        audio.clone(),
+        extension.as_deref(),
+        part_seconds_for(max_bytes),
+    ) {
+        Ok(p) => Ok(Box::new(p.map(|r| {
+            r.map(|p| (p, "audio/wav".to_owned()))
+                .map_err(|e| e.to_string())
+        }))),
+        Err(e) if audio.len() <= max_bytes => {
+            // Not readable here, but the provider may read it: send it whole.
+            let _ = e;
+            let whole = Part {
+                index: 0,
+                start: 0.0,
+                seconds: 0.0,
+                loudness: 1.0,
+                wav: audio,
+            };
+            Ok(Box::new(std::iter::once(Ok((whole, mime)))))
+        }
+        Err(e) => Err(format!(
+            "{e}. It's too big to send whole ({} MB; up to {} MB).",
+            audio.len() / (1024 * 1024),
+            max_bytes / (1024 * 1024)
+        )),
+    }
+}
+
+/// What a transcription run found.
+#[derive(Debug, Clone, Default)]
+pub struct Transcribed {
+    pub lines: Vec<Line>,
+    /// No part had any sound in it: a muted or wrong microphone.
+    pub silent: bool,
+    pub seconds: f64,
+}
+
+/// The audio to transcribe, and how.
+pub struct Recording {
+    pub audio: Vec<u8>,
+    /// The file's extension (`m4a`, `webm`), to tell its format.
+    pub extension: Option<String>,
+    pub mime: String,
+    pub language: Option<String>,
+}
+
+impl std::fmt::Debug for Recording {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Recording")
+            .field("bytes", &self.audio.len())
+            .field("extension", &self.extension)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Transcribes a recording part by part. `done` holds the words of parts already transcribed
+/// (by an earlier run), which aren't sent again; `on_part` hears each part's words as they come.
+pub async fn transcribe(
+    provider: &Provider,
+    model: &str,
+    recording: Recording,
+    done: &BTreeMap<usize, Vec<Line>>,
+    on_part: &mut OnPart<'_>,
+) -> Result<Transcribed, MeetingError> {
+    let max = max_part_bytes(provider.kind());
+    let Recording {
+        audio,
+        extension,
+        mime,
+        language,
+    } = recording;
+    // Decoding is work for a CPU: it runs on a thread of its own, a part ahead.
+    let (send, mut receive) = tokio::sync::mpsc::channel(1);
+    let reader = std::thread::spawn(move || match parts(audio, extension, mime, max) {
+        Ok(iter) => {
+            for part in iter {
+                let stop = part.is_err();
+                if send.blocking_send(part).is_err() || stop {
+                    return None;
+                }
+            }
+            None
+        }
+        Err(e) => Some(e),
+    });
+    let mut out = Transcribed {
+        silent: true,
+        ..Transcribed::default()
+    };
+    let mut count = 0;
+    while let Some(next) = receive.recv().await {
+        let (part, mime) = next.map_err(MeetingError::Audio)?;
+        count += 1;
+        out.seconds = part.start + part.seconds;
+        if let Some(lines) = done.get(&part.index) {
+            out.silent = false;
+            out.lines.extend(lines.iter().cloned());
+            on_part(part.index, None, lines);
+            continue;
+        }
+        if part.silent() {
+            on_part(part.index, None, &[]);
+            continue;
+        }
+        out.silent = false;
+        let request = TranscribeRequest {
+            model: model.to_owned(),
+            file_name: format!(
+                "part-{}.{}",
+                part.index + 1,
+                if mime == "audio/wav" { "wav" } else { "audio" }
+            ),
+            mime: mime.clone(),
+            audio: part.wav,
+            language: language.clone(),
+            prompt: tail(&out.lines),
+        };
+        let t = with_retries(|| provider.transcribe(&request))
+            .await
+            .map_err(|error| MeetingError::Part {
+                index: part.index,
+                error,
+            })?;
+        let lines = lines_of(part.start, t);
+        on_part(part.index, None, &lines);
+        out.lines.extend(lines);
+    }
+    if let Ok(Some(e)) = reader.join() {
+        return Err(MeetingError::Audio(e));
+    }
+    let _ = count;
+    Ok(out)
+}
+
+/// What the summary model is asked to write, as JSON.
+#[derive(Deserialize, Default)]
+struct Written {
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    summary: Vec<String>,
+    #[serde(default)]
+    decisions: Vec<String>,
+    #[serde(default)]
+    actions: Vec<String>,
+    #[serde(default)]
+    attendees: Vec<String>,
+}
+
+/// The most transcript sent at once; longer ones are summarised in pieces first.
+const PIECE_CHARS: usize = 48_000;
+
+fn system(extra: Option<&str>) -> String {
+    let mut s = "You write meeting notes from a transcript and the note-taker's own notes. Use \
+                 only what's in them: no names, dates or numbers that aren't there. Write in the \
+                 language of the meeting. Answer with JSON only, of this shape:\n\
+                 {\"title\": \"a short title, 3 to 8 words\", \"summary\": [\"a short paragraph\", \
+                 …], \"decisions\": [\"a decision\", …], \"actions\": [\"Name: what, by when\", \
+                 …], \"attendees\": [\"a name\", …]}\n\
+                 Two to four summary paragraphs. Decisions and actions may be empty lists. Put a \
+                 person's name first in an action when one was said. Attendees are names heard, \
+                 never \"Speaker 1\"."
+        .to_owned();
+    if let Some(e) = extra.map(str::trim).filter(|e| !e.is_empty()) {
+        s.push_str("\nAlso: ");
+        s.push_str(e);
+    }
+    s
+}
+
+/// The transcript as plain lines, for the summary.
+pub fn as_text(lines: &[Line]) -> String {
+    lines
+        .iter()
+        .map(|l| match &l.speaker {
+            Some(s) => format!("{s}: {}", l.text.trim()),
+            None => l.text.trim().to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn pieces(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut piece = String::new();
+    for line in text.lines() {
+        if piece.len() + line.len() > PIECE_CHARS && !piece.is_empty() {
+            out.push(std::mem::take(&mut piece));
+        }
+        piece.push_str(line);
+        piece.push('\n');
+    }
+    if !piece.trim().is_empty() {
+        out.push(piece);
+    }
+    out
+}
+
+async fn ask(
+    provider: &Provider,
+    model: &str,
+    max_tokens: u32,
+    system: String,
+    user: String,
+) -> Result<String, AiError> {
+    let request = ChatRequest {
+        model: model.to_owned(),
+        system: Some(system),
+        messages: vec![Message::user(user)],
+        max_tokens,
+        temperature: None,
+    };
+    let reply = with_retries(|| async { collect(provider.chat(&request).await?).await }).await?;
+    let mut thoughts = Thoughts::default();
+    let mut text = thoughts.push(&reply.text);
+    text.push_str(&thoughts.finish());
+    Ok(text)
+}
+
+/// The JSON object in a reply, wherever the model put it (in a code fence, after a preamble).
+fn parse(reply: &str) -> Option<Written> {
+    let from = reply.find('{')?;
+    let to = reply.rfind('}')?;
+    serde_json::from_str(reply.get(from..=to)?).ok()
+}
+
+fn clean(list: Vec<String>, max: usize) -> Vec<String> {
+    list.into_iter()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .take(max)
+        .collect()
+}
+
+/// Writes the summary, decisions, action items and attendees from the transcript and notes.
+pub async fn summarise(
+    provider: &Provider,
+    model: &str,
+    max_tokens: u32,
+    transcript: &str,
+    notes: &str,
+    extra: Option<&str>,
+) -> Result<Summary, AiError> {
+    // A long meeting is summarised in pieces first, then from those.
+    let parts = pieces(transcript);
+    let source = if parts.len() > 1 {
+        let mut notes_so_far = Vec::new();
+        for (i, p) in parts.iter().enumerate() {
+            let piece = ask(
+                provider,
+                model,
+                max_tokens,
+                "Summarise this part of a meeting transcript as plain bullet points: what was \
+                 discussed, decided and who agreed to do what. Only what's in it."
+                    .to_owned(),
+                format!("Part {} of {}:\n{p}", i + 1, parts.len()),
+            )
+            .await?;
+            notes_so_far.push(piece);
+        }
+        format!(
+            "(The transcript was long; these are notes on each part of it, in order.)\n\n{}",
+            notes_so_far.join("\n\n")
+        )
+    } else {
+        transcript.to_owned()
+    };
+    let mut user = format!("Transcript:\n{source}");
+    if !notes.trim().is_empty() {
+        user.push_str("\n\nThe note-taker's own notes:\n");
+        user.push_str(notes.trim());
+    }
+    let reply = ask(provider, model, max_tokens, system(extra), user).await?;
+    let written = parse(&reply).unwrap_or_else(|| Written {
+        // A model that ignored the shape still wrote a summary.
+        summary: reply
+            .split("\n\n")
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        ..Written::default()
+    });
+    Ok(Summary {
+        title: written
+            .title
+            .map(|t| t.trim().trim_matches('"').to_owned())
+            .filter(|t| !t.is_empty() && t.chars().count() <= 120),
+        paragraphs: clean(written.summary, 8),
+        decisions: clean(written.decisions, 30),
+        actions: clean(written.actions, 50),
+        attendees: clean(written.attendees, 30)
+            .into_iter()
+            .filter(|a| !a.to_ascii_lowercase().starts_with("speaker"))
+            .collect(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replies_are_read_wherever_the_json_is() {
+        let w = parse(
+            "Sure! ```json\n{\"title\": \"Q1 budget\", \"summary\": [\"We met.\"], \"actions\": [\"Sam: draft\"]}\n```",
+        )
+        .unwrap_or_default();
+        assert_eq!(w.title.as_deref(), Some("Q1 budget"));
+        assert_eq!(w.actions, ["Sam: draft"]);
+        assert!(parse("no json here").is_none());
+    }
+
+    #[test]
+    fn long_transcripts_come_in_pieces_and_tails_carry_names() {
+        let line = "Speaker 1: ".to_owned() + &"words ".repeat(100);
+        let text = std::iter::repeat_n(line.as_str(), 200)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let p = pieces(&text);
+        assert!(p.len() > 1);
+        assert!(p.iter().all(|x| x.len() <= PIECE_CHARS + line.len() + 1));
+        let lines = vec![Line {
+            at: None,
+            speaker: None,
+            text: "We spoke to Anneliese Okonkwo-Barrington about it.".to_owned(),
+        }];
+        assert!(
+            tail(&lines)
+                .unwrap_or_default()
+                .contains("Okonkwo-Barrington")
+        );
+        assert_eq!(
+            as_text(&[Line {
+                at: Some(1.0),
+                speaker: Some("A".into()),
+                text: " hi ".into()
+            }]),
+            "A: hi"
+        );
+    }
+}

@@ -17,9 +17,11 @@ pub mod chat;
 pub mod check;
 pub mod embeddings;
 mod error;
+pub mod meeting;
 pub mod provider;
 mod sse;
 mod thoughts;
+pub mod transcribe;
 
 pub use address::{AddressProblem, check_address};
 pub use chat::{ChatEvent, ChatRequest, ChatStream, Message, Reply, Role, Usage};
@@ -28,3 +30,4 @@ pub use embeddings::{EmbeddingModel, Embeddings};
 pub use error::AiError;
 pub use provider::{Kind, Model, Provider, Use};
 pub use thoughts::Thoughts;
+pub use transcribe::{Segment, TranscribeRequest, Transcript};

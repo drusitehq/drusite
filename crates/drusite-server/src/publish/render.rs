@@ -322,6 +322,22 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
             children(out, &n.children, links, depth);
             out.push_str("</div></details>");
         }
+        // A meeting's tab, on the web: a heading and what it holds. The transcript stays
+        // folded, as long as it is.
+        BlockKind::MeetingSection { part } => {
+            if *part == drusite_model::MeetingPart::Transcript {
+                out.push_str("<details><summary>");
+                out.push_str(part.title());
+                out.push_str("</summary><div class=\"toggle-body\">");
+                children(out, &n.children, links, depth);
+                out.push_str("</div></details>");
+            } else {
+                out.push_str("<h2>");
+                out.push_str(part.title());
+                out.push_str("</h2>");
+                children(out, &n.children, links, depth);
+            }
+        }
         // A filter block lists pages from the whole workspace; published pages never show it.
         // An inline database isn't shown on the web yet either. List items are drawn by
         // `nodes`, never here.

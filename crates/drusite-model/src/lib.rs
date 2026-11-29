@@ -177,6 +177,45 @@ pub enum BlockKind {
         /// Its size in bytes.
         size: u32,
     },
+    /// One tab of a meeting's notes: Summary, Notes or Transcript. Its children are the blocks
+    /// after it with a deeper indent, as a toggle's are; consecutive sections show as tabs. No
+    /// text of its own: the tab's name comes from `part`.
+    MeetingSection {
+        part: MeetingPart,
+    },
+}
+
+/// The tabs of a meeting's notes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum MeetingPart {
+    Summary,
+    Notes,
+    Transcript,
+}
+
+impl MeetingPart {
+    pub const ALL: [Self; 3] = [Self::Summary, Self::Notes, Self::Transcript];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Summary => "summary",
+            Self::Notes => "notes",
+            Self::Transcript => "transcript",
+        }
+    }
+
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Summary => "Summary",
+            Self::Notes => "Notes",
+            Self::Transcript => "Transcript",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.name() == name)
+    }
 }
 
 impl BlockKind {
@@ -196,6 +235,7 @@ impl BlockKind {
             Self::Query { .. } => "query",
             Self::Database { .. } => "database",
             Self::Attachment { .. } => "attachment",
+            Self::MeetingSection { .. } => "meetingSection",
         }
     }
 }

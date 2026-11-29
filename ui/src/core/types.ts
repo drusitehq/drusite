@@ -269,7 +269,13 @@ name: string;
 /**  Its media type, such as `image/png`. */
 mime: string; 
 /**  Its size in bytes. */
-size: number };
+size: number } | 
+/**
+ *  One tab of a meeting's notes: Summary, Notes or Transcript. Its children are the blocks
+ *  after it with a deeper indent, as a toggle's are; consecutive sections show as tabs. No
+ *  text of its own: the tab's name comes from `part`.
+ */
+{ type: "meetingSection"; part: MeetingPart };
 
 /**  What one round of the Markdown bridge did. */
 export type BridgeRound = {
@@ -827,6 +833,9 @@ export type Marks = {
 	code: boolean,
 	link: string | null,
 };
+
+/**  The tabs of a meeting's notes. */
+export type MeetingPart = "summary" | "notes" | "transcript";
 
 /**  What an import from Notion made, and what it couldn't carry over. */
 export type NotionReport = {
