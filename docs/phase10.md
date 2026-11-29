@@ -1,7 +1,47 @@
 # Phase 10: canvas (edgeless whiteboard), Check for Updates, and the road to 1.0.0
 
-**Status: plan, waiting for approval. Nothing here is built yet.** It builds on Phase 9 (#37) and
-goes in one branch and one PR, merged after #37.
+**Status: built, from this plan as approved (with every recommendation: a Developer ID and
+notarization for 1.0, no Windows signing yet, the updater key in Doppler, pre-releases off on
+stable builds and a daily check that only notifies, and the name "Canvas"), on one branch and one
+PR, merged after #37. Where the build differs from the plan, it says so just below.**
+
+## Changed from the plan
+
+- **A shape's text is one block, not a section of blocks** (§1.2). A note's text is plain text with
+  line breaks, kept in its `CanvasText` block, typed and merged as page text is (two devices typing
+  in one note both keep what they typed). There's no bold or links inside notes yet.
+- **Undo is the canvas's own**, a step per gesture kept by the UI (as the page editor's history
+  is), not Loro's `UndoManager`.
+- **1,000 notes are about 260 KB**, not 200: each is a shape, a block and its text (a page of 1,000
+  such paragraphs is about 120 KB). The test fails past 300 KB.
+- **Not built:** Present (stepping through frames), the minimap, Pencil hover, pasting a PNG beside
+  the JSON on copy, the "Loose text" frame for text whose shape is gone (it isn't shown), the
+  counts in a version's row and in the Updates feed (a version shows "2 added · 1 changed · 0
+  removed" above the board instead), the 5,000-shape frame test, and canvases inside published
+  pages (a published canvas page shows its board; a canvas block in a published page shows
+  nothing, as an inline database doesn't). A page card on a published canvas says "Open page"
+  and links to the page when it's published too, rather than showing its title.
+- **The frame list is a panel** from the board's "…" menu, not a strip at the right edge.
+- **A frame is renamed** by double-clicking it (a name prompt).
+- **On phones the canvas's title isn't shown** (the top bar has it), so the board has the room.
+- **Making a canvas needs a server at the app's major.minor or newer**: an older one refuses canvas
+  documents, so New canvas says why instead of making one that can't sync.
+- **The updater's public key is a file**, `crates/drusite-app/updater-key.pub`, which build.rs
+  builds into the app, not `tauri.conf.json`. A build without it offers the download instead of
+  installing. Update bundles are made only in CI (`--config` turns `createUpdaterArtifacts` on),
+  so a local build never needs the private key.
+- **Links to the release page and the APK** open through Drusite's own plugin (the system browser
+  on desktops, an `ACTION_VIEW` intent on Android, Safari on iOS), and only for
+  `https://github.com/pranavajk1/drusite/…`. Tauri's opener plugin pulls in crates `cargo deny`
+  refuses as unmaintained.
+- **The web app's main bundle keeps its budget** because the app is built as one chunk again
+  (`manualChunks`): split up for the canvas, the pieces compressed 10 KB worse.
+- **The updater's own test is partial**: pull requests build and sign every update bundle with a
+  throwaway key; installing one over an older app and relaunching is on the list of things only
+  Pranava can check, on his own Mac, Windows and Linux machines.
+
+## The plan as approved
+
 
 Two pieces of work, then a release checklist:
 
