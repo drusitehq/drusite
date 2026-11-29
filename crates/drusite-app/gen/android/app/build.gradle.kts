@@ -21,10 +21,10 @@ val releaseKeystore: String? = System.getenv("DRUSITE_ANDROID_KEYSTORE")
 
 android {
     compileSdk = 37
-    namespace = "dev.drusite.app"
+    namespace = "app.drusite"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "dev.drusite.app"
+        applicationId = "app.drusite"
         minSdk = 24
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

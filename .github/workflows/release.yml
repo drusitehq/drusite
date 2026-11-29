@@ -1,20 +1,61 @@
 name: Release
 
-# A version tag (`v1.2.3`, signed, matching Cargo.toml and tauri.conf.json) builds every app and
-# makes one GitHub release with all of them: the desktop apps and their update bundles, the
-# Android APK, `latest.json` (what the desktop apps' updater reads) and SHA256SUMS. A tag with a
-# pre-release part (`v1.1.0-beta.1`) makes a pre-release; any other is the latest release.
-# The server's image and Helm chart are image.yml's, on the same tag.
+# Merging a release pull request (one that changes the version: `cargo xtask bump 1.2.3`) releases
+# it. Every push to main runs only the first job, which reads the version and looks for its tag;
+# when v<version> exists already, that's all, and nothing is built. When it doesn't:
+#
+# - the apps are built: macOS .dmg; Windows installer; Linux AppImage, .deb, .rpm and Arch
+#   package; their update bundles; the Android APK and App Bundle;
+# - the server's image is published to ghcr.io under the version (and 1.2, 1 and latest for a
+#   release), signed, and so is the Helm chart, at the same version;
+# - one GitHub release is made, and with it the tag v<version> on the merged commit, holding the
+#   apps, `latest.json` (what the desktop apps' updater reads) and SHA256SUMS. A version with a
+#   pre-release part (1.1.0-beta.1) makes a pre-release; any other is the latest release.
+#
+# The iOS app goes to App Store Connect (TestFlight) instead, when its keys are in Doppler; the
+# release doesn't wait for it. If a build fails, re-run the workflow: the tag isn't made until
+# everything else has worked.
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  version:
+    name: Is this a release?
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(.github/scripts/version.sh)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" --silent 2>/dev/null; then
+            echo "v$version is released already: nothing to build" >> "$GITHUB_STEP_SUMMARY"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Releasing $version" >> "$GITHUB_STEP_SUMMARY"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
   android:
+    needs: version
+    if: needs.version.outputs.release == 'true'
     uses: ./.github/workflows/android.yml
     with:
       release: true
@@ -22,15 +63,37 @@ jobs:
       DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
 
   desktop:
+    needs: version
+    if: needs.version.outputs.release == 'true'
     uses: ./.github/workflows/desktop.yml
     with:
       release: true
     secrets:
       DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
 
+  ios:
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    uses: ./.github/workflows/ios.yml
+    with:
+      release: true
+    secrets:
+      DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+
+  image:
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    uses: ./.github/workflows/image.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    with:
+      version: ${{ needs.version.outputs.version }}
+
   release:
     name: Release
-    needs: [android, desktop]
+    needs: [version, android, desktop, image]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -45,7 +108,7 @@ jobs:
           merge-multiple: true
       - name: The update manifest and checksums
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: v${{ needs.version.outputs.version }}
         run: |
           .github/scripts/latest-json.sh "$TAG" dist "$GITHUB_REPOSITORY" > dist/latest.json
           jq . dist/latest.json
@@ -54,10 +117,11 @@ jobs:
       - name: Make the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: v${{ needs.version.outputs.version }}
         run: |
           kind=(--latest)
           [[ "$TAG" == *-* ]] && kind=(--prerelease)
-          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag "${kind[@]}" \
+          # Makes the tag too, on the merged commit.
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${kind[@]}" \
             --title "Drusite ${TAG#v}" --generate-notes \
-            --notes "Desktop (macOS, Windows, Linux) and Android. Check the files against SHA256SUMS."
+            --notes-file .github/release-notes.md

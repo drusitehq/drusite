@@ -39,8 +39,8 @@ Run the desktop app (macOS for now), with the UI reloading as you edit it:
 (cd ui && npm run tauri dev)
 ```
 
-It keeps its workspace in `~/Library/Application Support/dev.drusite.app/` and the key that
-encrypts it in the login Keychain (`dev.drusite.store`). `cd ui && npm run dev` runs the UI alone
+It keeps its workspace in `~/Library/Application Support/app.drusite/` and the key that
+encrypts it in the login Keychain (`app.drusite.store`). `cd ui && npm run dev` runs the UI alone
 in a browser, against an in-memory core.
 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) lists every check CI runs.

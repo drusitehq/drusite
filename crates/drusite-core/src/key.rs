@@ -87,7 +87,7 @@ pub mod keychain {
     const NOT_FOUND: i32 = -25_300;
 
     /// The Keychain service Drusite's keys are filed under.
-    pub const SERVICE: &str = "dev.drusite.store";
+    pub const SERVICE: &str = "app.drusite.store";
 
     /// The key for `account` (one per store), created and saved on first use.
     pub fn load_or_create(service: &str, account: &str) -> Result<StoreKey> {
@@ -161,7 +161,7 @@ mod tests {
         if std::env::var_os("DRUSITE_TEST_KEYCHAIN").is_none() {
             return;
         }
-        let service = "dev.drusite.test";
+        let service = "app.drusite.test";
         let account = format!("test-{}", std::process::id());
         let first = keychain::load_or_create(service, &account).unwrap();
         let second = keychain::load_or_create(service, &account).unwrap();

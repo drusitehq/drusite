@@ -1,0 +1,118 @@
+name: iOS
+
+# Builds the iOS app (iPhone and iPad, arm64), never on pull requests: a run started by hand builds
+# it unsigned, and a release (release.yml) signs it for the App Store and uploads it to App Store
+# Connect, where it shows in TestFlight and can be sent for review. An .ipa isn't attached to
+# the GitHub release: an App Store build installs on no phone except through Apple.
+#
+# The keys come from Doppler, like the other apps': IOS_CERTIFICATE (an Apple Distribution
+# certificate as a .p12, base64) and IOS_CERTIFICATE_PASSWORD, IOS_MOBILE_PROVISION (the App Store
+# provisioning profile for app.drusite, base64), APPLE_DEVELOPMENT_TEAM (the team ID), and the
+# App Store Connect API key the Mac app is notarized with (APPLE_API_KEY, base64 .p8;
+# APPLE_API_KEY_ID; APPLE_API_ISSUER). A release without them builds nothing here and says so: the
+# iOS app is optional, the rest of the release isn't held up by it.
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+    secrets:
+      DOPPLER_TOKEN:
+        required: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}-${{ inputs.release || false }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  ios:
+    name: iOS app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the version
+        id: version
+        run: |
+          version=$(.github/scripts/version.sh "$GITHUB_REF")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: The keys (a release's, from Doppler)
+        id: keys
+        if: inputs.release
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+        run: |
+          [ -n "$DOPPLER_TOKEN" ] || { echo "a release needs the DOPPLER_TOKEN secret" >&2; exit 1; }
+          secrets=$(curl -fsS -H "Authorization: Bearer $DOPPLER_TOKEN" \
+            "https://api.doppler.com/v3/configs/config/secrets/download?format=json")
+          get() { jq -r --arg k "$1" '.[$k] // empty' <<<"$secrets"; }
+          names=(IOS_CERTIFICATE IOS_CERTIFICATE_PASSWORD IOS_MOBILE_PROVISION APPLE_DEVELOPMENT_TEAM APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER)
+          for name in "${names[@]}"; do
+            if [ -z "$(get "$name")" ]; then
+              echo "iOS: $name isn't in Doppler, so no iOS build for this release" >> "$GITHUB_STEP_SUMMARY"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          for name in "${names[@]}"; do
+            [ "$name" = APPLE_API_KEY ] && continue
+            value=$(get "$name")
+            while IFS= read -r line; do [ -n "$line" ] && echo "::add-mask::$line"; done <<<"$value"
+            { echo "$name<<EOF_$name"; echo "$value"; echo "EOF_$name"; } >> "$GITHUB_ENV"
+          done
+          # altool looks for the API key here, by its ID.
+          mkdir -p ~/.appstoreconnect/private_keys
+          get APPLE_API_KEY | base64 -d > ~/.appstoreconnect/private_keys/"AuthKey_$(get APPLE_API_KEY_ID).p8"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.keys.outputs.skip != 'true'
+        with:
+          key: ios
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.keys.outputs.skip != 'true'
+        with:
+          node-version: 26
+      - name: Install the iOS pieces
+        if: steps.keys.outputs.skip != 'true'
+        run: |
+          rustup target add aarch64-apple-ios
+          command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Install the UI's dependencies
+        if: steps.keys.outputs.skip != 'true'
+        working-directory: ui
+        run: npm ci --no-fund
+      - name: Build
+        if: steps.keys.outputs.skip != 'true'
+        working-directory: ui
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          RELEASE: ${{ inputs.release || false }}
+        run: |
+          if [ "$RELEASE" = true ]; then
+            # The App Store takes only digits for the version (1.1.0, not 1.1.0-beta.1), and a
+            # build number higher than the last upload's.
+            config=$(jq -cn --arg v "${VERSION%%-*}" --arg b "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
+              '{version: $v, bundle: {iOS: {bundleVersion: $b}}}')
+            npm run tauri -- ios build --ci --target aarch64 --export-method app-store-connect --config "$config"
+          else
+            npm run tauri -- ios build --ci --target aarch64 --no-sign --archive-only
+          fi
+      - name: Upload to App Store Connect
+        if: inputs.release && steps.keys.outputs.skip != 'true'
+        run: |
+          ipa=$(find crates/drusite-app/gen/apple/build -name '*.ipa' | head -1)
+          [ -n "$ipa" ] || { echo "no .ipa was made" >&2; exit 1; }
+          xcrun altool --upload-app --type ios --file "$ipa" \
+            --apiKey "$APPLE_API_KEY_ID" --apiIssuer "$APPLE_API_ISSUER"
+          rm -rf ~/.appstoreconnect/private_keys
+          echo "iOS: uploaded to App Store Connect; it shows in TestFlight once Apple has processed it" >> "$GITHUB_STEP_SUMMARY"

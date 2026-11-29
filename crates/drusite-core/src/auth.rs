@@ -3,7 +3,7 @@
 //! Signing in to a Drusite server: the client side of its OAuth 2.1 flow.
 //!
 //! The app opens [`Authorization::url`] in the system browser, catches the redirect (on a
-//! loopback port on desktops, on the `dev.drusite.app:` scheme on phones), checks it with
+//! loopback port on desktops, on the `app.drusite:` scheme on phones), checks it with
 //! [`Authorization::code_from`], and swaps the code for tokens at the token endpoint with a
 //! DPoP proof. Everything here is pure; the app does the HTTP, so it works the same on every
 //! platform and in tests.
@@ -21,7 +21,7 @@ use url::Url;
 pub const CLIENT_ID: &str = "drusite-app";
 
 /// Where the server sends phones back to.
-pub const APP_REDIRECT: &str = "dev.drusite.app:/oauth/callback";
+pub const APP_REDIRECT: &str = "app.drusite:/oauth/callback";
 
 /// Where the server sends a desktop back to: a loopback port the app listens on.
 pub fn loopback_redirect(port: u16) -> String {

@@ -10,12 +10,12 @@ each can also come from a `DRUSITE__SECTION__KEY` variable, and any value from a
 ## The image
 
 `ghcr.io/pranavajk1/drusite-server`, for amd64 and arm64: distroless, no shell, running as a
-non-root user. `main` follows the main branch; version tags (`1.2`, `1.2.3`) follow releases.
+non-root user. Each release publishes it as `1.2.3`, and moves `1.2`, `1` and `latest` to it; a pre-release is published only as itself (`1.3.0-beta.1`). The Helm chart is published with it, at the same version, to `oci://ghcr.io/pranavajk1/charts/drusite`.
 Each image carries an SBOM and build provenance, and is signed with cosign by the workflow that
 built it:
 
 ```bash
-cosign verify ghcr.io/pranavajk1/drusite-server:main \
+cosign verify ghcr.io/pranavajk1/drusite-server:1 \
   --certificate-identity-regexp '^https://github.com/pranavajk1/drusite/\.github/workflows/image\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -42,7 +42,7 @@ under `/run/secrets/drusite/` for the config's `*_file` settings to read:
 kubectl create secret generic drusite \
   --from-literal=database-url='postgres://drusite:…@postgres:5432/drusite' \
   --from-literal=s3-secret-access-key='…' \
-  --from-literal=master-key="$(docker run --rm ghcr.io/pranavajk1/drusite-server:main keys generate)"
+  --from-literal=master-key="$(docker run --rm ghcr.io/pranavajk1/drusite-server:1 keys generate)"
 helm install drusite deploy/helm/drusite --set secret.name=drusite -f my-values.yaml
 ```
 

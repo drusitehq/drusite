@@ -1,30 +1,36 @@
 name: Image
 
-# Builds drusite-server's container image (Dockerfile) for amd64 and arm64, natively on each, and
-# on main and version tags publishes it to ghcr.io with an SBOM and build provenance, signed
-# with cosign. The signature is keyless: it binds the image to this workflow through GitHub's
+# Builds drusite-server's container image (Dockerfile) for amd64 and arm64, natively on each. A
+# release (release.yml) publishes it to ghcr.io with an SBOM and build provenance, tagged with its
+# version (1.2.3, 1.2 and 1, and latest; only 1.2.3-beta.1 for a pre-release), signed with cosign,
+# and publishes the Helm chart at the same version. A run started by hand only builds and checks.
+# The signature is keyless: it binds the image to this workflow through GitHub's
 # OIDC token, so there is no signing key to keep. Check an image with:
 #
-#   cosign verify ghcr.io/pranavajk1/drusite-server:main \
+#   cosign verify ghcr.io/pranavajk1/drusite-server:1 \
 #     --certificate-identity-regexp '^https://github.com/pranavajk1/drusite/\.github/workflows/image\.yml@' \
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
+  workflow_call:
+    inputs:
+      version:
+        description: The release's version, to publish under. Empty builds without publishing.
+        type: string
+        default: ""
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: image-${{ github.ref }}-${{ inputs.version || 'check' }}
+  cancel-in-progress: false
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/drusite-server
-  PUBLISH: ${{ github.event_name != 'pull_request' }}
+  PUBLISH: ${{ inputs.version != '' }}
+  VERSION: ${{ inputs.version }}
 
 jobs:
   build:
@@ -46,7 +52,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Check the version
-        run: .github/scripts/version.sh "$GITHUB_REF"
+        run: |
+          v=$(.github/scripts/version.sh)
+          [ -z "$VERSION" ] || [ "$v" = "$VERSION" ] || { echo "the release is $VERSION, the code says $v" >&2; exit 1; }
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: env.PUBLISH == 'true'
@@ -82,7 +90,7 @@ jobs:
 
   publish:
     name: publish and sign
-    if: github.event_name != 'pull_request'
+    if: inputs.version != ''
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -106,12 +114,13 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
+          # A pre-release gets only its own version; metadata-action leaves 1.2 and 1 to releases.
+          flavor: latest=${{ !contains(inputs.version, '-') }}
           tags: |
-            type=ref,event=branch
             type=sha,format=long
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
+            type=semver,pattern={{version}},value=v${{ inputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ inputs.version }}
+            type=semver,pattern={{major}},value=v${{ inputs.version }}
       - name: Join the platforms under the tags
         working-directory: ${{ runner.temp }}/digests
         run: |
@@ -130,8 +139,8 @@ jobs:
             --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
           echo "signed $IMAGE@$digest" >> "$GITHUB_STEP_SUMMARY"
 
-  # Checks the chart and the Compose file, and on a version tag publishes the chart to
-  # oci://ghcr.io/<owner>/charts/drusite at the tag's version, its appVersion the same, signed.
+  # Checks the chart and the Compose file, and for a release publishes the chart to
+  # oci://ghcr.io/<owner>/charts/drusite at the release's version, its appVersion the same, signed.
   chart:
     name: Helm chart
     runs-on: ubuntu-latest
@@ -153,20 +162,20 @@ jobs:
           touch secrets/{postgres_password,db_password,database_url,s3.json,s3_secret_key,master_key}
           docker compose config --quiet
       - name: Publish
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: inputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=${GITHUB_REF#refs/tags/v}
+          version=$VERSION
           helm package deploy/helm/drusite --version "$version" --app-version "$version" -d "$RUNNER_TEMP"
           echo "$GH_TOKEN" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
           helm push "$RUNNER_TEMP/drusite-$version.tgz" "oci://ghcr.io/${{ github.repository_owner }}/charts" \
             2>&1 | tee "$RUNNER_TEMP/push.log"
           echo "digest=$(grep -o 'sha256:[0-9a-f]*' "$RUNNER_TEMP/push.log" | head -1)" >> "$GITHUB_ENV"
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: inputs.version != ''
       - name: Sign the chart
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: inputs.version != ''
         run: |
           echo "${{ github.token }}" | cosign login ghcr.io -u "${{ github.actor }}" --password-stdin
           cosign sign --yes "ghcr.io/${{ github.repository_owner }}/charts/drusite@$digest"

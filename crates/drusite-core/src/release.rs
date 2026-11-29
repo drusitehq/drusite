@@ -227,9 +227,12 @@ pub fn is_release_link(url: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"/-._~%?=&+:".contains(&b))
 }
 
-/// The platform this build runs on, as the release's files name it.
-pub const fn platform() -> &'static str {
-    if cfg!(target_os = "android") {
+/// The platform this build runs on, as the release's files name it. Arch is its own: it takes
+/// the release's pacman package rather than the .deb.
+pub fn platform() -> &'static str {
+    if cfg!(target_os = "linux") && std::path::Path::new("/etc/arch-release").exists() {
+        "arch"
+    } else if cfg!(target_os = "android") {
         "android"
     } else if cfg!(target_os = "ios") {
         "ios"
@@ -262,6 +265,10 @@ pub fn how(release: &Release, platform: &str, self_update: bool) -> (String, Opt
             file(format!("Drusite-{v}-windows-x64-setup.exe")),
         ),
         "linux" => ("download".into(), file(format!("drusite_{v}_amd64.deb"))),
+        "arch" => (
+            "download".into(),
+            file(format!("drusite-{v}-x86_64.pkg.tar.zst")),
+        ),
         "android" => ("download".into(), file(format!("drusite-{v}-arm64.apk"))),
         _ => ("notes".into(), None),
     }
@@ -410,7 +417,8 @@ mod tests {
         assert_eq!(kind, "download");
         assert_eq!(file.unwrap().url, "https://github.example/d/apk");
         assert_eq!(how(r, "ios", false), ("notes".into(), None));
-        // A .deb install can't update itself: it gets the file, if the release has one.
+        // A Linux install that can't update itself gets the file, if the release has one.
         assert_eq!(how(r, "linux", false), ("download".into(), None));
+        assert_eq!(how(r, "arch", false), ("download".into(), None));
     }
 }

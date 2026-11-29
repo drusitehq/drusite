@@ -1,4 +1,4 @@
-package dev.drusite.app
+package app.drusite
 
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
