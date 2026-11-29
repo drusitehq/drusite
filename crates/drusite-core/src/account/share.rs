@@ -115,6 +115,24 @@ impl Supervisor {
         self.mirrored(page, s.into())
     }
 
+    /// Lets the server's AI read the open encrypted workspace's pages when asked, or stops it
+    /// (docs/phase11.md §6). Owners only; the server says no to anyone else.
+    pub async fn set_server_ai(&self, enabled: bool) -> Result<(), String> {
+        let path = self.ws_path("server-ai")?;
+        let _: Value = self
+            .call("PUT", &path, Some(json!({ "enabled": enabled })))
+            .await
+            .map_err(|f| f.message)?;
+        let mut core = self
+            .inner
+            .core
+            .lock()
+            .map_err(|_| "the core crashed".to_owned())?;
+        let ws = core.workspace_id();
+        core.set_workspace_server_ai(ws, enabled)
+            .map_err(|e| e.message)
+    }
+
     /// In an end-to-end encrypted workspace, this device writes the share state into the
     /// workspace document (the server can't), and sends the page's copy (docs/phase11.md §6).
     fn mirrored(&self, page: PageId, share: ShareInfo) -> Result<ShareInfo, String> {

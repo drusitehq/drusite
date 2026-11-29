@@ -117,6 +117,25 @@ pub struct Config {
     pub workspaces: WorkspacesConfig,
     #[serde(default)]
     pub analytics: AnalyticsConfig,
+    #[serde(default)]
+    pub e2ee: E2eeConfig,
+}
+
+/// End-to-end encrypted workspaces (docs/phase11.md).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct E2eeConfig {
+    /// Owners of an encrypted workspace may let this server's AI read its pages when asked
+    /// (Ask, search by meaning, meeting notes): one request at a time, kept for none. On unless
+    /// set; off removes the option.
+    #[serde(default = "yes")]
+    pub server_ai: bool,
+}
+
+impl Default for E2eeConfig {
+    fn default() -> Self {
+        Self { server_ai: true }
+    }
 }
 
 /// Workspaces with other people.

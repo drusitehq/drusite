@@ -933,6 +933,9 @@ struct Containers {
     /// Other people's account keys, trusted on first use (§3.6): user ID → what's pinned.
     #[serde(default)]
     people: HashMap<String, Pinned>,
+    /// Encrypted workspaces whose owner lets the server's AI read pages when asked (§6).
+    #[serde(default)]
+    server_ai: Vec<String>,
 }
 
 /// Someone's account keys as this device trusts them.
@@ -984,6 +987,28 @@ pub(crate) fn mark_encrypted(store: &mut Store, ws: &Uuid) -> Result<(), ApiErro
         save(store, CONTAINERS, Some(&c))?;
     }
     Ok(())
+}
+
+/// Notes whether encrypted workspace `ws` lets the server's AI read pages when asked, as the
+/// server last listed it.
+pub(crate) fn set_server_ai(store: &mut Store, ws: &Uuid, on: bool) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    let id = ws.to_string();
+    let had = c.server_ai.contains(&id);
+    if had == on {
+        return Ok(());
+    }
+    if on {
+        c.server_ai.push(id);
+    } else {
+        c.server_ai.retain(|w| *w != id);
+    }
+    save(store, CONTAINERS, Some(&c))
+}
+
+/// Whether encrypted workspace `ws` lets the server's AI read pages when asked.
+pub(crate) fn server_ai(store: &Store, ws: &Uuid) -> Result<bool, ApiError> {
+    Ok(containers(store)?.server_ai.contains(&ws.to_string()))
 }
 
 /// Whether this device holds the account's keys (it can seal and open).

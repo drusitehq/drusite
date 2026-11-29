@@ -289,8 +289,78 @@ impl Supervisor {
     /// Whether Ask works with this device's server.
     pub async fn ask_status(&self) -> AskStatus {
         if self.asks_here() {
-            return self.status_here();
+            let here = self.status_here();
+            let opted = self.inner.core.lock().is_ok_and(|c| c.server_ai_here());
+            if here.available || !opted {
+                return here;
+            }
+            // No model here, but the owner lets the server's AI read pages when asked.
+            let mut server = self.server_ask_status().await;
+            server.page_scope = true;
+            server.indexing = 0;
+            return server;
         }
+        self.server_ask_status().await
+    }
+
+    /// Searching by meaning in an encrypted workspace (docs/phase11.md §6.1): this device's
+    /// vectors, made with its own embedding model, or with the server's when the owner lets the
+    /// server's AI read pages and this device has none. One batch; how many it made.
+    pub async fn make_vectors(&self) -> Result<usize, String> {
+        #[cfg(feature = "ai")]
+        {
+            let device = self
+                .inner
+                .core
+                .lock()
+                .map_err(|_| "the core crashed".to_owned())?
+                .embedding_choice()
+                .map_err(|e| e.message)?
+                .is_some();
+            if device {
+                return crate::ai::make_vectors(&self.inner.core)
+                    .await
+                    .map_err(|e| e.message);
+            }
+        }
+        let opted = self
+            .inner
+            .core
+            .lock()
+            .is_ok_and(|c| c.asks_here() && c.server_ai_here());
+        if !opted {
+            return Ok(0);
+        }
+        let Some(model) = self.server_ask_status().await.embedding_model else {
+            return Ok(0);
+        };
+        let name = format!("server:{model}");
+        let jobs = self
+            .inner
+            .core
+            .lock()
+            .map_err(|_| "the core crashed".to_owned())?
+            .vectors_wanted(&name, 32)
+            .map_err(|e| e.message)?;
+        if jobs.is_empty() {
+            return Ok(0);
+        }
+        let texts: Vec<String> = jobs.iter().map(|j| j.text.clone()).collect();
+        let (made_by, vectors) = self.embed_on_server(&texts).await?;
+        if made_by != name {
+            return Err("the server's embedding model changed; trying again".to_owned());
+        }
+        self.inner
+            .core
+            .lock()
+            .map_err(|_| "the core crashed".to_owned())?
+            .vectors_made(&name, &jobs, &vectors)
+            .map_err(|e| e.message)?;
+        Ok(jobs.len())
+    }
+
+    /// Whether Ask works with this device's server, as the server says.
+    async fn server_ask_status(&self) -> AskStatus {
         match self.access(None).await {
             Ok(_) => {}
             Err(TokenError::SignedOut) => return not_signed_in(),
@@ -474,6 +544,10 @@ impl Supervisor {
         on_update: impl Fn(&str, AskUpdate) + Send + 'static,
     ) -> Result<(), String> {
         if self.asks_here() {
+            let opted = self.inner.core.lock().is_ok_and(|c| c.server_ai_here());
+            if opted {
+                return self.ask_prompted(q, on_update).await;
+            }
             return Err(
                 "This workspace is end-to-end encrypted, so Ask answers with a model on this \
                  device. Choose one, or add one in Settings → AI."
@@ -514,6 +588,196 @@ impl Supervisor {
                 if let Ok(mut f) = following().lock() {
                     f.remove(&request);
                 }
+            })
+            .await;
+        });
+        Ok(())
+    }
+
+    /// A vector of `text` from the server's embedding model, for an encrypted workspace that
+    /// lets the server's AI read pages when asked, and the vectors' name.
+    pub(crate) async fn embed_on_server(
+        &self,
+        texts: &[String],
+    ) -> Result<(String, Vec<Vec<f32>>), String> {
+        #[derive(Deserialize)]
+        struct Embedded {
+            model: String,
+            vectors: Vec<Vec<f32>>,
+        }
+        let e: Embedded = self
+            .send_json(
+                "POST",
+                &self.ws_path("embed")?,
+                Some(serde_json::json!({ "texts": texts })),
+            )
+            .await?;
+        Ok((format!("server:{}", e.model), e.vectors))
+    }
+
+    /// Asks in an encrypted workspace that lets the server's AI read pages when asked
+    /// (docs/phase11.md §6): this device finds the blocks and builds the prompt, the server's
+    /// model (or the account's) answers it and keeps nothing, and this device keeps the chat.
+    async fn ask_prompted(
+        &self,
+        q: Question,
+        on_update: impl Fn(&str, AskUpdate) + Send + 'static,
+    ) -> Result<(), String> {
+        let core = Arc::clone(&self.inner.core);
+        let lock = || {
+            core.lock()
+                .map_err(|_| "the core crashed earlier".to_owned())
+        };
+        let conversation = q.conversation.clone().unwrap_or_else(crate::asking::new_id);
+        let history = match &q.conversation {
+            Some(id) => lock()?.local_history(id).map_err(|e| e.message)?,
+            None => Vec::new(),
+        };
+        let search = match history.iter().rev().find(|t| t.user) {
+            Some(p) => format!("{}\n{}", p.text, q.question),
+            None => q.question.clone(),
+        };
+        #[cfg(feature = "ai")]
+        let mut meaning = crate::ai::embed_question(&core, &search).await;
+        #[cfg(not(feature = "ai"))]
+        let mut meaning: Option<(String, Vec<f32>)> = None;
+        if meaning.is_none() {
+            meaning = self
+                .embed_on_server(std::slice::from_ref(&search))
+                .await
+                .ok()
+                .and_then(|(name, mut v)| Some((name, v.pop()?)));
+        }
+        let mut tag = [0u8; 6];
+        let _ = getrandom::fill(&mut tag);
+        let prompt = lock()?
+            .ask_prompt(
+                &q.question,
+                &history,
+                q.today.as_deref().unwrap_or_default(),
+                q.page,
+                meaning.as_ref().map(|(n, v)| (n.as_str(), v.as_slice())),
+                tag,
+            )
+            .map_err(|e| e.message)?;
+        let blocks: Vec<serde_json::Value> = prompt
+            .sources
+            .iter()
+            .map(|s| serde_json::json!([s.page, s.block]))
+            .collect();
+        let body = serde_json::json!({
+            "model": q.model,
+            "system": prompt.system,
+            "messages": prompt.messages,
+            "blocks": blocks,
+        });
+        let path = self.ws_path("ask/prompted")?;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        if let Ok(mut f) = following().lock() {
+            f.insert(q.request.clone(), Arc::clone(&cancelled));
+        }
+        let supervisor = self.clone();
+        tokio::spawn(async move {
+            let opened = supervisor.open_answer(&path, body).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                let request = q.request.clone();
+                let asked = crate::asking::user_message(&q.question, crate::trash::now_ms());
+                let text = Mutex::new(String::new());
+                let model: Mutex<(Option<String>, Option<String>)> = Mutex::new((None, None));
+                let ending: Mutex<Option<Option<String>>> = Mutex::new(None);
+                let update = |u: AskUpdate| match u {
+                    AskUpdate::Started {
+                        model: m,
+                        model_name,
+                        ..
+                    } => {
+                        if let Ok(mut held) = model.lock() {
+                            *held = (m.clone(), model_name.clone());
+                        }
+                        on_update(
+                            &request,
+                            AskUpdate::Started {
+                                conversation: conversation.clone(),
+                                title: q.question.trim().chars().take(80).collect(),
+                                message: asked.id.clone(),
+                                model: m,
+                                model_name,
+                            },
+                        );
+                        on_update(
+                            &request,
+                            AskUpdate::Sources {
+                                sources: crate::asking::numbered(&prompt.sources),
+                            },
+                        );
+                    }
+                    AskUpdate::Text { text: t } => {
+                        if let Ok(mut all) = text.lock() {
+                            all.push_str(&t);
+                        }
+                        on_update(&request, AskUpdate::Text { text: t });
+                    }
+                    AskUpdate::Done { .. } => {
+                        if let Ok(mut e) = ending.lock() {
+                            *e = Some(None);
+                        }
+                    }
+                    AskUpdate::Failed { message } => {
+                        if let Ok(mut e) = ending.lock() {
+                            *e = Some(Some(message));
+                        }
+                    }
+                    other => on_update(&request, other),
+                };
+                let read = opened.and_then(|r| read_answer(r, &cancelled, &update));
+                if let Ok(mut f) = following().lock() {
+                    f.remove(&request);
+                }
+                let error = match (read, ending.into_inner().ok().flatten()) {
+                    (_, Some(e)) => e,
+                    (Err(e), None) => Some(e),
+                    (Ok(()), None) => None,
+                };
+                let text = text.into_inner().unwrap_or_default();
+                if cancelled.load(Ordering::SeqCst) && text.is_empty() {
+                    return;
+                }
+                let (model_ref, model_name) = model.into_inner().unwrap_or_default();
+                let (sources, cited) = crate::asking::cited_sources(&prompt.sources, &text);
+                let answer = crate::api::AskMessage {
+                    id: crate::asking::new_id(),
+                    role: AskRole::Assistant,
+                    text,
+                    sources,
+                    model: model_name.clone(),
+                    model_ref: model_ref.clone(),
+                    error: error.clone(),
+                    at: crate::trash::now_ms() + 1,
+                };
+                let saved = core
+                    .lock()
+                    .map_err(|_| "the core crashed earlier".to_owned())
+                    .and_then(|mut c| {
+                        c.local_chat_add(
+                            &conversation,
+                            &q.question,
+                            &[asked.clone(), answer.clone()],
+                        )
+                        .map_err(|e| e.message)
+                    });
+                let last = match (error, saved) {
+                    (Some(message), _) => AskUpdate::Failed { message },
+                    (None, Ok(())) => AskUpdate::Done {
+                        message: Some(answer.id),
+                        cited,
+                        model: model_name,
+                        model_ref,
+                    },
+                    (None, Err(why)) => AskUpdate::Failed {
+                        message: format!("The answer couldn't be saved: {why}"),
+                    },
+                };
+                on_update(&request, last);
             })
             .await;
         });

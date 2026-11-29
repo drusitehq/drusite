@@ -144,23 +144,24 @@ async fn open(handle: AppHandle) -> Result<Ready, ApiError> {
     #[cfg(desktop)]
     ready.restart_agents().await;
     #[cfg(desktop)]
-    make_vectors(Arc::clone(&ready.core));
+    make_vectors(ready.supervisor.clone());
     Ok(ready)
 }
 
 /// Search by meaning in end-to-end encrypted workspaces: this device makes the vectors, with its
-/// own embedding model, in the background (docs/phase11.md §6.1). A batch at a time until all
+/// own embedding model (or the server's, with the owner's opt-in), in the background
+/// (docs/phase11.md §6.1). A batch at a time until all
 /// are made, then a look every half minute for what changed.
 #[cfg(desktop)]
-fn make_vectors(core: Arc<Mutex<Core>>) {
+fn make_vectors(supervisor: Supervisor) {
     tauri::async_runtime::spawn(async move {
         loop {
-            let made = drusite_core::ai::make_vectors(&core).await;
+            let made = supervisor.make_vectors().await;
             let pause = match made {
                 Ok(n) if n > 0 => std::time::Duration::from_millis(200),
                 Ok(_) => std::time::Duration::from_secs(30),
                 Err(e) => {
-                    eprintln!("drusite: making vectors: {}", e.message);
+                    eprintln!("drusite: making vectors: {e}");
                     std::time::Duration::from_secs(300)
                 }
             };
@@ -628,6 +629,19 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
                 Ok(Response::Share { share })
             }
         },
+        Command::SetServerAi { enabled } => {
+            ready
+                .supervisor
+                .set_server_ai(enabled)
+                .await
+                .map_err(account_error)?;
+            let workspaces = ready
+                .core
+                .lock()
+                .map_err(|_| internal("the core crashed earlier; restart Drusite"))?
+                .list_workspaces()?;
+            Ok(Response::Workspaces { workspaces })
+        }
         Command::Publish { page, change } => Ok(Response::Share {
             share: ready
                 .supervisor

@@ -13,6 +13,7 @@
 pub mod answer;
 pub mod audit;
 pub mod conversations;
+mod opted;
 pub mod prompt;
 pub mod retrieve;
 
@@ -23,7 +24,7 @@ use axum::Router;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use drusite_crdt::{SettingValue, Workspace};
 use drusite_model::{PageKind, UserId, WorkspaceId, journal::ASK_JOURNAL_SETTING};
 use serde::{Deserialize, Serialize};
@@ -315,12 +316,19 @@ pub fn routes() -> Router<AppState> {
                 .delete(conversations::delete),
         )
         .route("/api/v1/workspaces/{ws}/ai-audit", get(audit::list))
+        .route("/api/v1/workspaces/{ws}/server-ai", put(opted::set))
+        .route("/api/v1/workspaces/{ws}/embed", post(opted::embed))
         .merge(device_routes())
 }
 
 /// The answer stream, which outlives the ordinary request timeout.
 pub fn streaming_routes() -> Router<AppState> {
-    Router::new().route("/api/v1/workspaces/{ws}/ask", post(answer::ask))
+    Router::new()
+        .route("/api/v1/workspaces/{ws}/ask", post(answer::ask))
+        .route(
+            "/api/v1/workspaces/{ws}/ask/prompted",
+            post(opted::prompted),
+        )
 }
 
 /// For a model kept on a device: the prompt, then the answer it wrote.

@@ -1022,7 +1022,7 @@ pub async fn workspaces(state: &AppState, user: UserId) -> Result<Vec<(Uuid, Str
     Ok(workspaces_with_encryption(state, user)
         .await?
         .into_iter()
-        .map(|(id, role, _)| (id, role))
+        .map(|(id, role, _, _)| (id, role))
         .collect())
 }
 
@@ -1030,10 +1030,11 @@ pub async fn workspaces(state: &AppState, user: UserId) -> Result<Vec<(Uuid, Str
 pub async fn workspaces_with_encryption(
     state: &AppState,
     user: UserId,
-) -> Result<Vec<(Uuid, String, bool)>, DocError> {
+) -> Result<Vec<(Uuid, String, bool, bool)>, DocError> {
     let mut tx = state.db().as_user(user).await?;
     let rows = sqlx::query_as(
-        "SELECT m.workspace_id, m.role, w.encryption = 'encrypted' FROM workspace_members m
+        "SELECT m.workspace_id, m.role, w.encryption = 'encrypted', w.server_ai
+         FROM workspace_members m
          JOIN workspaces w ON w.id = m.workspace_id
          WHERE m.user_id = drusite_user_id() AND w.deleting_at IS NULL
          ORDER BY m.added_at",

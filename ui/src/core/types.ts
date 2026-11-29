@@ -540,6 +540,12 @@ everyone: string | null } |
  */
 encrypted?: boolean } | 
 /**
+ *  Lets the server's AI read the open end-to-end encrypted workspace's pages when asked, or
+ *  stops it (owners; docs/phase11.md §6). Through the server; answered with
+ *  [`Response::Workspaces`].
+ */
+{ type: "setServerAi"; enabled: boolean } | 
+/**
  *  Opens another workspace: [`Event::WorkspaceChanged`] follows, at once for one on this
  *  device, once it arrives for one only on the server.
  */
@@ -1820,4 +1826,9 @@ export type WorkspaceInfo = {
 	current: boolean,
 	/**  End-to-end encrypted (docs/phase11.md §2): the switcher shows a lock. */
 	encrypted: boolean,
+	/**
+	 *  An encrypted workspace whose owner lets the server's AI read pages when asked (§6): the
+	 *  lock shows a dot.
+	 */
+	serverAi: boolean,
 };

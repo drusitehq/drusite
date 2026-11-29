@@ -1776,3 +1776,141 @@ async fn ask_runs_on_the_device_and_chats_stay_sealed() {
     mac.disconnect();
     phone.disconnect();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_owner_lets_the_server_read_pages_when_asked_and_it_keeps_nothing() {
+    let models = fake_models().await;
+    let Some(server) = common::serve(&[
+        ("DRUSITE__AUTH__PASSWORD__ENABLED", "true"),
+        ("DRUSITE__ASK__CHAT__BASE_URL", models.as_str()),
+        ("DRUSITE__ASK__CHAT__MODEL", "qwen3"),
+        ("DRUSITE__ASK__CHAT__NAME", "Server Qwen"),
+        ("DRUSITE__SEARCH__EMBEDDINGS__BASE_URL", models.as_str()),
+        ("DRUSITE__SEARCH__EMBEDDINGS__MODEL", "nomic-embed-text"),
+    ])
+    .await
+    else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let ada = account(&server.state, "ada@example.com").await;
+    let mut mac = Device::new(&server, ada, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "House".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let roof = mac.create_page("Repairs");
+    mac.type_text(roof, "Shingles blew off; the roofer comes on Tuesday");
+    mac.connect(None);
+    eventually_db("the workspace on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM documents WHERE workspace_id = $1")
+                .bind(ws.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                >= 2
+        }
+    })
+    .await;
+    let embed = format!("api/v1/workspaces/{ws}/embed");
+    let texts = json!({ "texts": ["roof work", "tax forms"] });
+
+    // Off until the owner turns it on; only an owner can.
+    let (status, v) = mac.api("POST", &embed, Some(texts.clone())).await;
+    assert_ne!(status, 200, "{v}");
+    assert!(v.to_string().contains("not_opted_in"), "{v}");
+    let stranger = Device::new(
+        &server,
+        account(&server.state, "eve@example.com").await,
+        "Eve",
+    )
+    .await;
+    let (status, _) = stranger
+        .api(
+            "PUT",
+            &format!("api/v1/workspaces/{ws}/server-ai"),
+            Some(json!({ "enabled": true })),
+        )
+        .await;
+    assert_eq!(status, 403);
+    mac.ok(
+        "PUT",
+        &format!("api/v1/workspaces/{ws}/server-ai"),
+        Some(json!({ "enabled": true })),
+    )
+    .await;
+    let listed = mac.ok("GET", "api/v1/workspaces", None).await;
+    assert_eq!(listed[0]["serverAi"], true, "{listed}");
+
+    // Vectors of what the device sends, made and forgotten.
+    let made = mac.ok("POST", &embed, Some(texts.clone())).await;
+    assert_eq!(made["model"], "nomic-embed-text");
+    assert_eq!(made["vectors"].as_array().unwrap().len(), 2);
+    assert_eq!(made["vectors"][0][0], 1.0);
+
+    // An answer to the prompt the device built, streamed and not kept.
+    let prompt = mac
+        .core
+        .lock()
+        .unwrap()
+        .ask_prompt("who is the roofer", &[], "2026-11-29", None, None, [9; 6])
+        .unwrap();
+    let url = server
+        .url
+        .join(&format!("api/v1/workspaces/{ws}/ask/prompted"))
+        .unwrap();
+    let proof =
+        drusite_core::auth::proof(&mac.key, "POST", &url, Some(&mac.access), now()).unwrap();
+    let answer = reqwest::Client::new()
+        .post(url)
+        .header("authorization", format!("DPoP {}", mac.access))
+        .header("dpop", proof)
+        .json(&json!({
+            "system": prompt.system,
+            "messages": prompt.messages,
+            "blocks": [[roof, prompt.sources[0].block]],
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), 200);
+    let body = answer.text().await.unwrap();
+    assert!(body.contains("The roofer comes on Tuesday"), "{body}");
+    assert!(
+        body.contains("event: done") && body.contains("Server Qwen"),
+        "{body}"
+    );
+    let kept: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ask_conversations WHERE workspace_id = $1")
+            .bind(ws.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, 0, "no chat on the server");
+    let audited: Vec<(String, String)> = sqlx::query_as(
+        "SELECT feature, blocks::text FROM ai_audit WHERE workspace_id = $1 ORDER BY at",
+    )
+    .bind(ws.as_uuid())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let features: Vec<&str> = audited.iter().map(|(f, _)| f.as_str()).collect();
+    assert_eq!(features, ["embed-e2ee", "ask-e2ee"]);
+    assert!(audited.iter().all(|(_, b)| !b.contains("roofer")));
+
+    // Off again: nothing more is read.
+    mac.ok(
+        "PUT",
+        &format!("api/v1/workspaces/{ws}/server-ai"),
+        Some(json!({ "enabled": false })),
+    )
+    .await;
+    let (status, _) = mac.api("POST", &embed, Some(texts)).await;
+    assert_ne!(status, 200);
+    mac.disconnect();
+}

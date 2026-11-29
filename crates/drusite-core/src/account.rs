@@ -132,6 +132,9 @@ struct WorkspaceInfo {
     /// End-to-end encrypted (newer servers say).
     #[serde(default)]
     encrypted: bool,
+    /// Its owner lets the server's AI read pages when asked (newer servers say).
+    #[serde(default)]
+    server_ai: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1102,6 +1105,7 @@ async fn workspace_to_join(
     let _ = core.set_account_workspaces(&named);
     for w in list.iter().filter(|w| w.encrypted) {
         let _ = core.mark_workspace_encrypted(w.id);
+        let _ = core.set_workspace_server_ai(w.id, w.server_ai);
     }
     match core.workspace_to_join(&ids) {
         Ok(crate::sync::Join::Own) => Ok(None),

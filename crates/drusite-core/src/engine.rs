@@ -651,6 +651,10 @@ impl Core {
                 share.message = Some("Sign in to a Drusite server to publish pages.".to_owned());
                 Ok(Response::Share { share })
             }
+            Command::SetServerAi { .. } => Err(ApiError::new(
+                ErrorCode::Unsupported,
+                "Sign in to a Drusite server to change what it may read.",
+            )),
             Command::Publish { .. }
             | Command::Unpublish { .. }
             | Command::RegenerateShareLink { .. } => Err(ApiError::new(

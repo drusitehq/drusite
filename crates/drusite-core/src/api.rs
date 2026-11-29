@@ -206,6 +206,12 @@ pub enum Command {
         #[serde(default)]
         encrypted: bool,
     },
+    /// Lets the server's AI read the open end-to-end encrypted workspace's pages when asked, or
+    /// stops it (owners; docs/phase11.md §6). Through the server; answered with
+    /// [`Response::Workspaces`].
+    SetServerAi {
+        enabled: bool,
+    },
     /// Opens another workspace: [`Event::WorkspaceChanged`] follows, at once for one on this
     /// device, once it arrives for one only on the server.
     SwitchWorkspace {

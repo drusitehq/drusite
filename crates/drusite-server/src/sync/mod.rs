@@ -149,6 +149,8 @@ struct WorkspaceInfo {
     name: String,
     /// End-to-end encrypted (docs/phase11.md §2).
     encrypted: bool,
+    /// An encrypted workspace whose owner lets the server's AI read pages when asked (§6).
+    server_ai: bool,
 }
 
 /// `GET /api/v1/workspaces`: the signed-in account's workspaces, so a new device syncs the
@@ -161,7 +163,8 @@ async fn workspaces(
         .await
         .map_err(|e| AuthError::internal(anyhow::anyhow!("{e}")))?;
     let mut out = Vec::with_capacity(list.len());
-    for (id, role, encrypted) in list {
+    let allowed = state.config().e2ee.server_ai;
+    for (id, role, encrypted, server_ai) in list {
         let name = if encrypted {
             String::new()
         } else {
@@ -174,6 +177,7 @@ async fn workspaces(
             role,
             name,
             encrypted,
+            server_ai: encrypted && server_ai && allowed,
         });
     }
     // Workspaces where someone has only some pages, as a guest.
@@ -190,6 +194,7 @@ async fn workspaces(
             role: "guest".to_owned(),
             name,
             encrypted: false,
+            server_ai: false,
         });
     }
     Ok(Json(out))
