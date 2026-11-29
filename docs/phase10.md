@@ -45,6 +45,11 @@ PR, merged after #37. Where the build differs from the plan, it says so just bel
 - **The updater's own test is partial**: a desktop run started by hand builds and signs every
   update bundle with a throwaway key; installing one over an older app and relaunching is on the
   list of things only Pranava can check, on his own Mac, Windows and Linux machines.
+- **More in each release** (asked for after the plan): Linux gets an `.rpm` and an Arch package
+  (`.pkg.tar.zst`, made from the `.deb`) beside the AppImage and `.deb`, and the `.deb` and `.rpm`
+  update in the app too. Android gets an `.aab` for Google Play. iOS is built and uploaded to
+  App Store Connect (TestFlight) once its keys are in Doppler (`ios.yml`). `docs/releasing.md` has
+  what each release holds, every secret, and the Apple and Google Play setup.
 
 ## The plan as approved
 

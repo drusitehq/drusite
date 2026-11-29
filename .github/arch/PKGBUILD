@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Drusite for Arch, from the release's .deb (desktop.yml builds it: `PKGVER=… makepkg`). Install
+# with `sudo pacman -U drusite-<version>-x86_64.pkg.tar.zst`.
+pkgname=drusite
+pkgver=${PKGVER:?set PKGVER}
+pkgrel=1
+pkgdesc="Notes, docs and databases that sync, offline first"
+arch=(x86_64)
+url="https://github.com/pranavajk1/drusite"
+license=(AGPL-3.0-or-later)
+depends=(webkit2gtk-4.1 gtk3 libsoup3 alsa-lib hicolor-icon-theme)
+source=(drusite.deb)
+sha256sums=(SKIP)
+noextract=(drusite.deb)
+options=(!strip !debug)
+
+package() {
+  bsdtar -xOf drusite.deb 'data.tar*' | bsdtar -xf - -C "$pkgdir"
+  # Tauri marks the binary with how it was packaged; this one isn't the .deb any more, so the app
+  # mustn't try to update itself with dpkg. Same length, so nothing else moves.
+  local bin
+  for bin in "$pkgdir"/usr/bin/*; do
+    perl -pi -e 's/__TAURI_BUNDLE_TYPE_VAR_DEB/__TAURI_BUNDLE_TYPE_VAR_UNK/g' "$bin"
+    ! grep -q __TAURI_BUNDLE_TYPE_VAR_DEB "$bin"
+  done
+}

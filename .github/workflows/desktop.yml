@@ -1,8 +1,9 @@
 name: Desktop
 
 # Builds the desktop apps: macOS (one universal app, Apple silicon and Intel), Windows (an NSIS
-# installer) and Linux (an AppImage and a .deb), each with its update bundle and that bundle's
-# minisign signature, which the app's updater checks against the public key built into it
+# installer) and Linux (an AppImage, a .deb, an .rpm, and an Arch package made from the .deb), each
+# with its update bundle and that bundle's minisign signature (the Arch package has none: pacman
+# updates it), which the app's updater checks against the public key built into it
 # (crates/drusite-app/updater-key.pub).
 #
 # Only a release builds these, or a run started by hand (which signs the update bundles with a
@@ -58,7 +59,7 @@ jobs:
           - name: linux
             runner: ubuntu-22.04
             target: ""
-            bundles: appimage,deb
+            bundles: appimage,deb,rpm
     runs-on: ${{ matrix.runner }}
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -188,17 +189,53 @@ jobs:
             Linux)
               move "$(ls "$base"/appimage/*.AppImage)" "Drusite-$VERSION-linux-x86_64.AppImage"
               move "$(ls "$base"/deb/*.deb)" "drusite_${VERSION}_amd64.deb"
+              move "$(ls "$base"/rpm/*.rpm)" "drusite-${VERSION}.x86_64.rpm"
               ;;
           esac
           rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/throwaway.key"
           ls -l dist
           # Every update bundle is signed.
-          for f in dist/*.app.tar.gz dist/*-setup.exe dist/*.AppImage; do
+          for f in dist/*.app.tar.gz dist/*-setup.exe dist/*.AppImage dist/*.deb dist/*.rpm; do
             [ -e "$f" ] || continue
             [ -s "$f.sig" ] || { echo "$f has no signature" >&2; exit 1; }
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error
+
+  # Arch's package, from the .deb: the same files, with the app told it isn't a .deb (so it
+  # offers this package instead of updating itself with dpkg).
+  arch:
+    name: build (arch)
+    needs: build
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-linux
+          path: linux
+      - name: Package
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          useradd -m builder
+          mkdir -p /build dist
+          cp .github/arch/PKGBUILD /build/
+          cp "linux/drusite_${VERSION}_amd64.deb" /build/drusite.deb
+          chown -R builder /build
+          # pacman's versions can't have a hyphen: 1.1.0-beta.1 is 1.1.0_beta.1.
+          su builder -c "cd /build && PKGVER='${VERSION//-/_}' makepkg --nodeps --noconfirm"
+          cp /build/drusite-*.pkg.tar.zst "dist/drusite-${VERSION}-x86_64.pkg.tar.zst"
+          pacman -Qip dist/*.pkg.tar.zst
+          ls -l dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-arch
           path: dist/
           if-no-files-found: error

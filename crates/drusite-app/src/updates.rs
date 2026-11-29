@@ -16,14 +16,24 @@ use tauri::AppHandle;
 const PUBKEY: Option<&str> = option_env!("DRUSITE_UPDATER_PUBKEY");
 
 /// Whether this install can update itself: a desktop build with the key, installed in a way the
-/// updater can replace (on Linux, only an AppImage can).
+/// updater can replace (on Linux, an AppImage, .deb or .rpm; not the Arch package, which pacman
+/// updates, nor a binary run from anywhere else).
 fn self_update() -> bool {
     if !cfg!(desktop) || PUBKEY.is_none_or(str::is_empty) {
         return false;
     }
-    if cfg!(target_os = "linux") {
-        return std::env::var_os("APPIMAGE").is_some();
-    }
+    replaceable()
+}
+
+#[cfg(target_os = "linux")]
+fn replaceable() -> bool {
+    use tauri::utils::{config::BundleType, platform::bundle_type};
+    std::env::var_os("APPIMAGE").is_some()
+        || matches!(bundle_type(), Some(BundleType::Deb | BundleType::Rpm))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn replaceable() -> bool {
     true
 }
 

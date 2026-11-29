@@ -1,8 +1,11 @@
 name: Release
 
 # A version tag (`v1.2.3`, signed, matching Cargo.toml and tauri.conf.json) builds every app and
-# makes one GitHub release with all of them: the desktop apps and their update bundles, the
-# Android APK, `latest.json` (what the desktop apps' updater reads) and SHA256SUMS. A tag with a
+# makes one GitHub release with all of them: the desktop apps (macOS .dmg; Windows installer;
+# Linux AppImage, .deb, .rpm and Arch package) and their update bundles, the Android APK and App
+# Bundle, `latest.json` (what the desktop apps' updater reads) and SHA256SUMS. The iOS app goes to
+# App Store Connect (TestFlight) instead, when its keys are in Doppler; the release doesn't wait
+# for it. A tag with a
 # pre-release part (`v1.1.0-beta.1`) makes a pre-release; any other is the latest release.
 # The server's image and Helm chart are image.yml's, on the same tag.
 
@@ -23,6 +26,13 @@ jobs:
 
   desktop:
     uses: ./.github/workflows/desktop.yml
+    with:
+      release: true
+    secrets:
+      DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+
+  ios:
+    uses: ./.github/workflows/ios.yml
     with:
       release: true
     secrets:
@@ -60,4 +70,4 @@ jobs:
           [[ "$TAG" == *-* ]] && kind=(--prerelease)
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag "${kind[@]}" \
             --title "Drusite ${TAG#v}" --generate-notes \
-            --notes "Desktop (macOS, Windows, Linux) and Android. Check the files against SHA256SUMS."
+            --notes-file .github/release-notes.md

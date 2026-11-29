@@ -1,8 +1,10 @@
 name: Android
 
-# Builds the Android app (arm64, which every phone Drusite targets is). On a version tag, release.yml
-# calls this and attaches the APK to the GitHub release, where Obtainium and other installers (and
-# the app's own Check for Updates) pick it up.
+# Builds the Android app (arm64, which every phone Drusite targets is): an APK and an Android App
+# Bundle (.aab) from the same build. On a version tag, release.yml calls this and attaches both to
+# the GitHub release: the APK is what Obtainium and other installers (and the app's own Check for
+# Updates) pick up; the .aab is for uploading to Google Play by hand, signed with the same key,
+# which Play takes as the upload key.
 #
 # The signing key lives in Doppler, not here: the one repository secret, DOPPLER_TOKEN, is a
 # read-only service token for the config holding ANDROID_KEYSTORE (the keystore, base64),
@@ -99,19 +101,22 @@ jobs:
         # 0.1.0-alpha.2 couldn't replace 0.1.0-alpha.1.
         run: |
           code=$((1000 + GITHUB_RUN_NUMBER))
-          ./android.sh build --apk --target aarch64 --ci \
+          ./android.sh build --apk --aab --target aarch64 --ci \
             --config "{\"bundle\":{\"android\":{\"versionCode\":$code}}}"
-      - name: Name the APK
+      - name: Name the APK and the bundle
         run: |
           out=crates/drusite-app/gen/android/app/build/outputs/apk/universal/release
           apk=$(ls "$out"/*.apk)
+          aab=$(ls crates/drusite-app/gen/android/app/build/outputs/bundle/universalRelease/*.aab)
           if [ -n "${DRUSITE_ANDROID_KEYSTORE:-}" ]; then
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+            jarsigner -verify "$aab" | tail -1
             rm -f "$DRUSITE_ANDROID_KEYSTORE"
           fi
           mkdir dist
           cp "$apk" "dist/drusite-${{ steps.version.outputs.version }}-arm64.apk"
-          sha256sum dist/*.apk | tee dist/SHA256SUMS
+          cp "$aab" "dist/drusite-${{ steps.version.outputs.version }}.aab"
+          sha256sum dist/*.apk dist/*.aab | tee dist/SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android
