@@ -198,6 +198,43 @@ export class MemoryServer {
   ): unknown {
     const me = s.members.find((m) => m.you)!;
     if (head === "trees" && method === "GET") return [];
+    if (head === "views" && method === "POST") {
+      for (const v of (body.views as { page: string; at: number }[]) ?? []) {
+        const day = new Date(v.at).toISOString().slice(0, 10);
+        const days = s.views.get(v.page) ?? new Map<string, number>();
+        days.set(day, (days.get(day) ?? 0) + 1);
+        s.views.set(v.page, days);
+        if (s.showViews) {
+          const who = s.viewers.get(v.page) ?? new Map();
+          who.set(me.email, { name: me.name, email: me.email, last: v.at });
+          s.viewers.set(v.page, who);
+        }
+      }
+      return { counted: ((body.views as unknown[]) ?? []).length };
+    }
+    if (head === "view-history") {
+      if (method === "PUT") {
+        s.showViews = !!body.show;
+        if (!s.showViews) for (const who of s.viewers.values()) who.delete(me.email);
+      }
+      return { show: s.showViews };
+    }
+    if (head === "updates" && method === "GET") return [];
+    if (head === "pages" && second && third?.startsWith("analytics")) {
+      const days = [...(s.views.get(second) ?? new Map<string, number>()).entries()].map(([day, members]) => ({ day, members, public: 0 }));
+      const total = days.reduce((n, d) => n + d.members, 0);
+      return {
+        enabled: true,
+        days,
+        total,
+        publicTotal: 0,
+        viewers: role === "viewer" ? null : [...(s.viewers.get(second)?.values() ?? [])].map((v) => ({ name: v.name, email: v.email, at: v.last, you: v.email === me.email, agent: null })),
+        createdBy: { name: me.name, email: me.email, at: Date.now() - 3600_000, you: true, agent: null },
+        editedBy: [{ name: me.name, email: me.email, at: Date.now() - 60_000, you: true, agent: null }],
+        showViews: s.showViews,
+        onlyYou: s.members.length < 2,
+      };
+    }
     if (head === "pages" && second) {
       const page = second;
       const access = () => {

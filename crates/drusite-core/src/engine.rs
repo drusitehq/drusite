@@ -176,6 +176,32 @@ impl Core {
                 self.save_workspace()?;
                 Ok(Response::Done)
             }
+            Command::RecordView { page } => {
+                self.workspace.title(page)?;
+                self.store
+                    .queue_view(&page.to_string(), crate::trash::now_ms())?;
+                Ok(Response::Done)
+            }
+            Command::PendingViews => {
+                let views = self
+                    .store
+                    .pending_views(crate::trash::now_ms())?
+                    .into_iter()
+                    .filter_map(|(id, page, at)| {
+                        Some(crate::api::PendingView {
+                            id: u32::try_from(id).ok()?,
+                            page: page.parse().ok()?,
+                            at: at as f64,
+                        })
+                    })
+                    .collect();
+                Ok(Response::Views { views })
+            }
+            Command::ViewsSent { ids } => {
+                let ids: Vec<i64> = ids.into_iter().map(i64::from).collect();
+                self.store.views_sent(&ids)?;
+                Ok(Response::Done)
+            }
             Command::Api { .. } => Err(ApiError::new(
                 ErrorCode::Unsupported,
                 "Sign in to a Drusite server for this.",

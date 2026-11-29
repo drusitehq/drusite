@@ -19,8 +19,11 @@ CREATE TABLE document_peers (
     -- 'app', 'agent' or 'server'.
     kind text NOT NULL CHECK (kind IN ('app', 'agent', 'server')),
     first_seen timestamptz NOT NULL DEFAULT now(),
+    -- The last push with new changes from it: "recently edited by", and the updates feed.
+    last_seen timestamptz NOT NULL DEFAULT now(),
     UNIQUE (doc_id, peer)
 );
+CREATE INDEX document_peers_recent ON document_peers (workspace_id, last_seen DESC);
 CREATE INDEX document_peers_doc ON document_peers (doc_id, id);
 
 ALTER TABLE document_peers ENABLE ROW LEVEL SECURITY;
@@ -34,3 +37,5 @@ CREATE POLICY document_peers_insert ON document_peers FOR INSERT
         drusite_is_system()
         OR (user_id = drusite_user_id() AND drusite_role(workspace_id) IN ('owner', 'editor'))
     );
+CREATE POLICY document_peers_update ON document_peers FOR UPDATE
+    USING (drusite_is_system() OR user_id = drusite_user_id());

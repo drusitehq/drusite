@@ -525,7 +525,8 @@ async fn record_peers(
             "WITH ins AS (
                  INSERT INTO document_peers (doc_id, workspace_id, peer, user_id, grant_id, kind)
                  VALUES ($1, $2, $3, $4, $5, $6)
-                 ON CONFLICT (doc_id, peer) DO NOTHING
+                 ON CONFLICT (doc_id, peer) DO UPDATE SET last_seen = now()
+                     WHERE document_peers.user_id IS NOT DISTINCT FROM excluded.user_id
                  RETURNING user_id)
              SELECT user_id FROM ins
              UNION ALL

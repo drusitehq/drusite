@@ -29,7 +29,7 @@ use crate::{Error, Result};
 pub const STORE_FILE: &str = "workspace.drusite";
 
 /// The layout of the database itself (not of the documents in it).
-const STORE_SCHEMA: i32 = 12;
+const STORE_SCHEMA: i32 = 13;
 
 /// A token the person made for an agent on this computer (the token itself isn't kept).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -468,6 +468,23 @@ impl Store {
             )?;
             tx.commit()?;
         }
+        if version < 13 {
+            // Page views this device saw, for analytics: kept until the server has them (at
+            // most 7 days), and for 30 minutes after, so a page isn't counted twice in that time.
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS views (
+                     id        INTEGER PRIMARY KEY,
+                     workspace TEXT NOT NULL,
+                     page      TEXT NOT NULL,
+                     at        INTEGER NOT NULL,
+                     sent      INTEGER NOT NULL DEFAULT 0
+                 ) STRICT;
+                 CREATE INDEX IF NOT EXISTS views_page ON views (page, at);
+                 PRAGMA user_version = 13;",
+            )?;
+            tx.commit()?;
+        }
         Ok(())
     }
 
@@ -702,6 +719,55 @@ impl Store {
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(rows)
+    }
+
+    /// Notes a view of `page` at `at` (Unix ms), unless it was viewed in the 30 minutes before.
+    /// Answers whether it was noted.
+    pub fn queue_view(&mut self, page: &str, at: i64) -> Result<bool> {
+        const WINDOW: i64 = 30 * 60 * 1000;
+        let recent: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM views WHERE page = ?1 AND at > ?2)",
+            params![page, at - WINDOW],
+            |r| r.get(0),
+        )?;
+        if recent {
+            return Ok(false);
+        }
+        self.conn.execute(
+            "INSERT INTO views (workspace, page, at) VALUES (?1, ?2, ?3)",
+            params![self.current, page, at],
+        )?;
+        Ok(true)
+    }
+
+    /// The open workspace's views not sent yet, oldest first, as `(id, page, at)`. Views older
+    /// than 7 days are dropped instead, and sent ones once they're past their 30 minutes.
+    pub fn pending_views(&mut self, now: i64) -> Result<Vec<(i64, String, i64)>> {
+        const WEEK: i64 = 7 * 24 * 60 * 60 * 1000;
+        const WINDOW: i64 = 30 * 60 * 1000;
+        self.conn.execute(
+            "DELETE FROM views WHERE (sent = 0 AND at < ?1) OR (sent = 1 AND at < ?2)",
+            params![now - WEEK, now - WINDOW],
+        )?;
+        let mut stmt = self.conn.prepare(
+            "SELECT id, page, at FROM views WHERE sent = 0 AND workspace = ?1 ORDER BY at LIMIT 500",
+        )?;
+        let rows = stmt
+            .query_map(params![self.current], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// The server has these views.
+    pub fn views_sent(&mut self, ids: &[i64]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for id in ids {
+            tx.execute("UPDATE views SET sent = 1 WHERE id = ?1", params![id])?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// The open workspace's restricted trees as the server last listed them.

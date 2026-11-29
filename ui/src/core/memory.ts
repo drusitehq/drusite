@@ -565,6 +565,8 @@ export class MemoryCore {
 
   /** Version history: a snapshot of each page after each change. */
   readonly history = new MemoryHistory();
+  /** Views noted for analytics, as the store keeps them. */
+  private readonly views: { id: number; page: PageId; at: number; sent: boolean }[] = [];
   /** The server's API, as far as the UI's tests need it. */
   readonly server = new MemoryServer({
     section: (page) => this.sectionOf(this.page(page)),
@@ -685,6 +687,19 @@ export class MemoryCore {
       }
       case "trash":
         return { type: "trash", pages: this.trash() };
+      case "recordView": {
+        this.page(command.page);
+        const now = this.history.now() * 1000;
+        if (!this.views.some((v) => v.page === command.page && v.at > now - 30 * 60_000)) {
+          this.views.push({ id: this.views.length + 1, page: command.page, at: now, sent: false });
+        }
+        return { type: "done" };
+      }
+      case "pendingViews":
+        return { type: "views", views: this.views.filter((v) => !v.sent).map(({ id, page, at }) => ({ id, page, at })) };
+      case "viewsSent":
+        for (const v of this.views) if (command.ids.includes(v.id)) v.sent = true;
+        return { type: "done" };
       case "listWorkspaces":
         return { type: "workspaces", workspaces: this.workspaceList() };
       case "createWorkspace": {

@@ -17,6 +17,7 @@
   import OutlineSheet from "./lib/OutlineSheet.svelte";
   import VersionHistory from "./lib/history/VersionHistory.svelte";
   import Switcher from "./lib/workspaces/Switcher.svelte";
+  import UpdatesPanel from "./lib/updates/UpdatesPanel.svelte";
   import NewWorkspace from "./lib/workspaces/NewWorkspace.svelte";
   import { outlineInMenu } from "./lib/outline-state.svelte";
   import PageTree from "./lib/PageTree.svelte";
@@ -67,6 +68,33 @@
   const sectioned = $derived(guest || pages.some((p) => p.section !== "workspace"));
   const signedInHere = $derived(account.phase !== "signedOut" && !!account.server);
 
+  /** Sends the views this device noted to the server, when it can. */
+  async function sendViews() {
+    if (account.phase !== "online") return;
+    try {
+      const pending = await client.pendingViews();
+      if (pending.length === 0) return;
+      await client.api("POST", "ws/views", { views: pending.map((v) => ({ page: v.page, at: v.at })) });
+      await client.viewsSent(pending.map((v) => v.id));
+    } catch {
+      // Kept until next time.
+    }
+  }
+
+  // A page shown for five seconds in the foreground counts as a view.
+  $effect(() => {
+    const page = shown;
+    if (!page) return;
+    const timer = setTimeout(() => {
+      if (document.visibilityState !== "visible") return;
+      void client.recordView(page).then(sendViews, () => {});
+    }, 5000);
+    return () => clearTimeout(timer);
+  });
+  $effect(() => {
+    if (account.phase === "online") void sendViews();
+  });
+
   /** Moves a page into the person's Private, or back to everyone in the workspace (the server does it). */
   async function moveSection(id: PageId, to: "private" | "workspace") {
     try {
@@ -76,6 +104,8 @@
     }
   }
   let showHistory = $state<PageId | null>(null);
+  /** Updates & analytics, beside the page (it takes Ask's place there). */
+  let showUpdates = $state(false);
   /** The toast after a restore, with Undo (another restore, to the version before it). */
   let restored = $state<{ page: PageId; when: string; undo: string | null } | null>(null);
   let restoredTimer: ReturnType<typeof setTimeout> | undefined;
@@ -106,6 +136,7 @@
   let askMode = $state<AskMode | null>(!phone() && (kept === "side" || kept === "open") ? "side" : null);
   function setAsk(mode: AskMode | null) {
     askMode = mode;
+    if (mode === "side") showUpdates = false;
     drawer = false;
     if (!phone()) localStorage.setItem("drusite.ask", mode === "side" ? "side" : "closed");
   }
@@ -517,7 +548,9 @@
       { label: "Add a database inside", icon: "table", run: () => createDatabase(id, "empty") },
       { label: "Add a task board inside", icon: "square-kanban", run: () => createDatabase(id, "tasks") },
       { label: "Record a meeting", icon: "mic", run: () => (newMeeting = { link: null }) },
-      { label: "Version history", icon: "file-clock", run: () => (showHistory = id) },
+      // Viewers don't get history: it shows text that was deleted, which they never saw.
+      ...(currentWorkspace?.role === "viewer" ? [] : [{ label: "Version history", icon: "file-clock", run: () => (showHistory = id) } as MenuItem]),
+      { label: "Updates & analytics", icon: "activity", run: () => ((showUpdates = true), setAsk(null)) },
       ...(signedInHere && !guest && currentWorkspace?.role !== "viewer"
         ? byId.get(id)?.section === "workspace"
           ? [{ label: "Move to Private", icon: "lock", run: () => void moveSection(id, "private") } as MenuItem]
@@ -593,7 +626,7 @@
   class:collapsed
   class:writing
   class:resizing
-  class:right-open={askMode === "side"}
+  class:right-open={askMode === "side" || (showUpdates && !!shown)}
   style:--sidebar-width="{sidebarWidth}px"
 >
   <aside class="sidebar" aria-label="Sidebar">
@@ -871,7 +904,23 @@
       onsettings={(s) => (settingsAt = s)}
     />
   {/snippet}
-  {#if askMode === "side"}
+  {#if showUpdates && shown}
+    <RightPanel label="Updates and analytics" width={askWidth} min={PANEL.min} max={PANEL.max} onwidth={setAskWidth}>
+      {#key shown}
+        <UpdatesPanel
+          {client}
+          page={shown}
+          {title}
+          {pages}
+          {account}
+          workspace={currentWorkspace?.name ?? "this workspace"}
+          onopen={select}
+          onhistory={(p) => (showHistory = p)}
+          onclose={() => (showUpdates = false)}
+        />
+      {/key}
+    </RightPanel>
+  {:else if askMode === "side"}
     <RightPanel label="Ask panel" width={askWidth} min={PANEL.min} max={PANEL.max} onwidth={setAskWidth}>
       {@render askPanel("side")}
     </RightPanel>

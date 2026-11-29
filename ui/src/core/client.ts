@@ -43,6 +43,7 @@ import type {
   VersionView,
   WorkspaceId,
   WorkspaceInfo,
+  PendingView,
   Template,
   Schema,
   ViewResult,
@@ -214,6 +215,21 @@ export class CoreClient {
 
   async restorePage(page: PageId): Promise<void> {
     await this.call({ type: "restorePage", page }, "done");
+  }
+
+  /** A page was looked at: noted for analytics (once per page per 30 minutes). */
+  async recordView(page: PageId): Promise<void> {
+    await this.call({ type: "recordView", page }, "done");
+  }
+
+  /** Views not sent to the server yet. */
+  async pendingViews(): Promise<PendingView[]> {
+    return (await this.call({ type: "pendingViews" }, "views")).views;
+  }
+
+  /** The server has these views. */
+  async viewsSent(ids: number[]): Promise<void> {
+    await this.call({ type: "viewsSent", ids }, "done");
   }
 
   /** The workspaces on this device and in the account. */

@@ -183,3 +183,33 @@ fn named_versions_are_kept_beside_the_page() {
     ws.name_version(page, "v1", None).unwrap();
     assert!(ws.named_versions(page).unwrap().is_empty());
 }
+
+/// History's cost: a page typed and heavily edited keeps every change, and its saved snapshot
+/// stays within a budget of its text. (A budget, not a promise: if this fails, history has
+/// grown more than it should.)
+#[test]
+fn history_stays_within_its_size_budget() {
+    let mut page = Page::create().unwrap();
+    let first = page.order()[0];
+    // About 20 KB of synthetic prose, typed a word at a time, then a quarter rewritten.
+    let words: Vec<String> = (0..3000).map(|i| format!("word{} ", i % 97)).collect();
+    let mut pos = 0;
+    for w in &words {
+        page.insert_text(first, pos, w).unwrap();
+        pos += w.encode_utf16().count();
+    }
+    for i in 0..750 {
+        let at = (i * 37) % (pos - 10);
+        page.delete_text(first, at, 5).unwrap();
+        page.insert_text(first, at, "edit ").unwrap();
+    }
+    let text: usize = page.blocks().unwrap().iter().map(|b| b.text().len()).sum();
+    let snapshot = page.export_snapshot().unwrap().len();
+    assert!(page.changes().unwrap().len() > 1);
+    // Every change kept, compressed by Loro: about two-thirds of the text when this was
+    // written (13 KB for 21 KB). The budget is three times the text.
+    assert!(
+        snapshot < text * 3,
+        "snapshot {snapshot} bytes for {text} bytes of text"
+    );
+}

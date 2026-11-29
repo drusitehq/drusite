@@ -409,6 +409,15 @@ export type Command =
  */
 { type: "api"; method: string; path: string; body: string | null } | 
 /**
+ *  A page was looked at (in the foreground for a few seconds): noted for analytics, at most
+ *  once per page per 30 minutes, until the server has it. Answered with [`Response::Done`].
+ */
+{ type: "recordView"; page: PageId } | 
+/**  The views not sent to the server yet. Answered with [`Response::Views`]. */
+{ type: "pendingViews" } | 
+/**  The server has these views (their `id`s). */
+{ type: "viewsSent"; ids: number[] } | 
+/**
  *  The workspaces on this device and in the account. Answered with
  *  [`Response::Workspaces`].
  */
@@ -1049,6 +1058,14 @@ export type PageView = {
 
 export type PasswordChange = { type: "set"; password: string } | { type: "clear" };
 
+/**  A view waiting to go to the server. */
+export type PendingView = {
+	id: number,
+	page: PageId,
+	/**  Unix milliseconds. (A plain number for TypeScript: never NaN.) */
+	at: number,
+};
+
 /**
  *  A person in a people property. Drusite's people are accounts on its server, named by email;
  *  one imported from Notion keeps the name and email Notion had.
@@ -1117,7 +1134,7 @@ export type RelativeDay = "today" | "tomorrow" | "yesterday" | "oneWeekAgo" | "o
 /**  The core's answer to a [`Command`]. */
 export type Response = { type: "pages"; pages: PageInfo[] } | { type: "pageCreated"; page: PageInfo } | { type: "opened"; view: PageView } | { type: "edited"; outcome: EditOutcome } | { type: "account"; status: AccountStatus } | 
 /**  The journal entry for a day; `created` when it was made just now. */
-{ type: "journalDay"; page: PageInfo; created: boolean } | { type: "settings"; settings: Settings } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "history"; history: History } | { type: "workspaces"; workspaces: WorkspaceInfo[] } | 
+{ type: "journalDay"; page: PageInfo; created: boolean } | { type: "settings"; settings: Settings } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "history"; history: History } | { type: "workspaces"; workspaces: WorkspaceInfo[] } | { type: "views"; views: PendingView[] } | 
 /**  The server's answer to [`Command::Api`], as JSON text. */
 { type: "api"; body: string } | { type: "version"; version: VersionView } | { type: "attachment"; kind: BlockKind } | 
 /**  A file, in base64. */

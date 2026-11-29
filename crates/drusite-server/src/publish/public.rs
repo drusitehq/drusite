@@ -612,6 +612,7 @@ async fn page_response(
         return Ok(None);
     };
     tx.commit().await?;
+    crate::analytics::public_view(state, live.ws, target).await;
     let blocks = Page::load_all(&doc.parts())?.blocks()?;
     let Some(node) = site.nodes.get(&target) else {
         return Ok(None);

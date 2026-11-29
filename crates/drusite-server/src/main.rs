@@ -209,6 +209,9 @@ async fn serve(config: Config) -> anyhow::Result<()> {
                 if let Err(error) = drusite_server::members::purge(&state).await {
                     tracing::warn!(%error, "deleting old workspaces");
                 }
+                if let Err(error) = drusite_server::analytics::prune(&state).await {
+                    tracing::warn!(%error, "pruning page analytics");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         })

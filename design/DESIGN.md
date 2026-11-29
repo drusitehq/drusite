@@ -20,6 +20,8 @@ The code is the other half of the standard:
 | Share to web | `ui/src/styles/share.css` |
 | Published pages (served by the server) | `crates/drusite-server/assets/publish.css` |
 | Databases (views, cells, their editors) | `ui/src/styles/database.css` |
+| Version history | `ui/src/styles/history.css` |
+| Updates & analytics, the views chart | `ui/src/styles/updates.css` |
 | Icons | `ui/src/lib/icons/icons.ts` (Lucide, ISC) |
 | Server pages (sign-in, consent) | `crates/drusite-server/assets/signin.css` |
 
@@ -208,6 +210,10 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 | Restore | `rotate-ccw` |
 | Ask your notes | `sparkles` |
 | Saved chats / a chat | `history` / `message-square-text` |
+| Version history / a named version | `file-clock` / `bookmark` |
+| Updates & analytics / the views chart | `activity` / `chart-column` |
+| Page outline | `table-of-contents` |
+| A workspace / members / a private page | `building-2` / `users` / `lock` |
 | Ask (send) / stop | `arrow-up` / `square` |
 | Meetings, record a meeting | `mic` |
 | Record / upload a recording | `circle-dot` / `upload` |
@@ -499,9 +505,65 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   hairline. Each tab's blocks sit flush under it; the others are hidden. A time in the transcript
   (`code`) plays the recording from there; recordings show as an audio player with the file's name.
 
+### 7.13 Version history (`lib/history/`, `history.css`)
+
+- **Where**: the page's "…" › Version history (not for viewers). A `lg` modal; full screen on
+  phones, where the list comes first and a version opens over it with a back chevron.
+- **List** (280 px, `--bg-sidebar`): "Version history" in `--text-xs` `--text-3` over the page's
+  title, then Group by (a quiet Select: Every change, 1 minute, 10 minutes (default), 1 hour,
+  1 day, kept per device) and Only named (a Switch). Rows: a named version's name at 500, the
+  time ("Today at 09:14", "19 Sep at 12:02"), a "Current version" chip on the newest, and who
+  (a 16 px initial on `--accent-soft-2` and a `--text-sm` line: "Created by You", "Sam · MacBook,
+  iPhone", "You restored the version from …"). The selected row is `--bg-active`; a `bookmark`
+  shows on hover (always on touch) to name it, accent when named.
+- **The version**: a 44 px head (its time and chip, Compare with current, Restore this version
+  as a small primary button, disabled with a reason on the current one), then the page as it
+  was: title, changed fields as old (struck, `--danger-soft`) then new (`--accent-soft`), and
+  blocks with inserted text on `--accent-soft` and deleted text struck in `--text-2` on
+  `--danger-soft`. A changed block has a 2 px `--accent` bar in the left margin (`--danger` for
+  a removed one). A pill at the bottom centre: "3 / 14 changes" with previous and next (⌥↑ ⌥↓).
+- **Restore** confirms in a raised card in the version pane, then closes and toasts "Restored
+  the version from …" with Undo.
+
+### 7.14 Updates & analytics (`lib/updates/`, `updates.css`)
+
+- **Where**: the page's "…" › Updates & analytics. The right panel (Ask's place, its width), full
+  screen on phones. Two tabs, Updates and Analytics, the last chosen kept per device.
+- **Updates**: This page (from its history at the 10-minute window) or All pages (the server's
+  feed). An entry: a 24 px initial, "**You** edited **Title**", a `--text-xs` time and who, and
+  up to three changes on `--bg-subtle` (inserted text on `--accent-soft`), "View n more" and a
+  `file-clock` button to Version history.
+- **Analytics**: "Views (n total)" with a range Select (7, 28, 90 days, 12 months); a bar chart,
+  one bar per day (per week over a year), bars at most 24 px, 4 px rounded tops, square at the
+  baseline, a hairline axis, ticks in `--text-3`; members' views in `--chart-1`, the public link's
+  stacked above with a 2 px gap in `--chart-2`, a legend when there are both, a tooltip on hover
+  or tap, and a hidden table with the numbers. Then Viewers (owners and editors only), with
+  Show your view history as a row and Select, and Editors: Created by, Recently edited by. A page
+  only the person can reach says "these are your own views".
+- **Chart colours** (`--chart-1`, `--chart-2` in `tokens.css`): the accent and an aqua, each mode
+  its own steps, checked with the dataviz validator (colour-blind separation, lightness band,
+  normal-vision floor). They're for charts only.
+
+### 7.15 Private pages and sharing a page
+
+- **Sidebar**: once any page isn't for everyone (or in a guest's workspace), "Pages" becomes
+  three sections: **Workspace** (with +), **Private** and **Shared with me**, each only when it
+  has pages. A restricted page's top row shows a 12 px `lock` in `--text-3` after its title.
+- **On the page**: above the title, a `--text-sm` `--text-2` line with a `lock`: "Only you can
+  see this page" or "Shared with some people", and a ghost Share.
+- **Share**: signed in to a server, the popover has two tabs, **Invite** (first) and **Publish**
+  (as §7.10). Invite: an email field, a boxed Can edit / Can view Select and a small primary
+  Invite; "Everyone in Work" as a row with a `users` circle and a Select (Can edit, Can view, No
+  access); then each person (initial, name, "· Guest", email, their access as a Select, a
+  `user-x` remove). A guest's link shows once, in a mono field with Copy.
+- **The page menu**: Move to Private (`lock`) on a workspace page, Move to Workspace (`users`) on
+  a restricted one, for members who can edit, signed in.
+
 ### 7.8 Server pages
 
-Sign-in, account, agent consent and errors are served by `drusite-server` without the app. They use the
+Sign-in, account, agent consent, joining a workspace (`/join/<token>`: the workspace, who
+invited you and the role, then Join, or Sign in to join) and errors are served by
+`drusite-server` without the app. They use the
 same tokens, trimmed, in `assets/signin.css`. A 26 rem card sits on `--bg-sidebar`, with a gem mark on
 the icon's gradient, 40 px inputs and buttons, and an accent primary. On phones the card fills the
 screen.

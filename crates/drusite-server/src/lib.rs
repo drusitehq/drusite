@@ -6,6 +6,7 @@
 pub mod access;
 pub mod account;
 pub mod ai;
+pub mod analytics;
 pub mod app;
 pub mod ask;
 pub mod attachments;

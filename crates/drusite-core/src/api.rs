@@ -99,6 +99,17 @@ pub enum Command {
         path: String,
         body: Option<String>,
     },
+    /// A page was looked at (in the foreground for a few seconds): noted for analytics, at most
+    /// once per page per 30 minutes, until the server has it. Answered with [`Response::Done`].
+    RecordView {
+        page: PageId,
+    },
+    /// The views not sent to the server yet. Answered with [`Response::Views`].
+    PendingViews,
+    /// The server has these views (their `id`s).
+    ViewsSent {
+        ids: Vec<u32>,
+    },
     /// The workspaces on this device and in the account. Answered with
     /// [`Response::Workspaces`].
     ListWorkspaces,
@@ -1127,6 +1138,9 @@ pub enum Response {
     Workspaces {
         workspaces: Vec<crate::workspaces::WorkspaceInfo>,
     },
+    Views {
+        views: Vec<PendingView>,
+    },
     /// The server's answer to [`Command::Api`], as JSON text.
     Api {
         body: String,
@@ -1270,6 +1284,17 @@ pub enum Event {
     Ask { request: String, update: AskUpdate },
     /// How an import from Notion's API is going.
     NotionProgress { done: u32, total: u32, what: String },
+}
+
+/// A view waiting to go to the server.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingView {
+    pub id: u32,
+    pub page: PageId,
+    /// Unix milliseconds. (A plain number for TypeScript: never NaN.)
+    #[specta(type = u32)]
+    pub at: f64,
 }
 
 /// A page's place in the tree.

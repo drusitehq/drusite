@@ -1,7 +1,55 @@
 # Phase 9: page outline, version history, workspaces, and updates & analytics
 
-**Status: plan, for approval. Nothing here is built yet. Everything below is built in one go, on
-one branch and one PR.**
+**Status: built, from this plan as approved (with every recommendation: guests on, history for
+owners and editors, history kept forever, view history Allow by default, invitations make
+accounts, and this is Phase 9 with the whiteboard moving to Phase 10), on one branch and one PR.
+Where the build differs from the plan, it says so just below.**
+
+## Changed from the plan
+
+- **Several workspaces live in one encrypted store per device**, each document tagged with its
+  workspace, not one SQLCipher file and key per workspace. Sign-in, AI providers and agents are
+  the device's and the account's, and would otherwise be copied into every file. Removing a
+  workspace from a device deletes its rows, with SQLite's `secure_delete` on so they're
+  overwritten.
+- **Only the open workspace syncs.** Another one catches up when it's opened, rather than every 5
+  minutes in the background (§3.1.3). Search, Ask and the Markdown folder cover the open
+  workspace; "Search all workspaces" isn't built.
+- **A device with notes of its own adds them as another workspace without asking** (§3.3), and
+  there's no "Replace" choice: removing a workspace from the device, or deleting it, does that.
+  New workspaces start empty (no getting-started page).
+- **Restricted pages live in tree documents the server moves pages into, not in per-person view
+  documents the server keeps in step** (§3.4.2). A page that isn't for everyone is listed in a
+  tree document of its own, which only the people it's shared with can sync; the server moves
+  pages between the workspace and a tree (Move to Private, Move to Workspace, sharing a workspace
+  page with a guest) in one transaction, and devices keep exactly the trees it lists on every
+  connection. It's simpler and leaks nothing, with three costs: moving needs a connection; a
+  page's title and property history starts again in the tree it moves to (its text's history
+  doesn't); and a page shared with a guest is always a tree of its own, which every member still
+  has ("Everyone in Work · Can edit").
+- **Who has a restricted page isn't limited per subpage.** Subpages go with their page; giving a
+  subpage more people than its parent isn't built.
+- **Agents, publishing and the server's search see restricted pages only through their own rules:**
+  agents (MCP) and publish to web reach the workspace's own pages only, and the server's search
+  never returns a restricted page to someone who can't reach it (row-level security now also
+  covers the update log, snapshots and the search index). A guest has no server search or Ask;
+  their devices search their pages locally. The Markdown folder writes restricted pages among
+  the others, not under `Private/` and `Shared with me/`.
+- **Invitation links are shown once, when they're made** (and sent, when the server can send
+  email). A pending invitation has New link, which replaces it, rather than Copy link: only a hash
+  of each token is kept. The workspace's invite link works the same way.
+- **The server's clock doesn't correct a device's** (§2.9): history shows the time the device
+  recorded. Device names come from the sign-in ("test", "Firefox on macOS").
+- **Updates for all pages** list who last edited which page and when, without excerpts; This
+  page's updates have them. Comments don't exist yet, so neither do their updates.
+- **Analytics' "Created by"** is whoever made the page's document on the server (for an import,
+  the person who imported it), not Notion's creator.
+- **A viewer's page menu has no Version history** (rather than a greyed item with the reason).
+- **History's size** was measured by the new budget test: a page typed a word at a time and then a
+  quarter rewritten keeps every change in 13 KB for 21 KB of text. The test fails past 3× the
+  text.
+
+## The plan as approved
 
 Four pieces of work:
 

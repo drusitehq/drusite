@@ -113,6 +113,10 @@
   --accent-soft: #f0ebfd;
   --accent-soft-2: #e3d9fb;
   --focus: rgb(109 69 224 / 0.45);
+  /* Charts (Analytics): members' views, and the public link's. Checked for colour blindness
+     and against the surface with the dataviz palette validator. */
+  --chart-1: #6d45e0;
+  --chart-2: #1baf7a;
 
   --danger: #d0433e;
   --danger-soft: #fdeceb;
@@ -171,6 +175,8 @@
   --accent-soft: #2d2545;
   --accent-soft-2: #3b3060;
   --focus: rgb(160 131 247 / 0.55);
+  --chart-1: #7a56ea;
+  --chart-2: #199e70;
 
   --danger: #e5625d;
   --danger-soft: #3a2324;
