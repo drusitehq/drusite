@@ -83,6 +83,35 @@ impl Device {
         }
     }
 
+    /// An agent device (docs/phase11.md §6.4): it spends an enrollment code for its sign-in.
+    async fn enroll(server: &common::Server, code: &str) -> (Self, Value) {
+        let dir = tempfile::tempdir().unwrap();
+        let core =
+            Core::open(dir.path(), &StoreKey::generate().unwrap(), Box::new(|_| {})).unwrap();
+        let key = SoftwareKey::generate().unwrap();
+        let url = server.url.join("api/v1/agent-devices/enroll").unwrap();
+        let proof = drusite_core::auth::proof(&key, "POST", &url, None, now()).unwrap();
+        let r = reqwest::Client::new()
+            .post(url)
+            .header("dpop", proof)
+            .json(&json!({ "code": code, "host": "cluster-1" }))
+            .send()
+            .await
+            .unwrap();
+        let status = r.status().as_u16();
+        let body: Value = r.json().await.unwrap();
+        assert_eq!(status, 200, "{body}");
+        let device = Self {
+            core: Arc::new(Mutex::new(core)),
+            key,
+            access: body["access_token"].as_str().unwrap().to_owned(),
+            server: server.url.clone(),
+            task: None,
+            _dir: dir,
+        };
+        (device, body)
+    }
+
     fn connect(&mut self, join: Option<WorkspaceId>) {
         let core = Arc::clone(&self.core);
         let server = self.server.clone();
@@ -2144,4 +2173,181 @@ async fn the_server_makes_meeting_notes_sealed_to_the_account() {
             .unwrap();
     assert!(left.is_none());
     mac.disconnect();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_device_reads_and_writes_only_what_it_was_given() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let ada = account(&server.state, "ada@example.com").await;
+    let mut mac = Device::new(&server, ada, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Work".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let plan = mac.create_page("Plan");
+    mac.type_text(plan, "Ship the agent device");
+    mac.connect(None);
+    let diary = mac.create_page("Diary");
+    mac.type_text(diary, "My secret thoughts");
+    eventually_db("the pages on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM documents WHERE workspace_id = $1 AND kind = 'page'",
+            )
+            .bind(ws.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+                == 2
+        }
+    })
+    .await;
+    // The diary goes private: an agent device given only the workspace never reads it.
+    mac.refresh_trees(ws).await;
+    let (status, v) = mac
+        .move_page(ws, diary, drusite_core::trees::MoveTarget::Private)
+        .await;
+    assert_eq!(status, 200, "{v}");
+
+    // Ada adds an agent device for Work, with edit access.
+    let made = mac
+        .ok(
+            "POST",
+            "api/v1/account/agent-devices",
+            Some(json!({ "name": "Cluster agents", "workspaces": [ws], "write": true })),
+        )
+        .await;
+    let code = made["code"].as_str().unwrap().to_owned();
+    assert!(made["command"].as_str().unwrap().contains(&code));
+    let (mut agent, enrolled) = Device::enroll(&server, &code).await;
+    assert_eq!(enrolled["name"], "Cluster agents");
+    // Once only.
+    let url = server.url.join("api/v1/agent-devices/enroll").unwrap();
+    let proof =
+        drusite_core::auth::proof(&SoftwareKey::generate().unwrap(), "POST", &url, None, now())
+            .unwrap();
+    let again = reqwest::Client::new()
+        .post(url)
+        .header("dpop", proof)
+        .json(&json!({ "code": code }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(again.status(), 400);
+
+    // Approved by comparing codes, as a phone would be; it gets an agent certificate and the
+    // workspace's key, never the root key.
+    approve(&mac, &agent).await;
+    let (status, _) = agent.sync().await;
+    assert!(matches!(status, E2eeStatus::Ready { .. }), "{status:?}");
+    let root: Vec<u8> = sqlx::query_scalar(
+        "SELECT root_wrapped FROM e2ee_device_keys d JOIN agent_devices a ON a.grant_id = d.grant_id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(root.is_empty(), "no root key for an agent device");
+    let held: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT k.container FROM e2ee_agent_keys k JOIN agent_devices a ON a.grant_id = k.grant_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(held, [*ws.as_uuid()]);
+    // It can't approve devices.
+    let (status, _) = agent.api("GET", "api/v1/account/approvals", None).await;
+    assert_eq!(status, 200);
+    let (status, _) = agent
+        .api(
+            "POST",
+            "api/v1/account/agent-devices",
+            Some(json!({ "name": "x", "workspaces": [ws] })),
+        )
+        .await;
+    assert_eq!(status, 403);
+
+    // It syncs the workspace and reads its pages, but not the private one.
+    agent.connect(Some(ws));
+    eventually("the plan on the agent device", || {
+        agent
+            .text(plan)
+            .is_some_and(|t| t.contains("Ship the agent device"))
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(agent.text(diary).is_none_or(|t| !t.contains("secret")));
+    assert_eq!(agent.quarantined(), 0);
+
+    // What it writes, Ada's devices read: its certificate is her account's.
+    agent.type_text(plan, " today");
+    eventually("the agent's edit on the Mac", || {
+        mac.text(plan)
+            .is_some_and(|t| t.contains("Ship the agent device today"))
+    })
+    .await;
+    assert_eq!(mac.quarantined(), 0);
+
+    // Another, given Ada's private pages too: their tree's key comes from the Mac's key work.
+    let made2 = mac
+        .ok(
+            "POST",
+            "api/v1/account/agent-devices",
+            Some(json!({ "name": "Home agents", "workspaces": [ws], "private": true })),
+        )
+        .await;
+    let (mut home, _) = Device::enroll(&server, made2["code"].as_str().unwrap()).await;
+    approve(&mac, &home).await;
+    home.sync().await;
+    home.connect(Some(ws));
+    eventually("the workspace on the second agent device", || home.workspace() == ws).await;
+    home.refresh_trees(ws).await;
+    eventually("the private page on the second agent device", || {
+        home.text(diary)
+            .is_some_and(|t| t.contains("My secret thoughts"))
+    })
+    .await;
+    // Read only: it can't change anything.
+    let (status, _) = home
+        .api(
+            "PUT",
+            &format!("api/v1/workspaces/{ws}/server-ai"),
+            Some(json!({ "enabled": true })),
+        )
+        .await;
+    assert_ne!(status, 200);
+    home.disconnect();
+
+    // Removed: its sign-in goes, and the workspace's key is replaced.
+    let id = made["id"].as_str().unwrap();
+    mac.ok(
+        "DELETE",
+        &format!("api/v1/account/agent-devices/{id}"),
+        None,
+    )
+    .await;
+    let (status, _) = agent.api("GET", "api/v1/workspaces", None).await;
+    assert_eq!(status, 401);
+    eventually_db("a new epoch", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i32>(
+                "SELECT max(epoch) FROM e2ee_container_epochs WHERE container = $1",
+            )
+            .bind(ws.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+                == 2
+        }
+    })
+    .await;
+    mac.disconnect();
+    agent.disconnect();
 }

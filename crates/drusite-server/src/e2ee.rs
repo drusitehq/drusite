@@ -1159,6 +1159,12 @@ async fn approve(
         .await?;
     let row = one(&mut tx, id, false).await?;
     tx.commit().await?;
+    // An agent device's other keys (its person's trees) come from their devices' key work.
+    if let Some(scope) = &agent {
+        for ws in &scope.workspaces {
+            crate::sync::keywork::nudge(&state, *ws).await;
+        }
+    }
     Ok(Json(with_agent(&state, approval_view(row, me)).await?))
 }
 
