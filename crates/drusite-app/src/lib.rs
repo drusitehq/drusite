@@ -681,7 +681,6 @@ fn dialog() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new("no-dialog").build()
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 /// WebKitGTK keeps the microphone off unless the app turns media capture on, and refuses a
 /// page's request for it unless the app allows it: the person still starts each recording.
 #[cfg(target_os = "linux")]
@@ -706,6 +705,7 @@ fn allow_microphone(app: &tauri::App) {
     }
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_drusite::init())
