@@ -50,7 +50,8 @@ pub enum MeetingError {
     Part { index: usize, error: AiError },
 }
 
-/// How transcribing is going: `done` parts of `total` (known once the audio is all read).
+/// How transcribing is going: part `index` is done, of about `total` (when the recording's
+/// length is known), with its words.
 pub type OnPart<'a> = dyn FnMut(usize, Option<usize>, &[Line]) + Send + 'a;
 
 /// Tries a call up to three times, waiting longer each time, and longer still when the provider
@@ -121,7 +122,7 @@ fn tail(lines: &[Line]) -> Option<String> {
 }
 
 /// Parts with their media type, as they're read.
-type PartIter = Box<dyn Iterator<Item = Result<(Part, String), String>> + Send>;
+type PartIter = Box<dyn Iterator<Item = Result<(Part, String, Option<usize>), String>> + Send>;
 
 /// The audio as parts: decoded and cut where it can be, or whole when it can't be decoded but is
 /// small enough to send as it is.
@@ -136,10 +137,13 @@ fn parts(
         extension.as_deref(),
         part_seconds_for(max_bytes),
     ) {
-        Ok(p) => Ok(Box::new(p.map(|r| {
-            r.map(|p| (p, "audio/wav".to_owned()))
-                .map_err(|e| e.to_string())
-        }))),
+        Ok(p) => {
+            let total = p.estimated_parts();
+            Ok(Box::new(p.map(move |r| {
+                r.map(|p| (p, "audio/wav".to_owned(), total))
+                    .map_err(|e| e.to_string())
+            })))
+        }
         Err(e) if audio.len() <= max_bytes => {
             // Not readable here, but the provider may read it: send it whole.
             let _ = e;
@@ -150,7 +154,7 @@ fn parts(
                 loudness: 1.0,
                 wav: audio,
             };
-            Ok(Box::new(std::iter::once(Ok((whole, mime)))))
+            Ok(Box::new(std::iter::once(Ok((whole, mime, Some(1))))))
         }
         Err(e) => Err(format!(
             "{e}. It's too big to send whole ({} MB; up to {} MB).",
@@ -223,17 +227,19 @@ pub async fn transcribe(
     };
     let mut count = 0;
     while let Some(next) = receive.recv().await {
-        let (part, mime) = next.map_err(MeetingError::Audio)?;
+        let (part, mime, total) = next.map_err(MeetingError::Audio)?;
         count += 1;
+        // Never fewer than have been seen.
+        let total = total.map(|t| t.max(part.index + 1));
         out.seconds = part.start + part.seconds;
         if let Some(lines) = done.get(&part.index) {
             out.silent = false;
             out.lines.extend(lines.iter().cloned());
-            on_part(part.index, None, lines);
+            on_part(part.index, total, lines);
             continue;
         }
         if part.silent() {
-            on_part(part.index, None, &[]);
+            on_part(part.index, total, &[]);
             continue;
         }
         out.silent = false;
@@ -256,7 +262,7 @@ pub async fn transcribe(
                 error,
             })?;
         let lines = lines_of(part.start, t);
-        on_part(part.index, None, &lines);
+        on_part(part.index, total, &lines);
         out.lines.extend(lines);
     }
     if let Ok(Some(e)) = reader.join() {

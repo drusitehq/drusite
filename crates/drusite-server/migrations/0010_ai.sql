@@ -61,3 +61,59 @@ CREATE POLICY ai_providers_own ON ai_providers FOR ALL
 CREATE POLICY ai_choices_own ON ai_choices FOR ALL
     USING (drusite_is_system() OR user_id = drusite_user_id())
     WITH CHECK (drusite_is_system() OR user_id = drusite_user_id());
+
+-- Meetings transcribed on the server: one job per request, run by whichever node takes it
+-- (`SKIP LOCKED`), resumed after a restart. Each part's words are kept as they come, sealed
+-- with the workspace's key like the documents, so a retry sends only the parts that failed.
+CREATE TABLE meeting_jobs (
+    id uuid PRIMARY KEY,
+    workspace_id uuid NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+    page_id uuid NOT NULL,
+    -- The recording: an attachment of the workspace.
+    blob text NOT NULL,
+    name text NOT NULL,
+    mime text NOT NULL,
+    transcription text NOT NULL,
+    summaries text NOT NULL,
+    language text,
+    state text NOT NULL DEFAULT 'queued'
+        CHECK (state IN ('queued', 'running', 'done', 'failed', 'cancelled')),
+    error text,
+    locked_until timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX meeting_jobs_waiting ON meeting_jobs (state, created_at);
+CREATE INDEX meeting_jobs_page ON meeting_jobs (page_id, created_at DESC);
+
+CREATE TABLE meeting_parts (
+    page_id uuid NOT NULL,
+    workspace_id uuid NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+    blob text NOT NULL,
+    model text NOT NULL,
+    part integer NOT NULL,
+    key_version integer NOT NULL,
+    -- [{"at", "speaker", "text"}], sealed.
+    lines bytea NOT NULL,
+    PRIMARY KEY (page_id, blob, model, part)
+);
+
+ALTER TABLE meeting_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE meeting_jobs FORCE ROW LEVEL SECURITY;
+ALTER TABLE meeting_parts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE meeting_parts FORCE ROW LEVEL SECURITY;
+
+-- Theirs, in a workspace they still belong to; the worker runs as the system to find work,
+-- then as the person.
+CREATE POLICY meeting_jobs_own ON meeting_jobs FOR ALL
+    USING (drusite_is_system()
+           OR (user_id = drusite_user_id() AND drusite_role(workspace_id) IS NOT NULL))
+    WITH CHECK (drusite_is_system()
+                OR (user_id = drusite_user_id() AND drusite_role(workspace_id) IS NOT NULL));
+CREATE POLICY meeting_parts_own ON meeting_parts FOR ALL
+    USING (drusite_is_system()
+           OR (user_id = drusite_user_id() AND drusite_role(workspace_id) IS NOT NULL))
+    WITH CHECK (drusite_is_system()
+                OR (user_id = drusite_user_id() AND drusite_role(workspace_id) IS NOT NULL));

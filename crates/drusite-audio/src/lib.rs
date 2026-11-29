@@ -137,6 +137,9 @@ pub struct Parts {
     done_samples: usize,
     ended: bool,
     index: usize,
+    /// How long the recording is, when its container says.
+    total: Option<f64>,
+    part_seconds: f64,
 }
 
 impl std::fmt::Debug for Parts {
@@ -184,6 +187,11 @@ impl Parts {
             .and_then(|p| p.audio())
             .ok_or_else(|| AudioError::Unsupported("there's no sound in it".to_owned()))?
             .clone();
+        #[allow(clippy::cast_precision_loss)]
+        let total = match (track.num_frames, params.sample_rate) {
+            (Some(n), Some(rate)) if rate > 0 => Some(n as f64 / f64::from(rate)),
+            _ => None,
+        };
         let track = track.id;
         let decoder = codecs()
             .make_audio_decoder(&params, &AudioDecoderOptions::default())
@@ -202,7 +210,21 @@ impl Parts {
             done_samples: 0,
             ended: false,
             index: 0,
+            total,
+            part_seconds,
         })
+    }
+
+    /// How long the recording is, in seconds, when its container says.
+    pub fn total_seconds(&self) -> Option<f64> {
+        self.total
+    }
+
+    /// About how many parts it makes, when its length is known.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn estimated_parts(&self) -> Option<usize> {
+        self.total
+            .map(|t| ((t / self.part_seconds).round() as usize).max(1))
     }
 
     /// Decodes until there's enough for a part, or the recording ends.
@@ -389,6 +411,8 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert!(parts.len() >= 3, "{parts:?}");
+        let opened = Parts::new(recording(8_000, 1, 180.0, &[]), Some("wav"), 60.0).unwrap();
+        assert_eq!(opened.estimated_parts(), Some(3));
         // The first cut moved to the pause after its mark (within 15 s: a quarter of a part).
         let first = parts[0].start + parts[0].seconds;
         assert!((70.0..=72.0).contains(&first), "first cut at {first}");

@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 pub mod database;
 pub mod journal;
+pub mod meeting;
 pub mod search;
 pub use journal::{
     Comparison, Condition, Day, DayError, Mood, PageKind, PageQuery, Property, PropertyValue, Sort,
