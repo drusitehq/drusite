@@ -28,8 +28,16 @@
     page: string | null;
     expiresAt: number;
   }
+  interface AgentMember {
+    id: string;
+    name: string;
+    user: string;
+    write: boolean;
+    private: boolean;
+  }
   interface View {
     members: Member[];
+    agentDevices?: AgentMember[];
     invites: Invite[];
     editorsCanInvite: boolean;
     allowGuests: boolean;
@@ -236,6 +244,20 @@
         {:else}
           <span class="member-role">{ROLES.find((r) => r.value === m.role)?.label}</span>
         {/if}
+      </div>
+    {/each}
+    {#each view.agentDevices ?? [] as a (a.id)}
+      <div class="set-row member-row" data-testid="agent-member">
+        <span class="member-avatar" aria-hidden="true"><Icon name="bot" size={14} /></span>
+        <div class="set-row-text">
+          <span class="set-label">{a.name}</span>
+          <span class="set-desc">
+            {view.members.find((m) => m.user === a.user)?.name ?? "A member"}'s agent device · {a.write ? "can edit" : "reads only"}{a.private
+              ? " · also their private pages"
+              : ""}
+          </span>
+        </div>
+        <span class="member-role">Agent device</span>
       </div>
     {/each}
     {#if confirmRemove}

@@ -122,6 +122,11 @@
         <Icon name="log-out" size={15} />Sign out
       </button>
     </div>
+    {#if status.email}
+      {#await import("./security/DeleteAccount.svelte") then { default: DeleteAccount }}
+        <DeleteAccount {client} email={status.email} />
+      {/await}
+    {/if}
   {/if}
 
   {#if message}

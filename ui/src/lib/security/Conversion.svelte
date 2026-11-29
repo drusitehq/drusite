@@ -68,6 +68,8 @@
   }
 
   const done = $derived(status ? status.documents - status.documentsLeft : 0);
+  // Converting needs a device that keeps the workspace whole and runs in the background.
+  const browserOnly = "To change this, use the Drusite app on a computer or phone. The browser can't convert a workspace.";
 </script>
 
 {#if here?.role && status}
@@ -84,10 +86,12 @@
       {/if}
     {:else if status.encryption === "encrypted"}
       <p class="set-desc">On. Only your devices, the people you share with, and agent devices you add can read this workspace.</p>
-      {#if here.role === "owner"}<button class="btn ghost" onclick={() => ask("off")}>Turn off end-to-end encryption</button>{/if}
+      {#if here.role === "owner" && client.web}<p class="set-desc">{browserOnly}</p>
+      {:else if here.role === "owner"}<button class="btn ghost" onclick={() => ask("off")}>Turn off end-to-end encryption</button>{/if}
     {:else}
       <p class="set-desc">Off. Your server can read this workspace, so its AI, agents and meeting jobs work here.</p>
-      {#if here.role === "owner"}<button class="btn" onclick={() => ask("on")}>Turn on end-to-end encryption</button>{/if}
+      {#if here.role === "owner" && client.web}<p class="set-desc">{browserOnly}</p>
+      {:else if here.role === "owner"}<button class="btn" onclick={() => ask("on")}>Turn on end-to-end encryption</button>{/if}
     {/if}
   </div>
 {/if}

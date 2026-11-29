@@ -435,3 +435,156 @@ async fn an_invitation_makes_an_account_when_self_signup_is_off() {
     .await;
     assert_ne!(signup("dan@example.com").await, 403, "invited, so allowed");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_an_account() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool();
+    let ada = account(&server.state, "ada@example.com").await;
+    let (mac, work) = workspace(&server, ada).await;
+    // Bob has a workspace of his own, and joins Ada's as an editor.
+    let bob = account(&server.state, "bob@example.com").await;
+    let (phone, solo) = workspace(&server, bob).await;
+    let (_, invited) = mac
+        .api(
+            &server.url,
+            "POST",
+            &format!("api/v1/workspaces/{work}/invites"),
+            Some(json!({"emails": ["bob@example.com"], "role": "editor"})),
+        )
+        .await;
+    let link = invited[0]["link"].as_str().unwrap().to_owned();
+    let bob_browser = browser(&server.state, bob).await;
+    assert_eq!(
+        join(&server.url, Some(&bob_browser), &link, true).await.0,
+        200
+    );
+
+    // Ada is the last owner of a workspace Bob is in: not yet.
+    let (status, plan) = mac
+        .api(&server.url, "GET", "api/v1/account/deletion", None)
+        .await;
+    assert_eq!(status, 200, "{plan}");
+    assert_eq!(plan["lastOwner"], json!([work.to_string()]));
+    let (status, v) = mac
+        .api(
+            &server.url,
+            "DELETE",
+            "api/v1/account/deletion",
+            Some(json!({"email": "ada@example.com"})),
+        )
+        .await;
+    assert_eq!(status, 400, "{v}");
+
+    // An agent's token can't delete the account it works for.
+    let agent_key = SoftwareKey::generate().unwrap();
+    let mut tx = server.state.db().pool().begin().await.unwrap();
+    let (_, agent_tokens) = tokens::create_grant(
+        &server.state,
+        &mut tx,
+        &NewGrant {
+            user: bob,
+            client_id: "some-agent",
+            scope: "read write".to_owned(),
+            dpop_jkt: Some(&agent_key.jwk().thumbprint()),
+            method: Method::Password,
+            device_name: "",
+            resource: Some(server.url.join("mcp").unwrap().as_str()),
+            access: None,
+            client_name: "An agent",
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let agent = Device {
+        core: Arc::clone(&phone.core),
+        key: agent_key,
+        access: agent_tokens.access_token,
+        _dir: tempfile::tempdir().unwrap(),
+    };
+    let (status, _) = agent
+        .api(
+            &server.url,
+            "DELETE",
+            "api/v1/account/deletion",
+            Some(json!({"email": "bob@example.com"})),
+        )
+        .await;
+    // Refused: its token is for `/mcp` only, and the route refuses agents besides.
+    assert!(matches!(status, 401 | 403), "{status}");
+
+    // Bob deletes his: the email must match.
+    let (status, plan) = phone
+        .api(&server.url, "GET", "api/v1/account/deletion", None)
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(plan["deleted"], json!([solo.to_string()]));
+    assert_eq!(plan["left"], json!([work.to_string()]));
+    let (status, _) = phone
+        .api(
+            &server.url,
+            "DELETE",
+            "api/v1/account/deletion",
+            Some(json!({"email": "someone@example.com"})),
+        )
+        .await;
+    assert_eq!(status, 400);
+    let (status, v) = phone
+        .api(
+            &server.url,
+            "DELETE",
+            "api/v1/account/deletion",
+            Some(json!({"email": "Bob@Example.com"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+
+    // His account, his own workspace and his sign-ins are gone; Ada's workspace stays.
+    let count = |sql: &'static str, id: uuid::Uuid| async move {
+        sqlx::query_scalar::<_, i64>(sql)
+            .bind(id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    };
+    assert_eq!(
+        count("SELECT count(*) FROM users WHERE id = $1", *bob.as_uuid()).await,
+        0
+    );
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM workspaces WHERE id = $1",
+            *solo.as_uuid()
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM workspaces WHERE id = $1",
+            *work.as_uuid()
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM oauth_grants WHERE user_id = $1",
+            *bob.as_uuid()
+        )
+        .await,
+        0
+    );
+    let (status, _) = phone
+        .api(&server.url, "GET", "api/v1/workspaces", None)
+        .await;
+    assert_eq!(status, 401);
+    // Ada is the only member now, so hers could go too.
+    let (_, plan) = mac
+        .api(&server.url, "GET", "api/v1/account/deletion", None)
+        .await;
+    assert_eq!(plan["deleted"], json!([work.to_string()]));
+}
