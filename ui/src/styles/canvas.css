@@ -425,7 +425,7 @@
 
 /* ---- A canvas in a page ---- */
 
-.block-canvas {
+.canvas-embed {
   position: relative;
   margin: var(--space-4) 0;
   border: 1px solid var(--border);
@@ -456,8 +456,8 @@
   transition: opacity var(--dur-fast) var(--ease-out);
 }
 
-.block-canvas:hover .canvas-preview-bar,
-.block-canvas:focus-within .canvas-preview-bar {
+.canvas-embed:hover .canvas-preview-bar,
+.canvas-embed:focus-within .canvas-preview-bar {
   opacity: 1;
 }
 

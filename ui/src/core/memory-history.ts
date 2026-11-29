@@ -126,7 +126,7 @@ export class MemoryHistory {
       }
     }
     const changes = blocks.filter((b) => b.status !== "same").length + fields.length + (oldTitle !== null ? 1 : 0);
-    return { id, title: s.title, oldTitle, fields, blocks, changes };
+    return { id, title: s.title, oldTitle, fields, blocks, shapes: [], changes };
   }
 
   /** The snapshot to restore, labelled as a restore of the version it came from. */

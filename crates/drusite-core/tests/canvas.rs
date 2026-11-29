@@ -80,3 +80,86 @@ fn a_page_isnt_a_canvas() {
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::Invalid);
 }
+
+#[test]
+fn a_canvas_version_marks_its_shapes() {
+    use drusite_core::history::BlockStatus;
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = core(dir.path(), &StoreKey::generate().unwrap());
+    let Response::PageCreated { page } = core
+        .handle(Command::CreateCanvas {
+            parent: None,
+            title: "Board".into(),
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    let id = page.id;
+    core.handle(Command::OpenPage { page: id }).unwrap();
+    let put = |core: &mut Core, s: &Shape| {
+        core.handle(Command::EditCanvas {
+            page: id,
+            edits: vec![ShapeEdit::Put {
+                shape: Box::new(s.clone()),
+            }],
+        })
+        .unwrap();
+    };
+    let keep = Shape::new(ShapeKind::Rect, [0.0, 0.0], [100.0, 100.0]);
+    let mut note = Shape::new(ShapeKind::Note, [200.0, 0.0], [200.0, 200.0]);
+    note.text = Some("first".into());
+    put(&mut core, &keep);
+    put(&mut core, &note);
+    let Response::History { history } = core
+        .handle(Command::PageHistory {
+            page: id,
+            window: 0,
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    let before = history.versions[0].id.clone();
+    note.text = Some("second".into());
+    put(&mut core, &note);
+    let added = Shape::new(ShapeKind::Ellipse, [0.0, 300.0], [80.0, 80.0]);
+    put(&mut core, &added);
+    core.handle(Command::EditCanvas {
+        page: id,
+        edits: vec![ShapeEdit::Delete { shape: keep.id }],
+    })
+    .unwrap();
+    let Response::History { history } = core
+        .handle(Command::PageHistory {
+            page: id,
+            window: 0,
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    let now = history.versions[0].id.clone();
+    let Response::Version { version } = core
+        .handle(Command::PageVersion {
+            page: id,
+            version: now,
+            compare: Some(before),
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    let status = |sid| {
+        version
+            .shapes
+            .iter()
+            .find(|v| v.shape.id == sid)
+            .map(|v| v.status)
+    };
+    assert_eq!(status(note.id), Some(BlockStatus::Changed));
+    assert_eq!(status(added.id), Some(BlockStatus::Added));
+    assert_eq!(status(keep.id), Some(BlockStatus::Removed));
+    assert!(version.blocks.is_empty());
+    assert_eq!(version.changes, 3);
+}

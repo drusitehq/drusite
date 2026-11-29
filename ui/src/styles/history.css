@@ -456,3 +456,16 @@
     grid-template-columns: 110px 1fr;
   }
 }
+
+/* A canvas's version: its board, fitted, with changes outlined (lib/canvas/Preview.svelte). */
+.version-canvas {
+  height: min(60vh, 520px);
+  margin: var(--space-8) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.version-canvas-key {
+  font-size: var(--text-sm);
+}

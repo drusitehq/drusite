@@ -24,7 +24,7 @@ export function canvasView(node: Node, view: EditorView, getPos: () => number | 
   const contentDOM = document.createElement("div");
   contentDOM.hidden = true;
   const widget = document.createElement("div");
-  widget.className = "block-canvas";
+  widget.className = "canvas-embed";
   widget.contentEditable = "false";
   dom.append(widget, contentDOM);
   setAttrs(node);

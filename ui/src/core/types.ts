@@ -1505,6 +1505,13 @@ export type VersionName = {
 	by: string,
 };
 
+/**  A canvas's shape in a version, and how it differs from the version before. */
+export type VersionShape = {
+	shape: Shape,
+	/**  `same`, `added`, `changed` or `removed`. */
+	status: BlockStatus,
+};
+
 /**  A version as it looked, with what changed highlighted. */
 export type VersionView = {
 	id: string,
@@ -1513,7 +1520,12 @@ export type VersionView = {
 	oldTitle: string | null,
 	fields: FieldChange[],
 	blocks: VersionBlock[],
-	/**  How many changes are highlighted: changed blocks, the title and fields. */
+	/**
+	 *  On a canvas: its shapes at this version, and those that were there before and aren't
+	 *  now (`removed`), each marked with how it changed.
+	 */
+	shapes: VersionShape[],
+	/**  How many changes are highlighted: changed blocks or shapes, the title and fields. */
 	changes: number,
 };
 

@@ -179,8 +179,20 @@ pub struct VersionView {
     pub old_title: Option<String>,
     pub fields: Vec<FieldChange>,
     pub blocks: Vec<VersionBlock>,
-    /// How many changes are highlighted: changed blocks, the title and fields.
+    /// On a canvas: its shapes at this version, and those that were there before and aren't
+    /// now (`removed`), each marked with how it changed.
+    pub shapes: Vec<VersionShape>,
+    /// How many changes are highlighted: changed blocks or shapes, the title and fields.
     pub changes: u32,
+}
+
+/// A canvas's shape in a version, and how it differs from the version before.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionShape {
+    pub shape: drusite_model::canvas::Shape,
+    /// `same`, `added`, `changed` or `removed`.
+    pub status: BlockStatus,
 }
 
 /// The list of versions, newest first.
@@ -496,19 +508,32 @@ impl Core {
         let names = self.field_names(id);
         self.with_page(id, |core, page| {
             let at_page = page.fork_at(&pv)?;
+            let canvas = at_page.is_canvas();
             let blocks = at_page.blocks()?;
+            let shapes_now = if canvas {
+                at_page.shapes()?
+            } else {
+                Vec::new()
+            };
             let entry = core.workspace.entry_at(id, &wv)?.unwrap_or_else(|| Entry {
                 title: String::new(),
                 keys: BTreeMap::new(),
             });
-            let (old_blocks, old_entry) = match &base {
-                Some((bp, bw)) => (
-                    page.fork_at(bp)?.blocks()?,
-                    core.workspace.entry_at(id, bw)?,
-                ),
-                None => (Vec::new(), None),
+            let (old_blocks, old_shapes, old_entry) = match &base {
+                Some((bp, bw)) => {
+                    let old = page.fork_at(bp)?;
+                    let shapes = if canvas { old.shapes()? } else { Vec::new() };
+                    (old.blocks()?, shapes, core.workspace.entry_at(id, bw)?)
+                }
+                None => (Vec::new(), Vec::new(), None),
             };
-            let blocks = diff_blocks(&old_blocks, &blocks, base.is_some());
+            // A canvas's text is shown in its shapes, not as blocks.
+            let blocks = if canvas {
+                Vec::new()
+            } else {
+                diff_blocks(&old_blocks, &blocks, base.is_some())
+            };
+            let shapes = diff_shapes(&old_shapes, shapes_now, base.is_some());
             let old_title = old_entry
                 .as_ref()
                 .map(|e| e.title.clone())
@@ -521,6 +546,10 @@ impl Core {
                 .iter()
                 .filter(|b| b.status != BlockStatus::Same)
                 .count()
+                + shapes
+                    .iter()
+                    .filter(|s| s.status != BlockStatus::Same)
+                    .count()
                 + fields.len()
                 + usize::from(old_title.is_some());
             Ok(VersionView {
@@ -529,6 +558,7 @@ impl Core {
                 old_title,
                 fields,
                 blocks,
+                shapes,
                 changes: u32::try_from(changes).unwrap_or(u32::MAX),
             })
         })
@@ -637,6 +667,40 @@ impl Core {
             shapes: open.page.shapes()?,
         })
     }
+}
+
+/// A canvas's shapes at a version against the version before: each marked, and the ones that
+/// went added as `removed`. With nothing to compare to (the first version), nothing is marked.
+fn diff_shapes(
+    old: &[drusite_model::canvas::Shape],
+    new: Vec<drusite_model::canvas::Shape>,
+    compared: bool,
+) -> Vec<VersionShape> {
+    let before: HashMap<_, _> = old.iter().map(|s| (s.id, s)).collect();
+    let mut out: Vec<VersionShape> = new
+        .into_iter()
+        .map(|s| {
+            let status = match before.get(&s.id) {
+                _ if !compared => BlockStatus::Same,
+                None => BlockStatus::Added,
+                Some(o) if **o == s => BlockStatus::Same,
+                Some(_) => BlockStatus::Changed,
+            };
+            VersionShape { shape: s, status }
+        })
+        .collect();
+    if compared {
+        let now: std::collections::HashSet<_> = out.iter().map(|v| v.shape.id).collect();
+        out.extend(
+            old.iter()
+                .filter(|s| !now.contains(&s.id))
+                .map(|s| VersionShape {
+                    shape: s.clone(),
+                    status: BlockStatus::Removed,
+                }),
+        );
+    }
+    out
 }
 
 /// A small, stable hash (FNV-1a) for short keys.
