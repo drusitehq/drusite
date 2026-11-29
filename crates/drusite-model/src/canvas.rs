@@ -90,7 +90,9 @@ impl ShapeKind {
 #[serde(rename_all = "camelCase")]
 pub struct End {
     pub shape: Option<ShapeId>,
+    #[specta(type = [u32; 2])]
     pub anchor: [f64; 2],
+    #[specta(type = [u32; 2])]
     pub at: [f64; 2],
 }
 
@@ -102,6 +104,7 @@ pub struct ShapeStyle {
     pub color: Option<String>,
     /// `none`, `light` or `solid`.
     pub fill: Option<String>,
+    #[specta(type = Option<u32>)]
     pub width: Option<f64>,
     /// `solid`, `dashed` or `dotted`.
     pub dash: Option<String>,
@@ -142,9 +145,12 @@ pub struct Shape {
     pub kind: ShapeKind,
     /// Its top-left corner, in canvas units (CSS pixels at 100%); relative to its frame's corner
     /// when it's in one.
+    #[specta(type = [u32; 2])]
     pub at: [f64; 2],
+    #[specta(type = [u32; 2])]
     pub size: [f64; 2],
     /// Rotation, in radians, about its centre.
+    #[specta(type = u32)]
     pub rot: f64,
     /// Stacking order: a fractional index, compared as a string. Ties go by ID.
     pub z: String,
@@ -160,6 +166,7 @@ pub struct Shape {
     pub to: Option<End>,
     /// A stroke's points relative to `at`, as `x, y, pressure` triples (pressure 0–1). Also a
     /// line's two points.
+    #[specta(type = Option<Vec<u32>>)]
     pub points: Option<Vec<f64>>,
     /// An image: its file in the attachment store, as an attachment block's.
     pub blob: Option<String>,

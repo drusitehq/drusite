@@ -634,6 +634,7 @@ impl Core {
             id,
             title: self.workspace.title(id)?,
             blocks: open.page.blocks()?,
+            shapes: open.page.shapes()?,
         })
     }
 }

@@ -287,7 +287,17 @@ size: number } |
  *  after it with a deeper indent, as a toggle's are; consecutive sections show as tabs. No
  *  text of its own: the tab's name comes from `part`.
  */
-{ type: "meetingSection"; part: MeetingPart };
+{ type: "meetingSection"; part: MeetingPart } | 
+/**
+ *  A canvas shown inside the page: `canvas` is a subpage of kind [`PageKind::Canvas`],
+ *  shown whole or fitted to one of its frames, `height` pixels tall. No text of its own.
+ */
+{ type: "canvas"; canvas: PageId; frame: ShapeId | null; height: number } | 
+/**
+ *  The text of one shape on a canvas: a note's, a label. Only canvases have these, and the
+ *  canvas shows them in their shapes, not as blocks.
+ */
+{ type: "canvasText"; shape: ShapeId };
 
 /**  How a block differs from the version before. */
 export type BlockStatus = "same" | "added" | "removed" | "changed" | "moved";
@@ -464,6 +474,16 @@ export type Command =
  *  [`Response::Edited`].
  */
 { type: "edit"; page: PageId; edits: Edit[] } | 
+/**
+ *  Makes a canvas under `parent`. Answered with [`Response::PageCreated`]. To show it inside
+ *  its parent, insert a [`BlockKind::Canvas`] block there.
+ */
+{ type: "createCanvas"; parent: PageId | null; title: string } | 
+/**
+ *  Changes an open canvas's shapes, in order, as one change, and saves them. Answered with
+ *  [`Response::Edited`], whose patch lists the shapes as they are now.
+ */
+{ type: "editCanvas"; page: PageId; edits: ShapeEdit[] } | 
 /**  The UI has loaded and is showing what it opened. Benchmarks wait for this. */
 { type: "ready" } | 
 /**  How this device stands with its server: signed in or not, and how sync is going. */
@@ -768,6 +788,16 @@ export type EditOutcome = {
 	patch: PagePatch,
 };
 
+/**
+ *  One end of a connector: a point on a shape (`anchor`, 0–1 across its box), or a free point.
+ *  `at` is always where the end was last drawn, so an end whose shape is deleted stays put.
+ */
+export type End = {
+	shape: ShapeId | null,
+	anchor: [number, number],
+	at: [number, number],
+};
+
 export type ErrorCode = "unknownPage" | "unknownBlock" | 
 /**  A position past the end of a block, or inside a character. */
 "invalidPosition" | 
@@ -1019,7 +1049,9 @@ export type PageKind = "page" |
 /**  One day of the journal. */
 "journal" | 
 /**  A database: its subpages are its rows. */
-"database";
+"database" | 
+/**  A board of shapes ([`crate::canvas`]). */
+"canvas";
 
 /**
  *  The blocks that changed, and only those. Apply `removed`, then `upserted` in order: each
@@ -1030,6 +1062,10 @@ export type PagePatch = {
 	upserted: PlacedBlock[],
 	removed: BlockId[],
 	order: BlockId[] | null,
+	/**  On a canvas: shapes that are new or changed, as they are now. */
+	shapes: Shape[],
+	/**  On a canvas: shapes that are gone. */
+	shapesRemoved: ShapeId[],
 };
 
 /**  Which pages to list: every condition must hold. */
@@ -1054,6 +1090,8 @@ export type PageView = {
 	title: string,
 	/**  In display order. */
 	blocks: Block[],
+	/**  A canvas's shapes, by `z`; empty for other pages. */
+	shapes: Shape[],
 };
 
 export type PasswordChange = { type: "set"; password: string } | { type: "clear" };
@@ -1246,6 +1284,93 @@ export type Settings = {
 	meetingsParent: PageId | null,
 	/**  Extra instructions for meeting summaries ("Use British spelling"). */
 	meetingInstructions: string | null,
+};
+
+/**  A shape on a canvas. */
+export type Shape = {
+	id: ShapeId,
+	kind: ShapeKind,
+	/**
+	 *  Its top-left corner, in canvas units (CSS pixels at 100%); relative to its frame's corner
+	 *  when it's in one.
+	 */
+	at: [number, number],
+	size: [number, number],
+	/**  Rotation, in radians, about its centre. */
+	rot: number,
+	/**  Stacking order: a fractional index, compared as a string. Ties go by ID. */
+	z: string,
+	/**  The frame it's in. */
+	frame: ShapeId | null,
+	/**  Shapes with the same group select and move together. */
+	group: string | null,
+	style: ShapeStyle,
+	/**
+	 *  Its text: a note's, a shape's or connector's label. Kept in a block of the page; `None`
+	 *  for kinds without text.
+	 */
+	text: string | null,
+	from: End | null,
+	to: End | null,
+	/**
+	 *  A stroke's points relative to `at`, as `x, y, pressure` triples (pressure 0–1). Also a
+	 *  line's two points.
+	 */
+	points: number[] | null,
+	/**  An image: its file in the attachment store, as an attachment block's. */
+	blob: string | null,
+	mime: string | null,
+	/**  A page card's page. */
+	page: PageId | null,
+	/**  A frame's name, or an image's file name. */
+	name: string | null,
+	locked: boolean,
+};
+
+/**  One change to a canvas. */
+export type ShapeEdit = 
+/**
+ *  Adds a shape, or changes one to this. Only the fields that differ from what's stored are
+ *  written, so concurrent changes to different fields of one shape both apply. Its `text`,
+ *  when it differs, is changed by the smallest edit that gets there, so text typed
+ *  concurrently elsewhere in it survives.
+ */
+{ type: "put"; shape: Shape } | 
+/**  Deletes a shape and its text. Deleting one that isn't there does nothing. */
+{ type: "delete"; shape: ShapeId };
+
+/**
+ *  A shape on a canvas.
+ * 
+ *  Serialized as the UUID's hyphenated string.
+ */
+export type ShapeId = string;
+
+/**  What a shape is. */
+export type ShapeKind = "note" | "text" | "rect" | "ellipse" | "diamond" | "triangle" | "line" | "connector" | "ink" | "frame" | "image" | "page";
+
+/**
+ *  How a shape is drawn. Every field is optional: what's missing is the kind's default.
+ *  Colours are palette names (`yellow`, `blue`…), never values, so the theme decides the paint.
+ */
+export type ShapeStyle = {
+	color: string | null,
+	/**  `none`, `light` or `solid`. */
+	fill: string | null,
+	width: number | null,
+	/**  `solid`, `dashed` or `dotted`. */
+	dash: string | null,
+	/**  `s`, `m`, `l` or `xl`. */
+	font: string | null,
+	/**  `start`, `middle` or `end`. */
+	align: string | null,
+	/**  `none` or `arrow`. */
+	arrowStart: string | null,
+	arrowEnd: string | null,
+	/**  `straight` or `elbow`. */
+	route: string | null,
+	/**  Drawn translucent, under other shapes (the pen's highlighter). */
+	highlight: boolean | null,
 };
 
 /**  A change to how a page is shared. Fields left out stay as they are (off, for a new link). */

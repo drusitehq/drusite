@@ -174,6 +174,18 @@ pub enum Command {
         page: PageId,
         edits: Vec<Edit>,
     },
+    /// Makes a canvas under `parent`. Answered with [`Response::PageCreated`]. To show it inside
+    /// its parent, insert a [`BlockKind::Canvas`] block there.
+    CreateCanvas {
+        parent: Option<PageId>,
+        title: String,
+    },
+    /// Changes an open canvas's shapes, in order, as one change, and saves them. Answered with
+    /// [`Response::Edited`], whose patch lists the shapes as they are now.
+    EditCanvas {
+        page: PageId,
+        edits: Vec<drusite_model::canvas::ShapeEdit>,
+    },
     /// The UI has loaded and is showing what it opened. Benchmarks wait for this.
     Ready,
     /// How this device stands with its server: signed in or not, and how sync is going.
@@ -1322,6 +1334,8 @@ pub struct PageView {
     pub title: String,
     /// In display order.
     pub blocks: Vec<Block>,
+    /// A canvas's shapes, by `z`; empty for other pages.
+    pub shapes: Vec<drusite_model::canvas::Shape>,
 }
 
 /// What a batch of edits did.
@@ -1342,11 +1356,19 @@ pub struct PagePatch {
     pub upserted: Vec<PlacedBlock>,
     pub removed: Vec<BlockId>,
     pub order: Option<Vec<BlockId>>,
+    /// On a canvas: shapes that are new or changed, as they are now.
+    pub shapes: Vec<drusite_model::canvas::Shape>,
+    /// On a canvas: shapes that are gone.
+    pub shapes_removed: Vec<drusite_model::ShapeId>,
 }
 
 impl PagePatch {
     pub fn is_empty(&self) -> bool {
-        self.upserted.is_empty() && self.removed.is_empty() && self.order.is_none()
+        self.upserted.is_empty()
+            && self.removed.is_empty()
+            && self.order.is_none()
+            && self.shapes.is_empty()
+            && self.shapes_removed.is_empty()
     }
 }
 
