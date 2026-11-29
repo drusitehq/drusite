@@ -10,9 +10,10 @@
   import type { CoreClient } from "../../core/client";
   import type { PageId, PageInfo, Shape, ShapeId, ShapeKind } from "../../core/types";
   import { attachmentUrl } from "../../editor/attachments";
-  import Icon from "../ui/Icon.svelte";
+  import Icon from "./CanvasIcon.svelte";
   import Menu, { type MenuItem } from "../ui/Menu.svelte";
   import type { IconName } from "../icons/icons";
+  import type { CanvasIconName } from "./icons";
   import type { CanvasDoc } from "./doc.svelte";
   import { COLORS, type ColorName, NOTE_DEFAULT, type Paint, draw, noteFill, outlineBox, readPaint } from "./draw";
   import {
@@ -146,10 +147,14 @@
     });
   }
 
+  /** The browser tests' frame budget reads how long each draw took, when they ask. */
+  const timings = (window as { drusiteCanvasFrames?: number[] }).drusiteCanvasFrames;
+
   function render() {
     if (!surface) return;
     const ctx = surface.getContext("2d");
     if (!ctx) return;
+    const t0 = timings ? performance.now() : 0;
     paint ??= readPaint(host);
     draw(ctx, shown, all(), paint, {
       camera,
@@ -162,6 +167,7 @@
       marquee,
       guides: guides ?? undefined,
     });
+    timings?.push(performance.now() - t0);
   }
 
   $effect(() => {
@@ -1258,7 +1264,7 @@
 
   // ---- Toolbar ----
 
-  const TOOLS: { tool: Tool; icon: IconName; label: string; key: string; phone?: boolean }[] = [
+  const TOOLS: { tool: Tool; icon: IconName | CanvasIconName; label: string; key: string; phone?: boolean }[] = [
     { tool: "select", icon: "mouse-pointer-2", label: "Select", key: "V", phone: true },
     { tool: "hand", icon: "hand", label: "Hand", key: "H", phone: true },
     { tool: "note", icon: "sticky-note", label: "Sticky note", key: "N", phone: true },
@@ -1294,9 +1300,9 @@
 
   function boardMenu(): MenuItem[] {
     return [
-      { label: "Zoom to fit", icon: "scan", hint: "⇧1", run: zoomToFit },
-      { label: "Frames", icon: "frame", run: () => (framesOpen = true) },
-      { label: penDraws ? "Fingers draw too" : "Fingers pan, pen draws", icon: "hand", run: () => togglePen() },
+      { label: "Zoom to fit", icon: "maximize-2", hint: "⇧1", run: zoomToFit },
+      { label: "Frames", icon: "table-of-contents", run: () => (framesOpen = true) },
+      { label: penDraws ? "Fingers draw too" : "Fingers pan, pen draws", icon: "square-pen", run: () => togglePen() },
       { label: "Export as SVG", icon: "download", group: true, run: () => void exportAs("svg") },
       { label: "Export as PNG", icon: "download", run: () => void exportAs("png") },
     ];
@@ -1311,10 +1317,10 @@
     const sel = selectedShapes();
     const locked = sel.length > 0 && sel.every((s) => s.locked);
     return [
-      { label: "Bring to front", icon: "bring-to-front", hint: "⌘]", run: () => restack("front") },
-      { label: "Send to back", icon: "send-to-back", hint: "⌘[", run: () => restack("back") },
-      ...(sel.length > 1 ? [{ label: sel.every((s) => s.group && s.group === sel[0]!.group) ? "Ungroup" : "Group", icon: "group", run: group } as MenuItem] : []),
-      { label: locked ? "Unlock" : "Lock", icon: locked ? "lock-open" : "lock", run: lock },
+      { label: "Bring to front", icon: "arrow-up", hint: "⌘]", run: () => restack("front") },
+      { label: "Send to back", icon: "arrow-down-wide-narrow", hint: "⌘[", run: () => restack("back") },
+      ...(sel.length > 1 ? [{ label: sel.every((s) => s.group && s.group === sel[0]!.group) ? "Ungroup" : "Group", icon: "layout-grid", run: group } as MenuItem] : []),
+      { label: locked ? "Unlock" : "Lock", icon: "lock", run: lock },
       { label: "Duplicate", icon: "copy", hint: "⌘D", run: duplicate },
       { label: "Export selection as PNG", icon: "download", run: () => void exportAs("png", true) },
       { label: "Delete", icon: "trash-2", danger: true, group: true, run: remove },
@@ -1578,7 +1584,7 @@
 {#if moreAt}
   <Menu
     anchor={moreAt}
-    items={moreTools.map((t) => ({ label: t.label, icon: t.icon, run: () => choose(t.tool) }))}
+    items={moreTools.map((t) => ({ label: t.label, run: () => choose(t.tool) }))}
     label="More tools"
     onclose={() => (moreAt = null)}
   />

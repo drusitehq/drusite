@@ -43,6 +43,16 @@ pub(crate) const KEYSTROKE_P95_NANOS: u64 = 500_000;
 /// whole page, so its cost grew with page size. A ratio holds on fast and slow runners alike.
 pub(crate) const KEYSTROKE_SCALING_MAX: f64 = 3.0;
 
+/// Shapes on the canvas the canvas checks work in (Phase 10's budget).
+pub(crate) const CANVAS_SHAPES: usize = 1_000;
+
+/// Moving 100 selected shapes is one change: written, committed, and its update exported. Drags
+/// write every 250 ms, so this has a whole frame to spare at most.
+pub(crate) const CANVAS_MOVE_P95_NANOS: u64 = 2_000_000;
+
+/// Adding a note costs about what a keystroke does.
+pub(crate) const CANVAS_ADD_P95_NANOS: u64 = 500_000;
+
 pub(crate) const MIB: u64 = 1024 * 1024;
 
 /// One measured value against its limit.

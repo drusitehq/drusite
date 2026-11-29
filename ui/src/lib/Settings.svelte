@@ -40,7 +40,6 @@
   import Members from "./workspaces/Members.svelte";
   import { WEEKDAYS } from "../journal/dates";
   import Account from "./Account.svelte";
-  import About from "./About.svelte";
   import Agents from "./Agents.svelte";
   import Ai from "./Ai.svelte";
   import { openLayer } from "./back";
@@ -376,7 +375,7 @@
       {:else if current === "agents"}
         <Agents {client} {server} {onerror} />
       {:else if current === "about"}
-        <About {client} {account} />
+        {#await import("./About.svelte") then { default: About }}<About {client} {account} />{/await}
       {/if}
     </div>
   </section>

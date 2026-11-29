@@ -15,7 +15,12 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 const BUDGET = {
   wasm: 2_150_000,
   js: 185_000,
+  /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
+  canvas: 45_000,
 };
+
+/** The chunks that are the canvas's, by the module each is named after. */
+const CANVAS = /^(CanvasPage|CanvasBlock|Board|Preview|shapes|geometry|draw|export|doc\.svelte)-[\w-]+\.js$/;
 
 const root = process.argv[2] ?? new URL("../dist-web", import.meta.url).pathname;
 const files = (dir) =>
@@ -24,7 +29,7 @@ const files = (dir) =>
     return statSync(path).isDirectory() ? files(path) : [path];
   });
 
-const sizes = { wasm: 0, js: 0 };
+const sizes = { wasm: 0, js: 0, canvas: 0 };
 for (const path of files(root)) {
   if (/\.(br|gz)$/.test(path)) continue;
   if (!/\.(js|css|wasm|html|svg|json)$/.test(path)) continue;
@@ -33,6 +38,7 @@ for (const path of files(root)) {
   writeFileSync(`${path}.br`, br);
   writeFileSync(`${path}.gz`, gzipSync(body, { level: 9 }));
   if (path.endsWith(".wasm")) sizes.wasm += br.length;
+  else if (CANVAS.test(path.split("/").pop())) sizes.canvas += br.length;
   else if (path.endsWith(".js")) sizes.js += br.length;
 }
 

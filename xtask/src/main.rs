@@ -9,6 +9,7 @@
 mod bindings;
 mod budgets;
 mod bump;
+mod canvas;
 mod keystroke;
 mod mem;
 mod ram;
@@ -20,7 +21,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 
 const USAGE: &str = "\
-usage: cargo xtask budgets [all|keystroke|ram] [options]
+usage: cargo xtask budgets [all|keystroke|canvas|ram] [options]
        cargo xtask bindings [--check]
        cargo xtask bump <version>
 
@@ -28,6 +29,7 @@ bindings       writes the UI's TypeScript types for the Core API (--check: fail 
 bump           sets one version everywhere (Cargo.toml, tauri.conf.json, the Helm chart, Cargo.lock)
 
   keystroke    the cost of one keystroke in a 10,000-block page
+  canvas       moving 100 shapes and adding a note on a 1,000-shape canvas
   ram          idle RAM of the desktop app, all processes, 1,000-page workspace, one page open
   all          both (the default)
 
@@ -80,7 +82,7 @@ fn run() -> Result<bool> {
     let mut ram_opts = ram::Options::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "all" | "keystroke" | "ram" => which = arg,
+            "all" | "keystroke" | "canvas" | "ram" => which = arg,
             "--app" => {
                 ram_opts.app = Some(PathBuf::from(args.next().context("--app needs a path")?))
             }
@@ -102,6 +104,9 @@ fn run() -> Result<bool> {
     let mut report = budgets::Report::default();
     if which == "all" || which == "keystroke" {
         keystroke::check(&mut report)?;
+    }
+    if which == "all" || which == "canvas" {
+        canvas::check(&mut report)?;
     }
     if which == "all" || which == "ram" {
         ram::check(&mut report, &ram_opts)?;
