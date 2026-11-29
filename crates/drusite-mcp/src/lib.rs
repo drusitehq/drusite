@@ -85,6 +85,9 @@ pub struct WorkspaceInfo {
     pub id: WorkspaceId,
     /// The person's role allows changing it (an editor or owner).
     pub writable: bool,
+    /// It's end-to-end encrypted and these tools can't open it here: where an agent reaches it
+    /// instead (an agent device's MCP endpoint), in a sentence (docs/phase11.md §6.4).
+    pub elsewhere: Option<String>,
 }
 
 /// What an agent asks of a page's share to the web.

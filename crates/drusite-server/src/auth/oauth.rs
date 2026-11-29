@@ -241,6 +241,9 @@ async fn authorize_inner(
         // MCP clients must say which server their tokens are for (RFC 8707).
         match q.resource.as_deref().map(|r| r.trim_end_matches('/')) {
             Some(r) if r == mcp_resource(state) => Some(r.to_owned()),
+            // An agent device's MCP endpoint (docs/phase11.md §6.4): its person is checked when
+            // the code is spent.
+            Some(r) if crate::agent_devices::is_address(state, r).await => Some(r.to_owned()),
             _ => {
                 return fail(
                     "invalid_target",
@@ -675,6 +678,16 @@ async fn redeem(
         return Err(OAuthError::new(
             "invalid_target",
             "the resource isn't the one the code was issued for",
+        ));
+    }
+    // A token for an agent device's endpoint is only for its own person.
+    if let Some(r) = resource.as_deref()
+        && r != mcp_resource(state)
+        && !crate::agent_devices::serves(state, r, user).await
+    {
+        return Err(OAuthError::new(
+            "invalid_target",
+            "that agent device isn't yours",
         ));
     }
     let method: Method =

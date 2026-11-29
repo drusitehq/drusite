@@ -195,6 +195,23 @@ async fn require_agent(
     next.run(request).await
 }
 
+/// What `list_workspaces` tells an agent of `user`'s here: for an encrypted workspace, the agent
+/// device that serves it (docs/phase11.md §6.4).
+pub async fn list_workspaces_for(state: &AppState, user: UserId) -> String {
+    let notes = ServerNotes {
+        state: state.clone(),
+    };
+    let agent = Agent {
+        name: "list".to_owned(),
+        access: Access::read_only(),
+        user: Some(*user.as_uuid()),
+        grant: Uuid::nil(),
+    };
+    drusite_mcp::call_tool(&notes, &agent, "list_workspaces", serde_json::json!({}))
+        .await
+        .unwrap_or_else(|e| e.to_string())
+}
+
 /// The documents as an agent's user sees them in Postgres.
 #[derive(Debug)]
 struct ServerNotes {
@@ -355,16 +372,45 @@ enum Record<'a> {
 
 impl Notes for ServerNotes {
     async fn workspaces(&self, agent: &Agent) -> ToolResult<Vec<WorkspaceInfo>> {
-        let list = store::workspaces(&self.state, user_of(agent)?)
+        let user = user_of(agent)?;
+        let list = store::workspaces_with_encryption(&self.state, user)
             .await
             .map_err(doc_error)?;
-        Ok(list
-            .into_iter()
-            .map(|(id, role)| WorkspaceInfo {
+        let mut out = Vec::with_capacity(list.len());
+        for (id, role, encrypted, _) in list {
+            // This server can't open an encrypted workspace: an agent device serves it (§6.4).
+            let elsewhere = if encrypted {
+                let mut tx = self.state.db().as_system().await.map_err(server)?;
+                let served: Option<(String, String)> = sqlx::query_as(
+                    "SELECT name, address FROM agent_devices
+                     WHERE user_id = $1 AND $2 = ANY(workspaces) AND grant_id IS NOT NULL
+                       AND address IS NOT NULL
+                     ORDER BY last_seen DESC NULLS LAST LIMIT 1",
+                )
+                .bind(user.as_uuid())
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(server)?;
+                tx.commit().await.map_err(server)?;
+                Some(match served {
+                    Some((name, address)) => {
+                        format!("reach it through the agent device {name}, at {address}")
+                    }
+                    None => "no agent device serves it yet; its owner can add one in Drusite \
+                             (Settings → Agents → Add an agent device)"
+                        .to_owned(),
+                })
+            } else {
+                None
+            };
+            out.push(WorkspaceInfo {
                 id: WorkspaceId::from_uuid(id),
                 writable: role == "owner" || role == "editor",
-            })
-            .collect())
+                elsewhere,
+            });
+        }
+        Ok(out)
     }
 
     async fn workspace(&self, agent: &Agent, ws: WorkspaceId) -> ToolResult<Workspace> {

@@ -331,7 +331,18 @@ impl<N: Notes> Tools<'_, N> {
 
     /// The workspace named, or the only one.
     pub(crate) async fn pick(&self, workspace: Option<&str>) -> ToolResult<WorkspaceInfo> {
-        let visible = self.visible().await?;
+        let mut visible = self.visible().await?;
+        if let Some(s) = workspace
+            && let Some(there) = visible
+                .iter()
+                .find(|w| workspace_id(s).is_ok_and(|id| id == w.id))
+                .and_then(|w| w.elsewhere.clone())
+        {
+            return Err(ToolError::Invalid(format!(
+                "that workspace is end-to-end encrypted: {there}"
+            )));
+        }
+        visible.retain(|w| w.elsewhere.is_none());
         match workspace {
             Some(s) => {
                 let id = workspace_id(s)?;
@@ -433,6 +444,10 @@ impl<N: Notes> Tools<'_, N> {
     async fn list_workspaces(&self) -> ToolResult<String> {
         let mut out = String::new();
         for info in self.visible().await? {
+            if let Some(there) = &info.elsewhere {
+                out.push_str(&format!("- {} (end-to-end encrypted: {there})\n", info.id));
+                continue;
+            }
             let ws = self.notes.workspace(self.agent, info.id).await?;
             let count = ws.pages()?.len();
             let access = if info.writable && self.agent.access.write {

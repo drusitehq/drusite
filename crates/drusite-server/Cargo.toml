@@ -66,6 +66,7 @@ uuid = { workspace = true, features = ["serde"] }
 zeroize.workspace = true
 
 [dev-dependencies]
+drusite-agent = { path = "../drusite-agent" }
 drusite-core = { workspace = true, features = ["net", "ai"] }
 fastrand.workspace = true
 proptest.workspace = true

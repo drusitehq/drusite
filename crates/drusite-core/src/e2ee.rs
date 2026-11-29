@@ -154,6 +154,28 @@ impl Drop for AgentHeld {
 
 const AGENT: &str = "agent";
 
+/// This agent device's identity as JSON, for its other stores (one per workspace): its own keys
+/// and the account's signing keys it trusts. None on any other device.
+pub(crate) fn agent_identity(
+    store: &Store,
+) -> Result<Option<zeroize::Zeroizing<String>>, ApiError> {
+    let Some(agent) = load::<AgentHeld>(store, AGENT)? else {
+        return Ok(None);
+    };
+    let json = serde_json::to_string(&agent).map_err(|e| invalid(&e.to_string()))?;
+    Ok(Some(zeroize::Zeroizing::new(json)))
+}
+
+/// Takes this agent device's identity from another of its stores.
+pub(crate) fn adopt_agent_identity(store: &mut Store, json: &str) -> Result<(), ApiError> {
+    if load::<Held>(store, HELD)?.is_some() {
+        return Err(invalid("this store holds an account's keys"));
+    }
+    let agent: AgentHeld =
+        serde_json::from_str(json).map_err(|e| invalid(&format!("not an agent identity: {e}")))?;
+    save(store, AGENT, Some(&agent))
+}
+
 /// Whether this device is an agent device (it holds an agent's keys).
 pub(crate) fn is_agent(store: &Store) -> Result<bool, ApiError> {
     Ok(load::<AgentHeld>(store, AGENT)?.is_some())

@@ -1974,6 +1974,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "drusite-agent"
+version = "1.0.0-beta.1"
+dependencies = [
+ "axum",
+ "blake3",
+ "clap",
+ "drusite-core",
+ "drusite-crdt",
+ "drusite-dpop",
+ "drusite-mcp",
+ "drusite-model",
+ "http",
+ "rmcp",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "ureq",
+ "url",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "drusite-ai"
 version = "1.0.0-beta.1"
 dependencies = [
@@ -2218,6 +2245,7 @@ dependencies = [
  "cedar-policy",
  "chacha20poly1305",
  "clap",
+ "drusite-agent",
  "drusite-ai",
  "drusite-core",
  "drusite-crdt",

@@ -19,6 +19,39 @@ pub(crate) const SEND_AFTER_MS: i64 = 60_000;
 
 impl Core {
     /// Whether the open workspace is end-to-end encrypted.
+    /// This agent device's identity (docs/phase11.md §6.4), for its other stores; None on any
+    /// other device.
+    pub fn agent_identity(&self) -> Result<Option<zeroize::Zeroizing<String>>, ApiError> {
+        crate::e2ee::agent_identity(&self.store)
+    }
+
+    /// Takes this agent device's identity from another of its stores.
+    pub fn adopt_agent_identity(&mut self, json: &str) -> Result<(), ApiError> {
+        crate::e2ee::adopt_agent_identity(&mut self.store, json)
+    }
+
+    /// A secret an agent device keeps in its encrypted store (its sign-in key, its refresh
+    /// token): names start with `agent.`.
+    pub fn agent_secret(&self, name: &str) -> Result<Option<zeroize::Zeroizing<String>>, ApiError> {
+        if !name.starts_with("agent.") {
+            return Err(ApiError::new(
+                crate::api::ErrorCode::Invalid,
+                "not an agent secret",
+            ));
+        }
+        Ok(self.store.secret(name)?)
+    }
+
+    pub fn set_agent_secret(&mut self, name: &str, value: Option<&str>) -> Result<(), ApiError> {
+        if !name.starts_with("agent.") {
+            return Err(ApiError::new(
+                crate::api::ErrorCode::Invalid,
+                "not an agent secret",
+            ));
+        }
+        Ok(self.store.set_secret(name, value)?)
+    }
+
     pub(crate) fn encrypted_here(&self) -> bool {
         crate::e2ee::is_encrypted(&self.store, self.workspace.id().as_uuid()).unwrap_or(false)
     }

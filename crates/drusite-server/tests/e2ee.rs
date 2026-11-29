@@ -2306,7 +2306,10 @@ async fn an_agent_device_reads_and_writes_only_what_it_was_given() {
     approve(&mac, &home).await;
     home.sync().await;
     home.connect(Some(ws));
-    eventually("the workspace on the second agent device", || home.workspace() == ws).await;
+    eventually("the workspace on the second agent device", || {
+        home.workspace() == ws
+    })
+    .await;
     home.refresh_trees(ws).await;
     eventually("the private page on the second agent device", || {
         home.text(diary)
@@ -2350,4 +2353,227 @@ async fn an_agent_device_reads_and_writes_only_what_it_was_given() {
     .await;
     mac.disconnect();
     agent.disconnect();
+}
+
+/// Approves whatever device is waiting, from `old`, as a person would once the codes matched.
+async fn approve_waiting(old: &Device) {
+    let mut list = Value::Null;
+    for _ in 0..200 {
+        list = old.ok("GET", "api/v1/account/approvals", None).await;
+        if list.as_array().is_some_and(|l| !l.is_empty()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let id = list[0]["id"].as_str().unwrap().to_owned();
+    let answer = old.body(Command::E2eeAnswer {
+        approval: list[0].to_string(),
+    });
+    old.ok(
+        "POST",
+        &format!("api/v1/account/approvals/{id}/answer"),
+        Some(answer),
+    )
+    .await;
+    let mut seen = Value::Null;
+    for _ in 0..200 {
+        seen = old
+            .ok("GET", &format!("api/v1/account/approvals/{id}"), None)
+            .await;
+        if seen["state"] == "revealed" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(seen["state"], "revealed", "{seen}");
+    assert_eq!(seen["agent"]["name"], "Cluster agents");
+    let yes = old.body(Command::E2eeApprove {
+        approval: seen.to_string(),
+    });
+    old.ok(
+        "POST",
+        &format!("api/v1/account/approvals/{id}/approve"),
+        Some(yes),
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_agent_device_serves_mcp_for_an_encrypted_workspace() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let ada = account(&server.state, "ada@example.com").await;
+    let mut mac = Device::new(&server, ada, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Work".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let plan = mac.create_page("Launch plan");
+    mac.type_text(plan, "The launch is on the ninth");
+    mac.connect(None);
+    eventually_db("the page on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM documents WHERE id = $1")
+                .bind(plan.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                == 1
+        }
+    })
+    .await;
+    let made = mac
+        .ok(
+            "POST",
+            "api/v1/account/agent-devices",
+            Some(json!({ "name": "Cluster agents", "workspaces": [ws], "write": true })),
+        )
+        .await;
+    let code = made["code"].as_str().unwrap().to_owned();
+
+    // `drusite agent enroll`, while Ada approves it in the app.
+    let data = tempfile::tempdir().unwrap();
+    let store_key = StoreKey::generate().unwrap();
+    let enrolling = {
+        let (data, key, url) = (
+            data.path().to_owned(),
+            store_key.clone(),
+            server.url.clone(),
+        );
+        tokio::spawn(async move { drusite_agent::enroll::enroll(&data, &key, &url, &code).await })
+    };
+    approve_waiting(&mac).await;
+    enrolling.await.unwrap().unwrap();
+    let me = drusite_agent::enrolled(data.path()).unwrap();
+    assert_eq!(me.workspaces, [ws]);
+
+    // `drusite agent run`.
+    let port = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let address = Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap();
+    let running = {
+        let (data, key, address) = (data.path().to_owned(), store_key.clone(), address.clone());
+        tokio::spawn(async move {
+            drusite_agent::run::run(&data, &key, me, &format!("127.0.0.1:{port}"), &address).await
+        })
+    };
+    let mcp = format!("{address}mcp");
+    eventually_db("the agent device's address on the server", || {
+        let (pool, mcp) = (pool.clone(), mcp.clone());
+        async move {
+            sqlx::query_scalar::<_, Option<String>>("SELECT address FROM agent_devices")
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                .as_deref()
+                == Some(mcp.as_str())
+        }
+    })
+    .await;
+
+    // The server's own /mcp points agents at it for Work.
+    // An agent signs in through the server, for the agent device's address (as the consent
+    // screen would give it): a token the agent device checks with the server.
+    let token = {
+        let mut tx = server.state.db().pool().begin().await.unwrap();
+        let (_, tokens) = tokens::create_grant(
+            &server.state,
+            &mut tx,
+            &NewGrant {
+                user: ada,
+                client_id: "https://agent.example/client.json",
+                scope: "read write".to_owned(),
+                dpop_jkt: None,
+                method: Method::Password,
+                device_name: "Scout",
+                resource: Some(&mcp),
+                access: Some(json!({ "write": true, "journal": false, "workspaces": null })),
+                client_name: "Scout",
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        tokens.access_token
+    };
+    let http = reqwest::Client::new();
+    let rpc = |body: Value, token: String| {
+        let (http, mcp) = (http.clone(), mcp.clone());
+        async move {
+            let r = http
+                .post(mcp)
+                .header("authorization", format!("Bearer {token}"))
+                .header("accept", "application/json, text/event-stream")
+                .header("mcp-protocol-version", "2025-06-18")
+                .json(&body)
+                .send()
+                .await
+                .unwrap();
+            let status = r.status().as_u16();
+            (status, r.text().await.unwrap())
+        }
+    };
+    let (status, _) = rpc(json!({}), "not-a-token".to_owned()).await;
+    assert_eq!(status, 401);
+    let (status, text) = rpc(
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": { "name": "scout", "version": "1" } } }),
+        token.clone(),
+    )
+    .await;
+    assert_eq!(status, 200, "{text}");
+    rpc(
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+        token.clone(),
+    )
+    .await;
+    let call = |name: &str, args: Value| {
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": { "name": name, "arguments": args } })
+    };
+    let mut read = String::new();
+    for _ in 0..100 {
+        let (_, text) = rpc(
+            call("read_page", json!({ "page": plan.to_string() })),
+            token.clone(),
+        )
+        .await;
+        read = text;
+        if read.contains("The launch is on the ninth") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(read.contains("The launch is on the ninth"), "{read}");
+    // It writes, and Ada's Mac reads it.
+    let (_, text) = rpc(
+        call(
+            "append_to_page",
+            json!({ "page": plan.to_string(), "markdown": "Bring the slides." }),
+        ),
+        token.clone(),
+    )
+    .await;
+    assert!(!text.contains("\"isError\":true"), "{text}");
+    eventually("the agent's edit on the Mac", || {
+        mac.text(plan)
+            .is_some_and(|t| t.contains("Bring the slides."))
+    })
+    .await;
+    assert_eq!(mac.quarantined(), 0);
+
+    // The server's own /mcp sends agents there for this workspace.
+    let notes = drusite_server::mcp::list_workspaces_for(&server.state, ada).await;
+    assert!(notes.contains(&mcp), "{notes}");
+    running.abort();
+    mac.disconnect();
 }

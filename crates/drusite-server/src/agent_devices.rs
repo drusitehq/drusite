@@ -36,6 +36,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/account/agent-devices/{id}", delete(remove))
         .route("/api/v1/agent-devices/enroll", post(enroll))
         .route("/api/v1/agent-devices/me", put(report))
+        .route("/api/v1/agent-devices/introspect", post(introspect))
         .route(
             "/api/v1/workspaces/{ws}/agent-devices",
             axum::routing::get(get_allowed).put(set_allowed),
@@ -197,6 +198,109 @@ impl Scope {
         .fetch_one(&mut *conn)
         .await
     }
+}
+
+/// Whether `address` is an enrolled agent device's MCP endpoint (an OAuth resource of this
+/// server).
+pub async fn is_address(state: &AppState, address: &str) -> bool {
+    let Ok(mut tx) = state.db().as_system().await else {
+        return false;
+    };
+    let found: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM agent_devices
+                        WHERE rtrim(address, '/') = $1 AND grant_id IS NOT NULL)",
+    )
+    .bind(address.trim_end_matches('/'))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap_or(false);
+    let _ = tx.commit().await;
+    found
+}
+
+/// Whether the agent device at `address` is `user`'s.
+pub async fn serves(state: &AppState, address: &str, user: Uuid) -> bool {
+    let Ok(mut tx) = state.db().as_system().await else {
+        return false;
+    };
+    let found: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM agent_devices
+                        WHERE rtrim(address, '/') = $1 AND user_id = $2 AND grant_id IS NOT NULL)",
+    )
+    .bind(address.trim_end_matches('/'))
+    .bind(user)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap_or(false);
+    let _ = tx.commit().await;
+    found
+}
+
+#[derive(Debug, Deserialize)]
+struct Introspect {
+    token: String,
+}
+
+/// `POST /api/v1/agent-devices/introspect` `{token}`: an agent device asks whether a token an
+/// agent sent it is good (RFC 7662's answer, as JSON): live, for this agent device's address, and
+/// its own person's. What the token may do is narrowed to the workspaces the agent device holds
+/// and its own access: a grant never reaches more than that.
+async fn introspect(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Json(body): Json<Introspect>,
+) -> Result<Json<serde_json::Value>, AuthError> {
+    let Some(scope) = scope_of(&state, auth.grant.0).await? else {
+        return Err(AuthError::Forbidden(
+            "not_agent_device",
+            "only an agent device asks about its tokens",
+        ));
+    };
+    let inactive = || Json(serde_json::json!({ "active": false }));
+    let address: Option<String> = {
+        let mut tx = state.db().as_system().await.map_err(internal)?;
+        let a = sqlx::query_scalar("SELECT address FROM agent_devices WHERE id = $1")
+            .bind(scope.id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(internal)?;
+        tx.commit().await.map_err(internal)?;
+        a
+    };
+    let Some(grant) = tokens::lookup_access(&state, body.token.trim()).await? else {
+        return Ok(inactive());
+    };
+    let for_me = matches!(
+        (grant.resource.as_deref(), address.as_deref()),
+        (Some(r), Some(a)) if r.trim_end_matches('/') == a.trim_end_matches('/')
+    );
+    if !for_me || *grant.user.as_uuid() != scope.user {
+        return Ok(inactive());
+    }
+    let mut access: drusite_mcp::Access = grant
+        .access
+        .and_then(|a| serde_json::from_value(a).ok())
+        .unwrap_or_else(drusite_mcp::Access::read_only);
+    let held: Vec<drusite_model::WorkspaceId> = scope
+        .workspaces
+        .iter()
+        .map(|w| drusite_model::WorkspaceId::from_uuid(*w))
+        .collect();
+    access.workspaces = Some(match access.workspaces {
+        Some(w) => w.into_iter().filter(|w| held.contains(w)).collect(),
+        None => held,
+    });
+    access.write &= scope.write;
+    // Publishing reads the page on the server, which can't: never through an agent device.
+    access.publish = false;
+    Ok(Json(serde_json::json!({
+        "active": true,
+        "grant": grant.grant.0,
+        "user": grant.user.as_uuid(),
+        "name": grant.client_name,
+        "access": access,
+        "dpopJkt": grant.dpop_jkt,
+    })))
 }
 
 fn code() -> Result<String, AuthError> {
