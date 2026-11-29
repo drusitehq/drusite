@@ -10,6 +10,7 @@ import type { CoreClient } from "../core/client";
 import type { PageId, PageView, Template } from "../core/types";
 import { PICK_FILES, insertFiles, pickFiles } from "./attachments";
 import { blockView, displayPlugin } from "./blocks";
+import { MAKE_CANVAS, makeCanvas } from "./canvas.svelte";
 import { MAKE_DATABASE, makeDatabase } from "./database.svelte";
 import { baseKeys, editorKeymap, markdownShortcuts } from "./commands";
 import { docNode } from "./convert";
@@ -52,6 +53,7 @@ export function createEditor(
       if (tr.getMeta(PICK_FILES)) pickFiles(view);
       const template = tr.getMeta(MAKE_DATABASE) as Template | undefined;
       if (template) makeDatabase(view, page.id, template).catch((e: unknown) => onError?.(e));
+      if (tr.getMeta(MAKE_CANVAS)) makeCanvas(view, page.id).catch((e: unknown) => onError?.(e));
     },
     // ⌘- or Ctrl-click on a link to another page opens it.
     handleClick: (v, pos, event) => {

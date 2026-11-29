@@ -15,6 +15,7 @@
     onselect,
     oncreate,
     oncreatetasks,
+    oncreatecanvas,
     ondelete,
     onmove,
     section = null,
@@ -37,6 +38,7 @@
     oncreate: (parent: PageId | null) => void;
     /** Makes a top-level task board. */
     oncreatetasks?: () => void;
+    oncreatecanvas?: () => void;
     ondelete: (id: PageId) => void;
     onmove: (id: PageId, parent: PageId | null, index: number) => void;
   } = $props();
@@ -85,6 +87,7 @@
     if (page.id === journalParent) return "book-open";
     if (page.kind === "journal") return "calendar-days";
     if (page.kind === "database") return "table-properties";
+    if (page.kind === "canvas") return "presentation";
     return page.children.length > 0 ? "file-text" : "file";
   }
 
@@ -251,6 +254,7 @@
     >
       <button class="new-page" onclick={() => oncreate(null)}><Icon name="plus" />New page</button>
       {#if oncreatetasks}<button class="new-page" onclick={() => oncreatetasks()}><Icon name="square-kanban" />New task board</button>{/if}
+      {#if oncreatecanvas}<button class="new-page" onclick={() => oncreatecanvas()}><Icon name="presentation" />New canvas</button>{/if}
     </div>
   {/if}
 </nav>

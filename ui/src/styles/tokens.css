@@ -144,6 +144,18 @@
   --tag-pink: #f7dbe9;
   --tag-red: #f8d9d6;
 
+  /* Canvas ink: strokes, lines and text on a canvas, by palette name. Notes and light fills use
+     the option colours above. */
+  --ink-default: #2b2930;
+  --ink-gray: #8a8794;
+  --ink-red: #d0433e;
+  --ink-orange: #df7a1f;
+  --ink-yellow: #c89a0a;
+  --ink-green: #24895a;
+  --ink-blue: #2f6fd0;
+  --ink-purple: #6d45e0;
+  --ink-pink: #d0438b;
+
   --shadow-sm: 0 1px 2px rgb(24 18 38 / 0.06), 0 0 0 1px rgb(24 18 38 / 0.06);
   --shadow-md: 0 4px 10px rgb(24 18 38 / 0.04), 0 14px 24px -6px rgb(24 18 38 / 0.1), 0 0 0 1px rgb(24 18 38 / 0.07);
   --shadow-lg: 0 6px 14px rgb(24 18 38 / 0.1), 0 24px 48px rgb(24 18 38 / 0.18), 0 0 0 1px rgb(24 18 38 / 0.07);
@@ -203,6 +215,16 @@
   --tag-pink: #4a2a3c;
   --tag-red: #4d2a28;
 
+  --ink-default: #e8e6ed;
+  --ink-gray: #9895a2;
+  --ink-red: #ec6f69;
+  --ink-orange: #ec9a52;
+  --ink-yellow: #e0be4a;
+  --ink-green: #55c08a;
+  --ink-blue: #6ea2f0;
+  --ink-purple: #a083f7;
+  --ink-pink: #ec78b2;
+
   --shadow-sm: 0 0 0 1px rgb(255 255 255 / 0.08);
   --shadow-md: 0 14px 28px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 255 255 / 0.08);
   --shadow-lg: 0 24px 48px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.09);
@@ -254,6 +276,15 @@
     --tag-purple: #382c55;
     --tag-pink: #4a2a3c;
     --tag-red: #4d2a28;
+    --ink-default: #e8e6ed;
+    --ink-gray: #9895a2;
+    --ink-red: #ec6f69;
+    --ink-orange: #ec9a52;
+    --ink-yellow: #e0be4a;
+    --ink-green: #55c08a;
+    --ink-blue: #6ea2f0;
+    --ink-purple: #a083f7;
+    --ink-pink: #ec78b2;
     --shadow-sm: 0 0 0 1px rgb(255 255 255 / 0.08);
     --shadow-md: 0 14px 28px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 255 255 / 0.08);
     --shadow-lg: 0 24px 48px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.09);

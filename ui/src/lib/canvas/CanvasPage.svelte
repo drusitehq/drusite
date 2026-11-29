@@ -1,0 +1,124 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- A canvas as a page: its title over the board, which fills the rest of the page area. -->
+<script lang="ts">
+  import { onMount } from "svelte";
+
+  import { CoreError, type CoreClient } from "../../core/client";
+  import type { BlockId, PageId, PageInfo, ShapeId } from "../../core/types";
+  import Board from "./Board.svelte";
+  import { CanvasDoc } from "./doc.svelte";
+
+  let {
+    client,
+    page,
+    title,
+    pages,
+    readOnly = false,
+    reveal = null,
+    onselect,
+    onopened,
+    onerror,
+  }: {
+    client: CoreClient;
+    page: PageId;
+    title: string;
+    pages: PageInfo[];
+    readOnly?: boolean;
+    /** A block to show (from a search hit): the shape whose text it is. */
+    reveal?: { block: BlockId; seq: number } | null;
+    onselect: (id: PageId) => void;
+    onopened: () => void;
+    onerror: (e: unknown) => void;
+  } = $props();
+
+  // svelte-ignore state_referenced_locally
+  const id = page;
+  // svelte-ignore state_referenced_locally
+  const doc = new CanvasDoc(client, id, onerror);
+  let ready = $state(false);
+  let arriving = $state(false);
+  let focusShape = $state<ShapeId | null>(null);
+  let draft = $state("");
+  let typing = $state(false);
+  let renaming: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => {
+    if (renaming === undefined && !typing) draft = title;
+  });
+
+  function rename() {
+    clearTimeout(renaming);
+    renaming = setTimeout(async () => {
+      renaming = undefined;
+      try {
+        await client.renamePage(id, draft);
+      } catch (e) {
+        onerror(e);
+      }
+    }, 300);
+  }
+
+  onMount(() => {
+    let closed = false;
+    (async () => {
+      const deadline = Date.now() + 60_000;
+      for (;;) {
+        try {
+          const view = await doc.open();
+          if (closed) {
+            await doc.close();
+            return;
+          }
+          if (reveal) {
+            const b = view.blocks.find((x) => x.id === reveal!.block);
+            if (b?.kind.type === "canvasText") focusShape = b.kind.shape;
+          }
+          arriving = false;
+          ready = true;
+          onopened();
+          return;
+        } catch (e) {
+          if (closed) return;
+          if (!(e instanceof CoreError && e.code === "unknownPage") || Date.now() > deadline) {
+            arriving = false;
+            onerror(e);
+            return;
+          }
+          arriving = true;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      }
+    })();
+    return () => {
+      closed = true;
+      void (async () => {
+        if (renaming !== undefined) {
+          clearTimeout(renaming);
+          await client.renamePage(id, draft).catch(() => {});
+        }
+        await doc.close();
+      })();
+    };
+  });
+</script>
+
+<article class="page canvas-page">
+  <input
+    class="page-title canvas-title"
+    placeholder="Untitled"
+    aria-label="Canvas title"
+    bind:value={draft}
+    oninput={rename}
+    readonly={readOnly}
+    onfocus={() => (typing = true)}
+    onblur={() => (typing = false)}
+  />
+  {#if arriving}
+    <p class="page-arriving">This canvas is still on its way from the server…</p>
+  {/if}
+  <div class="canvas-area">
+    {#if ready}
+      <Board {client} {doc} canvas={id} title={draft} {pages} {readOnly} {focusShape} onopenpage={onselect} {onerror} />
+    {/if}
+  </div>
+</article>

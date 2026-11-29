@@ -117,6 +117,10 @@ export function sameKind(a: BlockKind, b: BlockKind): boolean {
       return b.type === "attachment" && a.blob === b.blob && a.name === b.name && a.mime === b.mime && a.size === b.size;
     case "meetingSection":
       return b.type === "meetingSection" && a.part === b.part;
+    case "canvas":
+      return b.type === "canvas" && a.canvas === b.canvas && a.frame === b.frame && a.height === b.height;
+    case "canvasText":
+      return b.type === "canvasText" && a.shape === b.shape;
     default:
       return a.type === b.type;
   }

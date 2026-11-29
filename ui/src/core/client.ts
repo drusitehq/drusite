@@ -25,6 +25,7 @@ import type {
   ConversationSummary,
   Edit,
   EditOutcome,
+  ShapeEdit,
   ImportReport,
   Event,
   PageId,
@@ -567,6 +568,15 @@ export class CoreClient {
 
   async edit(page: PageId, edits: Edit[]): Promise<EditOutcome> {
     return (await this.call({ type: "edit", page, edits }, "edited")).outcome;
+  }
+
+  async createCanvas(parent: PageId | null, title: string): Promise<PageInfo> {
+    return (await this.call({ type: "createCanvas", parent, title }, "pageCreated")).page;
+  }
+
+  /** Changes an open canvas's shapes, as one change. */
+  async editCanvas(page: PageId, edits: ShapeEdit[]): Promise<EditOutcome> {
+    return (await this.call({ type: "editCanvas", page, edits }, "edited")).outcome;
   }
 
   async accountStatus(): Promise<AccountStatus> {

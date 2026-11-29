@@ -1,0 +1,487 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* Canvases (lib/canvas/): the board, its toolbar and style bar, and a canvas inside a page.
+   design/DESIGN.md §7.16. */
+
+/* A canvas page is as wide as the page area; the board fills what's under the title. */
+.page.canvas-page {
+  max-width: none;
+  padding: var(--space-12) 0 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.canvas-title {
+  padding: 0 var(--page-pad);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+}
+
+.canvas-area {
+  position: relative;
+  flex: 1;
+  min-height: 320px;
+  border-top: 1px solid var(--divider);
+  overflow: hidden;
+}
+
+.board {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  background-color: var(--bg);
+  background-image: radial-gradient(circle, var(--border-strong) 1px, transparent 1.2px);
+  background-size: 24px 24px;
+  outline: none;
+}
+
+.board:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+.board-surface {
+  position: absolute;
+  inset: 0;
+}
+
+.board-text {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.board-label,
+.board-editor {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font);
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+
+.board-label.kind-note,
+.board-editor.kind-note {
+  padding: 16px;
+}
+
+.board-label.center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 8px;
+}
+
+.board-label.kind-connector span {
+  background: var(--bg);
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+}
+
+.board-editor {
+  pointer-events: auto;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.board-editor:not(.kind-note):not(.kind-text) {
+  text-align: center;
+  padding: 8px;
+  background: var(--bg-elevated);
+  box-shadow: 0 0 0 1px var(--accent);
+  border-radius: var(--radius-sm);
+}
+
+.board-editor.kind-text {
+  min-height: 32px;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.board-card {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--text-2);
+  -webkit-mask-image: linear-gradient(to bottom, #000 75%, transparent);
+  mask-image: linear-gradient(to bottom, #000 75%, transparent);
+}
+
+.board-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: var(--weight-semibold);
+}
+
+.board-card-title.muted {
+  color: var(--text-3);
+}
+
+.board-card p {
+  margin: 0 0 4px;
+  line-height: 1.4;
+}
+
+.board-handle {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  margin: -5px 0 0 -5px;
+  box-sizing: border-box;
+  background: var(--bg-elevated);
+  border: 1.5px solid var(--accent);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.board-handle.rotate,
+.board-handle.end {
+  border-radius: 50%;
+}
+
+@media (pointer: coarse) {
+  .board-handle {
+    width: 16px;
+    height: 16px;
+    margin: -8px 0 0 -8px;
+  }
+}
+
+/* ---- The toolbar, zoom and style bar ---- */
+
+.board-toolbar,
+.board-zoom,
+.board-style {
+  position: absolute;
+  z-index: var(--z-sticky);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--bg-elevated);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+
+.board-toolbar {
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  overflow-x: auto;
+}
+
+.board-zoom {
+  top: 12px;
+  right: 12px;
+}
+
+.board-zoom-level {
+  min-width: 48px;
+  height: 32px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: var(--weight-medium) var(--text-sm) / 1 var(--font);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.board-zoom-level:hover {
+  background: var(--bg-hover);
+}
+
+.board-tool {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.board-tool:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.board-tool.on {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.board-tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.board-tool.small {
+  width: 28px;
+  height: 28px;
+}
+
+.board-tool.text-size {
+  font: var(--weight-semibold) 11px / 1 var(--font);
+}
+
+.board-style {
+  transform: translateX(-50%);
+}
+
+.board-style.above {
+  transform: translate(-50%, -100%);
+}
+
+.board-style {
+  flex-wrap: wrap;
+  max-width: min(560px, calc(100% - 16px));
+}
+
+.board-colors {
+  display: flex;
+  gap: 2px;
+}
+
+.board-color {
+  width: 22px;
+  height: 22px;
+  margin: 3px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--swatch);
+  cursor: pointer;
+}
+
+.board-color:hover {
+  box-shadow: 0 0 0 2px var(--focus);
+}
+
+.board-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--divider);
+}
+
+.board-style .stroke {
+  display: block;
+  width: 16px;
+  background: currentColor;
+  border-radius: 2px;
+}
+
+.board-style .stroke.dashed {
+  height: 2px;
+  background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 7px);
+}
+
+.board-style [class^="fill-"] {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+}
+
+.board-style .fill-light {
+  background: var(--tag-blue);
+}
+
+.board-style .fill-solid {
+  background: currentColor;
+}
+
+/* ---- Frames list and the page picker ---- */
+
+.board-panel {
+  position: absolute;
+  z-index: var(--z-popover);
+  top: 60px;
+  right: 12px;
+  width: 260px;
+  max-height: calc(100% - 96px);
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--bg-elevated);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+
+.board-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 6px;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--text-2);
+}
+
+.board-panel .input {
+  width: 100%;
+  margin-bottom: 4px;
+}
+
+.board-panel-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--row);
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: var(--text-md) / 1.3 var(--font);
+  text-align: left;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.board-panel-row:hover {
+  background: var(--bg-hover);
+}
+
+.board-panel-empty {
+  margin: 4px 8px 8px;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+
+/* ---- Phones ---- */
+
+.board-toolbar.phone {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  transform: none;
+  max-width: none;
+  justify-content: space-around;
+  border-radius: 0;
+  padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+  box-shadow: 0 -1px 0 var(--divider);
+}
+
+.board-toolbar.phone .board-tool {
+  width: 44px;
+  height: 44px;
+}
+
+.board-zoom.phone {
+  top: 8px;
+  right: 8px;
+}
+
+.board-zoom.phone .board-tool:not([aria-label="Canvas options"]):not([aria-label="Undo"]):not([aria-label="Redo"]) {
+  display: none;
+}
+
+.board-style.phone {
+  left: 50% !important;
+  top: auto !important;
+  bottom: calc(60px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+}
+
+@media (max-width: 700px) {
+  .page.canvas-page {
+    padding-top: 0;
+  }
+
+  .canvas-title {
+    display: none;
+  }
+
+  .canvas-area {
+    border-top: 0;
+  }
+}
+
+/* ---- A canvas in a page ---- */
+
+.block-canvas {
+  position: relative;
+  margin: var(--space-4) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.canvas-preview {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.canvas-preview canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.canvas-preview-bar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.block-canvas:hover .canvas-preview-bar,
+.block-canvas:focus-within .canvas-preview-bar {
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .canvas-preview-bar {
+    opacity: 1;
+  }
+}
+
+.canvas-preview-empty,
+.canvas-no-access {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.block-canvas-resize {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 8px;
+  cursor: ns-resize;
+}
