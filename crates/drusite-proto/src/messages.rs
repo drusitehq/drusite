@@ -181,6 +181,10 @@ pub struct KeyWork {
     /// Everyone who keeps access, for a rotation.
     #[prost(message, repeated, tag = "6")]
     pub keep: Vec<AccountKeys>,
+    /// This person's agent devices that may hold this container and have no wrap of the current
+    /// key yet (docs/phase11.md §6.4): each one's certificate, which names its encryption key.
+    #[prost(message, repeated, tag = "7")]
+    pub agents: Vec<DeviceCertificate>,
 }
 
 /// See [`client_message::Body::ShareKeys`].
@@ -190,6 +194,9 @@ pub struct ShareKeys {
     pub workspace: Vec<u8>,
     #[prost(message, repeated, tag = "2")]
     pub keys: Vec<ContainerKey>,
+    /// Keys wrapped to agent devices' own keys (`user` is the agent device, 16 bytes).
+    #[prost(message, repeated, tag = "3")]
+    pub agent_keys: Vec<ContainerKey>,
 }
 
 /// See [`client_message::Body::Rotate`].

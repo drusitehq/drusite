@@ -5,6 +5,7 @@
 
 pub mod access;
 pub mod account;
+pub mod agent_devices;
 pub mod ai;
 pub mod analytics;
 pub mod app;

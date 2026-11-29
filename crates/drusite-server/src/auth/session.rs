@@ -31,6 +31,8 @@ pub enum Method {
     MagicLink,
     Oidc,
     Recovery,
+    /// An agent device's one-time enrollment code (docs/phase11.md §6.4).
+    Enrollment,
 }
 
 impl Method {
@@ -42,6 +44,7 @@ impl Method {
             Self::MagicLink => "magic_link",
             Self::Oidc => "oidc",
             Self::Recovery => "recovery",
+            Self::Enrollment => "enrollment",
         }
     }
 }

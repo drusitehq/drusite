@@ -180,6 +180,11 @@ async fn workspaces(
             server_ai: encrypted && server_ai && allowed,
         });
     }
+    // An agent device sees only the workspaces it was given (docs/phase11.md §6.4).
+    if let Some(scope) = crate::agent_devices::scope_of(&state, auth.grant.0).await? {
+        out.retain(|w| scope.workspaces.contains(&w.id));
+        return Ok(Json(out));
+    }
     // Workspaces where someone has only some pages, as a guest.
     for id in store::guest_workspaces(&state, auth.user)
         .await

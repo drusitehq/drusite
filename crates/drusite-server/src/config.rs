@@ -130,11 +130,18 @@ pub struct E2eeConfig {
     /// set; off removes the option.
     #[serde(default = "yes")]
     pub server_ai: bool,
+    /// People may add agent devices (docs/phase11.md §6.4): headless Drusite processes that hold
+    /// keys for what they're given and serve MCP for encrypted workspaces. On unless set.
+    #[serde(default = "yes")]
+    pub agent_devices: bool,
 }
 
 impl Default for E2eeConfig {
     fn default() -> Self {
-        Self { server_ai: true }
+        Self {
+            server_ai: true,
+            agent_devices: true,
+        }
     }
 }
 

@@ -193,6 +193,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::access::routes())
         .merge(crate::analytics::routes())
         .merge(crate::e2ee::routes())
+        .merge(crate::agent_devices::routes())
         .merge(published_here(&state))
         .merge(crate::web::routes(&state))
         .layer(TimeoutLayer::with_status_code(

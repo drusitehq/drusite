@@ -1616,6 +1616,7 @@ pub(crate) fn key_work(
             out.push(Body::ShareKeys(drusite_proto::ShareKeys {
                 workspace: work.workspace.clone(),
                 keys: wraps,
+                agent_keys: Vec::new(),
             }));
         }
     }
