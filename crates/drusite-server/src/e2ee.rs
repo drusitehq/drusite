@@ -509,6 +509,25 @@ async fn post_keys(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    // Their encrypted workspaces: new keys (or first keys) mean their wraps are to make again.
+    // After a rotation or reset, a device of theirs that was lost could read those workspaces'
+    // keys, so they're replaced too (§3.5).
+    let workspaces = async {
+        let mut sys = state.db().as_system().await?;
+        let list = crate::sync::keywork::encrypted_workspaces(&mut sys, user).await?;
+        if body.kind != Kind::Setup {
+            for ws in &list {
+                crate::sync::keywork::rotation_due(&mut sys, *ws).await?;
+            }
+        }
+        sys.commit().await?;
+        Ok::<_, crate::sync::store::DocError>(list)
+    }
+    .await
+    .map_err(internal)?;
+    for ws in workspaces {
+        crate::sync::keywork::nudge(&state, ws).await;
+    }
     Ok(Json(serde_json::json!({ "version": body.version })))
 }
 

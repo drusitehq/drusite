@@ -654,8 +654,16 @@ async fn remove_member(
         ));
     }
     remove_in(&mut tx, ws, user).await?;
+    // An encrypted workspace's key is replaced, so they can't read anything written from now
+    // on (docs/phase11.md §5.5): the next member's device to connect does it.
+    let encrypted = crate::sync::keywork::rotation_due(&mut tx, ws)
+        .await
+        .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
     notify_member(&state, UserId::from_uuid(user)).await;
+    if encrypted {
+        crate::sync::keywork::nudge(&state, ws).await;
+    }
     tracing::info!(%ws, %user, leaving, "removed from a workspace");
     Ok(())
 }
@@ -1032,6 +1040,8 @@ async fn join(
         crate::access::changed(&state, ws, *page).await;
     }
     notify_member(&state, user).await;
+    // An encrypted workspace: someone who may invite wraps its key to them (§5.1).
+    crate::sync::keywork::nudge(&state, ws).await;
     tracing::info!(%ws, %user, "joined a workspace");
     info.already = true;
     Ok(Json(info))

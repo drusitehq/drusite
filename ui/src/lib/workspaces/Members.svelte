@@ -242,6 +242,9 @@
       <p class="set-desc">Their devices delete their copy the next time they connect. A device that stays offline keeps what it already had.</p>
     {/if}
   </div>
+  {#await import("../security/SafetyCodes.svelte") then { default: SafetyCodes }}
+    <SafetyCodes {client} members={view.members} />
+  {/await}
 
   {#if view.invites.length > 0}
     <div class="set-group">

@@ -159,6 +159,15 @@ pub enum Command {
     },
     /// Forgets every key this device holds. Answered with [`Response::Done`].
     E2eeForget,
+    /// Everyone whose account keys this device knows, with safety codes. Answered with
+    /// [`Response::E2eePeople`].
+    E2eePeople,
+    /// Accepts someone's changed keys, and marks their safety code verified or not. Answered
+    /// with [`Response::Done`].
+    E2eeTrust {
+        user: String,
+        verified: bool,
+    },
     /// Whether a word is on the recovery key's list. Answered with [`Response::E2eeWord`].
     E2eeCheckWord {
         word: String,
@@ -1261,6 +1270,9 @@ pub enum Response {
     E2eeWord {
         known: bool,
     },
+    E2eePeople {
+        people: Vec<KeyedPerson>,
+    },
     /// The server's answer to [`Command::Api`], as JSON text.
     Api {
         body: String,
@@ -1596,6 +1608,20 @@ pub enum E2eeStatus {
     /// What this device holds doesn't follow from the server's keys: they were reset elsewhere,
     /// or aren't what they claim.
     Mismatch,
+}
+
+/// Someone whose account keys this device knows (docs/phase11.md §3.6), for safety codes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyedPerson {
+    pub user: String,
+    /// Their safety code at the keys trusted (or, when `changed`, at the keys offered).
+    pub safety_code: String,
+    /// Their keys changed in a way this device couldn't follow: nothing is shared with them,
+    /// and their devices' changes aren't applied, until this is accepted.
+    pub changed: bool,
+    /// Marked as verified by comparing safety codes.
+    pub verified: bool,
 }
 
 /// Text that mustn't be logged, such as a recovery key's words: shown as `…` by `Debug`.

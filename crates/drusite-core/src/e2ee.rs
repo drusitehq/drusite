@@ -930,6 +930,28 @@ struct Containers {
     encrypted: Vec<String>,
     /// Devices whose certificates checked out: device ID → (user ID, signing key).
     devices: HashMap<String, ([u8; 16], [u8; 32])>,
+    /// Other people's account keys, trusted on first use (§3.6): user ID → what's pinned.
+    #[serde(default)]
+    people: HashMap<String, Pinned>,
+}
+
+/// Someone's account keys as this device trusts them.
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Pinned {
+    /// The newest version trusted, and its encryption key.
+    version: u32,
+    encryption: Vec<u8>,
+    /// Each trusted version's signing key, to check certificates made under it.
+    signing: HashMap<u32, [u8; 32]>,
+    /// Their keys changed in a way this device couldn't follow (a reset, or a server lying):
+    /// nothing is shared with them, and their devices aren't trusted, until someone accepts it.
+    changed: bool,
+    /// What the change was to, for accepting it.
+    #[serde(default)]
+    offered: Option<(u32, [u8; 32], Vec<u8>)>,
+    /// Marked as verified by comparing safety codes.
+    #[serde(default)]
+    verified: bool,
 }
 
 impl Drop for Containers {
@@ -1017,6 +1039,7 @@ pub(crate) fn create_keys(
         account_version: held.current.version,
         wrapped,
         chain: Vec::new(),
+        user: Vec::new(),
     }])
 }
 
@@ -1027,21 +1050,23 @@ pub(crate) fn accept(
     store: &mut Store,
     keys: &[drusite_proto::ContainerKey],
     certificates: &[drusite_proto::DeviceCertificate],
+    accounts: &[drusite_proto::AccountKeys],
 ) -> Result<(), ApiError> {
-    if keys.is_empty() && certificates.is_empty() {
+    if keys.is_empty() && certificates.is_empty() && accounts.is_empty() {
         return Ok(());
     }
     let Some(held) = load::<Held>(store, HELD)? else {
         return Ok(());
     };
     let mut c = containers(store)?;
+    for a in accounts {
+        pin(&mut c, &held, a);
+    }
     let versions: Vec<&Seeds> = std::iter::once(&held.current)
         .chain(held.earlier.iter())
         .collect();
-    let mut sorted: Vec<&drusite_proto::ContainerKey> = keys.iter().collect();
-    // Newest epoch first, so the chain can open older ones a wrap doesn't reach.
-    sorted.sort_by_key(|k| std::cmp::Reverse(k.epoch));
-    for k in sorted {
+    // This person's wraps.
+    for k in keys.iter().filter(|k| !k.wrapped.is_empty()) {
         let Ok(container) = Uuid::from_slice(&k.container) else {
             continue;
         };
@@ -1063,15 +1088,37 @@ pub(crate) fn accept(
         ) else {
             continue;
         };
+        c.keys
+            .entry(container.to_string())
+            .or_default()
+            .insert(k.epoch, *key.as_bytes());
+    }
+    // Every epoch's chain, newest first: a key of one epoch opens the one before it, so a member
+    // who joined later (wrapped only the current key) reads the whole history.
+    let mut chains: Vec<&drusite_proto::ContainerKey> = keys
+        .iter()
+        .filter(|k| !k.chain.is_empty() && k.epoch > 1)
+        .collect();
+    chains.sort_by_key(|k| std::cmp::Reverse(k.epoch));
+    for k in chains {
+        let Ok(container) = Uuid::from_slice(&k.container) else {
+            continue;
+        };
         let epochs = c.keys.entry(container.to_string()).or_default();
-        if !k.chain.is_empty()
-            && k.epoch > 1
-            && let Ok(previous) =
-                drusite_e2ee::wrap::chain_open(&key, container.as_bytes(), k.epoch, &k.chain)
-        {
-            epochs.entry(k.epoch - 1).or_insert(*previous.as_bytes());
+        let Some(this) = epochs.get(&k.epoch).copied() else {
+            continue;
+        };
+        if epochs.contains_key(&(k.epoch - 1)) {
+            continue;
         }
-        epochs.insert(k.epoch, *key.as_bytes());
+        if let Ok(previous) = drusite_e2ee::wrap::chain_open(
+            &SymKey::from_bytes(this),
+            container.as_bytes(),
+            k.epoch,
+            &k.chain,
+        ) {
+            epochs.insert(k.epoch - 1, *previous.as_bytes());
+        }
     }
     for cert in certificates {
         let (Ok(device), Ok(user)) = (
@@ -1080,16 +1127,24 @@ pub(crate) fn accept(
         ) else {
             continue;
         };
-        // Other people's devices are checked against their account keys, which come with sharing
-        // (step 4 of the plan); until then only this account's own devices are known.
-        if user != held.user {
-            continue;
-        }
-        let Some(seeds) = versions.iter().find(|s| s.version == cert.account_version) else {
+        // This account's own devices are checked against its own keys; other people's against
+        // their account keys as this device trusts them (§3.6).
+        let signer = if user == held.user {
+            versions
+                .iter()
+                .find(|s| s.version == cert.account_version)
+                .map(|s| s.keys().signing.public())
+        } else {
+            c.people
+                .get(&Uuid::from_bytes(user).to_string())
+                .filter(|p| !p.changed)
+                .and_then(|p| p.signing.get(&cert.account_version))
+                .map(|k| SigningPublic(*k))
+        };
+        let Some(signer) = signer else {
             continue;
         };
-        if let Ok(checked) =
-            DeviceCertificate::verify(&cert.certificate, &seeds.keys().signing.public())
+        if let Ok(checked) = DeviceCertificate::verify(&cert.certificate, &signer)
             && checked.device == *device.as_bytes()
             && checked.user == user
         {
@@ -1278,5 +1333,343 @@ impl Sealer {
             }
         }
         None
+    }
+}
+
+/// Trusts someone's account keys as §3.6 says: on first use, then each later version only if
+/// signed by the one before. A change that isn't (a reset, or a server handing out its own key)
+/// marks them `changed` until someone accepts it.
+fn pin(c: &mut Containers, held: &Held, a: &drusite_proto::AccountKeys) {
+    let Ok(user) = <[u8; 16]>::try_from(a.user.as_slice()) else {
+        return;
+    };
+    if user == held.user {
+        // This account's own keys are this device's, not the server's say.
+        return;
+    }
+    let Ok(signing) = <[u8; 32]>::try_from(a.signing_public.as_slice()) else {
+        return;
+    };
+    let id = Uuid::from_bytes(user).to_string();
+    match c.people.get_mut(&id) {
+        None => {
+            // First use: trust what's offered, and every earlier version's signing key with it.
+            let mut p = Pinned {
+                version: a.version,
+                encryption: a.encryption_public.clone(),
+                ..Pinned::default()
+            };
+            for (i, k) in a.signing_history.iter().enumerate() {
+                if let (Ok(k), Ok(v)) = (<[u8; 32]>::try_from(k.as_slice()), u32::try_from(i + 1)) {
+                    p.signing.insert(v, k);
+                }
+            }
+            p.signing.insert(a.version, signing);
+            c.people.insert(id, p);
+        }
+        Some(p) if p.version == a.version => {
+            if p.signing.get(&a.version) != Some(&signing) || p.encryption != a.encryption_public {
+                p.changed = true;
+                p.offered = Some((a.version, signing, a.encryption_public.clone()));
+            }
+        }
+        Some(p) if a.version > p.version => {
+            // Follow each signed step from the version trusted.
+            let Some(start) = p.signing.get(&p.version).copied() else {
+                return;
+            };
+            let mut trusted = SigningPublic(start);
+            let mut from = p.version;
+            let mut learned = Vec::new();
+            let mut ok = true;
+            while from < a.version {
+                let step = usize::try_from(from)
+                    .ok()
+                    .and_then(|f| f.checked_sub(1))
+                    .and_then(|i| a.steps.get(i));
+                let Some(step) = step else {
+                    ok = false;
+                    break;
+                };
+                match KeyChange::verify(step, &trusted, &user, from) {
+                    Ok(change) => {
+                        trusted = change.new.signing;
+                        from = change.new.version;
+                        learned.push((from, trusted.0, change.new.encryption.as_bytes().to_vec()));
+                    }
+                    Err(_) => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if ok && trusted.0 == signing {
+                for (v, k, e) in learned {
+                    p.signing.insert(v, k);
+                    p.version = v;
+                    p.encryption = e;
+                }
+            } else {
+                p.changed = true;
+                p.offered = Some((a.version, signing, a.encryption_public.clone()));
+            }
+        }
+        // An older version than the one trusted: nothing new.
+        Some(_) => {}
+    }
+}
+
+/// The account encryption key this device trusts for someone, and its version, unless their
+/// keys changed in a way it couldn't follow.
+fn trusted_encryption(
+    c: &Containers,
+    held: &Held,
+    a: &drusite_proto::AccountKeys,
+) -> Option<(u32, EncryptionPublic)> {
+    let user = <[u8; 16]>::try_from(a.user.as_slice()).ok()?;
+    if user == held.user {
+        let mine = held.current.keys();
+        return (a.version == held.current.version
+            && a.encryption_public == mine.encryption.public().as_bytes())
+        .then(|| (held.current.version, mine.encryption.public().clone()));
+    }
+    let p = c.people.get(&Uuid::from_bytes(user).to_string())?;
+    if p.changed || p.version != a.version || p.encryption != a.encryption_public {
+        return None;
+    }
+    EncryptionPublic::from_bytes(&p.encryption)
+        .ok()
+        .map(|e| (p.version, e))
+}
+
+/// Does what the server asked of this device for an encrypted workspace's keys (§5.1, §5.5):
+/// wraps the current key to people waiting for it, or makes the next epoch for everyone who keeps
+/// access. Answers what to send. Leaves out anyone whose keys it can't trust; a rotation waits
+/// until it can trust everyone.
+pub(crate) fn key_work(
+    store: &mut Store,
+    work: &drusite_proto::KeyWork,
+) -> Result<Vec<drusite_proto::client_message::Body>, ApiError> {
+    use drusite_proto::client_message::Body;
+    let Some(held) = load::<Held>(store, HELD)? else {
+        return Ok(Vec::new());
+    };
+    let mut c = containers(store)?;
+    for a in work.waiting.iter().chain(work.keep.iter()) {
+        pin(&mut c, &held, a);
+    }
+    save(store, CONTAINERS, Some(&c))?;
+    let Ok(container) = Uuid::from_slice(&work.container) else {
+        return Ok(Vec::new());
+    };
+    let Some(current) = c
+        .keys
+        .get(&container.to_string())
+        .and_then(|e| e.get(&work.epoch))
+        .copied()
+    else {
+        return Ok(Vec::new());
+    };
+    let current = SymKey::from_bytes(current);
+    let wrap_for = |a: &drusite_proto::AccountKeys, epoch: u32, key: &SymKey| {
+        let (version, public) = trusted_encryption(&c, &held, a)?;
+        let user = <[u8; 16]>::try_from(a.user.as_slice()).ok()?;
+        let context =
+            drusite_e2ee::wrap::container_context(container.as_bytes(), epoch, &user, version);
+        let wrapped = wrap_key(
+            &public,
+            WrapPurpose::ContainerToMember,
+            &context,
+            key,
+            &mut OsRandom,
+        )
+        .ok()?;
+        Some(drusite_proto::ContainerKey {
+            container: container.as_bytes().to_vec(),
+            epoch,
+            account_version: version,
+            wrapped,
+            chain: Vec::new(),
+            user: a.user.clone(),
+        })
+    };
+    let mut out = Vec::new();
+    if work.rotate {
+        let next = work.epoch + 1;
+        let key = SymKey::generate(&mut OsRandom).map_err(crypto)?;
+        let wraps: Vec<_> = work.keep.iter().map(|a| wrap_for(a, next, &key)).collect();
+        if wraps.iter().any(Option::is_none) {
+            // Someone keeping access has keys this device can't trust: the rotation waits.
+            return Ok(Vec::new());
+        }
+        let chain = drusite_e2ee::wrap::chain_seal(
+            &key,
+            container.as_bytes(),
+            next,
+            &current,
+            &mut OsRandom,
+        )
+        .map_err(crypto)?;
+        out.push(Body::Rotate(drusite_proto::Rotate {
+            workspace: work.workspace.clone(),
+            container: work.container.clone(),
+            epoch: next,
+            chain,
+            keys: wraps.into_iter().flatten().collect(),
+        }));
+    } else {
+        let wraps: Vec<_> = work
+            .waiting
+            .iter()
+            .filter_map(|a| wrap_for(a, work.epoch, &current))
+            .collect();
+        if !wraps.is_empty() {
+            out.push(Body::ShareKeys(drusite_proto::ShareKeys {
+                workspace: work.workspace.clone(),
+                keys: wraps,
+            }));
+        }
+    }
+    Ok(out)
+}
+
+/// Everyone whose account keys this device knows, with their safety codes (§3.6).
+pub(crate) fn people(store: &Store) -> Result<Vec<crate::api::KeyedPerson>, ApiError> {
+    let c = containers(store)?;
+    let mut out: Vec<crate::api::KeyedPerson> = c
+        .people
+        .iter()
+        .filter_map(|(id, p)| {
+            let user = *Uuid::parse_str(id).ok()?.as_bytes();
+            let signing = match (&p.offered, p.changed) {
+                (Some((_, k, _)), true) => *k,
+                _ => *p.signing.get(&p.version)?,
+            };
+            Some(crate::api::KeyedPerson {
+                user: id.clone(),
+                safety_code: SigningPublic(signing).safety_code(&user),
+                changed: p.changed,
+                verified: p.verified && !p.changed,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.user.cmp(&b.user));
+    Ok(out)
+}
+
+/// Accepts someone's changed keys (after their new safety code was checked), and marks their
+/// code verified or not.
+pub(crate) fn trust(store: &mut Store, user: &str, verified: bool) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    let p = c
+        .people
+        .get_mut(user)
+        .ok_or_else(|| invalid("this device doesn't know that person's keys"))?;
+    if p.changed {
+        let (version, signing, encryption) = p
+            .offered
+            .take()
+            .ok_or_else(|| invalid("nothing to accept"))?;
+        p.version = version;
+        p.signing.insert(version, signing);
+        p.encryption = encryption;
+        p.changed = false;
+    }
+    p.verified = verified;
+    save(store, CONTAINERS, Some(&c))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    fn held() -> Held {
+        let a = AccountKeys::generate(&mut OsRandom).unwrap();
+        Held {
+            user: [1; 16],
+            device: [2; 16],
+            root: [3; 32],
+            current: Seeds::of(1, &a),
+            earlier: Vec::new(),
+            device_signing: [4; 32],
+            device_encryption: [5; 32],
+        }
+    }
+
+    fn offer(
+        user: [u8; 16],
+        versions: &[(AccountKeys, Option<Vec<u8>>)],
+    ) -> drusite_proto::AccountKeys {
+        let (last, _) = versions.last().unwrap();
+        drusite_proto::AccountKeys {
+            user: user.to_vec(),
+            version: u32::try_from(versions.len()).unwrap(),
+            signing_public: last.signing.public().0.to_vec(),
+            encryption_public: last.encryption.public().as_bytes().to_vec(),
+            steps: versions[1..]
+                .iter()
+                .map(|(_, s)| s.clone().unwrap_or_default())
+                .collect(),
+            signing_history: versions
+                .iter()
+                .map(|(k, _)| k.signing.public().0.to_vec())
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn trust_on_first_use_then_only_signed_changes() {
+        let me = held();
+        let alex = [9; 16];
+        let mut c = Containers::default();
+        let v1 = AccountKeys::generate(&mut OsRandom).unwrap();
+        pin(&mut c, &me, &offer(alex, &[(v1.clone(), None)]));
+        let id = Uuid::from_bytes(alex).to_string();
+        assert!(!c.people[&id].changed);
+
+        // A signed step (a lost device removed) is followed without a warning.
+        let v2 = AccountKeys::generate(&mut OsRandom).unwrap();
+        let step = KeyChange::sign(v2.public(alex, 2), &v1.signing).unwrap();
+        pin(
+            &mut c,
+            &me,
+            &offer(
+                alex,
+                &[(v1.clone(), None), (v2.clone(), Some(step.clone()))],
+            ),
+        );
+        assert_eq!(c.people[&id].version, 2);
+        assert!(!c.people[&id].changed);
+        assert!(
+            trusted_encryption(
+                &c,
+                &me,
+                &offer(
+                    alex,
+                    &[(v1.clone(), None), (v2.clone(), Some(step.clone()))]
+                )
+            )
+            .is_some()
+        );
+
+        // An unsigned one (a reset, or a server swapping in its own key) is flagged, and nothing
+        // is wrapped to it until it's accepted.
+        let v3 = AccountKeys::generate(&mut OsRandom).unwrap();
+        let reset = offer(
+            alex,
+            &[(v1.clone(), None), (v2.clone(), Some(step)), (v3, None)],
+        );
+        pin(&mut c, &me, &reset);
+        assert!(c.people[&id].changed);
+        assert!(trusted_encryption(&c, &me, &reset).is_none());
+
+        // The same version with another key is flagged too.
+        let mut c2 = Containers::default();
+        pin(&mut c2, &me, &offer(alex, &[(v1, None)]));
+        let other = AccountKeys::generate(&mut OsRandom).unwrap();
+        pin(&mut c2, &me, &offer(alex, &[(other, None)]));
+        assert!(c2.people[&id].changed);
     }
 }

@@ -31,8 +31,8 @@ const files = (dir) =>
     return statSync(path).isDirectory() ? files(path) : [path];
   });
 
-/** The encryption screens' chunk. */
-const SECURITY = /^security-[\w-]+\.js$/;
+/** The encryption screens' chunk, and the stubs that load each screen from it. */
+const SECURITY = /^(security|Security|Approvals|NewWorkspace|SafetyCodes)-[\w-]+\.js$/;
 
 const sizes = { wasm: 0, js: 0, canvas: 0, security: 0 };
 for (const path of files(root)) {

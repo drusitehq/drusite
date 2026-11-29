@@ -247,6 +247,26 @@ impl Connection {
             }
             Some(client_message::Body::Push(p)) => self.push(p).await,
             Some(client_message::Body::BadSnapshot(b)) => self.bad_snapshot(b).await,
+            Some(client_message::Body::ShareKeys(k)) => {
+                match super::keywork::share(&self.state, self.user, self.grant.0, &k).await {
+                    Ok(given) => {
+                        super::keywork::tell(&self.state, &given).await;
+                        Ok(())
+                    }
+                    // Not about a document: the device carries on syncing.
+                    Err(e) => self.send(&doc_error(&e, &[], 0)).await,
+                }
+            }
+            Some(client_message::Body::Rotate(r)) => {
+                match super::keywork::rotate(&self.state, self.user, self.grant.0, &r).await {
+                    // Everyone, this device included, reconnects to get the new key.
+                    Ok(members) => {
+                        super::keywork::tell(&self.state, &members).await;
+                        Ok(())
+                    }
+                    Err(e) => self.send(&doc_error(&e, &[], 0)).await,
+                }
+            }
             Some(client_message::Body::Ping(p)) => {
                 self.send(&ServerMessage::new(Body::Pong(Pong { nonce: p.nonce })))
                     .await
@@ -309,6 +329,30 @@ impl Connection {
                 compacted_seen: 0,
             },
         );
+        // An encrypted document: the container's keys first, if this connection hasn't had them
+        // (a new epoch since, or nothing to catch up on that would carry them).
+        if opened.encrypted && !self.sent_keys.contains(&opened.workspace) {
+            let keys = async {
+                let mut tx = self.state.db().as_user(self.user).await?;
+                let keys = super::sealed::keys_for(&mut tx, self.user, opened.workspace).await?;
+                tx.commit().await?;
+                Ok::<_, DocError>(keys)
+            }
+            .await;
+            match keys {
+                Ok(keys) => {
+                    self.sent_keys.insert(opened.workspace);
+                    self.send(&ServerMessage::new(Body::Updates(Updates {
+                        doc: s.doc.clone(),
+                        encrypted: true,
+                        keys,
+                        ..Updates::default()
+                    })))
+                    .await?;
+                }
+                Err(e) => tracing::error!(%doc, error = %e, "keys for an encrypted document"),
+            }
+        }
         // The catch-up includes the creating snapshot only if the device didn't send it.
         let skip = opened.created.then_some(self.origin);
         let head = self.deliver_from(doc, skip).await?;
@@ -323,7 +367,18 @@ impl Connection {
             encrypted: opened.encrypted,
             compact_wanted: false,
         })))
-        .await
+        .await?;
+        // An encrypted workspace's own document: any key work this device can do.
+        if opened.encrypted && doc == workspace {
+            match super::keywork::work_for(&self.state, self.user, workspace).await {
+                Ok(Some(work)) => self.send(&ServerMessage::new(Body::KeyWork(work))).await?,
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::error!(%workspace, error = %e, "key work for an encrypted workspace")
+                }
+            }
+        }
+        Ok(())
     }
 
     async fn push(&mut self, p: Push) -> anyhow::Result<()> {
@@ -559,6 +614,7 @@ impl Connection {
         let (encrypted, workspace) = (sub.encrypted, sub.workspace);
         let mut keys = Vec::new();
         let mut certificates = Vec::new();
+        let mut accounts = Vec::new();
         if encrypted {
             // The container keys first, then the certificates of whoever sealed these entries.
             let new_keys = !self.sent_keys.contains(&workspace);
@@ -573,19 +629,31 @@ impl Connection {
                 } else {
                     Vec::new()
                 };
-                let certs = super::sealed::certificates_for(&mut tx, &signers).await?;
                 tx.commit().await?;
-                Ok::<_, DocError>((keys, certs))
+                // Certificates and account keys are public keys, of people this reader shares the
+                // workspace with: read as the system (each person's own rows are otherwise theirs).
+                let mut sys = self.state.db().as_system().await?;
+                let certs = super::sealed::certificates_for(&mut sys, &signers).await?;
+                let mut users: Vec<Uuid> = certs
+                    .iter()
+                    .filter_map(|c| Uuid::from_slice(&c.user).ok())
+                    .collect();
+                users.sort_unstable();
+                users.dedup();
+                let accounts = super::keywork::account_keys(&mut sys, &users).await?;
+                sys.commit().await?;
+                Ok::<_, DocError>((keys, certs, accounts))
             }
             .await;
             match fetched {
-                Ok((k, c)) => {
+                Ok((k, c, a)) => {
                     if new_keys {
                         self.sent_keys.insert(workspace);
                     }
                     self.sent_certificates.extend(signers);
                     keys = k;
                     certificates = c;
+                    accounts = a;
                 }
                 Err(e) => {
                     tracing::error!(%doc, error = %e, "keys and certificates for an encrypted document")
@@ -600,6 +668,7 @@ impl Connection {
             keys,
             certificates,
             compacted: None,
+            accounts,
         })))
         .await
     }

@@ -275,6 +275,13 @@ impl Core {
                 crate::e2ee::forget(&mut self.store)?;
                 Ok(Response::Done)
             }
+            Command::E2eePeople => Ok(Response::E2eePeople {
+                people: crate::e2ee::people(&self.store)?,
+            }),
+            Command::E2eeTrust { user, verified } => {
+                crate::e2ee::trust(&mut self.store, &user, verified)?;
+                Ok(Response::Done)
+            }
             Command::E2eeCheckWord { word } => Ok(Response::E2eeWord {
                 known: crate::e2ee::is_word(&word),
             }),

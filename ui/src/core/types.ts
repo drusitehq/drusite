@@ -489,6 +489,16 @@ export type Command =
 { type: "e2eeRotate"; keys: string; remove: string[] } | 
 /**  Forgets every key this device holds. Answered with [`Response::Done`]. */
 { type: "e2eeForget" } | 
+/**
+ *  Everyone whose account keys this device knows, with safety codes. Answered with
+ *  [`Response::E2eePeople`].
+ */
+{ type: "e2eePeople" } | 
+/**
+ *  Accepts someone's changed keys, and marks their safety code verified or not. Answered
+ *  with [`Response::Done`].
+ */
+{ type: "e2eeTrust"; user: string; verified: boolean } | 
 /**  Whether a word is on the recovery key's list. Answered with [`Response::E2eeWord`]. */
 { type: "e2eeCheckWord"; word: string } | 
 /**
@@ -1092,6 +1102,20 @@ export type ImportReport = {
 	unresolved: string[],
 };
 
+/**  Someone whose account keys this device knows (docs/phase11.md §3.6), for safety codes. */
+export type KeyedPerson = {
+	user: string,
+	/**  Their safety code at the keys trusted (or, when `changed`, at the keys offered). */
+	safetyCode: string,
+	/**
+	 *  Their keys changed in a way this device couldn't follow: nothing is shared with them,
+	 *  and their devices' changes aren't applied, until this is accepted.
+	 */
+	changed: boolean,
+	/**  Marked as verified by comparing safety codes. */
+	verified: boolean,
+};
+
 /**  How a view lays its rows out. */
 export type Layout = "table" | "board" | "calendar" | "list" | "gallery";
 
@@ -1312,7 +1336,7 @@ safetyCode: string | null } |
 /**  A body to send to the server, as JSON text. */
 { type: "e2eeBody"; body: string } | 
 /**  The six-digit code to show, and (for the waiting device) the body to send. */
-{ type: "e2eeCode"; code: string; body: string | null } | { type: "e2eeWord"; known: boolean } | 
+{ type: "e2eeCode"; code: string; body: string | null } | { type: "e2eeWord"; known: boolean } | { type: "e2eePeople"; people: KeyedPerson[] } | 
 /**  The server's answer to [`Command::Api`], as JSON text. */
 { type: "api"; body: string } | { type: "version"; version: VersionView } | { type: "attachment"; kind: BlockKind } | 
 /**  A file, in base64. */

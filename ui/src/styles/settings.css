@@ -847,3 +847,9 @@ p.set-desc {
   font-weight: 500;
   word-spacing: 0.3em;
 }
+
+.safety-code.small {
+  display: block;
+  margin: var(--space-1) 0;
+  font-size: var(--text-md);
+}

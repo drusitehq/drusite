@@ -88,8 +88,22 @@ impl Device {
         let server = self.server.clone();
         let key = self.key.clone();
         let access = self.access.clone();
+        // As the apps' supervisor does: reconnect when the server ends the connection (it does
+        // when someone's access or keys change, so devices look again).
         self.task = Some(tokio::spawn(async move {
-            let _ = drusite_core::sync::net::run(core, &server, &access, &key, join, now()).await;
+            let mut join = join;
+            loop {
+                let _ = drusite_core::sync::net::run(
+                    Arc::clone(&core),
+                    &server,
+                    &access,
+                    &key,
+                    join.take(),
+                    now(),
+                )
+                .await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
         }));
     }
 
@@ -828,5 +842,189 @@ async fn a_device_compacts_an_encrypted_page_and_a_bad_snapshot_is_undone() {
     .unwrap();
     assert_eq!((snapshots, replaced), (0, 0));
     mac.disconnect();
+    phone.disconnect();
+}
+
+/// A browser signed in as `user`, for the join page.
+async fn browser(state: &AppState, user: UserId) -> String {
+    let cookie = drusite_server::auth::session::start(state, user, Method::Password)
+        .await
+        .unwrap();
+    cookie
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+async fn join(server: &Url, cookie: &str, link: &str) -> u16 {
+    let token = link.rsplit('/').next().unwrap();
+    let url = server.join(&format!("api/v1/join/{token}")).unwrap();
+    let response = reqwest::Client::new()
+        .post(url)
+        .header("cookie", cookie)
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    response.status().as_u16()
+}
+
+async fn safety_code(device: &Device) -> String {
+    match device.handle(Command::E2eeLocal) {
+        Response::E2ee { safety_code, .. } => safety_code.unwrap(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_gets_the_key_from_a_device_and_removing_them_replaces_it() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let sam = account(&server.state, "sam@example.com").await;
+    let alex = account(&server.state, "alex@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    let mut laptop = Device::new(&server, alex, "Laptop").await;
+    set_up(&laptop).await;
+
+    mac.handle(Command::CreateWorkspace {
+        name: "Team".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let page = mac.create_page("Plans");
+    mac.type_text(page, "launch on friday");
+    mac.connect(None);
+    eventually_db("the workspace on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
+                .bind(page.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    })
+    .await;
+
+    // Sam invites Alex; Alex joins. Sam's Mac, online, wraps the key to Alex by itself.
+    let (status, invited) = mac
+        .api(
+            "POST",
+            &format!("api/v1/workspaces/{ws}/invites"),
+            Some(json!({"emails": ["alex@example.com"], "role": "editor"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{invited}");
+    let link = invited[0]["link"].as_str().unwrap().to_owned();
+    let cookie = browser(&server.state, alex).await;
+    assert_eq!(join(&server.url, &cookie, &link).await, 200);
+    eventually_db("Alex's wrap", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM e2ee_container_keys WHERE container = $1 AND user_id = $2)",
+            )
+            .bind(ws.as_uuid())
+            .bind(alex.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    })
+    .await;
+
+    // Alex's laptop opens the workspace and reads it; their edits reach Sam, whose Mac checks
+    // the laptop's certificate against Alex's account key.
+    laptop.connect(Some(ws));
+    eventually("the page on Alex's laptop", || {
+        laptop.text(page).is_some_and(|t| t.contains("friday"))
+    })
+    .await;
+    laptop.type_text(page, " at noon");
+    eventually("Alex's edit on Sam's Mac", || {
+        mac.text(page).is_some_and(|t| t.contains("noon"))
+    })
+    .await;
+    assert_eq!(mac.quarantined() + laptop.quarantined(), 0);
+
+    // Each knows the other's safety code, and it's the one the other's own device shows.
+    let Response::E2eePeople { people } = mac.handle(Command::E2eePeople) else {
+        panic!()
+    };
+    let alex_on_mac = people.iter().find(|p| p.user == alex.to_string()).unwrap();
+    assert_eq!(alex_on_mac.safety_code, safety_code(&laptop).await);
+    assert!(!alex_on_mac.changed);
+
+    // Sam removes Alex: the key is replaced, for Sam only.
+    let (status, _) = mac
+        .api(
+            "DELETE",
+            &format!("api/v1/workspaces/{ws}/members/{alex}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, 200);
+    eventually_db("epoch 2", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM e2ee_container_epochs WHERE container = $1 AND epoch = 2",
+            )
+            .bind(ws.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+                == 1
+        }
+    })
+    .await;
+    let wrapped_to: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT user_id FROM e2ee_container_keys WHERE container = $1 AND epoch = 2",
+    )
+    .bind(ws.as_uuid())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(wrapped_to, vec![*sam.as_uuid()]);
+
+    // Sam keeps writing, under the new key.
+    mac.type_text(page, " sharp");
+    eventually_db("an entry at epoch 2", || {
+        let pool = pool.clone();
+        async move {
+            let rows: Vec<Vec<u8>> = sqlx::query_scalar(
+                "SELECT data FROM document_updates WHERE doc_id = $1 ORDER BY seq DESC LIMIT 1",
+            )
+            .bind(page.as_uuid())
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            rows.first().and_then(|d| {
+                drusite_e2ee::entry::ParsedEntry::parse(d)
+                    .ok()
+                    .map(|e| e.header.epoch)
+            }) == Some(2)
+        }
+    })
+    .await;
+    let mut phone = Device::new(&server, sam, "Phone").await;
+    approve(&mac, &phone).await;
+    phone.sync().await;
+    phone.connect(Some(ws));
+    eventually("all of it, both epochs, on Sam's phone", || {
+        phone
+            .text(page)
+            .is_some_and(|t| t.contains("friday at noon sharp"))
+    })
+    .await;
+    mac.disconnect();
+    laptop.disconnect();
     phone.disconnect();
 }

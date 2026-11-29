@@ -369,18 +369,20 @@ pub async fn bad_snapshot(
 /// A wrapped container key: container, epoch, account version, the wrap, and the epoch chain.
 type KeyRow = (Uuid, i32, i32, Vec<u8>, Vec<u8>);
 
-/// The container keys of `workspace` wrapped to `user`, every epoch.
+/// The container keys of `workspace` for `user`: their wraps, and every epoch's chain (with no
+/// wrap where they have none), so a key of one epoch opens all the ones before it.
 pub async fn keys_for(
     conn: &mut PgConnection,
     user: UserId,
     workspace: Uuid,
 ) -> Result<Vec<ContainerKey>, DocError> {
     let rows: Vec<KeyRow> = sqlx::query_as(
-        "SELECT k.container, k.epoch, k.account_version, k.wrapped, e.chain
-         FROM e2ee_container_keys k
-         JOIN e2ee_container_epochs e ON e.container = k.container AND e.epoch = k.epoch
-         WHERE k.workspace_id = $1 AND k.user_id = $2
-         ORDER BY k.container, k.epoch",
+        "SELECT e.container, e.epoch, coalesce(k.account_version, 0), coalesce(k.wrapped, ''), e.chain
+         FROM e2ee_container_epochs e
+         LEFT JOIN e2ee_container_keys k
+             ON k.container = e.container AND k.epoch = e.epoch AND k.user_id = $2
+         WHERE e.workspace_id = $1
+         ORDER BY e.container, e.epoch",
     )
     .bind(workspace)
     .bind(user.as_uuid())
@@ -394,6 +396,7 @@ pub async fn keys_for(
             account_version: u32::try_from(version).unwrap_or_default(),
             wrapped,
             chain,
+            user: Vec::new(),
         })
         .collect())
 }

@@ -19,7 +19,7 @@ pub enum DocKind {
 /// Anything a device sends.
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct ClientMessage {
-    #[prost(oneof = "client_message::Body", tags = "1, 2, 3, 4, 5")]
+    #[prost(oneof = "client_message::Body", tags = "1, 2, 3, 4, 5, 6, 7")]
     pub body: Option<client_message::Body>,
 }
 
@@ -38,13 +38,21 @@ pub mod client_message {
         /// knows the server had.
         #[prost(message, tag = "5")]
         BadSnapshot(super::BadSnapshot),
+        /// Protocol 2: a container's current key, wrapped to people waiting for it
+        /// ([`super::KeyWork::waiting`]).
+        #[prost(message, tag = "6")]
+        ShareKeys(super::ShareKeys),
+        /// Protocol 2: a container's next epoch, wrapped to everyone who keeps access
+        /// ([`super::KeyWork::rotate`]).
+        #[prost(message, tag = "7")]
+        Rotate(super::Rotate),
     }
 }
 
 /// Anything the server sends.
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct ServerMessage {
-    #[prost(oneof = "server_message::Body", tags = "1, 2, 3, 4, 5, 6")]
+    #[prost(oneof = "server_message::Body", tags = "1, 2, 3, 4, 5, 6, 7")]
     pub body: Option<server_message::Body>,
 }
 
@@ -63,6 +71,9 @@ pub mod server_message {
         Error(super::Error),
         #[prost(message, tag = "6")]
         Pong(super::Pong),
+        /// Protocol 2: key work this device can do for an encrypted workspace.
+        #[prost(message, tag = "7")]
+        KeyWork(super::KeyWork),
     }
 }
 
@@ -125,6 +136,78 @@ pub struct ContainerKey {
     /// The key of the epoch before, sealed by this one (empty for the first).
     #[prost(bytes = "vec", tag = "5")]
     pub chain: Vec<u8>,
+    /// Who it's wrapped to (16 bytes), when a device sends it for someone else.
+    #[prost(bytes = "vec", tag = "6")]
+    pub user: Vec<u8>,
+}
+
+/// A person's account public keys at their current version, and every signed step from their
+/// first version to it, so a device can follow them from whatever version it trusts.
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct AccountKeys {
+    #[prost(bytes = "vec", tag = "1")]
+    pub user: Vec<u8>,
+    #[prost(uint32, tag = "2")]
+    pub version: u32,
+    #[prost(bytes = "vec", tag = "3")]
+    pub signing_public: Vec<u8>,
+    #[prost(bytes = "vec", tag = "4")]
+    pub encryption_public: Vec<u8>,
+    /// Each later version's key change, signed by the version before it: `steps[i]` takes
+    /// version `i + 1` to `i + 2`. Empty where that version was a reset (unsigned).
+    #[prost(bytes = "vec", repeated, tag = "5")]
+    pub steps: Vec<Vec<u8>>,
+    /// The signing key of each version, from 1 (to check old certificates).
+    #[prost(bytes = "vec", repeated, tag = "6")]
+    pub signing_history: Vec<Vec<u8>>,
+}
+
+/// Work on an encrypted workspace's keys that this device can do (docs/phase11.md §5.1, §5.5).
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct KeyWork {
+    #[prost(bytes = "vec", tag = "1")]
+    pub workspace: Vec<u8>,
+    #[prost(bytes = "vec", tag = "2")]
+    pub container: Vec<u8>,
+    /// The container's current epoch.
+    #[prost(uint32, tag = "3")]
+    pub epoch: u32,
+    /// People with access who have no wrap of the current key yet.
+    #[prost(message, repeated, tag = "4")]
+    pub waiting: Vec<AccountKeys>,
+    /// The key is due to be replaced (someone lost access): make the next epoch for `keep`.
+    #[prost(bool, tag = "5")]
+    pub rotate: bool,
+    /// Everyone who keeps access, for a rotation.
+    #[prost(message, repeated, tag = "6")]
+    pub keep: Vec<AccountKeys>,
+}
+
+/// See [`client_message::Body::ShareKeys`].
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct ShareKeys {
+    #[prost(bytes = "vec", tag = "1")]
+    pub workspace: Vec<u8>,
+    #[prost(message, repeated, tag = "2")]
+    pub keys: Vec<ContainerKey>,
+}
+
+/// See [`client_message::Body::Rotate`].
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct Rotate {
+    #[prost(bytes = "vec", tag = "1")]
+    pub workspace: Vec<u8>,
+    #[prost(bytes = "vec", tag = "2")]
+    pub container: Vec<u8>,
+    /// The new epoch.
+    #[prost(uint32, tag = "3")]
+    pub epoch: u32,
+    /// The previous epoch's key, sealed by the new one.
+    #[prost(bytes = "vec", tag = "4")]
+    pub chain: Vec<u8>,
+    /// The new key, wrapped to each person who keeps access (with `user` set).
+    #[prost(message, repeated, tag = "5")]
+    pub keys: Vec<ContainerKey>,
 }
 
 /// A device's certificate, so another device can check what it signed.
@@ -227,6 +310,9 @@ pub struct Updates {
     /// Protocol 2: the log was compacted past what this device has.
     #[prost(message, optional, tag = "7")]
     pub compacted: Option<Compacted>,
+    /// Protocol 2: the account keys of the people whose devices' certificates are here.
+    #[prost(message, repeated, tag = "8")]
+    pub accounts: Vec<AccountKeys>,
 }
 
 /// Who a Loro peer of a document is: the person and the device or agent that pushed its

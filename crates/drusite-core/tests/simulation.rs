@@ -377,7 +377,11 @@ async fn serve_connection(
                         Vec::new()
                     }
                     // The simulated server has no encrypted documents.
-                    Some(client_message::Body::BadSnapshot(_)) => Vec::new(),
+                    Some(
+                        client_message::Body::BadSnapshot(_)
+                        | client_message::Body::ShareKeys(_)
+                        | client_message::Body::Rotate(_),
+                    ) => Vec::new(),
                     Some(client_message::Body::Ping(p)) => {
                         vec![ServerMessage::new(Body::Pong(drusite_proto::Pong { nonce: p.nonce }))]
                     }

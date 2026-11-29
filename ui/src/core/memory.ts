@@ -751,6 +751,8 @@ export class MemoryCore {
       case "e2eeForget":
         this.e2ee.forget();
         return { type: "done" };
+      case "e2eePeople":
+        return { type: "e2eePeople", people: [] };
       case "e2eeCheckWord":
         return { type: "e2eeWord", known: this.e2ee.isWord(command.word) };
       case "pageHistory":

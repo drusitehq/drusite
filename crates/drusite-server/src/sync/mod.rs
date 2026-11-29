@@ -8,6 +8,7 @@
 //! serve any device, and nothing is skipped or delivered out of order.
 
 mod connection;
+pub mod keywork;
 pub mod sealed;
 pub mod store;
 

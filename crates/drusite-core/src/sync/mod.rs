@@ -779,6 +779,11 @@ impl Core {
                 }
                 Ok(Vec::new())
             }
+            Some(Body::KeyWork(w)) => Ok(crate::e2ee::key_work(&mut self.store, &w)
+                .map_err(|e| Error::Corrupt(e.message))?
+                .into_iter()
+                .map(ClientMessage::new)
+                .collect()),
             Some(Body::Welcome(_) | Body::Pong(_)) | None => Ok(Vec::new()),
         }
     }
@@ -899,7 +904,7 @@ impl Core {
         let joining = self.sync.as_ref().and_then(|s| s.joining);
         let ws = joining.unwrap_or(*self.workspace.id().as_uuid());
         crate::e2ee::mark_encrypted(&mut self.store, &ws).map_err(|e| Error::Corrupt(e.message))?;
-        crate::e2ee::accept(&mut self.store, &u.keys, &u.certificates)
+        crate::e2ee::accept(&mut self.store, &u.keys, &u.certificates, &u.accounts)
             .map_err(|e| Error::Corrupt(e.message))?;
         let kind = self
             .sync
@@ -926,7 +931,11 @@ impl Core {
                     data,
                     snapshot: entry.snapshot,
                 }),
-                Err(_) => self.quarantined += 1,
+                // Not openable yet (the key or the signer's certificate hasn't come): stop here,
+                // without counting these as imported, so they come again once it has.
+                Err(crate::e2ee::OpenError::NoKey | crate::e2ee::OpenError::UnknownDevice) => break,
+                // Doesn't check out: never applied.
+                Err(crate::e2ee::OpenError::Bad(_)) => self.quarantined += 1,
             }
         }
         let mut out = Vec::new();
