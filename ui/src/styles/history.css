@@ -58,6 +58,9 @@
 
 .history-controls {
   display: flex;
+  /* With wider fonts (Linux's) the two don't fit side by side: the switch goes underneath,
+     rather than out under the version beside the list. */
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);

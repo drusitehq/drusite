@@ -96,7 +96,12 @@ test("a version can be named, and the list can show only named ones", async ({ p
   await page.keyboard.press("Enter");
   await expect(rows.last()).toContainText("The first one");
 
-  await dialog.getByRole("switch", { name: "Only named versions" }).click();
+  const only = dialog.getByRole("switch", { name: "Only named versions" });
+  // It stays in the list's column, whatever the fonts, not under the version beside it.
+  const list = await dialog.getByRole("complementary", { name: "Versions" }).boundingBox();
+  const box = await only.boundingBox();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(list!.x + list!.width);
+  await only.click();
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("The first one");
 });
