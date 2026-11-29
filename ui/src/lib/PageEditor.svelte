@@ -12,6 +12,7 @@
   import PhoneToolbar from "./PhoneToolbar.svelte";
   import Database from "./database/Database.svelte";
   import RowProperties from "./database/RowProperties.svelte";
+  import Outline from "./Outline.svelte";
 
   let {
     client,
@@ -42,11 +43,12 @@
   // svelte-ignore state_referenced_locally
   const id = page;
 
-  let mount: HTMLDivElement;
+  let mount = $state<HTMLDivElement>(null!);
   let editor: Editor | null = null;
   // The phone toolbar shows while the editor has the focus, on touch screens only.
   const touch = window.matchMedia?.("(pointer: coarse)").matches ?? false;
   let editorView = $state<Editor["view"] | null>(null);
+  let editorOpen = $state<Editor | null>(null);
   let focused = $state(false);
   /** The page's document hasn't come from the server yet. */
   let arriving = $state(false);
@@ -157,6 +159,7 @@
           arriving = false;
           editor = createEditor(mount, client, view, onerror, onselect);
           editorView = editor.view;
+          editorOpen = editor;
           // A new page starts in its title. Otherwise the cursor goes to the text, except on a
           // touch screen: there that would open the keyboard over a page just opened to read
           // (Notion's phone apps open a page without one).
@@ -182,6 +185,7 @@
       const e = editor;
       editor = null;
       editorView = null;
+      editorOpen = null;
       void (async () => {
         if (renaming !== undefined) {
           clearTimeout(renaming);
@@ -239,6 +243,9 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="page-tail" onmousedown={tailDown}></div>
 </article>
+{#if editorOpen && !isDatabase}
+  <Outline editor={editorOpen} body={mount} />
+{/if}
 {#if touch && focused && editorView}
   <PhoneToolbar view={editorView} />
 {/if}

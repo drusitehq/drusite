@@ -14,6 +14,8 @@
   import { openLayer, pushPage, replacePage, startHistory } from "./lib/back";
   import JournalViews from "./lib/JournalViews.svelte";
   import PageEditor from "./lib/PageEditor.svelte";
+  import OutlineSheet from "./lib/OutlineSheet.svelte";
+  import { outlineInMenu } from "./lib/outline-state.svelte";
   import PageTree from "./lib/PageTree.svelte";
   import SearchPalette from "./lib/Search.svelte";
   import SettingsSheet, { type Opening } from "./lib/Settings.svelte";
@@ -48,6 +50,7 @@
   let settingsAt = $state<Opening | null>(null);
   let showSearch = $state(false);
   let showTrash = $state(false);
+  let showOutline = $state(false);
   /**
    * Ask your notes: beside the open page when opened from it ("side", which asks about that page
    * and stays open across launches), or over the page from the sidebar and ⌘J ("overlay", which
@@ -436,6 +439,7 @@
 
   function pageActions(id: PageId): MenuItem[] {
     return [
+      ...(outlineInMenu() ? [{ label: "Outline", icon: "table-of-contents", run: () => (showOutline = true) } as MenuItem] : []),
       { label: "Add a page inside", icon: "plus", run: () => createPage(id) },
       {
         label: byId.get(id)?.published ? "Published to web" : "Share to web",
@@ -802,6 +806,9 @@
 {/if}
 {#if showSearch}
   <SearchPalette {client} {pages} onopen={openHit} onclose={() => (showSearch = false)} />
+{/if}
+{#if showOutline}
+  <OutlineSheet onclose={() => (showOutline = false)} />
 {/if}
 {#if showTrash}
   <TrashSheet {client} onrestore={select} onclose={() => (showTrash = false)} onerror={show} />

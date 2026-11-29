@@ -298,6 +298,16 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
   The form is a `--bg-subtle` panel of `.input`s and styled native selects (`.select-native`), since
   the editor's node views are plain DOM.
 - **Attachments**: images at radius 6. Files are a hairline card with a paperclip, the name and size.
+- **Page outline** (`lib/Outline.svelte`, `editor/outline.ts`): on a page with three or more
+  headings, a column of 2 px dashes by the right edge of the page area, 24 px under the top bar:
+  16, 12 and 8 px wide for H1–H3, `--text-3`, the heading you're reading `--text` and 2 px longer,
+  headings in a folded toggle or a hidden meeting tab at half opacity. Hover or focus opens a
+  240 px card (`--bg-elevated`, `--shadow-md`, radius 12, at most 70 vh) of the headings, indented
+  12 px a level, the current one `--accent-text`, folded ones `--text-3` with a `chevron-right`,
+  a hidden meeting tab's under its name. A click scrolls there and flashes the heading, unfolding
+  or switching tabs first. It needs 48 px clear beside the column; without it (and on phones) the
+  page's "…" has Outline (`table-of-contents`), a sheet of the same list. Settings → Appearance →
+  Show page outline turns it off on the device.
 - **Block handles** (drag to reorder, the ⋮⋮ menu) aren't drawn, because Drusite has no block
   reordering yet. When it does, they go 24 px left of the block, appear on hover, and are `--text-3`.
 

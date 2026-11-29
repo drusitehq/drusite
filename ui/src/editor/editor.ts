@@ -23,6 +23,8 @@ export const PAGE_LINK = "drusite:page/";
 export interface Editor {
   view: EditorView;
   sync: PageSync;
+  /** Calls `fn` after every change to the editor's state (text, folding, tabs). */
+  onupdate(fn: () => void): () => void;
   /** Sends anything still queued to the core, then tears the editor down. */
   close(): Promise<void>;
 }
@@ -35,6 +37,7 @@ export function createEditor(
   openPage?: (id: PageId) => void,
 ): Editor {
   const sync = new PageSync(client, page.id, onError);
+  const listeners = new Set<() => void>();
   const state = EditorState.create({
     doc: docNode(page.blocks),
     plugins: [slashMenu(), markdownShortcuts(), editorKeymap(), baseKeys(), history(), idPlugin, displayPlugin],
@@ -45,6 +48,7 @@ export function createEditor(
     clipboardParser,
     dispatchTransaction: (tr) => {
       sync.dispatch(tr);
+      for (const fn of listeners) fn();
       if (tr.getMeta(PICK_FILES)) pickFiles(view);
       const template = tr.getMeta(MAKE_DATABASE) as Template | undefined;
       if (template) makeDatabase(view, page.id, template).catch((e: unknown) => onError?.(e));
@@ -82,7 +86,12 @@ export function createEditor(
   return {
     view,
     sync,
+    onupdate(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
     async close() {
+      listeners.clear();
       await sync.flush();
       view.destroy();
     },

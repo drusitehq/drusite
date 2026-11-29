@@ -43,6 +43,7 @@
   import Modal from "./ui/Modal.svelte";
   import Select from "./ui/Select.svelte";
   import Switch from "./ui/Switch.svelte";
+  import { outline, setOutlineEnabled } from "./outline-state.svelte";
 
   let {
     client,
@@ -248,6 +249,13 @@
               ]}
               onchange={pickTheme}
             />
+          </div>
+          <div class="set-row">
+            <div class="set-row-text">
+              <label class="set-label" for="show-outline">Show page outline</label>
+              <span class="set-desc">A strip of dashes beside pages with three or more headings, to jump between them.</span>
+            </div>
+            <Switch id="show-outline" checked={outline.enabled} onchange={setOutlineEnabled} />
           </div>
         </div>
       {:else if current === "journal"}
