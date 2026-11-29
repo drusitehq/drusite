@@ -613,7 +613,13 @@ async fn page_response(
     };
     tx.commit().await?;
     crate::analytics::public_view(state, live.ws, target).await;
-    let blocks = Page::load_all(&doc.parts())?.blocks()?;
+    let loaded = Page::load_all(&doc.parts())?;
+    // A canvas shows its board; its blocks are only its shapes' text.
+    let (blocks, shapes) = if loaded.is_canvas() {
+        (Vec::new(), loaded.shapes()?)
+    } else {
+        (loaded.blocks()?, Vec::new())
+    };
     let Some(node) = site.nodes.get(&target) else {
         return Ok(None);
     };
@@ -660,6 +666,7 @@ async fn page_response(
             kind: node.kind,
             properties: &node.properties,
             blocks: &blocks,
+            shapes: &shapes,
             trail,
             subpages,
             url: &url,
