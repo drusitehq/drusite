@@ -11,6 +11,8 @@
 
 use std::io::Cursor;
 
+pub mod flac;
+
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::codecs::registry::CodecRegistry;
 use symphonia::core::common::Tier;
@@ -87,14 +89,16 @@ fn secs_to_samples(secs: f64) -> usize {
 
 /// A stream from any rate down (or up) to [`RATE`]: each output sample is the mean of the input
 /// samples it covers, which is enough of a low-pass for speech.
-struct Resampler {
+#[derive(Debug)]
+pub struct Resampler {
     step: f64,
     buf: Vec<f32>,
     pos: f64,
 }
 
 impl Resampler {
-    fn new(from: u32) -> Self {
+    /// From `from` samples a second to [`RATE`].
+    pub fn new(from: u32) -> Self {
         Self {
             step: f64::from(from.max(1)) / f64::from(RATE),
             buf: Vec::new(),
@@ -102,8 +106,9 @@ impl Resampler {
         }
     }
 
+    /// Adds mono samples (-1 to 1), and appends what they make at [`RATE`] to `out`.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    fn push(&mut self, input: &[f32], out: &mut Vec<i16>) {
+    pub fn push(&mut self, input: &[f32], out: &mut Vec<i16>) {
         self.buf.extend_from_slice(input);
         while self.pos + self.step <= usize_f64(self.buf.len()) {
             let from = self.pos.floor() as usize;
@@ -119,6 +124,35 @@ impl Resampler {
         self.buf.drain(..used);
         self.pos -= usize_f64(used);
     }
+}
+
+/// How long a recording is, in seconds, from its packets' lengths (nothing is decoded, so an
+/// hour takes a moment). A file cut short counts up to where it stops. `None` if it isn't audio.
+pub fn seconds(file: std::fs::File, extension: Option<&str>) -> Option<f64> {
+    let mut hint = Hint::new();
+    if let Some(e) = extension {
+        hint.with_extension(e);
+    }
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut reader = symphonia::default::get_probe()
+        .probe(
+            &hint,
+            mss,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .ok()?;
+    let track = reader.default_track(TrackType::Audio)?;
+    let id = track.id;
+    let rate = track.codec_params.as_ref()?.audio()?.sample_rate?;
+    let mut total = 0u64;
+    while let Ok(Some(packet)) = reader.next_packet() {
+        if packet.track_id == id {
+            total += packet.dur.get();
+        }
+    }
+    #[allow(clippy::cast_precision_loss)]
+    Some(total as f64 / f64::from(rate.max(1)))
 }
 
 /// A recording, read part by part.
