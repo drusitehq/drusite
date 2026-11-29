@@ -18,6 +18,9 @@ use crate::guard::Guard;
 use crate::layout::Layout;
 use crate::{Error, MARKER, Result};
 
+mod canvas;
+pub use canvas::ShapePatch;
+
 /// What an edit changed, so the editor redraws only that.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Patch {
@@ -27,11 +30,19 @@ pub struct Patch {
     pub removed: Vec<BlockId>,
     /// Whether the display order changed (blocks added, removed or moved).
     pub order_changed: bool,
+    /// On a canvas: shapes that are new or changed. Filled in by [`Page::import`] only.
+    pub shapes: Vec<drusite_model::ShapeId>,
+    /// On a canvas: shapes that are gone. Filled in by [`Page::import`] only.
+    pub shapes_removed: Vec<drusite_model::ShapeId>,
 }
 
 impl Patch {
     pub fn is_empty(&self) -> bool {
-        self.updated.is_empty() && self.removed.is_empty() && !self.order_changed
+        self.updated.is_empty()
+            && self.removed.is_empty()
+            && !self.order_changed
+            && self.shapes.is_empty()
+            && self.shapes_removed.is_empty()
     }
 }
 
@@ -124,10 +135,10 @@ impl Page {
             if schema == 0 {
                 return Err(not_page());
             }
-            if schema > SCHEMA_VERSION {
+            if schema > drusite_model::CANVAS_SCHEMA {
                 return Err(Error::NewerSchema {
                     found: schema,
-                    supported: SCHEMA_VERSION,
+                    supported: drusite_model::CANVAS_SCHEMA,
                 });
             }
             let id: PageId = attrs::get_str(&meta, "page")
@@ -435,6 +446,7 @@ impl Page {
                     updated: vec![id, new],
                     removed: vec![],
                     order_changed: true,
+                    ..Patch::default()
                 },
             ))
         })
@@ -458,6 +470,7 @@ impl Page {
                         updated: vec![new],
                         removed: vec![],
                         order_changed: true,
+                        ..Patch::default()
                     },
                 ))
             }
@@ -502,6 +515,7 @@ impl Page {
                         updated,
                         removed: vec![id],
                         order_changed: true,
+                        ..Patch::default()
                     },
                 ));
             }
@@ -619,6 +633,15 @@ impl Page {
 
     /// Applies changes made elsewhere (another device, or the saved log).
     pub fn import(&mut self, bytes: &[u8]) -> Result<Patch> {
+        let shapes_before = self.shape_snapshot();
+        let mut patch = self.import_blocks(bytes)?;
+        if self.is_canvas() || !shapes_before.is_empty() {
+            canvas::diff_shapes(self, &shapes_before, &mut patch);
+        }
+        Ok(patch)
+    }
+
+    fn import_blocks(&mut self, bytes: &[u8]) -> Result<Patch> {
         let inner = &mut self.inner;
         let result = self.guard.run(|| {
             let before: Vec<Block> = inner
@@ -933,6 +956,7 @@ impl Inner {
                 .filter(|id| !now.contains_key(id))
                 .collect(),
             order_changed: before.display_iter().ne(after.display_iter()),
+            ..Patch::default()
         })
     }
 }

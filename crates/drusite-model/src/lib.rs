@@ -13,10 +13,12 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use uuid::Uuid;
 
+pub mod canvas;
 pub mod database;
 pub mod journal;
 pub mod meeting;
 pub mod search;
+pub use canvas::CANVAS_SCHEMA;
 pub use journal::{
     Comparison, Condition, Day, DayError, Mood, PageKind, PageQuery, Property, PropertyValue, Sort,
 };
@@ -86,6 +88,10 @@ id_type!(
 id_type!(
     /// A workspace: one page tree and the pages in it.
     WorkspaceId
+);
+id_type!(
+    /// A shape on a canvas.
+    ShapeId
 );
 id_type!(
     /// An account on a Drusite server.
@@ -184,6 +190,18 @@ pub enum BlockKind {
     MeetingSection {
         part: MeetingPart,
     },
+    /// A canvas shown inside the page: `canvas` is a subpage of kind [`PageKind::Canvas`],
+    /// shown whole or fitted to one of its frames, `height` pixels tall. No text of its own.
+    Canvas {
+        canvas: PageId,
+        frame: Option<ShapeId>,
+        height: u16,
+    },
+    /// The text of one shape on a canvas: a note's, a label. Only canvases have these, and the
+    /// canvas shows them in their shapes, not as blocks.
+    CanvasText {
+        shape: ShapeId,
+    },
 }
 
 /// The tabs of a meeting's notes.
@@ -237,6 +255,8 @@ impl BlockKind {
             Self::Database { .. } => "database",
             Self::Attachment { .. } => "attachment",
             Self::MeetingSection { .. } => "meetingSection",
+            Self::Canvas { .. } => "canvas",
+            Self::CanvasText { .. } => "canvasText",
         }
     }
 }

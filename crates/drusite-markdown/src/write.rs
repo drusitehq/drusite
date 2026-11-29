@@ -55,6 +55,8 @@ pub(crate) const CALLOUTS: &[(&str, &str)] = &[
 pub(crate) const QUERY_LANG: &str = "drusite-query";
 /// The fence an inline database block is written in: `database: <id>`, and `view: <id>`.
 pub(crate) const DATABASE_LANG: &str = "drusite-database";
+/// The fence a canvas block is written in: `canvas: <id>`, `frame: <id>` and `height: <px>`.
+pub(crate) const CANVAS_LANG: &str = "drusite-canvas";
 
 pub(crate) fn write_blocks(blocks: &[Block], r: &dyn Resolver) -> String {
     let mut lines: Vec<String> = Vec::new();
@@ -160,6 +162,21 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
             }
             (id_line(fenced(DATABASE_LANG, &body)), None)
         }
+        BlockKind::Canvas {
+            canvas,
+            frame,
+            height,
+        } => {
+            let mut body = format!("canvas: {canvas}");
+            if let Some(f) = frame {
+                body.push_str(&format!("\nframe: {f}"));
+            }
+            body.push_str(&format!("\nheight: {height}"));
+            (id_line(fenced(CANVAS_LANG, &body)), None)
+        }
+        // A shape's text, on a canvas's (read-only) page: its text as a paragraph.
+        BlockKind::CanvasText { .. } if text.is_empty() => (vec![format!("<!-- ^{id} -->")], None),
+        BlockKind::CanvasText { .. } => (vec![with_id("")], None),
         BlockKind::Divider => (id_line(vec!["---".to_owned()]), None),
         BlockKind::Attachment { blob, name, .. } => {
             let caption: String = b

@@ -86,6 +86,19 @@ pub(crate) fn write_kind(map: &LoroMap, kind: &BlockKind) -> LoroResult<()> {
             map.insert("size", i64::from(*size))
         }
         BlockKind::MeetingSection { part } => map.insert("part", part.name()),
+        BlockKind::Canvas {
+            canvas,
+            frame,
+            height,
+        } => {
+            map.insert("canvas", canvas.to_string())?;
+            match frame {
+                Some(f) => map.insert("frame", f.to_string())?,
+                None => map.delete("frame")?,
+            }
+            map.insert("height", i64::from(*height))
+        }
+        BlockKind::CanvasText { shape } => map.insert("shape", shape.to_string()),
         BlockKind::Paragraph
         | BlockKind::Bulleted
         | BlockKind::Numbered
@@ -141,6 +154,18 @@ pub(crate) fn read_kind(map: Option<&LoroMap>) -> BlockKind {
                 None => BlockKind::Paragraph,
             }
         }
+        Some("canvas") => match get_str(map, "canvas").and_then(|c| c.parse().ok()) {
+            Some(canvas) => BlockKind::Canvas {
+                canvas,
+                frame: get_str(map, "frame").and_then(|f| f.parse().ok()),
+                height: u16::try_from(get_int(map, "height").clamp(200, 1200)).unwrap_or(360),
+            },
+            None => BlockKind::Paragraph,
+        },
+        Some("canvasText") => match get_str(map, "shape").and_then(|s| s.parse().ok()) {
+            Some(shape) => BlockKind::CanvasText { shape },
+            None => BlockKind::Paragraph,
+        },
         _ => BlockKind::Paragraph,
     }
 }

@@ -343,6 +343,8 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
         // `nodes`, never here.
         BlockKind::Query { .. }
         | BlockKind::Database { .. }
+        | BlockKind::Canvas { .. }
+        | BlockKind::CanvasText { .. }
         | BlockKind::Bulleted
         | BlockKind::Numbered
         | BlockKind::Todo { .. } => nested(out, &n.children, links, depth),
