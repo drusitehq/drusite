@@ -1,6 +1,7 @@
 # Phase 9: page outline, version history, workspaces, and updates & analytics
 
-**Status: plan, for approval. Nothing here is built yet.**
+**Status: plan, for approval. Nothing here is built yet. Everything below is built in one go, on
+one branch and one PR.**
 
 Four pieces of work:
 
@@ -8,7 +9,8 @@ Four pieces of work:
    a list of headings you can jump to.
 2. **Version history** for every page, database row and database: who changed what and when, the
    changes highlighted, named versions, and restore as a new edit.
-3. **Workspaces**: several per account (Personal, Work), and sharing a workspace with other people.
+3. **Workspaces**: several per account (Personal, Work), sharing a workspace with other people,
+   private pages inside it, and sharing a single page with anyone, guests included.
 4. **Updates & analytics**: a side panel with a feed of changes, a views chart, and who viewed and
    edited the page.
 
@@ -309,9 +311,8 @@ in §5 instead of pretending otherwise.
 
 ## 3. Workspaces
 
-There are two meanings, and you choose (open question 1). The recommendation is **both, with (a)
-first**, because (b) without (a) means everything you share and everything private sit in one
-workspace, and every member sees every page (§3.2.6).
+All of it is in this plan: (a) several workspaces per account, (b) sharing a workspace with other
+people, and private pages and single-page sharing inside a workspace (§3.4).
 
 ### 3.1 (a) Several workspaces per account
 
@@ -459,15 +460,116 @@ and when they joined. Its button is **Invite people**:
 
 #### 3.2.6 Whole workspaces, single pages, and publish to web
 
-- **This plan shares whole workspaces only.** Every member sees every page in it, including the
-  journal. The workspace document holds the whole tree and every title, so a page-only guest would
-  need the server to cut a separate, filtered tree for them. That's a bigger change, and it's under
-  §8.
-- The invite screen says so: "Everyone in Work sees every page in it. Keep private notes in another
-  workspace." The first time you invite someone to a workspace that has a journal, it warns: "Work
-  has a journal. People you invite will be able to read it."
-- **Publish to web** (Phase 5) is unchanged: a read-only link for anyone, with no account. It's the
-  way to show one page to someone outside the workspace.
+- A page is either **shared with the workspace** (every member sees it, as above) or
+  **restricted**: private to you, or shared with chosen people, who can be members or **guests**
+  from outside the workspace. §3.4 covers how.
+- The invite screen says: "Everyone in Work sees every page in the Workspace section. Pages in
+  Private, and pages shared only with some people, stay with them." The first time you invite
+  someone to a workspace whose journal is shared, it asks: "Work's journal is shared with the
+  workspace. Make it private first?" with **Make private** and **Keep shared**.
+- **Publish to web** (Phase 5) is unchanged: a read-only link for anyone, with no account.
+
+### 3.4 Private pages and sharing a single page
+
+#### 3.4.1 What you see
+
+- The sidebar gets three sections, as in Notion: **Workspace** (pages every member sees),
+  **Private** (pages only you see) and **Shared with me** (pages someone gave you, in a workspace
+  you aren't a member of, or restricted pages of one you are). Sections with nothing in them are
+  hidden. In a workspace with only you, Workspace and Private both show, so private pages stay
+  private if you invite people later.
+- **Share** in the top bar (today it's only Publish to web) gets two tabs: **Invite** and
+  **Publish**. Invite lists who has access to this page:
+  - "Everyone in Work · Can edit" (or "Only people listed", for a restricted page);
+  - each person added, with **Can edit** or **Can view**, and Remove;
+  - an email field and **Invite**. A member is added at once. Someone outside the workspace becomes a
+    **guest**: they get a link like a workspace invite (§3.2.2), valid 7 days, for that email.
+- **Moving a page** between Workspace and Private is a drag in the sidebar, or "…" › **Move to
+  Private** / **Move to Workspace**. Moving to Workspace asks first: "Everyone in Work will see this
+  page and the 4 pages inside it."
+- Subpages inherit their parent's access. A subpage can have more people than its parent, never
+  fewer, as in Notion. Removing someone from a page removes them from the pages inside it.
+- A **lock** in `--text-3` after a restricted page's title in the tree, and a line under the
+  breadcrumb: "Only you can see this page" or "Shared with Sam and 2 others".
+
+#### 3.4.2 How it works
+
+The workspace document can't carry these pages, because every member syncs all of it (§3.2.6). So:
+
+- **The workspace document** keeps only Workspace pages, as today.
+- **A restricted tree**, one per workspace, a new document kind kept **only on the server**. It
+  holds the entries (title, properties, children, database columns and values, named versions) of
+  every restricted page, with the same layout as the workspace document.
+- **A view document** per person per workspace, also a new kind. The server builds it for each
+  person from the restricted tree: just the entries they may see, with their place under "Private"
+  or "Shared with me". A person's devices sync their own view document like any other.
+- **Edits go both ways through the server.** When the restricted tree changes, the server writes
+  the change into each affected view document. When a person edits their view document (renames
+  a shared page, sets a property), the server checks they may, writes it into the restricted tree
+  under their name, and from there into everyone else's view. This is the same kind of mirroring
+  the server already does for publish state. Each fact is a separate key, as in the workspace
+  document, so two people changing different things both keep theirs, and the same thing keeps the
+  last writer's. Offline edits to a view merge when the device next syncs.
+- **Page documents** (the text) don't change. The server keeps a `page_access` table (page, person
+  or "workspace", role) and checks it on every subscription, push, search and Ask. A device only
+  ever receives the pages it may see.
+- **Moving a page** between Workspace and Private moves its entry from one tree to the other: the
+  server deletes it in one and writes it in the other, in one transaction, keeping its ID, so
+  links, history and page documents stay as they are. The page's history (§2) joins both trees'
+  entries, so it continues across the move.
+
+#### 3.4.3 Guests
+
+- A guest needs an account on the server, made from the invite as in §3.2.3. They see only what's
+  shared with them, under **Shared with me**, grouped by workspace. A guest isn't in the
+  workspace's member list or switcher; their switcher shows "Shared with me" as an entry of its own.
+- What a guest can do follows **Can edit** or **Can view** on that page:
+
+| | Guest, can edit | Guest, can view |
+|---|---|---|
+| Read the page and pages inside it | Yes | Yes |
+| Edit, add pages inside | Yes | No |
+| Version history of that page, restore | Yes | No |
+| Share it further | No | No |
+| Publish to web | No | No |
+| Search and Ask | Only over pages shared with them | Same |
+| Analytics | Views chart only | Views chart only |
+| Connect an agent | Only to what's shared with them, at their access | Read-only |
+
+- **Links and blocks pointing elsewhere**: a link to a page the reader can't see shows as a grey
+  chip, "No access", without its title. A query block or inline database lists only the rows the
+  reader can see. A backlink from a page they can't see isn't shown.
+- Owners can turn guests off for a workspace (Settings → Members, **Allow guests**, on by default),
+  and the server's owner for the whole server (`[workspaces] guests = false`). Members gets a
+  **Guests** list with what each guest can reach, and Remove.
+
+#### 3.4.4 Losing access
+
+The same as removal (§3.2.4), page by page: the server deletes the entries from the person's view
+document at once and refuses the page documents. Their devices delete those pages' local copies at
+their next sync. A device that stays offline keeps what it had.
+
+#### 3.4.5 Members with restricted pages, and the other features
+
+- **Search, Ask, agents, Markdown folder**: each covers what that person can see. A Markdown
+  folder writes private pages under `Private/` and pages shared with you under `Shared with me/`.
+- **History** of a restricted page is visible to those who can edit it.
+- **Updates, "All pages"** lists only pages the reader can see.
+- **Analytics** viewers lists only people who can see the page.
+- **Journal and Meetings**: each can be moved to Private like any page. A new journal or Meetings
+  database starts in **Private** in a workspace with other members, and in **Workspace** when you're
+  alone.
+- **Notion import** puts imported pages in Private when the workspace has other members, and asks
+  otherwise. Notion's own sharing settings aren't in its export, so they don't come across.
+
+#### 3.4.6 Sync and security changes
+
+- `documents.kind` gains `restricted` and `view`. A `restricted` document is never sent to any
+  device. A `view` document is sent only to its own person.
+- `page_access` gets row-level security: a page is readable by a person only if the workspace
+  shares it, or a row names them. Cedar checks the same rule first.
+- New protocol reason `NoAccess` for a page subscription the person may no longer have.
+- A guest's grants and agent tokens are limited to their view document and the pages in it.
 
 ### 3.3 Migrating what exists
 
@@ -612,6 +714,7 @@ links.
 | Workspace switcher | Top of the sidebar, ⌘⇧1–9 | Top of the drawer, bottom sheet | Top of the sidebar |
 | Markdown folder per workspace | Yes | No folders on phones, as today | No folders, as today |
 | Invites, Members | Settings → Members | Same, full screen | Same |
+| Private, Shared with me, page Invite | Sidebar sections; Share › Invite popover | Drawer sections; Share sheet from "…" | As desktop |
 | Views reported | Yes, queued offline | Yes, queued offline | Yes, queued offline |
 
 **What a viewer can technically read.** A viewer's device holds the documents, with their
@@ -624,22 +727,22 @@ workspace with them.
 
 ## 6. Order and dependencies
 
-The suggestion was outline, then workspaces, then history, then updates & analytics. **The code
-says to move history before workspaces**:
+**One branch, one PR.** Inside it, the work is built in this order, because each step uses the one
+before:
 
-1. **Outline.** It touches only the UI and depends on nothing.
-2. **Version history.** It starts recording time and authors (§2.9). Every edit made before it ships
-   has no time or name, permanently, so it should start as early as possible. It doesn't need
-   workspaces: the roles it checks (owner, editor, viewer) already exist on the server, and with one
-   person everyone is the owner.
-3. **Workspaces (a), then (b).** They move the device's store and change sync. They're easier once
-   history is recorded, because the migration then carries history with names in it, and (b)'s
-   removal of a member is easy to test against a history that names them.
-4. **Updates & analytics.** Updates is a view of history. Analytics' viewers only mean something
-   with (b).
+1. **Outline.** Only the UI; depends on nothing.
+2. **Version history.** It starts recording time and authors (§2.9). Every edit made before it has
+   no time or name, permanently, so it goes first among the data changes. The roles it checks
+   already exist on the server.
+3. **Several workspaces (a).** Moves the device's store and puts several workspaces on one
+   connection.
+4. **Sharing a workspace (b).** Invites, roles, removal.
+5. **Private pages and single-page sharing (§3.4).** The restricted tree, view documents,
+   `page_access` and guests. It needs (b)'s invites and removal.
+6. **Updates & analytics.** Updates reads history; analytics' viewers need members and page access.
 
-Each is one PR, five in all (workspaces is two). 1 and 2 can be built at the same time. 4 needs 2
-and is better after 3(b).
+The PR description will list these as sections, each with its own tests, so it can be reviewed a
+part at a time even though it lands at once.
 
 ---
 
@@ -652,6 +755,7 @@ and is better after 3(b).
 | Peer register | Server tests on Postgres: pushes record user and grant, compaction keeps the register, a peer already held by someone else is refused, the server's time wins for a live push with a wrong clock and the device's for an offline one, viewers are refused peer names. |
 | **Sync simulation** (`drusite-core/tests/simulation.rs`, turmoil) | Added cases: two people editing offline, then syncing, each change attributed correctly; a restore made while another device edits the same block, with nothing typed lost; a member removed while their device is partitioned, which deletes its copy on reconnect and has its later pushes refused; a viewer's pushes refused; views queued offline and sent with their original times; several workspaces on one connection, with only the open one live. |
 | Size | A test that builds pages from synthetic text (heavy editing, a long transcript, a large database) and checks history's size against a budget set in the PR (§2.8). |
+| Private pages and guests | Server and simulation tests: a restricted page never reaches a device that may not see it (by sync, search, Ask, agents or a link's title); edits to a view document reach the restricted tree and every other view, attributed right, including from offline devices; a page moved between Workspace and Private keeps its ID, links and history; access removed while a device is offline deletes the copy on reconnect; a guest's search and Ask see only their pages; subpages can add people but not remove them. |
 | Workspaces on the server | Invites (once only, expiry, email must match, OIDC verified-email check, `invites_create_accounts` off), roles against every route, the last-owner rule, scheduled deletion and Restore, row-level security on the new tables. |
 | Device migration | The store moves to `workspaces/<id>/`, with a crash injected between steps; `Join::Conflict` becomes "Add as a workspace". In the browser, the same in OPFS. |
 | Analytics | The 5-second and 30-minute rules, opt-out deleting rows at once, public views storing nothing but a count, `keep_days` pruning, `enabled = false` deleting the stored rows. |
@@ -665,8 +769,6 @@ No real notes, Notion data or real people's addresses go into the repository. Te
 
 ## 8. Not in this plan
 
-- Sharing a single page with someone outside the workspace (guests), and private pages inside a
-  shared workspace. Both need the server to give each person a filtered tree (§3.2.6).
 - Live presence: others' cursors and who's on the page now.
 - Comments and suggested edits, and with them comments in Updates.
 - Notifications, an inbox, and "Notify me".
@@ -678,13 +780,10 @@ No real notes, Notion data or real people's addresses go into the repository. Te
 
 ## 9. Open questions
 
-1. **Which workspaces?** (a) several per account, (b) sharing with others, or both. *Recommend both,
-   (a) first.* (b) alone puts everything you share and everything private in one workspace, visible
-   to every member. (a) alone is useful by itself: Personal and Work, separate searches and
-   folders, and the end of the `Join::Conflict` dead end.
-2. **Order**: *recommend outline, history, workspaces (a) then (b), updates & analytics* (§6),
-   moving history ahead of workspaces so that times and names start being recorded as soon as
-   possible.
+1. **Order inside the PR**: *recommend outline, history, workspaces (a), (b), private pages and
+   guests, then updates & analytics* (§6), so that times and names start being recorded first.
+2. **Guests on by default**: *recommend on* (Settings → Members, Allow guests), with the server
+   setting `[workspaces] guests` to turn them off for a whole server.
 3. **Who can see history**: *recommend owners and editors only* (§2.11). Notion does the same. The
    alternative is to let viewers see history without restore, which shows them text that was
    deleted before they were invited.
