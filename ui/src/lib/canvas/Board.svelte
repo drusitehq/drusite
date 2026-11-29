@@ -1388,7 +1388,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
-  class="board"
+  class="canvas-board"
   class:phone
   bind:this={host}
   role="region"
@@ -1419,7 +1419,7 @@
 >
   <canvas
     bind:this={surface}
-    class="board-surface"
+    class="canvas-surface"
     width={Math.round(width * dpr)}
     height={Math.round(height * dpr)}
     style:width="{width}px"
@@ -1428,24 +1428,24 @@
   ></canvas>
 
   <!-- Text, laid out in board units under one transform, so panning moves one layer. -->
-  <div class="board-text" style:transform="translate({-camera.x * camera.zoom}px, {-camera.y * camera.zoom}px) scale({camera.zoom})" aria-hidden="true">
+  <div class="canvas-text" style:transform="translate({-camera.x * camera.zoom}px, {-camera.y * camera.zoom}px) scale({camera.zoom})" aria-hidden="true">
     {#each texts as s (s.id)}
       {@const b = textBox(s)}
       {#if s.kind === "page"}
         {@const t = s.page ? pageTitle(s.page) : null}
-        <div class="board-card" style:left="{b.x}px" style:top="{b.y}px" style:width="{b.w}px" style:height="{b.h}px">
+        <div class="canvas-card" style:left="{b.x}px" style:top="{b.y}px" style:width="{b.w}px" style:height="{b.h}px">
           {#if t !== null}
-            <div class="board-card-title"><Icon name="file-text" size={16} /> {t || "Untitled"}</div>
+            <div class="canvas-card-title"><Icon name="file-text" size={16} /> {t || "Untitled"}</div>
             {#if camera.zoom >= 0.4}
               {#each excerpts[s.page!] ?? [] as line, i (i)}<p>{line}</p>{/each}
             {/if}
           {:else}
-            <div class="board-card-title muted"><Icon name="lock" size={16} /> No access</div>
+            <div class="canvas-card-title muted"><Icon name="lock" size={16} /> No access</div>
           {/if}
         </div>
       {:else if editing !== s.id}
         <div
-          class="board-label kind-{s.kind}"
+          class="canvas-label kind-{s.kind}"
           class:center={s.kind !== "text" && s.kind !== "note"}
           style:left="{b.x}px"
           style:top="{b.y}px"
@@ -1465,7 +1465,7 @@
       {@const b = textBox(s)}
       <textarea
         bind:this={editor}
-        class="board-editor kind-{s.kind}"
+        class="canvas-editor kind-{s.kind}"
         style:left="{b.x}px"
         style:top="{b.y}px"
         style:width="{b.w}px"
@@ -1484,7 +1484,7 @@
   </div>
 
   {#each handles as { h, at }, i (i)}
-    <div class="board-handle" class:rotate={h.kind === "rotate"} class:end={h.kind === "end"} style:left="{at.x}px" style:top="{at.y}px" aria-hidden="true"></div>
+    <div class="canvas-handle" class:rotate={h.kind === "rotate"} class:end={h.kind === "end"} style:left="{at.x}px" style:top="{at.y}px" aria-hidden="true"></div>
   {/each}
 
   <!-- For screen readers: the board as a list, in reading order. -->
@@ -1499,11 +1499,11 @@
 <input bind:this={filePicker} type="file" accept="image/*" multiple hidden onchange={picked} />
 
 {#if !readOnly}
-  <div class="board-toolbar" role="toolbar" aria-label="Canvas tools" class:phone>
+  <div class="canvas-toolbar" role="toolbar" aria-label="Canvas tools" class:phone>
     {#each mainTools as t (t.tool)}
       <button
         type="button"
-        class="board-tool"
+        class="canvas-tool"
         class:on={tool === t.tool}
         aria-pressed={tool === t.tool}
         aria-label={t.label}
@@ -1512,29 +1512,29 @@
       >
     {/each}
     {#if moreTools.length}
-      <button type="button" class="board-tool" aria-label="More tools" onclick={(e) => (moreAt = e.currentTarget)}><Icon name="plus" size={20} /></button>
+      <button type="button" class="canvas-tool" aria-label="More tools" onclick={(e) => (moreAt = e.currentTarget)}><Icon name="plus" size={20} /></button>
     {/if}
   </div>
 {/if}
 
-<div class="board-zoom" class:phone>
+<div class="canvas-zoom" class:phone>
   {#if !readOnly}
-    <button type="button" class="board-tool" aria-label="Undo" title="Undo (⌘Z)" disabled={!doc.canUndo} onclick={() => (selected = new Set(doc.undo()))}><Icon name="undo-2" /></button>
-    <button type="button" class="board-tool" aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!doc.canRedo} onclick={() => (selected = new Set(doc.redo()))}><Icon name="redo-2" /></button>
+    <button type="button" class="canvas-tool" aria-label="Undo" title="Undo (⌘Z)" disabled={!doc.canUndo} onclick={() => (selected = new Set(doc.undo()))}><Icon name="undo-2" /></button>
+    <button type="button" class="canvas-tool" aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!doc.canRedo} onclick={() => (selected = new Set(doc.redo()))}><Icon name="redo-2" /></button>
   {/if}
-  <button type="button" class="board-tool" aria-label="Zoom out" onclick={() => zoomBy(0.8)}><Icon name="zoom-out" /></button>
-  <button type="button" class="board-zoom-level" aria-label="Zoom to 100%" onclick={() => (camera = zoomAt(camera, 1, { x: width / 2, y: height / 2 }))}>{zoomLabel}</button>
-  <button type="button" class="board-tool" aria-label="Zoom in" onclick={() => zoomBy(1.25)}><Icon name="zoom-in" /></button>
-  <button type="button" class="board-tool" aria-label="Canvas options" onclick={(e) => (menuAt = e.currentTarget)}><Icon name="ellipsis" /></button>
+  <button type="button" class="canvas-tool" aria-label="Zoom out" onclick={() => zoomBy(0.8)}><Icon name="zoom-out" /></button>
+  <button type="button" class="canvas-zoom-level" aria-label="Zoom to 100%" onclick={() => (camera = zoomAt(camera, 1, { x: width / 2, y: height / 2 }))}>{zoomLabel}</button>
+  <button type="button" class="canvas-tool" aria-label="Zoom in" onclick={() => zoomBy(1.25)}><Icon name="zoom-in" /></button>
+  <button type="button" class="canvas-tool" aria-label="Canvas options" onclick={(e) => (menuAt = e.currentTarget)}><Icon name="ellipsis" /></button>
 </div>
 
 {#if styleBarAt}
-  <div class="board-style" class:above={styleBarAt.above} role="toolbar" aria-label="Style" style:left="{styleBarAt.x}px" style:top="{styleBarAt.y}px" class:phone>
-    <div class="board-colors">
+  <div class="canvas-style" class:above={styleBarAt.above} role="toolbar" aria-label="Style" style:left="{styleBarAt.x}px" style:top="{styleBarAt.y}px" class:phone>
+    <div class="canvas-colors">
       {#each COLORS as c (c)}
         <button
           type="button"
-          class="board-color"
+          class="canvas-color"
           aria-label={c === "default" ? "Default colour" : c}
           style:--swatch={selKinds.has("note") && selKinds.size === 1 ? `var(--tag-${c})` : `var(--ink-${c})`}
           onclick={() => pickColor(c)}
@@ -1542,41 +1542,41 @@
       {/each}
     </div>
     {#if anyGeom}
-      <span class="board-sep"></span>
+      <span class="canvas-sep"></span>
       {#each [["none", "Outline"], ["light", "Light fill"], ["solid", "Solid fill"]] as [f, label] (f)}
-        <button type="button" class="board-tool small" aria-label={label} title={label} onclick={() => setStyle({ fill: f })}><span class="fill-{f}"></span></button>
+        <button type="button" class="canvas-tool small" aria-label={label} title={label} onclick={() => setStyle({ fill: f })}><span class="fill-{f}"></span></button>
       {/each}
     {/if}
     {#if anyLine}
-      <span class="board-sep"></span>
+      <span class="canvas-sep"></span>
       {#each [[1, "Thin"], [2, "Medium"], [4, "Thick"]] as [w, label] (w)}
-        <button type="button" class="board-tool small" aria-label={String(label)} title={String(label)} onclick={() => setStyle({ width: Number(w) })}
+        <button type="button" class="canvas-tool small" aria-label={String(label)} title={String(label)} onclick={() => setStyle({ width: Number(w) })}
           ><span class="stroke" style:height="{w}px"></span></button
         >
       {/each}
-      <button type="button" class="board-tool small" aria-label="Dashed" title="Dashed" onclick={() => setStyle({ dash: selectedShapes()[0]?.style.dash === "dashed" ? null : "dashed" })}
+      <button type="button" class="canvas-tool small" aria-label="Dashed" title="Dashed" onclick={() => setStyle({ dash: selectedShapes()[0]?.style.dash === "dashed" ? null : "dashed" })}
         ><span class="stroke dashed"></span></button
       >
     {/if}
     {#if anyText}
-      <span class="board-sep"></span>
+      <span class="canvas-sep"></span>
       {#each ["s", "m", "l", "xl"] as f (f)}
-        <button type="button" class="board-tool small text-size" aria-label="Text size {f.toUpperCase()}" onclick={() => setStyle({ font: f })}>{f.toUpperCase()}</button>
+        <button type="button" class="canvas-tool small text-size" aria-label="Text size {f.toUpperCase()}" onclick={() => setStyle({ font: f })}>{f.toUpperCase()}</button>
       {/each}
     {/if}
     {#if anyConnector}
-      <span class="board-sep"></span>
-      <button type="button" class="board-tool small" aria-label="Straight" title="Straight" onclick={() => setStyle({ route: null })}><Icon name="move-up-right" size={14} /></button>
-      <button type="button" class="board-tool small" aria-label="Elbow" title="Elbow" onclick={() => setStyle({ route: "elbow" })}><Icon name="spline" size={14} /></button>
-      <button type="button" class="board-tool small" aria-label="Arrow at the start" title="Arrow at the start" onclick={() => setStyle({ arrowStart: selectedShapes()[0]?.style.arrowStart === "arrow" ? null : "arrow" })}
+      <span class="canvas-sep"></span>
+      <button type="button" class="canvas-tool small" aria-label="Straight" title="Straight" onclick={() => setStyle({ route: null })}><Icon name="move-up-right" size={14} /></button>
+      <button type="button" class="canvas-tool small" aria-label="Elbow" title="Elbow" onclick={() => setStyle({ route: "elbow" })}><Icon name="spline" size={14} /></button>
+      <button type="button" class="canvas-tool small" aria-label="Arrow at the start" title="Arrow at the start" onclick={() => setStyle({ arrowStart: selectedShapes()[0]?.style.arrowStart === "arrow" ? null : "arrow" })}
         ><Icon name="arrow-left" size={14} /></button
       >
-      <button type="button" class="board-tool small" aria-label="Arrow at the end" title="Arrow at the end" onclick={() => setStyle({ arrowEnd: selectedShapes()[0]?.style.arrowEnd === "none" ? "arrow" : "none" })}
+      <button type="button" class="canvas-tool small" aria-label="Arrow at the end" title="Arrow at the end" onclick={() => setStyle({ arrowEnd: selectedShapes()[0]?.style.arrowEnd === "none" ? "arrow" : "none" })}
         ><Icon name="arrow-right" size={14} /></button
       >
     {/if}
-    <span class="board-sep"></span>
-    <button type="button" class="board-tool small" aria-label="More" onclick={(e) => (shapeMenu = { anchor: e.currentTarget })}><Icon name="ellipsis" size={14} /></button>
+    <span class="canvas-sep"></span>
+    <button type="button" class="canvas-tool small" aria-label="More" onclick={(e) => (shapeMenu = { anchor: e.currentTarget })}><Icon name="ellipsis" size={14} /></button>
   </div>
 {/if}
 
@@ -1596,32 +1596,32 @@
 {/if}
 
 {#if framesOpen}
-  <div class="board-panel" role="dialog" aria-label="Frames">
-    <div class="board-panel-head">
+  <div class="canvas-panel" role="dialog" aria-label="Frames">
+    <div class="canvas-panel-head">
       <span>Frames</span>
-      <button type="button" class="board-tool small" aria-label="Close" onclick={() => (framesOpen = false)}><Icon name="x" size={14} /></button>
+      <button type="button" class="canvas-tool small" aria-label="Close" onclick={() => (framesOpen = false)}><Icon name="x" size={14} /></button>
     </div>
     {#each readingOrder(frames, all()) as f (f.id)}
-      <button type="button" class="board-panel-row" onclick={() => zoomTo(f)}><Icon name="frame" size={14} /> {f.name || "Frame"}</button>
+      <button type="button" class="canvas-panel-row" onclick={() => zoomTo(f)}><Icon name="frame" size={14} /> {f.name || "Frame"}</button>
     {:else}
-      <p class="board-panel-empty">No frames yet. Draw one with the Frame tool (F).</p>
+      <p class="canvas-panel-empty">No frames yet. Draw one with the Frame tool (F).</p>
     {/each}
   </div>
 {/if}
 
 {#if picking}
-  <div class="board-panel picker" role="dialog" aria-label="Put a page on the canvas">
-    <div class="board-panel-head">
+  <div class="canvas-panel picker" role="dialog" aria-label="Put a page on the canvas">
+    <div class="canvas-panel-head">
       <span>Put a page on the canvas</span>
-      <button type="button" class="board-tool small" aria-label="Close" onclick={() => ((picking = false), (tool = "select"))}><Icon name="x" size={14} /></button>
+      <button type="button" class="canvas-tool small" aria-label="Close" onclick={() => ((picking = false), (tool = "select"))}><Icon name="x" size={14} /></button>
     </div>
     <!-- svelte-ignore a11y_autofocus -->
     <input class="input" placeholder="Search pages" bind:value={pickQuery} autofocus />
-    <button type="button" class="board-panel-row" onclick={newPageCard}><Icon name="plus" size={14} /> New page</button>
+    <button type="button" class="canvas-panel-row" onclick={newPageCard}><Icon name="plus" size={14} /> New page</button>
     {#each pickable as p (p.id)}
       <button
         type="button"
-        class="board-panel-row"
+        class="canvas-panel-row"
         onclick={() => {
           picking = false;
           addPageCard(p.id, pickAt ?? toWorld(camera, { x: width / 2, y: height / 2 }));

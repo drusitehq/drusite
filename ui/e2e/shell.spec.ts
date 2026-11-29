@@ -91,6 +91,8 @@ test("on a phone, every row of Settings' list is drawn the same", async ({ page 
   await fromAccountMenu(page, "Settings");
   const rows = page.getByRole("navigation", { name: "Settings sections" }).locator(".settings-nav-row");
   await expect(rows.first()).toHaveText(/Account & sync/);
+  // Not hovering any of them (the pointer is left where Settings was, over the last row).
+  await page.mouse.move(0, 0);
   // Account & sync, the section a desktop opens on, used to lose its card here.
   const backgrounds = await rows.evaluateAll((all) => all.map((r) => getComputedStyle(r).backgroundColor));
   expect(new Set(backgrounds).size, backgrounds.join(", ")).toBe(1);

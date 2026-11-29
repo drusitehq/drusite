@@ -164,7 +164,11 @@ jobs:
           TAURI_APP_PATH: ../crates/drusite-app
           TAURI_FRONTEND_PATH: .
         run: |
-          args=(--ci --bundles "$BUNDLES" --config '{"bundle":{"createUpdaterArtifacts":true}}')
+          # The bundler checks the update bundles against the public key in the config, as the
+          # app does at run time against the one built into it: the same file.
+          config=$(jq -cn --rawfile key ../crates/drusite-app/updater-key.pub \
+            '{bundle: {createUpdaterArtifacts: true}, plugins: {updater: {pubkey: ($key | rtrimstr("\n"))}}}')
+          args=(--ci --bundles "$BUNDLES" --config "$config")
           [ -n "$TARGET" ] && args+=(--target "$TARGET")
           npx tauri build "${args[@]}"
 

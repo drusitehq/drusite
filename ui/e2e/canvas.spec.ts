@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
 async function newCanvas(page: Page) {
   await page.getByRole("button", { name: "New canvas" }).click();
   const board = page.getByRole("region", { name: /canvas|Untitled/i });
-  await expect(page.locator(".board")).toBeVisible();
+  await expect(page.locator(".canvas-board")).toBeVisible();
   return board;
 }
 
@@ -35,18 +35,18 @@ async function held(page: Page): Promise<Shape[]> {
 
 test("a note is made, typed in and kept", async ({ page }) => {
   await newCanvas(page);
-  const board = page.locator(".board");
+  const board = page.locator(".canvas-board");
   const box = (await board.boundingBox())!;
   await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
   await page.keyboard.type("Plan the launch");
   await page.keyboard.press("Escape");
-  await expect(page.locator(".board-label.kind-note")).toHaveText("Plan the launch");
+  await expect(page.locator(".canvas-label.kind-note")).toHaveText("Plan the launch");
   await expect.poll(async () => (await held(page)).map((s) => [s.kind, s.text])).toEqual([["note", "Plan the launch"]]);
 });
 
 test("shapes draw, move and undo", async ({ page }) => {
   await newCanvas(page);
-  const box = (await page.locator(".board").boundingBox())!;
+  const box = (await page.locator(".canvas-board").boundingBox())!;
   const at = (x: number, y: number) => ({ x: box.x + x, y: box.y + y });
   await page.getByRole("button", { name: "Rectangle" }).click();
   await page.mouse.move(at(200, 200).x, at(200, 200).y);
@@ -74,7 +74,7 @@ test("shapes draw, move and undo", async ({ page }) => {
 
 test("the screen reader list says what's on the board", async ({ page }) => {
   await newCanvas(page);
-  const box = (await page.locator(".board").boundingBox())!;
+  const box = (await page.locator(".canvas-board").boundingBox())!;
   await page.mouse.dblclick(box.x + 300, box.y + 300);
   await page.keyboard.type("Hello");
   await page.keyboard.press("Escape");
@@ -87,7 +87,7 @@ test("a canvas goes inside a page with /canvas", async ({ page }) => {
   await expect(page.locator(".canvas-embed")).toBeVisible();
   await expect(page.locator(".canvas-preview-empty")).toHaveText("Empty canvas");
   await page.locator(".canvas-embed").getByRole("button", { name: "Open" }).click();
-  await expect(page.locator(".board")).toBeVisible();
+  await expect(page.locator(".canvas-board")).toBeVisible();
 });
 
 test("panning a full board stays within the frame budget", async ({ page, browserName }) => {
@@ -136,8 +136,8 @@ test("panning a full board stays within the frame budget", async ({ page, browse
     await core.transport.call({ type: "closePage", page: id });
   });
   await page.getByRole("treeitem", { name: /Big board/ }).or(page.getByText("Big board", { exact: true })).first().click();
-  await expect(page.locator(".board")).toBeVisible();
-  const box = (await page.locator(".board").boundingBox())!;
+  await expect(page.locator(".canvas-board")).toBeVisible();
+  const box = (await page.locator(".canvas-board").boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   // Zoom out to see most of it, then pan about.
   for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 120);
@@ -151,8 +151,8 @@ test("panning a full board stays within the frame budget", async ({ page, browse
   }
   const frames = await page.evaluate(() => (window as { drusiteCanvasFrames?: number[] }).drusiteCanvasFrames ?? []);
   // Zoomed out far enough that a good part of the board is drawn, not a corner of it.
-  const labels = await page.locator(".board-label").count();
-  console.log(`notes with text in view or near it: ${labels}; zoom ${await page.locator(".board-zoom-level").textContent()}`);
+  const labels = await page.locator(".canvas-label").count();
+  console.log(`notes with text in view or near it: ${labels}; zoom ${await page.locator(".canvas-zoom-level").textContent()}`);
   expect(labels).toBeGreaterThan(150);
   expect(frames.length).toBeGreaterThan(20);
   const sorted = [...frames].sort((a, b) => a - b);
