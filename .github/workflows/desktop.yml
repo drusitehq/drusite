@@ -116,6 +116,11 @@ jobs:
             { echo "$2<<EOF_$2"; echo "$value"; echo "EOF_$2"; } >> "$GITHUB_ENV"
           }
           put TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY || { echo "TAURI_SIGNING_PRIVATE_KEY is missing in Doppler" >&2; exit 1; }
+          # Checked now rather than after a half-hour build: a character copied in with the key
+          # (zsh's % after a file with no last newline) breaks it.
+          get TAURI_SIGNING_PRIVATE_KEY |
+            "$(command -v python3 || command -v python)" -c 'import base64, sys; base64.b64decode(sys.stdin.read().strip(), validate=True)' 2>/dev/null ||
+            { echo "TAURI_SIGNING_PRIVATE_KEY in Doppler isn't valid base64: a character copied in with it?" >&2; exit 1; }
           put TAURI_SIGNING_PRIVATE_KEY_PASSWORD TAURI_SIGNING_PRIVATE_KEY_PASSWORD || { echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD is missing in Doppler" >&2; exit 1; }
           if [ "$RUNNER_OS" = macOS ]; then
             apple=1
