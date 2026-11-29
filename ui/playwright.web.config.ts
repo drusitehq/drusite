@@ -16,7 +16,16 @@ process.env.DRUSITE_CORE = "wasm";
 export default defineConfig({
   testDir: "e2e",
   // Specs that read the in-memory core's own state, or fake a server with it, stay with it.
-  testIgnore: ["agents.spec.ts", "ai.spec.ts", "ask.spec.ts", "ask-panel.spec.ts", "meetings.spec.ts", "recorder.spec.ts", "share.spec.ts", "versions.spec.ts"],
+  testIgnore: [
+    "agents.spec.ts",
+    "ai.spec.ts",
+    "ask.spec.ts",
+    "ask-panel.spec.ts",
+    "meetings.spec.ts",
+    "recorder.spec.ts",
+    "share.spec.ts",
+    "versions.spec.ts",
+  ],
   fullyParallel: true,
   forbidOnly: ci,
   retries: ci ? 1 : 0,
