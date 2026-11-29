@@ -7,7 +7,7 @@ name: Desktop
 # (crates/drusite-app/updater-key.pub).
 #
 # Only a release builds these, or a run started by hand (which signs the update bundles with a
-# throwaway key made in the job); never pull requests. A release (release.yml, on a version tag)
+# throwaway key made in the job); never pull requests. A release (release.yml)
 # calls this with the real keys, from
 # Doppler like the Android keystore: TAURI_SIGNING_PRIVATE_KEY and its password always, and
 # APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_API_KEY,

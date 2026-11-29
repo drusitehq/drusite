@@ -1,15 +1,28 @@
 # Releasing Drusite
 
-Every app is built on GitHub, from a signed version tag. Nobody builds a release on their own
-machine.
+Everything is built on GitHub, by merging a **release pull request**: one that changes the
+version. Nobody builds a release on their own machine.
 
 ```bash
-cargo xtask bump 1.0.0     # one version everywhere; commit it through a pull request
-git tag -s v1.0.0 -m "Drusite 1.0.0" && git push origin v1.0.0
+git switch -c release-1.0.0
+cargo xtask bump 1.0.0     # one version everywhere: Cargo.toml, tauri.conf.json, the Helm chart
+git commit -sS -am "Release 1.0.0" && git push -u origin release-1.0.0   # then open the PR
 ```
 
-`release.yml` runs on the tag. A tag with a pre-release part (`v1.1.0-rc.1`) makes a
-pre-release.
+When it's merged, `release.yml` sees a version with no tag yet and releases it:
+- **The apps:** it builds every app, in the table below.
+- **The server image:** published as `ghcr.io/pranavajk1/drusite-server:1.0.0`, with `1.0`, `1`
+  and `latest` moved to it, and signed.
+- **The Helm chart:** published to `oci://ghcr.io/pranavajk1/charts/drusite` at `1.0.0`, signed.
+- **The GitHub release:** it makes the release, and with it the tag `v1.0.0` on the merged commit.
+
+Other details:
+- A version with a pre-release part (`1.1.0-rc.1`) makes a pre-release, and its image gets only
+  its own tag.
+- Any other push to main runs one small job that finds the version already tagged, and builds
+  nothing. No build runs on pull requests.
+- If a build fails, re-run the workflow, or merge the fix: that push releases the same version
+  again. The tag is made last, so nothing is half-released.
 
 ## What a release has
 

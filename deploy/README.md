@@ -10,7 +10,7 @@ each can also come from a `DRUSITE__SECTION__KEY` variable, and any value from a
 ## The image
 
 `ghcr.io/pranavajk1/drusite-server`, for amd64 and arm64: distroless, no shell, running as a
-non-root user. `main` follows the main branch; version tags (`1.2`, `1.2.3`) follow releases.
+non-root user. Each release publishes it as `1.2.3`, and moves `1.2`, `1` and `latest` to it; a pre-release is published only as itself (`1.3.0-beta.1`). The Helm chart is published with it, at the same version, to `oci://ghcr.io/pranavajk1/charts/drusite`.
 Each image carries an SBOM and build provenance, and is signed with cosign by the workflow that
 built it:
 

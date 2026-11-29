@@ -1,8 +1,8 @@
 name: iOS
 
 # Builds the iOS app (iPhone and iPad, arm64), never on pull requests: a run started by hand builds
-# it unsigned, and on a version tag release.yml calls this: the app is signed for the App Store and uploaded to App
-# Store Connect, where it shows in TestFlight and can be sent for review. An .ipa isn't attached to
+# it unsigned, and a release (release.yml) signs it for the App Store and uploads it to App Store
+# Connect, where it shows in TestFlight and can be sent for review. An .ipa isn't attached to
 # the GitHub release: an App Store build installs on no phone except through Apple.
 #
 # The keys come from Doppler, like the other apps': IOS_CERTIFICATE (an Apple Distribution
