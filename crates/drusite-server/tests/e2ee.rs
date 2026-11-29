@@ -1422,3 +1422,142 @@ async fn files_in_an_encrypted_workspace_are_sealed_with_keys_of_their_own() {
     mac.disconnect();
     phone.disconnect();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_published_page_of_an_encrypted_workspace_is_read_from_its_copy() {
+    use base64::Engine as _;
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let ada = account(&server.state, "ada@example.com").await;
+    let mut mac = Device::new(&server, ada, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Garden".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let page = mac.create_page("Tomato notes");
+    mac.type_text(page, "Water the seedlings at dawn");
+    let picture = b"\x89PNG synthetic seedling picture".to_vec();
+    let Response::Attachment { kind } = mac.handle(Command::AddAttachment {
+        name: "seedling.png".into(),
+        mime: "image/png".into(),
+        data: base64::engine::general_purpose::STANDARD.encode(&picture),
+    }) else {
+        panic!()
+    };
+    mac.handle(Command::OpenPage { page });
+    mac.handle(Command::Edit {
+        page,
+        edits: vec![Edit::InsertBlock { after: None, kind }],
+    });
+    mac.handle(Command::ClosePage { page });
+    let unpublished = mac.create_page("Seed budget");
+    mac.type_text(unpublished, "Nothing of this goes out");
+    mac.connect(None);
+    eventually_db("the page on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT head_seq FROM documents WHERE id = $1")
+                .bind(page.as_uuid())
+                .fetch_optional(&pool)
+                .await
+                .unwrap()
+                .is_some_and(|h| h > 0)
+        }
+    })
+    .await;
+
+    // Publishing: the server keeps the link; the device keeps the share state and sends the copy.
+    let share = mac
+        .ok(
+            "PUT",
+            &format!("api/v1/workspaces/{ws}/pages/{page}/share"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(share["published"], true);
+    let url = share["url"].as_str().unwrap().to_owned();
+    let mut info = share.clone();
+    info["available"] = json!(true);
+    info["message"] = Value::Null;
+    let info: drusite_core::api::ShareInfo = serde_json::from_value(info).unwrap();
+    mac.core.lock().unwrap().mirror_share(page, &info).unwrap();
+    assert_eq!(
+        mac.core.lock().unwrap().local_share(page).unwrap().url,
+        Some(url.clone())
+    );
+
+    let client = reqwest::Client::new();
+    let mut body = String::new();
+    for _ in 0..300 {
+        let r = client.get(&url).send().await.unwrap();
+        if r.status() == 200 {
+            body = r.text().await.unwrap();
+            if body.contains("Water the seedlings at dawn") {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(body.contains("Tomato notes"), "{body}");
+    assert!(body.contains("Water the seedlings at dawn"), "{body}");
+    assert!(!body.contains("Seed budget") && !body.contains("Nothing of this goes out"));
+    let img = body
+        .replace("src=\"", "href=\"")
+        .split("href=\"")
+        .skip(1)
+        .map(|s| s.split('"').next().unwrap().replace("&amp;", "&"))
+        .find(|h| h.contains("/file/"))
+        .unwrap_or_else(|| panic!("no image: {body}"));
+    let base = server.url.as_str().trim_end_matches('/');
+    let file = client.get(format!("{base}{img}")).send().await.unwrap();
+    assert_eq!(file.status(), 200);
+    assert_eq!(file.headers()["content-type"], "image/png");
+    assert_eq!(file.bytes().await.unwrap().as_ref(), picture.as_slice());
+
+    // Only the published page is readable on the server; the rest stays sealed.
+    let copies: Vec<String> =
+        sqlx::query_scalar("SELECT copy::text FROM published_copies WHERE workspace_id = $1")
+            .bind(ws.as_uuid())
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(copies.len(), 1);
+    assert!(!copies[0].contains("Nothing of this goes out"));
+    for stored in stored_bytes(&server, ws).await {
+        assert!(!contains(&stored, b"Nothing of this goes out"));
+    }
+
+    // Unpublishing: the link is dead and the copy and its file are gone.
+    mac.ok(
+        "DELETE",
+        &format!("api/v1/workspaces/{ws}/pages/{page}/share"),
+        None,
+    )
+    .await;
+    assert_eq!(client.get(&url).send().await.unwrap().status(), 404);
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM published_copies WHERE workspace_id = $1)
+              + (SELECT count(*) FROM published_files WHERE workspace_id = $1)",
+    )
+    .bind(ws.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+    let readable =
+        drusite_server::storage::BlobId::parse(blake3::hash(&picture).to_hex().as_str()).unwrap();
+    assert!(
+        server
+            .state
+            .blobs()
+            .get_sealed(ws, &readable)
+            .await
+            .is_err()
+    );
+    mac.disconnect();
+}

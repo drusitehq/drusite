@@ -49,6 +49,9 @@ pub struct Core {
     pub(crate) e2ee_answers: crate::e2ee::Answers,
     /// Encrypted entries that didn't check out and weren't applied, since the app started.
     pub(crate) quarantined: u64,
+    /// Published pages of an encrypted workspace whose copies are to be sent, since when
+    /// (Unix ms; 0 for at once). See `crate::published`.
+    pub(crate) published_due: HashMap<drusite_model::PageId, i64>,
     /// Called when the open workspace changes, so the sync driver reconnects for it.
     pub(crate) on_switch: Option<Box<dyn Fn() + Send>>,
     /// Where saving each restricted tree of the open workspace goes on from.
@@ -121,6 +124,7 @@ impl Core {
             wanted_workspace: None,
             e2ee_answers: crate::e2ee::Answers::default(),
             quarantined: 0,
+            published_due: HashMap::new(),
             on_switch: None,
             tree_at: HashMap::new(),
             wanted_trees: HashSet::new(),
@@ -137,6 +141,7 @@ impl Core {
     pub(crate) fn changed(&mut self, doc: uuid::Uuid) {
         self.search_changed(doc);
         self.mark_changed(doc);
+        self.note_published_change(doc);
         if let Some(notify) = &self.on_change {
             notify();
         }

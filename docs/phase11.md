@@ -41,6 +41,15 @@ Kept up to date as each step of §13 lands.
 - **The memory budgets are 50 MB higher, for now** (asked for during step 4): idle RAM 300 MiB
   (500 on Linux CI) and the browser tab 98 MB. Linux CI was already measuring 444–452 MiB against
   450 on main. §12's "Idle RAM unchanged" still holds for what this phase adds.
+- **A published page's link token is kept readable** (step 5) in encrypted workspaces. Standard
+  workspaces seal it with the workspace key, which the server no longer has here; the token is
+  the address of a page the server shows anyone who has it anyway.
+- **The device, not the server, writes a published page's share state** into an encrypted
+  workspace's document (step 5), right after the server answers a publish, unpublish or new link.
+- **Unpublishing deletes the copy's readable files from storage too** (step 5), unless another
+  published page shows the same file.
+- **The web app's JS budget is 1 KB higher** (step 5): 186 KB brotli. The main chunk was already
+  within 200 bytes of 185 KB before publishing copies were added.
 - **The Updates & analytics, Ask and search code on the server see encrypted documents as
   missing** (`store::load` answers nothing for them), and the search queue never takes one. §6
   replaces each with its device-side version in step 5.

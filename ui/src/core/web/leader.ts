@@ -40,6 +40,9 @@ export class Leader {
   private wake: (() => void) | null = null;
   private stopped = false;
   private moving = new Set<string>();
+  private sendingCopies = false;
+  /** Files already sent with a published copy (page + blob), so each goes once. */
+  private copyFilesSent = new Set<string>();
   private asking = new Map<string, AbortController>();
   /** Signed in, as far as the last word from the server goes. */
   private signedIn = false;
@@ -259,11 +262,11 @@ export class Leader {
           return { type: "share", share: local };
         }
       case "publish":
-        return { type: "share", share: await shareCall(() => server.publish(this.workspace, command.page, command.change)) };
+        return { type: "share", share: this.mirrored(command.page, await shareCall(() => server.publish(this.workspace, command.page, command.change))) };
       case "unpublish":
-        return { type: "share", share: await shareCall(() => server.unpublish(this.workspace, command.page)) };
+        return { type: "share", share: this.mirrored(command.page, await shareCall(() => server.unpublish(this.workspace, command.page))) };
       case "regenerateShareLink":
-        return { type: "share", share: await shareCall(() => server.regenerateShareLink(this.workspace, command.page)) };
+        return { type: "share", share: this.mirrored(command.page, await shareCall(() => server.regenerateShareLink(this.workspace, command.page))) };
       default:
         return null;
     }
@@ -542,9 +545,42 @@ export class Leader {
     this.moveFiles();
   }
 
+  /** In an encrypted workspace the device keeps how a page is shared; elsewhere a no-op. */
+  private mirrored(page: string, share: ShareInfo): ShareInfo {
+    this.core.mirrorShare(page, JSON.stringify(share));
+    void this.sendCopies();
+    return share;
+  }
+
+  /** Published pages of an encrypted workspace: their readable copies, a minute after an edit. */
+  private async sendCopies(): Promise<void> {
+    if (this.sendingCopies || this.status.phase !== "online") return;
+    this.sendingCopies = true;
+    const ws = this.workspace;
+    for (const page of this.core.publishedDue()) {
+      const made = this.core.publishedCopy(page);
+      if (!made) continue;
+      const { copy, files } = JSON.parse(made) as { copy: unknown; files: string[] };
+      try {
+        for (const blob of files) {
+          const bytes = this.copyFilesSent.has(page + blob) ? null : this.core.publishedFile(blob);
+          if (!bytes) continue;
+          await server.sendPublishedFile(ws, page, blob, bytes);
+          this.copyFilesSent.add(page + blob);
+        }
+        await server.sendPublishedCopy(ws, page, copy);
+        if (!this.stopped) this.core.publishedSent(page);
+      } catch (e) {
+        console.warn("drusite: published copy", e);
+      }
+    }
+    this.sendingCopies = false;
+  }
+
   /** Attachments: up what the server lacks, down what the UI asked for. */
   private moveFiles(): void {
     if (this.status.phase !== "online") return;
+    void this.sendCopies();
     const ws = this.workspace;
     const work: [string, boolean][] = [
       ...this.core.attachmentsToUpload().map((b): [string, boolean] => [b, true]),

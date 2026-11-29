@@ -249,6 +249,49 @@ impl WasmCore {
         }
     }
 
+    // ---- Published pages of an encrypted workspace, sent as readable copies ----
+
+    /// Keeps how `page` is shared (the JSON of a `ShareInfo` the server answered) in the
+    /// workspace document, where the server can't write it in an encrypted workspace.
+    #[wasm_bindgen(js_name = mirrorShare)]
+    pub fn mirror_share(&mut self, page: &str, share: &str) {
+        let (Ok(page), Ok(share)) = (page.parse(), serde_json::from_str(share)) else {
+            return;
+        };
+        let _ = self.core.mirror_share(page, &share);
+    }
+
+    /// Published pages whose copies are due to be sent.
+    #[wasm_bindgen(js_name = publishedDue)]
+    pub fn published_due(&self) -> Vec<String> {
+        self.core
+            .published_due()
+            .into_iter()
+            .map(|p| p.to_string())
+            .collect()
+    }
+
+    /// The copy `page`'s link shows, as JSON `{ "copy": …, "files": [content IDs] }`.
+    #[wasm_bindgen(js_name = publishedCopy)]
+    pub fn published_copy(&self, page: &str) -> Option<String> {
+        let page = page.parse().ok()?;
+        let (copy, files) = self.core.published_copy(page).ok()?;
+        serde_json::to_string(&serde_json::json!({ "copy": copy, "files": files })).ok()
+    }
+
+    /// A published file's readable bytes, to send with the copy.
+    #[wasm_bindgen(js_name = publishedFile)]
+    pub fn published_file(&self, blob: &str) -> Option<Vec<u8>> {
+        self.core.attachment(blob).ok().flatten()
+    }
+
+    #[wasm_bindgen(js_name = publishedSent)]
+    pub fn published_sent(&mut self, page: &str) {
+        if let Ok(page) = page.parse() {
+            self.core.published_sent(page);
+        }
+    }
+
     // ---- Attachments, which move over HTTP beside the connection ----
 
     #[wasm_bindgen(js_name = attachmentsToUpload)]

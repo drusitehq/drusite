@@ -100,19 +100,28 @@ impl Supervisor {
             .call("PUT", &path, Some(body(change)))
             .await
             .map_err(words)?;
-        Ok(s.into())
+        self.mirrored(page, s.into())
     }
 
     pub async fn unpublish(&self, page: PageId) -> Result<ShareInfo, String> {
         let path = self.share_path(page, "")?;
         let s: ServerShare = self.call("DELETE", &path, None).await.map_err(words)?;
-        Ok(s.into())
+        self.mirrored(page, s.into())
     }
 
     pub async fn regenerate_share_link(&self, page: PageId) -> Result<ShareInfo, String> {
         let path = self.share_path(page, "/regenerate")?;
         let s: ServerShare = self.call("POST", &path, None).await.map_err(words)?;
-        Ok(s.into())
+        self.mirrored(page, s.into())
+    }
+
+    /// In an end-to-end encrypted workspace, this device writes the share state into the
+    /// workspace document (the server can't), and sends the page's copy (docs/phase11.md §6).
+    fn mirrored(&self, page: PageId, share: ShareInfo) -> Result<ShareInfo, String> {
+        if let Ok(mut core) = self.inner.core.lock() {
+            core.mirror_share(page, &share).map_err(|e| e.message)?;
+        }
+        Ok(share)
     }
 }
 

@@ -17,6 +17,8 @@
 //! snapshot; every other copy comes from there.
 
 #[cfg(feature = "net")]
+mod copies;
+#[cfg(feature = "net")]
 mod files;
 #[cfg(feature = "net")]
 pub mod net;

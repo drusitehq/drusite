@@ -17,6 +17,7 @@ pub mod canvas;
 pub mod database;
 pub mod journal;
 pub mod meeting;
+pub mod published;
 pub mod search;
 pub use canvas::CANVAS_SCHEMA;
 pub use journal::{

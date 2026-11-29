@@ -58,6 +58,14 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/workspaces/{ws}/pages/{page}/share/regenerate",
             post(regenerate_share),
         )
+        .route(
+            "/api/v1/workspaces/{ws}/pages/{page}/share/copy",
+            axum::routing::put(put_copy),
+        )
+        .route(
+            "/api/v1/workspaces/{ws}/pages/{page}/share/files/{blob}",
+            axum::routing::put(put_file),
+        )
         .route("/api/v1/workspaces/{ws}/shares", get(list_shares))
 }
 
@@ -241,17 +249,27 @@ async fn state_of(
         public_base: base.to_string(),
     };
     if let Some(r) = row(conn, page).await? {
-        let key = state
-            .keys()
-            .version(
-                conn,
-                WorkspaceId::from_uuid(ws),
-                crate::crypto::sealed_key_version(&r.token)?,
-            )
-            .await
-            .map_err(AuthError::internal)?;
-        let token = key.decrypt(&token_context(page), &r.token)?;
-        let token = String::from_utf8(token).map_err(AuthError::internal)?;
+        let plain: Option<String> =
+            sqlx::query_scalar("SELECT token_plain FROM published_pages WHERE page_id = $1")
+                .bind(page)
+                .fetch_one(&mut *conn)
+                .await?;
+        let token = match plain {
+            Some(t) => t,
+            None => {
+                let key = state
+                    .keys()
+                    .version(
+                        conn,
+                        WorkspaceId::from_uuid(ws),
+                        crate::crypto::sealed_key_version(&r.token)?,
+                    )
+                    .await
+                    .map_err(AuthError::internal)?;
+                let token = key.decrypt(&token_context(page), &r.token)?;
+                String::from_utf8(token).map_err(AuthError::internal)?
+            }
+        };
         out.published = true;
         out.url = Some(link(&base, &token));
         out.include_subpages = r.include_subpages;
@@ -321,7 +339,7 @@ async fn may_change(
     actor: Actor,
     ws: Uuid,
     page: Uuid,
-) -> Result<Workspace, AuthError> {
+) -> Result<Option<Workspace>, AuthError> {
     let role = member(tx, ws).await?;
     if !state.config().publish.enabled {
         return Err(AuthError::Forbidden(
@@ -352,9 +370,14 @@ async fn may_change(
             "this page hasn't reached the server yet; try again once it has synced",
         ));
     }
+    // An end-to-end encrypted workspace can't be read here: its device says whether the page is
+    // in the trash, in the copy it sends (docs/phase11.md §6).
+    if crate::access::is_encrypted(state, ws).await? {
+        return Ok(None);
+    }
     let tree = workspace(state, tx, ws).await?;
     match tree.is_trashed(PageId::from_uuid(page)) {
-        Ok(false) => Ok(tree),
+        Ok(false) => Ok(Some(tree)),
         Ok(true) => Err(AuthError::bad(
             "in_trash",
             "this page is in the trash; restore it to publish it",
@@ -420,6 +443,27 @@ fn check_change(change: &ShareChange) -> Result<(), AuthError> {
 }
 
 /// Publishes a page, or changes how it's published.
+/// How a link's token is kept: sealed with the workspace's key, or readable in an encrypted
+/// workspace, which has none on the server (`token_plain`; the token is the address of a page the
+/// server serves to anyone who has it anyway).
+async fn keep_token(
+    state: &AppState,
+    tx: &mut PgConnection,
+    ws: Uuid,
+    page: Uuid,
+    token: &str,
+) -> Result<(Vec<u8>, Option<String>), AuthError> {
+    if crate::access::is_encrypted(state, ws).await? {
+        return Ok((Vec::new(), Some(token.to_owned())));
+    }
+    let key = state
+        .keys()
+        .current(tx, WorkspaceId::from_uuid(ws))
+        .await
+        .map_err(AuthError::internal)?;
+    Ok((key.encrypt(&token_context(page), token.as_bytes())?, None))
+}
+
 pub async fn publish(
     state: &AppState,
     actor: Actor,
@@ -438,21 +482,17 @@ pub async fn publish(
     let existing = row(&mut tx, page).await?;
     if existing.is_none() {
         let token = new_token()?;
-        let key = state
-            .keys()
-            .current(&mut tx, WorkspaceId::from_uuid(ws))
-            .await
-            .map_err(AuthError::internal)?;
-        let sealed = key.encrypt(&token_context(page), token.as_bytes())?;
+        let (sealed, plain) = keep_token(state, &mut tx, ws, page, &token).await?;
         sqlx::query(
-            "INSERT INTO published_pages (page_id, workspace_id, token_hash, token, published_by)
-             VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO published_pages (page_id, workspace_id, token_hash, token, published_by, token_plain)
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(page)
         .bind(ws)
         .bind(token_hash(&token))
         .bind(sealed)
         .bind(actor.user.as_uuid())
+        .bind(plain)
         .execute(&mut *tx)
         .await?;
         tracing::info!(%ws, %page, "page published");
@@ -478,7 +518,12 @@ pub async fn publish(
     .execute(&mut *tx)
     .await?;
     let out = state_of(state, &mut tx, ws, page, true).await?;
-    let compact = mirror(state, &mut tx, actor, ws, tree, page, &out).await?;
+    // In an encrypted workspace the publishing device writes the share state into the workspace
+    // document itself.
+    let compact = match tree {
+        Some(tree) => mirror(state, &mut tx, actor, ws, tree, page, &out).await?,
+        None => false,
+    };
     tx.commit().await?;
     if compact {
         state.hub().request_compaction(ws);
@@ -500,24 +545,23 @@ pub async fn regenerate(
         return Err(AuthError::bad("not_published", "this page isn't published"));
     }
     let token = new_token()?;
-    let key = state
-        .keys()
-        .current(&mut tx, WorkspaceId::from_uuid(ws))
-        .await
-        .map_err(AuthError::internal)?;
-    let sealed = key.encrypt(&token_context(page), token.as_bytes())?;
+    let (sealed, plain) = keep_token(state, &mut tx, ws, page, &token).await?;
     sqlx::query(
-        "UPDATE published_pages SET token_hash = $2, token = $3,
+        "UPDATE published_pages SET token_hash = $2, token = $3, token_plain = $4,
              secret_version = secret_version + 1, failed_unlocks = 0, updated_at = now()
          WHERE page_id = $1",
     )
     .bind(page)
     .bind(token_hash(&token))
     .bind(sealed)
+    .bind(plain)
     .execute(&mut *tx)
     .await?;
     let out = state_of(state, &mut tx, ws, page, true).await?;
-    let compact = mirror(state, &mut tx, actor, ws, tree, page, &out).await?;
+    let compact = match tree {
+        Some(tree) => mirror(state, &mut tx, actor, ws, tree, page, &out).await?,
+        None => false,
+    };
     tx.commit().await?;
     if compact {
         state.hub().request_compaction(ws);
@@ -551,19 +595,47 @@ pub async fn unpublish(
             "only the workspace's editors and owners can unpublish pages",
         ));
     }
+    // A copy's readable files (an encrypted workspace's) go with it, unless another published
+    // page shows the same file.
+    let readable: Vec<String> = sqlx::query_scalar(
+        "SELECT f.address FROM published_files f WHERE f.page_id = $1 AND f.workspace_id = $2
+           AND NOT EXISTS (SELECT 1 FROM published_files o
+                           WHERE o.address = f.address AND o.workspace_id = f.workspace_id
+                             AND o.page_id <> f.page_id)",
+    )
+    .bind(page)
+    .bind(ws)
+    .fetch_all(&mut *tx)
+    .await?;
     sqlx::query("DELETE FROM published_pages WHERE page_id = $1 AND workspace_id = $2")
         .bind(page)
         .bind(ws)
         .execute(&mut *tx)
         .await?;
     let out = state_of(state, &mut tx, ws, page, true).await?;
-    let tree = workspace(state, &mut tx, ws).await?;
-    let compact = if tree.share(PageId::from_uuid(page)).is_ok() {
-        mirror(state, &mut tx, actor, ws, tree, page, &out).await?
-    } else {
+    let compact = if crate::access::is_encrypted(state, ws).await? {
         false
+    } else {
+        let tree = workspace(state, &mut tx, ws).await?;
+        if tree.share(PageId::from_uuid(page)).is_ok() {
+            mirror(state, &mut tx, actor, ws, tree, page, &out).await?
+        } else {
+            false
+        }
     };
     tx.commit().await?;
+    for address in readable
+        .iter()
+        .filter_map(|a| crate::storage::BlobId::parse(a))
+    {
+        if let Err(e) = state
+            .blobs()
+            .delete(WorkspaceId::from_uuid(ws), &address)
+            .await
+        {
+            tracing::warn!(%ws, %page, error = %e, "a published copy's file wasn't deleted");
+        }
+    }
     if compact {
         state.hub().request_compaction(ws);
     }
@@ -632,4 +704,102 @@ async fn list_shares(
     Path(ws): Path<Uuid>,
 ) -> Result<Json<Vec<ShareState>>, AuthError> {
     Ok(Json(list(&state, Actor::person(auth.user), ws).await?))
+}
+
+/// An encrypted workspace's published page: whether `auth` may send its copy, which needs the
+/// page published and the right to publish it.
+async fn may_send_copy(
+    state: &AppState,
+    auth: &Authenticated,
+    ws: Uuid,
+    page: Uuid,
+) -> Result<(), AuthError> {
+    writable(auth)?;
+    if !crate::access::is_encrypted(state, ws).await? {
+        return Err(AuthError::bad(
+            "not_encrypted",
+            "only an end-to-end encrypted workspace's pages are sent as copies",
+        ));
+    }
+    let mut tx = state.db().as_user(auth.user).await?;
+    let role = member(&mut tx, ws).await?;
+    if !may_publish(state, Actor::person(auth.user), Some(role), ws, page) {
+        return Err(AuthError::Forbidden(
+            "forbidden",
+            "only the workspace's editors and owners can publish pages",
+        ));
+    }
+    if row(&mut tx, page).await?.is_none() {
+        return Err(AuthError::bad("not_published", "this page isn't published"));
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// `PUT …/share/copy`: what a published page of an encrypted workspace shows, as its device
+/// sends it (docs/phase11.md §6). The public host renders it.
+async fn put_copy(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Path((ws, page)): Path<(Uuid, Uuid)>,
+    Json(copy): Json<drusite_model::published::PublishedCopy>,
+) -> Result<Json<serde_json::Value>, AuthError> {
+    may_send_copy(&state, &auth, ws, page).await?;
+    if !copy.trashed && !copy.nodes.iter().any(|n| *n.id.as_uuid() == page) {
+        return Err(AuthError::bad(
+            "bad_copy",
+            "the copy doesn't have the published page",
+        ));
+    }
+    let json = serde_json::to_value(&copy).map_err(AuthError::internal)?;
+    let mut tx = state.db().as_user(auth.user).await?;
+    sqlx::query(
+        "INSERT INTO published_copies (page_id, workspace_id, copy, updated_by)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (page_id) DO UPDATE
+             SET copy = excluded.copy, updated_by = excluded.updated_by, updated_at = now()",
+    )
+    .bind(page)
+    .bind(ws)
+    .bind(json)
+    .bind(auth.user.as_uuid())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(serde_json::json!({ "status": "ok" })))
+}
+
+/// `PUT …/share/files/{blob}`: a file the copy shows, readable, checked against its content ID.
+async fn put_file(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Path((ws, page, blob)): Path<(Uuid, Uuid, String)>,
+    body: axum::body::Bytes,
+) -> Result<Json<serde_json::Value>, AuthError> {
+    may_send_copy(&state, &auth, ws, page).await?;
+    if blake3::hash(&body).to_hex().as_str() != blob {
+        return Err(AuthError::bad(
+            "hash_mismatch",
+            "the file doesn't match its ID",
+        ));
+    }
+    let address = state
+        .blobs()
+        .put_sealed(WorkspaceId::from_uuid(ws), &body)
+        .await
+        .map_err(AuthError::internal)?;
+    let mut tx = state.db().as_user(auth.user).await?;
+    sqlx::query(
+        "INSERT INTO published_files (page_id, workspace_id, blob, address, size)
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (page_id, blob) DO NOTHING",
+    )
+    .bind(page)
+    .bind(ws)
+    .bind(&blob)
+    .bind(address.as_str())
+    .bind(i64::try_from(body.len()).unwrap_or(i64::MAX))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(serde_json::json!({ "status": "ok" })))
 }
