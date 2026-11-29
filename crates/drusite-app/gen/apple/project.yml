@@ -1,6 +1,6 @@
 name: drusite-app
 options:
-  bundleIdPrefix: dev.drusite.app
+  bundleIdPrefix: app.drusite
   deploymentTarget:
     iOS: 15.0
 fileGroups: [../../src]
@@ -11,7 +11,7 @@ settingGroups:
   app:
     base:
       PRODUCT_NAME: Drusite
-      PRODUCT_BUNDLE_IDENTIFIER: dev.drusite.app
+      PRODUCT_BUNDLE_IDENTIFIER: app.drusite
 targetTemplates:
   app:
     type: application

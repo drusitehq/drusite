@@ -1169,7 +1169,7 @@ pub mod token {
     use crate::engine::Core;
 
     #[cfg(target_vendor = "apple")]
-    const SERVICE: &str = "dev.drusite.notion";
+    const SERVICE: &str = "app.drusite.notion";
 
     impl Core {
         /// Keeps `token` for later imports.

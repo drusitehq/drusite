@@ -8,7 +8,9 @@
 //! half is built into the app (`updater-key.pub`, read by build.rs). A build without that file
 //! can't update itself: it offers the download instead.
 
-use drusite_core::api::{ApiError, ErrorCode, Event, Response};
+#[cfg(desktop)]
+use drusite_core::api::Event;
+use drusite_core::api::{ApiError, ErrorCode, Response};
 use drusite_core::release;
 use tauri::AppHandle;
 
@@ -43,6 +45,7 @@ pub(crate) async fn check(prereleases: bool) -> Result<Response, ApiError> {
     })
 }
 
+#[cfg(desktop)]
 fn failed(e: impl std::fmt::Display) -> ApiError {
     ApiError::new(
         ErrorCode::Account,

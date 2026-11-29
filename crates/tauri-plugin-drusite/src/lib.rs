@@ -8,7 +8,7 @@
 //! - **the store key** that opens the encrypted local store: in the Keychain on Apple platforms,
 //!   and on Android wrapped by a Keystore key;
 //! - **signing in through the system browser**: `ASWebAuthenticationSession` on iOS, the
-//!   browser and an intent filter for the `dev.drusite.app:` scheme on Android, and a loopback
+//!   browser and an intent filter for the `app.drusite:` scheme on Android, and a loopback
 //!   redirect (RFC 8252) on desktops.
 //!
 //! - **recording meetings** natively, so a recording goes on with the screen locked or the window
@@ -341,7 +341,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("drusite")
         .setup(|app, api| {
             #[cfg(target_os = "android")]
-            let handle = api.register_android_plugin("dev.drusite.plugin", "DrusitePlugin")?;
+            let handle = api.register_android_plugin("app.drusite.plugin", "DrusitePlugin")?;
             #[cfg(target_os = "ios")]
             let handle = api.register_ios_plugin(init_plugin_drusite)?;
             #[cfg(desktop)]

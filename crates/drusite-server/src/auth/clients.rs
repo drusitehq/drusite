@@ -28,7 +28,7 @@ pub const WEB: &str = "drusite-web";
 
 /// The private-use URI scheme the mobile apps catch the redirect on (RFC 8252 §7.1): the
 /// app's reverse-DNS identifier.
-pub const APP_SCHEME_REDIRECT: &str = "dev.drusite.app:/oauth/callback";
+pub const APP_SCHEME_REDIRECT: &str = "app.drusite:/oauth/callback";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
@@ -373,7 +373,7 @@ mod tests {
             "https://evil.example/oauth/callback",
             "http://user@127.0.0.1:1234/oauth/callback",
             "http://127.0.0.1:1234/oauth/callback#x",
-            "dev.drusite.app:/other",
+            "app.drusite:/other",
             "http://10.0.0.1:1234/oauth/callback",
         ] {
             assert!(!redirect_allowed(&app, bad), "{bad}");

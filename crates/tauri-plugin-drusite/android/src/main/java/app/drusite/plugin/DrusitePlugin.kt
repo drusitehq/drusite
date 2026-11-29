@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package dev.drusite.plugin
+package app.drusite.plugin
 
 import android.app.Activity
 import android.content.Intent
@@ -85,7 +85,7 @@ class DrusitePlugin(private val activity: Activity) : Plugin(activity) {
 
   // ---- Device key ----
 
-  private fun keyName(alias: String) = "dev.drusite.dpop.$alias"
+  private fun keyName(alias: String) = "app.drusite.dpop.$alias"
 
   private fun generate(alias: String, strongBox: Boolean) {
     val spec = KeyGenParameterSpec.Builder(keyName(alias), KeyProperties.PURPOSE_SIGN)
@@ -146,7 +146,7 @@ class DrusitePlugin(private val activity: Activity) : Plugin(activity) {
 
   // ---- Store key ----
 
-  private val wrapName = "dev.drusite.store.wrap"
+  private val wrapName = "app.drusite.store.wrap"
 
   private fun wrappingKey(): SecretKey {
     (keyStore.getKey(wrapName, null) as? SecretKey)?.let { return it }

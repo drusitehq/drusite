@@ -10,7 +10,7 @@
 
     <application>
         <service
-            android:name="dev.drusite.plugin.MeetingRecorderService"
+            android:name="app.drusite.plugin.MeetingRecorderService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
     </application>

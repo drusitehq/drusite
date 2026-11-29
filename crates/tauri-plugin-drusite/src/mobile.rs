@@ -147,7 +147,7 @@ pub(crate) async fn authenticate<R: Runtime>(handle: PluginHandle<R>, url: &Url)
             "authenticate",
             AuthenticateArgs {
                 url: &url,
-                scheme: "dev.drusite.app",
+                scheme: "app.drusite",
             },
         )
     })

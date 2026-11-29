@@ -16,7 +16,7 @@ pub(crate) fn device_key() -> Result<drusite_dpop::SoftwareKey> {
     #[cfg(target_os = "macos")]
     {
         let secret = drusite_core::key::keychain::secret(
-            "dev.drusite.device",
+            "app.drusite.device",
             "dpop",
             "Drusite device key",
         )?;

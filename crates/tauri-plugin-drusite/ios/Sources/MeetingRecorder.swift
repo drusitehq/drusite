@@ -26,7 +26,7 @@ final class MeetingRecorder: NSObject, AVAudioRecorderDelegate {
   /// Where all of the recorder's work happens, one call at a time. Not the main thread:
   /// starting AVAudioRecorder can wait on the audio system (Apple flags it as a hang risk), and
   /// the app's window must keep drawing meanwhile.
-  private let work = DispatchQueue(label: "dev.drusite.meeting-recorder", qos: .userInitiated)
+  private let work = DispatchQueue(label: "app.drusite.meeting-recorder", qos: .userInitiated)
 
   private var seconds: TimeInterval {
     before + (since.map { Date().timeIntervalSince($0) } ?? 0)

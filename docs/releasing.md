@@ -55,7 +55,7 @@ make each one on your own machine. An agent never makes, sees or holds them.
 | `APPLE_CERTIFICATE` (base64 `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY` | the Developer ID Application certificate | the Mac app, on a stable release |
 | `APPLE_API_KEY` (base64 `.p8`), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | the App Store Connect API key | Mac notarization and iOS uploads |
 | `IOS_CERTIFICATE` (base64 `.p12`), `IOS_CERTIFICATE_PASSWORD` | the Apple Distribution certificate | iOS |
-| `IOS_MOBILE_PROVISION` (base64) | the App Store provisioning profile for `dev.drusite.app` | iOS |
+| `IOS_MOBILE_PROVISION` (base64) | the App Store provisioning profile for `app.drusite` | iOS |
 | `APPLE_DEVELOPMENT_TEAM` | your team ID | iOS |
 
 A pre-release without the Apple secrets is signed ad hoc on macOS. A stable release without them
@@ -92,7 +92,7 @@ Store.
 That covers the Mac. The rest is for iOS.
 
 **4. The App ID.** In Certificates, IDs & Profiles → Identifiers, choose + → App IDs → App, with
-the explicit Bundle ID **`dev.drusite.app`**. It needs no extra capabilities: recording in the
+the explicit Bundle ID **`app.drusite`**. It needs no extra capabilities: recording in the
 background is set in the app's Info.plist.
 
 **5. The Apple Distribution certificate.** Make it the same way as step 2, but choose **Apple
@@ -100,13 +100,13 @@ Distribution**. It lasts one year. Export it as a `.p12`, then put it in `IOS_CE
 `IOS_CERTIFICATE_PASSWORD`.
 
 **6. The provisioning profile.** In Profiles, choose + → Distribution → **App Store Connect**.
-Pick `dev.drusite.app` and the Apple Distribution certificate, and name it "Drusite App Store".
+Pick `app.drusite` and the Apple Distribution certificate, and name it "Drusite App Store".
 Download the `.mobileprovision` and put it in `IOS_MOBILE_PROVISION` (base64). It also lasts a
 year. When you renew it or the certificate, replace both in Doppler.
 
 **7. The app in App Store Connect.** In Apps, choose + → New App. The platform is iOS, the name is
 Drusite (or whatever's free; names are unique across the store), the bundle ID is
-`dev.drusite.app` and the SKU is `drusite`. Each release's build then shows up under TestFlight
+`app.drusite` and the SKU is `drusite`. Each release's build then shows up under TestFlight
 once Apple has processed it, usually in 10–30 minutes. App Store Connect asks two things about
 each build:
 - **Export compliance.** Drusite uses encryption: HTTPS, and SQLCipher for the database.

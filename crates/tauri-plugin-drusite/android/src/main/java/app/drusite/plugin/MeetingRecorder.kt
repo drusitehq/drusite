@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package dev.drusite.plugin
+package app.drusite.plugin
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -169,8 +169,8 @@ class MeetingRecorderService : Service() {
   companion object {
     private const val CHANNEL = "meetings"
     private const val ID = 4107
-    private const val STOP = "dev.drusite.plugin.STOP_RECORDING"
-    private const val UPDATE = "dev.drusite.plugin.UPDATE_RECORDING"
+    private const val STOP = "app.drusite.plugin.STOP_RECORDING"
+    private const val UPDATE = "app.drusite.plugin.UPDATE_RECORDING"
 
     /// Redraws the notification (paused, or recording again).
     fun update(context: Context) {

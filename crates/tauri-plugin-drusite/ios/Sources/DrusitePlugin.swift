@@ -58,7 +58,7 @@ class DrusitePlugin: Plugin, ASWebAuthenticationPresentationContextProviding {
 
   // MARK: Device key
 
-  private func tag(_ alias: String) -> Data { "dev.drusite.dpop.\(alias)".data(using: .utf8)! }
+  private func tag(_ alias: String) -> Data { "app.drusite.dpop.\(alias)".data(using: .utf8)! }
 
   private func find(_ alias: String) -> SecKey? {
     let query: [String: Any] = [

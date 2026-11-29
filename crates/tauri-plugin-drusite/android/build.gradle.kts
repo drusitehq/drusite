@@ -8,7 +8,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.drusite.plugin"
+    namespace = "app.drusite.plugin"
     compileSdk = 37
 
     defaultConfig {

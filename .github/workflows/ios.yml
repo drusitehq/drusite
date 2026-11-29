@@ -7,7 +7,7 @@ name: iOS
 #
 # The keys come from Doppler, like the other apps': IOS_CERTIFICATE (an Apple Distribution
 # certificate as a .p12, base64) and IOS_CERTIFICATE_PASSWORD, IOS_MOBILE_PROVISION (the App Store
-# provisioning profile for dev.drusite.app, base64), APPLE_DEVELOPMENT_TEAM (the team ID), and the
+# provisioning profile for app.drusite, base64), APPLE_DEVELOPMENT_TEAM (the team ID), and the
 # App Store Connect API key the Mac app is notarized with (APPLE_API_KEY, base64 .p8;
 # APPLE_API_KEY_ID; APPLE_API_ISSUER). A release without them builds nothing here and says so: the
 # iOS app is optional, the rest of the release isn't held up by it.
