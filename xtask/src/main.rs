@@ -8,6 +8,7 @@
 
 mod bindings;
 mod budgets;
+mod bump;
 mod keystroke;
 mod mem;
 mod ram;
@@ -21,8 +22,10 @@ use anyhow::{Context, Result, bail};
 const USAGE: &str = "\
 usage: cargo xtask budgets [all|keystroke|ram] [options]
        cargo xtask bindings [--check]
+       cargo xtask bump <version>
 
 bindings       writes the UI's TypeScript types for the Core API (--check: fail if stale)
+bump           sets one version everywhere (Cargo.toml, tauri.conf.json, the Helm chart, Cargo.lock)
 
   keystroke    the cost of one keystroke in a 10,000-block page
   ram          idle RAM of the desktop app, all processes, 1,000-page workspace, one page open
@@ -60,6 +63,11 @@ fn run() -> Result<bool> {
                 Some(other) => bail!("unknown argument `{other}`\n\n{USAGE}"),
             };
             return bindings::run(check);
+        }
+        Some("bump") => {
+            let version = args.next().context("bump needs a version, like 1.0.0")?;
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+            return bump::run(&root, &version);
         }
         Some("-h" | "--help" | "help") | None => {
             println!("{USAGE}");

@@ -1,0 +1,63 @@
+name: Release
+
+# A version tag (`v1.2.3`, signed, matching Cargo.toml and tauri.conf.json) builds every app and
+# makes one GitHub release with all of them: the desktop apps and their update bundles, the
+# Android APK, `latest.json` (what the desktop apps' updater reads) and SHA256SUMS. A tag with a
+# pre-release part (`v1.1.0-beta.1`) makes a pre-release; any other is the latest release.
+# The server's image and Helm chart are image.yml's, on the same tag.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    uses: ./.github/workflows/android.yml
+    with:
+      release: true
+    secrets:
+      DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+
+  desktop:
+    uses: ./.github/workflows/desktop.yml
+    with:
+      release: true
+    secrets:
+      DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+
+  release:
+    name: Release
+    needs: [android, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{android,desktop-*}"
+          path: dist
+          merge-multiple: true
+      - name: The update manifest and checksums
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          .github/scripts/latest-json.sh "$TAG" dist "$GITHUB_REPOSITORY" > dist/latest.json
+          jq . dist/latest.json
+          rm -f dist/SHA256SUMS
+          (cd dist && sha256sum -- * | grep -v ' SHA256SUMS$' > SHA256SUMS)
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          kind=(--latest)
+          [[ "$TAG" == *-* ]] && kind=(--prerelease)
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag "${kind[@]}" \
+            --title "Drusite ${TAG#v}" --generate-notes \
+            --notes "Desktop (macOS, Windows, Linux) and Android. Check the files against SHA256SUMS."

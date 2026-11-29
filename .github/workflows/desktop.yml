@@ -1,0 +1,199 @@
+name: Desktop
+
+# Builds the desktop apps: macOS (one universal app, Apple silicon and Intel), Windows (an NSIS
+# installer) and Linux (an AppImage and a .deb), each with its update bundle and that bundle's
+# minisign signature, which the app's updater checks against the public key built into it
+# (crates/drusite-app/updater-key.pub).
+#
+# Pull requests check that the apps build and that the update bundles sign, with a throwaway key
+# made in the job. A release (release.yml, on a version tag) calls this with the real keys, from
+# Doppler like the Android keystore: TAURI_SIGNING_PRIVATE_KEY and its password always, and
+# APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_API_KEY,
+# APPLE_API_KEY_ID and APPLE_API_ISSUER for a Developer ID signature and notarization. A stable
+# release without the Apple secrets fails; a pre-release without them is signed ad hoc.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "ui/**"
+      - "Cargo.lock"
+      - ".github/workflows/desktop.yml"
+  workflow_call:
+    inputs:
+      release:
+        description: Build with the real keys, for a release.
+        type: boolean
+        default: false
+    outputs:
+      version:
+        value: ${{ jobs.build.outputs.version }}
+    secrets:
+      DOPPLER_TOKEN:
+        required: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}-${{ inputs.release || false }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos
+            runner: macos-latest
+            target: universal-apple-darwin
+            bundles: app,dmg
+          - name: windows
+            runner: windows-latest
+            target: ""
+            bundles: nsis
+          # The oldest glibc the AppImage runs on is the one it's built with.
+          - name: linux
+            runner: ubuntu-22.04
+            target: ""
+            bundles: appimage,deb
+    runs-on: ${{ matrix.runner }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the version
+        id: version
+        run: |
+          version=$(.github/scripts/version.sh "$GITHUB_REF")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: desktop-${{ matrix.name }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Install Tauri's Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libasound2-dev patchelf
+      - name: Add both Mac architectures
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Install the UI's dependencies
+        working-directory: ui
+        run: npm ci --no-fund
+
+      - name: The signing keys (a release's, from Doppler)
+        if: inputs.release
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          [ -n "$DOPPLER_TOKEN" ] || { echo "a release needs the DOPPLER_TOKEN secret" >&2; exit 1; }
+          [ -s crates/drusite-app/updater-key.pub ] || {
+            echo "crates/drusite-app/updater-key.pub is missing: the app couldn't check its updates" >&2
+            exit 1
+          }
+          secrets=$(curl -fsS -H "Authorization: Bearer $DOPPLER_TOKEN" \
+            "https://api.doppler.com/v3/configs/config/secrets/download?format=json")
+          get() { jq -r --arg k "$1" '.[$k] // empty' <<<"$secrets"; }
+          put() {
+            local value
+            value=$(get "$1")
+            [ -n "$value" ] || return 1
+            # Masked line by line: a key file has several.
+            while IFS= read -r line; do [ -n "$line" ] && echo "::add-mask::$line"; done <<<"$value"
+            { echo "$2<<EOF_$2"; echo "$value"; echo "EOF_$2"; } >> "$GITHUB_ENV"
+          }
+          put TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY || { echo "TAURI_SIGNING_PRIVATE_KEY is missing in Doppler" >&2; exit 1; }
+          put TAURI_SIGNING_PRIVATE_KEY_PASSWORD TAURI_SIGNING_PRIVATE_KEY_PASSWORD || { echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD is missing in Doppler" >&2; exit 1; }
+          if [ "$RUNNER_OS" = macOS ]; then
+            apple=1
+            for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER; do
+              [ -n "$(get "$name")" ] || apple=0
+            done
+            if [ "$apple" = 1 ]; then
+              for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_API_KEY_ID APPLE_API_ISSUER; do
+                put "$name" "$name"
+              done
+              # The API key is a file for notarytool.
+              get APPLE_API_KEY | base64 -d > "$RUNNER_TEMP/AuthKey.p8"
+              echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
+              echo "macOS: signed with a Developer ID and notarized" >> "$GITHUB_STEP_SUMMARY"
+            elif [[ "$VERSION" == *-* ]]; then
+              echo "macOS: no Apple secrets, so this pre-release is signed ad hoc" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "a stable release needs the Apple secrets (Developer ID and notarization)" >&2
+              exit 1
+            fi
+          fi
+
+      - name: A throwaway signing key (pull requests)
+        if: ${{ !inputs.release }}
+        run: |
+          # Proves the update bundles sign and the app builds with a key; never the real one.
+          npx --prefix ui tauri signer generate --ci -p throwaway -w "$RUNNER_TEMP/throwaway.key" >/dev/null
+          cp "$RUNNER_TEMP/throwaway.key.pub" crates/drusite-app/updater-key.pub
+          {
+            echo "TAURI_SIGNING_PRIVATE_KEY<<EOF_KEY"; cat "$RUNNER_TEMP/throwaway.key"; echo "EOF_KEY"
+            echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=throwaway"
+          } >> "$GITHUB_ENV"
+
+      - name: Build
+        working-directory: ui
+        env:
+          TARGET: ${{ matrix.target }}
+          BUNDLES: ${{ matrix.bundles }}
+        run: |
+          args=(--ci --bundles "$BUNDLES" --config '{"bundle":{"createUpdaterArtifacts":true}}')
+          [ -n "$TARGET" ] && args+=(--target "$TARGET")
+          npm run tauri -- build "${args[@]}"
+
+      - name: Name the files
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          base=target/${TARGET:+$TARGET/}release/bundle
+          mkdir dist
+          move() { cp "$1" "dist/$2"; [ -f "$1.sig" ] && cp "$1.sig" "dist/$2.sig"; true; }
+          case "$RUNNER_OS" in
+            macOS)
+              move "$(ls "$base"/dmg/*.dmg)" "Drusite-$VERSION-macos-universal.dmg"
+              move "$base/macos/Drusite.app.tar.gz" "Drusite-$VERSION-macos-universal.app.tar.gz"
+              ;;
+            Windows)
+              move "$(ls "$base"/nsis/*-setup.exe)" "Drusite-$VERSION-windows-x64-setup.exe"
+              ;;
+            Linux)
+              move "$(ls "$base"/appimage/*.AppImage)" "Drusite-$VERSION-linux-x86_64.AppImage"
+              move "$(ls "$base"/deb/*.deb)" "drusite_${VERSION}_amd64.deb"
+              ;;
+          esac
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/throwaway.key"
+          ls -l dist
+          # Every update bundle is signed.
+          for f in dist/*.app.tar.gz dist/*-setup.exe dist/*.AppImage; do
+            [ -e "$f" ] || continue
+            [ -s "$f.sig" ] || { echo "$f has no signature" >&2; exit 1; }
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error
