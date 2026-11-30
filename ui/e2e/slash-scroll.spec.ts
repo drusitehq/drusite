@@ -123,8 +123,8 @@ test.describe("with a finger", () => {
   test.use({ hasTouch: true });
 
   test("touch-scrolling the slash menu scrolls it, and not the page", async ({ page, browserName }) => {
-    // A real touch scroll (the compositor's, with fling and overscroll) is Chromium's to make.
-    test.skip(browserName !== "chromium", "touch gestures come from Chromium's DevTools protocol");
+    // Touch points are Chromium's to send (its DevTools protocol).
+    test.skip(browserName !== "chromium", "touch input comes from Chromium's DevTools protocol");
     for (let i = 0; i < 40; i++) await page.keyboard.type(`Line ${i}\n`);
     await page.keyboard.press("ControlOrMeta+Home");
     await page.setViewportSize({ width: 1000, height: 640 });
@@ -155,24 +155,44 @@ test.describe("with a finger", () => {
       });
     });
     const cdp = await page.context().newCDPSession(page);
-    const swipe = (distance: number) =>
-      cdp.send("Input.synthesizeScrollGesture", {
-        x: Math.round(box.x + box.width / 2),
-        y: Math.round(box.y + box.height / 2),
-        yDistance: distance,
-        gestureSourceType: "touch",
-        speed: 1200,
-      });
+    // A finger dragged across the list's middle, `distance` up (negative) or down, a point every
+    // 10px. Touch points, not Input.synthesizeScrollGesture: on Linux, headless Chromium's
+    // synthesized gesture scrolls nothing, not even a plain scrolling div.
+    const swipe = async (distance: number) => {
+      const x = Math.round(box.x + box.width / 2);
+      const from = Math.round(box.y + box.height / 2 - distance / 2);
+      const points = (y: number) => [{ x, y, id: 1 }];
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: points(from) });
+      for (let moved = 0; Math.abs(moved) < Math.abs(distance); moved += Math.sign(distance) * 10)
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: points(from + moved) });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: points(from + distance) });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    // Where the list comes to rest once a fling's done: the same for five frames running.
+    const rest = () =>
+      list.evaluate(
+        (l) =>
+          new Promise<number>((done) => {
+            let last = -1;
+            let same = 0;
+            const frame = () => {
+              if (l.scrollTop !== last) [last, same] = [l.scrollTop, 0];
+              else if (++same >= 5) return done(last);
+              requestAnimationFrame(frame);
+            };
+            frame();
+          }),
+      );
     // A finger up: the list scrolls down, and stays.
     await swipe(-150);
-    await settle(page);
-    const moved = await scrollTop(list);
+    const moved = await rest();
     expect(moved).toBeGreaterThan(60);
     await settle(page);
     expect(await scrollTop(list)).toBe(moved);
     // Past its end: the page behind doesn't take the rest.
-    await swipe(-1200);
-    await settle(page);
+    for (let i = 0; i < 4; i++) await swipe(-250);
+    await rest();
+    expect(await list.evaluate((l) => Math.abs(l.scrollTop + l.clientHeight - l.scrollHeight) <= 1)).toBe(true);
     expect(await pageScroll()).toBe(before);
     expect(await menu.boundingBox()).toEqual(menuBox);
     await expect(menu).toBeVisible();

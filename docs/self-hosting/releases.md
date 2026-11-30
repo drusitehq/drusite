@@ -8,16 +8,16 @@ the same version.
 
 - A **release** is what Check for Updates offers everyone. Its image is tagged with its version
   and moves `1.2`, `1` and `latest` to it.
-- A **pre-release** (an alpha, beta or release candidate, such as `1.1.0-beta.1`) is offered only
+- A **pre-release** (an alpha, beta or release candidate, such as `1.3.0-beta.1`) is offered only
   to people who turn on **Get pre-releases** in Settings → About. Its image gets only its own tag,
   so `1` and `latest` never move to a pre-release.
 
 | To run | Use the tag |
 |---|---|
 | Every 1.x release as you restart or pull | `1` |
-| Every 1.0.x patch | `1.0` |
-| Exactly one version, upgraded when you choose | `1.0.0` (or pin a digest) |
-| A pre-release | its own version, such as `1.1.0-beta.1` |
+| Every 1.2.x patch | `1.2` |
+| Exactly one version, upgraded when you choose | `1.2.0` (or pin a digest) |
+| A pre-release | its own version, such as `1.3.0-beta.1` |
 
 `latest` follows the newest release across major versions; prefer `1`.
 

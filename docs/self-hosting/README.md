@@ -59,7 +59,7 @@ devices instead, and no key on the server opens them.
 | `ghcr.io/pranavajk1/drusite-agent` | The [agent device](agents.md#agent-devices). |
 | `oci://ghcr.io/pranavajk1/charts/drusite` | The Helm chart. |
 
-Each release is tagged with its version (`1.0.0`). A release also moves `1.0`, `1` and `latest`
+Each release is tagged with its version (`1.2.0`). A release also moves `1.2`, `1` and `latest`
 to it; a pre-release gets only its own tag. Pin `1` to get every 1.x release as you restart, or a
 full version to choose when to upgrade. [Releases and update channels](releases.md) says how to
 check the signatures.

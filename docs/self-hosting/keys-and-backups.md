@@ -86,7 +86,7 @@ On every start the server wraps and unwraps a throwaway key to prove the source 
 
 New workspace keys (new workspaces, and new key versions made when someone is removed from a
 workspace) are wrapped with the new master key. Keys wrapped with the old one stay wrapped with
-it: 1.0 has no command that wraps them again, so **keep every old master key** in the list. To
+it: Drusite has no command that wraps them again, so **keep every old master key** in the list. To
 see which master keys are in use:
 
 ```sql

@@ -89,5 +89,5 @@ config.
 - From a workspace: owners remove them in **Settings → Members**. It takes effect at once on the
   server; their devices delete their copy when they next connect.
 - The whole account: people delete their own in **Settings → Account & sync → Delete account**.
-  1.0 has no server command to delete someone else's account; remove them from every workspace,
+  Drusite has no server command to delete someone else's account; remove them from every workspace,
   and stop them signing in (at the OIDC provider, or by removing their sign-in methods with them).
