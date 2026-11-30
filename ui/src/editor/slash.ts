@@ -167,7 +167,8 @@ class MenuView {
   private natural = 0;
   /** Set while the pointer's moving the highlight, which mustn't scroll the list to it. */
   private byPointer = false;
-  private pointer: { x: number; y: number } | null = null;
+  /** Where the pointer last moved to, over the menu. */
+  private pointer = "";
 
   constructor(private view: EditorView) {
     this.dom = document.createElement("div");
@@ -195,22 +196,18 @@ class MenuView {
     // nothing; a tap picks.
     this.dom.addEventListener("pointermove", (e) => {
       if (e.pointerType === "touch") return;
-      const last = this.pointer;
-      this.pointer = { x: e.clientX, y: e.clientY };
-      if (last && last.x === e.clientX && last.y === e.clientY) return;
+      const at = `${e.clientX},${e.clientY}`;
+      if (at === this.pointer) return;
+      this.pointer = at;
       const row = (e.target as Element).closest<HTMLElement>("[data-index]");
       if (!row) return;
       const i = Number(row.dataset.index);
       const st = key.getState(this.view.state)!;
       if (st.from === null || st.index === i) return;
       this.byPointer = true;
-      try {
-        this.view.dispatch(this.view.state.tr.setMeta(key, { ...st, index: i }));
-      } finally {
-        this.byPointer = false;
-      }
+      this.view.dispatch(this.view.state.tr.setMeta(key, { ...st, index: i }));
+      this.byPointer = false;
     });
-    this.dom.addEventListener("pointerleave", () => (this.pointer = null));
     document.body.append(this.dom);
     // Only while the editor has the focus: not over a dialog, and not for a `/` another device typed.
     this.onFocus = () => this.update(this.view);
@@ -288,8 +285,7 @@ class MenuView {
    * window's edge). It never covers that line: when neither side fits it, the list gets shorter
    * and scrolls.
    *
-   * Only the menu's own box moves here, and only to where it already is unless the caret or the
-   * viewport moved: never the list's scroll.
+   * Only the menu's own box moves here, never the list's scroll.
    */
   private place() {
     const bar = document.querySelector(".phone-toolbar");
@@ -317,37 +313,26 @@ class MenuView {
     }
     const w = this.dom.offsetWidth;
     const x = Math.max(8, Math.min(caret.left - 12, window.innerWidth - 8 - w));
-    const set = (prop: "maxHeight" | "top" | "left", px: number) => {
-      const v = `${px}px`;
-      if (this.dom.style[prop] !== v) this.dom.style[prop] = v;
-    };
-    set("maxHeight", maxHeight);
-    set("top", y);
-    set("left", x);
+    this.dom.style.maxHeight = `${maxHeight}px`;
+    this.dom.style.top = `${y}px`;
+    this.dom.style.left = `${x}px`;
   }
 
-  /** Scrolls the list as little as it takes to show the highlighted row (and the label, at the top). */
+  /**
+   * Scrolls the list as little as it takes to show the highlighted row; to the top (and its label)
+   * for the first. The menu is fixed to the window, so nothing behind it scrolls.
+   */
   private reveal() {
-    const list = this.list;
-    const row = this.rows[this.index];
-    if (!list || !row) return;
-    if (this.index === 0) {
-      list.scrollTop = 0;
-      return;
-    }
-    const pad = parseFloat(getComputedStyle(list).paddingTop) || 0;
-    const l = list.getBoundingClientRect();
-    const r = row.getBoundingClientRect();
-    if (r.top < l.top + pad) list.scrollTop -= l.top + pad - r.top;
-    else if (r.bottom > l.bottom - pad) list.scrollTop += r.bottom - (l.bottom - pad);
+    if (this.index === 0 && this.list) this.list.scrollTop = 0;
+    else this.rows[this.index]?.scrollIntoView({ block: "nearest" });
   }
 
   private highlight(index: number) {
-    this.rows[this.index]?.classList.remove("active");
-    this.rows[this.index]?.setAttribute("aria-selected", "false");
     this.index = index;
-    this.rows[index]?.classList.add("active");
-    this.rows[index]?.setAttribute("aria-selected", "true");
+    this.rows.forEach((row, i) => {
+      row.classList.toggle("active", i === index);
+      row.setAttribute("aria-selected", String(i === index));
+    });
   }
 
   /** New rows, for a new query. The highlight changes on the rows that are there. */
@@ -359,7 +344,6 @@ class MenuView {
       const row = document.createElement("div");
       row.className = "menu-item";
       row.setAttribute("role", "option");
-      row.setAttribute("aria-selected", "false");
       row.innerHTML = `<span class="slash-icon">${iconSvg(item.icon, 18)}</span>`;
       const label = document.createElement("span");
       label.className = "menu-item-label";
@@ -382,7 +366,6 @@ class MenuView {
     close.innerHTML = `<span class="menu-item-label">Close menu</span><kbd>esc</kbd>`;
     this.dom.replaceChildren(list, close);
     this.shown = s.query;
-    this.index = -1;
     this.highlight(s.index);
   }
 
