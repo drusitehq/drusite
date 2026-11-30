@@ -194,7 +194,6 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::access::routes())
         .merge(crate::analytics::routes())
         .merge(crate::e2ee::routes())
-        .merge(crate::agent_devices::routes())
         .merge(crate::agent_tokens::routes())
         .merge(crate::conversion::routes())
         .merge(published_here(&state))

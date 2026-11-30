@@ -24,7 +24,7 @@
   - [Search by meaning](self-hosting/search.md)
   - [Ask your notes](self-hosting/ask.md)
   - [Meeting transcription](self-hosting/meetings.md)
-- [Agents: MCP and agent devices](self-hosting/agents.md)
+- [Agents and MCP](self-hosting/agents.md)
 - [Publish to web](self-hosting/publish.md)
 - [The web app](self-hosting/web-app.md)
 - [End-to-end encryption: the admin's view](self-hosting/e2ee.md)

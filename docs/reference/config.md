@@ -225,6 +225,7 @@ Environment: `DRUSITE__AGENTS__<KEY>`.
 | <a id="agents-enabled"></a>`enabled` | boolean | `true` | Agents can connect. On unless set. |
 | <a id="agents-allow-insecure-client-ids"></a>`allow_insecure_client_ids` | boolean | `false` | For development and tests only: accept client ID metadata documents served over plain HTTP, or from loopback and private addresses. |
 | <a id="agents-max-token-days"></a>`max_token_days` | integer | `365` | The longest an agent token made on the account page may last, in days. |
+| <a id="agents-mcp-hosts"></a>`mcp_hosts` | list of string | `[]` | Other host names agents may reach `/mcp` by, besides `public_url`'s: say an agent in the same Docker network or cluster that calls `http://drusite:8080/mcp`. Give each as the request's `Host` says it, with its port where there is one (`drusite:8080`). A request naming any other host is refused, which stops DNS rebinding. |
 
 ## `[ask]`
 
@@ -364,6 +365,5 @@ Environment: `DRUSITE__E2EE__<KEY>`.
 |---|---|---|---|
 | <a id="e2ee-enabled"></a>`enabled` | boolean | `true` | End-to-end encrypted workspaces at all: off, nobody can make one or convert one (those that exist keep working). On unless set. |
 | <a id="e2ee-new-workspaces"></a>`new_workspaces` | `"ask"`, `"encrypted"`, `"standard"` | `"ask"` | What a new workspace is: `ask` (the person chooses), `encrypted` or `standard`. |
-| <a id="e2ee-server-ai"></a>`server_ai` | boolean | `true` | Owners of an encrypted workspace may let this server's AI read its pages when asked (Ask, search by meaning, meeting notes): one request at a time, kept for none. On unless set; off removes the option. |
-| <a id="e2ee-agent-devices"></a>`agent_devices` | boolean | `true` | People may add agent devices (docs/phase11.md §6.4): headless Drusite processes that hold keys for what they're given and serve MCP for encrypted workspaces. On unless set. |
+| <a id="e2ee-server-ai"></a>`server_ai` | boolean | `true` | Whether this server's AI reads an encrypted workspace's pages when asked (Ask, search by meaning, meeting notes): one request at a time, kept for none, unless an owner turns it off for the workspace. On unless set; off means it never reads any. |
 

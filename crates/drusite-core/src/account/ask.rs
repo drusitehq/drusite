@@ -273,8 +273,8 @@ impl Supervisor {
                 },
                 None => none(
                     "no_device_model",
-                    "This workspace is end-to-end encrypted, so Ask answers with a model on this \
-                     device. Add one in Settings → AI.",
+                    "An owner of this end-to-end encrypted workspace turned off your server's AI \
+                     for it. Turn it back on in Settings → AI, or add a model on this device.",
                 ),
             }
         }
@@ -573,8 +573,8 @@ impl Supervisor {
                 return self.ask_prompted(q, on_update).await;
             }
             return Err(
-                "This workspace is end-to-end encrypted, so Ask answers with a model on this \
-                 device. Choose one, or add one in Settings → AI."
+                "An owner of this end-to-end encrypted workspace turned off your server's AI for \
+                 it. Turn it back on in Settings → AI, or choose a model on this device."
                     .to_owned(),
             );
         }

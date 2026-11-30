@@ -39,13 +39,9 @@ impl Supervisor {
         f(&mut core).map_err(|e| e.message)
     }
 
-    /// Turns end-to-end encryption on for the open workspace (owners), with `agent_device`
-    /// serving its agents from then on.
-    pub async fn start_encryption(&self, agent_device: Option<&str>) -> Result<(), String> {
-        let mut body = self.with_core(crate::engine::Core::begin_encryption)?;
-        if let Some(a) = agent_device {
-            body["agentDevice"] = Value::String(a.to_owned());
-        }
+    /// Turns end-to-end encryption on for the open workspace (owners).
+    pub async fn start_encryption(&self) -> Result<(), String> {
+        let body = self.with_core(crate::engine::Core::begin_encryption)?;
         let _: Value = self
             .call("POST", &self.ws_path("encryption")?, Some(body))
             .await

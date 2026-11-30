@@ -2,8 +2,8 @@
 
 // Ask in an end-to-end encrypted workspace, in the browser (docs/phase11.md §6). The server can't
 // read the workspace: this browser finds the blocks and keeps the chats (in the account's own
-// document). A browser has no models of its own, so the server's model answers, and only when
-// the workspace's owner lets the server's AI read pages when asked. Loaded only for such a
+// document). A browser has no models of its own, so the server's model answers, unless an owner
+// turned off the server's AI for the workspace. Loaded only for such a
 // workspace.
 
 import type { ApiError, AskStatus, AskUpdate, Command, Response } from "../types";
@@ -11,7 +11,7 @@ import * as server from "./server";
 import type { WasmCore } from "./wasm/drusite_wasm.js";
 
 const NO_MODEL =
-  "This workspace is end-to-end encrypted, and a browser has no models of its own. Ask its owner to let your server's AI read pages when asked (Workspace settings → AI), or ask in the Drusite app.";
+  "An owner of this end-to-end encrypted workspace turned off your server's AI for it, and a browser has no models of its own. Turn it back on in Settings → AI, or ask in the Drusite app.";
 
 /** One of the core's Ask calls for an encrypted workspace (`askHere` in the wasm). */
 function call<T>(h: Here, op: string, args: object = {}): T {

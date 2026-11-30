@@ -34,8 +34,7 @@ pub enum WrapPurpose {
     RootToRecovery = 2,
     /// A container's key at an epoch, to a person's account key.
     ContainerToMember = 3,
-    /// A container's key at an epoch, to an agent device's own key.
-    ContainerToAgentDevice = 4,
+    // 4 was retired in 1.2.1 and is never reused.
     /// A result the server made for someone (a transcript, with the opt-in), to their account key.
     ResultToAccount = 5,
     /// A container's key at an epoch, to an agent token's own key, derived from its secret
@@ -220,7 +219,7 @@ mod tests {
             key
         );
         assert!(unwrap_key(&sam, WrapPurpose::ContainerToMember, &ctx, &w).is_err());
-        assert!(unwrap_key(&alex, WrapPurpose::ContainerToAgentDevice, &ctx, &w).is_err());
+        assert!(unwrap_key(&alex, WrapPurpose::ContainerToToken, &ctx, &w).is_err());
         let other = container_context(&[1; 16], 4, &[2; 16], 1);
         assert!(unwrap_key(&alex, WrapPurpose::ContainerToMember, &other, &w).is_err());
     }

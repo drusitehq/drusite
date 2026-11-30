@@ -25,8 +25,9 @@ device has them. Nobody else in a workspace sees your conversations.
 
 What text goes to which provider is said in the app before you ask, and recorded on the server
 for owners to check (never the text itself). In an
-[encrypted workspace](encryption.md), Ask finds the blocks on your device and sends them to a
-model kept on your device, unless an owner lets the server's AI read pages when asked.
+[encrypted workspace](encryption.md), Ask finds the blocks on your device and sends just those to
+your server's AI for the answer, which keeps none of it. An owner can turn that off in Settings →
+AI; then a model kept on your device answers.
 
 ## AI models
 

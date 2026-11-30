@@ -72,8 +72,8 @@ The per-person limits count the audit records, so they hold across replicas.
 
 ## Encrypted workspaces and guests
 
-In an [end-to-end encrypted workspace](e2ee.md), Ask runs on the person's device: it finds the
-blocks there, builds the prompt there, and sends it to a model kept on that device. Only if an
-owner lets the server's AI read pages when asked does the prompt go through the server, to one of
-its models or the person's account providers, one request at a time. A guest has no
+In an [end-to-end encrypted workspace](e2ee.md), the person's device finds the blocks and builds
+the prompt. It goes through the server, to one of its models or the person's account providers,
+one request at a time, and the server keeps none of it. If an owner turns off **Let your
+server's AI read pages when asked**, only a model kept on the device answers. A guest has no
 server search or Ask; their devices search the pages shared with them.

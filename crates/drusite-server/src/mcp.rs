@@ -62,6 +62,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
             hosts.push(format!("{host}:{port}"));
         }
     }
+    hosts.extend(state.config().agents.mcp_hosts.iter().cloned());
     let notes = Arc::new(ServerNotes {
         state: state.clone(),
     });
@@ -421,34 +422,13 @@ impl Notes for ServerNotes {
                 Some(u) if encrypted => crate::agent_tokens::holds(&self.state, u, id).await?,
                 _ => false,
             };
-            // Otherwise this server can't open an encrypted workspace: an agent device serves
-            // it (§6.4), or a token made in the app.
-            let elsewhere = if encrypted && !opens {
-                let mut tx = self.state.db().as_system().await.map_err(server)?;
-                let served: Option<(String, String)> = sqlx::query_as(
-                    "SELECT name, address FROM agent_devices
-                     WHERE user_id = $1 AND $2 = ANY(workspaces) AND grant_id IS NOT NULL
-                       AND address IS NOT NULL
-                     ORDER BY last_seen DESC NULLS LAST LIMIT 1",
-                )
-                .bind(user.as_uuid())
-                .bind(id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(server)?;
-                tx.commit().await.map_err(server)?;
-                Some(match served {
-                    Some((name, address)) => format!(
-                        "reach it through the agent device {name}, at {address}, or with a \
-                         token for it made in the Drusite app (Settings → Agents → Make a token)"
-                    ),
-                    None => "this sign-in doesn't carry its key; its person can make a token for \
-                             it in the Drusite app (Settings → Agents → Make a token)"
-                        .to_owned(),
-                })
-            } else {
-                None
-            };
+            // Otherwise this server can't open an encrypted workspace: only a token made in
+            // the app carries its key (§6.9).
+            let elsewhere = (encrypted && !opens).then(|| {
+                "this sign-in doesn't carry its key; its person can make a token for it in the \
+                 Drusite app (Settings → Agents → Create token)"
+                    .to_owned()
+            });
             out.push(WorkspaceInfo {
                 id: WorkspaceId::from_uuid(id),
                 writable: role == "owner" || role == "editor",

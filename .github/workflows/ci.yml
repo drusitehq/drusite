@@ -34,33 +34,75 @@ jobs:
       - name: The versions agree
         run: .github/scripts/version.sh
 
+  # The UI, built once: the desktop app embeds it, so every job that compiles drusite-app needs
+  # it, and it's the same on every OS. They download this instead of each building their own.
+  ui-build:
+    name: build the UI once
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Build the UI
+        working-directory: ui
+        run: npm ci --no-fund && npm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-dist
+          path: ui/dist/
+          retention-days: 3
+          if-no-files-found: error
+
   check:
     name: clippy and tests (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
+    needs: ui-build
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
       # The app embeds the built UI, so it has to exist before anything compiles drusite-app.
-      - name: Build the UI
-        working-directory: ui
-        shell: bash
-        run: npm ci --no-fund && npm run build
-      - name: Install Tauri's Linux dependencies
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ui-dist
+          path: ui/dist/
+      - name: Install Tauri's Linux dependencies and a keyring
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libasound2-dev xvfb
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libasound2-dev xvfb dbus-x11 gnome-keyring
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # The key store, with what the tests above compiled: Windows keeps the key in the Credential
+      # Manager; Linux in GNOME Keyring through the Secret Service, in a D-Bus session. Without a
+      # keyring, the error says what to install. (macOS's Keychain would prompt on a runner.)
+      - name: The key store (Linux, GNOME Keyring)
+        if: runner.os == 'Linux'
+        run: |
+          DRUSITE_TEST_NO_KEYRING=1 DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
+            cargo test --package tauri-plugin-drusite --lib --locked keys
+          dbus-run-session -- bash -euo pipefail -c '
+            echo -n ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            DRUSITE_TEST_KEYCHAIN=1 cargo test --package tauri-plugin-drusite --lib --locked keys
+          '
+      # Not in Git's bash: its Perl can't configure the vendored OpenSSL build.
+      - name: The key store (Windows, Credential Manager)
+        if: runner.os == 'Windows'
+        env:
+          DRUSITE_TEST_KEYCHAIN: "1"
+        run: cargo test --package tauri-plugin-drusite --lib --locked keys
+      # xtask is a workspace member, so the tests above built it: no release build just for this.
+      - name: The TypeScript types match the Rust Core API
+        if: runner.os == 'Linux'
+        run: cargo run --locked --package xtask -- bindings --check
 
   server:
     name: server on PostgreSQL 16
@@ -163,83 +205,48 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
+    needs: ui-build
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      # ui/dist comes from the ui-build job: xtask doesn't build it again.
+      DRUSITE_UI_BUILT: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          node-version: 26
-      # The app embeds the built UI, so it has to exist before anything compiles drusite-app.
-      - name: Build the UI
-        working-directory: ui
-        shell: bash
-        run: npm ci --no-fund && npm run build
-      - name: Install Tauri's Linux dependencies
+          name: ui-dist
+          path: ui/dist/
+      - name: Install Tauri's Linux dependencies and a keyring
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libasound2-dev xvfb
-      # The RAM budget runs the real app; on Linux it needs a display. (Not in Git's bash on
-      # Windows: its Perl can't configure the vendored OpenSSL build.)
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libasound2-dev xvfb dbus-x11 gnome-keyring
+      # The RAM budget builds the release app and runs it; on Linux it needs a display. (Not in
+      # Git's bash on Windows: its Perl can't configure the vendored OpenSSL build.)
       - name: Check the budgets
         if: runner.os != 'Linux'
         run: cargo xtask budgets
       - name: Check the budgets (virtual display)
         if: runner.os == 'Linux'
         run: xvfb-run -a cargo xtask budgets
-
-  launch:
-    name: the desktop app opens its store (${{ matrix.os }})
-    # The app as a person starts it: a new data folder and the system's own key store (no bench
-    # key), twice, so the second launch has to read back the key the first one made. Windows
-    # keeps it in the Credential Manager; Linux in GNOME Keyring through the Secret Service, in a
-    # D-Bus session with a virtual display. (macOS's Keychain is the same code as before; a CI
-    # runner's Keychain would prompt.)
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: launch
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-      - name: Install Tauri's Linux dependencies and a keyring
+      # The app as a person starts it, the same binary the budget just measured: a new data folder
+      # and the system's own key store (no bench key), twice, so the second launch has to read back
+      # the key the first one made. Linux keeps it in GNOME Keyring, in a D-Bus session with a
+      # virtual display; Windows in the Credential Manager. (macOS's Keychain would prompt.)
+      - name: The desktop app opens its store (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libasound2-dev xvfb dbus-x11 gnome-keyring
-      # The key store itself, then the app. Without a keyring, the error says what to install.
-      - name: Launch (Linux, GNOME Keyring)
-        if: runner.os == 'Linux'
-        run: |
-          DRUSITE_TEST_NO_KEYRING=1 DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
-            cargo test --package tauri-plugin-drusite --lib --locked keys
           dbus-run-session -- bash -euo pipefail -c '
             echo -n ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null
-            DRUSITE_TEST_KEYCHAIN=1 cargo test --package tauri-plugin-drusite --lib --locked keys
-            xvfb-run -a cargo xtask launch
+            xvfb-run -a cargo xtask launch --app target/release/drusite-app
           '
-      # Not in Git's bash: its Perl can't configure the vendored OpenSSL build. One command a
-      # step: PowerShell carries on past a failing one.
-      - name: The key store (Windows, Credential Manager)
+      - name: The desktop app opens its store (Windows)
         if: runner.os == 'Windows'
-        env:
-          DRUSITE_TEST_KEYCHAIN: "1"
-        run: cargo test --package tauri-plugin-drusite --lib --locked keys
-      - name: Launch (Windows)
-        if: runner.os == 'Windows'
-        run: cargo xtask launch
+        run: cargo xtask launch --app target/release/drusite-app.exe
 
   wasm:
     name: the core as WebAssembly
@@ -286,9 +293,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: The TypeScript types match the Rust Core API
-        run: cargo xtask bindings --check
+      # (That the TypeScript types match the Rust Core API is checked with clippy and the tests,
+      # on Linux, where xtask is already built.)
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
@@ -322,16 +328,11 @@ jobs:
         working-directory: ui
         run: npm audit --audit-level=low
 
-  web:
-    name: the web app (${{ matrix.browser }})
-    # The browser version as served: built with its download budget checked, then the UI's
-    # specs and its own against the real WebAssembly core, in each engine. Chromium also
-    # checks the tab's memory budget.
+  web-build:
+    name: build the web app once
+    # The browser version as served, with its download budget checked, and the same build with
+    # the tests' hooks, which every browser below serves instead of building its own.
     needs: wasm
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [chromium, webkit, firefox]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -349,9 +350,44 @@ jobs:
         run: |
           npm ci --no-fund
           npm run build:web
+      - name: Build it for the tests
+        working-directory: ui
+        run: VITE_DRUSITE_TEST=1 npx vite build --mode web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-test-build
+          path: ui/dist-web/
+          retention-days: 3
+          if-no-files-found: error
+
+  web:
+    name: the web app (${{ matrix.browser }})
+    # The UI's specs and the browser version's own, against the real WebAssembly core, in each
+    # engine, on the one test build. Chromium also checks the tab's memory budget.
+    needs: web-build
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit, firefox]
+    runs-on: ubuntu-latest
+    env:
+      DRUSITE_WEB_BUILT: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-test-build
+          path: ui/dist-web/
       - name: Install the test browser
         working-directory: ui
-        run: npx playwright install --with-deps ${{ matrix.browser }}
+        run: |
+          npm ci --no-fund
+          npx playwright install --with-deps ${{ matrix.browser }}
       - name: Browser tests on the WebAssembly core
         working-directory: ui
         run: npm run test:web -- --project ${{ matrix.browser }}

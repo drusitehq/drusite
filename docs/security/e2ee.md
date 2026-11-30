@@ -24,8 +24,8 @@ Each workspace is one or the other, and its owners can convert it either way.
 - **Standard**: the server can read the workspace, so its search, Ask, agents over `/mcp`,
   meeting jobs and analytics work there. It's encrypted at rest with the server's own keys.
 - **End-to-end encrypted**: the server stores ciphertext it can't open. Only the members'
-  devices, and agent devices they add, hold keys. An agent token a member makes carries a key
-  too, which the server can use only while that token is presented (§6.9).
+  devices hold keys. An agent token a member makes carries a key too, which the server can use
+  only while that token is presented (§6.9).
 
 ## 2. Threat model
 
@@ -43,7 +43,6 @@ Each workspace is one or the other, and its owners can convert it either way.
 **Not defended against:**
 
 - **A compromised, unlocked device.** It holds the keys and the notes.
-- **The host of an agent device you add.** It holds keys for what you gave it, by design.
 - **Whoever holds an agent token you make for an encrypted workspace**, and **whoever controls
   the running server while an agent uses it**: either can read that workspace (§6.9).
 - **A server that changes the code it serves to the browser.** The web app comes from the
@@ -63,7 +62,7 @@ Each workspace is one or the other, and its owners can convert it either way.
 | Canvas content, journal entries, meeting audio, transcripts and summaries | No | Yes |
 | Attachment contents and file names | No | Yes |
 | Version history's content, and named versions' names | No | Yes |
-| Ask questions and answers, search queries | No, unless an owner lets the server's AI read pages when asked | Yes |
+| Ask questions and answers, search queries | Only what each request needs, while the server's AI reads pages when asked (on unless an owner turns it off) | Yes |
 | Who is a member and their role; guests; who has which private or shared tree | Yes: the server enforces access | Yes |
 | How many documents there are, and which tree each page belongs to | Yes, as opaque IDs | Yes |
 | Each document's and file's size, to within padding (§5.7) | Yes | Yes |
@@ -71,7 +70,7 @@ Each workspace is one or the other, and its owners can convert it either way.
 | Loro peer IDs (random 64-bit numbers), and which device each belongs to | Yes | Yes |
 | Page views, if an owner turns Analytics on (off by default when encrypted) | By document ID only | Yes |
 | Published pages | Yes: publishing uploads a readable copy | Yes |
-| What an agent reads | Only while an agent presents a token a member made for it (§6.9), in that request's memory. An agent device reads what you gave it, on a host you choose. | Yes, through `/mcp` |
+| What an agent reads | Only while an agent presents a token a member made for it (§6.9), in that request's memory. | Yes, through `/mcp` |
 
 So an operator learns a workspace's shape: who works with whom, how many pages there are, how big
 they are and when they change. Not what they say.
@@ -104,8 +103,8 @@ Attachment keys: random per file, kept in the block that shows the file
 - **Container keys are wrapped per person, not per device.** Adding a device touches no
   workspace.
 - **Document keys are derived.** Rotating a container's key changes every page's key at once.
-- **Agent devices never get the root key.** They get only the container keys of what they were
-  given, wrapped to their own device key.
+- **Agent tokens never get the root key.** They get only the current keys of the workspaces they
+  were made for, wrapped to their own key (§6.9).
 
 **Where keys live**: inside each device's SQLCipher store, whose own key is in the platform's key
 store (Keychain, Credential Manager, Secret Service, Keystore), or for the browser wrapped by a
@@ -158,7 +157,7 @@ another purpose or place:
 | Root key to a device (approval) | 1 | user, root key version, device |
 | Root key to the recovery key | 2 | user, root key version |
 | Container key to a member | 3 | container, epoch, user, their key version |
-| Container key to an agent device | 4 | container, epoch, device, 0 |
+| (retired in 1.2.1; never reused) | 4 | |
 | A server-made result to an account (opt-in meeting notes) | 5 | job, user, their key version |
 | Container key to an agent token (§6.9) | 6 | container, epoch, token, 0 |
 
@@ -173,7 +172,7 @@ whole history and nobody needs a wrap per epoch.
   account keys v1`, the user and version).
 - **Device certificate**: the account's signature over the user, the account key version that
   signs it, the device ID, the device's signing and encryption public keys, when it was made,
-  and whether it's an agent device. Devices check every entry's signer against a
+  and whether it's an agent token's (§6.9). Devices check every entry's signer against a
   certificate from that person's current or a previous key version.
 - **Key change**: a new key version, signed by the previous signing key, so the people you share
   with accept it without a warning.
@@ -251,9 +250,19 @@ certificates of the devices whose entries it gets.
 ### 6.2 Compaction and history
 
 The server can't merge ciphertext, so devices compact: a device writes a sealed snapshot of a
-document and the server replaces the log it covers. A device checks afterwards that the server
-still has everything it pushed. Replaced entries are kept 14 days, so a bad snapshot can be
-healed. Version history survives: it's in the Loro document.
+document and the server replaces the log it covers. A device checks afterwards that the snapshot
+covers what it knows the server held **up to the snapshot's sequence number**: entries the server
+sent it, and its own pushes the server stored, through `through_seq`. Changes logged after a
+snapshot aren't in it and needn't be; 1.2.0 counted them, and reported good snapshots as bad.
+Replaced entries are kept 14 days, so a bad snapshot can be healed. Version history survives: it's
+in the Loro document.
+
+The server takes a reported snapshot away only if every entry it replaced is still there (from
+the previous snapshot, or from the first entry). Otherwise the snapshot is the only copy of the
+document's start, and it's kept. A document whose log doesn't start at 1 and has no snapshot
+covering the rest (as 1.2.0 could leave one) is **healed by the next device that holds it**: when
+a device that may edit it subscribes, the server asks it for a snapshot (`compact_wanted`), lifts
+any `bad_compactor` mark, and the device's snapshot of everything it has becomes the base again.
 
 A snapshot declares no peers, and is trusted as written by a member who may edit. A member with
 the key could hide forged changes in one. This is listed for the independent review.
@@ -267,8 +276,8 @@ epoch, sealing the previous one, wrapped to exactly the people with access). The
 both: wraps only to people with access, and a new epoch to exactly them.
 
 A key is due to rotate when someone loses access: removed from the workspace (every container in
-it rotates), taken off a page (that page's tree), a device removed, an agent device removed, or
-an account deleted. The first member's device online does it.
+it rotates), taken off a page (that page's tree), a device removed, an agent token revoked or rotated, or an
+account deleted. The first member's device online does it.
 
 **Moving a page** between the workspace and a private or shared tree is done by a device: it
 re-seals the page under the destination's key, and the server deletes the old log, which people
@@ -279,15 +288,13 @@ who are losing access could read.
 See §5.4. Comparing safety codes is optional. Without it, a server that lies about a public key
 when someone is invited could receive the wrap meant for them.
 
-### 6.5 Agent devices
+### 6.5 One copy of the notes
 
-An agent device is a headless Drusite (`drusite agent run`) that serves MCP for encrypted
-workspaces from a host you choose. You make an enrollment code in Settings → Agents, choosing
-the workspaces it may read, whether it may also read your private and shared pages, and whether
-it may edit. It enrolls with the code (one use, 15 minutes), you approve it with the six-digit
-code, and your device wraps only those workspaces' container keys to its device key (purpose 4).
-It never gets the root key. Agents reach it with tokens from your Drusite server, which the agent
-device checks with the server. Removing it revokes its sign-in and rotates every key it held.
+An encrypted workspace exists sealed on the server and whole on its members' devices, and nowhere
+else. Agents don't get a copy: they reach it through the server's `/mcp` with a token that
+carries its key (§6.9), or through the desktop app's local MCP, which serves the app's own data.
+(1.2.0 also had headless processes with their own synced copy; 1.2.1 removed them, signed out any
+that were enrolled, and replaced the keys they held.)
 
 ### 6.6 Converting a workspace
 
@@ -299,33 +306,35 @@ snapshots back, and the server's own at-rest encryption takes over.
 
 ### 6.7 Deleting an account
 
-Deleting an account deletes its keys, the wraps made to it, its sign-ins, its agent devices, and
+Deleting an account deletes its keys, the wraps made to it, its sign-ins, its agent tokens, and
 the workspaces only it was in. It's refused while it's the last owner of a workspace others are
 in. The workspaces it leaves rotate their keys, as when someone is removed, and so do pages
 shared with it as a guest.
 
 ### 6.8 The server's AI, by choice
 
-In an encrypted workspace, search by meaning and Ask run on the device. An owner can let the
-server's AI read pages when asked: the device then sends only what that request needs. The server
-keeps nothing it read. Meeting notes made that way come back sealed to the person (purpose 5).
+In an encrypted workspace, the device finds the blocks for search by meaning and Ask. The server's
+AI reads pages when asked, so Ask works as in any workspace: the device sends only what that
+request needs, and the server keeps nothing it read. An owner can turn that off for the workspace
+(Settings → AI); then only a model on the device answers. A server with `[e2ee] server_ai = false`
+never reads any. Meeting notes made that way come back sealed to the person (purpose 5).
 
 ### 6.9 Agent tokens that carry their key
 
 An agent can use an encrypted workspace through the server's own `/mcp`, as it uses a standard
 one, with a token a member's device made. There's still one copy of the notes, the sealed one on
-the server: no agent device, no mirror, and no readable copy, index, embedding or cache kept
+the server: no mirror, and no readable copy, index, embedding or cache kept
 anywhere.
 
-**Making it** (Settings → Agents → Make a token, on a device that holds the keys):
+**Making it** (Settings → Agents → Create token, on a device that holds the keys):
 
 1. The device draws 32 random bytes, the token's secret. The token is `dra_` and the secret in
    base64url, shown once to the person and never sent to the server at this point.
 2. From the secret it derives two key pairs with HKDF-SHA256, each under its own label
    (`drusite agent token signing v1`, `drusite agent token encryption v1`): an Ed25519 signing
    key and an X-Wing encryption key (`drusite-e2ee`'s `token.rs`).
-3. It certifies the token's public keys with the account's signing key, as an agent device's
-   (§5.3, `agent` set), naming the token's ID as the device.
+3. It certifies the token's public keys with the account's signing key, as a device's (§5.3,
+   with `agent` set), naming the token's ID as the device.
 4. It wraps each chosen workspace's current key to the token's encryption key (purpose 6).
 5. It sends the token's ID, the BLAKE3 hash of its text (how the server looks tokens up, as for
    every access token), the certificate and the wraps. The server checks the certificate against
@@ -365,8 +374,17 @@ dropped with it. If a key doesn't unwrap, the call fails: nothing falls back to 
 **The honest limit**: this trusts the running server for the length of each request. Whoever
 controls the server while an agent uses it could capture the token as it arrives and read that
 workspace, now and later; and whoever holds the token can read it, through the server. A database
-or backup taken alone opens nothing. If that's more trust than you want, an agent device (§6.5)
-keeps the keys on a host you choose instead.
+or backup taken alone opens nothing. Keep a token to the workspaces an agent needs, and revoke or
+rotate one you no longer trust.
+
+**Rotating it** (Settings → Agents → Rotate, `POST /api/v1/agent-tokens/<id>/rotate`) gives the
+same entry (its name, permissions, workspaces and expiry) a new secret. The device does what
+making a token does: a new secret, new key pairs derived from it, a new certificate, and wraps of
+the current key of each encrypted workspace the old token held a key of. In one transaction the
+server checks those as for a new token, stores them under a new token ID, revokes the old token,
+deletes its access token and wraps, and marks those workspaces' keys due to rotate, so the old
+secret can't open anything written after. The old certificate stays, so the old token's signed
+edits still verify.
 
 ## 7. What the browser can and can't promise
 
@@ -401,7 +419,9 @@ time an encrypted workspace opens in a browser.
   recovery words, wraps). They need nightly Rust and `cargo-fuzz`, and haven't been run for long
   yet.
 - **End to end**: `crates/drusite-server/tests/e2ee.rs` runs real devices against a real server
-  and PostgreSQL: setup, approval, sync, rotation, private pages and guests, agent devices, and
-  conversion; and an agent token on an encrypted workspace (`an_agent_token_uses_…`), through
-  reading, search, edits, the trash, permissions, a key rotation and revocation, which checks that
+  and PostgreSQL: setup, approval, sync, rotation, private pages and guests, and conversion; a
+  snapshot whose replaced log is gone, which is kept, and a document that lost its base, healed by
+  a device (`a_snapshot_whose_log_is_gone_…`); and an agent token on an encrypted workspace
+  (`an_agent_token_uses_…`), through reading, search, edits, the trash, permissions, a key
+  rotation, rotating the token and revocation, which checks that
   a dump of the database, the object store and logs at every level hold none of it.

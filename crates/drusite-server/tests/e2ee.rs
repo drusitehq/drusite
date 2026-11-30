@@ -83,35 +83,6 @@ impl Device {
         }
     }
 
-    /// An agent device (docs/phase11.md §6.4): it spends an enrollment code for its sign-in.
-    async fn enroll(server: &common::Server, code: &str) -> (Self, Value) {
-        let dir = tempfile::tempdir().unwrap();
-        let core =
-            Core::open(dir.path(), &StoreKey::generate().unwrap(), Box::new(|_| {})).unwrap();
-        let key = SoftwareKey::generate().unwrap();
-        let url = server.url.join("api/v1/agent-devices/enroll").unwrap();
-        let proof = drusite_core::auth::proof(&key, "POST", &url, None, now()).unwrap();
-        let r = reqwest::Client::new()
-            .post(url)
-            .header("dpop", proof)
-            .json(&json!({ "code": code, "host": "cluster-1" }))
-            .send()
-            .await
-            .unwrap();
-        let status = r.status().as_u16();
-        let body: Value = r.json().await.unwrap();
-        assert_eq!(status, 200, "{body}");
-        let device = Self {
-            core: Arc::new(Mutex::new(core)),
-            key,
-            access: body["access_token"].as_str().unwrap().to_owned(),
-            server: server.url.clone(),
-            task: None,
-            _dir: dir,
-        };
-        (device, body)
-    }
-
     fn connect(&mut self, join: Option<WorkspaceId>) {
         let core = Arc::clone(&self.core);
         let server = self.server.clone();
@@ -876,6 +847,192 @@ async fn a_device_compacts_an_encrypted_page_and_a_bad_snapshot_is_undone() {
     .await
     .unwrap();
     assert_eq!((snapshots, replaced), (0, 0));
+    mac.disconnect();
+    phone.disconnect();
+}
+
+async fn head_of(pool: &sqlx::PgPool, doc: uuid::Uuid) -> i64 {
+    sqlx::query_scalar("SELECT coalesce(max(head_seq), 0) FROM documents WHERE id = $1")
+        .bind(doc)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Types on the Mac and waits for the server to log it.
+async fn type_and_push(mac: &Device, pool: &sqlx::PgPool, page: PageId, text: &str) {
+    let before = head_of(pool, *page.as_uuid()).await;
+    mac.type_text(page, text);
+    eventually_db("the push", || {
+        let pool = pool.clone();
+        async move { head_of(&pool, *page.as_uuid()).await > before }
+    })
+    .await;
+}
+
+/// 1.2.0 could lose an encrypted document's base: a device reported a good snapshot as bad (it
+/// counted changes logged after the snapshot), and the server took the snapshot away though the
+/// log it replaced had already been deleted. Now the device checks only what the snapshot
+/// replaced, the server keeps a snapshot whose log is gone, and a document left without its base
+/// is made whole again by the next device that holds it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_snapshot_whose_log_is_gone_stays_and_a_lost_base_heals() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let sam = account(&server.state, "sam@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Secrets".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let page = mac.create_page("Long");
+    mac.connect(None);
+    let pool = server.db.admin.pool().clone();
+    let doc = *page.as_uuid();
+    for word in ["one", " two", " three"] {
+        type_and_push(&mac, &pool, page, word).await;
+    }
+    // The log has grown long: the next push is asked to compact.
+    sqlx::query("UPDATE documents SET snapshot_seq = head_seq - 499 WHERE id = $1")
+        .bind(doc)
+        .execute(&pool)
+        .await
+        .unwrap();
+    mac.type_text(page, " four");
+    eventually_db("the Mac's snapshot", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM document_snapshots WHERE doc_id = $1 AND made_by IS NOT NULL)",
+            )
+            .bind(doc)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    })
+    .await;
+    let through: i64 =
+        sqlx::query_scalar("SELECT through_seq FROM document_snapshots WHERE doc_id = $1")
+            .bind(doc)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    // The log goes on past the snapshot. Reconnecting, the Mac is told of the snapshot again
+    // and checks it: what came after it isn't missing from it.
+    type_and_push(&mac, &pool, page, " five").await;
+    mac.disconnect();
+    mac.connect(None);
+    type_and_push(&mac, &pool, page, " six").await;
+    let (snapshot_seq, bad): (i64, Option<uuid::Uuid>) =
+        sqlx::query_as("SELECT snapshot_seq, bad_compactor FROM documents WHERE id = $1")
+            .bind(doc)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(snapshot_seq, through, "the snapshot wasn't reported");
+    assert_eq!(bad, None);
+
+    // The replaced log is deleted (as after 14 days). A report now must not take the
+    // snapshot away: it's the only copy of the page's start.
+    sqlx::query("DELETE FROM document_updates WHERE doc_id = $1 AND replaced_at IS NOT NULL")
+        .bind(doc)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut tx = server.state.db().as_system().await.unwrap();
+    assert!(
+        !drusite_server::sync::sealed::bad_snapshot(&mut tx, doc, through)
+            .await
+            .unwrap()
+    );
+    tx.commit().await.unwrap();
+    let kept: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM document_snapshots WHERE doc_id = $1 AND through_seq = $2),
+                (SELECT snapshot_seq FROM documents WHERE id = $1)",
+    )
+    .bind(doc)
+    .bind(through)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, (1, through));
+
+    // What 1.2.0 did instead: the snapshot is gone, the log starts after it, and the snapshot's
+    // maker is marked. No device could load the page from the server now.
+    mac.disconnect();
+    sqlx::query(
+        "UPDATE documents SET snapshot_seq = 0,
+             bad_compactor = (SELECT made_by FROM document_snapshots WHERE doc_id = $1)
+         WHERE id = $1",
+    )
+    .bind(doc)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM document_snapshots WHERE doc_id = $1")
+        .bind(doc)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let first: i64 = sqlx::query_scalar("SELECT min(seq) FROM document_updates WHERE doc_id = $1")
+        .bind(doc)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(first > 1);
+
+    // The Mac holds all of it. Connecting, it's asked for a snapshot, and its answer puts the
+    // base back, though it was the one marked.
+    mac.connect(None);
+    eventually_db("the healing snapshot", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM document_snapshots WHERE doc_id = $1)",
+            )
+            .bind(doc)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    })
+    .await;
+    let (snapshot_seq, bad, compacting): (i64, Option<uuid::Uuid>, bool) = sqlx::query_as(
+        "SELECT snapshot_seq, bad_compactor, compacting_until IS NOT NULL FROM documents WHERE id = $1",
+    )
+    .bind(doc)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(snapshot_seq > through);
+    assert_eq!((bad, compacting), (None, false));
+
+    // A new device gets all of it from the server.
+    let mut phone = Device::new(&server, sam, "Phone").await;
+    approve(&mac, &phone).await;
+    phone.sync().await;
+    phone.connect(Some(ws));
+    eventually("the whole page on the phone", || {
+        phone
+            .text(page)
+            .is_some_and(|t| t.contains("one two three four five six"))
+    })
+    .await;
+    assert_eq!(phone.quarantined(), 0);
+    // And a whole document isn't asked for again.
+    let mut tx = server.state.db().as_system().await.unwrap();
+    assert!(
+        !drusite_server::sync::sealed::ask_for_missing_base(&mut tx, doc)
+            .await
+            .unwrap()
+    );
+    tx.rollback().await.unwrap();
     mac.disconnect();
     phone.disconnect();
 }
@@ -1985,6 +2142,8 @@ async fn an_owner_lets_the_server_read_pages_when_asked_and_it_keeps_nothing() {
         encrypted: true,
     });
     let ws = mac.workspace();
+    // Ask works here from the start, before the server has listed the workspace.
+    assert!(mac.core.lock().unwrap().server_ai_here());
     let roof = mac.create_page("Repairs");
     mac.type_text(roof, "Shingles blew off; the roofer comes on Tuesday");
     mac.connect(None);
@@ -2003,7 +2162,18 @@ async fn an_owner_lets_the_server_read_pages_when_asked_and_it_keeps_nothing() {
     let embed = format!("api/v1/workspaces/{ws}/embed");
     let texts = json!({ "texts": ["roof work", "tax forms"] });
 
-    // Off until the owner turns it on; only an owner can.
+    // On from the start, so Ask works here as in any workspace. An owner can turn it off, and
+    // then nothing is read; only an owner can turn it back on.
+    let listed = mac.ok("GET", "api/v1/workspaces", None).await;
+    assert_eq!(listed[0]["serverAi"], true, "{listed}");
+    mac.ok(
+        "PUT",
+        &format!("api/v1/workspaces/{ws}/server-ai"),
+        Some(json!({ "enabled": false })),
+    )
+    .await;
+    let listed = mac.ok("GET", "api/v1/workspaces", None).await;
+    assert_eq!(listed[0]["serverAi"], false, "{listed}");
     let (status, v) = mac.api("POST", &embed, Some(texts.clone())).await;
     assert_ne!(status, 200, "{v}");
     assert!(v.to_string().contains("not_opted_in"), "{v}");
@@ -2197,7 +2367,13 @@ async fn the_server_makes_meeting_notes_sealed_to_the_account() {
         })
     };
 
-    // Not without the owner's opt-in.
+    // Not while an owner has turned the server's AI off.
+    mac.ok(
+        "PUT",
+        &format!("api/v1/workspaces/{ws}/server-ai"),
+        Some(json!({ "enabled": false })),
+    )
+    .await;
     let (status, v) = mac
         .api("POST", &format!("{base}/transcribe"), Some(start("x")))
         .await;
@@ -2308,421 +2484,6 @@ async fn the_server_makes_meeting_notes_sealed_to_the_account() {
             .await
             .unwrap();
     assert!(left.is_none());
-    mac.disconnect();
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn an_agent_device_reads_and_writes_only_what_it_was_given() {
-    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
-        return;
-    };
-    let pool = server.db.admin.pool().clone();
-    let ada = account(&server.state, "ada@example.com").await;
-    let mut mac = Device::new(&server, ada, "Mac").await;
-    set_up(&mac).await;
-    mac.handle(Command::CreateWorkspace {
-        name: "Work".into(),
-        icon: String::new(),
-        encrypted: true,
-    });
-    let ws = mac.workspace();
-    let plan = mac.create_page("Plan");
-    mac.type_text(plan, "Ship the agent device");
-    mac.connect(None);
-    let diary = mac.create_page("Diary");
-    mac.type_text(diary, "My secret thoughts");
-    eventually_db("the pages on the server", || {
-        let pool = pool.clone();
-        async move {
-            sqlx::query_scalar::<_, i64>(
-                "SELECT count(*) FROM documents WHERE workspace_id = $1 AND kind = 'page'",
-            )
-            .bind(ws.as_uuid())
-            .fetch_one(&pool)
-            .await
-            .unwrap()
-                == 2
-        }
-    })
-    .await;
-    // The Mac has the server's word on the diary, so the move can name where it's up to.
-    let diary_id = diary.to_string();
-    eventually("the diary acknowledged on the Mac", || {
-        mac.core
-            .lock()
-            .unwrap()
-            .sync_status()
-            .unwrap()
-            .iter()
-            .any(|d| d.doc == diary_id && d.server_seq > 0)
-    })
-    .await;
-    // The diary goes private: an agent device given only the workspace never reads it.
-    mac.refresh_trees(ws).await;
-    let (status, v) = mac
-        .move_page(ws, diary, drusite_core::trees::MoveTarget::Private)
-        .await;
-    assert_eq!(status, 200, "{v}");
-
-    // Ada adds an agent device for Work, with edit access.
-    let made = mac
-        .ok(
-            "POST",
-            "api/v1/account/agent-devices",
-            Some(json!({ "name": "Cluster agents", "workspaces": [ws], "write": true })),
-        )
-        .await;
-    let code = made["code"].as_str().unwrap().to_owned();
-    assert!(made["command"].as_str().unwrap().contains(&code));
-    let (mut agent, enrolled) = Device::enroll(&server, &code).await;
-    assert_eq!(enrolled["name"], "Cluster agents");
-    // Once only.
-    let url = server.url.join("api/v1/agent-devices/enroll").unwrap();
-    let proof =
-        drusite_core::auth::proof(&SoftwareKey::generate().unwrap(), "POST", &url, None, now())
-            .unwrap();
-    let again = reqwest::Client::new()
-        .post(url)
-        .header("dpop", proof)
-        .json(&json!({ "code": code }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(again.status(), 400);
-
-    // Approved by comparing codes, as a phone would be; it gets an agent certificate and the
-    // workspace's key, never the root key.
-    approve(&mac, &agent).await;
-    let (status, _) = agent.sync().await;
-    assert!(matches!(status, E2eeStatus::Ready { .. }), "{status:?}");
-    let root: Vec<u8> = sqlx::query_scalar(
-        "SELECT root_wrapped FROM e2ee_device_keys d JOIN agent_devices a ON a.grant_id = d.grant_id",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert!(root.is_empty(), "no root key for an agent device");
-    let held: Vec<uuid::Uuid> = sqlx::query_scalar(
-        "SELECT k.container FROM e2ee_agent_keys k JOIN agent_devices a ON a.grant_id = k.grant_id",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    assert_eq!(held, [*ws.as_uuid()]);
-    // It can't approve devices.
-    let (status, _) = agent.api("GET", "api/v1/account/approvals", None).await;
-    assert_eq!(status, 200);
-    let (status, _) = agent
-        .api(
-            "POST",
-            "api/v1/account/agent-devices",
-            Some(json!({ "name": "x", "workspaces": [ws] })),
-        )
-        .await;
-    assert_eq!(status, 403);
-
-    // It syncs the workspace and reads its pages, but not the private one.
-    agent.connect(Some(ws));
-    eventually("the plan on the agent device", || {
-        agent
-            .text(plan)
-            .is_some_and(|t| t.contains("Ship the agent device"))
-    })
-    .await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert!(agent.text(diary).is_none_or(|t| !t.contains("secret")));
-    assert_eq!(agent.quarantined(), 0);
-
-    // What it writes, Ada's devices read: its certificate is her account's.
-    agent.type_text(plan, " today");
-    eventually("the agent's edit on the Mac", || {
-        mac.text(plan)
-            .is_some_and(|t| t.contains("Ship the agent device today"))
-    })
-    .await;
-    assert_eq!(mac.quarantined(), 0);
-
-    // Another, given Ada's private pages too: their tree's key comes from the Mac's key work.
-    let made2 = mac
-        .ok(
-            "POST",
-            "api/v1/account/agent-devices",
-            Some(json!({ "name": "Home agents", "workspaces": [ws], "private": true })),
-        )
-        .await;
-    let (mut home, _) = Device::enroll(&server, made2["code"].as_str().unwrap()).await;
-    approve(&mac, &home).await;
-    home.sync().await;
-    home.connect(Some(ws));
-    eventually("the workspace on the second agent device", || {
-        home.workspace() == ws
-    })
-    .await;
-    home.refresh_trees(ws).await;
-    eventually("the private page on the second agent device", || {
-        home.text(diary)
-            .is_some_and(|t| t.contains("My secret thoughts"))
-    })
-    .await;
-    // Read only: it can't change anything.
-    let (status, _) = home
-        .api(
-            "PUT",
-            &format!("api/v1/workspaces/{ws}/server-ai"),
-            Some(json!({ "enabled": true })),
-        )
-        .await;
-    assert_ne!(status, 200);
-    home.disconnect();
-
-    // Removed: its sign-in goes, and the workspace's key is replaced.
-    let id = made["id"].as_str().unwrap();
-    mac.ok(
-        "DELETE",
-        &format!("api/v1/account/agent-devices/{id}"),
-        None,
-    )
-    .await;
-    let (status, _) = agent.api("GET", "api/v1/workspaces", None).await;
-    assert_eq!(status, 401);
-    eventually_db("a new epoch", || {
-        let pool = pool.clone();
-        async move {
-            sqlx::query_scalar::<_, i32>(
-                "SELECT max(epoch) FROM e2ee_container_epochs WHERE container = $1",
-            )
-            .bind(ws.as_uuid())
-            .fetch_one(&pool)
-            .await
-            .unwrap()
-                == 2
-        }
-    })
-    .await;
-    mac.disconnect();
-    agent.disconnect();
-}
-
-/// Approves whatever device is waiting, from `old`, as a person would once the codes matched.
-async fn approve_waiting(old: &Device) {
-    let mut list = Value::Null;
-    for _ in 0..200 {
-        list = old.ok("GET", "api/v1/account/approvals", None).await;
-        if list.as_array().is_some_and(|l| !l.is_empty()) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    let id = list[0]["id"].as_str().unwrap().to_owned();
-    let answer = old.body(Command::E2eeAnswer {
-        approval: list[0].to_string(),
-    });
-    old.ok(
-        "POST",
-        &format!("api/v1/account/approvals/{id}/answer"),
-        Some(answer),
-    )
-    .await;
-    let mut seen = Value::Null;
-    for _ in 0..200 {
-        seen = old
-            .ok("GET", &format!("api/v1/account/approvals/{id}"), None)
-            .await;
-        if seen["state"] == "revealed" {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert_eq!(seen["state"], "revealed", "{seen}");
-    assert_eq!(seen["agent"]["name"], "Cluster agents");
-    let yes = old.body(Command::E2eeApprove {
-        approval: seen.to_string(),
-    });
-    old.ok(
-        "POST",
-        &format!("api/v1/account/approvals/{id}/approve"),
-        Some(yes),
-    )
-    .await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_agent_device_serves_mcp_for_an_encrypted_workspace() {
-    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
-        return;
-    };
-    let pool = server.db.admin.pool().clone();
-    let ada = account(&server.state, "ada@example.com").await;
-    let mut mac = Device::new(&server, ada, "Mac").await;
-    set_up(&mac).await;
-    mac.handle(Command::CreateWorkspace {
-        name: "Work".into(),
-        icon: String::new(),
-        encrypted: true,
-    });
-    let ws = mac.workspace();
-    let plan = mac.create_page("Launch plan");
-    mac.type_text(plan, "The launch is on the ninth");
-    mac.connect(None);
-    eventually_db("the page on the server", || {
-        let pool = pool.clone();
-        async move {
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM documents WHERE id = $1")
-                .bind(plan.as_uuid())
-                .fetch_one(&pool)
-                .await
-                .unwrap()
-                == 1
-        }
-    })
-    .await;
-    let made = mac
-        .ok(
-            "POST",
-            "api/v1/account/agent-devices",
-            Some(json!({ "name": "Cluster agents", "workspaces": [ws], "write": true })),
-        )
-        .await;
-    let code = made["code"].as_str().unwrap().to_owned();
-
-    // `drusite agent enroll`, while Ada approves it in the app.
-    let data = tempfile::tempdir().unwrap();
-    let store_key = StoreKey::generate().unwrap();
-    let enrolling = {
-        let (data, key, url) = (
-            data.path().to_owned(),
-            store_key.clone(),
-            server.url.clone(),
-        );
-        tokio::spawn(async move { drusite_agent::enroll::enroll(&data, &key, &url, &code).await })
-    };
-    approve_waiting(&mac).await;
-    enrolling.await.unwrap().unwrap();
-    let me = drusite_agent::enrolled(data.path()).unwrap();
-    assert_eq!(me.workspaces, [ws]);
-
-    // `drusite agent run`.
-    let port = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
-    let address = Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap();
-    let running = {
-        let (data, key, address) = (data.path().to_owned(), store_key.clone(), address.clone());
-        tokio::spawn(async move {
-            drusite_agent::run::run(&data, &key, me, &format!("127.0.0.1:{port}"), &address).await
-        })
-    };
-    let mcp = format!("{address}mcp");
-    eventually_db("the agent device's address on the server", || {
-        let (pool, mcp) = (pool.clone(), mcp.clone());
-        async move {
-            sqlx::query_scalar::<_, Option<String>>("SELECT address FROM agent_devices")
-                .fetch_one(&pool)
-                .await
-                .unwrap()
-                .as_deref()
-                == Some(mcp.as_str())
-        }
-    })
-    .await;
-
-    // The server's own /mcp points agents at it for Work.
-    // An agent signs in through the server, for the agent device's address (as the consent
-    // screen would give it): a token the agent device checks with the server.
-    let token = {
-        let mut tx = server.state.db().pool().begin().await.unwrap();
-        let (_, tokens) = tokens::create_grant(
-            &server.state,
-            &mut tx,
-            &NewGrant {
-                user: ada,
-                client_id: "https://agent.example/client.json",
-                scope: "read write".to_owned(),
-                dpop_jkt: None,
-                method: Method::Password,
-                device_name: "Scout",
-                resource: Some(&mcp),
-                access: Some(json!({ "write": true, "journal": false, "workspaces": null })),
-                client_name: "Scout",
-            },
-        )
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
-        tokens.access_token
-    };
-    let http = reqwest::Client::new();
-    let rpc = |body: Value, token: String| {
-        let (http, mcp) = (http.clone(), mcp.clone());
-        async move {
-            let r = http
-                .post(mcp)
-                .header("authorization", format!("Bearer {token}"))
-                .header("accept", "application/json, text/event-stream")
-                .header("mcp-protocol-version", "2025-06-18")
-                .json(&body)
-                .send()
-                .await
-                .unwrap();
-            let status = r.status().as_u16();
-            (status, r.text().await.unwrap())
-        }
-    };
-    let (status, _) = rpc(json!({}), "not-a-token".to_owned()).await;
-    assert_eq!(status, 401);
-    let (status, text) = rpc(
-        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-            "protocolVersion": "2025-06-18", "capabilities": {},
-            "clientInfo": { "name": "scout", "version": "1" } } }),
-        token.clone(),
-    )
-    .await;
-    assert_eq!(status, 200, "{text}");
-    rpc(
-        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
-        token.clone(),
-    )
-    .await;
-    let call = |name: &str, args: Value| {
-        json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                "params": { "name": name, "arguments": args } })
-    };
-    let mut read = String::new();
-    for _ in 0..100 {
-        let (_, text) = rpc(
-            call("read_page", json!({ "page": plan.to_string() })),
-            token.clone(),
-        )
-        .await;
-        read = text;
-        if read.contains("The launch is on the ninth") {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert!(read.contains("The launch is on the ninth"), "{read}");
-    // It writes, and Ada's Mac reads it.
-    let (_, text) = rpc(
-        call(
-            "append_to_page",
-            json!({ "page": plan.to_string(), "markdown": "Bring the slides." }),
-        ),
-        token.clone(),
-    )
-    .await;
-    assert!(!text.contains("\"isError\":true"), "{text}");
-    eventually("the agent's edit on the Mac", || {
-        mac.text(plan)
-            .is_some_and(|t| t.contains("Bring the slides."))
-    })
-    .await;
-    assert_eq!(mac.quarantined(), 0);
-
-    // The server's own /mcp sends agents there for this workspace.
-    let notes = drusite_server::mcp::list_workspaces_for(&server.state, ada).await;
-    assert!(notes.contains(&mcp), "{notes}");
-    running.abort();
     mac.disconnect();
 }
 
@@ -3471,6 +3232,68 @@ async fn an_agent_token_uses_an_encrypted_workspace_through_the_servers_mcp() {
         "{read}"
     );
 
+    // Rotated: the Mac makes new key pairs, a new certificate and a new wrap for the same entry.
+    // The old secret is refused at once, its wraps go and the key is replaced; the new one reads
+    // and writes, through the replacement too.
+    let old = mcp;
+    let old_grant = grant;
+    let Response::AgentTokenMade {
+        token: fresh,
+        body: rotation,
+    } = mac.handle(Command::MakeAgentToken {
+        workspaces: vec![ws.to_string()],
+    })
+    else {
+        panic!("no token");
+    };
+    let rotation: Value = serde_json::from_str(&rotation).unwrap();
+    let grant: uuid::Uuid = rotation["id"].as_str().unwrap().parse().unwrap();
+    assert!(rotation["certificate"].is_string(), "{rotation}");
+    let rotated = mac
+        .ok(
+            "POST",
+            &format!("api/v1/agent-tokens/{old_grant}/rotate"),
+            Some(rotation),
+        )
+        .await;
+    assert_eq!(rotated["id"], grant.to_string());
+    assert!(
+        old.try_tool("read_page", json!({ "page": page.to_string() }))
+            .await
+            .is_none()
+    );
+    assert!(token_wraps(&pool, old_grant).await.is_empty());
+    assert_eq!(token_wraps(&pool, grant).await, vec![2]);
+    let agents = mac.ok("GET", "api/v1/agent-tokens", None).await;
+    assert_eq!(agents.as_array().unwrap().len(), 1, "{agents}");
+    assert_eq!(agents[0]["name"], "Hermes");
+    assert_eq!(agents[0]["access"]["delete"], true);
+    assert_eq!(agents[0]["encryptedWorkspaces"][0], ws.to_string());
+    let mcp = Mcp {
+        url: server.url.join("mcp").unwrap(),
+        token: fresh.0.clone(),
+    };
+    let read = mcp
+        .ok("read_page", json!({ "page": page.to_string() }))
+        .await;
+    assert!(read.contains("key-3d4e"), "{read}");
+    eventually_db("epoch 3, with the new token's wrap", || {
+        let pool = pool.clone();
+        async move { token_wraps(&pool, grant).await.contains(&3) }
+    })
+    .await;
+    assert!(token_wraps(&pool, old_grant).await.is_empty());
+    mcp.ok(
+        "append_to_page",
+        json!({ "page": page.to_string(), "markdown": "rotated-6b1f" }),
+    )
+    .await;
+    eventually("the rotated token's edit on the Mac", || {
+        mac.text(page).is_some_and(|t| t.contains("rotated-6b1f"))
+    })
+    .await;
+    assert_eq!(mac.quarantined(), 0);
+
     // Revoking it works at once: its wraps are gone, its next call is refused, and the key is
     // replaced without it.
     mac.ok("DELETE", &format!("api/v1/agent-tokens/{grant}"), None)
@@ -3481,9 +3304,9 @@ async fn an_agent_token_uses_an_encrypted_workspace_through_the_servers_mcp() {
             .await
             .is_none()
     );
-    eventually_db("epoch 3", || {
+    eventually_db("epoch 4", || {
         let pool = pool.clone();
-        async move { epochs(&pool, ws).await == 3 }
+        async move { epochs(&pool, ws).await == 4 }
     })
     .await;
     assert!(token_wraps(&pool, grant).await.is_empty());
@@ -3499,6 +3322,7 @@ async fn an_agent_token_uses_an_encrypted_workspace_through_the_servers_mcp() {
         "august-91c2",
         "tomatoes-55e1",
         "key-3d4e",
+        "rotated-6b1f",
         "Garden plans",
         "Seed list",
         "private-b1c2",
@@ -3527,6 +3351,14 @@ async fn an_agent_token_uses_an_encrypted_workspace_through_the_servers_mcp() {
         }
     }
     assert!(!logged.contains(&token[4..]), "the logs hold the token");
+    assert!(
+        !everything.contains(&fresh.0),
+        "the database holds the rotated token"
+    );
+    assert!(
+        !logged.contains(&fresh.0[4..]),
+        "the logs hold the rotated token"
+    );
     mac.disconnect();
 }
 

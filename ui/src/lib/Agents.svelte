@@ -6,6 +6,7 @@
 
   import type { CoreClient } from "../core/client";
   import type { AgentAccess, AgentCall, AgentToken, LocalAgents } from "../core/types";
+  import TokenReveal from "./TokenReveal.svelte";
   import Icon from "./ui/Icon.svelte";
   import Switch from "./ui/Switch.svelte";
 
@@ -26,24 +27,57 @@
   let serverProblem = $state<string | null>(null);
   let busy = $state(false);
 
-  async function load() {
+  // Only the latest load's answer is shown, so a slow one can't put back an older list.
+  let loads = 0;
+  async function load(quiet = false) {
+    const mine = ++loads;
     try {
       const a = await client.agents();
+      if (mine !== loads) return;
       local = a.local;
       tokens = a.tokens;
       activity = a.activity;
       serverProblem = a.serverProblem;
     } catch (e) {
-      onerror(e);
+      // A background refresh that fails (offline, say) keeps what's shown and says nothing.
+      if (!quiet) onerror(e);
     }
   }
 
+  // What agents do through the server reaches this device only as synced pages, and a change to
+  // a page that isn't open raises no event. So the list reloads on the events there are, when
+  // the app comes back into view, and every LIVE_MS while it's on screen.
+  const LIVE_MS = 15_000;
   onMount(() => {
+    let soon: ReturnType<typeof setTimeout> | undefined;
+    const reloadSoon = () => {
+      clearTimeout(soon);
+      soon = setTimeout(() => void load(true), 300);
+    };
     const stop = client.subscribe((event) => {
       if (event.type === "agentsChanged") void load();
+      else if (
+        event.type === "pagesChanged" ||
+        event.type === "pageChanged" ||
+        event.type === "trashChanged" ||
+        event.type === "workspaceChanged"
+      )
+        reloadSoon();
     });
+    const onVisible = () => {
+      if (document.visibilityState === "visible") reloadSoon();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    const live = setInterval(() => {
+      if (document.visibilityState === "visible") void load(true);
+    }, LIVE_MS);
     void load();
-    return stop;
+    return () => {
+      stop();
+      clearTimeout(soon);
+      clearInterval(live);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   });
 
   const serverMcp = $derived(server ? `${server.replace(/\/+$/, "")}/mcp` : null);
@@ -52,7 +86,7 @@
   let name = $state("Claude Code");
   let write = $state(false);
   let journal = $state(false);
-  let made = $state<{ token: string; url: string; name: string } | null>(null);
+  let made = $state<{ token: string; url: string; summary: string } | null>(null);
   let copied = $state(false);
 
   async function setEnabled(enabled: boolean) {
@@ -73,8 +107,7 @@
     try {
       const access: AgentAccess = { write, journal: write && journal };
       const r = await client.createAgentToken(name, access);
-      made = { ...r, name };
-      copied = false;
+      made = { ...r, summary: [name.trim(), "This computer", accessText(access)].join(" · ") };
     } catch (e) {
       onerror(e);
     } finally {
@@ -82,16 +115,11 @@
     }
   }
 
-  /** The command that connects Claude Code; other agents take the same URL and header. */
-  function command(m: { token: string; url: string; name: string }): string {
-    const id = m.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "drusite";
-    return `claude mcp add --transport http drusite-${id} ${m.url} --header "Authorization: Bearer ${m.token}"`;
-  }
-
   async function copy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
       copied = true;
+      setTimeout(() => (copied = false), 2000);
     } catch (e) {
       onerror(e);
     }
@@ -115,8 +143,8 @@
   }
 
   function accessText(a: AgentAccess): string {
-    if (!a.write) return "reads only";
-    return a.journal ? "reads and edits, journal too" : "reads and edits";
+    if (!a.write) return "Read only";
+    return a.journal ? "Read and edit (+ journal)" : "Read and edit";
   }
 
   function when(ms: number): string {
@@ -130,7 +158,7 @@
 
 <div class="set-group">
   <p class="set-desc">
-    Agents such as Claude Code can read your notes and, if you allow it, add to and edit them. They never delete anything
+    Agents that speak MCP can read your notes and, if you allow it, add to and edit them. They never delete anything
     for good, and journal entries stay read-only to them unless you allow more. Everything they change is listed below,
     where you can undo it.
   </p>
@@ -140,13 +168,13 @@
   <div class="set-group">
     <h3 class="set-title">Through your server</h3>
     <p class="set-desc">
-      To connect an agent to your server, from any computer (it signs in through the browser and asks you what it may
-      do):
+      Your server's MCP address, for an agent on any computer. One that can sign in through a browser (OAuth) needs only this, and asks
+      you what it may do. One that can't uses a token from below.
     </p>
-    <div class="code-copy">
-      <pre class="agent-command"><code>claude mcp add --transport http drusite {serverMcp}</code></pre>
-      <button class="icon-btn" aria-label="Copy command" title="Copy" onclick={() => copy(`claude mcp add --transport http drusite ${serverMcp}`)}>
-        <Icon name="copy" size={15} />
+    <div class="server-address">
+      <code data-testid="server-mcp">{serverMcp}</code>
+      <button class="btn small" onclick={() => serverMcp && copy(serverMcp)}>
+        <Icon name={copied ? "check" : "copy"} size={14} />{copied ? "Copied" : "Copy address"}
       </button>
     </div>
   </div>
@@ -170,17 +198,9 @@
     {#if local.problem}<p class="field-error">{local.problem}</p>{/if}
     {#if local.enabled}
       {#if made}
-        <div class="form-card agent-made" data-testid="agent-made">
-          <p class="set-label">Run this to connect {made.name}. The token is shown only now.</p>
-          <pre class="agent-command"><code>{command(made)}</code></pre>
-          <div class="button-row form-actions">
-            <button class="btn ghost" onclick={() => (made = null)}>Done</button>
-            <button class="btn primary" onclick={() => made && copy(command(made))}>
-              <Icon name={copied ? "check" : "copy"} size={15} />{copied ? "Copied" : "Copy"}
-            </button>
-          </div>
-        </div>
-      {:else}
+        <TokenReveal token={made.token} url={made.url} summary={made.summary} onclose={() => (made = null)} />
+      {/if}
+      {#if !made}
         <form class="form-card agent-form" onsubmit={connect}>
           <div class="field">
             <label for="agent-name">Connect an agent</label>
@@ -240,3 +260,32 @@
     <p class="hint">Nothing yet.</p>
   {/if}
 </div>
+
+<style>
+  .server-address {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+
+  .server-address code {
+    flex: 1;
+    min-width: 0;
+    padding: var(--space-1) 0;
+    background: none;
+    color: var(--text);
+    font: 12.5px/1.5 var(--font-mono);
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+
+  .server-address .btn {
+    flex: none;
+    white-space: nowrap;
+  }
+</style>

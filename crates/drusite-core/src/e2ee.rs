@@ -66,11 +66,10 @@ fn uuid_bytes(s: &str) -> Result<[u8; 16], ApiError> {
         .map_err(|_| invalid("not an ID"))
 }
 
+/// Now, in Unix milliseconds, from a clock that works in the browser too: `SystemTime::now()`
+/// panics on wasm32, which made setting up encryption in the web app fail.
 fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-        .unwrap_or(0)
+    u64::try_from(crate::trash::now_ms()).unwrap_or(0)
 }
 
 /// An account version's private keys, as seeds.
@@ -128,116 +127,6 @@ impl Drop for Held {
         self.device_signing.zeroize();
         self.device_encryption.zeroize();
     }
-}
-
-/// What an agent device keeps (docs/phase11.md §6.4): its own key pairs, and the account's
-/// signing keys it trusts (to check certificates), but never the root key or the account's
-/// private keys. Its container keys come wrapped to its own encryption key.
-#[derive(Clone, Serialize, Deserialize)]
-struct AgentHeld {
-    user: [u8; 16],
-    device: [u8; 16],
-    device_signing: [u8; 32],
-    device_encryption: [u8; 32],
-    /// The account key version its certificate is for.
-    version: u32,
-    /// The account's signing key at each version it has seen.
-    account_signing: HashMap<u32, [u8; 32]>,
-}
-
-impl Drop for AgentHeld {
-    fn drop(&mut self) {
-        self.device_signing.zeroize();
-        self.device_encryption.zeroize();
-    }
-}
-
-const AGENT: &str = "agent";
-
-/// This agent device's identity as JSON, for its other stores (one per workspace): its own keys
-/// and the account's signing keys it trusts. None on any other device.
-pub(crate) fn agent_identity(
-    store: &Store,
-) -> Result<Option<zeroize::Zeroizing<String>>, ApiError> {
-    let Some(agent) = load::<AgentHeld>(store, AGENT)? else {
-        return Ok(None);
-    };
-    let json = serde_json::to_string(&agent).map_err(|e| invalid(&e.to_string()))?;
-    Ok(Some(zeroize::Zeroizing::new(json)))
-}
-
-/// Takes this agent device's identity from another of its stores.
-pub(crate) fn adopt_agent_identity(store: &mut Store, json: &str) -> Result<(), ApiError> {
-    if load::<Held>(store, HELD)?.is_some() {
-        return Err(invalid("this store holds an account's keys"));
-    }
-    let agent: AgentHeld =
-        serde_json::from_str(json).map_err(|e| invalid(&format!("not an agent identity: {e}")))?;
-    save(store, AGENT, Some(&agent))
-}
-
-/// Whether this device is an agent device (it holds an agent's keys).
-pub(crate) fn is_agent(store: &Store) -> Result<bool, ApiError> {
-    Ok(load::<AgentHeld>(store, AGENT)?.is_some())
-}
-
-/// The context of a container key wrapped to an agent device: which container and epoch, to
-/// which device.
-fn agent_context(container: &Uuid, epoch: u32, device: &[u8; 16]) -> Vec<u8> {
-    drusite_e2ee::wrap::container_context(container.as_bytes(), epoch, device, 0)
-}
-
-/// An agent device follows its account's key versions: each step signed by the one before.
-fn agent_sync(
-    store: &mut Store,
-    mut held: AgentHeld,
-    account: &ServerAccount,
-    this_device: [u8; 16],
-) -> Result<E2eeStatus, ApiError> {
-    let signing = account.signing()?;
-    if account.version > held.version {
-        let mut trusted = held
-            .account_signing
-            .get(&held.version)
-            .map(|k| SigningPublic(*k))
-            .ok_or_else(|| invalid("this agent device lost its account's keys"))?;
-        let mut from = held.version;
-        for step in account
-            .key_changes
-            .iter()
-            .filter(|k| k.version > held.version)
-        {
-            let Some(kc) = &step.key_change else {
-                return Ok(E2eeStatus::Mismatch);
-            };
-            let change =
-                KeyChange::verify(&unb64(kc)?, &trusted, &held.user, from).map_err(crypto)?;
-            trusted = change.new.signing;
-            from = change.new.version;
-            held.account_signing.insert(from, trusted.0);
-        }
-        if from != account.version || trusted != signing {
-            return Ok(E2eeStatus::Mismatch);
-        }
-    } else if held.account_signing.get(&account.version) != Some(&signing.0) {
-        return Ok(E2eeStatus::Mismatch);
-    }
-    let Some(wrap) = &account.device else {
-        return Ok(E2eeStatus::Removed);
-    };
-    let cert = DeviceCertificate::verify(&unb64(&wrap.certificate)?, &signing).map_err(crypto)?;
-    if !cert.agent
-        || cert.device != this_device
-        || cert.user != held.user
-        || cert.signing != SigningKeyPair::from_seed(&held.device_signing).public()
-    {
-        return Ok(E2eeStatus::Removed);
-    }
-    held.version = account.version;
-    save(store, AGENT, Some(&held))?;
-    Ok(E2eeStatus::Ready {
-        version: account.version,
-    })
 }
 
 /// A device waiting to be approved: its key pairs, and the nonce it committed to.
@@ -517,13 +406,6 @@ fn account_body(
 /// version this device was given, finishes an approval, or says why it can't.
 pub(crate) fn sync(store: &mut Store, server_json: &str) -> Result<E2eeStatus, ApiError> {
     let server = parse_keys(server_json)?;
-    if let Some(agent) = load::<AgentHeld>(store, AGENT)? {
-        let Some(account) = &server.keys else {
-            return Ok(E2eeStatus::Removed);
-        };
-        let this_device = uuid_bytes(&server.this_device)?;
-        return agent_sync(store, agent, account, this_device);
-    }
     let held = load::<Held>(store, HELD)?;
     let waiting = load::<Waiting>(store, WAITING)?;
     let Some(account) = server.keys else {
@@ -570,24 +452,6 @@ pub(crate) fn sync(store: &mut Store, server_json: &str) -> Result<E2eeStatus, A
             None => E2eeStatus::Waiting,
         });
     }
-    // Approved as an agent device: it keeps its own keys and the account's signing key, and
-    // gets only the container keys it was given.
-    if cert.agent && held.is_none() {
-        let agent = AgentHeld {
-            user,
-            device: this_device,
-            device_signing: dev_sign_seed,
-            device_encryption: dev_enc_seed,
-            version: account.version,
-            account_signing: HashMap::from([(account.version, signing.0)]),
-        };
-        save(store, AGENT, Some(&agent))?;
-        save::<Waiting>(store, WAITING, None)?;
-        return Ok(E2eeStatus::Ready {
-            version: account.version,
-        });
-    }
-
     if let Some(h) = &held {
         if h.current.version == account.version {
             if h.current.keys().signing.public() != signing {
@@ -704,15 +568,6 @@ struct ServerApproval {
     new_nonce: Option<String>,
     approver_certificate: Option<String>,
     device: String,
-    /// From an agent device: what it may read.
-    #[serde(default)]
-    agent: Option<AgentScope>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AgentScope {
-    workspaces: Vec<String>,
 }
 
 fn parse_approval(json: &str) -> Result<ServerApproval, ApiError> {
@@ -851,9 +706,6 @@ pub(crate) fn approve(
     answers: &mut Answers,
     approval_json: &str,
 ) -> Result<Value, ApiError> {
-    if parse_approval(approval_json)?.agent.is_some() {
-        return approve_agent(store, answers, approval_json);
-    }
     approver_code(store, answers, approval_json)?;
     let held =
         load::<Held>(store, HELD)?.ok_or_else(|| invalid("this device doesn't hold your keys"))?;
@@ -886,69 +738,6 @@ pub(crate) fn approve(
     Ok(json!({ "certificate": b64(&cert), "rootWrapped": b64(&wrapped) }))
 }
 
-/// Approves an agent device (§6.4), once the codes matched: its certificate says it's an agent
-/// device, and it gets the current key of each workspace it may read, wrapped to its own key. It
-/// never gets the root key. The trees it may hold come after, through key work.
-fn approve_agent(
-    store: &Store,
-    answers: &mut Answers,
-    approval_json: &str,
-) -> Result<Value, ApiError> {
-    approver_code(store, answers, approval_json)?;
-    let held =
-        load::<Held>(store, HELD)?.ok_or_else(|| invalid("this device doesn't hold your keys"))?;
-    let a = parse_approval(approval_json)?;
-    let scope = a
-        .agent
-        .as_ref()
-        .ok_or_else(|| invalid("that isn't an agent device"))?;
-    let (sign, enc) = new_side(&a)?;
-    let device = uuid_bytes(&a.device)?;
-    let cert = DeviceCertificate {
-        user: held.user,
-        account_version: held.current.version,
-        device,
-        signing: sign,
-        encryption: enc.clone(),
-        created_ms: now_ms(),
-        agent: true,
-    }
-    .issue(&held.current.keys().signing)
-    .map_err(crypto)?;
-    let c = containers(store)?;
-    let mut keys = Vec::new();
-    for ws in &scope.workspaces {
-        let Ok(container) = Uuid::parse_str(ws) else {
-            continue;
-        };
-        let Some((epoch, key)) = c
-            .keys
-            .get(&container.to_string())
-            .and_then(|e| e.iter().max_by_key(|(e, _)| **e))
-        else {
-            continue;
-        };
-        let wrapped = wrap_key(
-            &enc,
-            WrapPurpose::ContainerToAgentDevice,
-            &agent_context(&container, *epoch, &device),
-            &SymKey::from_bytes(*key),
-            &mut OsRandom,
-        )
-        .map_err(crypto)?;
-        keys.push(json!({ "container": container, "epoch": epoch, "wrapped": b64(&wrapped) }));
-    }
-    if keys.is_empty() {
-        return Err(invalid(
-            "this device doesn't hold the keys of the workspaces that agent device may read",
-        ));
-    }
-    if let Some(mut n) = answers.0.remove(&a.id) {
-        n.zeroize();
-    }
-    Ok(json!({ "certificate": b64(&cert), "agentKeys": keys }))
-}
-
 /// The context of a container key's wrap to an agent token (docs/security/e2ee.md §6.9).
 fn token_context(container: &Uuid, epoch: u32, token: &[u8; 16]) -> Vec<u8> {
     drusite_e2ee::wrap::container_context(container.as_bytes(), epoch, token, 0)
@@ -977,7 +766,9 @@ pub(crate) fn make_agent_token(
     let token = Zeroizing::new(format!("dra_{}", b64(secret.as_ref())));
     let hash = blake3::hash(token.as_bytes());
     let id = Uuid::now_v7();
-    let mut body = json!({ "id": id, "tokenHash": b64(hash.as_bytes()) });
+    // Its last 4 characters, to tell it apart in lists: 24 of its 256 bits.
+    let hint = &token[token.len() - 4..];
+    let mut body = json!({ "id": id, "tokenHash": b64(hash.as_bytes()), "tokenHint": hint });
     if encrypted.is_empty() {
         return Ok((token, body));
     }
@@ -1203,10 +994,7 @@ pub(crate) fn rotate(
         }
         .issue(&next.signing)
         .map_err(crypto)?;
-        // An agent device keeps its agent certificate and never gets the root key (§6.4).
-        let wrapped = if old.agent {
-            Vec::new()
-        } else {
+        let wrapped = {
             wrap_key(
                 &old.encryption,
                 WrapPurpose::RootToDevice,
@@ -1336,6 +1124,11 @@ pub(crate) fn mark_encrypted(store: &mut Store, ws: &Uuid) -> Result<(), ApiErro
     let mut c = containers(store)?;
     let id = ws.to_string();
     if !c.encrypted.contains(&id) {
+        // The server's AI reads pages when asked unless an owner turns it off (1.2.1), so Ask
+        // works in a workspace made here before the server lists it. The listing then says.
+        if !c.server_ai.contains(&id) {
+            c.server_ai.push(id.clone());
+        }
         c.encrypted.push(id);
         save(store, CONTAINERS, Some(&c))?;
     }
@@ -1464,7 +1257,7 @@ pub(crate) fn forget_container_key(store: &mut Store, container: &Uuid) -> Resul
 
 /// Whether this device holds the account's keys (it can seal and open).
 pub(crate) fn ready(store: &Store) -> Result<bool, ApiError> {
-    Ok(load::<Held>(store, HELD)?.is_some() || is_agent(store)?)
+    Ok(load::<Held>(store, HELD)?.is_some())
 }
 
 /// A new encrypted workspace's first key, kept here. Needs the account's keys.
@@ -1482,6 +1275,10 @@ pub(crate) fn new_workspace(store: &mut Store, ws: &Uuid) -> Result<(), ApiError
         .or_default()
         .insert(1, *key.as_bytes());
     c.encrypted.push(ws.to_string());
+    // As the server will list it: its AI reads pages when asked until an owner turns that off.
+    if !c.server_ai.contains(&ws.to_string()) {
+        c.server_ai.push(ws.to_string());
+    }
     save(store, CONTAINERS, Some(&c))?;
     Ok(())
 }
@@ -1588,9 +1385,6 @@ pub(crate) fn accept(
     if keys.is_empty() && certificates.is_empty() && accounts.is_empty() {
         return Ok(());
     }
-    if let Some(agent) = load::<AgentHeld>(store, AGENT)? {
-        return accept_agent(store, &agent, keys, certificates);
-    }
     let Some(held) = load::<Held>(store, HELD)? else {
         return Ok(());
     };
@@ -1692,93 +1486,6 @@ pub(crate) fn accept(
     Ok(())
 }
 
-/// [`accept`], for an agent device: its own wraps, the epochs' chains, and certificates of its
-/// own account's devices (other people's devices it takes as the server lists them only once
-/// their account is checked by one of its person's devices: until then, entries wait).
-fn accept_agent(
-    store: &mut Store,
-    agent: &AgentHeld,
-    keys: &[drusite_proto::ContainerKey],
-    certificates: &[drusite_proto::DeviceCertificate],
-) -> Result<(), ApiError> {
-    let mut c = containers(store)?;
-    let enc = EncryptionKeyPair::from_seed(&agent.device_encryption);
-    for k in keys
-        .iter()
-        .filter(|k| !k.wrapped.is_empty() && k.user == agent.device)
-    {
-        let Ok(container) = Uuid::from_slice(&k.container) else {
-            continue;
-        };
-        let Ok(key) = unwrap_key(
-            &enc,
-            WrapPurpose::ContainerToAgentDevice,
-            &agent_context(&container, k.epoch, &agent.device),
-            &k.wrapped,
-        ) else {
-            continue;
-        };
-        c.keys
-            .entry(container.to_string())
-            .or_default()
-            .insert(k.epoch, *key.as_bytes());
-    }
-    let mut chains: Vec<&drusite_proto::ContainerKey> = keys
-        .iter()
-        .filter(|k| !k.chain.is_empty() && k.epoch > 1)
-        .collect();
-    chains.sort_by_key(|k| std::cmp::Reverse(k.epoch));
-    for k in chains {
-        let Ok(container) = Uuid::from_slice(&k.container) else {
-            continue;
-        };
-        let epochs = c.keys.entry(container.to_string()).or_default();
-        let Some(this) = epochs.get(&k.epoch).copied() else {
-            continue;
-        };
-        if epochs.contains_key(&(k.epoch - 1)) {
-            continue;
-        }
-        if let Ok(previous) = drusite_e2ee::wrap::chain_open(
-            &SymKey::from_bytes(this),
-            container.as_bytes(),
-            k.epoch,
-            &k.chain,
-        ) {
-            epochs.insert(k.epoch - 1, *previous.as_bytes());
-        }
-    }
-    for cert in certificates {
-        let (Ok(device), Ok(user)) = (
-            Uuid::from_slice(&cert.device),
-            <[u8; 16]>::try_from(cert.user.as_slice()),
-        ) else {
-            continue;
-        };
-        let signer = if user == agent.user {
-            agent
-                .account_signing
-                .get(&cert.account_version)
-                .map(|k| SigningPublic(*k))
-        } else {
-            c.people
-                .get(&Uuid::from_bytes(user).to_string())
-                .filter(|p| !p.changed)
-                .and_then(|p| p.signing.get(&cert.account_version))
-                .map(|k| SigningPublic(*k))
-        };
-        let Some(signer) = signer else { continue };
-        if let Ok(checked) = DeviceCertificate::verify(&cert.certificate, &signer)
-            && checked.device == *device.as_bytes()
-            && checked.user == user
-        {
-            c.devices
-                .insert(device.to_string(), (user, checked.signing.0));
-        }
-    }
-    save(store, CONTAINERS, Some(&c))
-}
-
 /// What sealing a document's entry needs, read once: this device's ID and signing key, and the
 /// container keys it holds.
 pub(crate) struct Sealer {
@@ -1814,8 +1521,6 @@ impl Sealer {
     pub(crate) fn load(store: &Store) -> Result<Option<Self>, ApiError> {
         let (device, device_signing) = if let Some(held) = load::<Held>(store, HELD)? {
             (held.device, held.device_signing)
-        } else if let Some(agent) = load::<AgentHeld>(store, AGENT)? {
-            (agent.device, agent.device_signing)
         } else {
             return Ok(None);
         };
@@ -2176,49 +1881,11 @@ pub(crate) fn key_work(
             .iter()
             .filter_map(|a| wrap_for(a, work.epoch, &current))
             .collect();
-        // This person's agent devices (§6.4): each certificate checked against the account's own
-        // signing key before its key is trusted with anything.
-        let agent_keys: Vec<_> = work
-            .agents
-            .iter()
-            .filter_map(|cert| {
-                if cert.user != held.user {
-                    return None;
-                }
-                let signer = std::iter::once(&held.current)
-                    .chain(held.earlier.iter())
-                    .find(|s| s.version == cert.account_version)?
-                    .keys()
-                    .signing
-                    .public();
-                let checked = DeviceCertificate::verify(&cert.certificate, &signer).ok()?;
-                if !checked.agent || checked.device.as_slice() != cert.device.as_slice() {
-                    return None;
-                }
-                let wrapped = wrap_key(
-                    &checked.encryption,
-                    WrapPurpose::ContainerToAgentDevice,
-                    &agent_context(&container, work.epoch, &checked.device),
-                    &current,
-                    &mut OsRandom,
-                )
-                .ok()?;
-                Some(drusite_proto::ContainerKey {
-                    container: container.as_bytes().to_vec(),
-                    epoch: work.epoch,
-                    account_version: 0,
-                    wrapped,
-                    chain: Vec::new(),
-                    user: cert.device.clone(),
-                })
-            })
-            .collect();
         let token_keys = token_wraps(&c, &held, &container, work.epoch, &current, &work.tokens);
-        if !wraps.is_empty() || !agent_keys.is_empty() || !token_keys.is_empty() {
+        if !wraps.is_empty() || !token_keys.is_empty() {
             out.push(Body::ShareKeys(drusite_proto::ShareKeys {
                 workspace: work.workspace.clone(),
                 keys: wraps,
-                agent_keys,
                 token_keys,
             }));
         }

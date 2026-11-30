@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Agents in Settings, on the in-memory core: connecting one on this computer shows the command
+// Agents in Settings, on the in-memory core: connecting one on this computer shows its token
 // once, it's listed with what it may do, and it can be disconnected.
 
 import { expect, test } from "@playwright/test";
@@ -20,15 +20,44 @@ test("an agent on this computer is connected, listed and disconnected", async ({
   await sheet.getByLabel("Edit journal entries too").check();
   await sheet.getByRole("button", { name: "Connect", exact: true }).click();
 
-  const made = sheet.getByTestId("agent-made");
-  await expect(made).toContainText("claude mcp add --transport http drusite-claude-code http://127.0.0.1:47321/mcp");
-  await expect(made).toContainText('--header "Authorization: Bearer drusite_local_');
+  // The same reveal as a server token's: the token, the address, and configuration for any client.
+  const made = page.getByRole("dialog", { name: "Token created" });
+  await expect(made.getByTestId("token-value")).toHaveText(/^drusite_local_/);
+  await expect(made.getByTestId("url-value")).toHaveText("http://127.0.0.1:47321/mcp");
+  await expect(made.getByTestId("token-summary")).toHaveText("Claude Code · This computer · Read and edit (+ journal)");
+  await expect(made.getByTestId("config-value")).toContainText('"type": "streamable-http"');
   await made.getByRole("button", { name: "Done" }).click();
   await expect(made).toHaveCount(0);
 
   const list = sheet.getByRole("list", { name: "Agents on this computer" });
   await expect(list).toContainText("Claude Code");
-  await expect(list).toContainText("reads and edits, journal too");
+  await expect(list).toContainText("Read and edit (+ journal)");
   await list.getByRole("button", { name: "Disconnect" }).click();
   await expect(list).toHaveCount(0);
+});
+
+test("what an agent does through the server shows while Agents is open", async ({ page }) => {
+  await page.clock.install();
+  await openApp(page);
+  const sheet = await openSettings(page, "Agents");
+  await expect(sheet.getByRole("heading", { name: "Agents", exact: true })).toBeVisible();
+  const changes = sheet.getByRole("list", { name: "What agents changed" });
+  await expect(changes).toHaveCount(0);
+
+  // An agent's call through the server reaches this device with no event of its own.
+  await page.evaluate(() => {
+    window.drusiteMemoryCore!.serverAgentCalls.push({
+      id: "call-1",
+      source: "server",
+      agent: "Build bot",
+      tool: "create_page",
+      summary: "Created “Release notes”",
+      at: Date.now(),
+      undoneAt: null,
+      pages: [],
+    });
+  });
+  await page.clock.runFor(16_000);
+  await expect(changes).toContainText("Created “Release notes”");
+  await expect(changes).toContainText("Build bot");
 });

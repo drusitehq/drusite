@@ -217,8 +217,16 @@ pub async fn append(
 
     if entry.header.kind == EntryKind::Snapshot {
         let through = i64::try_from(entry.header.through_seq).map_err(|_| bad("too far"))?;
-        if through <= snapshot_seq || through > head {
+        if through > head {
             return Err(bad("the snapshot isn't of this log"));
+        }
+        if through <= snapshot_seq {
+            // Already compacted this far (another device answered first): nothing to store, and
+            // nothing wrong with this device's push.
+            return Ok(Stored {
+                seq: snapshot_seq,
+                compact_wanted: false,
+            });
         }
         if writer.grant.is_some() && writer.grant == bad_compactor {
             return Err(DocError::Forbidden);
@@ -345,6 +353,27 @@ pub async fn bad_snapshot(
         return Ok(false);
     }
     let previous = previous.unwrap_or(0);
+    // Taking the snapshot away is only safe if what it replaced is all still here: the updates
+    // after the previous snapshot (or from the first, with none), every one of them. Replaced
+    // updates are deleted after a while, and a page's move or a workspace's conversion deletes
+    // the log outright; without them the snapshot is the only copy of the document's base, and
+    // dropping it would lose the document. Keep it: a device that finds it short pushes what it
+    // has beyond it anyway.
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM document_updates WHERE doc_id = $1 AND seq > $2 AND seq <= $3",
+    )
+    .bind(doc)
+    .bind(previous)
+    .bind(through)
+    .fetch_one(&mut *conn)
+    .await?;
+    if kept != through - previous {
+        tracing::warn!(
+            %doc, through, previous, kept,
+            "a device found a snapshot missing changes, but the log it replaced is gone: keeping it"
+        );
+        return Ok(false);
+    }
     if previous == 0 {
         sqlx::query("DELETE FROM document_snapshots WHERE doc_id = $1")
             .bind(doc)
@@ -381,6 +410,49 @@ pub async fn bad_snapshot(
     Ok(true)
 }
 
+/// A document's encrypted flag, head, snapshot's `through_seq`, first live update after it, and
+/// whether a device is compacting it.
+type BaseRow = (bool, i64, Option<i64>, Option<i64>, bool);
+
+/// Whether the server lacks an encrypted document's base: its log doesn't start at 1 and no
+/// snapshot covers what's missing before it. (A snapshot taken away while the log it replaced
+/// was already gone, as 1.2.0 could, leaves a document like this.) If so, and no device is
+/// compacting it already, it asks for a snapshot: `true` says to tell the subscribing device
+/// to compact, and lifts any `bad_compactor` mark, which was what took the base away.
+pub async fn ask_for_missing_base(conn: &mut PgConnection, doc: Uuid) -> Result<bool, DocError> {
+    let row: Option<BaseRow> = sqlx::query_as(
+        "SELECT d.encrypted, d.head_seq, s.through_seq,
+                (SELECT min(u.seq) FROM document_updates u
+                 WHERE u.doc_id = d.id AND u.seq > coalesce(s.through_seq, 0)),
+                coalesce(d.compacting_until > now(), false)
+         FROM documents d LEFT JOIN document_snapshots s ON s.doc_id = d.id
+         WHERE d.id = $1 FOR UPDATE OF d",
+    )
+    .bind(doc)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((encrypted, head, through, first, compacting)) = row else {
+        return Ok(false);
+    };
+    let base = through.unwrap_or(0);
+    let whole = head <= base || first == Some(base + 1);
+    if !encrypted || whole || compacting {
+        return Ok(false);
+    }
+    sqlx::query(
+        "UPDATE documents SET compacting_until = now() + interval '10 minutes', bad_compactor = NULL
+         WHERE id = $1",
+    )
+    .bind(doc)
+    .execute(&mut *conn)
+    .await?;
+    tracing::warn!(
+        %doc, head, through = base, first,
+        "an encrypted document's log is missing its start: asking a device for a snapshot"
+    );
+    Ok(true)
+}
+
 /// A wrapped container key: container, epoch, account version, the wrap, and the epoch chain.
 type KeyRow = (Uuid, i32, i32, Vec<u8>, Vec<u8>);
 
@@ -404,32 +476,6 @@ pub async fn keys_for(
     .fetch_all(&mut *conn)
     .await?;
     Ok(key_rows(rows))
-}
-
-/// An agent device's keys (docs/phase11.md §6.4): every epoch's chain, and the wraps to its own
-/// key (`user` names it) of what it holds. Read as the system.
-pub async fn agent_keys_for(
-    conn: &mut PgConnection,
-    grant: Uuid,
-    workspace: Uuid,
-) -> Result<Vec<ContainerKey>, DocError> {
-    let rows: Vec<KeyRow> = sqlx::query_as(
-        "SELECT e.container, e.epoch, 0, coalesce(k.wrapped, ''), e.chain
-         FROM e2ee_container_epochs e
-         LEFT JOIN e2ee_agent_keys k
-             ON k.container = e.container AND k.epoch = e.epoch AND k.grant_id = $2
-         WHERE e.workspace_id = $1
-         ORDER BY e.container, e.epoch",
-    )
-    .bind(workspace)
-    .bind(grant)
-    .fetch_all(&mut *conn)
-    .await?;
-    let mut keys = key_rows(rows);
-    for k in keys.iter_mut().filter(|k| !k.wrapped.is_empty()) {
-        k.user = grant.as_bytes().to_vec();
-    }
-    Ok(keys)
 }
 
 fn key_rows(rows: Vec<KeyRow>) -> Vec<ContainerKey> {

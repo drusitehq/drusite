@@ -1,6 +1,6 @@
 # Agents and MCP
 
-Agents such as Claude Code can read your notes and, if you allow it, add to and edit them, through
+Agents can read your notes and, if you allow it, add to and edit them, through
 the Model Context Protocol (MCP). They **never delete anything for good**: at most, if you allow
 it, they move pages to the trash, where you can restore them. Journal entries stay read-only to
 them unless you allow more, and everything they change is listed in **Settings → Agents → What
@@ -8,24 +8,27 @@ agents changed**, where you can undo it.
 
 An agent acts as you: it reaches only what you can, and never more than you allowed.
 
-## Three ways to connect one
+## Two ways to connect one
 
 | Way | For | Works while |
 |---|---|---|
 | **Through your server** | Standard workspaces, and encrypted ones with a token made in the app | Always |
 | **On this computer** | Whatever the desktop app has open, for agents on the same computer | The app is open |
-| **An agent device** | Encrypted workspaces (and standard ones), from wherever your agents run | The agent device runs |
+
+Either way there is one copy of your notes, on your server (and your own devices). Nothing is
+copied anywhere for an agent.
+
+Any agent that speaks MCP over Streamable HTTP connects: Claude Code, Claude Desktop, Cursor,
+VS Code, Codex, Hermes Agent, or your own. Drusite gives it an address and, where it can't sign
+in with a browser, a token. Nothing here is specific to one agent.
 
 ### Through your server
 
-Settings → Agents → **Through your server** shows the command. For Claude Code:
+Settings → Agents → **Through your server** shows your server's MCP address,
+`https://notes.example.com/mcp`, with a **Copy address** button.
 
-```bash
-claude mcp add --transport http drusite https://notes.example.com/mcp
-```
-
-The first time the agent connects, your browser opens your server's sign-in, then asks what the
-agent may do:
+An agent that can sign in through a browser (OAuth) needs only that address. The first time it
+connects, your browser opens your server's sign-in, then asks what the agent may do:
 
 - which workspace it can see;
 - read only, or read and edit (never more than your role);
@@ -33,12 +36,60 @@ agent may do:
 - whether it may move pages to the trash;
 - whether it may publish pages to the web.
 
-You can change these afterwards in **Settings → Agents**, without connecting it again.
+### Tokens
 
-For an agent that can't open a browser, such as a bot on a server, make a token in **Settings →
-Agents → Make a token** and give it, with your server's `/mcp` address, as `Authorization: Bearer
-<token>`. You choose the same things, and how many days it lasts. It's shown once. (The account
-page, `/account` → Agents, can make one too, for standard workspaces only.)
+For an agent that can't open a browser, such as a bot on a server, create a token: **Settings →
+Agents → Tokens → Create token**. Give it a name, pick its workspaces, what it may do (as above),
+and how many days it lasts.
+
+The token is then shown **once**, in a dialog with each part on its own:
+
+- **Token**, with **Copy token**. Drusite keeps only a fingerprint of it, so it can't show it again.
+- **Server address** (`<your server>/mcp`), with **Copy address**.
+- **MCP configuration**, ready to paste, with its own Copy button:
+  - **MCP JSON**, the standard `mcpServers` file most clients read (Claude Desktop, Cursor,
+    VS Code, Windsurf and others):
+
+    ```json
+    {
+      "mcpServers": {
+        "drusite": {
+          "type": "streamable-http",
+          "url": "https://notes.example.com/mcp",
+          "headers": { "Authorization": "Bearer dra_…" }
+        }
+      }
+    }
+    ```
+
+  - **Claude Code**: `claude mcp add --transport http drusite https://notes.example.com/mcp --header "Authorization: Bearer dra_…"`
+  - **YAML**, for clients configured in YAML, such as Hermes Agent's `config.yaml`:
+
+    ```yaml
+    mcp_servers:
+      drusite:
+        url: "https://notes.example.com/mcp"
+        headers:
+          Authorization: "Bearer dra_…"
+    ```
+
+For any other client: the address is the MCP endpoint, its transport is Streamable HTTP, and every
+request carries the header `Authorization: Bearer <token>`.
+
+Each token is listed as a card: its name, **Active** or **Expired**, what it may do, its
+workspaces, its last four characters (`••••x7Qa`), when it expires, when it was created and when
+it was last used. Its buttons:
+
+- **Edit permissions**: read only or read and edit, journal entries, trash and publishing. It
+  takes effect on the agent's next call. (A token's workspaces and expiry stay as they were made:
+  create a new one to change those.)
+- **Rotate**: a new token for the same entry, with the same name, permissions, workspaces and
+  expiry. The old token stops working at once. The new one is shown once, as above: give it to the
+  agent. Rotate when a token may have leaked, or as a habit.
+- **Revoke**: the token stops working at once. An agent that signed in through a browser has
+  **Disconnect** instead, and no Rotate (it has no token of yours to replace).
+
+The account page, `/account` → Agents, can make a token too, for standard workspaces only.
 
 #### A token for an encrypted workspace
 
@@ -52,49 +103,23 @@ slower; there's no index to keep).
 - The token reads what everyone in the workspace can, not your private pages.
 - Its edits are signed like a device's, and listed in What agents changed, where any member's
   device can undo them.
-- When the workspace's key changes, your devices give the token the new one. Disconnecting it
-  takes its keys away at once.
+- When the workspace's key changes, your devices give the token the new one. Revoking it takes its
+  keys away at once, and the workspace gets a new key.
+- Rotating it makes new keys for the new token (as making one does), takes the old token's away,
+  and gives the workspace a new key, so the old token can't read anything written after.
 - Everyone in the workspace sees that the token can read it, and whose it is.
 - If you let it publish, publishing a page puts a readable copy of that page on your server: that's
   what publishing is.
 
 What it trusts: whoever holds the token can read that workspace, and so could whoever runs your
-server while the agent uses it. If that's more than you want, use an agent device instead.
+server while the agent uses it. Keep tokens to the workspaces an agent needs, and revoke or rotate
+one you no longer trust.
 
 ### On this computer
 
 Settings → Agents → **On this computer** → **Let agents on this computer connect**. Drusite then
-serves MCP at a local address while it's open, with a token made there, and shows the command to
-connect with. The browser can't do this.
-
-### Agent devices
-
-An **agent device** is the other way to reach an [encrypted workspace](encryption.md): a small
-Drusite of yours that runs where your agents do, holds keys for what you give it, keeps its own
-encrypted copy, and serves them MCP. It's an option, not a requirement: a token from **Settings →
-Agents** works without one.
-
-In **Settings → Agents → Add an agent device**, you choose:
-
-- **Which workspaces** it may read. It gets keys for those only, not even your other workspaces.
-- **Also your private pages, and pages shared with you**, in those workspaces. Off unless ticked.
-- **Can edit**, or read only. Never more than your own role allows.
-
-You get a one-time code, good for 15 minutes, to start it with:
-
-```bash
-drusite agent run --address https://agents.example.com --server https://notes.example.com --code <the code>
-```
-
-or with the `ghcr.io/pranavajk1/drusite-agent` image, or the Helm chart
-([running one](../self-hosting/agents.md#running-one)). Then approve it in the app, checking the
-six-digit code matches, as with a new device. Agents connect to it at `<address>/mcp` and sign in
-through your server, as above.
-
-Members see each agent device that can read their workspace, and whose it is. Owners can turn
-agent devices off for a workspace (**Settings → AI → Allow agent devices**), which takes their keys
-away. Removing an agent device signs it out and replaces the keys it held. Agent devices can't
-publish.
+serves MCP at `http://127.0.0.1:47321/mcp` while it's open, from the app's own data, with a token
+made there and shown once in the same dialog as a server token's. The browser can't do this.
 
 ## What agents can do
 

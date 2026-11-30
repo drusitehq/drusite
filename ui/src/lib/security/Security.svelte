@@ -303,7 +303,7 @@
             <Icon name="key-round" class="list-row-icon" />
             <div class="list-row-text">
               <span>{d.name || "A device"}{d.thisDevice ? " (this device)" : ""}</span>
-              <small>{d.agent ? `Agent device · reads ${d.agent.workspaces.length === 1 ? "1 workspace" : `${d.agent.workspaces.length} workspaces`} · ` : ""}Since {when(d.createdAt)}, {how[d.how]}</small>
+              <small>Since {when(d.createdAt)}, {how[d.how]}</small>
             </div>
             {#if !d.thisDevice}
               <button class="btn small danger" disabled={busy} onclick={() => (removing = d)}>Remove</button>

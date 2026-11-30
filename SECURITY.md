@@ -21,14 +21,14 @@ crediting you unless you'd rather not be named.
   attachments, and the server's at-rest encryption of standard workspaces.
 - **The apps** (desktop, phones, browser): local storage of notes and keys, the Markdown folder,
   imports and exports, and updates.
-- **Agent devices** (`drusite agent`): enrollment, approval, and what an agent can reach.
+- **Agent tokens**: making, rotating and revoking them, the keys an encrypted workspace's token
+  carries, and what an agent can reach through `/mcp`.
 
 ## Out of scope
 
 What `docs/security/e2ee.md` lists as not defended against, said there plainly:
 
 - a compromised device that's unlocked;
-- the host of an agent device you added;
 - a server serving modified code to the browser version;
 - a server substituting a public key, when safety codes weren't compared;
 - a server withholding or delaying updates (availability);

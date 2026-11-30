@@ -53,6 +53,23 @@ export interface MemoryPages {
   setSection(page: string, section: "workspace" | "private" | "shared"): void;
 }
 
+/** A token or signed-in agent through the server, as `GET /api/v1/agent-tokens` lists it. */
+export interface ServerAgent {
+  id: string;
+  name: string;
+  kind: "token" | "oauth";
+  access: { write: boolean; journal: boolean; delete: boolean; publish: boolean; workspaces: string[] | null };
+  encryptedWorkspaces: string[];
+  tokenHint: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+  expiresAt: number;
+  expired: boolean;
+}
+
+/** The server's MCP address, in tests. */
+const MCP_URL = "https://notes.example.test/mcp";
+
 export class MemoryServer {
   private readonly spaces = new Map<string, WorkspaceServer>();
 
@@ -92,9 +109,68 @@ export class MemoryServer {
     return this.space(ws).members.find((m) => m.you)?.role ?? fail("account", "not found");
   }
 
+  /** The person's agents through the server (Settings → Agents → Tokens), as `agent_tokens.rs`
+   *  keeps them. Tests read `tokenHashes` to tell which secret works. */
+  readonly agentTokens: ServerAgent[] = [];
+  readonly tokenHashes = new Map<string, string>();
+
+  private tokens(method: string, path: string, body: unknown): unknown {
+    const b = (body ?? {}) as Record<string, unknown>;
+    const [, , , id, verb] = path.split("/");
+    const find = () => this.agentTokens.find((t) => t.id === id) ?? fail("invalid", "not found");
+    const access = (a: Record<string, unknown>, workspaces: string[] | null) => {
+      const write = Boolean(a.write);
+      return { write, journal: write && Boolean(a.journal), delete: write && Boolean(a.delete), publish: write && Boolean(a.publish), workspaces };
+    };
+    if (!id && method === "GET") return this.agentTokens;
+    if (!id && method === "POST") {
+      const name = String(b.name ?? "").trim();
+      if (!name || name.length > 100) fail("invalid", "give the agent a name of up to 100 characters");
+      const days = Number(b.days);
+      if (!(days >= 1 && days <= 365)) fail("invalid", "a token lasts from 1 to 365 days");
+      const workspaces = (b.workspaces as string[] | undefined) ?? [];
+      if (!workspaces.length) fail("invalid", "choose at least one workspace");
+      const now = Date.now();
+      const t: ServerAgent = {
+        id: String(b.id),
+        name,
+        kind: "token",
+        access: access(b, workspaces),
+        encryptedWorkspaces: [],
+        tokenHint: String(b.tokenHint ?? ""),
+        createdAt: now,
+        lastUsedAt: null,
+        expiresAt: now + days * 86400_000,
+        expired: false,
+      };
+      this.agentTokens.unshift(t);
+      this.tokenHashes.set(t.id, String(b.tokenHash));
+      return { id: t.id, mcpUrl: MCP_URL, expiresAt: t.expiresAt };
+    }
+    if (id && !verb && method === "PATCH") {
+      const t = find();
+      t.access = access(b, t.access.workspaces);
+      return t.access;
+    }
+    if (id && !verb && method === "DELETE") {
+      this.agentTokens.splice(this.agentTokens.indexOf(find()), 1);
+      this.tokenHashes.delete(id);
+      return { status: "revoked" };
+    }
+    if (id && verb === "rotate" && method === "POST") {
+      const old = find();
+      if (old.kind !== "token" || old.expired) fail("invalid", "not found");
+      const t: ServerAgent = { ...old, id: String(b.id), tokenHint: String(b.tokenHint ?? ""), lastUsedAt: null };
+      this.agentTokens.splice(this.agentTokens.indexOf(old), 1, t);
+      this.tokenHashes.delete(old.id);
+      this.tokenHashes.set(t.id, String(b.tokenHash));
+      return { id: t.id, mcpUrl: MCP_URL, expiresAt: t.expiresAt };
+    }
+    return fail("invalid", "not found");
+  }
+
   call(ws: string, method: string, path: string, body: unknown): unknown {
-    // The person's agents through the server (Settings → Agents → Tokens): none here.
-    if (path === "api/v1/agent-tokens" && method === "GET") return [];
+    if (path === "api/v1/agent-tokens" || path.startsWith("api/v1/agent-tokens/")) return this.tokens(method, path, body);
     if (path === "api/v1/workspaces/deleted") {
       return [...this.spaces.entries()]
         .filter(([, s]) => s.deletedAt !== null && s.members.some((m) => m.you && m.role === "owner"))

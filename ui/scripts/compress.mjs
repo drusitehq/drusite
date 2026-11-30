@@ -35,7 +35,7 @@ const files = (dir) =>
   });
 
 /** The encryption screens' chunk, and the stubs that load each screen from it. */
-const SECURITY = /^(security|Security|Approvals|NewWorkspace|SafetyCodes|ServerAi|AgentDevices|Conversion|DeleteAccount|sealedAsk|flow)-[\w-]+\.js$/;
+const SECURITY = /^(security|Security|Approvals|NewWorkspace|SafetyCodes|ServerAi|Conversion|DeleteAccount|sealedAsk|flow)-[\w-]+\.js$/;
 
 /** The agent tokens' screen, a chunk of its own. */
 const AGENTS = /^AgentTokens-[\w-]+\.js$/;

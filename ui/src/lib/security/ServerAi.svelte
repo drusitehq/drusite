@@ -17,8 +17,6 @@
   let busy = $state(false);
   /** Whether page views are counted here: metadata, so off by default in an encrypted workspace. */
   let counting = $state<boolean | null>(null);
-  /** Whether members may add agent devices for this workspace (§6.4). */
-  let agents = $state<boolean | null>(null);
 
   const pick = (list: WorkspaceInfo[]) => (here = list.find((w) => w.current && w.encrypted) ?? null);
 
@@ -28,22 +26,7 @@
       .api<{ enabled: boolean }>("GET", "ws/analytics")
       .then((a) => (counting = a.enabled))
       .catch(() => {});
-    void client
-      .api<{ enabled: boolean }>("GET", "ws/agent-devices")
-      .then((a) => (agents = a.enabled))
-      .catch(() => {});
   });
-
-  async function allowAgents(enabled: boolean) {
-    busy = true;
-    try {
-      agents = (await client.api<{ enabled: boolean }>("PUT", "ws/agent-devices", { enabled })).enabled;
-    } catch (e) {
-      onerror(e);
-    } finally {
-      busy = false;
-    }
-  }
 
   async function count(enabled: boolean) {
     busy = true;
@@ -85,15 +68,6 @@
       </div>
       <Switch id="server-ai" checked={here.serverAi} disabled={busy || here.role !== "owner"} onchange={change} />
     </div>
-    {#if agents !== null}
-      <div class="set-row">
-        <div class="set-row-text">
-          <label class="set-label" for="allow-agents">Allow agent devices</label>
-          <span class="set-desc">Members may add agent devices that hold this workspace's keys, for their agents. Off takes their keys away.</span>
-        </div>
-        <Switch id="allow-agents" checked={agents} disabled={busy || here.role !== "owner"} onchange={allowAgents} />
-      </div>
-    {/if}
     {#if counting !== null}
       <div class="set-row">
         <div class="set-row-text">

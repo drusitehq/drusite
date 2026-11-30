@@ -142,15 +142,16 @@ pub struct E2eeConfig {
     /// What a new workspace is: `ask` (the person chooses), `encrypted` or `standard`.
     #[serde(default)]
     pub new_workspaces: NewWorkspaces,
-    /// Owners of an encrypted workspace may let this server's AI read its pages when asked
-    /// (Ask, search by meaning, meeting notes): one request at a time, kept for none. On unless
-    /// set; off removes the option.
+    /// Whether this server's AI reads an encrypted workspace's pages when asked (Ask, search by
+    /// meaning, meeting notes): one request at a time, kept for none, unless an owner turns it
+    /// off for the workspace. On unless set; off means it never reads any.
     #[serde(default = "yes")]
     pub server_ai: bool,
-    /// People may add agent devices (docs/phase11.md §6.4): headless Drusite processes that hold
-    /// keys for what they're given and serve MCP for encrypted workspaces. On unless set.
-    #[serde(default = "yes")]
-    pub agent_devices: bool,
+    /// Read and ignored, so a config written for 1.2.0 still loads: what it turned on was
+    /// removed in 1.2.1.
+    #[serde(default, rename = "agent_devices")]
+    #[schemars(skip)]
+    pub retired_agent_devices: Option<bool>,
 }
 
 /// What new workspaces are (docs/phase11.md §2).
@@ -171,7 +172,7 @@ impl Default for E2eeConfig {
             enabled: true,
             new_workspaces: NewWorkspaces::Ask,
             server_ai: true,
-            agent_devices: true,
+            retired_agent_devices: None,
         }
     }
 }
@@ -608,6 +609,12 @@ pub struct AgentsConfig {
     /// The longest an agent token made on the account page may last, in days.
     #[serde(default = "default_agent_token_days")]
     pub max_token_days: u32,
+    /// Other host names agents may reach `/mcp` by, besides `public_url`'s: say an agent in the
+    /// same Docker network or cluster that calls `http://drusite:8080/mcp`. Give each as the
+    /// request's `Host` says it, with its port where there is one (`drusite:8080`). A request
+    /// naming any other host is refused, which stops DNS rebinding.
+    #[serde(default)]
+    pub mcp_hosts: Vec<String>,
 }
 
 impl Default for AgentsConfig {
@@ -616,6 +623,7 @@ impl Default for AgentsConfig {
             enabled: true,
             allow_insecure_client_ids: false,
             max_token_days: default_agent_token_days(),
+            mcp_hosts: Vec::new(),
         }
     }
 }

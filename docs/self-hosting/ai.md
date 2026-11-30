@@ -96,6 +96,11 @@ its last four characters.
 - `"any"`: private addresses too. Right when everyone on the server may reach your network, such
   as a home server you share with family.
 
+A public name counts by where it resolves from your server. If your network's DNS points a public
+name at a private address (split DNS, common in home labs), `"public"` refuses it, and the apps
+say the name "is on a private network address". Set `reach = "any"` for such a provider, or add
+it to `[ai.providers]`.
+
 Your own `[ai.providers]` are never limited by `reach`.
 
 ## What goes where

@@ -213,13 +213,6 @@ pub async fn work_for(state: &AppState, user: UserId, ws: Uuid) -> Result<Vec<Ke
         } else {
             Vec::new()
         };
-        // This person's agent devices that may hold it and haven't got the current key (§6.4):
-        // only their person's devices wrap to them, once a rotation is done.
-        let agents = if rotate {
-            Vec::new()
-        } else {
-            agents_waiting(state, &mut tx, me, ws, container, current).await?
-        };
         // Live agent tokens that may read it (docs/security/e2ee.md §6.9): for a rotation, every
         // one, so the new key reaches them too; otherwise the ones without the current key, for a
         // device that may share to give it them.
@@ -230,7 +223,7 @@ pub async fn work_for(state: &AppState, user: UserId, ws: Uuid) -> Result<Vec<Ke
         } else {
             Vec::new()
         };
-        if waiting.is_empty() && agents.is_empty() && tokens.is_empty() && !rotate {
+        if waiting.is_empty() && tokens.is_empty() && !rotate {
             continue;
         }
         out.push(KeyWork {
@@ -240,54 +233,10 @@ pub async fn work_for(state: &AppState, user: UserId, ws: Uuid) -> Result<Vec<Ke
             waiting,
             rotate,
             keep,
-            agents,
             tokens,
         });
     }
     tx.commit().await?;
-    Ok(out)
-}
-
-/// `user`'s agent devices that may hold `container` and have no wrap of epoch `current`: each
-/// one's newest certificate.
-async fn agents_waiting(
-    state: &AppState,
-    conn: &mut PgConnection,
-    user: Uuid,
-    ws: Uuid,
-    container: Uuid,
-    current: i32,
-) -> Result<Vec<drusite_proto::DeviceCertificate>, DocError> {
-    let rows: Vec<(Uuid, i32, Vec<u8>)> = sqlx::query_as(
-        "SELECT DISTINCT ON (a.grant_id) a.grant_id, d.version, d.certificate
-         FROM agent_devices a JOIN e2ee_device_keys d ON d.grant_id = a.grant_id
-         WHERE a.user_id = $1 AND $2 = ANY(a.workspaces)
-           AND NOT EXISTS (SELECT 1 FROM e2ee_agent_keys k
-                           WHERE k.grant_id = a.grant_id AND k.container = $3 AND k.epoch = $4)
-         ORDER BY a.grant_id, d.version DESC",
-    )
-    .bind(user)
-    .bind(ws)
-    .bind(container)
-    .bind(current)
-    .fetch_all(&mut *conn)
-    .await?;
-    let mut out = Vec::new();
-    for (grant, version, certificate) in rows {
-        let scope = crate::agent_devices::scope_of(state, grant)
-            .await
-            .map_err(|e| DocError::Invalid(e.to_string()))?;
-        if let Some(scope) = scope
-            && scope.may_hold(conn, ws, container).await?
-        {
-            out.push(drusite_proto::DeviceCertificate {
-                device: grant.as_bytes().to_vec(),
-                user: user.as_bytes().to_vec(),
-                account_version: u32::try_from(version).unwrap_or_default(),
-                certificate,
-            });
-        }
-    }
     Ok(out)
 }
 
@@ -444,44 +393,6 @@ pub async fn share(
         .await?;
         if inserted.rows_affected() > 0 {
             given.push(to);
-        }
-    }
-    // Keys for this person's agent devices, each checked against what it may hold (§6.4).
-    for k in &s.agent_keys {
-        let container = Uuid::from_slice(&k.container).map_err(|_| bad("IDs are 16 bytes"))?;
-        let to = Uuid::from_slice(&k.user).map_err(|_| bad("IDs are 16 bytes"))?;
-        let Some((current, rotate)) = epoch(&mut tx, container).await? else {
-            return Err(DocError::NotFound);
-        };
-        if rotate || i64::from(k.epoch) != i64::from(current) {
-            return Err(DocError::StaleEpoch);
-        }
-        if !holds(&mut tx, me, container, current).await? || k.wrapped.len() != WRAPPED_LEN {
-            return Err(DocError::Forbidden);
-        }
-        let scope = crate::agent_devices::scope_of(state, to)
-            .await
-            .map_err(|e| DocError::Invalid(e.to_string()))?;
-        let Some(scope) = scope.filter(|sc| sc.user == me) else {
-            return Err(bad("that isn't one of your agent devices"));
-        };
-        if !scope.may_hold(&mut tx, ws, container).await? {
-            return Err(bad("that agent device wasn't given this"));
-        }
-        sqlx::query(
-            "INSERT INTO e2ee_agent_keys (grant_id, workspace_id, container, epoch, wrapped, wrapped_by)
-             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
-        )
-        .bind(to)
-        .bind(ws)
-        .bind(container)
-        .bind(current)
-        .bind(&k.wrapped)
-        .bind(grant)
-        .execute(&mut *tx)
-        .await?;
-        if !given.contains(&me) {
-            given.push(me);
         }
     }
     // Keys for agent tokens without the current one: whoever may share it may give it them.

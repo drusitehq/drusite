@@ -56,7 +56,6 @@ devices instead, and no key on the server opens them.
 | Image | What it is |
 |---|---|
 | `ghcr.io/pranavajk1/drusite-server` | The server, with the web app built in. amd64 and arm64, distroless, no shell, running as an unprivileged user (65532). |
-| `ghcr.io/pranavajk1/drusite-agent` | The [agent device](agents.md#agent-devices). |
 | `oci://ghcr.io/pranavajk1/charts/drusite` | The Helm chart. |
 
 Each release is tagged with its version (`1.2.0`). A release also moves `1.2`, `1` and `latest`

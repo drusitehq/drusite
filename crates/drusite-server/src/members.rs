@@ -195,21 +195,6 @@ struct PendingInvite {
     expires_at: i64,
 }
 
-/// An agent device a member added that can read this workspace (docs/phase11.md §6.4): listed so
-/// everyone sees what else holds its keys.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AgentMember {
-    id: Uuid,
-    name: String,
-    /// The member it belongs to.
-    user: Uuid,
-    /// It may edit (up to its person's role); otherwise it only reads.
-    write: bool,
-    /// It can also read its person's private pages and pages shared with them.
-    private: bool,
-}
-
 /// An agent token that can read this encrypted workspace through the server
 /// (docs/security/e2ee.md §6.9), and whose it is.
 #[derive(Debug, Serialize)]
@@ -226,7 +211,6 @@ struct TokenMember {
 #[serde(rename_all = "camelCase")]
 struct MembersView {
     members: Vec<Member>,
-    agent_devices: Vec<AgentMember>,
     agent_tokens: Vec<TokenMember>,
     invites: Vec<PendingInvite>,
     editors_can_invite: bool,
@@ -278,18 +262,6 @@ async fn list_members(
         } else {
             Vec::new()
         };
-    // Enrolled agent devices of this workspace's members that were given it.
-    let agents: Vec<(Uuid, String, Uuid, bool, bool, String)> = sqlx::query_as(
-        "SELECT a.id, a.name, a.user_id, a.write, a.private, m.role
-         FROM agent_devices a
-         JOIN workspace_members m ON m.workspace_id = $1 AND m.user_id = a.user_id
-         WHERE $1 = ANY (a.workspaces) AND a.grant_id IS NOT NULL
-         ORDER BY a.created_at",
-    )
-    .bind(ws)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(internal)?;
     let tokens = crate::agent_tokens::readers_of(&mut tx, ws)
         .await
         .map_err(internal)?;
@@ -316,16 +288,6 @@ async fn list_members(
                 email,
                 role,
                 added_at: ms(added),
-            })
-            .collect(),
-        agent_devices: agents
-            .into_iter()
-            .map(|(id, name, user, write, private, role)| AgentMember {
-                id,
-                name,
-                user,
-                write: write && role != "viewer",
-                private,
             })
             .collect(),
         agent_tokens: tokens

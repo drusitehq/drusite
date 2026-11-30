@@ -13,15 +13,13 @@ in [End-to-end encryption design](../security/e2ee.md).
 enabled = true            # false: nobody can make or convert an encrypted workspace
 new_workspaces = "ask"    # or "encrypted", or "standard"
 server_ai = true          # whether owners may let the server's AI read pages when asked
-agent_devices = true      # whether people may add agent devices
 ```
 
 | Key | Default | |
 |---|---|---|
 | `enabled` | `true` | Off, nobody can make an encrypted workspace or convert one. Those that exist keep working. |
 | `new_workspaces` | `"ask"` | What a new workspace is: `"ask"` lets each person choose, `"encrypted"` or `"standard"` decides for everyone |
-| `server_ai` | `true` | Owners of an encrypted workspace may turn on **Let your server's AI read pages when asked**. Off removes the option. |
-| `agent_devices` | `true` | People may add [agent devices](agents.md#agent-devices). Off turns them off for the whole server. |
+| `server_ai` | `true` | The server's AI reads an encrypted workspace's pages when asked, so Ask, search by meaning and meeting notes work there. Owners can turn **Let your server's AI read pages when asked** off per workspace. Off here means the server never reads any. |
 
 ## What you can and can't do
 
@@ -47,14 +45,14 @@ full list, and what encryption doesn't protect against.
 |---|---|
 | Search | On the members' devices. The server builds no index. |
 | Ask, search by meaning, meeting notes | On the devices, with models kept on them; or, if an owner allows it, through the server's or account models one request at a time, with nothing kept |
-| Agents | Through the server's `/mcp` with a [token that carries the workspace's key](agents.md#encrypted-workspaces-through-mcp), made in the app; or an [agent device](agents.md#agent-devices), or the desktop app's local MCP |
+| Agents | Through the server's `/mcp` with a [token that carries the workspace's key](agents.md#encrypted-workspaces-through-mcp), made in the app, or the desktop app's local MCP |
 | Publish to web | The editor's device uploads a readable copy of each published page |
 | Analytics | Off unless an owner turns it on |
 
 ### The server's AI
 
-When an owner turns on **Settings → AI → Let your server's AI read pages when asked**, a device
-sends the text the server needs for one request (an Ask question's sources, blocks to embed, a
+While **Settings → AI → Let your server's AI read pages when asked** is on (it is, unless an
+owner turns it off), a device sends the text the server needs for one request (an Ask question's sources, blocks to embed, a
 recording to transcribe). The server uses it for that request, records it in the AI audit log
 without the text, and keeps nothing else. It never gets a key. The app shows that the option is
 on wherever the workspace's lock is shown.

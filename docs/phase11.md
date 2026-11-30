@@ -1,8 +1,12 @@
 # Phase 11: end-to-end encryption, and 1.0.0
 
 **Status: approved, with every recommendation in §16, and with agents reaching encrypted
-workspaces over MCP through an agent device as part of 1.0 (§6.4). Being built in the order of
-§13.**
+workspaces over MCP as part of 1.0 (§6.4). Being built in the order of §13.**
+
+**Since 1.2.1** agents reach an encrypted workspace only through the server's `/mcp`, with a token
+made in the app that carries the workspace's key (`docs/security/e2ee.md` §6.9): one copy of the
+notes, on the server. What this plan had them reach it through instead was removed, and is left
+out below.
 
 ## Changed from the plan, so far
 
@@ -66,37 +70,22 @@ Kept up to date as each step of §13 lands.
   an encrypted workspace, on in a standard one.
 - **The browser asks, makes vectors and makes meeting notes only with the opt-in** (step 5). It
   has no models of its own.
-- **An agent device keeps one store per workspace** (step 6, §6.4), each holding its identity,
-  since a store holds one open workspace at a time. One MCP endpoint serves them all.
-- **The agent device's binary is `drusite`, with `agent enroll` and `agent run`** (step 6). For a
-  container's first start, `run` enrolls first when it's given a server and a code.
-- **An agent device checks tokens with `POST /api/v1/agent-devices/introspect`** (step 6), signed
-  in as itself, rather than RFC 7662's form endpoint. The server narrows the grant there to the
-  workspaces the agent device holds and its own access.
-- **The keys of trees an agent device may hold come through its person's key work** (step 6):
-  approving it wraps only the workspaces' own keys. After a rotation, its person's devices wrap
-  the new key to it, as they do for a new member.
-- **Agent devices can't publish** (step 6): publishing makes a readable copy, which only the
-  person's own devices make.
 - **A workspace being converted is `encrypted`, with `converting` saying which way** (step 7, §8),
   rather than a `converting` state of its own: everything that treats a workspace as encrypted
   does so from the start, and each document's own state says whether it's sealed yet. A device
   subscribed the wrong way is told so (`Encrypted`, or the new `Standard`).
 - **Old copies of files go when the conversion ends** (step 7), not 14 days later: each page's
   files are converted before its snapshot is, so nothing points at them by then.
-- **Agents move to the agent device only when their grant reaches just this workspace** (step 7).
-  A grant that reaches others too stays on the server's `/mcp`, which now names the agent device
-  for this one.
 - **Conversion runs in the apps** (step 7). The browser shows where it's up to, but a device that
   holds the keys and has the pages does the work.
 - **Ask chats stay on the server until each person's device moves them** (step 7), into their own
   sealed document, when it first sees the conversion.
 - **Account deletion is new** (§14, item 8): there was none before, for any account. Settings →
-  Account deletes the account, its sign-ins, keys, agent devices and the workspaces only it was
+  Account deletes the account, its sign-ins, keys, agents and the workspaces only it was
   in, at once; the workspaces it leaves rotate. It's refused while the account is the last owner
   of a workspace others are in. `created_by` on workspaces and documents may now be empty.
 - **The web app's budgets are 1 KB (JS, 187 KB) and 2 KB (encryption screens, 14 KB) higher**
-  (§14): exporting, Members listing agent devices, deleting an account and starting over with new
+  (§14): exporting, Members listing agents, deleting an account and starting over with new
   keys came to 718 and 1,086 bytes over.
 - **The clean export is in Notion's layout** (§14, item 7), as a zip made on the device:
   Markdown pages, CSV databases, files beside them. Drusite's Notion import reads it back.
@@ -125,10 +114,8 @@ Kept up to date as each step of §13 lands.
 4. **Every server feature that reads text gets a decision.** Search and Ask move to the device.
    Meeting transcription runs from the device. Publishing uploads a readable copy only when you
    publish. A per-workspace opt-in lets your server's AI read pages when you ask it to.
-5. **Agents reach encrypted workspaces over MCP.** An *agent device* (`drusite agent`, a headless
-   Drusite) runs wherever the agent runs, is approved like a new phone, holds keys only for what
-   you give it, and serves the same MCP tools. Agents sign in to it exactly as they sign in to the
-   server's `/mcp` today. The desktop's local MCP works too. The server still never holds a key.
+5. **Agents reach encrypted workspaces over MCP**: through the server's `/mcp` with a token that
+   carries the key (since 1.2), and the desktop's local MCP.
 6. **Converting existing workspaces**, one document at a time, resumable, with nothing lost.
 7. **1.0.0**: this phase, plus Phase 10's release checklist, a frozen protocol and a published
    security design.
@@ -178,7 +165,6 @@ Out of scope, and the security page says so:
 
 - **A compromised device that's unlocked.** It holds the keys and the notes, as any notes app's
   device does.
-- **The host of an agent device you add.** It holds keys for what you gave it, by design (§6.4).
 - **A server that changes the code it serves to the browser.** The web app comes from the server.
   An operator who changes it can steal keys from that browser (§1.4).
 - **A server that lies about someone's public key**, unless you compare safety codes (§3.6).
@@ -203,7 +189,7 @@ Out of scope, and the security page says so:
 | Loro peer IDs (random 64-bit numbers) and which person and device each belongs to | Yes | Yes |
 | Page views (Analytics), if the workspace turns Analytics on | Yes, by document ID, never by title. Off by default in encrypted workspaces. | Yes |
 | Published pages | Yes. Publishing uploads a readable copy (§6). | Yes |
-| What an agent reads | **No**, through the server. An agent device (§6.4) reads what you gave it, on its own host, which you choose and trust. | Yes, through the server's `/mcp` |
+| What an agent reads | Only while an agent presents a token a member made for it, in that request's memory (§6.4). | Yes, through the server's `/mcp` |
 
 So an operator learns a workspace's shape: who works with whom, how many pages there are, roughly
 how big they are and when they change. They learn nothing of what the pages say.
@@ -241,7 +227,7 @@ server to read, and so does any agent that should work without a device of yours
 opposite. One account can have both, side by side in the switcher.
 
 - **New workspace** asks: **End-to-end encrypted** ("Only your devices and the people you share
-  with can read it. Your server's AI can't, and agents reach it through an agent device.") or **Standard** ("Your server can read it,
+  with can read it. Your server's AI can't, and agents reach it with a token made in the app.") or **Standard** ("Your server can read it,
   so its AI, agents and meeting jobs work."). The server's owner sets what's offered:
   `[e2ee] new_workspaces = "ask" | "encrypted" | "standard"`, default `"ask"` (decision 1).
 - **An encrypted workspace shows a lock** beside its name in the switcher, and Workspace settings →
@@ -500,11 +486,16 @@ The server can't import a log, so **a device makes the snapshots**:
    encrypted, before deleting them.
 4. **Every other device checks it.** When a device sees a new snapshot on a document it has, it
    downloads only the snapshot's sealed version vector (a few hundred bytes) and compares it with
-   its own `server_version`. If the snapshot is missing anything the device knows the server had,
-   the device **pushes those changes again**, and reports the snapshot with a `BadSnapshot` frame.
-   That restores the old entries, deletes the snapshot and locks out that device's compaction
-   until a person looks. A buggy or malicious snapshot can't lose an edit while any device, or the
-   14-day window, still holds it.
+   what it knows the server held through the snapshot's `through_seq` (not everything it knows the
+   server has: the log goes on after a snapshot, and 1.2.0's check counted that, reporting good
+   snapshots). If the snapshot is missing anything, the device **pushes those changes again**, and
+   reports the snapshot with a `BadSnapshot` frame. If every entry the snapshot replaced is still
+   there, that restores them, deletes the snapshot and locks out that device's compaction until a
+   person looks; if some are gone, the snapshot stays (it's the document's only base). A buggy or
+   malicious snapshot can't lose an edit while any device, or the 14-day window, still holds it.
+5. **A document without its base is healed.** If its log doesn't start at 1 and no snapshot covers
+   the rest, the server asks the next device that subscribes, and may edit it, for a snapshot
+   (`compact_wanted` in `Subscribed`), whatever its log's length.
 
 New devices load the snapshot and then the updates after it, as today.
 
@@ -566,9 +557,8 @@ device**", and the invite screen says "Sam can open Work once one of your device
 - **Invite pages and emails can't show the workspace's name**, because the server can't read it.
   They say "Alex invited you to an end-to-end encrypted workspace on (server)". The name appears
   once Sam has the key.
-- **The OAuth consent page** lists encrypted workspaces as "End-to-end encrypted workspace", with
-  the agent device that serves each one (§6.4), or, with none, "Add an agent device to let agents
-  read this workspace."
+- **The OAuth consent page** lists encrypted workspaces as "End-to-end encrypted workspace", and
+  that it needs a token made in the app.
 
 ### 5.2 Roles
 
@@ -653,7 +643,7 @@ remove the option entirely with `[e2ee] server_ai = false`.
 | Meeting notes | Recording and the audio attachment are encrypted. Transcription and summary run **from the device**, through a device provider. The app has to stay open, as Phase 8 says for device providers. | The device uploads the audio for that one job, decrypted. The server transcribes it, **seals the result to your account key**, and your device writes it into the page when it next opens. | A server job that writes into the page by itself |
 | Updates & analytics | The feed's titles and excerpts come from the device's own copy and its history. The server sends only who, which document and when. | No need | Analytics is **off by default** in encrypted workspaces (views are metadata). Owners can turn it on as today. |
 | Publish to web | Not applicable | Publishing **is** the opt-in: "Publishing puts a readable copy of this page on your server and the web." The device uploads a plaintext snapshot of the published page, and re-uploads it a minute after edits while any editor's device is online. | Pages publish only when an editor's device updates them, so a published page can lag behind until one is online |
-| Agents (MCP) | **An agent device** (§6.4) serves the same MCP tools from wherever the agent runs, with keys for only what you give it. The desktop's local MCP works too. | No | The server's own `/mcp` can't open encrypted workspaces. It points agents at the agent device that serves them. |
+| Agents (MCP) | The server's `/mcp`, with a token that carries the key (§6.4). The desktop's local MCP works too. | No | The server's own `/mcp` opens an encrypted workspace only with a token that carries its key. |
 | Notion import, Markdown import and folder sync | Already on the device | No need | Nothing |
 
 Details that matter:
@@ -688,89 +678,13 @@ Ask's saved chats, and later anything else that's yours alone, move into **one d
 person per encrypted workspace**, sealed with the account container key. It syncs like a page. The
 server's `ask_conversations` rows for that workspace are deleted after conversion (§8).
 
-### 6.4 Agents: the agent device
+### 6.4 Agents
 
 **An agent must be able to read and write an encrypted workspace over MCP, from anywhere it
-runs.** Encryption changes only one thing: whatever serves MCP must hold the keys, and the server
-doesn't. So 1.0 has two places that serve MCP for encrypted workspaces:
-
-- **The desktop app's local MCP**, as today, for an agent on the same computer.
-- **An agent device**: a headless Drusite process, `drusite agent`, that runs wherever the agent
-  runs, such as a container next to an agent in a cluster, a home server or a laptop. It is
-  approved like a new phone, holds its own keys and serves the same MCP tools over Streamable
-  HTTP. An agent that talks to it can read and write encrypted workspaces exactly as an agent on
-  the server's `/mcp` reads and writes standard ones.
-
-The server's own `/mcp` keeps serving standard workspaces, unchanged. For an encrypted workspace,
-it names the agent device to use instead (below).
-
-**What it is**
-- It runs `drusite-core` with no UI, plus `drusite-mcp`'s tools. `drusite-mcp` already runs the
-  same tools in two places through its `Notes` trait (the server's documents and the desktop's
-  store). The agent device is a third `Notes`: its own encrypted store, kept in sync with the
-  server like any device's. No tool is written twice, and the policy is the same (no delete
-  tools, journal read-only unless allowed, every change recorded and undoable).
-- It ships in every release as a container image (`ghcr.io/pranavajk1/drusite-agent`, signed with
-  cosign like the server's) and as Linux, macOS and Windows binaries. The Helm chart gets an
-  optional `agentDevice` section, off by default, that runs it next to the server or anywhere else.
-- Its store is SQLCipher like every device's. Its store key comes from a file or an environment
-  variable, such as a Kubernetes Secret filled from whatever secret manager the deployment uses.
-  It keeps a full local copy of what it's given, so tools answer from the local store in
-  milliseconds. It stays connected and live.
-
-**Adding one** (Settings → Agents → **Add an agent device**):
-1. You name it ("Cluster agents") and choose **what it may read**: which encrypted workspaces,
-   and whether it gets your private pages and pages shared with you, or only the workspace's pages
-   (the default). You also choose its access: read-only, or edit up to your own role.
-2. Settings shows a one-time enrollment command, such as `drusite agent enroll https://notes.example.com --code ABCD-EFGH`.
-   Run it on the agent's host, or put the code in the chart's values for a single first start.
-   It's valid for 15 minutes and works once.
-3. The agent device makes its key pair and sends an approval request, and both screens show a
-   six-digit code (§3.3), the app's and the agent device's log or terminal. When they match,
-   **Approve** wraps to the agent device **only the container keys you chose**. It never gets
-   your root key, so it can never read a workspace or a private page you didn't give it, and it
-   can't approve other devices.
-4. It shows under Settings → Agents and Security → Devices, with what it holds and when it was
-   last connected.
-
-**How an agent connects to it**
-- The agent device is an OAuth protected resource of your Drusite server. An agent signs in
-  exactly as it signs in to the server's `/mcp` today: the same consent screen, the same grants
-  in Settings → Agents, the same revocation. The token names the agent device as its audience, and
-  the agent device checks each token with the server (token introspection, cached for a minute).
-  So there's one list of agents and one place to revoke them, whichever endpoint they use.
-- The consent screen lists encrypted workspaces with the agent device that serves them: "Work
-  (end-to-end encrypted) · through Cluster agents". The server's `/mcp` protected-resource
-  metadata and its `list_workspaces` tool point at the agent device's address for those, so an
-  agent configured with the server's address finds the right endpoint.
-- A grant can never reach more than the agent device holds keys for. The device checks this on
-  every call, and the server checks it again when the agent device pushes.
-
-**What it writes, and the record**
-- Edits are made as the agent device's own Loro peers, with commit message `agent:<grant>`, signed
-  by its device key (§4.2). History shows "Scout for Sam · via Cluster agents", exactly as Phase 9
-  shows server agents.
-- **The activity log and Undo** work as today. The server keeps only what it can without reading:
-  which grant, tool, page ID and time. The text of each change lives in the document's history
-  (the agent device's peers and commit messages), where the apps read it, show it and undo it.
-- **Search for agents**: `search` runs on the agent device, by words always and by meaning when
-  the agent device has an embedding model configured. Like any device, it takes any
-  OpenAI-compatible endpoint you give it in its config, with nothing assumed.
-
-**Removing one**: Settings → Agents → **Remove** revokes every grant that goes through it, signs it
-out and rotates every container it held (§5.5), as removing a lost device does. Changing what it
-may read works the same way: taking a workspace away rotates that workspace's key. Giving it a
-new one wraps that key to it from any of your online devices.
-
-**What this trusts**: whoever controls the agent device's host can read what it holds, which is
-the point of it. The threat model says so (§1.2). Security → Devices marks it "Agent device ·
-reads Work". The server still never holds a key.
-
-**On shared workspaces**: an agent device belongs to one person and gets keys through that
-person's access. Other members see it in Members as "Cluster agents (Sam's agent device)", with its
-access. Owners can turn agent devices off for a workspace (Settings → Members, **Allow agent
-devices**, on by default), and the server's owner can turn them off for the whole server
-(`[e2ee] agent_devices = false`).
+runs.** Since 1.2 it does so through the server's own `/mcp`, with a token made in the app that
+carries the workspace's key, opened only for each request; and through the desktop's local MCP.
+The design is `docs/security/e2ee.md` §6.9. Activity in an encrypted workspace keeps no text on
+the server: `agent_activity` holds the grant, tool, page and time, and a sealed summary.
 
 ---
 
@@ -814,10 +728,8 @@ Workspace settings → General → **Turn on end-to-end encryption** (owners onl
 
 1. **What changes**: "Your server will no longer be able to read Work. Its AI, agents and meeting
    jobs will stop working here, unless you let its AI read pages when asked." It names the
-   agents and features in use: "2 agents are connected through your server." With them,
-   **Serve them from an agent device**: pick an agent device you have (or add one, §6.4), and
-   each agent's grant moves to it when the conversion finishes, with no new sign-in. Agents left
-   on the server lose access to Work and are listed so you can see which.
+   agents and features in use: "2 agents are connected through your server." They lose access to
+   Work, and are listed so you can see which; a token made in the app afterwards brings one back.
 2. **Who's ready**: members without encryption keys are listed: "Sam hasn't set up encryption.
    They'll be asked the next time they open Work."
 3. **Backups**: "Backups your server made before today can still be read with its master key until
@@ -827,8 +739,7 @@ Workspace settings → General → **Turn on end-to-end encryption** (owners onl
 ### 8.2 How it runs
 
 - The workspace becomes `converting`. The server stops indexing it and stops its meeting jobs, and
-  refuses its agent tokens for the server's `/mcp`. Agent devices chosen in §8.1 get the
-  workspace key with the members, and their agents switch over when the last document is done.
+  refuses its agent tokens for the server's `/mcp`.
 - **Each document has its own state** (`standard`, then `encrypted`), so the work is resumable and
   edits never stop:
   1. The owner's device makes the workspace's container key, wraps it to every member who has
@@ -894,8 +805,8 @@ Considered and **not** chosen:
   guessed offline by the operator. 24 random words can't. A passphrase could be added later as an
   extra unlock (Argon2id, `argon2` is in tree), never as the only one.
 - **Encrypting everything, with no standard workspaces.** It would end account providers and long
-  meeting jobs for everyone, and every agent would need an agent device even where nobody wants
-  the server kept out. The roadmap already chose per-space.
+  meeting jobs for everyone, and every agent would need a token even where nobody wants the server
+  kept out. The roadmap already chose per-space.
 
 ---
 
@@ -914,20 +825,14 @@ Considered and **not** chosen:
   - `document_updates`/`document_snapshots`: the sealed entry's clear fields (`epoch`, `device`,
     `kind`) and the 14-day `replaced_at`;
   - `published_copies` (page, plaintext snapshot uploaded by a device, uploaded by, at);
-  - `agent_devices` (owner, device, name, address, what it may read, access, enrollment code
-    hash and expiry), and `container_keys` rows wrapped to an agent device instead of a person;
   - `agent_activity` without text for encrypted workspaces (grant, tool, page, time; §6.4).
 - **Code**: `sync/store.rs` takes a sealed path that skips `check_blob`, `Gap`, `compact` and
   `check_first_snapshot` for encrypted documents and does §4.2's checks instead. `access::move_to`
   gets a device-made variant (§5.3). The indexer, Ask, MCP, meetings and the consent page skip
   encrypted workspaces with a clear reason. `members.rs` and `oauth.rs` stop reading names from
   encrypted documents.
-- **Agents**: the OAuth server issues tokens whose audience is an agent device and answers its
-  introspection requests. `/mcp`'s metadata and `list_workspaces` name the agent device for
-  each encrypted workspace. A new binary, `drusite-agent` (in `crates/drusite-agent`): `drusite-core`
-  without UI, `drusite-mcp` over Streamable HTTP, and `enroll`, `run` and `status` commands.
 - **Config**: `[e2ee] enabled = true`, `new_workspaces = "ask"`, `server_ai = true` (whether the
-  opt-in is offered at all), `agent_devices = true`.
+  opt-in is offered at all).
 - **Admin docs**: what backups hold for each kind of workspace, how to rotate and retire the master
   key, and that an admin can never recover an encrypted workspace.
 
@@ -945,7 +850,6 @@ Considered and **not** chosen:
 | **A hostile server** | A simulation mode in which the server misbehaves on purpose: tampers with ciphertext, replays and reorders entries, moves an entry to another document, serves an old epoch, withholds one device's updates, substitutes a public key at invite time, and forges a peer claim. Each must be refused, quarantined or flagged as §1 and §4 promise, and the test names which. |
 | **Server** | Postgres tests: row-level security on every new table; refusal of stale epochs, bad signatures and foreign peers; the 14-day grace; conversion per document; the indexer, Ask, MCP and meetings skipping encrypted workspaces |
 | **Cross-platform matrix** | Every pair approves the other: macOS, Windows, Linux, iOS, Android, and the browser in Chrome, Firefox and Safari. On each: set up, recovery key, live edit, attachment up and down, rotation, conversion. Desktops and the browser run in CI. The Android emulator and iOS simulator run in the release-candidate job, as Phase 10 runs app builds. Real devices are on Pranava's checklist. |
-| **Agent devices** | Simulation: an agent device enrolled, approved and given one workspace reads and writes it while the owner edits; it can't open a workspace or private page it wasn't given, even when the server hands it the ciphertext; removing it rotates and cuts it off mid-session; a workspace taken away from it rotates. End to end in CI: the container image against a test server, driven by a real MCP client (the MCP inspector's CLI), with every tool run on an encrypted workspace and compared with the same tools on a standard one through `/mcp`; Undo of an agent change from the app; a revoked grant refused within a minute; conversion moving a grant from `/mcp` to an agent device. |
 | **Migration** | A fixture workspace with history, named versions, restricted trees, a guest, a canvas, a meeting with audio and 200 attachments, converted and then compared: same text, same history (every version restorable), same attributions, every file readable. Then converted back, and compared again. |
 | **Losing things** | Tests for every row of §3.5: one device lost, all devices lost with the words, all lost without (shared workspace given back, private pages gone, said as such) |
 | **UI** | The memory-core browser tests: setup, recovery check, approval with matching and mismatching codes, waiting for access, safety code changed, the conversion screens |
@@ -971,7 +875,6 @@ New budgets in `xtask/src/budgets.rs` and the web tests. CI fails past any of th
 | Storage overhead of sealed entries | ≤ 15% over today's sealed size, padding included, for a document's whole log and snapshot. A single small update grows to the 512-byte minimum, but compaction folds those away. |
 | wasm bundle | ≤ +150 KB brotli, so the budget moves from 2.15 MB to 2.30 MB |
 | Idle RAM | **Unchanged.** Keys are kilobytes, and the vector index loads only while searching. |
-| Agent device | Idle RAM ≤ 150 MB holding a 1,000-page workspace. A tool call (read a page, search by words) answers in ≤ 50 ms p95 on the agent's host, plus the network. Enrollment to first tool call ≤ 30 s. |
 | Conversion | 1,000 pages and 1 GB of files in ≤ 10 minutes on a desktop on the same network as the server; resumable at any point |
 
 ---
@@ -989,11 +892,8 @@ Each step lands on its own PR with its tests, and nothing is switched on for use
    rotation.
 5. **Attachments, the canvas, meetings**, and §6's moves: local search by meaning, Ask on the
    device, the account document, publishing copies, the opt-in.
-6. **Agent devices**: `drusite-agent`, enrollment and approval, scoped container keys, tokens
-   for agent devices, `/mcp` pointing at them, the container image and the Helm chart's
-   `agentDevice` section. It needs steps 2–4 and can run alongside step 5.
-7. **Conversion** in both directions, including moving agents to an agent device, then the
-   `[e2ee]` settings switched on.
+6. (Removed in 1.2.1.)
+7. **Conversion** in both directions, then the `[e2ee]` settings switched on.
 8. **1.0.0** (§14).
 
 ---
@@ -1022,15 +922,11 @@ the stable channel, the signed tag):
    workspaces. Leaving Drusite never needs the server to read anything.
 8. **Account deletion** deletes the account's keys and wraps along with everything else, and
    rotates the containers the account shared.
-   It also removes the account's agent devices.
-9. **Agent devices ship with the release**: `release.yml` builds and signs the `drusite-agent`
-   image (cosign, like the server's) and its Linux, macOS and Windows binaries, and the Helm chart
-   at that version carries the `agentDevice` section.
+9. (Removed in 1.2.1.)
 10. **The 1.0.0 checks on real hardware** (Pranava): set up on the Mac, approve the phone and a
    browser, lose a device (remove it), recover with the words on a fresh install, convert a copy of
    a real-sized standard workspace on a test server, and update an rc build to 1.0.0 in place.
-   Run an agent device in the cluster, connect a real agent to it, and have it read and edit an
-   encrypted workspace.
+   Connect a real agent with a token, and have it read and edit an encrypted workspace.
 
 ---
 
@@ -1058,8 +954,9 @@ One recommendation each.
 2. **Recovery**: device approval with a six-digit code, plus a 24-word recovery key that must be
    saved at setup. No passphrase. *Recommend yes*: the words can't be guessed offline by an
    operator, and approval covers the everyday case.
-3. **The "let your server's AI read pages when asked" opt-in**, per workspace, off by default,
-   shown on the lock. *Recommend offering it*: without it, phones and the browser have no search
+3. **The "let your server's AI read pages when asked" opt-in**, per workspace, shown on the lock.
+   Off by default until 1.2.1, which turns it on (migration 0028): without it Ask didn't answer in
+   an encrypted workspace with no model on the device. *Recommend offering it*: without it, phones and the browser have no search
    by meaning and no long meeting jobs in encrypted workspaces.
 4. **The browser opens encrypted workspaces**, with the plain note about server-served code shown
    once. *Recommend yes*: it's the same protection as the apps against everything except an

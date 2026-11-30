@@ -1,7 +1,6 @@
 name: Image
 
-# Builds drusite-server's container image (Dockerfile), and the agent device's (Dockerfile.agent,
-# docs/phase11.md §6.4), for amd64 and arm64, natively on each. A
+# Builds drusite-server's container image (Dockerfile) for amd64 and arm64, natively on each. A
 # release (release.yml) publishes it to ghcr.io with an SBOM and build provenance, tagged with its
 # version (1.2.3, 1.2 and 1, and latest; only 1.2.3-beta.1 for a pre-release), signed with cosign,
 # and publishes the Helm chart at the same version. A run started by hand only builds and checks.
@@ -42,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [server, agent]
+        image: [server]
         arch: [amd64, arm64]
         include:
           - arch: amd64
@@ -51,8 +50,6 @@ jobs:
             runner: ubuntu-24.04-arm
           - image: server
             file: Dockerfile
-          - image: agent
-            file: Dockerfile.agent
     runs-on: ${{ matrix.runner }}
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/drusite-${{ matrix.image }}
@@ -107,7 +104,7 @@ jobs:
     needs: build
     strategy:
       matrix:
-        image: [server, agent]
+        image: [server]
     runs-on: ubuntu-latest
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/drusite-${{ matrix.image }}
@@ -180,7 +177,6 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       - run: helm lint deploy/helm/drusite --strict --set secret.name=drusite
       - run: helm template t deploy/helm/drusite --set secret.name=drusite --set ingress.enabled=true > /dev/null
-      - run: helm template t deploy/helm/drusite --set secret.name=drusite --set agentDevice.enabled=true --set agentDevice.secret.name=agent --set agentDevice.ingress.enabled=true > /dev/null
       - name: Compose file
         working-directory: deploy/compose
         run: |

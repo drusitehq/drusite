@@ -52,6 +52,16 @@ impl AiError {
             chain.push(' ');
             source = err.source();
         }
+        // Before the name checks below: a server that calls only public addresses refuses a
+        // name that resolves to a private one (split DNS, a home lab) while resolving it, so the
+        // refusal arrives as a DNS error.
+        if chain.contains("public addresses") {
+            return Self::Network(format!(
+                "{host} is on a private network address, and your server only calls public \
+                 addresses for your own providers. Keep this one on a device, or ask the \
+                 server's owner to allow private addresses ([ai.accounts] reach = \"any\")."
+            ));
+        }
         if e.is_timeout() || chain.contains("timed out") {
             return Self::Network(format!("{host} didn't answer in time."));
         }
@@ -71,13 +81,6 @@ impl AiError {
             return Self::Network(format!(
                 "Couldn't find {host}. Check the address and your connection."
             ));
-        }
-        if chain.contains("public addresses") {
-            return Self::Network(
-                "Your server only calls public addresses for your own providers. Keep this one \
-                 on this device, or ask the server's owner to allow private addresses."
-                    .to_owned(),
-            );
         }
         if chain.contains("connection refused") {
             return Self::Network(format!(
