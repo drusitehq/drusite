@@ -66,7 +66,7 @@
 
 {#if plan}
   <Modal title="Delete your account?" size="sm" onclose={() => (plan = null)}>
-    <div class="approval">
+    <div class="modal-body approval">
       {#if plan.lastOwner.length}
         <p class="set-desc">
           You're the last owner of {named(plan.lastOwner)}, and other people are in it. Make someone else an owner (Workspace

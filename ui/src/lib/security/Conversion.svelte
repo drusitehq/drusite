@@ -98,7 +98,7 @@
 
 {#if asking && status}
   <Modal title={asking === "on" ? "Turn on end-to-end encryption?" : "Turn off end-to-end encryption?"} size="sm" onclose={() => (asking = null)}>
-    <div class="approval">
+    <div class="modal-body approval">
       {#if asking === "on"}
         <p class="set-desc">
           Your server will no longer be able to read {here?.name ?? "this workspace"}. Its AI, agents and meeting jobs will stop working
