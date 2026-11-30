@@ -1,13 +1,25 @@
-## 1.1.1
+## 1.2.0
 
-**The desktop app remembers its window.** On macOS, Windows and Linux, Drusite now opens at the
-size and place you left it, maximized or full screen if it was, including after an update
-restarts it. If the screen it was on is no longer connected, it opens on one that is, shrunk to
-fit. On Linux under Wayland the desktop places windows, so only the size, maximized and full screen
-are kept. [More](https://docs.drusite.pranavajk.com/using/install.html#the-window)
+**Agents can work in end-to-end encrypted workspaces through your server.** An agent connects
+to the server's own `/mcp` with a token, exactly as for a standard workspace, and the workspace
+stays encrypted with one copy of the notes. Make the token in the app (Settings → Agents → Make
+a token): the app locks the workspace's key to that token, so the server can open pages only
+while an agent's request carries it, and only the pages that request needs. Nothing readable is
+kept: no copy, index or cache. Revoking a token removes its key at once.
+[More](https://docs.drusite.pranavajk.com/using/agents.html) ·
+[How it's secured](https://docs.drusite.pranavajk.com/security/e2ee.html)
 
-**Upgrading:** in any order. Nothing about the server, sync or the formats changed. The server
-image and Helm chart are published at 1.1.1 to keep one version everywhere, with no changes.
+**What an agent may do is up to you, per token:** read only or edit, journal entries, moving
+pages to Trash (the new `delete_page` tool, undoable, never a permanent delete) and publishing.
+Change them later in Settings → Agents; the server checks them on every call.
+
+**Dialogs sit over the whole window.** Confirmations opened from Settings, such as turning on
+end-to-end encryption, were drawn off to one side with the window half dimmed. They're centred
+now, with the window fully dimmed.
+
+**Upgrading:** the server first, then the apps. A token for an encrypted workspace needs a 1.2
+server and a 1.2 app to make it. Older apps keep working; if an older app changes a workspace's
+key (when someone is removed), its tokens get the new key once a 1.2 device next opens it.
 
 | | |
 |---|---|
