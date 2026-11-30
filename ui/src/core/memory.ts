@@ -12,6 +12,7 @@ import type { Transport } from "./client";
 import type {
   Shape,
   ShapeId,
+  AgentCall,
   AgentToken,
   AiChoice,
   AiFeature,
@@ -146,6 +147,9 @@ export class MemoryCore {
   /** Agents on "this computer": a stand-in, since nothing here can listen on a port. */
   private localAgents = { enabled: false, port: 47321 };
   private agentTokens: AgentToken[] = [];
+  /** What agents did through the server. The server tells devices nothing of it, so the tests
+   * add to it with no event, as an agent's call arrives. */
+  serverAgentCalls: AgentCall[] = [];
   /** AI providers and models: kept, but never reached (nothing here makes requests). */
   private readonly ai = new MemoryAi(() => this.emit({ type: "aiChanged" }));
   private readonly dbs = new MemDatabases({
@@ -913,7 +917,7 @@ export class MemoryCore {
             problem: null,
           },
           tokens: this.agentTokens,
-          activity: [],
+          activity: [...this.serverAgentCalls].sort((a, b) => b.at - a.at),
           serverProblem: null,
         };
       case "setLocalAgents":

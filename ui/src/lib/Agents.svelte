@@ -27,24 +27,57 @@
   let serverProblem = $state<string | null>(null);
   let busy = $state(false);
 
-  async function load() {
+  // Only the latest load's answer is shown, so a slow one can't put back an older list.
+  let loads = 0;
+  async function load(quiet = false) {
+    const mine = ++loads;
     try {
       const a = await client.agents();
+      if (mine !== loads) return;
       local = a.local;
       tokens = a.tokens;
       activity = a.activity;
       serverProblem = a.serverProblem;
     } catch (e) {
-      onerror(e);
+      // A background refresh that fails (offline, say) keeps what's shown and says nothing.
+      if (!quiet) onerror(e);
     }
   }
 
+  // What agents do through the server reaches this device only as synced pages, and a change to
+  // a page that isn't open raises no event. So the list reloads on the events there are, when
+  // the app comes back into view, and every LIVE_MS while it's on screen.
+  const LIVE_MS = 15_000;
   onMount(() => {
+    let soon: ReturnType<typeof setTimeout> | undefined;
+    const reloadSoon = () => {
+      clearTimeout(soon);
+      soon = setTimeout(() => void load(true), 300);
+    };
     const stop = client.subscribe((event) => {
       if (event.type === "agentsChanged") void load();
+      else if (
+        event.type === "pagesChanged" ||
+        event.type === "pageChanged" ||
+        event.type === "trashChanged" ||
+        event.type === "workspaceChanged"
+      )
+        reloadSoon();
     });
+    const onVisible = () => {
+      if (document.visibilityState === "visible") reloadSoon();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    const live = setInterval(() => {
+      if (document.visibilityState === "visible") void load(true);
+    }, LIVE_MS);
     void load();
-    return stop;
+    return () => {
+      stop();
+      clearTimeout(soon);
+      clearInterval(live);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   });
 
   const serverMcp = $derived(server ? `${server.replace(/\/+$/, "")}/mcp` : null);

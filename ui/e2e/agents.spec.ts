@@ -35,3 +35,29 @@ test("an agent on this computer is connected, listed and disconnected", async ({
   await list.getByRole("button", { name: "Disconnect" }).click();
   await expect(list).toHaveCount(0);
 });
+
+test("what an agent does through the server shows while Agents is open", async ({ page }) => {
+  await page.clock.install();
+  await openApp(page);
+  const sheet = await openSettings(page, "Agents");
+  await expect(sheet.getByRole("heading", { name: "Agents", exact: true })).toBeVisible();
+  const changes = sheet.getByRole("list", { name: "What agents changed" });
+  await expect(changes).toHaveCount(0);
+
+  // An agent's call through the server reaches this device with no event of its own.
+  await page.evaluate(() => {
+    window.drusiteMemoryCore!.serverAgentCalls.push({
+      id: "call-1",
+      source: "server",
+      agent: "Build bot",
+      tool: "create_page",
+      summary: "Created “Release notes”",
+      at: Date.now(),
+      undoneAt: null,
+      pages: [],
+    });
+  });
+  await page.clock.runFor(16_000);
+  await expect(changes).toContainText("Created “Release notes”");
+  await expect(changes).toContainText("Build bot");
+});
