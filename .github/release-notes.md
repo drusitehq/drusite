@@ -41,6 +41,11 @@ requests addressed to your server's public name, against DNS rebinding; list the
 use, such as a container's `drusite:8080`, in `[agents] mcp_hosts`.
 [More](https://docs.drusite.pranavajk.com/self-hosting/agents.html)
 
+**Your own AI provider on a private address says so.** A server that calls only public addresses
+for people's providers (`[ai.accounts] reach = "public"`, the default) refused a public name that
+resolves to a private address, as it should, but said "Couldn't find" the name. It now says the
+name is on a private network address and how to allow it: `reach = "any"`.
+
 **Account & sync no longer repeats the versions**: they're in Settings → About.
 
 **Upgrading:** the server first, then the apps. Healing needs both at 1.2.1.

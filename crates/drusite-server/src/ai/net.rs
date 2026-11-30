@@ -114,23 +114,59 @@ struct PublicOnly;
 impl Resolve for PublicOnly {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_owned();
-        Box::pin(async move {
-            let found: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
-                .await?
-                .filter(|a| is_public(a.ip()))
-                .collect();
-            if found.is_empty() {
-                return Err(PRIVATE.into());
-            }
-            let addrs: Addrs = Box::new(found.into_iter());
-            Ok(addrs)
-        })
+        Box::pin(async move { only_public(tokio::net::lookup_host((host.as_str(), 0)).await?) })
     }
+}
+
+/// The public addresses of those a name resolved to, or the refusal when there are none.
+fn only_public(
+    found: impl Iterator<Item = SocketAddr>,
+) -> Result<Addrs, Box<dyn std::error::Error + Send + Sync>> {
+    let found: Vec<SocketAddr> = found.filter(|a| is_public(a.ip())).collect();
+    if found.is_empty() {
+        return Err(PRIVATE.into());
+    }
+    Ok(Box::new(found.into_iter()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A name that resolves to this machine, as a public-looking name can on a home network
+    /// (split DNS), through the public-only filter.
+    struct ResolvesPrivately;
+
+    impl Resolve for ResolvesPrivately {
+        fn resolve(&self, _: Name) -> Resolving {
+            Box::pin(async { only_public(std::iter::once(SocketAddr::from(([127, 0, 0, 1], 0)))) })
+        }
+    }
+
+    /// Refused while resolving, it's reported as the private address it is, not as a name that
+    /// can't be found.
+    #[tokio::test]
+    async fn a_public_name_on_a_private_address_says_why_it_is_refused() {
+        let client = reqwest::Client::builder()
+            .dns_resolver(Arc::new(ResolvesPrivately))
+            .build()
+            .unwrap();
+        let base = Url::parse("https://ai.example.com/v1").unwrap();
+        assert!(refused(&base, Reach::Public).is_none(), "it looks public");
+        let provider = drusite_ai::Provider::new(
+            client,
+            drusite_ai::Kind::OpenAiCompatible,
+            Some(&base),
+            None,
+        )
+        .unwrap();
+        let said = provider.models().await.unwrap_err().to_string();
+        assert!(
+            said.contains("ai.example.com is on a private network address")
+                && said.contains("reach = \"any\""),
+            "{said}"
+        );
+    }
 
     #[test]
     fn private_addresses_are_refused() {
