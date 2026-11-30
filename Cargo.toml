@@ -4,7 +4,7 @@ members = ["crates/*", "xtask"]
 default-members = ["crates/*"]
 
 [workspace.package]
-version = "1.0.0-beta.1"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "AGPL-3.0-or-later"

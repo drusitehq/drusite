@@ -39,8 +39,19 @@ Other details:
 | Android | `drusite-<v>-arm64.apk` | the app links to the new APK |
 | Google Play | `drusite-<v>.aab` | uploaded to Play by hand, if you publish there |
 | iOS and iPadOS | not attached: it goes to App Store Connect | TestFlight, then the App Store |
+| The agent device | `drusite-agent-<v>-<target>.tar.gz` (Linux x86_64 and arm64, macOS Apple silicon) and `.zip` (Windows), and the image `ghcr.io/pranavajk1/drusite-agent:<v>`, signed like the server's | by hand, or a new image |
 
 The release also has `latest.json`, which the desktop updater reads, and `SHA256SUMS`.
+
+Its notes are `.github/release-notes.md`, followed by the pull requests GitHub lists since the
+last release. Change the top of that file in each release pull request to say what the release
+brings, and anything people must do to upgrade.
+
+**Upgrading across 1.0.** The server goes first, then the apps: encrypted workspaces need a 1.0
+server and 1.0 apps. Standard workspaces keep working with older apps, on sync protocol 1, until
+1.1. From 1.0, sync protocol 2 and the sealed formats (`docs/security/e2ee.md`) are stable: a
+format changes only through its format and suite bytes, and every 1.x app reads every format any
+1.x app wrote.
 
 The iOS build runs beside the others. The release doesn't wait for it, and if its keys aren't in
 Doppler it builds nothing and says so in the run's summary.
@@ -111,7 +122,13 @@ Drusite (or whatever's free; names are unique across the store), the bundle ID i
 `app.drusite` and the SKU is `drusite`. Each release's build then shows up under TestFlight
 once Apple has processed it, usually in 10–30 minutes. App Store Connect asks two things about
 each build:
-- **Export compliance.** Drusite uses encryption: HTTPS, and SQLCipher for the database.
+- **Export compliance.** Drusite uses encryption: HTTPS, SQLCipher for the database, and, from
+  1.0, end-to-end encryption built from standard algorithms (XChaCha20-Poly1305, Ed25519, HPKE
+  with X25519 and ML-KEM-768; see `docs/security/e2ee.md`), not only the operating system's. So
+  the answer to "does it use encryption" is yes, and to "proprietary or non-standard algorithms"
+  no. Before the first App Store or Play upload of 1.0, check whether the US mass-market
+  self-classification report (EAR §740.17(b)(1)) applies to an open-source app published this
+  way, and keep the answer in App Store Connect's export compliance documentation.
 - **Store listing.** Before you send a build for review: screenshots, a privacy policy URL, and
   the privacy answers.
 
