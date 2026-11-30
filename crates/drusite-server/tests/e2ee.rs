@@ -3529,3 +3529,82 @@ async fn an_agent_token_uses_an_encrypted_workspace_through_the_servers_mcp() {
     assert!(!logged.contains(&token[4..]), "the logs hold the token");
     mac.disconnect();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_encrypted_first_workspace_keeps_its_welcome_page_sealed() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let kim = account(&server.state, "kim@example.test").await;
+
+    // A new install opens on the Welcome page, made on the device like any page.
+    let mut mac = Device::new(&server, kim, "Mac").await;
+    let Response::Pages { pages } = mac.handle(Command::Welcome) else {
+        panic!()
+    };
+    assert_eq!(pages.len(), 1);
+    let welcome = pages[0].id;
+    let ws = mac.workspace();
+    set_up(&mac).await;
+    mac.connect(None);
+    eventually_db("the Welcome page on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
+                .bind(welcome.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    })
+    .await;
+
+    // Kim encrypts her first workspace: the Welcome page is sealed with the rest.
+    let body = mac.core.lock().unwrap().begin_encryption().unwrap();
+    mac.ok(
+        "POST",
+        &format!("api/v1/workspaces/{ws}/encryption"),
+        Some(body),
+    )
+    .await;
+    convert_until_done(&mac, ws).await;
+    for stored in stored_bytes(&server, ws).await {
+        assert!(!contains(&stored, b"Quick start") && !contains(&stored, b"Welcome to"));
+    }
+
+    // Her phone, a new install, made a Welcome page of its own; approved, it takes the
+    // account's workspace instead and reads the Mac's, the only one.
+    let mut phone = Device::new(&server, kim, "Phone").await;
+    let Response::Pages { pages } = phone.handle(Command::Welcome) else {
+        panic!()
+    };
+    assert_eq!(pages.len(), 1);
+    assert_ne!(pages[0].id, welcome);
+    approve(&mac, &phone).await;
+    phone.sync().await;
+    phone.connect(Some(ws));
+    eventually("the Welcome page on the phone", || {
+        phone.workspace() == ws
+            && phone
+                .text(welcome)
+                .is_some_and(|t| t.contains("Quick start"))
+    })
+    .await;
+    assert_eq!(phone.titles(), [drusite_core::welcome::TITLE]);
+    let Response::Pages { pages } = phone.handle(Command::Welcome) else {
+        panic!()
+    };
+    assert_eq!(pages.len(), 1);
+
+    // Edits to it go both ways, sealed.
+    phone.type_text(welcome, " Noted.");
+    eventually("the phone's edit on the Mac", || {
+        mac.text(welcome).is_some_and(|t| t.contains("Noted."))
+    })
+    .await;
+    assert_eq!(mac.quarantined() + phone.quarantined(), 0);
+
+    mac.disconnect();
+    phone.disconnect();
+}

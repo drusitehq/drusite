@@ -27,7 +27,8 @@ async function until(check: () => boolean, what: string) {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-async function start(memory = new MemoryCore(), open: "a page" | "none" = "a page") {
+/** The app on `memory`: by default a new store that starts on an empty page, as most tests want. */
+async function start(memory = new MemoryCore("blank"), open: "a page" | "none" = "a page") {
   const target = document.createElement("div");
   document.body.append(target);
   const errors: string[] = [];
@@ -143,10 +144,27 @@ it("moves to another page when the open page's parent is deleted", async () => {
   t.close();
 });
 
-it("opens a new install on a blank page, but keeps an emptied workspace empty", async () => {
-  // A new install: one blank page to type in.
-  let t = await start();
+it("opens a new install on the Welcome page, once, and keeps an emptied workspace empty", async () => {
+  // A new install: the Welcome page, open.
+  const fresh = new MemoryCore();
+  let t = await start(fresh);
+  await t.ready("Welcome to Drusite");
   expect(t.rows()).toHaveLength(1);
+  expect(t.text()).toContain("Quick start");
+  const links = [...t.target.querySelectorAll<HTMLAnchorElement>(".ProseMirror a")].map((a) => a.href);
+  expect(links).toContain("https://docs.drusite.pranavajk.com/using/pages.html");
+  expect(links).toContain("https://github.com/pranavajk1/drusite");
+  t.close();
+  // Started again, still the one.
+  t = await start(fresh);
+  expect(t.rows()).toHaveLength(1);
+  // Sent to the trash and emptied, it stays gone.
+  const [welcome] = await t.client.listPages();
+  await t.client.deletePage(welcome!.id);
+  await t.client.emptyTrash();
+  t.close();
+  t = await start(fresh, "none");
+  expect(t.rows()).toHaveLength(0);
   t.close();
 
   // Its pages all went to the trash: it opens on none.

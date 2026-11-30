@@ -51,9 +51,9 @@ export function wasm(): boolean {
 
 /** Opens the app on a fresh in-memory core, with the cursor in the body of its one page. */
 export async function openApp(page: Page): Promise<void> {
-  // The in-memory core starts empty on each load, as a new install's does; the app opens a new
-  // install on a blank page only while it hasn't started on this device before.
-  if (page.url().startsWith("http")) await page.evaluate(() => localStorage.removeItem("drusite.hadPages"));
+  // The core starts on a new store on each load, as a new install's does. A new install opens
+  // on the Welcome page (e2e/welcome.spec.ts); these tests start from an empty page instead.
+  await page.addInitScript(() => ((window as { drusiteFirstStart?: string }).drusiteFirstStart = "blank"));
   await page.goto("/");
   await expect(page.locator(".editor")).toBeVisible();
   // A new page focuses its (empty) title; Enter there goes to the body.

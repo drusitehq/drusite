@@ -61,6 +61,10 @@ pub enum Command {
     },
     /// Deletes everything in the trash for good.
     EmptyTrash,
+    /// Makes the Welcome page, if the open workspace is a new install's first and has never had
+    /// one (see [`crate::welcome`]); otherwise does nothing. The app asks once it starts.
+    /// Answered with [`Response::Pages`].
+    Welcome,
     /// Keeps a file on this device, to put on a page; it goes to the server when the device
     /// syncs. `data` is the file, in base64. Answered with [`Response::Attachment`], whose kind
     /// is the block to insert.

@@ -46,6 +46,8 @@ pub mod sync;
 #[cfg(feature = "sqlite")]
 mod trash;
 pub mod trees;
+#[cfg(feature = "sqlite")]
+pub mod welcome;
 pub mod workspaces;
 
 #[cfg(feature = "sqlite")]
