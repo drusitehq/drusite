@@ -954,8 +954,9 @@ One recommendation each.
 2. **Recovery**: device approval with a six-digit code, plus a 24-word recovery key that must be
    saved at setup. No passphrase. *Recommend yes*: the words can't be guessed offline by an
    operator, and approval covers the everyday case.
-3. **The "let your server's AI read pages when asked" opt-in**, per workspace, off by default,
-   shown on the lock. *Recommend offering it*: without it, phones and the browser have no search
+3. **The "let your server's AI read pages when asked" opt-in**, per workspace, shown on the lock.
+   Off by default until 1.2.1, which turns it on (migration 0028): without it Ask didn't answer in
+   an encrypted workspace with no model on the device. *Recommend offering it*: without it, phones and the browser have no search
    by meaning and no long meeting jobs in encrypted workspaces.
 4. **The browser opens encrypted workspaces**, with the plain note about server-served code shown
    once. *Recommend yes*: it's the same protection as the apps against everything except an

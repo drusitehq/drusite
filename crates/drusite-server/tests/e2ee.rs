@@ -2142,6 +2142,8 @@ async fn an_owner_lets_the_server_read_pages_when_asked_and_it_keeps_nothing() {
         encrypted: true,
     });
     let ws = mac.workspace();
+    // Ask works here from the start, before the server has listed the workspace.
+    assert!(mac.core.lock().unwrap().server_ai_here());
     let roof = mac.create_page("Repairs");
     mac.type_text(roof, "Shingles blew off; the roofer comes on Tuesday");
     mac.connect(None);
@@ -2160,7 +2162,18 @@ async fn an_owner_lets_the_server_read_pages_when_asked_and_it_keeps_nothing() {
     let embed = format!("api/v1/workspaces/{ws}/embed");
     let texts = json!({ "texts": ["roof work", "tax forms"] });
 
-    // Off until the owner turns it on; only an owner can.
+    // On from the start, so Ask works here as in any workspace. An owner can turn it off, and
+    // then nothing is read; only an owner can turn it back on.
+    let listed = mac.ok("GET", "api/v1/workspaces", None).await;
+    assert_eq!(listed[0]["serverAi"], true, "{listed}");
+    mac.ok(
+        "PUT",
+        &format!("api/v1/workspaces/{ws}/server-ai"),
+        Some(json!({ "enabled": false })),
+    )
+    .await;
+    let listed = mac.ok("GET", "api/v1/workspaces", None).await;
+    assert_eq!(listed[0]["serverAi"], false, "{listed}");
     let (status, v) = mac.api("POST", &embed, Some(texts.clone())).await;
     assert_ne!(status, 200, "{v}");
     assert!(v.to_string().contains("not_opted_in"), "{v}");
@@ -2354,7 +2367,13 @@ async fn the_server_makes_meeting_notes_sealed_to_the_account() {
         })
     };
 
-    // Not without the owner's opt-in.
+    // Not while an owner has turned the server's AI off.
+    mac.ok(
+        "PUT",
+        &format!("api/v1/workspaces/{ws}/server-ai"),
+        Some(json!({ "enabled": false })),
+    )
+    .await;
     let (status, v) = mac
         .api("POST", &format!("{base}/transcribe"), Some(start("x")))
         .await;

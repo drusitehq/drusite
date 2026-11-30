@@ -62,7 +62,7 @@ Each workspace is one or the other, and its owners can convert it either way.
 | Canvas content, journal entries, meeting audio, transcripts and summaries | No | Yes |
 | Attachment contents and file names | No | Yes |
 | Version history's content, and named versions' names | No | Yes |
-| Ask questions and answers, search queries | No, unless an owner lets the server's AI read pages when asked | Yes |
+| Ask questions and answers, search queries | Only what each request needs, while the server's AI reads pages when asked (on unless an owner turns it off) | Yes |
 | Who is a member and their role; guests; who has which private or shared tree | Yes: the server enforces access | Yes |
 | How many documents there are, and which tree each page belongs to | Yes, as opaque IDs | Yes |
 | Each document's and file's size, to within padding (§5.7) | Yes | Yes |
@@ -313,9 +313,11 @@ shared with it as a guest.
 
 ### 6.8 The server's AI, by choice
 
-In an encrypted workspace, search by meaning and Ask run on the device. An owner can let the
-server's AI read pages when asked: the device then sends only what that request needs. The server
-keeps nothing it read. Meeting notes made that way come back sealed to the person (purpose 5).
+In an encrypted workspace, the device finds the blocks for search by meaning and Ask. The server's
+AI reads pages when asked, so Ask works as in any workspace: the device sends only what that
+request needs, and the server keeps nothing it read. An owner can turn that off for the workspace
+(Settings → AI); then only a model on the device answers. A server with `[e2ee] server_ai = false`
+never reads any. Meeting notes made that way come back sealed to the person (purpose 5).
 
 ### 6.9 Agent tokens that carry their key
 

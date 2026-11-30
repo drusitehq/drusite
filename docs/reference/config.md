@@ -365,5 +365,5 @@ Environment: `DRUSITE__E2EE__<KEY>`.
 |---|---|---|---|
 | <a id="e2ee-enabled"></a>`enabled` | boolean | `true` | End-to-end encrypted workspaces at all: off, nobody can make one or convert one (those that exist keep working). On unless set. |
 | <a id="e2ee-new-workspaces"></a>`new_workspaces` | `"ask"`, `"encrypted"`, `"standard"` | `"ask"` | What a new workspace is: `ask` (the person chooses), `encrypted` or `standard`. |
-| <a id="e2ee-server-ai"></a>`server_ai` | boolean | `true` | Owners of an encrypted workspace may let this server's AI read its pages when asked (Ask, search by meaning, meeting notes): one request at a time, kept for none. On unless set; off removes the option. |
+| <a id="e2ee-server-ai"></a>`server_ai` | boolean | `true` | Whether this server's AI reads an encrypted workspace's pages when asked (Ask, search by meaning, meeting notes): one request at a time, kept for none, unless an owner turns it off for the workspace. On unless set; off means it never reads any. |
 

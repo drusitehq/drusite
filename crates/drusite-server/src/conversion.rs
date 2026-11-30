@@ -259,7 +259,7 @@ async fn start(
                 .map_err(doc)?;
             sqlx::query(
                 "UPDATE workspaces SET encryption = 'encrypted', converting = 'encrypting',
-                     server_ai = false WHERE id = $1",
+                     server_ai = true WHERE id = $1",
             )
             .bind(ws)
             .execute(&mut *tx)

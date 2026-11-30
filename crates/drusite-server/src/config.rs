@@ -142,9 +142,9 @@ pub struct E2eeConfig {
     /// What a new workspace is: `ask` (the person chooses), `encrypted` or `standard`.
     #[serde(default)]
     pub new_workspaces: NewWorkspaces,
-    /// Owners of an encrypted workspace may let this server's AI read its pages when asked
-    /// (Ask, search by meaning, meeting notes): one request at a time, kept for none. On unless
-    /// set; off removes the option.
+    /// Whether this server's AI reads an encrypted workspace's pages when asked (Ask, search by
+    /// meaning, meeting notes): one request at a time, kept for none, unless an owner turns it
+    /// off for the workspace. On unless set; off means it never reads any.
     #[serde(default = "yes")]
     pub server_ai: bool,
     /// Read and ignored, so a config written for 1.2.0 still loads: what it turned on was

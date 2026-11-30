@@ -1124,6 +1124,11 @@ pub(crate) fn mark_encrypted(store: &mut Store, ws: &Uuid) -> Result<(), ApiErro
     let mut c = containers(store)?;
     let id = ws.to_string();
     if !c.encrypted.contains(&id) {
+        // The server's AI reads pages when asked unless an owner turns it off (1.2.1), so Ask
+        // works in a workspace made here before the server lists it. The listing then says.
+        if !c.server_ai.contains(&id) {
+            c.server_ai.push(id.clone());
+        }
         c.encrypted.push(id);
         save(store, CONTAINERS, Some(&c))?;
     }
@@ -1270,6 +1275,10 @@ pub(crate) fn new_workspace(store: &mut Store, ws: &Uuid) -> Result<(), ApiError
         .or_default()
         .insert(1, *key.as_bytes());
     c.encrypted.push(ws.to_string());
+    // As the server will list it: its AI reads pages when asked until an owner turns that off.
+    if !c.server_ai.contains(&ws.to_string()) {
+        c.server_ai.push(ws.to_string());
+    }
     save(store, CONTAINERS, Some(&c))?;
     Ok(())
 }

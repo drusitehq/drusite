@@ -10,6 +10,12 @@ snapshot whose log is gone, and a document missing its start asks the next devic
 has it for a fresh snapshot. **Update the server and open the app on a device that has the
 workspace**: affected documents heal on their own.
 
+**Ask works in end-to-end encrypted workspaces.** It said "Ask your notes isn't available" unless
+the device had a model of its own. Now your server's AI answers there as in any workspace: your
+device finds the blocks a question needs and sends only those, and the server keeps none of it.
+An owner can turn this off for a workspace in Settings → AI (**Let your server's AI read pages
+when asked**), and a server with `[e2ee] server_ai = false` never reads any.
+
 **Tokens are easy to copy, and work with any agent.** After **Create token** the token, your
 server's MCP address and ready-made configuration each have their own Copy button: the standard
 `mcpServers` JSON first, then a Claude Code command and YAML (for Hermes Agent and others). The
