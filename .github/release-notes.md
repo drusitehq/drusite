@@ -19,7 +19,7 @@ again after you delete it, and existing accounts don't get one.
 
 **Links in pages open.** ⌘-click (Ctrl-click) a link, or use the Open button in the small popover
 under it, which is also how links open on phones. Only web and mail links open, never other
-kinds. [More](https://docs.drusite.pranavajk.com/using/pages.html)
+kinds. [More](https://docs.drusite.pranavajk.com/using/pages.html#links)
 
 **The `/` menu scrolls smoothly** with a wheel, trackpad, finger or the arrow keys, on every
 device, instead of jittering and snapping back.
