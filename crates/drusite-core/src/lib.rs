@@ -30,6 +30,7 @@ pub mod import;
 #[cfg(feature = "sqlite")]
 pub mod journal;
 pub mod key;
+pub mod links;
 #[cfg(feature = "sqlite")]
 pub mod meaning;
 pub mod meetings;

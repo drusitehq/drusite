@@ -116,7 +116,12 @@ export const schema = new Schema({
     link: {
       attrs: { href: {} },
       inclusive: false,
-      toDOM: (m: Mark) => ["a", { href: String(m.attrs.href), rel: "noopener noreferrer", target: "_blank" }, 0],
+      // The address shows as a tooltip (a link to a page needs none): see where it goes before it opens.
+      toDOM: (m: Mark) => {
+        const href = String(m.attrs.href);
+        const title = href.startsWith("drusite:page/") ? {} : { title: href };
+        return ["a", { href, rel: "noopener noreferrer", target: "_blank", ...title }, 0];
+      },
       parseDOM: [{ tag: "a[href]", getAttrs: (el: HTMLElement) => ({ href: el.getAttribute("href") }) }],
     },
     bold: {

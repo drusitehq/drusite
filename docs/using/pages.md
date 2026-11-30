@@ -16,6 +16,23 @@ people typing in the same paragraph both keep what they typed.
 - **Files**: drop or paste them onto a page. They're synced through your server, up to its size
   limit (100 MB unless your server says otherwise).
 
+## Links
+
+A click on a link puts the cursor in it, as anywhere else on the page, so you can edit its text.
+To follow it:
+
+- **⌘-click** (Ctrl-click on Windows and Linux) opens it: a web link in your browser, a link to
+  another page in Drusite.
+- With the cursor in a link, a small box under the line shows **where it goes** and an **Open**
+  button. On a phone or tablet, tap the link, then Open. Hovering a web link shows its address
+  too.
+
+Pages can come from imports, shared workspaces and agents, so Drusite opens only web pages
+(`http`, `https`) and email addresses (`mailto`), and only when you click. A link to anything
+else (`file:`, `javascript:`, another app's scheme), or a web address with a user name in front
+of the site, shows its address with a note that Drusite doesn't open it. In the desktop and phone
+apps, links open in the system's browser or mail app; in the browser version, in a new tab.
+
 ## The outline
 
 A page with three or more headings gets a column of short dashes at its right edge, one per

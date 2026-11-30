@@ -222,6 +222,20 @@ impl AppState {
     }
 }
 
+/// Opens a link the person clicked in a page, in the system's browser or mail app. Only
+/// `http`, `https` and `mailto` (see [`drusite_core::links`]); release links have their own,
+/// narrower command.
+fn open_web_link(handle: &AppHandle, url: &str) -> Result<Response, ApiError> {
+    let url = drusite_core::links::web_link(url).ok_or_else(|| {
+        ApiError::new(
+            ErrorCode::Invalid,
+            "Drusite opens only web (http, https) and email (mailto) links",
+        )
+    })?;
+    handle.drusite().open_link(&url).map_err(internal)?;
+    Ok(Response::Done)
+}
+
 fn account_error(e: impl std::fmt::Display) -> ApiError {
     ApiError::new(ErrorCode::Account, e.to_string())
 }
@@ -730,6 +744,7 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
         Command::CheckForUpdates { prereleases } => updates::check(prereleases).await,
         Command::InstallUpdate { version, .. } => updates::install(&state.handle, &version).await,
         Command::OpenReleaseLink { url } => updates::open_link(&state.handle, &url),
+        Command::OpenWebLink { url } => open_web_link(&state.handle, &url),
         command if drusite_core::ai::is_network(&command) => {
             drusite_core::ai::run(&ready.core, command).await
         }

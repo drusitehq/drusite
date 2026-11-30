@@ -334,6 +334,12 @@ pub enum Command {
     OpenReleaseLink {
         url: String,
     },
+    /// Opens a link from a page (`http`, `https` or `mailto`; see [`crate::links`]) in the
+    /// system's browser or mail app, when the person clicks it. Anything else is refused.
+    /// Answered with [`Response::Done`]. Only the apps answer it; the web app opens a new tab.
+    OpenWebLink {
+        url: String,
+    },
     /// The UI has loaded and is showing what it opened. Benchmarks wait for this.
     Ready,
     /// How this device stands with its server: signed in or not, and how sync is going.
