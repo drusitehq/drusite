@@ -5,6 +5,7 @@
 //! - `budgets`: the performance budgets CI enforces. Each check exits non-zero when its budget
 //!   is broken, which fails the build.
 //! - `bindings`: the UI's TypeScript types for the Core API.
+//! - `docs`: the docs' generated reference pages, and the checks that keep the rest current.
 
 mod bindings;
 mod budgets;
@@ -24,9 +25,12 @@ const USAGE: &str = "\
 usage: cargo xtask budgets [all|keystroke|canvas|ram] [options]
        cargo xtask bindings [--check]
        cargo xtask bump <version>
+       cargo xtask docs [--check]
 
 bindings       writes the UI's TypeScript types for the Core API (--check: fail if stale)
 bump           sets one version everywhere (Cargo.toml, tauri.conf.json, the Helm chart, Cargo.lock)
+docs           writes the generated reference pages in docs/reference/ (config, CLI), then checks
+               every page against the code (--check: only check, as CI does)
 
   keystroke    the cost of one keystroke in a 10,000-block page
   canvas       moving 100 shapes and adding a note on a 1,000-shape canvas
@@ -71,6 +75,14 @@ fn run() -> Result<bool> {
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
             return bump::run(&root, &version);
         }
+        Some("docs") => {
+            let check = match args.next().as_deref() {
+                Some("--check") => true,
+                None => false,
+                Some(other) => bail!("unknown argument `{other}`\n\n{USAGE}"),
+            };
+            return docs(check);
+        }
         Some("-h" | "--help" | "help") | None => {
             println!("{USAGE}");
             return Ok(true);
@@ -112,4 +124,20 @@ fn run() -> Result<bool> {
         ram::check(&mut report, &ram_opts)?;
     }
     report.finish()
+}
+
+/// Runs `crates/drusite-server/tests/docs.rs`, which generates the reference pages and checks
+/// every page against the code; without `check`, it writes the generated pages first.
+fn docs(check: bool) -> Result<bool> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = std::process::Command::new(cargo);
+    command.args(["test", "--package", "drusite-server", "--test", "docs"]);
+    if !check {
+        command.env("DRUSITE_BLESS_DOCS", "1");
+    }
+    let status = command.status().context("running cargo test")?;
+    if !status.success() {
+        bail!("the docs don't match the code; the test output above says where");
+    }
+    Ok(true)
 }

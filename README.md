@@ -1,63 +1,100 @@
 # Drusite
 
-An open-source notes app: Tauri 2 on every platform, a Rust core with Loro CRDT documents, and a
-Rust sync server. Notion's block model, real-time sync, and notes that AI tools can read.
+An open-source notes app with Notion's block model: pages of blocks, databases whose rows are
+pages, a journal, a canvas, meeting notes, and real-time sync between your devices and the people
+you work with. One app for macOS, Windows, Linux, Android and iOS, and the same app in a browser.
+Your notes live on a server you run, and any workspace can be **end-to-end encrypted**, so that
+server stores what it can't read.
 
-**Status:** alpha, on the way to 1.0.
+**[Documentation](https://pranavajk1.github.io/drusite/)** ·
+[Install](https://pranavajk1.github.io/drusite/using/install.html) ·
+[Self-hosting](https://pranavajk1.github.io/drusite/self-hosting/) ·
+[Configuration reference](https://pranavajk1.github.io/drusite/reference/config.html) ·
+[Releases](https://github.com/pranavajk1/drusite/releases)
 
-Each workspace is standard or **end-to-end encrypted**. In an encrypted workspace, only your
-devices and the people you share with can read your notes: your server stores what it can't
-open, and its operator learns who works together and when, never what the pages say. Search,
-Ask and agents still work, on your devices. [What it means for you](docs/guide/encryption.md) ·
-[the security design](docs/security/e2ee.md) · [reporting a vulnerability](SECURITY.md).
+![A page in Drusite](docs/images/page.png)
 
-Guides: [workspaces, roles and settings](docs/guide/workspaces.md) ·
-[running a server](deploy/README.md).
+## What's in it
 
-## Layout
+- **Pages and databases** as in Notion: table, board, calendar, list and gallery views, relations,
+  rollups and Notion's formula language. [Import from Notion](https://pranavajk1.github.io/drusite/using/import.html)
+  keeps your pages, databases and formulas.
+- **Local-first sync**: every device keeps a full, encrypted copy, works offline, and merges
+  edits from anyone without conflicts. Version history for every page.
+- **Workspaces you share**, with owners, editors, viewers, guests and private pages.
+- **End-to-end encrypted workspaces**: only your devices and the people you share with can read
+  them. [What it means for you](https://pranavajk1.github.io/drusite/using/encryption.html) ·
+  [the security design](docs/security/e2ee.md).
+- **AI that's yours to choose**: search by meaning, Ask your notes and meeting notes, with any
+  provider (Anthropic, OpenAI, Google, Mistral, OpenRouter) or your own models (Ollama, vLLM,
+  LiteLLM and anything OpenAI-compatible). Drusite works fully without AI.
+- **Agents**: Claude Code and other MCP clients can read and edit your notes, never delete, and
+  every change can be undone.
+- **A journal, a canvas, publishing to the web, and a Markdown folder** that keeps your pages as
+  plain files on your computer, both ways.
 
-| crate | job |
+| A database as a board | The canvas |
 |---|---|
-| `drusite-model` | IDs, the page and block schema, schema versioning |
-| `drusite-crdt` | The block model on Loro: one document per page, plus the workspace document |
-| `drusite-proto` | The sync protocol (Phase 2) |
-| `drusite-formula` | Notion's formula language (2.0): parser, type checker, evaluator |
-| `drusite-db` | Databases read: views computed (formulas, rollups, relations, filters, groups), rows as Markdown |
-| `drusite-core` | The client engine and the Core API the UI talks to; Notion import (`docs/databases.md`) |
-| `drusite-e2ee` | End-to-end encryption's keys and formats, with golden vectors; no I/O ([`docs/security/e2ee.md`](docs/security/e2ee.md)) |
-| `drusite-agent` | The agent device (`drusite agent`): serves MCP for encrypted workspaces |
-| `drusite-ai` | The AI provider interface and adapters (Phase 3) |
-| `drusite-server` | The server binary: PostgreSQL 16+ with pgvector, any S3-compatible store. [`drusite.example.toml`](crates/drusite-server/drusite.example.toml) shows its configuration |
-| `drusite-app` | The Tauri 2 shell, an adapter from the Core API to Tauri |
-| `drusite-wasm` | The browser adapter: the core as WebAssembly (Phase 7) |
-| `xtask` | Repo tooling: `cargo xtask budgets` enforces the performance budgets; `cargo xtask bindings` writes the UI's TypeScript types |
-| `ui/` | The frontend (TypeScript). It reaches the core only through `ui/src/core/client.ts` |
+| ![A task board](docs/images/board.png) | ![A canvas](docs/images/canvas.png) |
 
-## Building
+## Download
 
-The Rust toolchain is pinned in `rust-toolchain.toml`; `rustup` installs it on first use. The app
-embeds the built UI, so build the UI once before building the workspace:
+Drusite 1.0.0. Every release is on the [releases page](https://github.com/pranavajk1/drusite/releases/latest),
+with `SHA256SUMS`.
+
+| Platform | Download |
+|---|---|
+| macOS (Apple silicon and Intel) | [Drusite-1.0.0-macos-universal.dmg](https://github.com/pranavajk1/drusite/releases/download/v1.0.0/Drusite-1.0.0-macos-universal.dmg) |
+| Windows (x64) | [Drusite-1.0.0-windows-x64-setup.exe](https://github.com/pranavajk1/drusite/releases/download/v1.0.0/Drusite-1.0.0-windows-x64-setup.exe) |
+| Linux (x86_64) | [AppImage](https://github.com/pranavajk1/drusite/releases/download/v1.0.0/Drusite-1.0.0-linux-x86_64.AppImage) · [.deb](https://github.com/pranavajk1/drusite/releases/download/v1.0.0/drusite_1.0.0_amd64.deb) · [.rpm](https://github.com/pranavajk1/drusite/releases/download/v1.0.0/drusite-1.0.0.x86_64.rpm) · [Arch](https://github.com/pranavajk1/drusite/releases/download/v1.0.0/drusite-1.0.0-x86_64.pkg.tar.zst) |
+| Android (arm64) | [drusite-1.0.0-arm64.apk](https://github.com/pranavajk1/drusite/releases/download/v1.0.0/drusite-1.0.0-arm64.apk) |
+| iPhone and iPad | TestFlight |
+| Browser | Your server's address |
+| Server | `ghcr.io/pranavajk1/drusite-server:1` and the Helm chart `oci://ghcr.io/pranavajk1/charts/drusite` |
+
+On Windows and Linux, 1.0.0's desktop app can't open its local store yet; use the web app there
+for now. [Installing](https://pranavajk1.github.io/drusite/using/install.html) has the details for
+each platform.
+
+## Run your own server
+
+PostgreSQL with pgvector, an S3-compatible store and the server, on one machine with Docker
+Compose:
+
+```bash
+git clone --depth 1 https://github.com/pranavajk1/drusite.git
+cd drusite/deploy/compose
+./setup.sh
+docker compose up -d
+docker compose run --rm drusite account create you@example.com
+```
+
+Open the link it prints, add a passkey or a password, and go to `http://localhost:8080`. From
+there, [Self-hosting](https://pranavajk1.github.io/drusite/self-hosting/) takes you to production:
+your own database and store, HTTPS, single sign-on, email, AI, backups and upgrades, with
+[Kubernetes](https://pranavajk1.github.io/drusite/self-hosting/helm.html) too.
+
+## Building from source
+
+The Rust toolchain is pinned in `rust-toolchain.toml`. The app embeds the built UI, so build it
+first:
 
 ```bash
 (cd ui && npm ci && npm run build)
 cargo test --workspace
-cargo xtask budgets
+(cd ui && npm run tauri dev)     # the desktop app, reloading the UI as you edit
 ```
 
-Run the desktop app (macOS for now), with the UI reloading as you edit it:
+[Architecture](https://pranavajk1.github.io/drusite/reference/architecture.html) explains the
+crates; [`CONTRIBUTING.md`](CONTRIBUTING.md) lists every check CI runs.
 
-```bash
-(cd ui && npm run tauri dev)
-```
+## Contributing
 
-It keeps its workspace in `~/Library/Application Support/app.drusite/` and the key that
-encrypts it in the login Keychain (`app.drusite.store`). `cd ui && npm run dev` runs the UI alone
-in a browser, against an in-memory core.
-
-[`CONTRIBUTING.md`](CONTRIBUTING.md) lists every check CI runs.
+Issues and pull requests are welcome. There's no CLA: contributions are licensed under the same
+terms as the project, and commits must be signed. See [`CONTRIBUTING.md`](CONTRIBUTING.md). To
+report a vulnerability, see [`SECURITY.md`](SECURITY.md).
 
 ## Licence
 
 [AGPL-3.0-or-later](LICENSE), with an additional permission for app stores
 ([`APP-STORE-EXCEPTION.md`](APP-STORE-EXCEPTION.md), a draft until it has been reviewed).
-Contributions are signed off under the [Developer Certificate of Origin](DCO); there is no CLA.

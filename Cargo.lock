@@ -2011,6 +2011,7 @@ dependencies = [
  "futures-util",
  "reqwest",
  "rustls",
+ "schemars 1.2.3",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2275,6 +2276,7 @@ dependencies = [
  "reqwest",
  "rmcp",
  "rustls",
+ "schemars 1.2.3",
  "serde",
  "serde_json",
  "sha1 0.11.0",
@@ -2295,6 +2297,7 @@ dependencies = [
  "url",
  "uuid",
  "webauthn-rs",
+ "yaml-rust2",
  "zeroize",
 ]
 
@@ -7203,6 +7206,7 @@ dependencies = [
  "schemars_derive 1.2.3",
  "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]

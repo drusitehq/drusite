@@ -20,8 +20,13 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo xtask budgets
 cargo xtask bindings --check
+cargo xtask docs --check
 (cd ui && npm ci && npm run build && npm run check && npm test)
 ```
+
+`cargo xtask docs` writes the generated reference pages (configuration and command lines) after
+you change a setting or a command, and checks every page against the code; see
+[Keeping the docs current](docs/project/docs.md).
 
 The server's tests need PostgreSQL with pgvector, and two of them an S3-compatible store and
 OpenBao; without them those tests are skipped (CI runs them all, once, on PostgreSQL 16, the oldest

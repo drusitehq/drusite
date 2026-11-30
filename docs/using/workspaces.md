@@ -1,0 +1,101 @@
+# Workspaces, roles and sharing
+
+## Workspaces
+
+A workspace is a set of pages with its own members, trash and settings: say, *Personal* and
+*Work*. Your account can have as many as you like.
+
+- **The switcher** at the top of the sidebar lists your workspaces, with your role in each if
+  you aren't the owner. ⌘⇧1 to ⌘⇧9 (Ctrl+Shift on Windows and Linux) switch to the first nine.
+  It ends with **New workspace** and **Workspace settings**.
+- **New workspace** asks for a name and an icon, and, if your server lets you choose, whether
+  it's **standard** or **end-to-end encrypted** ([what that means](encryption.md)). New workspaces
+  start empty.
+- Only the open workspace syncs live; another catches up when you open it. Search, Ask and the
+  Markdown folder cover the open workspace.
+- **Settings → General → Remove from this device** deletes the workspace's copy on this device
+  only. It's still in your account, and comes back when you open it again. Unsynced changes stop
+  this, unless you choose to lose them.
+- **Delete workspace** (owners only) asks you to type its name. It disappears from every member's
+  switcher, and you can restore it for 30 days from **Settings → Account & sync**; after that the
+  server deletes it for good.
+
+## Roles
+
+Everyone in a workspace is an **owner**, an **editor** or a **viewer**. The server checks the role
+on every request, from every app and every agent.
+
+| | Owner | Editor | Viewer |
+|---|---|---|---|
+| Read pages, search, Ask | ✓ | ✓ | ✓ |
+| Write, move, share and trash pages | ✓ | ✓ | |
+| Version history: see, restore, name versions | ✓ | ✓ | |
+| Publish to web | ✓ | ✓ | |
+| Connect an agent | ✓ | up to editor | read only |
+| Invite people | ✓ | if owners allow it | |
+| Change roles, remove people | ✓ | | |
+| Change the workspace's settings, delete it | ✓ | | |
+
+- A workspace always has an owner: the last one can't leave or be demoted. Make someone else an
+  owner first.
+- Editors and viewers can leave a workspace (**Settings → General → Leave workspace**).
+- An agent acts as you: it reaches only what you can, and never more than you allowed.
+
+Roles come only from invitations, invite links and owners' changes. Groups at your server's
+identity provider decide who may sign in, never a role.
+
+## Inviting people
+
+**Settings → Members → Invite people**:
+
+- **By email**, with a role. Each person gets a link that works once, for that email, for 7 days.
+  If your server can send email, it sends it; if not, the app shows the link for you to send.
+  Pending invitations can be sent again or revoked.
+- **An invite link** (off unless an owner turns it on): anyone with it joins as an editor or a
+  viewer until it's turned off or reset. Owners can limit it to email domains.
+
+An invitation lets someone without an account make one, unless your server doesn't allow that.
+Joining opens your server's "Join" page; once joined, the workspace appears in their switcher.
+
+## Private pages and sharing a page
+
+The sidebar has up to three sections:
+
+- **Workspace**: pages every member sees.
+- **Private**: pages only you see.
+- **Shared with me**: pages someone shared with you alone, in their workspace or yours.
+
+Move a page with a drag, or with its "…" menu (**Move to Private**, **Move to Workspace**). Moving
+to Workspace says first how many pages everyone will see. Pages inside a page go with it.
+
+A page's **Share** button, **Invite** tab, lists who has access: "Everyone in Work", or "Only
+people listed", then each person with **Can edit** or **Can view**. Add someone by email: a
+member gets access at once; someone outside the workspace becomes a **guest**. A lock after a
+page's title marks a page that isn't for everyone.
+
+## Guests
+
+Guests are people outside the workspace who were given some of its pages. They see only those,
+under **Shared with me**, and aren't in the member list.
+
+| | Guest who can edit | Guest who can view |
+|---|---|---|
+| Read the page and the pages in it | ✓ | ✓ |
+| Edit it, add pages in it, its version history | ✓ | |
+| Share it further, publish it | | |
+| Search and Ask | on their own devices, over what's shared with them | the same |
+
+Owners can turn guests off for a workspace (**Settings → Members → Allow guests**); your server
+may have them off everywhere. A link to a page a reader can't see shows as "No access", without
+its title.
+
+## Removing people
+
+Owners remove people in **Settings → Members**. It takes effect at once on the server: their
+open connections lose the workspace, and their agents' access to it ends. Each of their devices
+deletes its copy the next time it connects. A device that stays offline keeps what it already
+had, which no system can reach into. In an encrypted workspace, removing someone also replaces the
+workspace's keys, so they can't read anything written afterwards.
+
+Their past edits stay in history under their name. Pages they published stay published; owners
+can unpublish them.

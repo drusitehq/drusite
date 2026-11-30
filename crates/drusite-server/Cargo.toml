@@ -11,9 +11,10 @@ publish.workspace = true
 
 [dependencies]
 argon2.workspace = true
-drusite-ai.workspace = true
+drusite-ai = { workspace = true, features = ["schemars"] }
 futures-util.workspace = true
 drusite-mcp.workspace = true
+schemars = { workspace = true, features = ["url2"] }
 rmcp = { workspace = true, features = ["server", "transport-streamable-http-server"] }
 drusite-dpop.workspace = true
 http.workspace = true
@@ -73,6 +74,7 @@ proptest.workspace = true
 p256 = { workspace = true, features = ["ecdsa"] }
 reqwest = { workspace = true, features = ["json", "form", "rustls"] }
 tempfile.workspace = true
+yaml-rust2.workspace = true
 tower = { workspace = true, features = ["util"] }
 
 [lints]

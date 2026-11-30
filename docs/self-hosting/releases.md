@@ -1,0 +1,64 @@
+# Releases and update channels
+
+Every release is published on [GitHub](https://github.com/pranavajk1/drusite/releases) with the
+apps for every platform, the agent device, `SHA256SUMS`, and the server image and Helm chart at
+the same version.
+
+## Stable releases and pre-releases
+
+- A **release** is what Check for Updates offers everyone. Its image is tagged with its version
+  and moves `1.2`, `1` and `latest` to it.
+- A **pre-release** (an alpha, beta or release candidate, such as `1.1.0-beta.1`) is offered only
+  to people who turn on **Get pre-releases** in Settings → About. Its image gets only its own tag,
+  so `1` and `latest` never move to a pre-release.
+
+| To run | Use the tag |
+|---|---|
+| Every 1.x release as you restart or pull | `1` |
+| Every 1.0.x patch | `1.0` |
+| Exactly one version, upgraded when you choose | `1.0.0` (or pin a digest) |
+| A pre-release | its own version, such as `1.1.0-beta.1` |
+
+`latest` follows the newest release across major versions; prefer `1`.
+
+## In the apps
+
+**Settings → About** shows the app's version, the channel (Stable or Pre-releases), and the
+server's version, with whether they match.
+
+- **Check automatically** (on by default): once a day, the app asks GitHub whether there's a newer
+  version. Nothing about the person or their notes is sent. Off, it never contacts GitHub unless
+  someone presses **Check for updates**.
+- **Get pre-releases**: off by default on stable builds, on by default on pre-release builds. It
+  never offers an older version than the one running.
+
+What happens on each platform is in [Check for Updates](../using/updates.md). A fork that ships
+its own builds points its apps at its own releases with the build-time variable
+`DRUSITE_RELEASES_REPO` (default `pranavajk1/drusite`).
+
+## Verifying what you run
+
+Check downloaded files against the release's `SHA256SUMS`:
+
+```bash
+sha256sum --ignore-missing -c SHA256SUMS
+```
+
+The desktop apps check every in-app update's signature against the key built into them, and
+refuse anything else.
+
+The images and the chart are signed with cosign by the workflow that built them, and carry an SBOM
+and build provenance:
+
+```bash
+cosign verify ghcr.io/pranavajk1/drusite-server:1 \
+  --certificate-identity-regexp '^https://github.com/pranavajk1/drusite/\.github/workflows/image\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The same works for `ghcr.io/pranavajk1/drusite-agent` and `ghcr.io/pranavajk1/charts/drusite`.
+
+## How releases are made
+
+By merging a release pull request that changes the version; nothing is built on anyone's own
+machine. [Releasing](../releasing.md) has the details.

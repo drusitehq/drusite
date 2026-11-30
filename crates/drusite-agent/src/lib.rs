@@ -14,6 +14,7 @@
 //! `DRUSITE_AGENT_STORE_KEY` (64 hex digits). `enroll` makes one in the data folder if neither is
 //! given.
 
+pub mod cli;
 pub mod enroll;
 mod http;
 mod notes;

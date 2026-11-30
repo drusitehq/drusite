@@ -66,6 +66,16 @@ impl fmt::Debug for Secret {
     }
 }
 
+impl schemars::JsonSchema for Secret {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Secret".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({ "type": "string", "format": "secret" })
+    }
+}
+
 impl<'de> Deserialize<'de> for Secret {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         // A numeric secret from the environment arrives as a TOML integer.
@@ -82,7 +92,7 @@ impl<'de> Deserialize<'de> for Secret {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     /// Where users and apps reach this server, e.g. `https://notes.example.com`. Links in emails,
@@ -122,7 +132,7 @@ pub struct Config {
 }
 
 /// End-to-end encrypted workspaces (docs/phase11.md).
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct E2eeConfig {
     /// End-to-end encrypted workspaces at all: off, nobody can make one or convert one (those
@@ -144,7 +154,9 @@ pub struct E2eeConfig {
 }
 
 /// What new workspaces are (docs/phase11.md §2).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum NewWorkspaces {
     #[default]
@@ -165,7 +177,7 @@ impl Default for E2eeConfig {
 }
 
 /// Workspaces with other people.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspacesConfig {
     /// An invitation lets its email make an account, with any login method this server has on,
@@ -188,7 +200,7 @@ impl Default for WorkspacesConfig {
 }
 
 /// Page analytics: views counted per page per day, and who viewed (for those who allow it).
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AnalyticsConfig {
     /// Count views. Off, nothing is recorded, the apps hide Analytics, and what was recorded is
@@ -219,7 +231,7 @@ const fn default_analytics_days() -> u32 {
 
 /// The browser version: the app itself, served from this server at `/`, signing in through it
 /// with a session cookie (see `auth::web`).
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WebConfig {
     /// Serve it, when there's one in `dir`. On unless set.
@@ -254,7 +266,7 @@ impl WebConfig {
 /// a deployment can put just that on the internet and keep the app, the API and sign-in
 /// private. It's served on `listen` if set (its own port, optionally with TLS), and also on the
 /// main port to requests for its host name. Without it, pages are under `/p/` on `public_url`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PublishConfig {
     /// Pages can be published. On unless set.
@@ -272,6 +284,7 @@ pub struct PublishConfig {
     /// Both or neither; they're read again when the files change.
     #[serde(default)]
     pub tls_cert: Option<PathBuf>,
+    /// The PEM private key for `tls_cert`.
     #[serde(default)]
     pub tls_key: Option<PathBuf>,
     /// How long a reader's browser may keep a page before asking again (an ETag makes that
@@ -337,7 +350,7 @@ impl Config {
 /// Ask your notes: answers from the asker's pages, made by a chat model, with citations to the
 /// blocks they came from. Finds the blocks with server search, so it needs `[search]` on; an
 /// embedding model (`[search.embeddings]`) helps but isn't needed.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AskConfig {
     /// On unless set; without `[ask.chat]` it's unavailable anyway, and the apps say how to set
@@ -359,12 +372,14 @@ pub struct AskConfig {
     /// Questions one person may ask a minute, and a day.
     #[serde(default = "default_ask_per_minute")]
     pub per_minute: u32,
+    /// Questions one person may ask a day.
     #[serde(default = "default_ask_per_day")]
     pub per_day: u32,
     /// The longest an answer may take, in seconds, and the longest the model may go quiet
     /// partway.
     #[serde(default = "default_ask_timeout")]
     pub timeout_secs: u64,
+    /// The longest the model may go quiet once it has started answering, in seconds.
     #[serde(default = "default_ask_idle")]
     pub idle_secs: u64,
     /// How long the record of what was sent to which provider is kept, in days.
@@ -416,7 +431,7 @@ const fn default_audit_days() -> u32 {
 
 /// A chat model on any provider: a vendor's own API (Anthropic, OpenAI, Google, Mistral,
 /// OpenRouter) or an OpenAI-compatible endpoint (LiteLLM, Ollama, vLLM, SGLang, llama.cpp, …).
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChatConfig {
     /// `anthropic`, `openai`, `google`, `mistral`, `openrouter` or `openai-compatible` (the
@@ -426,7 +441,10 @@ pub struct ChatConfig {
     /// Needed for `openai-compatible`; for a vendor it replaces the vendor's own address.
     #[serde(default)]
     pub base_url: Option<Url>,
+    /// The chat model's ID, as the provider names it.
     pub model: String,
+    /// The provider's API key: needed for a vendor, optional for `openai-compatible`. Give it
+    /// with `api_key_file`.
     #[serde(default)]
     pub api_key: Option<Secret>,
     /// What the apps show it as; the model name unless set.
@@ -435,6 +453,7 @@ pub struct ChatConfig {
     /// The longest answer, in tokens. Reasoning models count their thinking in it too.
     #[serde(default = "default_chat_max_tokens")]
     pub max_tokens: u32,
+    /// The sampling temperature sent with each request; the model's own unless set.
     #[serde(default)]
     pub temperature: Option<f32>,
 }
@@ -448,7 +467,7 @@ const fn default_chat_max_tokens() -> u32 {
 ///
 /// Providers are a table keyed by an ID, so each value can come from the environment too:
 /// `DRUSITE__AI__PROVIDERS__LAB__BASE_URL=http://llm.internal:4000/v1`.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AiConfig {
     #[serde(default)]
@@ -460,7 +479,7 @@ pub struct AiConfig {
 }
 
 /// One provider the server offers to everyone signed in to it.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AiProviderConfig {
     /// What the apps show it as; the kind's name unless set.
@@ -473,6 +492,8 @@ pub struct AiProviderConfig {
     /// Needed for `openai-compatible`; for a vendor it replaces the vendor's own address.
     #[serde(default)]
     pub base_url: Option<Url>,
+    /// Its API key: needed for a vendor, optional for `openai-compatible`. Give it with
+    /// `api_key_file`.
     #[serde(default)]
     pub api_key: Option<Secret>,
     /// Which of its models to offer. Unset or `"listed"`: whatever the provider lists. Or a list
@@ -483,11 +504,12 @@ pub struct AiProviderConfig {
     /// The longest answer, in tokens. Reasoning models count their thinking in it too.
     #[serde(default = "default_chat_max_tokens")]
     pub max_tokens: u32,
+    /// The sampling temperature sent with each request; the model's own unless set.
     #[serde(default)]
     pub temperature: Option<f32>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum AiModelsConfig {
     /// `"listed"`: whatever the provider lists.
@@ -501,7 +523,7 @@ impl Default for AiModelsConfig {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum AiModelConfig {
     Id(String),
@@ -525,19 +547,22 @@ impl AiModelConfig {
 
 /// The models new chats and meetings start with, as `provider/model` (`lab/big-model`). People
 /// can pick their own.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AiDefaultsConfig {
+    /// The model new chats in Ask start with. Unset, `[ask.chat]`'s, if there is one.
     #[serde(default)]
     pub chat: Option<String>,
+    /// The model that summarises meetings. Unset, the chat default.
     #[serde(default)]
     pub summaries: Option<String>,
+    /// The model that transcribes meetings.
     #[serde(default)]
     pub transcription: Option<String>,
 }
 
 /// Providers people add to their own account, kept on this server with their keys encrypted.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AiAccountsConfig {
     /// On unless set.
@@ -559,7 +584,9 @@ impl Default for AiAccountsConfig {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Reach {
     #[default]
@@ -568,7 +595,7 @@ pub enum Reach {
 }
 
 /// Agents (MCP clients) reading and writing notes at `/mcp`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentsConfig {
     /// Agents can connect. On unless set.
@@ -598,7 +625,7 @@ const fn default_agent_token_days() -> u32 {
 }
 
 /// Files on pages.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttachmentsConfig {
     /// The largest file a page can hold, in bytes. 100 MiB unless set.
@@ -620,7 +647,7 @@ const fn default_max_attachment() -> u64 {
 
 /// Search over the live documents: Postgres full-text search, plus semantic search when an
 /// embedding model is configured.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SearchConfig {
     /// Off keeps even derived data (words and embeddings) out of the database.
@@ -650,7 +677,7 @@ fn default_text_config() -> String {
 
 /// The embedding model search indexes with, on any provider that makes embeddings: OpenAI,
 /// Google, Mistral, OpenRouter, or an OpenAI-compatible endpoint (LiteLLM, Ollama, vLLM, …).
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EmbeddingsConfig {
     /// `openai`, `google`, `mistral`, `openrouter` or `openai-compatible` (the default).
@@ -660,11 +687,14 @@ pub struct EmbeddingsConfig {
     /// vendor it replaces the vendor's own address (a proxy, a regional endpoint).
     #[serde(default)]
     pub base_url: Option<Url>,
+    /// The embedding model's ID, as the provider names it.
     pub model: String,
     /// Names the vector space stored with every vector; the model name unless set. Changing it
     /// (or the model) embeds everything again.
     #[serde(default)]
     pub id: Option<String>,
+    /// The provider's API key: needed for a vendor, optional for `openai-compatible`. Give it
+    /// with `api_key_file`.
     #[serde(default)]
     pub api_key: Option<Secret>,
     /// Asks for vectors of this size, for models that can shorten them.
@@ -692,9 +722,10 @@ const fn default_embedding_batch() -> usize {
     64
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ServerConfig {
+    /// The address and port the server listens on, for the apps, the API and the web app.
     #[serde(default = "default_listen")]
     pub listen: SocketAddr,
     /// Longest a plain HTTP request may take. WebSockets aren't subject to it.
@@ -719,12 +750,14 @@ const fn default_request_timeout() -> u64 {
     30
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DatabaseConfig {
     /// A PostgreSQL URL, e.g. `postgres://drusite@db/drusite`. Usually from `url_file` or
     /// `DRUSITE__DATABASE__URL`, since it carries the password.
     pub url: Secret,
+    /// The most connections to PostgreSQL this server node opens. Each node has its own pool, so
+    /// several replicas open this many each.
     #[serde(default = "default_max_connections")]
     pub max_connections: u32,
     /// Apply pending migrations when the server starts. Turn off to run `drusite-server migrate`
@@ -746,19 +779,22 @@ const fn yes() -> bool {
 }
 
 /// Any S3-compatible object store: AWS S3, Cloudflare R2, Garage, SeaweedFS, Ceph, …
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StorageConfig {
+    /// The bucket. It must exist already; the server checks it can write there when it starts.
     pub bucket: String,
     /// The store's endpoint. Leave out for AWS S3.
     #[serde(default)]
     pub endpoint: Option<Url>,
+    /// The region, for AWS S3. Most self-hosted stores ignore it.
     #[serde(default = "default_region")]
     pub region: String,
     /// Credentials. Leave both out to use the standard `AWS_*` variables, a web identity token or
     /// instance metadata.
     #[serde(default)]
     pub access_key_id: Option<Secret>,
+    /// The secret half of the credentials: set both, or neither.
     #[serde(default)]
     pub secret_access_key: Option<Secret>,
     /// `https://bucket.endpoint/key` instead of `https://endpoint/bucket/key`. Most self-hosted
@@ -775,24 +811,32 @@ fn default_region() -> String {
 }
 
 /// Where the master key comes from. Each workspace's own key is wrapped by it.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "source", rename_all = "snake_case", deny_unknown_fields)]
 pub enum KeysConfig {
     /// Master keys in an environment variable (`DRUSITE_MASTER_KEY` unless `var` says otherwise).
     Env {
+        /// The variable that holds the master keys: `id:key` entries (`drusite-server keys generate`
+        /// makes one), separated by whitespace or commas, the current one first.
         #[serde(default = "default_master_key_var")]
         var: String,
     },
     /// Master keys in a file, such as a Kubernetes or Docker secret.
-    File { path: PathBuf },
+    File {
+        /// The file that holds the master keys, written as for `var`.
+        path: PathBuf,
+    },
     /// A key management service that wraps and unwraps workspace keys itself, so the master key
     /// never reaches Drusite: the Transit engine of OpenBao or HashiCorp Vault.
     Transit {
+        /// The OpenBao or Vault server, e.g. `https://bao.example.com`.
         address: Url,
         /// The Transit key's name.
         key: String,
+        /// Where the Transit engine is mounted.
         #[serde(default = "default_transit_mount")]
         mount: String,
+        /// A token allowed to encrypt and decrypt with the key. Give it with `token_file`.
         token: Secret,
         /// A Vault Enterprise / OpenBao namespace.
         #[serde(default)]
@@ -809,7 +853,7 @@ fn default_transit_mount() -> String {
 }
 
 /// Every login method is a switch. A method that's off has no routes at all.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AuthConfig {
     /// Let anyone create an account with a password, a passkey or a magic link. OIDC providers
@@ -889,9 +933,10 @@ impl Default for AuthConfig {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PasswordConfig {
+    /// Sign in with an email and a password (hashed with argon2id).
     #[serde(default)]
     pub enabled: bool,
     /// Every password account must also set up TOTP.
@@ -899,18 +944,22 @@ pub struct PasswordConfig {
     pub require_totp: bool,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PasskeysConfig {
+    /// Sign in with a passkey (WebAuthn). Passkeys belong to `public_url`'s domain, so it must be
+    /// a domain name, not an IP address (`localhost` works for testing).
     #[serde(default)]
     pub enabled: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MagicLinkConfig {
+    /// Sign in with a one-time link sent by email. Needs `[smtp]`.
     #[serde(default)]
     pub enabled: bool,
+    /// How long a link works, in minutes (1 to 1440).
     #[serde(default = "default_magic_link_ttl")]
     pub ttl_minutes: u32,
 }
@@ -928,9 +977,10 @@ const fn default_magic_link_ttl() -> u32 {
     15
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OidcProviderConfig {
+    /// Show this provider's button. Off keeps its settings but removes it. On unless set.
     #[serde(default = "yes")]
     pub enabled: bool,
     /// The name on the sign-in button, e.g. "Authentik" or "Google".
@@ -940,10 +990,13 @@ pub struct OidcProviderConfig {
     /// Google's don't), so it stays a string rather than a parsed URL, which would add or keep
     /// a slash on its own.
     pub issuer: String,
+    /// The client ID the provider gave Drusite.
     pub client_id: String,
     /// Leave out for a public client.
     #[serde(default)]
     pub client_secret: Option<Secret>,
+    /// The scopes asked for. They must include `openid`; add the one that puts groups in the
+    /// ID token if the provider needs it for `allowed_groups`.
     #[serde(default = "default_scopes")]
     pub scopes: Vec<String>,
     /// Create an account on someone's first sign-in through this provider.
@@ -976,23 +1029,32 @@ fn default_groups_claim() -> String {
     "groups".to_owned()
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SmtpConfig {
+    /// The mail server's host name.
     pub host: String,
+    /// Its port; unset, the usual one for `tls` (465 for `tls`, 587 for `starttls`, 25 for
+    /// `none`).
     #[serde(default)]
     pub port: Option<u16>,
+    /// The user to sign in to it as: set both this and `password`, or neither.
     #[serde(default)]
     pub username: Option<String>,
+    /// Its password. Give it with `password_file`.
     #[serde(default)]
     pub password: Option<Secret>,
     /// The sender, e.g. `Drusite <notes@example.com>`.
     pub from: String,
+    /// How the connection is encrypted: `tls` (from the first byte), `starttls` (upgraded, and
+    /// refused if the server can't) or `none` (for a relay on the same host or network only).
     #[serde(default)]
     pub tls: SmtpTls,
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SmtpTls {
     /// TLS from the first byte (port 465).
@@ -1004,7 +1066,7 @@ pub enum SmtpTls {
     None,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TelemetryConfig {
     /// `service.name` in traces, metrics and logs.
@@ -1034,7 +1096,9 @@ fn default_service_name() -> String {
     "drusite-server".to_owned()
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum LogFormat {
     #[default]

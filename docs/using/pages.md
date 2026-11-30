@@ -1,0 +1,54 @@
+# Pages, the outline and version history
+
+## Pages and blocks
+
+A page is a title, optional properties, and blocks: text, three levels of heading, bulleted and
+numbered lists, to-dos, toggles, quotes, callouts, code, dividers, files and images, inline
+databases and task boards, canvases, filters over a database, and meeting notes. Type `/` for the
+block menu. Pages nest: a page can hold pages, as deep as you like.
+
+Everything is saved as you type, on the device first, and synced when there's a connection. Two
+people typing in the same paragraph both keep what they typed.
+
+- **Search**: ⌘K (Ctrl+K). See [Search and Ask](search-and-ask.md).
+- **Trash**: a deleted page goes to the workspace's trash, from the account menu at the foot of
+  the sidebar, where it can be restored or deleted forever.
+- **Files**: drop or paste them onto a page. They're synced through your server, up to its size
+  limit (100 MB unless your server says otherwise).
+
+## The outline
+
+A page with three or more headings gets a column of short dashes at its right edge, one per
+heading. Hover it, or Tab to it, for the **outline**: click a heading to jump there. On phones
+and narrow windows it's in the page's "…" menu as **Outline**. A heading inside a folded toggle,
+or in a meeting tab that isn't shown, is listed too; jumping there opens it.
+
+Turn it off in **Settings → Appearance → Show page outline** (per device).
+
+## Version history
+
+The page's "…" menu → **Version history** shows every version of the page, for owners and
+editors (viewers don't see it, because it shows text that was deleted).
+
+- **The list**: each version is a run of changes by one person, grouped by 10 minutes unless you
+  pick another window (every change, 1 minute, 1 hour, 1 day). Each row says when, who, and how:
+  "Sam · MacBook, iPhone", "via Markdown folder", "Research agent for Sam", "Imported from Notion".
+- **The selected version** is shown as the page looked then, with its changes marked: new text
+  highlighted, deleted text struck through, moved and changed blocks marked in the margin. ⌥↑ and
+  ⌥↓ (Alt) step between changes. **Compare with current** compares it with the page as it is now.
+- **Restore this version** makes the page what it was then, as one new change by you. Nothing is
+  removed from history, so you can restore the restore. It doesn't touch subpages, where the page
+  sits, or whether it's published.
+- **Name this version** (up to 80 characters) bookmarks one; **Only named versions** shows just
+  those. Naming isn't an edit to the page.
+
+History is kept for the life of the page, on the server and on every device that has it, so it
+works offline. When a page is deleted forever from the trash, its history goes with it. History
+isn't exported.
+
+## Updates and analytics
+
+The **Updates** panel lists who changed what and when, for this page or all pages. **Analytics**
+shows a page's views per day and, to owners and editors, who viewed it (people can choose not to
+be listed). Owners can turn analytics off; in an encrypted workspace it's off unless they turn it
+on.

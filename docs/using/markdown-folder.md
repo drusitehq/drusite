@@ -1,0 +1,60 @@
+# The Markdown folder
+
+On desktops, Drusite can keep every page of a workspace as a Markdown file in a folder you pick,
+**both ways**: edit a file in any editor (or let a tool or an agent edit it) and the page changes;
+edit the page in Drusite and the file changes.
+
+**Settings → Markdown folder → Choose a folder…**. It's set per workspace and per computer: Work
+can go to `~/Notes/Work` and Personal to `~/Notes/Personal`, or not at all. Two workspaces can't
+share a folder. The web app and phones don't have it.
+
+> The folder holds plain text, outside Drusite's encrypted store. That's its point, but it means
+> anything that can read your files can read those notes, encrypted workspace or not.
+
+## How it's laid out
+
+The page tree becomes folders. A page with subpages is a file, `Parent.md`, beside a folder,
+`Parent/`, holding them. Names are made safe for every file system.
+
+- **Editing a file** merges the change into its page. Two edits to different parts of a page,
+  one in the file and one in the app, both stay.
+- **A new `.md` file** becomes a new page.
+- **Deleting a file** moves its page to the trash.
+- Drusite checks the folder when it changes and every half minute in case it missed something.
+
+History shows edits that came from the folder as "via Markdown folder".
+
+## Databases
+
+A database is a folder of rows:
+
+```text
+Tasks.md                       the database: drusite-kind: database, and its schema
+Tasks/Water the seedlings.md   a row: its values in frontmatter, its content below
+Tasks/Buy compost.md
+```
+
+A row's file:
+
+```markdown
+---
+drusite-id: 01934f6e-…
+Status: In progress
+Due: 2026-11-28
+Priority: High
+Tags: web, design
+Project: "[[Garden app]]"
+Estimate: 10
+---
+Twice a day while it is warm.
+```
+
+Values are written as a person would type them: an option's name, several joined with `, `, a date
+as `2026-11-28`, `2026-11-28T14:30` or `2026-12-03 → 2026-12-05`, `true` or `false`, a number, and
+`[[Row title]]` for a related row. Editing one sets it in the app; a value that can't be read (an
+option the property doesn't have) is left as it was. A new `.md` file in the folder is a new row.
+Computed values are written too, so search tools and agents can read them, and are ignored when
+read back.
+
+The database's own file carries its schema and views as a `drusite-schema` block, for reading.
+Change the schema in the app or through an agent.
