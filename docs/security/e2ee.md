@@ -5,7 +5,8 @@ key and format, and what it doesn't promise. The code is in `crates/drusite-e2ee
 I/O), `crates/drusite-core` (devices) and `crates/drusite-server` (the server's checks). The plan
 it was built from, with the reasons for each choice, is `docs/phase11.md`.
 
-To report a vulnerability, see [`SECURITY.md`](../../SECURITY.md).
+To report a vulnerability, see [`SECURITY.md`](../../SECURITY.md). For reviewers:
+[`review.md`](review.md).
 
 ## Status
 
