@@ -178,7 +178,7 @@ async fn an_agent_here_reads_writes_and_is_undone() {
         json!({ "page": page.to_string(), "markdown": "nope" }),
     )
     .await;
-    assert!(err && said.contains("read only"), "{said}");
+    assert!(err && said.contains("may only read"), "{said}");
 
     let (said, err) = tool(
         &url,
