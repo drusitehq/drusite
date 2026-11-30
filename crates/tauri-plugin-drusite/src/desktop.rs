@@ -8,10 +8,13 @@ use url::Url;
 
 use crate::{Error, Result};
 
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+pub(crate) mod keys;
 pub(crate) mod record;
 
-/// The device key. On macOS it is kept in the Keychain, this device only; it is a software key
-/// until the app is signed and can use the Secure Enclave.
+/// The device key, kept by the system for this user on this device only: in the Keychain on
+/// macOS, the Credential Manager on Windows, the keyring on Linux. It is a software key
+/// until the app is signed and can use the Secure Enclave (or a TPM).
 pub(crate) fn device_key() -> Result<drusite_dpop::SoftwareKey> {
     #[cfg(target_os = "macos")]
     {
@@ -22,10 +25,15 @@ pub(crate) fn device_key() -> Result<drusite_dpop::SoftwareKey> {
         )?;
         Ok(drusite_dpop::SoftwareKey::from_bytes(&secret)?)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    {
+        let secret = keys::secret("app.drusite.device", "dpop", "Drusite device key")?;
+        Ok(drusite_dpop::SoftwareKey::from_bytes(&secret)?)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         Err(Error::Platform(
-            "this platform has no device key store yet".to_owned(),
+            "Drusite can't keep keys on this system: it has no key store Drusite knows".to_owned(),
         ))
     }
 }

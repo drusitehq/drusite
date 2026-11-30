@@ -112,7 +112,12 @@ async fn open(handle: AppHandle) -> Result<Ready, ApiError> {
     })
     .await
     .map_err(internal)?
-    .map_err(|e| ApiError::new(ErrorCode::Storage, format!("can't open the notes: {e}")))?;
+    .map_err(|e| {
+        // Also on the console, for whoever started the app from a terminal (and CI's launch
+        // check): the UI shows it too, but only to someone looking at the window.
+        eprintln!("drusite: can't open the notes: {e}");
+        ApiError::new(ErrorCode::Storage, format!("can't open the notes: {e}"))
+    })?;
 
     let core = Arc::new(Mutex::new(core));
     let events = handle.clone();

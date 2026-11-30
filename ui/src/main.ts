@@ -37,8 +37,9 @@ async function transport(): Promise<Transport> {
   const { MemoryCore } = await import("./core/memory");
   const core = new MemoryCore();
   // The browser tests (`e2e/`) compare what the page shows with what the core holds, and can
-  // stand in for the apps' native recorder.
-  if (import.meta.env.DEV) {
+  // stand in for the apps' native recorder. They run on a production build with
+  // VITE_DRUSITE_TEST set (playwright.config.ts), as the apps do.
+  if (import.meta.env.DEV || import.meta.env.VITE_DRUSITE_TEST) {
     const w = window as { drusiteMemoryCore?: unknown; drusiteFakeRecorder?: Transport["recorder"] };
     w.drusiteMemoryCore = core;
     if (w.drusiteFakeRecorder) return { ...core.transport, recorder: w.drusiteFakeRecorder };

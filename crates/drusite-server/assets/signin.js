@@ -412,7 +412,7 @@ function agentTokenForm() {
         h("button", { onclick: () => showAccount() }, "Done"));
     }) },
     h("p", {}, "For an agent that can't sign in with a browser (one on a server), make a token:"),
-    field("name", "The agent's name", "text", { required: true, maxlength: 100, placeholder: "Hermes" }),
+    field("name", "The agent's name", "text", { required: true, maxlength: 100, placeholder: "Research assistant" }),
     h("label", { class: "choice" }, h("input", { type: "radio", name: "access", value: "read", checked: true }), " Read only"),
     h("label", { class: "choice" }, h("input", { type: "radio", name: "access", value: "write" }), " Read, add and edit pages"),
     h("label", { class: "choice" }, h("input", { type: "checkbox", name: "journal" }), " Edit journal entries too"),

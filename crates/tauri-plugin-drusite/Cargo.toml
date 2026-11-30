@@ -26,10 +26,21 @@ url.workspace = true
 cpal.workspace = true
 drusite-audio = { workspace = true, features = ["encode"] }
 
+# The store and device keys: Windows keeps them in the Credential Manager (encrypted with DPAPI
+# for the signed-in user), Linux in the desktop's keyring through the Secret Service (spoken
+# with zbus, in pure Rust: no libdbus to link).
+[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+keyring-core.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store.workspace = true
+
 # PulseAudio (and PipeWire's PulseAudio server), spoken in pure Rust: it has the monitor
 # sources that carry the computer's sound.
 [target.'cfg(target_os = "linux")'.dependencies]
 cpal = { workspace = true, features = ["pulseaudio"] }
+zbus-secret-service-keyring-store.workspace = true
 
 # The computer's sound on macOS.
 [target.'cfg(target_os = "macos")'.dependencies]

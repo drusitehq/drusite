@@ -91,34 +91,37 @@
   }
 </script>
 
-<div
-  use:portal
-  bind:this={menu}
-  class="popover"
-  role="menu"
-  aria-label={label}
-  tabindex="-1"
-  style:top="{place.top}px"
-  style:left="{place.left}px"
-  style:min-width={place.minWidth ? `${place.minWidth}px` : null}
-  onkeydown={key}
->
-  {#if header}{@render header()}<div class="menu-sep" role="separator"></div>{/if}
-  {#each items as item, i (item.label)}
-    {#if item.group && i > 0}<div class="menu-sep" role="separator"></div>{/if}
-    <button
-      class="menu-item"
-      class:active={i === active}
-      class:danger={item.danger}
-      role="menuitem"
-      tabindex="-1"
-      onpointerenter={() => (active = i)}
-      onpointerleave={() => (active = -1)}
-      onclick={() => run(i)}
-    >
-      {#if item.icon}<Icon name={item.icon} />{/if}
-      <span class="menu-item-label">{item.label}</span>
-      {#if item.hint}<kbd>{item.hint}</kbd>{/if}
-    </button>
-  {/each}
+<!-- The menu moves to <body>; this stays, so a block holding it ends where it should (see `portal`). -->
+<div class="portal-home" hidden>
+  <div
+    use:portal
+    bind:this={menu}
+    class="popover"
+    role="menu"
+    aria-label={label}
+    tabindex="-1"
+    style:top="{place.top}px"
+    style:left="{place.left}px"
+    style:min-width={place.minWidth ? `${place.minWidth}px` : null}
+    onkeydown={key}
+  >
+    {#if header}{@render header()}<div class="menu-sep" role="separator"></div>{/if}
+    {#each items as item, i (item.label)}
+      {#if item.group && i > 0}<div class="menu-sep" role="separator"></div>{/if}
+      <button
+        class="menu-item"
+        class:active={i === active}
+        class:danger={item.danger}
+        role="menuitem"
+        tabindex="-1"
+        onpointerenter={() => (active = i)}
+        onpointerleave={() => (active = -1)}
+        onclick={() => run(i)}
+      >
+        {#if item.icon}<Icon name={item.icon} />{/if}
+        <span class="menu-item-label">{item.label}</span>
+        {#if item.hint}<kbd>{item.hint}</kbd>{/if}
+      </button>
+    {/each}
+  </div>
 </div>

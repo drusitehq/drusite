@@ -3,10 +3,12 @@
 //! The platform side of the Drusite app, as a Tauri plugin the app calls from Rust:
 //!
 //! - **the device key** that signs DPoP proofs: in the Secure Enclave on iOS and in StrongBox or
-//!   the TEE on Android, where it can't be exported. On macOS, for now, a software key kept in
-//!   the Keychain (the Secure Enclave needs a signed app with a keychain entitlement);
+//!   the TEE on Android, where it can't be exported. On desktops, for now, a software key kept
+//!   where the store key is: the Keychain on macOS (the Secure Enclave needs a signed app with
+//!   a keychain entitlement), the Credential Manager on Windows, the keyring on Linux;
 //! - **the store key** that opens the encrypted local store: in the Keychain on Apple platforms,
-//!   and on Android wrapped by a Keystore key;
+//!   the Credential Manager on Windows, the desktop's keyring (Secret Service) on Linux, and on
+//!   Android wrapped by a Keystore key;
 //! - **signing in through the system browser**: `ASWebAuthenticationSession` on iOS, the
 //!   browser and an intent filter for the `app.drusite:` scheme on Android, and a loopback
 //!   redirect (RFC 8252) on desktops.
@@ -132,10 +134,25 @@ impl<R: Runtime> Drusite<R> {
         {
             mobile::store_key(&self.handle)
         }
-        #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            Ok(StoreKey::from_bytes(*desktop::keys::secret(
+                // The Keychain's service name, the same on every desktop.
+                "app.drusite.store",
+                "workspace",
+                "Drusite local store key",
+            )?))
+        }
+        #[cfg(not(any(
+            target_vendor = "apple",
+            target_os = "android",
+            target_os = "windows",
+            target_os = "linux"
+        )))]
         {
             Err(Error::Platform(
-                "this platform has no store key support yet".to_owned(),
+                "Drusite can't keep keys on this system: it has no key store Drusite knows"
+                    .to_owned(),
             ))
         }
     }

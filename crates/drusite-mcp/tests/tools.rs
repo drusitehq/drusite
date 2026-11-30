@@ -602,3 +602,95 @@ async fn agents_make_a_task_board_add_tasks_and_move_them() {
         .is_err()
     );
 }
+
+/// The title column is the row's title: update_row renames the row with it, as update_page does,
+/// alone or with other values, and says nothing changed only when nothing did.
+#[tokio::test]
+async fn update_row_sets_the_title_column() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let made = run(
+        &notes,
+        &a,
+        "create_database",
+        json!({ "title": "Tasks", "template": "tasks" }),
+    )
+    .await
+    .unwrap();
+    let db = id_in(&made);
+    let added = run(
+        &notes,
+        &a,
+        "add_row",
+        json!({ "database": db.to_string(), "title": "Water the seedlings" }),
+    )
+    .await
+    .unwrap();
+    let row = id_in(&added);
+
+    let renamed = run(
+        &notes,
+        &a,
+        "update_row",
+        json!({ "row": row.to_string(), "values": { "Task": "Water the tomatoes" } }),
+    )
+    .await
+    .unwrap();
+    assert!(!renamed.contains("Nothing changed"), "{renamed}");
+    let board = run(
+        &notes,
+        &a,
+        "query_database",
+        json!({ "database": db.to_string() }),
+    )
+    .await
+    .unwrap();
+    assert!(board.contains("| Water the tomatoes |"), "{board}");
+    assert!(!board.contains("seedlings"), "{board}");
+    let md = run(&notes, &a, "read_page", json!({ "page": row.to_string() }))
+        .await
+        .unwrap();
+    assert!(md.contains("Water the tomatoes"), "{md}");
+
+    // With another value too; and a bad value changes neither.
+    run(
+        &notes,
+        &a,
+        "update_row",
+        json!({ "row": row.to_string(), "values": { "Task": "Water everything", "Status": "Done" } }),
+    )
+    .await
+    .unwrap();
+    assert!(
+        run(
+            &notes,
+            &a,
+            "update_row",
+            json!({ "row": row.to_string(), "values": { "Task": "Never", "Status": "Someday" } }),
+        )
+        .await
+        .is_err()
+    );
+    let board = run(
+        &notes,
+        &a,
+        "query_database",
+        json!({ "database": db.to_string(), "view": "Board" }),
+    )
+    .await
+    .unwrap();
+    assert!(board.contains("## Done (1)"), "{board}");
+    assert!(board.contains("Water everything"), "{board}");
+    assert!(!board.contains("Never"), "{board}");
+
+    // The same title again is no change.
+    let same = run(
+        &notes,
+        &a,
+        "update_row",
+        json!({ "row": row.to_string(), "values": { "Task": "Water everything" } }),
+    )
+    .await
+    .unwrap();
+    assert!(same.contains("Nothing changed"), "{same}");
+}

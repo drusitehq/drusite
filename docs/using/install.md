@@ -16,10 +16,9 @@ version in it; check them against the release's `SHA256SUMS` if you like.
 | iPhone and iPad | TestFlight | Through TestFlight |
 | Any browser | Your server's address | With your server |
 
-> **Windows and Linux in 1.0.0.** The desktop app keeps the key to its encrypted local copy in the
-> system's key store. 1.0.0 has that only for macOS, iOS and Android: on Windows and Linux the app
-> can't open its notes, and says "this platform has no store key support yet". Use
-> [the web app](#in-a-browser) on those computers until a release adds it.
+The desktop apps keep the key to their encrypted local copy in the system's key store, for your
+user account on that computer only: the Keychain on macOS, the Credential Manager on Windows, and
+your desktop's keyring on Linux.
 
 ## macOS
 
@@ -33,6 +32,11 @@ Run the `-setup.exe`. The installer isn't code-signed yet, so Windows SmartScree
 "Windows protected your PC": choose **More info**, then **Run anyway**. Updates installed from
 inside the app don't ask again.
 
+The keys to the app's local copy are in the Credential Manager, under Windows Credentials, as
+`workspace.app.drusite.store` and `dpop.app.drusite.device`. Windows encrypts them for your
+account and keeps them on this computer. Don't remove them: without them the local copy can't be
+read.
+
 ## Linux
 
 - **AppImage**: make it executable and run it:
@@ -45,6 +49,19 @@ inside the app don't ask again.
 - **Debian and Ubuntu**: `sudo apt install ./drusite_*_amd64.deb`
 - **Fedora and openSUSE**: `sudo dnf install ./drusite-*.x86_64.rpm` (or `zypper install`)
 - **Arch**: `sudo pacman -U drusite-*-x86_64.pkg.tar.zst`
+
+Drusite keeps its keys in your desktop's keyring, through the Secret Service: GNOME Keyring on
+GNOME and most other desktops, KWallet on KDE Plasma, or KeePassXC with its Secret Service
+integration on. The keyring unlocks when you sign in, and you can see the keys in Passwords and
+Keys (Seahorse) or KWalletManager as "Drusite local store key" and "Drusite device key".
+
+If the app says no keyring answered, you're on a desktop or window manager that doesn't start one.
+Install GNOME Keyring (`gnome-keyring` on Debian, Ubuntu, Fedora and Arch) and sign out and in
+again, or start it yourself in your session:
+
+```bash
+gnome-keyring-daemon --start --components=secrets
+```
 
 ## Android
 

@@ -109,6 +109,7 @@ pub(crate) fn set_row_values(
             continue;
         }
         if def.id == TITLE || !def.kind.is_stored() {
+            // The title is the page's own: update_row and update_page set it themselves.
             if def.id == TITLE {
                 continue;
             }
@@ -362,7 +363,25 @@ impl<N: Notes> Tools<'_, N> {
         let id = at.node.id;
         let ws = &mut at.ws;
         let before = ws.version();
-        set_row_values(ws, id, &values_of(&a.values))?;
+        let db = ws
+            .database_of(id)
+            .ok_or_else(|| ToolError::Invalid("that page isn't a row of a database".to_owned()))?;
+        let schema = ws.schema(db)?;
+        // The title column is the row page's title, not a stored value: set it here, after the
+        // other values are checked, so a bad value changes nothing.
+        let (titles, values): (Vec<_>, Vec<_>) = values_of(&a.values).into_iter().partition(|p| {
+            schema
+                .property_named(&p.name)
+                .is_some_and(|d| d.id == TITLE)
+        });
+        set_row_values(ws, id, &values)?;
+        if let Some(t) = titles.last() {
+            let t = text(&t.value);
+            let t = t.trim();
+            if t != ws.title(id)? {
+                ws.set_title(id, t)?;
+            }
+        }
         let after = ws.version();
         if after == before {
             return Ok("Nothing changed: the row already has those values.".to_owned());

@@ -52,9 +52,8 @@ with `SHA256SUMS`.
 | Browser | Your server's address |
 | Server | `ghcr.io/pranavajk1/drusite-server:1` and the Helm chart `oci://ghcr.io/pranavajk1/charts/drusite` |
 
-On Windows and Linux, 1.0.0's desktop app can't open its local store yet; use the web app there
-for now. [Installing](https://pranavajk1.github.io/drusite/using/install.html) has the details for
-each platform.
+[Installing](https://pranavajk1.github.io/drusite/using/install.html) has the details for each
+platform.
 
 ## Run your own server
 
