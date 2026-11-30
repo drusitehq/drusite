@@ -10,10 +10,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import type { CoreClient } from "../core/client";
-  import type { WorkspaceInfo } from "../core/types";
-  import Icon from "./ui/Icon.svelte";
-  import Modal from "./ui/Modal.svelte";
+  import type { CoreClient } from "../../core/client";
+  import type { WorkspaceInfo } from "../../core/types";
+  import Icon from "../ui/Icon.svelte";
+  import Modal from "../ui/Modal.svelte";
 
   let { client, onerror }: { client: CoreClient; onerror: (e: unknown) => void } = $props();
 

@@ -6,7 +6,6 @@
 
   import type { CoreClient } from "../core/client";
   import type { AgentAccess, AgentCall, AgentToken, LocalAgents } from "../core/types";
-  import AgentTokens from "./AgentTokens.svelte";
   import Icon from "./ui/Icon.svelte";
   import Switch from "./ui/Switch.svelte";
 
@@ -151,7 +150,8 @@
       </button>
     </div>
   </div>
-  <AgentTokens {client} {onerror} />
+  <!-- Loaded with the encryption screens: it makes tokens that carry a workspace's key. -->
+  {#await import("./security/AgentTokens.svelte") then { default: AgentTokens }}<AgentTokens {client} {onerror} />{/await}
 {/if}
 
 {#if local?.available}
