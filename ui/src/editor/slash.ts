@@ -157,6 +157,17 @@ const MAX_HEIGHT = 340;
 class MenuView {
   private dom: HTMLDivElement;
   private items: Item[] = [];
+  /** The list that scrolls, and its rows, kept while the query stays the same. */
+  private list: HTMLDivElement | null = null;
+  private rows: HTMLElement[] = [];
+  /** The query the rows were made for; null while the menu is closed. */
+  private shown: string | null = null;
+  private index = -1;
+  /** The menu's height with all of it showing, measured when its rows change. */
+  private natural = 0;
+  /** Set while the pointer's moving the highlight, which mustn't scroll the list to it. */
+  private byPointer = false;
+  private pointer: { x: number; y: number } | null = null;
 
   constructor(private view: EditorView) {
     this.dom = document.createElement("div");
@@ -179,16 +190,40 @@ class MenuView {
       if (row.classList.contains("slash-close")) this.dismiss();
       else pick(this.view, Number(row.dataset.index));
     });
+    // The highlight follows the pointer when it moves, not when the rows scroll under a still
+    // one: browsers send pointerenter (and some a pointermove) for that too. A finger highlights
+    // nothing; a tap picks.
+    this.dom.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch") return;
+      const last = this.pointer;
+      this.pointer = { x: e.clientX, y: e.clientY };
+      if (last && last.x === e.clientX && last.y === e.clientY) return;
+      const row = (e.target as Element).closest<HTMLElement>("[data-index]");
+      if (!row) return;
+      const i = Number(row.dataset.index);
+      const st = key.getState(this.view.state)!;
+      if (st.from === null || st.index === i) return;
+      this.byPointer = true;
+      try {
+        this.view.dispatch(this.view.state.tr.setMeta(key, { ...st, index: i }));
+      } finally {
+        this.byPointer = false;
+      }
+    });
+    this.dom.addEventListener("pointerleave", () => (this.pointer = null));
     document.body.append(this.dom);
     // Only while the editor has the focus: not over a dialog, and not for a `/` another device typed.
     this.onFocus = () => this.update(this.view);
     this.onBlur = () => {
-      if (!this.pressed) this.dom.hidden = true;
+      if (!this.pressed) this.hide();
     };
     view.dom.addEventListener("focus", this.onFocus);
     view.dom.addEventListener("blur", this.onBlur);
     // The page scrolls the window, and the keyboard resizes the visual viewport: follow the line.
-    this.onMove = () => {
+    // Not for the menu's own list scrolling: that's a scroll event too, and moving the menu (or
+    // its list) then is what made scrolling it fight back.
+    this.onMove = (e?: Event) => {
+      if (e?.target instanceof Node && this.dom.contains(e.target)) return;
       if (!this.dom.hidden) this.place();
     };
     window.addEventListener("scroll", this.onMove, true);
@@ -196,13 +231,13 @@ class MenuView {
     window.visualViewport?.addEventListener("resize", this.onMove);
     // The phone's formatting bar can show after the menu opened (once the keyboard is up): make
     // room for it then.
-    this.barWatch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(this.onMove);
+    this.barWatch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => this.onMove());
   }
 
   private barWatch: ResizeObserver | null;
   private watched: Element | null = null;
 
-  private onMove: () => void;
+  private onMove: (e?: Event) => void;
 
   private onFocus: () => void;
   private pressed = false;
@@ -214,26 +249,47 @@ class MenuView {
   }
   private onBlur: () => void;
 
+  private hide() {
+    this.dom.hidden = true;
+    this.shown = null;
+  }
+
   update(view: EditorView) {
     const s = key.getState(view.state)!;
-    if (s.from === null || !view.hasFocus()) {
-      this.dom.hidden = true;
+    if (s.from === null || !view.hasFocus()) return this.hide();
+    if (s.query !== this.shown) {
+      this.items = matches(s.query);
+      if (this.items.length === 0) return this.hide();
+      this.render(s);
+      this.dom.hidden = false;
+      this.measure();
+      this.place();
+      this.reveal();
       return;
     }
-    this.items = matches(s.query);
-    if (this.items.length === 0) {
-      this.dom.hidden = true;
-      return;
+    if (s.index !== this.index) {
+      this.highlight(s.index);
+      // The keyboard moved it: keep it in view. The pointer's on it already.
+      if (!this.byPointer) this.reveal();
     }
-    this.render(s);
-    this.dom.hidden = false;
+    // The caret can move without the query changing (text typed before it on another device).
     this.place();
+  }
+
+  /** The menu's full height, before `place` limits it to the room there is. */
+  private measure() {
+    this.dom.style.maxHeight = `${MAX_HEIGHT}px`;
+    // offsetHeight, not the bounding box: the opening animation scales the menu.
+    this.natural = this.dom.offsetHeight;
   }
 
   /**
    * Below the line being typed on, or above it when there's no room below (the keyboard, the
    * window's edge). It never covers that line: when neither side fits it, the list gets shorter
    * and scrolls.
+   *
+   * Only the menu's own box moves here, and only to where it already is unless the caret or the
+   * viewport moved: never the list's scroll.
    */
   private place() {
     const bar = document.querySelector(".phone-toolbar");
@@ -247,33 +303,63 @@ class MenuView {
     const bottom = visibleBottom() - 8;
     const below = caret.bottom + 4;
     const above = caret.top - 4;
-    this.dom.style.maxHeight = `${MAX_HEIGHT}px`;
-    // offsetHeight, not the bounding box: the opening animation scales the menu.
-    const h = this.dom.offsetHeight;
+    const h = this.natural;
     const roomBelow = bottom - below;
     const roomAbove = above - top;
+    let maxHeight: number;
+    let y: number;
     if (h <= roomBelow || (h > roomAbove && roomBelow >= roomAbove)) {
-      this.dom.style.maxHeight = `${Math.min(MAX_HEIGHT, Math.max(96, roomBelow))}px`;
-      this.dom.style.top = `${below}px`;
+      maxHeight = Math.min(MAX_HEIGHT, Math.max(96, roomBelow));
+      y = below;
     } else {
-      const fit = Math.min(h, roomAbove);
-      this.dom.style.maxHeight = `${fit}px`;
-      this.dom.style.top = `${above - fit}px`;
+      maxHeight = Math.min(h, roomAbove);
+      y = above - maxHeight;
     }
     const w = this.dom.offsetWidth;
-    this.dom.style.left = `${Math.max(8, Math.min(caret.left - 12, window.innerWidth - 8 - w))}px`;
-    this.dom.querySelector(".slash-list .active")?.scrollIntoView({ block: "nearest" });
+    const x = Math.max(8, Math.min(caret.left - 12, window.innerWidth - 8 - w));
+    const set = (prop: "maxHeight" | "top" | "left", px: number) => {
+      const v = `${px}px`;
+      if (this.dom.style[prop] !== v) this.dom.style[prop] = v;
+    };
+    set("maxHeight", maxHeight);
+    set("top", y);
+    set("left", x);
   }
 
+  /** Scrolls the list as little as it takes to show the highlighted row (and the label, at the top). */
+  private reveal() {
+    const list = this.list;
+    const row = this.rows[this.index];
+    if (!list || !row) return;
+    if (this.index === 0) {
+      list.scrollTop = 0;
+      return;
+    }
+    const pad = parseFloat(getComputedStyle(list).paddingTop) || 0;
+    const l = list.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    if (r.top < l.top + pad) list.scrollTop -= l.top + pad - r.top;
+    else if (r.bottom > l.bottom - pad) list.scrollTop += r.bottom - (l.bottom - pad);
+  }
+
+  private highlight(index: number) {
+    this.rows[this.index]?.classList.remove("active");
+    this.rows[this.index]?.setAttribute("aria-selected", "false");
+    this.index = index;
+    this.rows[index]?.classList.add("active");
+    this.rows[index]?.setAttribute("aria-selected", "true");
+  }
+
+  /** New rows, for a new query. The highlight changes on the rows that are there. */
   private render(s: SlashState) {
     const head = document.createElement("div");
     head.className = "menu-label";
     head.textContent = s.query ? "Blocks" : "Basic blocks";
-    const rows = this.items.map((item, i) => {
+    this.rows = this.items.map((item, i) => {
       const row = document.createElement("div");
-      row.className = "menu-item" + (i === s.index ? " active" : "");
+      row.className = "menu-item";
       row.setAttribute("role", "option");
-      row.setAttribute("aria-selected", String(i === s.index));
+      row.setAttribute("aria-selected", "false");
       row.innerHTML = `<span class="slash-icon">${iconSvg(item.icon, 18)}</span>`;
       const label = document.createElement("span");
       label.className = "menu-item-label";
@@ -284,20 +370,20 @@ class MenuView {
         kbd.textContent = item.hint;
         row.append(kbd);
       }
-      row.addEventListener("pointerenter", () => {
-        const st = key.getState(this.view.state)!;
-        if (st.index !== i) this.view.dispatch(this.view.state.tr.setMeta(key, { ...st, index: i }));
-      });
       row.dataset.index = String(i);
       return row;
     });
     const list = document.createElement("div");
     list.className = "slash-list";
-    list.append(head, ...rows);
+    list.append(head, ...this.rows);
+    this.list = list;
     const close = document.createElement("div");
     close.className = "menu-item slash-close";
     close.innerHTML = `<span class="menu-item-label">Close menu</span><kbd>esc</kbd>`;
     this.dom.replaceChildren(list, close);
+    this.shown = s.query;
+    this.index = -1;
+    this.highlight(s.index);
   }
 
   destroy() {

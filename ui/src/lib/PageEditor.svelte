@@ -109,9 +109,12 @@
     if (reveal && reveal.seq !== revealed && editorView && showBlock(reveal.block)) revealed = reveal.seq;
   });
 
-  /** Arrow Up on the first line of the page goes to the title. */
+  /**
+   * Arrow Up on the first line of the page goes to the title, unless the editor used it already
+   * (the slash menu moving its highlight up).
+   */
   function bodyKey(e: KeyboardEvent) {
-    if (e.key !== "ArrowUp" || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || !editor) return;
+    if (e.defaultPrevented || e.key !== "ArrowUp" || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || !editor) return;
     const { view } = editor;
     const { head, empty } = view.state.selection;
     if (!empty || view.state.doc.resolve(head).index(0) !== 0 || !view.endOfTextblock("up")) return;
