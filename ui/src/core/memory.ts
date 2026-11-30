@@ -1148,6 +1148,7 @@ export class MemoryCore {
       }
       case "installUpdate":
       case "openReleaseLink":
+      case "openWebLink":
         fail("unsupported", "that needs the Drusite app");
       case "createCanvas": {
         const page = this.addPage(command.parent, command.title, "canvas", []);

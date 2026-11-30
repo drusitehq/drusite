@@ -467,6 +467,10 @@ impl Core {
                 ErrorCode::Unsupported,
                 "updates are checked by the Drusite app",
             )),
+            Command::OpenWebLink { .. } => Err(ApiError::new(
+                ErrorCode::Unsupported,
+                "opening links needs the Drusite app",
+            )),
             // The app handles these, since they need the browser and the device's key store.
             Command::AccountStatus => Ok(Response::Account {
                 status: crate::api::AccountStatus::signed_out(None),

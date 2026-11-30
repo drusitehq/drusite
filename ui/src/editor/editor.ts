@@ -15,11 +15,11 @@ import { MAKE_DATABASE, makeDatabase } from "./database.svelte";
 import { baseKeys, editorKeymap, markdownShortcuts } from "./commands";
 import { docNode } from "./convert";
 import { clipboardParser } from "./schema";
+import { linkPlugin, openWebLink } from "./links";
 import { slashMenu } from "./slash";
 import { PageSync, idPlugin } from "./sync";
 
-/** How a link to another page is written: the page's ID after this. */
-export const PAGE_LINK = "drusite:page/";
+export { PAGE_LINK } from "./links";
 
 export interface Editor {
   view: EditorView;
@@ -39,9 +39,13 @@ export function createEditor(
 ): Editor {
   const sync = new PageSync(client, page.id, onError);
   const listeners = new Set<() => void>();
+  const links = linkPlugin({
+    web: (href) => void openWebLink(client, href).catch((e: unknown) => onError?.(e)),
+    page: openPage,
+  });
   const state = EditorState.create({
     doc: docNode(page.blocks),
-    plugins: [slashMenu(), markdownShortcuts(), editorKeymap(), baseKeys(), history(), idPlugin, displayPlugin],
+    plugins: [slashMenu(), links, markdownShortcuts(), editorKeymap(), baseKeys(), history(), idPlugin, displayPlugin],
   });
   const view = new EditorView(mount, {
     state,
@@ -54,19 +58,6 @@ export function createEditor(
       const template = tr.getMeta(MAKE_DATABASE) as Template | undefined;
       if (template) makeDatabase(view, page.id, template).catch((e: unknown) => onError?.(e));
       if (tr.getMeta(MAKE_CANVAS)) makeCanvas(view, page.id).catch((e: unknown) => onError?.(e));
-    },
-    // ⌘- or Ctrl-click on a link to another page opens it.
-    handleClick: (v, pos, event) => {
-      if (!(event.metaKey || event.ctrlKey) || !openPage) return false;
-      const href = v.state.doc
-        .resolve(pos)
-        .marks()
-        .find((m) => m.type.name === "link")
-        ?.attrs.href as string | undefined;
-      const id = href?.startsWith(PAGE_LINK) ? href.slice(PAGE_LINK.length) : null;
-      if (!id) return false;
-      openPage(id as PageId);
-      return true;
     },
     // Files pasted or dropped become attachments.
     handlePaste: (v, event) => {

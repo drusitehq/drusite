@@ -795,6 +795,11 @@ export class CoreClient {
     await this.call({ type: "openReleaseLink", url }, "done");
   }
 
+  /** Opens a web or email link from a page outside the app. Unsupported on the web. */
+  async openWebLink(url: string): Promise<void> {
+    await this.call({ type: "openWebLink", url }, "done");
+  }
+
   async accountStatus(): Promise<AccountStatus> {
     return (await this.call({ type: "accountStatus" }, "account")).status;
   }
