@@ -147,5 +147,5 @@ jobs:
           [ "$PRERELEASE" = true ] && kind=(--prerelease)
           # Makes the tag too, on the merged commit.
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${kind[@]}" \
-            --title "Drusite ${TAG#v}" --generate-notes \
+            --title "${TAG#v}" --generate-notes \
             --notes-file .github/release-notes.md
