@@ -295,6 +295,8 @@ struct AgentTokenBody {
     journal: bool,
     #[serde(default)]
     publish: bool,
+    #[serde(default)]
+    delete: bool,
     /// Leave out for every workspace the account is in now.
     workspaces: Option<Vec<Uuid>>,
     days: u32,
@@ -342,6 +344,7 @@ async fn make_agent_token(
         write: body.write,
         journal: body.write && body.journal,
         publish: body.write && body.publish,
+        delete: body.write && body.delete,
         workspaces: Some(
             chosen
                 .into_iter()

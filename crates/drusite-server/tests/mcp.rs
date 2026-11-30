@@ -700,3 +700,153 @@ async fn a_token_from_the_account_page_works_until_disconnected() {
         .await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
+
+impl Device {
+    /// A request with a JSON body, as the app.
+    async fn send(
+        &self,
+        server: &Url,
+        method: &str,
+        path: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        let url = server.join(path).unwrap();
+        let proof =
+            drusite_core::auth::proof(&self.key, method, &url, Some(&self.access), now()).unwrap();
+        let response = reqwest::Client::new()
+            .request(method.parse().unwrap(), url)
+            .header("authorization", format!("DPoP {}", self.access))
+            .header("dpop", proof)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        (status, response.json().await.unwrap_or(Value::Null))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_made_in_the_app_has_permissions_changed_later_and_may_trash_pages() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let base = server.url.clone();
+    let user = UserId::new();
+    sqlx::query("INSERT INTO users (id, email, email_verified) VALUES ($1, $2, true)")
+        .bind(user.as_uuid())
+        .bind("kim@example.com")
+        .execute(server.state.db().pool())
+        .await
+        .unwrap();
+    let mac = Device::new(&server.state, user).await;
+    let page = mac.page("Old notes", "keep these");
+    mac.connect(&base);
+    let ws = mac.workspace();
+    let pool = server.state.db().pool().clone();
+    for _ in 0..100 {
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM documents WHERE id = $1")
+            .bind(page.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        if n == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    // The app makes a token for a standard workspace: only its hash goes to the server.
+    let Response::AgentTokenMade { token, body } = mac.handle(Command::MakeAgentToken {
+        workspaces: vec![ws.to_string()],
+    }) else {
+        panic!()
+    };
+    let mut body: Value = serde_json::from_str(&body).unwrap();
+    assert!(
+        body.get("certificate").is_none(),
+        "a standard workspace needs no key: {body}"
+    );
+    let id = body["id"].as_str().unwrap().to_owned();
+    body["name"] = json!("Tidy bot");
+    body["days"] = json!(7);
+    body["write"] = json!(true);
+    body["workspaces"] = json!([ws]);
+    let (status, made) = mac.send(&base, "POST", "api/v1/agent-tokens", body).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let agent = Mcp {
+        url: base.join("mcp").unwrap(),
+        token: token.0.clone(),
+        http: reqwest::Client::new(),
+    };
+    agent.initialize().await;
+
+    // Trashing needs its own permission, checked by the server on the call.
+    let (text, err) = agent
+        .tool("delete_page", json!({ "page": page.to_string() }))
+        .await;
+    assert!(err && text.contains("allowed"), "{text}");
+    let (status, access) = mac
+        .send(
+            &base,
+            "PATCH",
+            &format!("api/v1/agent-tokens/{id}"),
+            json!({ "write": true, "delete": true }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{access}");
+    assert_eq!(access["delete"], true);
+    let (text, err) = agent
+        .tool("delete_page", json!({ "page": page.to_string() }))
+        .await;
+    assert!(!err, "{text}");
+    let (text, _) = agent.tool("list_pages", json!({})).await;
+    assert!(!text.contains("Old notes"), "{text}");
+
+    // Settings → Agents lists it; the person undoes the trash from What agents changed.
+    let (_, list) = mac.call(&base, "GET", "api/v1/agent-tokens").await;
+    assert_eq!(list[0]["name"], "Tidy bot");
+    assert_eq!(list[0]["access"]["delete"], true);
+    let (_, activity) = mac
+        .call(
+            &base,
+            "GET",
+            &format!("api/v1/workspaces/{ws}/agent-activity"),
+        )
+        .await;
+    let call = activity[0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(activity[0]["tool"], "delete_page");
+    let (status, _) = mac
+        .call(
+            &base,
+            "POST",
+            &format!("api/v1/workspaces/{ws}/agent-activity/{call}/undo"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (text, _) = agent.tool("list_pages", json!({})).await;
+    assert!(text.contains("Old notes"), "{text}");
+
+    // Read only again: edits and trashing stop at once.
+    mac.send(
+        &base,
+        "PATCH",
+        &format!("api/v1/agent-tokens/{id}"),
+        json!({ "write": false, "delete": true }),
+    )
+    .await;
+    let (text, err) = agent
+        .tool("delete_page", json!({ "page": page.to_string() }))
+        .await;
+    assert!(err, "{text}");
+
+    // Revoked: refused at once.
+    let (status, _) = mac
+        .call(&base, "DELETE", &format!("api/v1/agent-tokens/{id}"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let response = agent
+        .post(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
+        .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}

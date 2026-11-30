@@ -161,7 +161,11 @@ export class Leader {
         if ("err" in r) throw r.err;
         if (r.ok.type === "agents" && this.signedIn) {
           try {
-            r.ok.activity.push(...(await server.agentActivity(this.workspace)));
+            // An encrypted workspace's summaries are sealed: the core opens them.
+            const items = await server.agentActivity(this.workspace);
+            const opened = this.run_core({ type: "openServerAgentCalls", items: JSON.stringify(items) });
+            if ("err" in opened) throw opened.err;
+            if (opened.ok.type === "serverAgentCalls") r.ok.activity.push(...opened.ok.activity);
             r.ok.activity.sort((a, b) => b.at - a.at);
           } catch (e) {
             r.ok.serverProblem = e instanceof Error ? e.message : String(e);
@@ -169,10 +173,21 @@ export class Leader {
         }
         return r.ok;
       }
-      case "undoAgentCall":
+      case "undoAgentCall": {
         if (command.source !== "server") return null;
-        await server.undoAgentCall(this.workspace, command.id);
+        try {
+          await server.undoAgentCall(this.workspace, command.id);
+        } catch (e) {
+          // An encrypted workspace: the server can't undo it, so this device does, then says so.
+          if (!(e instanceof server.ServerError) || e.code !== "on_device") throw e;
+          const item = (await server.agentActivity(this.workspace)).find((i) => i.id === command.id);
+          if (!item) throw e;
+          const undone = this.run_core({ type: "undoSealedAgentCall", tool: item.tool, effects: JSON.stringify(item.effects ?? []) });
+          if ("err" in undone) throw undone.err;
+          await server.markAgentCallUndone(this.workspace, command.id);
+        }
         return { type: "done" };
+      }
       case "askStatus":
         return { type: "askStatus", status: await this.askStatus() };
       case "conversations":

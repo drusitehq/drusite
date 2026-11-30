@@ -387,7 +387,17 @@ pub async fn revoke_grant(state: &AppState, grant: GrantId, reason: &str) -> Res
         .bind(grant.0)
         .execute(&mut *tx)
         .await?;
+    // An agent token that carried keys (docs/security/e2ee.md §6.9): its wraps go in the same
+    // transaction, and the keys it could open are due to be replaced. Written as the system: the
+    // checks are done.
+    sqlx::query("SELECT set_config('drusite.system', 'on', true)")
+        .execute(&mut *tx)
+        .await?;
+    let keyed = crate::agent_tokens::forget(&mut tx, grant.0).await?;
     tx.commit().await?;
+    for ws in keyed {
+        crate::sync::keywork::nudge(state, ws).await;
+    }
     Ok(())
 }
 
@@ -409,6 +419,28 @@ pub async fn sweep(state: &AppState) -> Result<(), sqlx::Error> {
              OR idle_expires_at < now() - interval '30 days'",
     ] {
         sqlx::query(sql).execute(pool).await?;
+    }
+    // Agent tokens that ran out: their wraps go, and the keys they could open are replaced.
+    let mut tx = state
+        .db()
+        .as_system()
+        .await
+        .map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
+    let expired: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT k.grant_id FROM e2ee_token_keys k JOIN oauth_grants g ON g.id = k.grant_id
+         WHERE g.absolute_expires_at < now() OR g.revoked_at IS NOT NULL",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut keyed = Vec::new();
+    for grant in expired {
+        keyed.extend(crate::agent_tokens::forget(&mut tx, grant).await?);
+    }
+    tx.commit().await?;
+    keyed.sort_unstable();
+    keyed.dedup();
+    for ws in keyed {
+        crate::sync::keywork::nudge(state, ws).await;
     }
     Ok(())
 }

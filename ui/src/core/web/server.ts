@@ -6,7 +6,6 @@
 
 import type {
   AccountAi,
-  AgentCall,
   AiCheckStep,
   AiChoices,
   AiKind,
@@ -358,16 +357,31 @@ export const sendPublishedFile = (workspace: string, page: string, blob: string,
 
 // ---- Agents ----
 
-export async function agentActivity(workspace: string): Promise<AgentCall[]> {
-  const items = await json<{ id: string; agent: string; tool: string; summary: string; at: number; undoneAt: number | null; pages: string[] }[]>(
-    "GET",
-    ws(workspace, "agent-activity"),
-  );
-  return items.map((i) => ({ id: i.id, source: "server", agent: i.agent, tool: i.tool, summary: i.summary, at: i.at, undoneAt: i.undoneAt, pages: i.pages }));
+/** What agents did through the server, as it lists it: in an encrypted workspace each summary is
+ *  sealed (`sealedSummary`), for the core to open, and `effects` are there for an undo here. */
+export interface ServerAgentItem {
+  id: string;
+  agent: string;
+  tool: string;
+  summary: string;
+  at: number;
+  undoneAt: number | null;
+  pages: string[];
+  sealedSummary?: string;
+  effects?: unknown[];
+}
+
+export async function agentActivity(workspace: string): Promise<ServerAgentItem[]> {
+  return json<ServerAgentItem[]>("GET", ws(workspace, "agent-activity?limit=200"));
 }
 
 export async function undoAgentCall(workspace: string, id: string): Promise<void> {
   await json("POST", ws(workspace, `agent-activity/${id}/undo`));
+}
+
+/** This device undid a call in an encrypted workspace itself. */
+export async function markAgentCallUndone(workspace: string, id: string): Promise<void> {
+  await json("POST", ws(workspace, `agent-activity/${id}/undone`));
 }
 
 // ---- Attachments ----

@@ -98,8 +98,9 @@
   <div class="set-group" data-testid="agent-devices">
     <h3 class="set-title">Agent devices</h3>
     <p class="set-desc">
-      Agents reach end-to-end encrypted workspaces through an agent device: Drusite without a screen, running wherever the agent
-      runs. It holds the keys of only what you give it. Whoever controls its computer can read that.
+      Agents reach end-to-end encrypted workspaces through your server with a token made above, or through an agent device:
+      Drusite without a screen, running wherever the agent runs, with a synced copy of what you give it. It holds the keys of only
+      that. Whoever controls its computer can read that.
     </p>
     {#each devices as d (d.id)}
       <div class="set-row">

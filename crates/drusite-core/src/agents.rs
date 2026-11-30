@@ -153,6 +153,7 @@ impl Core {
             journal: access.write && access.journal,
             // Publishing needs the server; agents on this computer don't publish.
             publish: false,
+            delete: false,
             workspaces: None,
         };
         let row = AgentTokenRow {
@@ -190,6 +191,7 @@ impl Core {
             name: row.name,
             user: None,
             grant: row.id.parse().unwrap_or_default(),
+            unlock: None,
         }))
     }
 

@@ -163,6 +163,27 @@ pub enum Command {
     },
     /// Forgets every key this device holds. Answered with [`Response::Done`].
     E2eeForget,
+    /// Makes an agent token for the server's MCP endpoint (docs/security/e2ee.md §6.9): for
+    /// the end-to-end encrypted workspaces among `workspaces`, it carries their key. Answered
+    /// with [`Response::AgentTokenMade`]: the token, shown once, and the body for
+    /// `POST api/v1/agent-tokens` (the UI adds the name and what it may do).
+    MakeAgentToken {
+        workspaces: Vec<String>,
+    },
+    /// What agents did through the server, as `GET ws/agent-activity` lists it (its JSON), with
+    /// the summaries of an encrypted workspace's calls opened here. Answered with
+    /// [`Response::ServerAgentCalls`].
+    OpenServerAgentCalls {
+        items: String,
+    },
+    /// Undoes an agent's call through the server in an end-to-end encrypted workspace, here
+    /// (the server can't): `effects` is the call's, as the server lists it. The undo syncs like
+    /// any edit. Answered with [`Response::Done`]; then the UI tells the server
+    /// (`POST ws/agent-activity/<id>/undone`).
+    UndoSealedAgentCall {
+        tool: String,
+        effects: String,
+    },
     /// Moves a page in an end-to-end encrypted workspace (Private, Shared, or back to the
     /// workspace), done by this device since the server can't. Answered with
     /// [`Response::E2eeBody`]: the body for `ws/pages/<page>/move-sealed`. Nothing changes here
@@ -1293,6 +1314,15 @@ pub enum Response {
     /// A body to send to the server, as JSON text.
     E2eeBody {
         body: String,
+    },
+    /// An agent token just made: the token, shown once, and the body to send with the name and
+    /// permissions added.
+    AgentTokenMade {
+        token: SecretText,
+        body: String,
+    },
+    ServerAgentCalls {
+        activity: Vec<AgentCall>,
     },
     /// The six-digit code to show, and (for the waiting device) the body to send.
     E2eeCode {

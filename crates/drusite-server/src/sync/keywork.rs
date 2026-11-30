@@ -220,7 +220,17 @@ pub async fn work_for(state: &AppState, user: UserId, ws: Uuid) -> Result<Vec<Ke
         } else {
             agents_waiting(state, &mut tx, me, ws, container, current).await?
         };
-        if waiting.is_empty() && agents.is_empty() && !rotate {
+        // Live agent tokens that may read it (docs/security/e2ee.md §6.9): for a rotation, every
+        // one, so the new key reaches them too; otherwise the ones without the current key, for a
+        // device that may share to give it them.
+        let tokens = if rotate {
+            live_tokens(&mut tx, ws, container, None).await?
+        } else if may_share_container(&mut tx, me, ws, container).await? {
+            live_tokens(&mut tx, ws, container, Some(current)).await?
+        } else {
+            Vec::new()
+        };
+        if waiting.is_empty() && agents.is_empty() && tokens.is_empty() && !rotate {
             continue;
         }
         out.push(KeyWork {
@@ -231,6 +241,7 @@ pub async fn work_for(state: &AppState, user: UserId, ws: Uuid) -> Result<Vec<Ke
             rotate,
             keep,
             agents,
+            tokens,
         });
     }
     tx.commit().await?;
@@ -278,6 +289,97 @@ async fn agents_waiting(
         }
     }
     Ok(out)
+}
+
+/// The live agent tokens that may hold `container` of `ws`: not revoked or run out, of a member
+/// who is still in it, given the container's key before (they hold a wrap of some epoch), and
+/// still naming the workspace. With `lacking`, only those without a wrap of that epoch. Each one's
+/// certificate, which its person's account key signed.
+async fn live_tokens(
+    conn: &mut PgConnection,
+    ws: Uuid,
+    container: Uuid,
+    lacking: Option<i32>,
+) -> Result<Vec<drusite_proto::DeviceCertificate>, DocError> {
+    if container != ws {
+        // Tokens read only what everyone in the workspace can.
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, Uuid, i32, Vec<u8>)> = sqlx::query_as(
+        "SELECT t.grant_id, t.user_id, t.version, t.certificate
+         FROM e2ee_token_certificates t
+         JOIN oauth_grants g ON g.id = t.grant_id
+         JOIN workspace_members m ON m.workspace_id = $1 AND m.user_id = t.user_id
+         WHERE g.revoked_at IS NULL AND g.absolute_expires_at > now()
+           AND g.access -> 'workspaces' ? $1::text
+           AND EXISTS (SELECT 1 FROM e2ee_token_keys k WHERE k.grant_id = t.grant_id AND k.container = $2)
+           AND ($3::int IS NULL OR NOT EXISTS (
+               SELECT 1 FROM e2ee_token_keys k
+               WHERE k.grant_id = t.grant_id AND k.container = $2 AND k.epoch = $3))
+         ORDER BY t.grant_id",
+    )
+    .bind(ws)
+    .bind(container)
+    .bind(lacking)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(grant, user, version, certificate)| drusite_proto::DeviceCertificate {
+                device: grant.as_bytes().to_vec(),
+                user: user.as_bytes().to_vec(),
+                account_version: u32::try_from(version).unwrap_or_default(),
+                certificate,
+            },
+        )
+        .collect())
+}
+
+/// Checks and stores wraps of `container`'s key at `epoch` to agent tokens: each to a live token
+/// that may hold it (see [`live_tokens`]), and of the right length.
+async fn store_token_keys(
+    conn: &mut PgConnection,
+    ws: Uuid,
+    container: Uuid,
+    epoch: i32,
+    keys: &[drusite_proto::ContainerKey],
+    by: Uuid,
+) -> Result<(), DocError> {
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let live: Vec<Uuid> = live_tokens(conn, ws, container, None)
+        .await?
+        .iter()
+        .filter_map(|c| Uuid::from_slice(&c.device).ok())
+        .collect();
+    for k in keys {
+        let to = Uuid::from_slice(&k.user).map_err(|_| bad("IDs are 16 bytes"))?;
+        if k.container != container.as_bytes()
+            || i64::from(k.epoch) != i64::from(epoch)
+            || k.wrapped.len() != WRAPPED_LEN
+        {
+            return Err(bad("a token's wrap is for another key"));
+        }
+        if !live.contains(&to) {
+            // A revoked or expired token, or one that was never given this: nothing for it.
+            return Err(bad("that isn't a live agent token of this workspace"));
+        }
+        sqlx::query(
+            "INSERT INTO e2ee_token_keys (grant_id, workspace_id, container, epoch, wrapped, wrapped_by)
+             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
+        )
+        .bind(to)
+        .bind(ws)
+        .bind(container)
+        .bind(epoch)
+        .bind(&k.wrapped)
+        .bind(by)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
 }
 
 /// The newest account version of `user`, if they have keys.
@@ -382,6 +484,30 @@ pub async fn share(
             given.push(me);
         }
     }
+    // Keys for agent tokens without the current one: whoever may share it may give it them.
+    let mut by_container: Vec<(Uuid, Vec<drusite_proto::ContainerKey>)> = Vec::new();
+    for k in &s.token_keys {
+        let container = Uuid::from_slice(&k.container).map_err(|_| bad("IDs are 16 bytes"))?;
+        match by_container.iter_mut().find(|(c, _)| *c == container) {
+            Some((_, list)) => list.push(k.clone()),
+            None => by_container.push((container, vec![k.clone()])),
+        }
+    }
+    for (container, keys) in by_container {
+        if !known.contains(&container) {
+            return Err(DocError::NotFound);
+        }
+        if !may_share_container(&mut tx, me, ws, container).await? {
+            return Err(DocError::Forbidden);
+        }
+        let Some((current, rotate)) = epoch(&mut tx, container).await? else {
+            return Err(DocError::NotFound);
+        };
+        if rotate || !holds(&mut tx, me, container, current).await? {
+            return Err(DocError::StaleEpoch);
+        }
+        store_token_keys(&mut tx, ws, container, current, &keys, grant).await?;
+    }
     tx.commit().await?;
     Ok(given)
 }
@@ -461,6 +587,10 @@ pub async fn rotate(
         .execute(&mut *tx)
         .await?;
     }
+    // The new key to live agent tokens, so they keep working (docs/security/e2ee.md §6.9). A
+    // revoked one gets nothing: its wraps are gone, and a wrap to it is refused. One left out (an
+    // older app rotated) gets it later from a device that may share it.
+    store_token_keys(&mut tx, ws, container, epoch, &r.token_keys, grant).await?;
     tx.commit().await?;
     tracing::info!(%ws, epoch, "an encrypted workspace's key was replaced");
     Ok(members)

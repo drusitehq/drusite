@@ -180,10 +180,12 @@ fn agent(write: bool, journal: bool) -> Agent {
             write,
             journal,
             publish: false,
+            delete: false,
             workspaces: None,
         },
         user: None,
         grant: uuid::Uuid::nil(),
+        unlock: None,
     }
 }
 
@@ -436,12 +438,53 @@ async fn read_only_agents_and_the_journal_are_refused() {
     .unwrap_err();
     assert!(matches!(err, ToolError::NotFound(_)), "{err}");
 
-    // There is no tool that deletes.
-    assert!(
-        drusite_mcp::TOOLS
-            .iter()
-            .all(|t| !t.name.contains("delete"))
+    // Nothing deletes for good: the one tool named so moves pages to the trash, and says it's
+    // destructive.
+    for t in drusite_mcp::TOOLS
+        .iter()
+        .filter(|t| t.name.contains("delete"))
+    {
+        assert_eq!(t.name, "delete_page");
+        assert!(t.destructive && !t.read_only);
+    }
+}
+
+#[tokio::test]
+async fn a_page_goes_to_the_trash_only_if_allowed_and_comes_back_on_undo() {
+    let notes = Memory::new();
+    let page = notes.add(None, "Old notes", &["keep"]);
+    let args = json!({ "page": page.to_string() });
+
+    // Without the permission, or read only: refused, and nothing changes.
+    let err = run(&notes, &agent(true, true), "delete_page", args.clone())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ToolError::Forbidden(_)), "{err:?}");
+    let mut reader = agent(false, false);
+    reader.access.delete = true;
+    let err = run(&notes, &reader, "delete_page", args.clone())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ToolError::Forbidden(_)), "{err:?}");
+    assert!(!notes.ws.lock().unwrap().is_trashed(page).unwrap());
+
+    // Allowed: in the trash, recorded, and out of the agent's sight.
+    let mut a = agent(true, false);
+    a.access.delete = true;
+    let said = run(&notes, &a, "delete_page", args.clone()).await.unwrap();
+    assert!(said.contains("trash"), "{said}");
+    assert!(notes.ws.lock().unwrap().is_trashed(page).unwrap());
+    assert_eq!(
+        notes.log.lock().unwrap().last().unwrap().tool,
+        "delete_page"
     );
+    let tree = run(&notes, &a, "list_pages", json!({})).await.unwrap();
+    assert_eq!(tree, "No pages.");
+
+    // Undone, it's back, with its content.
+    notes.undo_last();
+    assert!(!notes.ws.lock().unwrap().is_trashed(page).unwrap());
+    assert_eq!(notes.texts(page), ["keep"]);
 }
 
 #[tokio::test]

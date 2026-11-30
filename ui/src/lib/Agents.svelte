@@ -6,6 +6,7 @@
 
   import type { CoreClient } from "../core/client";
   import type { AgentAccess, AgentCall, AgentToken, LocalAgents } from "../core/types";
+  import AgentTokens from "./AgentTokens.svelte";
   import Icon from "./ui/Icon.svelte";
   import Switch from "./ui/Switch.svelte";
 
@@ -130,8 +131,8 @@
 
 <div class="set-group">
   <p class="set-desc">
-    Agents such as Claude Code can read your notes and, if you allow it, add to and edit them. They can never delete
-    pages, and journal entries stay read-only to them unless you allow more. Everything they change is listed below,
+    Agents such as Claude Code can read your notes and, if you allow it, add to and edit them. They never delete anything
+    for good, and journal entries stay read-only to them unless you allow more. Everything they change is listed below,
     where you can undo it.
   </p>
 </div>
@@ -150,6 +151,7 @@
       </button>
     </div>
   </div>
+  <AgentTokens {client} {onerror} />
 {/if}
 
 {#if local?.available}

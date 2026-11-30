@@ -513,20 +513,11 @@ impl Supervisor {
     }
 
     /// What agents did through the server in this device's workspace, newest first.
+    /// In an end-to-end encrypted workspace, each call's summary is sealed with the workspace's
+    /// key and opened here.
     pub async fn server_agent_activity(&self) -> Result<Vec<crate::api::AgentCall>, String> {
-        #[derive(serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Item {
-            id: String,
-            agent: String,
-            tool: String,
-            summary: String,
-            at: i64,
-            undone_at: Option<i64>,
-            pages: Vec<drusite_model::PageId>,
-        }
         let ws = self.workspace()?;
-        let items: Vec<Item> = self
+        let items: serde_json::Value = self
             .call(
                 "GET",
                 &format!("api/v1/workspaces/{ws}/agent-activity"),
@@ -534,33 +525,57 @@ impl Supervisor {
             )
             .await
             .map_err(|f| f.message)?;
-        Ok(items
-            .into_iter()
-            .map(|i| crate::api::AgentCall {
-                id: i.id,
-                source: crate::api::AgentSource::Server,
-                agent: i.agent,
-                tool: i.tool,
-                summary: i.summary,
-                at: i.at,
-                undone_at: i.undone_at,
-                pages: i.pages,
-            })
-            .collect())
+        let core = lock(&self.inner.core).map_err(|e| e.to_string())?;
+        core.open_server_agent_calls(&items.to_string())
+            .map_err(|e| e.message)
     }
 
-    /// Undoes an agent's call on the server; the change comes back here by sync.
+    /// Undoes an agent's call on the server; the change comes back here by sync. In an
+    /// end-to-end encrypted workspace the server can't: this device undoes it, and says so.
     pub async fn undo_server_agent_call(&self, id: &str) -> Result<(), String> {
         let ws = self.workspace()?;
-        let _: serde_json::Value = self
+        let done: Result<serde_json::Value, _> = self
             .call(
                 "POST",
                 &format!("api/v1/workspaces/{ws}/agent-activity/{id}/undo"),
                 None,
             )
-            .await
-            .map_err(|f| f.message)?;
-        Ok(())
+            .await;
+        match done {
+            Ok(_) => Ok(()),
+            Err(f) if f.code.as_deref() == Some("on_device") => {
+                let items: Vec<serde_json::Value> = self
+                    .call(
+                        "GET",
+                        &format!("api/v1/workspaces/{ws}/agent-activity?limit=200"),
+                        None,
+                    )
+                    .await
+                    .map_err(|f| f.message)?;
+                let item = items
+                    .iter()
+                    .find(|i| i["id"].as_str() == Some(id))
+                    .ok_or_else(|| "that agent call isn't listed any more".to_owned())?;
+                {
+                    let mut core = lock(&self.inner.core).map_err(|e| e.to_string())?;
+                    core.undo_sealed_agent_call(
+                        item["tool"].as_str().unwrap_or_default().to_owned(),
+                        &item["effects"].to_string(),
+                    )
+                    .map_err(|e| e.message)?;
+                }
+                let _: serde_json::Value = self
+                    .call(
+                        "POST",
+                        &format!("api/v1/workspaces/{ws}/agent-activity/{id}/undone"),
+                        None,
+                    )
+                    .await
+                    .map_err(|f| f.message)?;
+                Ok(())
+            }
+            Err(f) => Err(f.message),
+        }
     }
 }
 

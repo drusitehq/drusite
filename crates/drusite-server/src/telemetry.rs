@@ -61,10 +61,23 @@ fn otlp_enabled(config: &TelemetryConfig) -> bool {
     })
 }
 
+/// Keeps what agents read and write out of the logs, whatever level they're at: the MCP library
+/// logs every request and result in full at debug and below (page text, and an end-to-end
+/// encrypted workspace's pages too while an agent token opens them), so it's held at warn.
+/// Added last, so it wins over `RUST_LOG`.
+pub fn keep_notes_out(filter: EnvFilter) -> EnvFilter {
+    match "rmcp=warn".parse() {
+        Ok(directive) => filter.add_directive(directive),
+        Err(_) => filter,
+    }
+}
+
 /// Sets up logging, and OTLP export if it's on.
 pub fn init(config: &TelemetryConfig) -> anyhow::Result<Telemetry> {
-    let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn,tower_http=info"));
+    let filter = keep_notes_out(
+        EnvFilter::try_from_default_env()
+            .unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn,tower_http=info")),
+    );
     let fmt = match config.log_format {
         LogFormat::Json => tracing_subscriber::fmt::layer()
             .json()
@@ -119,7 +132,7 @@ pub fn init(config: &TelemetryConfig) -> anyhow::Result<Telemetry> {
     // The exporters log through `tracing` themselves; keep those out of the OTLP log stream so
     // a failing exporter can't feed itself.
     let otel_logs = OpenTelemetryTracingBridge::new(&logger_provider).with_filter(
-        EnvFilter::new("info")
+        keep_notes_out(EnvFilter::new("info"))
             .add_directive("opentelemetry=off".parse()?)
             .add_directive("hyper=off".parse()?)
             .add_directive("reqwest=off".parse()?),

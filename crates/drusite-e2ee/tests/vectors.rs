@@ -19,6 +19,7 @@ use drusite_e2ee::key::document_key;
 use drusite_e2ee::recovery::RecoveryKey;
 use drusite_e2ee::rng::Deterministic;
 use drusite_e2ee::sas::{self, Side};
+use drusite_e2ee::token::{TokenKeys, open_summary, seal_summary};
 use drusite_e2ee::wrap::{
     WrapPurpose, chain_open, chain_seal, container_context, unwrap_key, wrap_key,
 };
@@ -255,8 +256,39 @@ fn generate(w: &World) -> BTreeMap<String, String> {
         "signature.entry",
         &fixed.sign(drusite_e2ee::identity::Purpose::Entry, b"m"),
     );
+
+    // An agent token's keys (from a fixed secret), a container key wrapped to it, and an agent
+    // call's sealed summary. Drawn last, so the vectors above stay as they were.
+    let token = TokenKeys::derive(&TOKEN_SECRET).unwrap();
+    put(&mut out, "token.signing_public", &token.signing.public().0);
+    put(
+        &mut out,
+        "token.encryption_public",
+        token.encryption.public().as_bytes(),
+    );
+    put(
+        &mut out,
+        "token.wrap",
+        &wrap_key(
+            token.encryption.public(),
+            WrapPurpose::ContainerToToken,
+            &container_context(&WORKSPACE, 2, &TOKEN, 0),
+            &w.container2,
+            r,
+        )
+        .unwrap(),
+    );
+    put(
+        &mut out,
+        "token.summary",
+        &seal_summary(&w.container2, &WORKSPACE, 2, &DOC, SUMMARY, r).unwrap(),
+    );
     out
 }
+
+const TOKEN_SECRET: [u8; 32] = [0x5a; 32];
+const TOKEN: [u8; 16] = [0x66; 16];
+const SUMMARY: &str = "Added a block to “Plans”";
 
 fn stored() -> BTreeMap<String, String> {
     STORED
@@ -338,6 +370,28 @@ fn stored_vectors_open() {
     assert_eq!(
         chain_open(&c2, &WORKSPACE, 2, &get("container.chain")).unwrap(),
         w.container
+    );
+
+    let token = TokenKeys::derive(&TOKEN_SECRET).unwrap();
+    assert_eq!(
+        token.signing.public().0.to_vec(),
+        get("token.signing_public")
+    );
+    assert_eq!(
+        token.encryption.public().as_bytes(),
+        get("token.encryption_public").as_slice()
+    );
+    let held = unwrap_key(
+        &token.encryption,
+        WrapPurpose::ContainerToToken,
+        &container_context(&WORKSPACE, 2, &TOKEN, 0),
+        &get("token.wrap"),
+    )
+    .unwrap();
+    assert_eq!(held, w.container2);
+    assert_eq!(
+        open_summary(&held, &DOC, &get("token.summary")).unwrap(),
+        SUMMARY
     );
 
     let dk = SymKey::from_bytes(get("document.key").try_into().unwrap());

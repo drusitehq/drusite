@@ -5,15 +5,16 @@ notes and, if allowed, edit them. There are three places that serve them:
 
 | Serves | For | Where it runs |
 |---|---|---|
-| The server's `/mcp` | Standard workspaces | Your server, on by default |
-| An **agent device** | End-to-end encrypted workspaces (and standard ones) | Wherever the agent runs: a container beside it, a home server, a laptop |
+| The server's `/mcp` | Standard workspaces, and end-to-end encrypted ones through a token that carries their key | Your server, on by default |
+| An **agent device** | End-to-end encrypted workspaces (and standard ones), from its own synced copy | Wherever the agent runs: a container beside it, a home server, a laptop |
 | The desktop app's local MCP | Whatever the app has open | The person's computer, while the app is open |
 
 The tools are the same everywhere: `list_workspaces`, `list_pages`, `read_page`, `read_journal`,
-`search`, `create_page`, `append_to_page`, `update_page`, `publish_page`, `query_database`,
-`add_row`, `update_row` and `create_database`. **None of them deletes.** Every change an agent
-makes is recorded, and people undo it from **Settings → Agents**. How people connect agents is in
-[Agents and MCP](../using/agents.md).
+`search`, `create_page`, `append_to_page`, `update_page`, `delete_page`, `publish_page`,
+`query_database`, `add_row`, `update_row` and `create_database`. **Nothing is deleted for good**:
+`delete_page` only moves pages to the trash, and only for an agent allowed to. Every change an
+agent makes is recorded, and people undo it from **Settings → Agents**. How people connect agents
+is in [Agents and MCP](../using/agents.md).
 
 ## The server's `/mcp`
 
@@ -30,11 +31,14 @@ so there's no registration step. A consent page then asks the person:
 - which workspace it can see;
 - read only, or read and edit (never more than their own role);
 - whether it may edit journal entries (off unless allowed);
+- whether it may move pages to the trash (off unless allowed);
 - whether it may publish pages to the web (off unless allowed).
 
-Its tokens are good at `/mcp` only (RFC 8707). An agent that can't open a browser, such as one on a
-server, uses a token made on the account page (`/account` → Agents → Make a token), sent as
-`Authorization: Bearer <token>`. Disconnecting an agent ends its access at once.
+People change these later in **Settings → Agents**, without a new token; the server checks them on
+every call. Its tokens are good at `/mcp` only (RFC 8707). An agent that can't open a browser, such
+as one on a server, uses a token made in the app (**Settings → Agents → Make a token**) or on the
+account page (`/account` → Agents → Make a token), sent as `Authorization: Bearer <token>`.
+Disconnecting an agent ends its access at once.
 
 ```toml
 [agents]
@@ -48,12 +52,44 @@ unless `allow_insecure_client_ids` is on (only for testing a client on your own 
 proxy must pass `/mcp`, `/oauth/…` and `/.well-known/oauth-protected-resource` through to the
 server.
 
+## Encrypted workspaces through `/mcp`
+
+The server can't read an [end-to-end encrypted workspace](e2ee.md) by itself. A headless agent
+(a bot on a server, say) uses one through the server's own `/mcp` with a **token made in the app**:
+the person's device puts the workspace's key in the token, wrapped so that only the token opens
+it. The server keeps that wrap, the token's public keys and the hash it looks the token up by:
+nothing that opens the workspace without the token itself. On each request it opens the key with
+the token presented, decrypts only what the call needs, answers, and drops it. There's still one
+copy of the notes, the encrypted one in your database; nothing readable is written to the
+database, the object store or the logs, and search decrypts and scans in the request instead of
+keeping an index.
+
+- **One person's token, for the workspaces they chose.** It reads what everyone in the workspace
+  can, not their private pages. A token from the account page carries no key, so it can't open
+  encrypted workspaces.
+- **Edits are sealed and signed** with the token's own key, which the person's device certified,
+  so other members' devices check them like any device's. They're listed in What agents changed,
+  sealed, and undone from a member's device.
+- **Key changes**: when the workspace's key is replaced, the device that replaces it gives the new
+  key to every live token. Revoking a token, or its running out, deletes its keys at once and
+  replaces the workspace's key without it.
+- **Members see it** in the workspace's member list, with whose it is.
+- **Publishing** a page uploads a readable copy of that one page, as publishing from the app does.
+
+What this trusts: whoever runs your server while an agent uses it could capture the token and read
+that workspace, and so could whoever holds the token. [The security design](../security/e2ee.md#69-agent-tokens-that-carry-their-key)
+has the details. If that's more trust than you want to put in the server, use an agent device.
+
+The MCP library's own logs show every request and result in full at debug level, so the server
+holds them at `warn` whatever `RUST_LOG` says.
+
 ## Agent devices
 
-The server can't read an [end-to-end encrypted workspace](e2ee.md), so it can't serve agents for
-one. An **agent device** is a small, headless Drusite that belongs to one person: it's approved
-like a new phone, holds keys for only the workspaces that person gives it, keeps an encrypted copy
-of them, and serves the same MCP tools.
+An **agent device** is the other way to serve agents for an encrypted workspace: a small, headless
+Drusite that belongs to one person. It's approved like a new phone, holds keys for only the
+workspaces that person gives it, keeps an encrypted copy of them, and serves the same MCP tools
+from wherever it runs. It's an option, not a requirement: use it when the agent shouldn't depend
+on your server to open the workspace.
 
 What an agent device can reach:
 

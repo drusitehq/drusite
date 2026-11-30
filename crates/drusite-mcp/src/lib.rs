@@ -10,8 +10,9 @@
 //! - An agent sees only the workspaces its sign-in names ([`Access`]), and writes only with
 //!   write access.
 //! - Journal entries are read-only unless the person allowed more when they connected it.
-//! - There are no tools that delete. The most an edit can do is take blocks out of a page, and
-//!   that can be undone.
+//! - Nothing is ever deleted for good. An edit can take blocks out of a page, and an agent the
+//!   person allowed to ([`Access::delete`]) can move pages to the trash; both can be undone, and a
+//!   trashed page can be restored.
 //! - Every call that changes something is recorded with what it changed ([`Activity`]), so the
 //!   person can see it and undo it ([`undo`]). Undoing is an edit of its own: whatever changed
 //!   since stays.
@@ -47,6 +48,10 @@ pub struct Access {
     /// the person turned it on; the server's policy checks it too.
     #[serde(default)]
     pub publish: bool,
+    /// It may move pages to the trash (never delete them for good). Off unless the person turned
+    /// it on.
+    #[serde(default)]
+    pub delete: bool,
     /// The workspaces it may see; `None` is all of the person's.
     pub workspaces: Option<Vec<WorkspaceId>>,
 }
@@ -57,6 +62,7 @@ impl Access {
             write: false,
             journal: false,
             publish: false,
+            delete: false,
             workspaces: None,
         }
     }
@@ -77,6 +83,9 @@ pub struct Agent {
     pub user: Option<uuid::Uuid>,
     /// The sign-in or token it uses, to attribute its activity.
     pub grant: uuid::Uuid,
+    /// Whatever the place running the tools unlocked for this one request (the server: the keys
+    /// an agent token for an end-to-end encrypted workspace carries). Dropped with the request.
+    pub unlock: Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>,
 }
 
 /// A workspace an agent can see.
