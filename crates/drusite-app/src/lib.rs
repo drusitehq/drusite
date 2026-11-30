@@ -15,11 +15,13 @@
 //! command, `recorder`; see [`recordings`].
 //!
 //! Environment, for benchmarks and tests:
-//! - `DRUSITE_DATA_DIR`: the folder holding the store, instead of the app's data folder.
+//! - `DRUSITE_DATA_DIR`: the folder holding the store, instead of the app's data folder. On
+//!   desktops the window's size and place are kept there too (see [`window`]).
 //! - `DRUSITE_BENCH_KEY_FILE`: the store key as hex, instead of the platform's key store. The
 //!   device key is then a throwaway one in memory.
 //! - `DRUSITE_BENCH_READY_FILE`: created once the UI reports it is ready (`cargo xtask budgets
-//!   ram` waits for it).
+//!   ram` waits for it). On desktops its second line is the main window's place and inner size,
+//!   `window <x> <y> <width> <height>` in physical pixels (`cargo xtask launch` checks it).
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -33,6 +35,8 @@ use tokio::sync::OnceCell;
 
 mod recordings;
 mod updates;
+#[cfg(desktop)]
+mod window;
 
 /// The Tauri event the core's events are sent on.
 const EVENT: &str = "drusite://event";
@@ -198,9 +202,21 @@ impl AppState {
     }
 
     fn mark_ready(&self) {
-        if let Some(path) = &self.ready_file
-            && let Err(err) = std::fs::write(path, b"ready\n")
+        let Some(path) = &self.ready_file else {
+            return;
+        };
+        #[allow(unused_mut)]
+        let mut text = String::from("ready\n");
+        #[cfg(desktop)]
+        if let Some(window) = self.handle.get_webview_window("main")
+            && let (Ok(at), Ok(size)) = (window.outer_position(), window.inner_size())
         {
+            text.push_str(&format!(
+                "window {} {} {} {}\n",
+                at.x, at.y, size.width, size.height
+            ));
+        }
+        if let Err(err) = std::fs::write(path, text) {
             eprintln!("drusite: can't write the ready file: {err}");
         }
     }
@@ -817,6 +833,9 @@ pub fn run() {
     // The updater, on desktops (see `updates`). The UI never calls it: only the core command does.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    // The window keeps its size and place between runs (see `window`), on desktops.
+    #[cfg(desktop)]
+    let builder = builder.plugin(window::plugin());
     let result = builder
         .invoke_handler(tauri::generate_handler![core, recorder])
         .setup(|app| {
@@ -828,6 +847,11 @@ pub fn run() {
                 ready_file: std::env::var_os("DRUSITE_BENCH_READY_FILE").map(PathBuf::from),
                 recordings: recordings::Recordings::new(&folder),
             });
+            // Restored by the window plugin as it was made; shown only now (it starts hidden).
+            #[cfg(desktop)]
+            if let Some(window) = app.get_webview_window("main") {
+                window::show(&window);
+            }
             // Start opening now rather than at the UI's first command.
             tauri::async_runtime::spawn(async move {
                 let state = handle.state::<AppState>();

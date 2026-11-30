@@ -80,6 +80,23 @@ full app and keeps an encrypted copy of your notes in the browser, so it works o
 A few things only an installed app can do; [the web app](../self-hosting/web-app.md#what-it-leaves-out)
 lists them.
 
+## The window
+
+On macOS, Windows and Linux, Drusite opens where you left it: the same size and place, maximized
+or full screen if it was. That includes restarting after an update. If the screen it was on is no
+longer connected, it opens on one that is, shrunk to fit. It never comes back minimized.
+
+The size and place are kept in `window-state.json`, in the app's settings folder:
+
+| Platform | Folder |
+|---|---|
+| macOS | `~/Library/Application Support/app.drusite` |
+| Windows | `%APPDATA%\app.drusite` |
+| Linux | `~/.config/app.drusite` |
+
+Delete the file to start at the default size again. On Linux under Wayland, the desktop decides
+where windows go, so its place isn't kept; its size, maximized and full screen are.
+
 ## First start
 
 Drusite opens straight into a workspace on the device, which works without a server. To keep
