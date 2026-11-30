@@ -42,7 +42,11 @@
 
   onMount(() => {
     const before = document.activeElement as HTMLElement | null;
-    if (!dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true });
+    // Its first field, if it marks one (`data-autofocus`): focused here, once the dialog has moved
+    // to <body>, since moving an element takes its focus away.
+    const first = dialog.querySelector<HTMLElement>("[data-autofocus]");
+    if (first) first.focus({ preventScroll: true });
+    else if (!dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true });
     // The device's Back closes it.
     const dismiss = openLayer(() => onclose());
     return () => {
@@ -55,6 +59,30 @@
     if (e.key === "Escape" && !e.defaultPrevented) {
       e.stopPropagation();
       onclose();
+      return;
+    }
+    // Tab stays in the dialog: from its last control to its first, and back.
+    if (e.key === "Tab" && !e.defaultPrevented) {
+      const focusable = [
+        ...dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((el) => {
+        if (el.tabIndex < 0 || !el.checkVisibility()) return false;
+        // A group of radio buttons is one stop, its checked one (or its first), as browsers do.
+        if (el instanceof HTMLInputElement && el.type === "radio" && el.name) {
+          const group = [...dialog.querySelectorAll<HTMLInputElement>(`input[type="radio"][name="${CSS.escape(el.name)}"]`)];
+          return el === (group.find((r) => r.checked) ?? group[0]);
+        }
+        return true;
+      });
+      if (!focusable.length) return;
+      // Moved here rather than left to the browser: Safari's Tab skips buttons unless its
+      // setting says otherwise, which would leave a dialog of buttons with nowhere to go.
+      e.preventDefault();
+      const at = focusable.indexOf(document.activeElement as HTMLElement);
+      const next = at === -1 ? (e.shiftKey ? focusable.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + focusable.length) % focusable.length;
+      focusable[next]!.focus();
     }
   }
 </script>

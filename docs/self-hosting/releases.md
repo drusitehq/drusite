@@ -1,7 +1,7 @@
 # Releases and update channels
 
 Every release is published on [GitHub](https://github.com/pranavajk1/drusite/releases) with the
-apps for every platform, the agent device, `SHA256SUMS`, and the server image and Helm chart at
+apps for every platform, `SHA256SUMS`, and the server image and Helm chart at
 the same version.
 
 ## Stable releases and pre-releases
@@ -56,7 +56,7 @@ cosign verify ghcr.io/pranavajk1/drusite-server:1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-The same works for `ghcr.io/pranavajk1/drusite-agent` and `ghcr.io/pranavajk1/charts/drusite`.
+The same works for `ghcr.io/pranavajk1/charts/drusite`.
 
 ## How releases are made
 

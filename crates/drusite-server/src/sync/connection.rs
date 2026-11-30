@@ -64,13 +64,7 @@ pub(super) async fn upgrade(
     ws.protocols([protocol])
         .max_message_size(MAX_FRAME_BYTES)
         .on_upgrade(move |socket| async move {
-            // An agent device reaches only what it was given (docs/phase11.md §6.4).
-            let agent = crate::agent_devices::scope_of(&state, auth.grant.0)
-                .await
-                .ok()
-                .flatten();
             let mut connection = Connection {
-                agent,
                 state,
                 user: auth.user,
                 grant: auth.grant,
@@ -106,64 +100,19 @@ struct Subscription {
     converting: bool,
 }
 
-/// The container keys a device gets for `workspace`: its person's, or an agent device's own.
+/// The container keys a device gets for `workspace`: its person's.
 async fn keys_of(
     state: &AppState,
-    agent: bool,
     user: UserId,
-    grant: Uuid,
     workspace: Uuid,
 ) -> Result<Vec<drusite_proto::ContainerKey>, DocError> {
-    if agent {
-        let mut tx = state.db().as_system().await?;
-        let keys = super::sealed::agent_keys_for(&mut tx, grant, workspace).await?;
-        tx.commit().await?;
-        return Ok(keys);
-    }
     let mut tx = state.db().as_user(user).await?;
     let keys = super::sealed::keys_for(&mut tx, user, workspace).await?;
     tx.commit().await?;
     Ok(keys)
 }
 
-/// Whether an agent device may open `doc`: in a workspace it was given, never its person's own
-/// document, and in a restricted tree only if it was given that tree.
-async fn agent_may_open(
-    state: &AppState,
-    scope: &crate::agent_devices::Scope,
-    doc: Uuid,
-    workspace: Uuid,
-    kind: DocKind,
-) -> bool {
-    if doc == drusite_model::ask::account_document(workspace, scope.user) {
-        return false;
-    }
-    let check = async {
-        let mut tx = state.db().as_system().await?;
-        let container = if kind == DocKind::Tree {
-            Some(doc)
-        } else {
-            sqlx::query_scalar::<_, Option<Uuid>>(
-                "SELECT tree_id FROM documents WHERE id = $1 AND workspace_id = $2",
-            )
-            .bind(doc)
-            .bind(workspace)
-            .fetch_optional(&mut *tx)
-            .await?
-            .flatten()
-        };
-        let ok = scope
-            .may_hold(&mut tx, workspace, container.unwrap_or(workspace))
-            .await?;
-        tx.commit().await?;
-        Ok::<_, DocError>(ok)
-    };
-    check.await.unwrap_or(false)
-}
-
 struct Connection {
-    /// An agent device's scope: what it may subscribe to.
-    agent: Option<crate::agent_devices::Scope>,
     state: AppState,
     user: UserId,
     grant: GrantId,
@@ -315,12 +264,6 @@ impl Connection {
             }
             Some(client_message::Body::Push(p)) => self.push(p).await,
             Some(client_message::Body::BadSnapshot(b)) => self.bad_snapshot(b).await,
-            // An agent device does no key work: its person's devices give it its keys.
-            Some(client_message::Body::ShareKeys(_) | client_message::Body::Rotate(_))
-                if self.agent.is_some() =>
-            {
-                self.send(&doc_error(&DocError::Forbidden, &[], 0)).await
-            }
             Some(client_message::Body::ShareKeys(k)) => {
                 match super::keywork::share(&self.state, self.user, self.grant.0, &k).await {
                     Ok(given) => {
@@ -363,12 +306,6 @@ impl Connection {
             return self
                 .send(&error(ErrorCode::BadRequest, "no document kind", &s.doc, 0))
                 .await;
-        }
-        let scope = self.agent.clone();
-        if let Some(scope) = &scope
-            && !agent_may_open(&self.state, scope, doc, workspace, kind).await
-        {
-            return self.send(&doc_error(&DocError::Forbidden, &s.doc, 0)).await;
         }
         let create = if self.can_write {
             s.create.as_slice()
@@ -418,14 +355,7 @@ impl Connection {
         // An encrypted document: the container's keys first, if this connection hasn't had them
         // (a new epoch since, or nothing to catch up on that would carry them).
         if opened.encrypted && !self.sent_keys.contains(&opened.workspace) {
-            let keys = keys_of(
-                &self.state,
-                self.agent.is_some(),
-                self.user,
-                self.grant.0,
-                opened.workspace,
-            )
-            .await;
+            let keys = keys_of(&self.state, self.user, opened.workspace).await;
             match keys {
                 Ok(keys) => {
                     self.sent_keys.insert(opened.workspace);
@@ -461,9 +391,8 @@ impl Connection {
             compact_wanted,
         })))
         .await?;
-        // An encrypted workspace's own document: any key work this device can do. An agent
-        // device does none: its person's devices give it its keys.
-        if opened.encrypted && doc == workspace && self.agent.is_none() {
+        // An encrypted workspace's own document: any key work this device can do.
+        if opened.encrypted && doc == workspace {
             match super::keywork::work_for(&self.state, self.user, workspace).await {
                 Ok(work) => {
                     for w in work {
@@ -753,10 +682,10 @@ impl Connection {
                 .into_iter()
                 .filter(|d| !self.sent_certificates.contains(d))
                 .collect();
-            let (agent, user, grant) = (self.agent.is_some(), self.user, self.grant.0);
+            let user = self.user;
             let fetched = async {
                 let keys = if new_keys {
-                    keys_of(&self.state, agent, user, grant, workspace).await?
+                    keys_of(&self.state, user, workspace).await?
                 } else {
                     Vec::new()
                 };

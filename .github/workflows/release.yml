@@ -95,13 +95,6 @@ jobs:
     secrets:
       DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
 
-  agent:
-    needs: version
-    if: needs.version.outputs.release == 'true'
-    uses: ./.github/workflows/agent.yml
-    with:
-      version: ${{ needs.version.outputs.version }}
-
   image:
     needs: version
     if: needs.version.outputs.release == 'true'
@@ -116,7 +109,7 @@ jobs:
 
   release:
     name: Release
-    needs: [version, android, desktop, agent, image]
+    needs: [version, android, desktop, image]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -126,7 +119,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{android,desktop-*,agent-*}"
+          pattern: "{android,desktop-*}"
           path: dist
           merge-multiple: true
       - name: The update manifest and checksums

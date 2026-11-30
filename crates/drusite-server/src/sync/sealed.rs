@@ -474,32 +474,6 @@ pub async fn keys_for(
     Ok(key_rows(rows))
 }
 
-/// An agent device's keys (docs/phase11.md §6.4): every epoch's chain, and the wraps to its own
-/// key (`user` names it) of what it holds. Read as the system.
-pub async fn agent_keys_for(
-    conn: &mut PgConnection,
-    grant: Uuid,
-    workspace: Uuid,
-) -> Result<Vec<ContainerKey>, DocError> {
-    let rows: Vec<KeyRow> = sqlx::query_as(
-        "SELECT e.container, e.epoch, 0, coalesce(k.wrapped, ''), e.chain
-         FROM e2ee_container_epochs e
-         LEFT JOIN e2ee_agent_keys k
-             ON k.container = e.container AND k.epoch = e.epoch AND k.grant_id = $2
-         WHERE e.workspace_id = $1
-         ORDER BY e.container, e.epoch",
-    )
-    .bind(workspace)
-    .bind(grant)
-    .fetch_all(&mut *conn)
-    .await?;
-    let mut keys = key_rows(rows);
-    for k in keys.iter_mut().filter(|k| !k.wrapped.is_empty()) {
-        k.user = grant.as_bytes().to_vec();
-    }
-    Ok(keys)
-}
-
 fn key_rows(rows: Vec<KeyRow>) -> Vec<ContainerKey> {
     rows.into_iter()
         .map(|(container, epoch, version, wrapped, chain)| ContainerKey {

@@ -727,7 +727,7 @@ impl Device {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_token_made_in_the_app_has_permissions_changed_later_and_may_trash_pages() {
+async fn a_token_made_in_the_app_has_permissions_changed_later_may_trash_pages_and_rotates() {
     let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
         return;
     };
@@ -839,6 +839,67 @@ async fn a_token_made_in_the_app_has_permissions_changed_later_and_may_trash_pag
         .tool("delete_page", json!({ "page": page.to_string() }))
         .await;
     assert!(err, "{text}");
+
+    // Rotated: a new secret for the same entry, with its name and permissions. The old one is
+    // refused at once; the new one works.
+    let Response::AgentTokenMade {
+        token: fresh,
+        body: rotation,
+    } = mac.handle(Command::MakeAgentToken {
+        workspaces: vec![ws.to_string()],
+    })
+    else {
+        panic!()
+    };
+    let rotation: Value = serde_json::from_str(&rotation).unwrap();
+    let new_id = rotation["id"].as_str().unwrap().to_owned();
+    let (status, rotated) = mac
+        .send(
+            &base,
+            "POST",
+            &format!("api/v1/agent-tokens/{id}/rotate"),
+            rotation,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{rotated}");
+    assert_eq!(rotated["id"], new_id.as_str());
+    assert_eq!(rotated["mcpUrl"], made["mcpUrl"]);
+    assert_eq!(
+        rotated["expiresAt"], made["expiresAt"],
+        "it runs out when it did"
+    );
+    let response = agent
+        .post(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
+        .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let agent = Mcp {
+        url: base.join("mcp").unwrap(),
+        token: fresh.0.clone(),
+        http: reqwest::Client::new(),
+    };
+    agent.initialize().await;
+    let (text, err) = agent.tool("list_pages", json!({})).await;
+    assert!(!err && text.contains("Old notes"), "{text}");
+    let (text, err) = agent
+        .tool("delete_page", json!({ "page": page.to_string() }))
+        .await;
+    assert!(err, "still read only: {text}");
+    let (_, list) = mac.call(&base, "GET", "api/v1/agent-tokens").await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list[0]["id"], new_id.as_str());
+    assert_eq!(list[0]["name"], "Tidy bot");
+    assert_eq!(list[0]["access"]["write"], false);
+    // The old entry can't be rotated again, nor can one that isn't the person's.
+    let (status, _) = mac
+        .send(
+            &base,
+            "POST",
+            &format!("api/v1/agent-tokens/{id}/rotate"),
+            json!({ "id": uuid::Uuid::new_v4(), "tokenHash": "AAAA" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let id = new_id;
 
     // Revoked: refused at once.
     let (status, _) = mac

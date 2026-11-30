@@ -679,12 +679,9 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
                 Ok(Response::Share { share })
             }
         },
-        Command::SetEncryption { on, agent_device } => {
+        Command::SetEncryption { on } => {
             if on {
-                ready
-                    .supervisor
-                    .start_encryption(agent_device.as_deref())
-                    .await
+                ready.supervisor.start_encryption().await
             } else {
                 ready.supervisor.stop_encryption().await
             }

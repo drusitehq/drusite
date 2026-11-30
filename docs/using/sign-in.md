@@ -56,7 +56,7 @@ one of your devices or your recovery key.
 **Settings → Account & sync → Delete account** shows what will happen before anything goes:
 
 - **Deleted for good**: your account, your sign-ins, your keys, your AI providers and Ask chats,
-  your agents and agent devices, and the workspaces only you are in.
+  your agents and their tokens, and the workspaces only you are in.
 - **Kept**: workspaces you share with others, and what you wrote in them. Encrypted ones get new
   keys, as when someone is removed.
 - If you're the last owner of a workspace that others are in, make someone else an owner first.

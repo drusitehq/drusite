@@ -13,7 +13,6 @@ in [End-to-end encryption design](../security/e2ee.md).
 enabled = true            # false: nobody can make or convert an encrypted workspace
 new_workspaces = "ask"    # or "encrypted", or "standard"
 server_ai = true          # whether owners may let the server's AI read pages when asked
-agent_devices = true      # whether people may add agent devices
 ```
 
 | Key | Default | |
@@ -21,7 +20,6 @@ agent_devices = true      # whether people may add agent devices
 | `enabled` | `true` | Off, nobody can make an encrypted workspace or convert one. Those that exist keep working. |
 | `new_workspaces` | `"ask"` | What a new workspace is: `"ask"` lets each person choose, `"encrypted"` or `"standard"` decides for everyone |
 | `server_ai` | `true` | Owners of an encrypted workspace may turn on **Let your server's AI read pages when asked**. Off removes the option. |
-| `agent_devices` | `true` | People may add [agent devices](agents.md#agent-devices). Off turns them off for the whole server. |
 
 ## What you can and can't do
 
@@ -47,7 +45,7 @@ full list, and what encryption doesn't protect against.
 |---|---|
 | Search | On the members' devices. The server builds no index. |
 | Ask, search by meaning, meeting notes | On the devices, with models kept on them; or, if an owner allows it, through the server's or account models one request at a time, with nothing kept |
-| Agents | Through the server's `/mcp` with a [token that carries the workspace's key](agents.md#encrypted-workspaces-through-mcp), made in the app; or an [agent device](agents.md#agent-devices), or the desktop app's local MCP |
+| Agents | Through the server's `/mcp` with a [token that carries the workspace's key](agents.md#encrypted-workspaces-through-mcp), made in the app, or the desktop app's local MCP |
 | Publish to web | The editor's device uploads a readable copy of each published page |
 | Analytics | Off unless an owner turns it on |
 

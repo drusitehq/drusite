@@ -32,7 +32,7 @@
     { id: "markdown", label: "Markdown folder", icon: "folder-sync", group: "Notes", desc: "Your pages as Markdown files on this computer." },
     { id: "import", label: "Import", icon: "folder-input", group: "Notes", desc: "Bring in notes from Notion, or a folder of Markdown notes." },
     { id: "ai", label: "AI", icon: "sparkles", group: "Connections", desc: "Models that answer questions about your notes." },
-    { id: "agents", label: "Agents", icon: "bot", group: "Connections", desc: "Agents such as Claude Code that work with your notes." },
+    { id: "agents", label: "Agents", icon: "bot", group: "Connections", desc: "Agents that work with your notes over MCP." },
     { id: "about", label: "About", icon: "info", group: "Drusite", desc: "This app's version, your server's, and updates." },
   ];
 </script>
@@ -389,7 +389,6 @@
         <Ai {client} {onerror} />
       {:else if current === "agents"}
         <Agents {client} {server} {onerror} />
-        {#await import("./security/AgentDevices.svelte") then { default: AgentDevices }}<AgentDevices {client} {onerror} />{/await}
       {:else if current === "about"}
         {#await import("./About.svelte") then { default: About }}<About {client} {account} />{/await}
       {/if}

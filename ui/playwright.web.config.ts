@@ -18,6 +18,7 @@ export default defineConfig({
   // Specs that read the in-memory core's own state, or fake a server with it, stay with it.
   testIgnore: [
     "agents.spec.ts",
+    "agent-tokens.spec.ts",
     "ai.spec.ts",
     "ask.spec.ts",
     "ask-panel.spec.ts",

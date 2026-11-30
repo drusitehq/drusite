@@ -83,7 +83,7 @@
               nothing written after can be read with yours.
             </li>
           {/if}
-          <li>Signed out everywhere, with your agents and agent devices. Your AI providers, Ask chats and keys are deleted.</li>
+          <li>Signed out everywhere, with your agents and their tokens. Your AI providers, Ask chats and keys are deleted.</li>
           <li>Notes already on your devices stay there until you sign out or remove the app. Export anything you want first.</li>
         </ul>
         <label class="set-label" for="confirm-email">Type {email} to confirm</label>

@@ -39,7 +39,6 @@ key (when someone is removed), its tokens get the new key once a 1.2 device next
 | Linux | `.AppImage`; `.deb` (Debian, Ubuntu); `.rpm` (Fedora, openSUSE); `.pkg.tar.zst` (Arch: `sudo pacman -U` it) |
 | Android | `.apk` to install; `.aab` is for Google Play |
 | iOS | TestFlight |
-| Agent device | `drusite-agent-<version>-<target>`: Linux (x86_64, arm64), macOS (Apple silicon), Windows; or the image `ghcr.io/pranavajk1/drusite-agent` |
 | Server | the image `ghcr.io/pranavajk1/drusite-server`, and the Helm chart `oci://ghcr.io/pranavajk1/charts/drusite` |
 
 Check the files against `SHA256SUMS`.

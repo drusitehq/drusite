@@ -171,16 +171,8 @@ mod tests {
             )
             .is_err()
         );
-        // Nor is the wrap good for an agent device's purpose.
-        assert!(
-            unwrap_key(
-                &real.encryption,
-                WrapPurpose::ContainerToAgentDevice,
-                &ctx,
-                &w
-            )
-            .is_err()
-        );
+        // Nor is the wrap good for another purpose.
+        assert!(unwrap_key(&real.encryption, WrapPurpose::ContainerToMember, &ctx, &w).is_err());
     }
 
     #[test]

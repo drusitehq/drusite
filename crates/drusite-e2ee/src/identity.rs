@@ -348,7 +348,8 @@ pub struct DeviceCertificate {
     pub encryption: EncryptionPublic,
     /// Unix milliseconds.
     pub created_ms: u64,
-    /// An agent device (§6.4 of the plan) holds keys only for what it was given.
+    /// An agent token's certificate (docs/security/e2ee.md §6.9), not a device's: it holds keys
+    /// only for what it was given, never the account's root key.
     pub agent: bool,
 }
 

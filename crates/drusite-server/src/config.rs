@@ -147,10 +147,11 @@ pub struct E2eeConfig {
     /// set; off removes the option.
     #[serde(default = "yes")]
     pub server_ai: bool,
-    /// People may add agent devices (docs/phase11.md §6.4): headless Drusite processes that hold
-    /// keys for what they're given and serve MCP for encrypted workspaces. On unless set.
-    #[serde(default = "yes")]
-    pub agent_devices: bool,
+    /// Read and ignored, so a config written for 1.2.0 still loads: what it turned on was
+    /// removed in 1.2.1.
+    #[serde(default, rename = "agent_devices")]
+    #[schemars(skip)]
+    pub retired_agent_devices: Option<bool>,
 }
 
 /// What new workspaces are (docs/phase11.md §2).
@@ -171,7 +172,7 @@ impl Default for E2eeConfig {
             enabled: true,
             new_workspaces: NewWorkspaces::Ask,
             server_ai: true,
-            agent_devices: true,
+            retired_agent_devices: None,
         }
     }
 }

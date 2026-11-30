@@ -2,7 +2,7 @@
 <!--
   Workspace settings → General → End-to-end encryption (docs/phase11.md §8): an owner turns it on
   for a standard workspace, or off again. Before, what changes: agents connected through the
-  server (and an agent device to serve them instead), members without keys, backups. After, the
+  server (a token made in Settings → Agents brings them back), members without keys, backups. After, the
   progress, as every device converts its part.
 -->
 <script lang="ts">
@@ -28,8 +28,6 @@
   let here = $state<WorkspaceInfo | null>(null);
   let status = $state<Status | null>(null);
   let asking = $state<"on" | "off" | null>(null);
-  let devices = $state<{ id: string; name: string; address: string | null }[]>([]);
-  let device = $state("");
   let busy = $state(false);
   const stop = new AbortController();
 
@@ -48,16 +46,14 @@
   });
   onDestroy(() => stop.abort());
 
-  async function ask(way: "on" | "off") {
+  function ask(way: "on" | "off") {
     asking = way;
-    if (way === "on")
-      devices = await client.api<{ id: string; name: string; address: string | null }[]>("GET", "api/v1/account/agent-devices").catch(() => []);
   }
 
   async function go() {
     busy = true;
     try {
-      await client.e2ee({ type: "setEncryption", on: asking === "on", agentDevice: device || null }, "done");
+      await client.e2ee({ type: "setEncryption", on: asking === "on" }, "done");
       asking = null;
       await load();
     } catch (e) {
@@ -85,7 +81,7 @@
         <p class="set-desc">{status.treesLeft} private or shared pages are waiting for their people's devices.</p>
       {/if}
     {:else if status.encryption === "encrypted"}
-      <p class="set-desc">On. Only your devices, the people you share with, and agent devices you add can read this workspace.</p>
+      <p class="set-desc">On. Only your devices, the people you share with, and agent tokens you make can read this workspace.</p>
       {#if here.role === "owner" && client.web}<p class="set-desc">{browserOnly}</p>
       {:else if here.role === "owner"}<button class="btn ghost" onclick={() => ask("off")}>Turn off end-to-end encryption</button>{/if}
     {:else}
@@ -110,15 +106,10 @@
               .map((a) => a.name)
               .join(", ")}.
           </p>
-          {#if devices.length}
-            <label class="set-label" for="serve-agents">Serve them from an agent device</label>
-            <select id="serve-agents" class="input" bind:value={device}>
-              <option value="">No: they lose access to it</option>
-              {#each devices.filter((d) => d.address) as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
-            </select>
-          {:else}
-            <p class="set-desc">To keep them, add an agent device first (Settings → Agents).</p>
-          {/if}
+          <p class="set-desc">
+            They lose access to it. To give one access again, create a token for it in Settings → Agents once encryption is on: the
+            token carries the workspace's key.
+          </p>
         {/if}
         {#if status.withoutKeys.length}
           <p class="set-desc">

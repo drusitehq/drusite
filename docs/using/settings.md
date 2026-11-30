@@ -21,12 +21,12 @@ Settings belong to one of four places, and that decides who changes them and whe
 | Your server, signing out, deleting your account | Your account | Settings → Account & sync |
 | Your keys, recovery key and devices for encrypted workspaces | Your account | Settings → Security |
 | AI providers you add to your account, and which model each feature starts with | Your account | Settings → AI |
-| Agents connected through your server (tokens, and what each may do), and agent devices | Your account | Settings → Agents |
+| Agents connected through your server (tokens, and what each may do) | Your account | Settings → Agents |
 | Journal: where entries go, the template, the week's first day, whether Ask reads it | The workspace's journal, synced | Settings → Journal |
 | Name and icon | The workspace | Settings → General |
 | End-to-end encryption, on or off | The workspace | Settings → General |
 | Letting the server's AI read pages when asked (encrypted workspaces) | The workspace | Settings → AI |
-| Allowing agent devices, analytics | The workspace | Settings → AI |
+| Analytics | The workspace | Settings → AI |
 | Invite link, whether editors can invite, whether pages can be shared with guests | The workspace | Settings → Members |
 | AI providers offered to everyone, sign-in methods, who can make accounts, encryption features | The server | [Its config](../reference/config.md) |
 
@@ -40,7 +40,7 @@ Whoever runs your server can, in its config:
 - choose the sign-in methods, and who can make an account;
 - offer AI providers and models to everyone, and allow or stop people adding their own;
 - turn features off for everyone: guests, publishing, analytics, agents, encrypted workspaces,
-  the server's AI in encrypted workspaces, agent devices;
+  the server's AI in encrypted workspaces;
 - decide whether new workspaces are encrypted, standard, or each person's choice.
 
 The apps show what the server offers. When something is off, the place you'd find it says so.

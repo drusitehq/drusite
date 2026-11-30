@@ -579,10 +579,9 @@ encrypted?: boolean } |
 /**
  *  Turns end-to-end encryption on for the open workspace (owners; docs/phase11.md §8), or
  *  off. Every device then converts its part in the background; `GET ws/encryption` says
- *  where it's up to. `agent_device` serves the workspace's agents from then on. Through the
- *  server; answered with [`Response::Done`].
+ *  where it's up to. Through the server; answered with [`Response::Done`].
  */
-{ type: "setEncryption"; on: boolean; agentDevice?: string | null } | 
+{ type: "setEncryption"; on: boolean } | 
 /**
  *  Opens another workspace: [`Event::WorkspaceChanged`] follows, at once for one on this
  *  device, once it arrives for one only on the server.

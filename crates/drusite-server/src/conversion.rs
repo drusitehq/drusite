@@ -12,7 +12,7 @@
 //! drops what it no longer needs.
 //!
 //! - `GET /api/v1/workspaces/{ws}/encryption`: where it's up to.
-//! - `POST /api/v1/workspaces/{ws}/encryption` `{to, keys, agentDevice}`: an owner starts it.
+//! - `POST /api/v1/workspaces/{ws}/encryption` `{to, keys}`: an owner starts it.
 //! - `POST /api/v1/workspaces/{ws}/encryption/documents` `{docs}`: a device's converted
 //!   documents.
 
@@ -195,8 +195,6 @@ struct Start {
     to: To,
     /// Turning it on: the workspace's first key, wrapped to the owner who starts it.
     keys: Vec<drusite_proto::ContainerKey>,
-    /// Turning it on: the owner's agent device that serves the workspace's agents from now on.
-    agent_device: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -229,7 +227,6 @@ async fn start(
                 user: Vec::new(),
             })
             .collect(),
-        agent_device: serde_json::from_value(body["agentDevice"].clone()).ok(),
     };
     if !state.config().e2ee.enabled {
         return Err(AuthError::Forbidden(
@@ -237,11 +234,7 @@ async fn start(
             "this server doesn't offer end-to-end encryption",
         ));
     }
-    if !auth.can_write()
-        || crate::agent_devices::scope_of(&state, auth.grant.0)
-            .await?
-            .is_some()
-    {
+    if !auth.can_write() {
         return Err(AuthError::Forbidden(
             "read_only",
             "this sign-in can't change workspaces",
@@ -286,9 +279,6 @@ async fn start(
             .execute(&mut *tx)
             .await
             .map_err(internal)?;
-            if let Some(device) = body.agent_device {
-                move_agents(&state, &mut tx, auth.user, ws, device).await?;
-            }
         }
         (To::Standard, true, None) => {
             sqlx::query("UPDATE workspaces SET converting = 'decrypting' WHERE id = $1")
@@ -323,53 +313,6 @@ async fn start(
     tracing::info!(%ws, to = ?body.to, "workspace conversion started");
     crate::sync::keywork::nudge(&state, ws).await;
     Ok(Json(serde_json::json!({ "status": "started" })))
-}
-
-/// The owner's agents on this server's `/mcp` that reach only this workspace move to their agent
-/// device, with no new sign-in; the agent device is given the workspace (§8.1).
-async fn move_agents(
-    state: &AppState,
-    conn: &mut PgConnection,
-    user: UserId,
-    ws: Uuid,
-    device: Uuid,
-) -> Result<(), AuthError> {
-    let address: Option<Option<String>> = sqlx::query_scalar(
-        "UPDATE agent_devices SET workspaces = array_append(array_remove(workspaces, $3), $3)
-         WHERE id = $1 AND user_id = $2 AND grant_id IS NOT NULL
-         RETURNING address",
-    )
-    .bind(device)
-    .bind(user.as_uuid())
-    .bind(ws)
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(internal)?;
-    let Some(address) = address else {
-        return Err(AuthError::bad(
-            "no_agent_device",
-            "that isn't one of your agent devices",
-        ));
-    };
-    let Some(address) = address else {
-        return Err(AuthError::bad(
-            "agent_device_not_running",
-            "that agent device hasn't started yet: run it, then turn encryption on",
-        ));
-    };
-    sqlx::query(
-        "UPDATE oauth_grants SET resource = $3
-         WHERE user_id = $1 AND revoked_at IS NULL AND resource = $2
-           AND access->'workspaces' = jsonb_build_array($4::text)",
-    )
-    .bind(user.as_uuid())
-    .bind(crate::auth::oauth::mcp_resource(state))
-    .bind(&address)
-    .bind(ws.to_string())
-    .execute(&mut *conn)
-    .await
-    .map_err(internal)?;
-    Ok(())
 }
 
 #[derive(Debug, Deserialize)]
@@ -454,11 +397,7 @@ async fn documents(
     Path(ws): Path<Uuid>,
     Json(batch): Json<Batch>,
 ) -> Result<Json<BatchDone>, AuthError> {
-    if !auth.can_write()
-        || crate::agent_devices::scope_of(&state, auth.grant.0)
-            .await?
-            .is_some()
-    {
+    if !auth.can_write() {
         return Err(AuthError::Forbidden(
             "read_only",
             "this sign-in can't change notes",

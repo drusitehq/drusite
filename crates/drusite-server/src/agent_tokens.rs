@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
-use axum::routing::{get, patch};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -61,6 +61,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/agent-tokens", get(list).post(make))
         .route("/api/v1/agent-tokens/{id}", patch(change).delete(revoke))
+        .route("/api/v1/agent-tokens/{id}/rotate", post(rotate))
 }
 
 fn internal(e: impl std::fmt::Display) -> AuthError {
@@ -865,6 +866,9 @@ struct NewToken {
     workspaces: Vec<Uuid>,
     /// BLAKE3 of the token's text, which is how it's looked up. The token never comes here.
     token_hash: B64,
+    /// Its last few characters, to tell it apart in lists.
+    #[serde(default)]
+    token_hint: String,
     /// For encrypted workspaces: the token's certificate, by its person's account key at
     /// `account_version`, and each one's current key wrapped to it.
     #[serde(default)]
@@ -888,23 +892,206 @@ fn ms(t: OffsetDateTime) -> i64 {
     i64::try_from(t.unix_timestamp_nanos() / 1_000_000).unwrap_or(i64::MAX)
 }
 
-/// Refuses an agent (a token or an agent device) asking to manage agents: only the person's own
-/// devices may.
-async fn a_persons_device(state: &AppState, auth: &Authenticated) -> Result<(), AuthError> {
-    if crate::agent_devices::scope_of(state, auth.grant.0)
-        .await?
-        .is_some()
-    {
-        return Err(AuthError::Forbidden(
-            "agent_device",
-            "an agent device can't manage agents",
-        ));
-    }
+/// Refuses an agent asking to manage agents: only the person's own devices may.
+async fn a_persons_device(auth: &Authenticated) -> Result<(), AuthError> {
     if !auth.can_write() {
         return Err(AuthError::Forbidden(
             "read_only",
             "this sign-in can only read",
         ));
+    }
+    Ok(())
+}
+
+/// A token's secret parts as the app sends them: its ID, its hash, and for encrypted workspaces
+/// its certificate and each one's key wrapped to it.
+struct Keyed<'a> {
+    id: Uuid,
+    token_hash: &'a [u8],
+    token_hint: &'a str,
+    certificate: Option<&'a [u8]>,
+    account_version: u32,
+    keys: &'a [SealedKey],
+}
+
+/// What a token entry is, apart from its secret: kept as it is when the token is rotated.
+struct Entry {
+    name: String,
+    access: drusite_mcp::Access,
+    until: OffsetDateTime,
+    created: OffsetDateTime,
+}
+
+/// Checks a token's keys for the `encrypted` workspaces it may use: a certificate by this
+/// person's current account key, for this token, and a wrap of each one's current key, which
+/// they hold.
+async fn check_keys(
+    tx: &mut PgConnection,
+    me: Uuid,
+    body: &Keyed<'_>,
+    encrypted: &[Uuid],
+) -> Result<(), AuthError> {
+    if body.token_hash.len() != 32 {
+        return Err(AuthError::bad("bad_token", "that isn't a token's hash"));
+    }
+    if body.token_hint.len() > 4
+        || !body
+            .token_hint
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(AuthError::bad(
+            "bad_token",
+            "a token's hint is at most its last 4 characters",
+        ));
+    }
+    if encrypted.is_empty() {
+        return Ok(());
+    }
+    let cert = body
+        .certificate
+        .ok_or_else(|| AuthError::bad("no_keys", "an encrypted workspace's token needs its key"))?;
+    let version = i32::try_from(body.account_version)
+        .map_err(|_| AuthError::bad("bad_keys", "no such key version"))?;
+    let signing: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT signing_public FROM e2ee_account_keys WHERE user_id = $1 AND version = $2
+           AND version = (SELECT max(version) FROM e2ee_account_keys WHERE user_id = $1)",
+    )
+    .bind(me)
+    .bind(version)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(internal)?;
+    let signing: [u8; 32] = signing
+        .and_then(|s| s.try_into().ok())
+        .ok_or_else(|| AuthError::bad("bad_keys", "that isn't your account's current key"))?;
+    let checked = DeviceCertificate::verify(cert, &SigningPublic(signing))
+        .map_err(|_| AuthError::bad("bad_keys", "the token's certificate doesn't verify"))?;
+    if checked.user != *me.as_bytes()
+        || checked.device != *body.id.as_bytes()
+        || !checked.agent
+        || checked.account_version != body.account_version
+    {
+        return Err(AuthError::bad(
+            "bad_keys",
+            "the certificate isn't this token's",
+        ));
+    }
+    for ws in encrypted {
+        let Some(k) = body.keys.iter().find(|k| k.workspace == *ws) else {
+            return Err(AuthError::bad(
+                "no_keys",
+                "a chosen encrypted workspace has no key",
+            ));
+        };
+        if k.container != *ws || k.wrapped.0.len() != WRAPPED_LEN {
+            return Err(AuthError::bad("bad_keys", "that isn't the workspace's key"));
+        }
+        let current: Option<i32> = sqlx::query_scalar(
+            "SELECT max(epoch) FROM e2ee_container_epochs WHERE container = $1 AND workspace_id = $1",
+        )
+        .bind(ws)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+        let holds: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM e2ee_container_keys
+                            WHERE container = $1 AND epoch = $2 AND user_id = $3)",
+        )
+        .bind(ws)
+        .bind(current)
+        .bind(me)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+        if current.and_then(|c| u32::try_from(c).ok()) != Some(k.epoch) || !holds {
+            return Err(AuthError::bad(
+                "stale_key",
+                "the workspace's key changed; try again once this device has the new one",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Stores a checked token: its grant, its hash, and for encrypted workspaces its certificate and
+/// wraps. Inside the caller's transaction.
+async fn insert(
+    state: &AppState,
+    tx: &mut PgConnection,
+    auth: &Authenticated,
+    body: &Keyed<'_>,
+    entry: &Entry,
+    encrypted: &[Uuid],
+) -> Result<(), AuthError> {
+    let me = *auth.user.as_uuid();
+    sqlx::query(
+        "INSERT INTO oauth_grants (id, user_id, client_id, scope, dpop_jkt, auth_method,
+             device_name, idle_expires_at, absolute_expires_at, resource, access, client_name,
+             created_at, token_hint)
+         VALUES ($1, $2, $3, $4, NULL,
+                 (SELECT auth_method FROM oauth_grants WHERE id = $9), '', $5, $5, $6, $7, $8, $10,
+                 $11)",
+    )
+    .bind(body.id)
+    .bind(me)
+    .bind(TOKEN_CLIENT)
+    .bind(scope_of(&entry.access))
+    .bind(entry.until)
+    .bind(crate::auth::oauth::mcp_resource(state))
+    .bind(serde_json::to_value(&entry.access).map_err(internal)?)
+    .bind(&entry.name)
+    .bind(auth.grant.0)
+    .bind(entry.created)
+    .bind(body.token_hint)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| match e {
+        sqlx::Error::Database(d) if d.is_unique_violation() => {
+            AuthError::bad("taken", "that token ID is taken")
+        }
+        other => internal(other),
+    })?;
+    sqlx::query("INSERT INTO access_tokens (token_hash, grant_id, expires_at) VALUES ($1, $2, $3)")
+        .bind(body.token_hash)
+        .bind(body.id)
+        .bind(entry.until)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    if encrypted.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO e2ee_token_certificates (grant_id, user_id, version, certificate, made_by)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(body.id)
+    .bind(me)
+    .bind(i32::try_from(body.account_version).unwrap_or_default())
+    .bind(body.certificate)
+    .bind(auth.grant.0)
+    .execute(&mut *tx)
+    .await
+    .map_err(internal)?;
+    for k in body
+        .keys
+        .iter()
+        .filter(|k| encrypted.contains(&k.workspace))
+    {
+        sqlx::query(
+            "INSERT INTO e2ee_token_keys (grant_id, workspace_id, container, epoch, wrapped, wrapped_by)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(body.id)
+        .bind(k.workspace)
+        .bind(k.container)
+        .bind(i32::try_from(k.epoch).unwrap_or_default())
+        .bind(&k.wrapped.0)
+        .bind(auth.grant.0)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
     }
     Ok(())
 }
@@ -917,7 +1104,7 @@ async fn make(
     auth: Authenticated,
     Json(body): Json<NewToken>,
 ) -> Result<Json<Made>, AuthError> {
-    a_persons_device(&state, &auth).await?;
+    a_persons_device(&auth).await?;
     let agents = &state.config().agents;
     if !agents.enabled {
         return Err(AuthError::bad(
@@ -937,9 +1124,6 @@ async fn make(
             "bad_days",
             format!("a token lasts from 1 to {} days", agents.max_token_days),
         ));
-    }
-    if body.token_hash.0.len() != 32 {
-        return Err(AuthError::bad("bad_token", "that isn't a token's hash"));
     }
     let user = auth.user;
     let me = *user.as_uuid();
@@ -969,73 +1153,15 @@ async fn make(
         ));
     }
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    // The token's keys, for encrypted workspaces: a certificate by this person's account key, for
-    // this token, and a wrap of each encrypted workspace's current key, which they hold.
-    if !encrypted.is_empty() {
-        let cert = body.certificate.as_ref().ok_or_else(|| {
-            AuthError::bad("no_keys", "an encrypted workspace's token needs its key")
-        })?;
-        let version = i32::try_from(body.account_version)
-            .map_err(|_| AuthError::bad("bad_keys", "no such key version"))?;
-        let signing: Option<Vec<u8>> = sqlx::query_scalar(
-            "SELECT signing_public FROM e2ee_account_keys WHERE user_id = $1 AND version = $2
-               AND version = (SELECT max(version) FROM e2ee_account_keys WHERE user_id = $1)",
-        )
-        .bind(me)
-        .bind(version)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(internal)?;
-        let signing: [u8; 32] = signing
-            .and_then(|s| s.try_into().ok())
-            .ok_or_else(|| AuthError::bad("bad_keys", "that isn't your account's current key"))?;
-        let checked = DeviceCertificate::verify(&cert.0, &SigningPublic(signing))
-            .map_err(|_| AuthError::bad("bad_keys", "the token's certificate doesn't verify"))?;
-        if checked.user != *me.as_bytes()
-            || checked.device != *body.id.as_bytes()
-            || !checked.agent
-            || checked.account_version != body.account_version
-        {
-            return Err(AuthError::bad(
-                "bad_keys",
-                "the certificate isn't this token's",
-            ));
-        }
-        for ws in &encrypted {
-            let Some(k) = body.keys.iter().find(|k| k.workspace == *ws) else {
-                return Err(AuthError::bad(
-                    "no_keys",
-                    "a chosen encrypted workspace has no key",
-                ));
-            };
-            if k.container != *ws || k.wrapped.0.len() != WRAPPED_LEN {
-                return Err(AuthError::bad("bad_keys", "that isn't the workspace's key"));
-            }
-            let current: Option<i32> = sqlx::query_scalar(
-                "SELECT max(epoch) FROM e2ee_container_epochs WHERE container = $1 AND workspace_id = $1",
-            )
-            .bind(ws)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(internal)?;
-            let holds: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM e2ee_container_keys
-                                WHERE container = $1 AND epoch = $2 AND user_id = $3)",
-            )
-            .bind(ws)
-            .bind(current)
-            .bind(me)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(internal)?;
-            if current.and_then(|c| u32::try_from(c).ok()) != Some(k.epoch) || !holds {
-                return Err(AuthError::bad(
-                    "stale_key",
-                    "the workspace's key changed; try again once this device has the new one",
-                ));
-            }
-        }
-    }
+    let keyed = Keyed {
+        id: body.id,
+        token_hash: &body.token_hash.0,
+        token_hint: &body.token_hint,
+        certificate: body.certificate.as_ref().map(|c| c.0.as_slice()),
+        account_version: body.account_version,
+        keys: &body.keys,
+    };
+    check_keys(&mut tx, me, &keyed, &encrypted).await?;
     let access = drusite_mcp::Access {
         write: body.write,
         journal: body.write && body.journal,
@@ -1050,69 +1176,20 @@ async fn make(
         ),
     };
     let until = OffsetDateTime::now_utc() + Duration::days(i64::from(body.days));
-    sqlx::query(
-        "INSERT INTO oauth_grants (id, user_id, client_id, scope, dpop_jkt, auth_method,
-             device_name, idle_expires_at, absolute_expires_at, resource, access, client_name)
-         VALUES ($1, $2, $3, $4, NULL,
-                 (SELECT auth_method FROM oauth_grants WHERE id = $9), '', $5, $5, $6, $7, $8)",
+    insert(
+        &state,
+        &mut tx,
+        &auth,
+        &keyed,
+        &Entry {
+            name: name.chars().take(100).collect(),
+            access,
+            until,
+            created: OffsetDateTime::now_utc(),
+        },
+        &encrypted,
     )
-    .bind(body.id)
-    .bind(me)
-    .bind(TOKEN_CLIENT)
-    .bind(scope_of(&access))
-    .bind(until)
-    .bind(crate::auth::oauth::mcp_resource(&state))
-    .bind(serde_json::to_value(&access).map_err(internal)?)
-    .bind(name.chars().take(100).collect::<String>())
-    .bind(auth.grant.0)
-    .execute(&mut *tx)
-    .await
-    .map_err(|e| match e {
-        sqlx::Error::Database(d) if d.is_unique_violation() => {
-            AuthError::bad("taken", "that token ID is taken")
-        }
-        other => internal(other),
-    })?;
-    sqlx::query("INSERT INTO access_tokens (token_hash, grant_id, expires_at) VALUES ($1, $2, $3)")
-        .bind(&body.token_hash.0)
-        .bind(body.id)
-        .bind(until)
-        .execute(&mut *tx)
-        .await
-        .map_err(internal)?;
-    if !encrypted.is_empty() {
-        sqlx::query(
-            "INSERT INTO e2ee_token_certificates (grant_id, user_id, version, certificate, made_by)
-             VALUES ($1, $2, $3, $4, $5)",
-        )
-        .bind(body.id)
-        .bind(me)
-        .bind(i32::try_from(body.account_version).unwrap_or_default())
-        .bind(body.certificate.as_ref().map(|c| c.0.clone()))
-        .bind(auth.grant.0)
-        .execute(&mut *tx)
-        .await
-        .map_err(internal)?;
-        for k in body
-            .keys
-            .iter()
-            .filter(|k| encrypted.contains(&k.workspace))
-        {
-            sqlx::query(
-                "INSERT INTO e2ee_token_keys (grant_id, workspace_id, container, epoch, wrapped, wrapped_by)
-                 VALUES ($1, $2, $3, $4, $5, $6)",
-            )
-            .bind(body.id)
-            .bind(k.workspace)
-            .bind(k.container)
-            .bind(i32::try_from(k.epoch).unwrap_or_default())
-            .bind(&k.wrapped.0)
-            .bind(auth.grant.0)
-            .execute(&mut *tx)
-            .await
-            .map_err(internal)?;
-        }
-    }
+    .await?;
     tx.commit().await.map_err(internal)?;
     tracing::info!(grant = %body.id, %user, encrypted = encrypted.len(), "agent token made");
     for ws in &encrypted {
@@ -1145,9 +1222,13 @@ struct AgentView {
     access: drusite_mcp::Access,
     /// The encrypted workspaces it holds a key of.
     encrypted_workspaces: Vec<Uuid>,
+    /// A token's last few characters, as the app sent them; empty if not known.
+    token_hint: String,
     created_at: i64,
     last_used_at: Option<i64>,
     expires_at: i64,
+    /// It ran out (it's listed until it's swept, so the person sees why it stopped).
+    expired: bool,
 }
 
 type AgentRow = (
@@ -1159,9 +1240,11 @@ type AgentRow = (
     Option<OffsetDateTime>,
     OffsetDateTime,
     Vec<Uuid>,
+    String,
 );
 
-/// `GET /api/v1/agent-tokens`: the person's live agents through this server.
+/// `GET /api/v1/agent-tokens`: the person's agents through this server that aren't revoked,
+/// those that ran out too.
 async fn list(
     State(state): State<AppState>,
     auth: Authenticated,
@@ -1171,10 +1254,10 @@ async fn list(
         "SELECT g.id, g.client_name, g.client_id, g.access, g.created_at, g.last_used_at,
                 g.absolute_expires_at,
                 coalesce((SELECT array_agg(DISTINCT k.workspace_id) FROM e2ee_token_keys k
-                          WHERE k.grant_id = g.id), '{}')
+                          WHERE k.grant_id = g.id), '{}'),
+                g.token_hint
          FROM oauth_grants g
          WHERE g.user_id = $1 AND g.resource = $2 AND g.revoked_at IS NULL
-           AND g.absolute_expires_at > now()
          ORDER BY g.created_at DESC",
     )
     .bind(auth.user.as_uuid())
@@ -1186,7 +1269,7 @@ async fn list(
     Ok(Json(
         rows.into_iter()
             .map(
-                |(id, name, client, access, created, used, expires, keyed)| AgentView {
+                |(id, name, client, access, created, used, expires, keyed, hint)| AgentView {
                     id,
                     name,
                     kind: if client == TOKEN_CLIENT {
@@ -1198,9 +1281,11 @@ async fn list(
                         .and_then(|a| serde_json::from_value(a).ok())
                         .unwrap_or_else(drusite_mcp::Access::read_only),
                     encrypted_workspaces: keyed,
+                    token_hint: hint,
                     created_at: ms(created),
                     last_used_at: used.map(ms),
                     expires_at: ms(expires),
+                    expired: expires <= OffsetDateTime::now_utc(),
                 },
             )
             .collect(),
@@ -1227,7 +1312,7 @@ async fn change(
     Path(id): Path<Uuid>,
     Json(body): Json<Permissions>,
 ) -> Result<Json<drusite_mcp::Access>, AuthError> {
-    a_persons_device(&state, &auth).await?;
+    a_persons_device(&auth).await?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
     let current: Option<Option<serde_json::Value>> = sqlx::query_scalar(
         "SELECT access FROM oauth_grants
@@ -1267,7 +1352,7 @@ async fn revoke(
     auth: Authenticated,
     Path(id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
-    a_persons_device(&state, &auth).await?;
+    a_persons_device(&auth).await?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
     let theirs: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM oauth_grants WHERE id = $1 AND user_id = $2 AND resource = $3)",
@@ -1285,6 +1370,143 @@ async fn revoke(
     crate::auth::tokens::revoke_grant(&state, crate::auth::tokens::GrantId(id), "disconnected")
         .await?;
     Ok(Json(serde_json::json!({ "status": "revoked" })))
+}
+
+/// A new secret for a token, as the app made it: its new ID and hash, and for encrypted
+/// workspaces its new certificate and keys.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Rotation {
+    id: Uuid,
+    token_hash: B64,
+    #[serde(default)]
+    token_hint: String,
+    #[serde(default)]
+    certificate: Option<B64>,
+    #[serde(default)]
+    account_version: u32,
+    #[serde(default)]
+    keys: Vec<SealedKey>,
+}
+
+/// `POST /api/v1/agent-tokens/{id}/rotate`: a new secret for one of the person's tokens. The
+/// entry keeps its name, what it may do, its workspaces, when it was made and when it runs out;
+/// the old secret stops working in the same transaction. For an end-to-end encrypted workspace
+/// the app made new key pairs, a new certificate and new wraps, as for a new token, and the old
+/// token's wraps go and the workspace's key is due to be replaced, as when one is disconnected:
+/// whoever copied the old secret can't read what's written after.
+async fn rotate(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Path(old): Path<Uuid>,
+    Json(body): Json<Rotation>,
+) -> Result<Json<Made>, AuthError> {
+    a_persons_device(&auth).await?;
+    if !state.config().agents.enabled {
+        return Err(AuthError::bad(
+            "agents_off",
+            "agents can't connect to this server",
+        ));
+    }
+    let me = *auth.user.as_uuid();
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    let row: Option<(
+        String,
+        Option<serde_json::Value>,
+        OffsetDateTime,
+        OffsetDateTime,
+    )> = sqlx::query_as(
+        "SELECT client_name, access, created_at, absolute_expires_at FROM oauth_grants
+             WHERE id = $1 AND user_id = $2 AND resource = $3 AND client_id = $4
+               AND revoked_at IS NULL AND absolute_expires_at > now()
+             FOR UPDATE",
+    )
+    .bind(old)
+    .bind(me)
+    .bind(crate::auth::oauth::mcp_resource(&state))
+    .bind(TOKEN_CLIENT)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(internal)?;
+    let Some((name, access, created, until)) = row else {
+        // An agent that signed in in a browser has no secret here to replace.
+        return Err(AuthError::NotFound);
+    };
+    let access: drusite_mcp::Access = access
+        .and_then(|a| serde_json::from_value(a).ok())
+        .unwrap_or_else(drusite_mcp::Access::read_only);
+    // The new secret carries the keys the old one did: of the encrypted workspaces it held a key
+    // of (and is still allowed).
+    let named: Vec<Uuid> = access
+        .workspaces
+        .iter()
+        .flatten()
+        .map(|w| *w.as_uuid())
+        .collect();
+    let encrypted: Vec<Uuid> =
+        sqlx::query_scalar("SELECT DISTINCT workspace_id FROM e2ee_token_keys WHERE grant_id = $1")
+            .bind(old)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .filter(|w| named.contains(w))
+            .collect();
+    let keyed = Keyed {
+        id: body.id,
+        token_hash: &body.token_hash.0,
+        token_hint: &body.token_hint,
+        certificate: body.certificate.as_ref().map(|c| c.0.as_slice()),
+        account_version: body.account_version,
+        keys: &body.keys,
+    };
+    check_keys(&mut tx, me, &keyed, &encrypted).await?;
+    insert(
+        &state,
+        &mut tx,
+        &auth,
+        &keyed,
+        &Entry {
+            name,
+            access,
+            until,
+            created,
+        },
+        &encrypted,
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE oauth_grants SET revoked_at = now(), revoked_reason = 'rotated'
+         WHERE id = $1 AND revoked_at IS NULL",
+    )
+    .bind(old)
+    .execute(&mut *tx)
+    .await
+    .map_err(internal)?;
+    for sql in [
+        "DELETE FROM access_tokens WHERE grant_id = $1",
+        "DELETE FROM refresh_tokens WHERE grant_id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(old)
+            .execute(&mut *tx)
+            .await
+            .map_err(internal)?;
+    }
+    let mut nudge = forget(&mut tx, old).await.map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    tracing::info!(old = %old, grant = %body.id, encrypted = encrypted.len(), "agent token rotated");
+    nudge.extend(encrypted);
+    nudge.sort_unstable();
+    nudge.dedup();
+    for ws in nudge {
+        crate::sync::keywork::nudge(&state, ws).await;
+    }
+    Ok(Json(Made {
+        id: body.id,
+        mcp_url: crate::auth::oauth::mcp_resource(&state),
+        expires_at: ms(until),
+    }))
 }
 
 /// A token was revoked or ran out: its wraps go at once, and the keys of the workspaces it could

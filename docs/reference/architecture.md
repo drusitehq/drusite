@@ -5,7 +5,7 @@ edits there first. The server is where devices meet, and where the work that nee
 (server search, Ask, meeting jobs, publishing, agents) happens for standard workspaces.
 
 ```text
- ┌──────────── Device (desktop, phone, browser, agent device) ────────────┐
+ ┌──────────────────── Device (desktop, phone, browser) ───────────────────┐
  │  UI (Svelte 5)                                                          │
  │    │  Core API (generated TypeScript types)                             │
  │  drusite-core ── Loro documents ── SQLCipher store (key in the OS)      │
@@ -48,10 +48,9 @@ edits there first. The server is where devices meet, and where the work that nee
 | `drusite-e2ee` | End-to-end encryption's keys and formats, with golden test vectors; no I/O |
 | `drusite-ai` | The AI provider interface and its adapters: chat, embeddings, transcription |
 | `drusite-audio` | Audio decoding and cutting for meeting transcription |
-| `drusite-mcp` | The MCP tools, shared by the server, the desktop app and the agent device |
+| `drusite-mcp` | The MCP tools, shared by the server and the desktop app |
 | `drusite-dpop` | Proof-of-possession tokens (DPoP) for devices |
 | `drusite-server` | The server binary |
-| `drusite-agent` | The agent device (`drusite agent`) |
 | `drusite-app` | The Tauri 2 shell: the Core API over Tauri |
 | `tauri-plugin-drusite` | Platform code: keys in the Keychain or Android's keystore, signing in through the system browser, recording |
 | `drusite-wasm` | The browser adapter: the core as WebAssembly |
@@ -86,5 +85,5 @@ It keeps no state of its own between requests, so it scales out behind a load ba
 For an encrypted workspace, devices seal every document entry and file before it leaves them, and
 the server stores and relays what it can't open, checking signatures and membership but never
 contents. Search, Ask and meetings move to the devices. Agents use the server's `/mcp` with a
-token that carries the workspace's key, opened only for each request, or an agent device. The
+token that carries the workspace's key, opened only for each request. The
 design is in [End-to-end encryption](../security/e2ee.md).

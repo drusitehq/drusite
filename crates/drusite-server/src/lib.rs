@@ -6,7 +6,6 @@
 pub mod access;
 pub mod account;
 pub mod account_deletion;
-pub mod agent_devices;
 pub mod agent_tokens;
 pub mod ai;
 pub mod analytics;

@@ -82,21 +82,12 @@
 </script>
 
 {#if request}
-  <Modal title={request.agent ? "An agent device wants keys" : "A new device wants your keys"} size="sm" onclose={() => deny(false)}>
+  <Modal title="A new device wants your keys" size="sm" onclose={() => deny(false)}>
     <div class="modal-body approval" data-testid="approval">
-      {#if request.agent}
-        <p class="set-desc">
-          <strong>{request.agent.name}</strong>, the agent device you added, asks for the keys of {request.agent.workspaces.length === 1
-            ? "the workspace"
-            : `${request.agent.workspaces.length} workspaces`} you gave it{request.agent.private ? ", with your private pages" : ""}. It never gets
-          your other keys.
-        </p>
-      {:else}
-        <p class="set-desc">
-          <strong>{request.deviceName || "A device"}</strong> signed in to your account and asks for the keys to your encrypted
-          workspaces.
-        </p>
-      {/if}
+      <p class="set-desc">
+        <strong>{request.deviceName || "A device"}</strong> signed in to your account and asks for the keys to your encrypted
+        workspaces.
+      </p>
       {#if code}
         <p class="set-desc">Approve only if it shows this code:</p>
         <p class="approval-code" aria-label="Code">{code.slice(0, 3)} {code.slice(3)}</p>

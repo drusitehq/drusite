@@ -215,25 +215,12 @@ struct DeviceWrap {
     root_wrapped: B64,
 }
 
-/// A container key wrapped to an agent device's own key, as its approver sends it (§6.4).
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AgentKey {
-    container: Uuid,
-    epoch: i32,
-    wrapped: B64,
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Approval {
     certificate: B64,
-    /// A device's root key, wrapped to it. None for an agent device.
-    #[serde(default)]
-    root_wrapped: Option<B64>,
-    /// For an agent device: the container keys it was given.
-    #[serde(default)]
-    agent_keys: Vec<AgentKey>,
+    /// The account's root key, wrapped to the device.
+    root_wrapped: B64,
 }
 
 #[derive(Debug, Serialize)]
@@ -246,15 +233,6 @@ struct DeviceView {
     created_at: String,
     certificate: B64,
     this_device: bool,
-    /// An agent device (§6.4): its name, and the workspaces it reads.
-    agent: Option<AgentView>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AgentView {
-    name: String,
-    workspaces: Vec<Uuid>,
 }
 
 /// A device holding the keys: its grant, name, how it got them, by whom, when, certificate and wrap.
@@ -266,8 +244,6 @@ type DeviceRow = (
     OffsetDateTime,
     Vec<u8>,
     Vec<u8>,
-    Option<String>,
-    Option<Vec<Uuid>>,
 );
 
 async fn get_keys(
@@ -304,9 +280,8 @@ async fn get_keys(
     };
     let devices: Vec<DeviceRow> = sqlx::query_as(
         "SELECT d.grant_id, coalesce(g.device_name, ''), d.how, d.approved_by, d.created_at,
-                    d.certificate, d.root_wrapped, a.name, a.workspaces
+                    d.certificate, d.root_wrapped
              FROM e2ee_device_keys d JOIN oauth_grants g ON g.id = d.grant_id
-             LEFT JOIN agent_devices a ON a.grant_id = d.grant_id
              WHERE d.user_id = $1 AND d.version = $2 AND g.revoked_at IS NULL
              ORDER BY d.created_at",
     )
@@ -332,21 +307,15 @@ async fn get_keys(
         device,
         devices: devices
             .into_iter()
-            .map(
-                |(device, name, how, approved_by, at, cert, _, agent, workspaces)| DeviceView {
-                    device,
-                    name,
-                    how,
-                    approved_by,
-                    created_at: rfc3339(at),
-                    certificate: B64(cert),
-                    this_device: device == me,
-                    agent: agent.map(|name| AgentView {
-                        name,
-                        workspaces: workspaces.unwrap_or_default(),
-                    }),
-                },
-            )
+            .map(|(device, name, how, approved_by, at, cert, _)| DeviceView {
+                device,
+                name,
+                how,
+                approved_by,
+                created_at: rfc3339(at),
+                certificate: B64(cert),
+                this_device: device == me,
+            })
             .collect(),
     };
     Ok(Json(
@@ -430,7 +399,6 @@ async fn post_keys(
     auth: Authenticated,
     Json(body): Json<PostKeys>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
-    not_an_agent(&state, auth.grant.0).await?;
     let user = *auth.user.as_uuid();
     let me = auth.grant.0;
     let account = signing(&body.signing_public.0)?;
@@ -461,20 +429,14 @@ async fn post_keys(
             ));
         }
         let cert = check_certificate(&d.certificate.0, &account, user, body.version, d.device)?;
-        // An agent device holds no root key (§6.4): its new certificate says so, and comes alone.
-        let agent = crate::agent_devices::scope_of(&state, d.device)
-            .await?
-            .is_some();
-        if agent {
-            if !cert.agent || !d.root_wrapped.0.is_empty() {
-                return Err(AuthError::bad(
-                    "bad_devices",
-                    "an agent device gets an agent certificate and no root key",
-                ));
-            }
-        } else {
-            check_wrapped(&d.root_wrapped.0)?;
+        // Agent certificates are for agent tokens only.
+        if cert.agent {
+            return Err(AuthError::bad(
+                "bad_devices",
+                "a device's certificate can't be an agent's",
+            ));
         }
+        check_wrapped(&d.root_wrapped.0)?;
     }
 
     let mut tx = state.db().as_user(auth.user).await?;
@@ -597,7 +559,6 @@ async fn new_recovery(
     auth: Authenticated,
     Json(body): Json<NewRecovery>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
-    not_an_agent(&state, auth.grant.0).await?;
     EncryptionPublic::from_bytes(&body.recovery_public.0)
         .map_err(|_| AuthError::bad("bad_key", "that isn't a recovery key"))?;
     check_wrapped(&body.root_wrapped_recovery.0)?;
@@ -732,43 +693,6 @@ struct ApprovalView {
     approver_certificate: Option<B64>,
     /// Whether this request is this device's own.
     mine: bool,
-    /// From an agent device (§6.4): what it may read, so the approving device wraps only those
-    /// keys.
-    agent: Option<AgentScopeView>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AgentScopeView {
-    name: String,
-    workspaces: Vec<Uuid>,
-    private: bool,
-}
-
-/// Refuses an agent device (§6.4): it can't approve devices or change the account's keys.
-async fn not_an_agent(state: &AppState, grant: Uuid) -> Result<(), AuthError> {
-    if crate::agent_devices::scope_of(state, grant)
-        .await?
-        .is_some()
-    {
-        return Err(AuthError::Forbidden(
-            "agent_device",
-            "an agent device can't do this",
-        ));
-    }
-    Ok(())
-}
-
-/// Says what an agent device asking for keys may read.
-async fn with_agent(state: &AppState, mut view: ApprovalView) -> Result<ApprovalView, AuthError> {
-    view.agent = crate::agent_devices::scope_of(state, view.device)
-        .await?
-        .map(|s| AgentScopeView {
-            name: s.name,
-            workspaces: s.workspaces,
-            private: s.private,
-        });
-    Ok(view)
 }
 
 type ApprovalRow = (
@@ -813,7 +737,6 @@ fn approval_view(r: ApprovalRow, me: Uuid) -> ApprovalView {
         new_nonce: r.10.map(B64),
         approver_certificate: r.12.map(B64),
         mine: r.2 == me,
-        agent: None,
     }
 }
 
@@ -888,7 +811,7 @@ async fn ask_approval(
     .await?;
     let row = one(&mut tx, id, false).await?;
     tx.commit().await?;
-    Ok(Json(with_agent(&state, approval_view(row, me)).await?))
+    Ok(Json(approval_view(row, me)))
 }
 
 /// Requests waiting for this device's answer: only a device that holds the keys sees any.
@@ -896,12 +819,6 @@ async fn list_approvals(
     State(state): State<AppState>,
     auth: Authenticated,
 ) -> Result<Json<Vec<ApprovalView>>, AuthError> {
-    if crate::agent_devices::scope_of(&state, auth.grant.0)
-        .await?
-        .is_some()
-    {
-        return Ok(Json(Vec::new()));
-    }
     let user = *auth.user.as_uuid();
     let me = auth.grant.0;
     let mut tx = state.db().as_user(auth.user).await?;
@@ -925,7 +842,7 @@ async fn list_approvals(
     tx.commit().await?;
     let mut views = Vec::with_capacity(rows.len());
     for r in rows {
-        views.push(with_agent(&state, approval_view(r, me)).await?);
+        views.push(approval_view(r, me));
     }
     Ok(Json(views))
 }
@@ -942,7 +859,7 @@ async fn get_approval(
     if row.2 != me && row.11.is_some_and(|a| a != me) {
         return Err(AuthError::NotFound);
     }
-    Ok(Json(with_agent(&state, approval_view(row, me)).await?))
+    Ok(Json(approval_view(row, me)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -962,7 +879,6 @@ async fn answer_approval(
     Path(id): Path<Uuid>,
     Json(body): Json<Nonce>,
 ) -> Result<Json<ApprovalView>, AuthError> {
-    not_an_agent(&state, auth.grant.0).await?;
     let n = nonce(&body.nonce)?;
     let user = *auth.user.as_uuid();
     let me = auth.grant.0;
@@ -1000,7 +916,7 @@ async fn answer_approval(
     .await?;
     let row = one(&mut tx, id, false).await?;
     tx.commit().await?;
-    Ok(Json(with_agent(&state, approval_view(row, me)).await?))
+    Ok(Json(approval_view(row, me)))
 }
 
 async fn reveal_approval(
@@ -1042,7 +958,7 @@ async fn reveal_approval(
             "that doesn't match what this device sent first",
         ));
     }
-    Ok(Json(with_agent(&state, approval_view(row, me)).await?))
+    Ok(Json(approval_view(row, me)))
 }
 
 async fn approve(
@@ -1051,7 +967,6 @@ async fn approve(
     Path(id): Path<Uuid>,
     Json(body): Json<Approval>,
 ) -> Result<Json<ApprovalView>, AuthError> {
-    not_an_agent(&state, auth.grant.0).await?;
     let user = *auth.user.as_uuid();
     let me = auth.grant.0;
     let mut tx = state.db().as_user(auth.user).await?;
@@ -1083,61 +998,15 @@ async fn approve(
             "that certificate is for other keys",
         ));
     }
-    // An agent device (§6.4) gets an agent certificate and only the keys it may hold; any other
-    // device, the root key.
-    let agent = crate::agent_devices::scope_of(&state, row.2).await?;
-    let root_wrapped = match (&agent, &body.root_wrapped) {
-        (None, Some(w)) if !cert.agent => {
-            check_wrapped(&w.0)?;
-            w.0.clone()
-        }
-        (Some(scope), None) if cert.agent && scope.user == user && !body.agent_keys.is_empty() => {
-            let mut sys = state.db().as_system().await.map_err(internal)?;
-            for k in &body.agent_keys {
-                check_wrapped(&k.wrapped.0)?;
-                let at: Option<(Uuid, i32)> = sqlx::query_as(
-                    "SELECT workspace_id, (SELECT max(epoch) FROM e2ee_container_epochs
-                                           WHERE container = $1)
-                     FROM e2ee_container_epochs WHERE container = $1 AND epoch = $2",
-                )
-                .bind(k.container)
-                .bind(k.epoch)
-                .fetch_optional(&mut *sys)
-                .await?;
-                let Some((ws, current)) = at else {
-                    return Err(AuthError::bad("bad_agent_key", "there's no such key"));
-                };
-                if current != k.epoch || !scope.may_hold(&mut sys, ws, k.container).await? {
-                    return Err(AuthError::bad(
-                        "bad_agent_key",
-                        "that's a key this agent device wasn't given, or an old one",
-                    ));
-                }
-                sqlx::query(
-                    "INSERT INTO e2ee_agent_keys (grant_id, workspace_id, container, epoch, wrapped, wrapped_by)
-                     VALUES ($1, $2, $3, $4, $5, $6)
-                     ON CONFLICT (container, epoch, grant_id) DO UPDATE SET wrapped = excluded.wrapped",
-                )
-                .bind(row.2)
-                .bind(ws)
-                .bind(k.container)
-                .bind(k.epoch)
-                .bind(&k.wrapped.0)
-                .bind(me)
-                .execute(&mut *sys)
-                .await?;
-            }
-            sys.commit().await.map_err(internal)?;
-            Vec::new()
-        }
-        _ => {
-            return Err(AuthError::bad(
-                "bad_approval",
-                "a device gets the root key; an agent device gets an agent certificate and the \
-                 keys it was given",
-            ));
-        }
-    };
+    // A device gets the root key, with a device's certificate (agent certificates are tokens').
+    if cert.agent {
+        return Err(AuthError::bad(
+            "bad_approval",
+            "a device gets a device's certificate and the root key",
+        ));
+    }
+    check_wrapped(&body.root_wrapped.0)?;
+    let root_wrapped = body.root_wrapped.0.clone();
     sqlx::query(
         "INSERT INTO e2ee_device_keys (grant_id, user_id, version, certificate, root_wrapped, how, approved_by)
          VALUES ($1, $2, $3, $4, $5, 'approval', $6)
@@ -1159,13 +1028,7 @@ async fn approve(
         .await?;
     let row = one(&mut tx, id, false).await?;
     tx.commit().await?;
-    // An agent device's other keys (its person's trees) come from their devices' key work.
-    if let Some(scope) = &agent {
-        for ws in &scope.workspaces {
-            crate::sync::keywork::nudge(&state, *ws).await;
-        }
-    }
-    Ok(Json(with_agent(&state, approval_view(row, me)).await?))
+    Ok(Json(approval_view(row, me)))
 }
 
 #[derive(Debug, Deserialize)]

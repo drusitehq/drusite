@@ -6,7 +6,6 @@ own definitions, so every flag, default and environment variable there is the co
 | Program | What it does | Reference |
 |---|---|---|
 | `drusite-server` | The server: serve, migrate, check a config, make and recover accounts, make master keys | [`drusite-server`](cli/drusite-server.md) |
-| `drusite agent` | The agent device: enroll, run, status | [`drusite agent`](cli/drusite-agent.md) |
 
 ## Common tasks
 
@@ -17,7 +16,6 @@ own definitions, so every flag, default and environment variable there is the co
 | Let someone back in | `drusite-server account recover them@example.com` |
 | Make a master key | `drusite-server keys generate` |
 | Migrate the database as its own step | `drusite-server migrate` |
-| Start an agent device the first time | `drusite agent run --address … --server … --code …` |
 
 In the server's image the program is the entry point, so pass the command to `docker run` or
 `docker compose run`:

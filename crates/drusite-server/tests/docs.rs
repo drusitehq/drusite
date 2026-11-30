@@ -180,18 +180,6 @@ fn cli_references_are_current() {
              <command>` beside a Compose deployment, so it reads the same config.",
         ),
     );
-    generated(
-        "docs/reference/cli/drusite-agent.md",
-        &cli_page(
-            drusite_agent::cli::Cli::command(),
-            "`drusite agent`",
-            "The agent device, in the `ghcr.io/pranavajk1/drusite-agent` image and the \
-             `drusite-agent-<version>-<target>` release archives. Its stores are encrypted with a \
-             key from `DRUSITE_AGENT_STORE_KEY` (64 hex digits), the file `--store-key-file` \
-             names, or, failing both, one `enroll` makes in the data folder. See \
-             [Agents: MCP and agent devices](../../self-hosting/agents.md).",
-        ),
-    );
 }
 
 // ── Every page names only settings that exist ────────────────────────────────────────────────
@@ -332,7 +320,7 @@ fn other_variables() -> BTreeSet<String> {
     ] {
         walk(&repo().join(dir), &mut vars);
     }
-    for file in ["Dockerfile", "Dockerfile.agent"] {
+    for file in ["Dockerfile"] {
         if let Ok(text) = std::fs::read_to_string(repo().join(file)) {
             vars.extend(words_after(&text, "DRUSITE_"));
         }

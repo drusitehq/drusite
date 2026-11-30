@@ -11,7 +11,7 @@ What to look at, in order, and the questions already known. The design is
    property tests and fuzz targets.
 2. **The devices' use of it** in `crates/drusite-core/src/e2ee.rs`: trust on first use and key
    changes (`pin`), what a device accepts from the server in `KeyWork`, rotation, approving
-   devices and agent devices, making agent tokens and wrapping keys to them
+   devices, making and rotating agent tokens and wrapping keys to them
    (`make_agent_token`, `token_wraps`), and opening entries (`sync/`).
 3. **The server's checks** in `crates/drusite-server/src/sync/sealed.rs`, `sync/keywork.rs` and
    `e2ee.rs`: what it refuses without keys, and that no route hands one person's wraps to

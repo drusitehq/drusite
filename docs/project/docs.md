@@ -10,7 +10,6 @@ and CI fails when they disagree.
 |---|---|
 | [Configuration](../reference/config.md) | The server's config types and their doc comments, in `crates/drusite-server/src/config.rs`, through a JSON Schema |
 | [`drusite-server`](../reference/cli/drusite-server.md) | The server's command line, `crates/drusite-server/src/cli.rs` |
-| [`drusite agent`](../reference/cli/drusite-agent.md) | The agent device's command line, `crates/drusite-agent/src/cli.rs` |
 
 Don't edit these pages: change the doc comments in the code, then run
 

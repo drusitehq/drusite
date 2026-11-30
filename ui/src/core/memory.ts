@@ -920,6 +920,18 @@ export class MemoryCore {
         this.localAgents = { enabled: command.enabled, port: command.port };
         this.emit({ type: "agentsChanged" });
         return { type: "done" };
+      case "makeAgentToken": {
+        // As the app's core does: a random secret, of which the server gets only a hash (here, a
+        // stand-in) and its last 4 characters.
+        const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        const bytes = crypto.getRandomValues(new Uint8Array(43));
+        const token = `dra_${[...bytes].map((b) => alphabet[b % 64]).join("")}`;
+        return {
+          type: "agentTokenMade",
+          token,
+          body: JSON.stringify({ id: newId(), tokenHash: `hash-of-${token}`, tokenHint: token.slice(-4) }),
+        };
+      }
       case "createAgentToken": {
         const name = command.name.trim();
         if (!name) fail("invalid", "give the agent a name of up to 100 characters");

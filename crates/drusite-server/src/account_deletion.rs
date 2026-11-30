@@ -2,7 +2,7 @@
 
 //! Deleting your own account (docs/phase11.md §14, item 8), from Settings → Account.
 //!
-//! What goes: the account, every sign-in (devices, agents, agent devices), its keys and every
+//! What goes: the account, every sign-in (devices and agents), its keys and every
 //! wrap made to it, its AI providers, its Ask chats, and the workspaces only it was in (as a
 //! workspace's deletion does, at once rather than after 30 days). What stays: the workspaces it
 //! shared with others and what it wrote there, which belong to the workspace. Those it left have
@@ -52,7 +52,7 @@ struct Confirm {
     email: String,
 }
 
-/// Only the person, from one of their own apps: not an agent's token, nor an agent device.
+/// Only the person, from one of their own apps: not an agent's token.
 async fn only_the_person(state: &AppState, auth: &Authenticated) -> Result<(), AuthError> {
     if !auth.can_write() {
         return Err(AuthError::Forbidden(
@@ -66,10 +66,7 @@ async fn only_the_person(state: &AppState, auth: &Authenticated) -> Result<(), A
             .fetch_optional(state.db().pool())
             .await
             .map_err(internal)?;
-    let agent_device = crate::agent_devices::scope_of(state, auth.grant.0)
-        .await?
-        .is_some();
-    if matches!(resource, Some(Some(_))) || agent_device {
+    if matches!(resource, Some(Some(_))) {
         return Err(AuthError::Forbidden(
             "agent",
             "only you can delete your account, from one of your own apps",

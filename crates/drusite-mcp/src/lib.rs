@@ -94,8 +94,8 @@ pub struct WorkspaceInfo {
     pub id: WorkspaceId,
     /// The person's role allows changing it (an editor or owner).
     pub writable: bool,
-    /// It's end-to-end encrypted and these tools can't open it here: where an agent reaches it
-    /// instead (an agent device's MCP endpoint), in a sentence (docs/phase11.md §6.4).
+    /// It's end-to-end encrypted and these tools can't open it here: what the agent's person can
+    /// do about it (make a token that carries its key), in a sentence.
     pub elsewhere: Option<String>,
 }
 

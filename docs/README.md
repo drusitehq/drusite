@@ -25,7 +25,6 @@ so what you read here is what your version does.
 | The apps | One app, built with Tauri 2, for every desktop and phone. It keeps a full, encrypted copy of your workspaces, so it works offline and syncs when it can. |
 | The web app | The same app in a browser, served by your server. |
 | `drusite-server` | The sync server: one binary, with PostgreSQL (with pgvector) and any S3-compatible object store. It handles sign-in, sharing, search, Ask, meetings, publishing and agents. |
-| `drusite agent` | An optional agent device: a headless Drusite that serves MCP to AI agents for encrypted workspaces from its own synced copy. Agents can also reach encrypted workspaces through the server with a token made in the app. |
 
 How these fit together is in [Architecture](reference/architecture.md).
 

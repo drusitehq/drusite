@@ -79,8 +79,7 @@ In Workspace settings → General, an owner can turn end-to-end encryption on or
 - **Turning it on**: the server's AI, search, agents and meeting jobs stop reading the
   workspace. Search and Ask move to your devices. An owner can let the server's AI read pages
   when asked (Workspace settings → AI). Agents that connected through the server need a new
-  [token made in the app](agents.md#a-token-for-an-encrypted-workspace), which carries the key, or
-  an [agent device](agents.md#agent-devices).
+  [token made in the app](agents.md#a-token-for-an-encrypted-workspace), which carries the key.
 - **Turning it off**: the server can read the workspace again.
 
 ## Leaving Drusite

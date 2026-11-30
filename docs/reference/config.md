@@ -365,5 +365,4 @@ Environment: `DRUSITE__E2EE__<KEY>`.
 | <a id="e2ee-enabled"></a>`enabled` | boolean | `true` | End-to-end encrypted workspaces at all: off, nobody can make one or convert one (those that exist keep working). On unless set. |
 | <a id="e2ee-new-workspaces"></a>`new_workspaces` | `"ask"`, `"encrypted"`, `"standard"` | `"ask"` | What a new workspace is: `ask` (the person chooses), `encrypted` or `standard`. |
 | <a id="e2ee-server-ai"></a>`server_ai` | boolean | `true` | Owners of an encrypted workspace may let this server's AI read its pages when asked (Ask, search by meaning, meeting notes): one request at a time, kept for none. On unless set; off removes the option. |
-| <a id="e2ee-agent-devices"></a>`agent_devices` | boolean | `true` | People may add agent devices (docs/phase11.md §6.4): headless Drusite processes that hold keys for what they're given and serve MCP for encrypted workspaces. On unless set. |
 

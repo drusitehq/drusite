@@ -39,7 +39,6 @@ Other details:
 | Android | `drusite-<v>-arm64.apk` | the app links to the new APK |
 | Google Play | `drusite-<v>.aab` | uploaded to Play by hand, if you publish there |
 | iOS and iPadOS | not attached: it goes to App Store Connect | TestFlight, then the App Store |
-| The agent device | `drusite-agent-<v>-<target>.tar.gz` (Linux x86_64 and arm64, macOS Apple silicon) and `.zip` (Windows), and the image `ghcr.io/pranavajk1/drusite-agent:<v>`, signed like the server's | by hand, or a new image |
 
 The release also has `latest.json`, which the desktop updater reads, and `SHA256SUMS`.
 

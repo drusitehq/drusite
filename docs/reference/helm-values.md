@@ -57,29 +57,3 @@ The chart always sets these on the server container, so don't set them in `confi
 | `publish.ingress.className` | `""` | Its ingress class: say, an internet-facing one while the app's Ingress stays internal. |
 | `publish.ingress.annotations` | `{}` | Its annotations. |
 | `publish.ingress.tls` | `[]` | Its TLS section. |
-
-## An agent device
-
-The chart can also run an [agent device](../self-hosting/agents.md#agent-devices), which serves
-MCP for end-to-end encrypted workspaces. It's one person's: they add it in the app first.
-
-| Value | Default | What it does |
-|---|---|---|
-| `agentDevice.enabled` | `false` | Run an agent device beside the server: a Deployment, a PersistentVolumeClaim and a Service. |
-| `agentDevice.image.repository` | `ghcr.io/pranavajk1/drusite-agent` | Its image. |
-| `agentDevice.image.tag` | `""` | Its tag; empty means the chart's `appVersion`. |
-| `agentDevice.image.digest` | `""` | A digest to pin it to. |
-| `agentDevice.image.pullPolicy` | `IfNotPresent` | Its pull policy. |
-| `agentDevice.address` | `https://agents.example.com` | Where agents reach it (`DRUSITE_AGENT_ADDRESS`). Its MCP endpoint is `<address>/mcp`. |
-| `agentDevice.server` | `https://notes.example.com` | The Drusite server it belongs to, usually `public_url` (`DRUSITE_AGENT_SERVER`). |
-| `agentDevice.secret.name` | `""` | A Secret you create, with `store-key` (64 hex digits, the key of its encrypted stores) and, for the first start only, `enrollment-code` (from Settings → Agents). |
-| `agentDevice.persistence.size` | `1Gi` | Its volume: an encrypted copy of what it was given. |
-| `agentDevice.persistence.storageClass` | `""` | The volume's storage class; empty means the cluster's default. |
-| `agentDevice.port` | `8790` | The port it listens on, and its Service's. |
-| `agentDevice.ingress.enabled` | `false` | Make an Ingress for `agentDevice.address`'s host. |
-| `agentDevice.ingress.className` | `""` | Its ingress class. |
-| `agentDevice.ingress.annotations` | `{}` | Its annotations. |
-| `agentDevice.ingress.tls` | `[]` | Its TLS section. |
-| `agentDevice.resources.requests.cpu` | `20m` | Its CPU request. |
-| `agentDevice.resources.requests.memory` | `64Mi` | Its memory request. |
-| `agentDevice.resources.limits.memory` | `256Mi` | Its memory limit. |

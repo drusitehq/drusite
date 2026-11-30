@@ -31,7 +31,7 @@ pub enum Method {
     MagicLink,
     Oidc,
     Recovery,
-    /// An agent device's one-time enrollment code (docs/phase11.md §6.4).
+    /// Retired in 1.2.1; kept so records made before still read.
     Enrollment,
 }
 

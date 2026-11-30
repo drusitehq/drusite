@@ -28,8 +28,6 @@ export interface KeyDevice {
   approvedBy: string | null;
   createdAt: string;
   thisDevice: boolean;
-  /** An agent device (docs/phase11.md §6.4): its name, and the workspaces it reads. */
-  agent?: { name: string; workspaces: string[] } | null;
 }
 
 /** A request to approve a device, as the server keeps it. */
@@ -44,8 +42,6 @@ export interface Approval {
   newNonce: string | null;
   approverCertificate: string | null;
   mine: boolean;
-  /** From an agent device (docs/phase11.md §6.4): what it may read. */
-  agent?: { name: string; workspaces: string[]; private: boolean } | null;
 }
 
 // ---- The core's commands -------------------------------------------------------------------
