@@ -663,15 +663,15 @@ async fn a_new_account_has_one_welcome_page_whichever_devices_sign_in() {
         drusite_core::sync::Join::Take(ws)
     );
     phone.connect(&server.url, Some(ws));
+    // The tree comes with the workspace; the page itself arrives after it.
     eventually("the phone has the Mac's Welcome page", || {
-        phone.workspace() == ws && phone.page_ids() == [welcome]
+        phone.workspace() == ws
+            && phone.page_ids() == [welcome]
+            && phone
+                .text(welcome)
+                .is_some_and(|t| t.contains("Quick start"))
     })
     .await;
-    assert!(
-        phone
-            .text(welcome)
-            .is_some_and(|t| t.contains("Quick start"))
-    );
     // Asked again, as when the app starts again, neither makes another.
     assert_eq!(phone.welcome(), [WELCOME]);
     assert_eq!(mac.welcome(), [WELCOME]);
