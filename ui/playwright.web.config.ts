@@ -32,7 +32,7 @@ export default defineConfig({
   reporter: ci ? [["list"], ["github"]] : "list",
   timeout: 60_000,
   use: {
-    baseURL: `http://localhost:${PORT}`,
+    baseURL: `http://127.0.0.1:${PORT}`,
     trace: "retain-on-failure",
   },
   projects: [
@@ -41,8 +41,8 @@ export default defineConfig({
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },
   ],
   webServer: {
-    command: `VITE_DRUSITE_TEST=1 npx vite build --mode web && npx vite preview --mode web --port ${PORT} --strictPort`,
-    url: `http://localhost:${PORT}`,
+    command: `VITE_DRUSITE_TEST=1 npx vite build --mode web && npx vite preview --mode web --host 127.0.0.1 --port ${PORT} --strictPort`,
+    url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: false,
     timeout: 120_000,
   },

@@ -12,6 +12,9 @@ import { defineConfig, devices } from "@playwright/test";
 // The UI's types leave out Node's (its code runs in a browser); this is the one Node global used here.
 declare const process: { env: Record<string, string | undefined> };
 
+// An address, not `localhost`: that name can resolve to IPv6 or IPv4, and the server listens on
+// one. A WebKit run in CI once waited out a whole test on the page's first request, with no
+// answer at all, while hundreds of others were answered in milliseconds.
 const PORT = 5199;
 const ci = !!process.env.CI;
 
@@ -24,7 +27,7 @@ export default defineConfig({
   retries: 0,
   reporter: ci ? [["list"], ["github"]] : "list",
   use: {
-    baseURL: `http://localhost:${PORT}`,
+    baseURL: `http://127.0.0.1:${PORT}`,
     trace: "retain-on-failure",
   },
   projects: [
@@ -33,9 +36,9 @@ export default defineConfig({
   ],
   webServer: {
     command: process.env.DRUSITE_E2E_DEV
-      ? `npx vite --port ${PORT} --strictPort`
-      : `VITE_DRUSITE_TEST=1 npx vite build --outDir dist-e2e --emptyOutDir && npx vite preview --outDir dist-e2e --port ${PORT} --strictPort`,
-    url: `http://localhost:${PORT}`,
+      ? `npx vite --host 127.0.0.1 --port ${PORT} --strictPort`
+      : `VITE_DRUSITE_TEST=1 npx vite build --outDir dist-e2e --emptyOutDir && npx vite preview --outDir dist-e2e --host 127.0.0.1 --port ${PORT} --strictPort`,
+    url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: false,
     timeout: 120_000,
   },
