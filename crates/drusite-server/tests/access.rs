@@ -87,8 +87,24 @@ impl Device {
         let server = server.clone();
         let key = self.key.clone();
         let access = self.access.clone();
+        // Reconnecting when the connection ends, as the account supervisor does: on a busy CI
+        // runner a first connection can drop, and one try left the device unsynced for good.
         self.task = Some(tokio::spawn(async move {
-            let _ = drusite_core::sync::net::run(core, &server, &access, &key, join, now()).await;
+            loop {
+                let ended = drusite_core::sync::net::run(
+                    Arc::clone(&core),
+                    &server,
+                    &access,
+                    &key,
+                    join,
+                    now(),
+                )
+                .await;
+                if let Err(e) = ended {
+                    eprintln!("test device: the connection ended ({e}); reconnecting");
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
         }));
     }
 
