@@ -649,7 +649,7 @@ async fn a_token_from_the_account_page_works_until_disconnected() {
     let (status, body) = browser
         .post(
             "/api/v1/account/agent-tokens",
-            json!({ "name": "Hermes", "write": true, "days": 400 }),
+            json!({ "name": "Scout", "write": true, "days": 400 }),
         )
         .await;
     assert_eq!(
@@ -660,7 +660,7 @@ async fn a_token_from_the_account_page_works_until_disconnected() {
     let (status, made) = browser
         .post(
             "/api/v1/account/agent-tokens",
-            json!({ "name": "Hermes", "write": true, "days": 30 }),
+            json!({ "name": "Scout", "write": true, "days": 30 }),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{made}");
@@ -678,20 +678,20 @@ async fn a_token_from_the_account_page_works_until_disconnected() {
         .get(&base.join("api/v1/account/devices").unwrap())
         .await;
     let list: Value = response.json().await.unwrap();
-    let hermes = list
+    let scout = list
         .as_array()
         .unwrap()
         .iter()
         .find(|d| d["agent"] == true)
         .unwrap();
-    assert_eq!(hermes["name"], "Hermes");
-    assert_eq!(hermes["access"]["write"], true);
-    assert_eq!(hermes["access"]["journal"], false);
+    assert_eq!(scout["name"], "Scout");
+    assert_eq!(scout["access"]["write"], true);
+    assert_eq!(scout["access"]["journal"], false);
 
     let status = browser
         .delete(&format!(
             "/api/v1/account/devices/{}",
-            hermes["id"].as_str().unwrap()
+            scout["id"].as_str().unwrap()
         ))
         .await;
     assert_eq!(status, StatusCode::OK);
