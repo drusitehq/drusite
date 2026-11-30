@@ -35,7 +35,8 @@ async function transport(): Promise<Transport> {
     return core.transport;
   }
   const { MemoryCore } = await import("./core/memory");
-  const core = new MemoryCore();
+  // The UI's tests may start a new store on an empty page instead of the Welcome page.
+  const core = new MemoryCore((window as { drusiteFirstStart?: import("./core/memory").FirstStart }).drusiteFirstStart);
   // The browser tests (`e2e/`) compare what the page shows with what the core holds, and can
   // stand in for the apps' native recorder. They run on a production build with
   // VITE_DRUSITE_TEST set (playwright.config.ts), as the apps do.

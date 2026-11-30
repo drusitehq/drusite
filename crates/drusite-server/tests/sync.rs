@@ -600,3 +600,162 @@ async fn devices_learn_who_wrote_each_change() {
     })
     .await;
 }
+
+impl Device {
+    /// What the app asks once it starts: the Welcome page, if this is a new store's first
+    /// workspace. Answers the pages' titles.
+    fn welcome(&self) -> Vec<String> {
+        let Response::Pages { pages } = self.handle(Command::Welcome) else {
+            panic!()
+        };
+        pages.into_iter().map(|p| p.title).collect()
+    }
+
+    fn page_ids(&self) -> Vec<PageId> {
+        let Response::Pages { pages } = self.handle(Command::ListPages) else {
+            panic!()
+        };
+        pages.into_iter().map(|p| p.id).collect()
+    }
+
+    /// Which workspace the device would sync, given the account's (as the app's supervisor
+    /// works it out on signing in).
+    fn join_for(&self, account: &[(WorkspaceId, bool)]) -> drusite_core::sync::Join {
+        self.core
+            .lock()
+            .unwrap()
+            .workspace_to_join(account)
+            .unwrap()
+    }
+}
+
+const WELCOME: &str = drusite_core::welcome::TITLE;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_account_has_one_welcome_page_whichever_devices_sign_in() {
+    let Some(server) = common::serve(&password_server()).await else {
+        return;
+    };
+    let user = account(&server.state, "new@example.test").await;
+
+    // A new install opens on the Welcome page, and signs in to a new account: its workspace
+    // becomes the account's first.
+    let mut mac = Device::new(&server.state, user, "read write").await;
+    assert_eq!(mac.welcome(), [WELCOME]);
+    let welcome = mac.page_ids()[0];
+    let ws = mac.workspace();
+    assert_eq!(mac.join_for(&[]), drusite_core::sync::Join::Own);
+    mac.connect(&server.url, None);
+    eventually("the Welcome page on the server", || {
+        server_has_doc(&server, *welcome.as_uuid())
+    })
+    .await;
+
+    // The phone is a new install too, so it made a Welcome page of its own before it signed in.
+    // Untouched, that isn't notes of its own: it takes the account's workspace instead, and
+    // has the Mac's Welcome page, the only one.
+    let mut phone = Device::new(&server.state, user, "read write").await;
+    assert_eq!(phone.welcome(), [WELCOME]);
+    assert_ne!(phone.page_ids(), [welcome]);
+    assert!(phone.core.lock().unwrap().is_blank().unwrap());
+    assert_eq!(
+        phone.join_for(&[(ws, true)]),
+        drusite_core::sync::Join::Take(ws)
+    );
+    phone.connect(&server.url, Some(ws));
+    eventually("the phone has the Mac's Welcome page", || {
+        phone.workspace() == ws && phone.page_ids() == [welcome]
+    })
+    .await;
+    assert!(
+        phone
+            .text(welcome)
+            .is_some_and(|t| t.contains("Quick start"))
+    );
+    // Asked again, as when the app starts again, neither makes another.
+    assert_eq!(phone.welcome(), [WELCOME]);
+    assert_eq!(mac.welcome(), [WELCOME]);
+
+    // It's an ordinary page: the phone edits it, the Mac sees it.
+    phone.type_text(welcome, " Read it on the phone.");
+    eventually("the Mac sees the phone's edit", || {
+        mac.text(welcome)
+            .is_some_and(|t| t.contains("Read it on the phone."))
+    })
+    .await;
+
+    // Deleted for good on the Mac, it's gone everywhere, and nothing brings it back: not the
+    // app starting again, not a third device signing in.
+    mac.handle(Command::DeletePage { page: welcome });
+    mac.handle(Command::EmptyTrash);
+    eventually("the phone has no pages", || phone.page_ids().is_empty()).await;
+    assert!(mac.welcome().is_empty());
+    assert!(phone.welcome().is_empty());
+    let mut laptop = Device::new(&server.state, user, "read write").await;
+    assert_eq!(laptop.welcome(), [WELCOME]);
+    laptop.connect(&server.url, Some(ws));
+    eventually("the laptop has the account's empty workspace", || {
+        laptop.workspace() == ws
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(laptop.page_ids().is_empty());
+    assert!(laptop.welcome().is_empty());
+
+    // A second workspace starts empty.
+    mac.handle(Command::CreateWorkspace {
+        name: "Work".into(),
+        icon: String::new(),
+        encrypted: false,
+    });
+    assert_ne!(mac.workspace(), ws);
+    assert!(mac.welcome().is_empty());
+    assert!(mac.page_ids().is_empty());
+
+    mac.disconnect();
+    phone.disconnect();
+    laptop.disconnect();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_from_before_the_welcome_page_gets_none() {
+    let Some(server) = common::serve(&password_server()).await else {
+        return;
+    };
+    let user = account(&server.state, "old@example.test").await;
+
+    // The account's notes, from an app that never asked for a Welcome page.
+    let mut old = Device::new(&server.state, user, "read write").await;
+    let notes = old.create_page("Notes");
+    old.type_text(notes, "from before");
+    let ws = old.workspace();
+    old.connect(&server.url, None);
+    eventually("the notes on the server", || {
+        server_has_doc(&server, *notes.as_uuid())
+    })
+    .await;
+
+    // The upgraded app on a new device made a Welcome page before signing in, and gives it up
+    // with its own empty workspace: the account's notes are all it has.
+    let mut new = Device::new(&server.state, user, "read write").await;
+    assert_eq!(new.welcome(), [WELCOME]);
+    assert_eq!(
+        new.join_for(&[(ws, true)]),
+        drusite_core::sync::Join::Take(ws)
+    );
+    new.connect(&server.url, Some(ws));
+    eventually("the new device has the account's notes", || {
+        new.workspace() == ws && new.titles() == ["Notes"]
+    })
+    .await;
+    assert_eq!(new.welcome(), ["Notes"]);
+    assert_eq!(old.titles(), ["Notes"]);
+
+    // Nor does the device that wrote them, when it asks: its workspace has notes. (A store from
+    // before the Welcome page has no note that it's due one at all: drusite-core's
+    // `welcome::tests::an_existing_store_gets_none`.)
+    assert_eq!(old.welcome(), ["Notes"]);
+
+    old.disconnect();
+    new.disconnect();
+}

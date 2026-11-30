@@ -105,6 +105,8 @@ impl Core {
                 let ws = Workspace::create()?;
                 store.set_current(&ws.id().to_string())?;
                 let at = store.create_workspace(&ws)?;
+                // A new store's first workspace is due the Welcome page (crate::welcome).
+                store.set_device_value(crate::welcome::DUE, Some(&ws.id().to_string()))?;
                 (ws, at)
             }
         };
@@ -176,6 +178,12 @@ impl Core {
                     .find(|p| p.id == page.id())
                     .ok_or_else(internal("page vanished"))?;
                 Ok(Response::PageCreated { page: info })
+            }
+            Command::Welcome => {
+                self.welcome()?;
+                Ok(Response::Pages {
+                    pages: self.pages()?,
+                })
             }
             Command::RenamePage { page, title } => {
                 self.workspace.set_title(page, &title)?;

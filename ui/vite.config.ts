@@ -48,7 +48,12 @@ export default defineConfig(({ mode }) => ({
   plugins: mode === "web" ? [svelte(), serviceWorker()] : [svelte()],
   define: { __APP_VERSION__: JSON.stringify(appVersion()) },
   clearScreen: false,
-  server: { port: 5173, strictPort: true },
+  server: {
+    port: 5173,
+    strictPort: true,
+    // The in-memory core reads the Welcome page from the real core's Markdown (src/core/memory-welcome.ts).
+    fs: { allow: [".", "../crates/drusite-core/src"] },
+  },
   // The web build's tests measure the tab's memory, which browsers allow only to cross-origin
   // isolated pages (e2e/web/memory.spec.ts).
   preview: {

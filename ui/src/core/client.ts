@@ -201,6 +201,12 @@ export class CoreClient {
     return (await this.call({ type: "listPages" }, "pages")).pages;
   }
 
+  /** Makes the Welcome page if this is a new install's first workspace (the core decides), and
+   *  answers the pages. */
+  async welcome(): Promise<PageInfo[]> {
+    return (await this.call({ type: "welcome" }, "pages")).pages;
+  }
+
   async createPage(parent: PageId | null, title: string): Promise<PageInfo> {
     return (
       await this.call({ type: "createPage", parent, title }, "pageCreated")

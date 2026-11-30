@@ -256,8 +256,6 @@
   let sharing = $state<{ anchor: HTMLElement | null } | null>(null);
 
   const LAST = "drusite.lastPage";
-  /** Set once the app has started on this device: an empty workspace after that stays empty. */
-  const HAD_PAGES = "drusite.hadPages";
   /** Startup has settled what's open (until then, no page open doesn't mean there are none). */
   let loaded = $state(false);
   /** Pages being made here, each opened by what made it. */
@@ -272,7 +270,7 @@
       if (event.type === "pagesChanged") {
         pages = event.pages;
         // The open page can go away underneath: deleted on another device, or a new device's
-        // empty first page given up for the account's notes.
+        // Welcome page given up for the account's notes.
         // With none left, nothing is open. And pages arriving while none is open (another
         // device's, or restored from the trash) open the first, unless a page made here opens itself.
         const gone = current !== null && !pages.some((p) => p.id === current);
@@ -319,13 +317,9 @@
         workspaces = await client.listWorkspaces().catch(() => []);
         settings = await client.settings();
         pages = await client.listPages();
-        // A new install opens on a blank page, so there's somewhere to type. A workspace that
-        // was emptied stays empty: it has had pages on this device, or still has some in the trash.
-        if (pages.length === 0 && localStorage.getItem(HAD_PAGES) === null && (await client.trash()).length === 0) {
-          await client.createPage(null, "");
-          pages = await client.listPages();
-        }
-        localStorage.setItem(HAD_PAGES, "1");
+        // A new install opens on the Welcome page. The core makes it once, in a new store's
+        // first workspace only, so a workspace that was emptied stays empty.
+        if (pages.length === 0) pages = await client.welcome();
         const last = localStorage.getItem(LAST);
         current = pages.find((p) => p.id === last)?.id ?? pages[0]?.id ?? null;
         if (!current) localStorage.removeItem(LAST);

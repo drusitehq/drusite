@@ -47,6 +47,7 @@ import type {
 import { MemoryHistory } from "./memory-history";
 import { MemoryE2ee } from "./memory-e2ee";
 import { MemoryServer } from "./memory-server";
+import { WELCOME_TITLE, welcomeBlocks } from "./memory-welcome";
 
 type MarkKey = "bold" | "italic" | "underline" | "strikethrough" | "code" | "link";
 type MarkSet = Partial<Record<MarkKey, string | true>>;
@@ -123,7 +124,16 @@ function checkPos(b: MemBlock, pos: number): void {
   if (pos > 0 && pos < b.text.length && c >= 0xd800 && c <= 0xdbff) fail("invalidPosition", `position ${pos} is inside a character`);
 }
 
+/**
+ * What a new store's first workspace starts with when the app asks (`welcome`): the Welcome page,
+ * as the real core makes; an empty untitled page, which most of the UI's tests start from; or
+ * nothing.
+ */
+export type FirstStart = "welcome" | "blank" | "none";
+
 export class MemoryCore {
+  constructor(private readonly firstStart: FirstStart = "welcome") {}
+
   private pages: MemPage[] = [];
   /** How many views have each page open, as the core counts them. */
   private readonly open = new Map<PageId, number>();
@@ -581,6 +591,10 @@ export class MemoryCore {
   });
   /** Workspaces: the open one's pages and settings are `pages` and `settings`; the others are kept here. */
   private workspaceId = "00000000-0000-7000-a000-000000000001";
+  /** The workspace this new store made, until the app asks for its Welcome page (once). */
+  private welcomeDue: string | null = this.workspaceId;
+  /** Workspaces that have had their Welcome page: the real core's `welcomePage` setting. */
+  private readonly welcomed = new Set<string>();
   private workspaceName = "";
   private workspaceIcon = "";
   private readonly otherWorkspaces = new Map<string, { name: string; icon: string; pages: MemPage[]; settings: Settings }>();
@@ -645,6 +659,29 @@ export class MemoryCore {
     switch (command.type) {
       case "listPages":
         return { type: "pages", pages: this.info() };
+      case "welcome": {
+        const due = this.welcomeDue === this.workspaceId;
+        this.welcomeDue = null;
+        const empty = this.pages.length === 0;
+        if (!due || this.welcomed.has(this.workspaceId) || !empty || this.firstStart === "none") return { type: "pages", pages: this.info() };
+        this.welcomed.add(this.workspaceId);
+        const blank = this.firstStart === "blank";
+        const id = newId();
+        this.pages.push({
+          id,
+          parent: null,
+          title: blank ? "" : WELCOME_TITLE,
+          children: [],
+          blocks: blank
+            ? [{ id: newId(), kind: { type: "paragraph" }, indent: 0, text: "", marks: [] }]
+            : welcomeBlocks().map((b) => ({ id: newId(), kind: b.kind, indent: 0, text: b.text, marks: b.marks.map((m) => ({ ...m })) })),
+          kind: "page",
+          properties: [],
+        });
+        this.snapshot(id);
+        this.emit({ type: "pagesChanged", pages: this.info() });
+        return { type: "pages", pages: this.info() };
+      }
       case "createPage": {
         const id = newId();
         const page: MemPage = {

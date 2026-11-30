@@ -14,6 +14,11 @@ the page itself), where you sign in with whatever your server offers:
 Then the browser hands you back to the app, which starts syncing. The app never sees your
 password: the server gives it tokens tied to a key that stays on the device.
 
+The first device you sign in with brings its workspace to your account, with the Welcome page
+it opened on. A device you add later opened on a Welcome page of its own; if you haven't changed
+it, the device gives it up for your account's notes, so your account has one Welcome page, not
+one per device. A workspace you make later starts empty.
+
 If you don't have an account, the server's owner can make one, or invite you to a workspace;
 [how accounts are made](../self-hosting/accounts.md) depends on the server.
 

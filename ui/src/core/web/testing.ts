@@ -5,7 +5,22 @@
 // shows with what the core holds.
 
 import type { Transport } from "../client";
+import { WELCOME_TITLE } from "../memory-welcome";
 import type { Block, Command, PageId, Response } from "../types";
+
+/**
+ * Most tests start from an empty page, as the in-memory core's "blank" first start does
+ * (`e2e/helpers.ts` sets this): the real core's Welcome page gives way to one, once.
+ */
+async function blankStart(transport: Transport, made: Response): Promise<Response> {
+  if ((window as { drusiteFirstStart?: string }).drusiteFirstStart !== "blank") return made;
+  if (made.type !== "pages" || made.pages.length !== 1 || made.pages[0]!.title !== WELCOME_TITLE) return made;
+  const page = made.pages[0]!.id;
+  await transport.call({ type: "deletePage", page });
+  await transport.call({ type: "deleteForever", page });
+  await transport.call({ type: "createPage", parent: null, title: "" });
+  return transport.call({ type: "listPages" });
+}
 
 export interface TestCore {
   /** The pages the UI has open. */
@@ -23,7 +38,8 @@ export function testCore(transport: Transport, wasmMemory: () => Promise<number>
   const counted: Transport = {
     ...transport,
     async call(command) {
-      const r = await transport.call(command);
+      let r = await transport.call(command);
+      if (command.type === "welcome") r = await blankStart(transport, r);
       if (command.type === "openPage") open.set(command.page, (open.get(command.page) ?? 0) + 1);
       if (command.type === "closePage") {
         const n = (open.get(command.page) ?? 0) - 1;

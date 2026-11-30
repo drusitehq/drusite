@@ -176,13 +176,16 @@ impl Core {
         if self.store.sync_state(&id)?.on_server {
             return Ok(false);
         }
-        // Nothing worth keeping: no pages, or only untitled, empty ones (a new install opens on
-        // one, so there is somewhere to type).
+        // Nothing worth keeping: no pages, or only untitled, empty ones, and the Welcome page
+        // as it was made here (crate::welcome): a new install opens on that.
         for node in self.workspace.pages()? {
+            let (page, _) = self.store.load_page(node.id)?;
+            if self.untouched_welcome(node.id, &node.title, &page) {
+                continue;
+            }
             if !node.title.is_empty() {
                 return Ok(false);
             }
-            let (page, _) = self.store.load_page(node.id)?;
             let blocks = page.blocks()?;
             if blocks.len() > 1 || blocks.iter().any(|b| !b.text().is_empty()) {
                 return Ok(false);

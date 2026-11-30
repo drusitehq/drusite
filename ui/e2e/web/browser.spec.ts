@@ -38,6 +38,24 @@ test("notes are kept in the browser across reloads", async ({ page }) => {
   await expect(page.locator(".tree-row .tree-title", { hasText: "Browser notes" })).toBeVisible();
 });
 
+test("the Welcome page, once gone, doesn't come back when the browser opens the app again", async ({ page }) => {
+  // A new install: the Welcome page (openApp would start from an empty page instead).
+  await page.goto("/");
+  await expect(page.getByLabel("Page title")).toHaveValue("Welcome to Drusite");
+  await page.reload();
+  await expect(page.locator(".tree-row .tree-title")).toHaveText(["Welcome to Drusite"]);
+  const row = page.locator(".tree-row");
+  await row.hover();
+  await row.getByRole("button", { name: "Page options" }).click();
+  await page.getByRole("menuitem", { name: "Move to Trash" }).click();
+  await expect(page.locator(".no-pages")).toBeVisible();
+  await page.evaluate(() => window.drusiteWebCore!.handle({ type: "emptyTrash" }));
+
+  await page.reload();
+  await expect(page.locator(".no-pages")).toBeVisible();
+  await expect(page.locator(".tree-row")).toHaveCount(0);
+});
+
 test("two tabs share the notes, and the second carries on when the first closes", async ({ page, context }) => {
   await openApp(page);
   await title(page, "Shared");

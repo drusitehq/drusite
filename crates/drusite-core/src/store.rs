@@ -817,6 +817,33 @@ impl Store {
         Ok(())
     }
 
+    /// A fact this device keeps about itself, by name (see [`crate::welcome`] for one).
+    pub fn device_value(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM device WHERE key = ?1",
+                params![key],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Keeps a fact about this device, or forgets it (`None`).
+    pub fn set_device_value(&mut self, key: &str, value: Option<&str>) -> Result<()> {
+        match value {
+            Some(v) => self.conn.execute(
+                "INSERT INTO device (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                params![key, v],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM device WHERE key = ?1", params![key])?,
+        };
+        Ok(())
+    }
+
     /// Every workspace this device holds.
     pub fn workspaces(&self) -> Result<Vec<WorkspaceId>> {
         self.docs(DocKind::Workspace)?

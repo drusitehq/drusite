@@ -99,9 +99,13 @@ where windows go, so its place isn't kept; its size, maximized and full screen a
 
 ## First start
 
-Drusite opens straight into a workspace on the device, which works without a server. To keep
-your notes in sync with your other devices, sign in: **Settings → Account & sync**, give the
-**Server address** (from whoever runs it), and sign in. The pages you already made become a
-workspace in your account. See [Signing in and devices](sign-in.md).
+Drusite opens straight into a workspace on the device, which works without a server, on a
+**Welcome to Drusite** page: a short quick start, with links to these docs. It's an ordinary
+page, so change it, move it or send it to the trash; once it's gone, it doesn't come back.
+
+To keep your notes in sync with your other devices, sign in: **Settings → Account & sync**, give
+the **Server address** (from whoever runs it), and sign in. The pages you already made, the
+Welcome page among them, become a workspace in your account. See
+[Signing in and devices](sign-in.md).
 
 Don't have a server? [Run one in ten minutes](../self-hosting/quick-start.md).
