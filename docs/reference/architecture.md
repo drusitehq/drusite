@@ -85,5 +85,6 @@ It keeps no state of its own between requests, so it scales out behind a load ba
 
 For an encrypted workspace, devices seal every document entry and file before it leaves them, and
 the server stores and relays what it can't open, checking signatures and membership but never
-contents. Search, Ask, meetings and agents move to the devices (or to an agent device). The design
-is in [End-to-end encryption](../security/e2ee.md).
+contents. Search, Ask and meetings move to the devices. Agents use the server's `/mcp` with a
+token that carries the workspace's key, opened only for each request, or an agent device. The
+design is in [End-to-end encryption](../security/e2ee.md).

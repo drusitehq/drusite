@@ -23,7 +23,9 @@ Your server's `/account` page (Settings → Account & sync links to it) is where
 
 - add or remove passkeys, set or change a password, and set up an authenticator app;
 - see the devices signed in to your account, and sign any of them out;
-- see the agents you've connected, and make tokens for agents that can't open a browser.
+- see the agents you've connected, and make tokens for agents that can't open a browser (for an
+  end-to-end encrypted workspace, make the token in the app instead: Settings → Agents, which
+  puts the workspace's key in it).
 
 ## Devices
 

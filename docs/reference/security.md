@@ -25,7 +25,11 @@ Plain HTTP is refused except for `localhost`.
   it search, answer Ask and serve agents.
 - **End-to-end encrypted workspaces** are sealed on the members' devices. The server can't read
   them, and neither can its operator, a stolen backup or a leaked database. It still learns who is
-  in a workspace, how many pages there are, their sizes, and when they change.
+  in a workspace, how many pages there are, their sizes, and when they change. An agent token a
+  member makes in the app carries a workspace's key: the server opens that workspace only while
+  the token is presented, keeps nothing readable, and a database or backup alone opens nothing.
+  Whoever holds the token, or runs the server while it's used, can read the workspace
+  ([details](../security/e2ee.md#69-agent-tokens-that-carry-their-key)).
 - **Who may do what** is a [Cedar](https://www.cedarpolicy.com) policy checked on every request,
   repeated by PostgreSQL's **row-level security**. The server refuses to run as a database role
   that row-level security doesn't apply to.
@@ -34,7 +38,9 @@ Plain HTTP is refused except for `localhost`.
 - **AI**: what's sent to which provider is recorded without the text, and page text is treated as
   data, never instructions. People's own provider keys are sealed with a key of their account's.
   See [AI providers](../self-hosting/ai.md#what-goes-where).
-- **Agents** have no tool that deletes; every change they make is recorded and can be undone.
+- **Agents** delete nothing for good: at most, if allowed, they move pages to the trash. What each
+  may do is checked on every call, and every change they make is recorded and can be undone. The
+  MCP library's own debug logs, which hold page text, are kept out of the logs.
 - **Published pages** carry no JavaScript and a strict Content Security Policy, and links are long
   random tokens.
 

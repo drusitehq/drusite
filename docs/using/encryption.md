@@ -3,12 +3,13 @@
 Each workspace is **standard** or **end-to-end encrypted**.
 
 - In a **standard** workspace, your server can read your pages. That's what lets its search,
-  Ask, agents and meeting jobs work there. It still encrypts everything it stores, with its own
+  Ask and meeting jobs work there, and any agent you connect. It still encrypts everything it stores, with its own
   keys.
 - In an **end-to-end encrypted** workspace, only your devices and the people you share with can
   read it. Your server stores what it can't open. Its operator, a stolen backup or a leaked
   database shows who is in the workspace, how many pages there are and when they change, but not
-  what they say.
+  what they say. Agents still work there, with a [token made in the app](agents.md#a-token-for-an-encrypted-workspace)
+  that carries the workspace's key: your server opens the workspace only while the agent uses it.
 
 You choose when you make a workspace, unless your server decides for everyone. An owner can
 convert a workspace either way later. The details, and what encryption doesn't protect against,
@@ -77,7 +78,8 @@ In Workspace settings → General, an owner can turn end-to-end encryption on or
 - It runs in the desktop and phone apps. The browser shows the progress but can't convert.
 - **Turning it on**: the server's AI, search, agents and meeting jobs stop reading the
   workspace. Search and Ask move to your devices. An owner can let the server's AI read pages
-  when asked (Workspace settings → AI). Agents that connected through the server can be moved to
+  when asked (Workspace settings → AI). Agents that connected through the server need a new
+  [token made in the app](agents.md#a-token-for-an-encrypted-workspace), which carries the key, or
   an [agent device](agents.md#agent-devices).
 - **Turning it off**: the server can read the workspace again.
 
