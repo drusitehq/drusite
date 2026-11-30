@@ -1,0 +1,43 @@
+# Security
+
+## Reporting a vulnerability
+
+Please report it privately, through GitHub's
+[private vulnerability reporting](https://github.com/pranavajk1/drusite/security/advisories/new),
+not in a public issue. Say what you found, how to reproduce it, and what it lets someone do.
+
+Reports are answered as soon as they can be. A fix is released as soon as it's ready, with an advisory
+crediting you unless you'd rather not be named.
+
+## In scope
+
+- **End-to-end encryption**: anything that lets the server, its operator, or someone removed
+  from a workspace read or change an encrypted workspace's content, or forge who wrote
+  something, beyond what [`docs/security/e2ee.md`](docs/security/e2ee.md) says they can. That
+  covers `crates/drusite-e2ee`, the devices' use of it in `crates/drusite-core`, and the server's
+  checks in `crates/drusite-server`.
+- **The server**: signing in, tokens (OAuth, DPoP), sessions, access between accounts and
+  workspaces (roles, private and shared pages, guests), the MCP endpoint, published pages,
+  attachments, and the server's at-rest encryption of standard workspaces.
+- **The apps** (desktop, phones, browser): local storage of notes and keys, the Markdown folder,
+  imports and exports, and updates.
+- **Agent devices** (`drusite agent`): enrollment, approval, and what an agent can reach.
+
+## Out of scope
+
+What `docs/security/e2ee.md` lists as not defended against, said there plainly:
+
+- a compromised device that's unlocked;
+- the host of an agent device you added;
+- a server serving modified code to the browser version;
+- a server substituting a public key, when safety codes weren't compared;
+- a server withholding or delaying updates (availability);
+- what the server can see by design: who is in which workspace, how many documents there are,
+  their sizes to within padding, and when they change.
+
+Also out of scope: denial of service by volume, findings that need a modified client on your own
+account only, and reports from automated scanners without a demonstrated problem.
+
+## Supported versions
+
+The latest release. Before 1.0, only the newest alpha gets fixes.

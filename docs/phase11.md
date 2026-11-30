@@ -91,6 +91,18 @@ Kept up to date as each step of §13 lands.
   holds the keys and has the pages does the work.
 - **Ask chats stay on the server until each person's device moves them** (step 7), into their own
   sealed document, when it first sees the conversion.
+- **Account deletion is new** (§14, item 8): there was none before, for any account. Settings →
+  Account deletes the account, its sign-ins, keys, agent devices and the workspaces only it was
+  in, at once; the workspaces it leaves rotate. It's refused while the account is the last owner
+  of a workspace others are in. `created_by` on workspaces and documents may now be empty.
+- **The web app's budgets are 1 KB (JS, 187 KB) and 2 KB (encryption screens, 14 KB) higher**
+  (§14): exporting, Members listing agent devices, deleting an account and starting over with new
+  keys came to 718 and 1,086 bytes over.
+- **The clean export is in Notion's layout** (§14, item 7), as a zip made on the device:
+  Markdown pages, CSV databases, files beside them. Drusite's Notion import reads it back.
+- **Starting over after losing everything** (§3.5) is "Lost every device and your recovery key?"
+  on the Security screen. The other members accept the changed safety code, rather than a
+  separate "Give access again".
 - **The Updates & analytics, Ask and search code on the server see encrypted documents as
   missing** (`store::load` answers nothing for them), and the search queue never takes one.
   Step 5 gave each its device-side version (§6), and the opt-in its routes: `ask/prompted`,

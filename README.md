@@ -3,7 +3,16 @@
 An open-source notes app: Tauri 2 on every platform, a Rust core with Loro CRDT documents, and a
 Rust sync server. Notion's block model, real-time sync, and notes that AI tools can read.
 
-**Status:** Phase 2 (server, sync, login), in progress. Nothing here is a usable app yet.
+**Status:** alpha, on the way to 1.0.
+
+Each workspace is standard or **end-to-end encrypted**. In an encrypted workspace, only your
+devices and the people you share with can read your notes: your server stores what it can't
+open, and its operator learns who works together and when, never what the pages say. Search,
+Ask and agents still work, on your devices. [What it means for you](docs/guide/encryption.md) ·
+[the security design](docs/security/e2ee.md) · [reporting a vulnerability](SECURITY.md).
+
+Guides: [workspaces, roles and settings](docs/guide/workspaces.md) ·
+[running a server](deploy/README.md).
 
 ## Layout
 
@@ -15,6 +24,8 @@ Rust sync server. Notion's block model, real-time sync, and notes that AI tools 
 | `drusite-formula` | Notion's formula language (2.0): parser, type checker, evaluator |
 | `drusite-db` | Databases read: views computed (formulas, rollups, relations, filters, groups), rows as Markdown |
 | `drusite-core` | The client engine and the Core API the UI talks to; Notion import (`docs/databases.md`) |
+| `drusite-e2ee` | End-to-end encryption's keys and formats, with golden vectors; no I/O ([`docs/security/e2ee.md`](docs/security/e2ee.md)) |
+| `drusite-agent` | The agent device (`drusite agent`): serves MCP for encrypted workspaces |
 | `drusite-ai` | The AI provider interface and adapters (Phase 3) |
 | `drusite-server` | The server binary: PostgreSQL 16+ with pgvector, any S3-compatible store. [`drusite.example.toml`](crates/drusite-server/drusite.example.toml) shows its configuration |
 | `drusite-app` | The Tauri 2 shell, an adapter from the Core API to Tauri |

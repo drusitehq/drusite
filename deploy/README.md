@@ -397,3 +397,41 @@ the agents' activity. `enabled = false` turns publishing off (editors can still 
 | `DRUSITE__PUBLISH__CACHE_SECS` | `15` | how long browsers keep a page |
 | `DRUSITE__PUBLISH__PER_MINUTE` | `300` | requests a minute from one address |
 | `DRUSITE__PUBLISH__CLIENT_IP_HEADER` | none | where a proxy puts the reader's address |
+
+## End-to-end encryption
+
+Workspaces are standard or end-to-end encrypted ([the security design](../docs/security/e2ee.md),
+[what people see](../docs/guide/encryption.md)). The `[e2ee]` section of the config decides what
+people may do:
+
+```toml
+[e2ee]
+enabled = true            # false: nobody can make or convert an encrypted workspace
+new_workspaces = "ask"    # or "encrypted", or "standard"
+server_ai = true          # whether owners may let the server's AI read pages when asked
+agent_devices = true      # whether people may add agent devices
+```
+
+**What an admin can and can't do.** You can see who is in each workspace, how many pages it has,
+their sizes and when they change, and remove people and accounts. You can't read an encrypted
+workspace, and you can't recover one for someone who lost every device and their recovery key:
+`account recover` gets them back into their account and standard workspaces only. People who
+share a workspace with them can give it back once they start over with new keys.
+
+**Backups** of the database and the bucket hold, for each kind of workspace:
+
+| | Standard workspace | Encrypted workspace |
+|---|---|---|
+| Pages, files, history | Sealed with workspace keys, which the master key wraps | Sealed on the members' devices; no key on the server opens them |
+| Restoring | Needs the backup **and the master key** that was current when it was made | Needs the backup; members' devices still hold their keys |
+| Search words and vectors | In the database, derived from the text (see Search) | None, unless an owner lets the server's AI read pages |
+
+So keep the master key's backup apart from the database's, and keep every master key a backup
+may need: `drusite-server keys generate` makes a new one to put first in the key source, and the
+old one stays after it until every workspace key has been wrapped again. A workspace converted to
+end-to-end encryption can still be read from backups made before the conversion, with the master
+key of that time, until those backups expire.
+
+**Agent devices** run where agents do: the `ghcr.io/pranavajk1/drusite-agent` image (signed like
+the server's), the release binaries, or the Helm chart's `agentDevice` section. Each belongs to
+one person, who adds it in Settings → Agents.

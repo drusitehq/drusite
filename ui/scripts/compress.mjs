@@ -14,11 +14,11 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 /** Bytes, brotli-compressed: set from the first build, about a quarter above it. */
 const BUDGET = {
   wasm: 2_150_000,
-  js: 186_000,
+  js: 187_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
-  security: 12_000,
+  security: 14_000,
 };
 
 /** The chunks that are the canvas's, by the module each is named after. */
