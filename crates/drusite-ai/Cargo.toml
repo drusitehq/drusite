@@ -24,6 +24,8 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["sync", "time", "rt"] }
 url.workspace = true
 zeroize.workspace = true
+# The server's config reference is generated from a JSON Schema of its config.
+schemars = { workspace = true, optional = true }
 
 [dev-dependencies]
 axum.workspace = true

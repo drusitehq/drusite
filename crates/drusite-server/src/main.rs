@@ -2,14 +2,14 @@
 
 //! The `drusite-server` command.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Context as _;
-use clap::{Parser, Subcommand};
+use clap::Parser as _;
 use drusite_server::app::{self, AppState};
 use drusite_server::auth::AuthState;
 use drusite_server::auth::mail::Mailer;
+use drusite_server::cli::{AccountCommand, Cli, Command, KeysCommand};
 use drusite_server::config::{Config, LoginMethod};
 use drusite_server::crypto::LocalMasterKeys;
 use drusite_server::db::Db;
@@ -17,58 +17,6 @@ use drusite_server::keys::{KeySource, Keyring};
 use drusite_server::policy::Policy;
 use drusite_server::storage::BlobStore;
 use drusite_server::{account, telemetry};
-
-#[derive(Debug, Parser)]
-#[command(name = "drusite-server", version, about = "The Drusite sync server")]
-struct Cli {
-    /// The config file. Every value can also come from a DRUSITE__SECTION__KEY variable.
-    #[arg(long, short, env = "DRUSITE_CONFIG", global = true)]
-    config: Option<PathBuf>,
-    #[command(subcommand)]
-    command: Option<Command>,
-}
-
-#[derive(Debug, Subcommand)]
-enum Command {
-    /// Run the server (the default).
-    Serve,
-    /// Apply pending database migrations, then exit.
-    Migrate,
-    /// Load and check the configuration, then exit.
-    CheckConfig,
-    /// Manage accounts from the server.
-    #[command(subcommand)]
-    Account(AccountCommand),
-    /// Master keys for the env and file key sources.
-    #[command(subcommand)]
-    Keys(KeysCommand),
-}
-
-#[derive(Debug, Subcommand)]
-enum AccountCommand {
-    /// Print a one-time sign-in link for an account that has lost its login methods.
-    Recover {
-        email: String,
-        /// How long the link works.
-        #[arg(long, default_value_t = 30)]
-        ttl_minutes: i64,
-    },
-    /// Create an account and print its first sign-in link.
-    Create {
-        email: String,
-        #[arg(long, default_value = "")]
-        name: String,
-        #[arg(long, default_value_t = 24 * 60)]
-        ttl_minutes: i64,
-    },
-}
-
-#[derive(Debug, Subcommand)]
-enum KeysCommand {
-    /// Print a new master key. Put it first in the key source to rotate; keep the old one after
-    /// it until every workspace key has been re-wrapped.
-    Generate,
-}
 
 fn main() -> ExitCode {
     let cli = Cli::parse();

@@ -75,6 +75,13 @@ pub(crate) fn run(root: &Path, version: &str) -> Result<bool> {
         std::fs::write(&chart, text)?;
     }
 
+    // The README's download links, for a release (a pre-release keeps the last release's).
+    if !version.contains('-') {
+        let readme = root.join("README.md");
+        let text = std::fs::read_to_string(&readme)?;
+        std::fs::write(&readme, readme_downloads(&text, version))?;
+    }
+
     // Cargo.lock follows.
     let status = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
         .args(["update", "--workspace", "--offline"])
@@ -94,6 +101,23 @@ pub(crate) fn run(root: &Path, version: &str) -> Result<bool> {
          {version} (add the pre-release label first for a pre-release)."
     );
     Ok(true)
+}
+
+/// The README with its download links (`…/releases/download/v1.0.0/Drusite-1.0.0-…`) moved to
+/// `version`: on each line with such a link, the version it links becomes the new one.
+fn readme_downloads(text: &str, version: &str) -> String {
+    const MARKER: &str = "/releases/download/v";
+    text.split_inclusive('\n')
+        .map(|line| {
+            let old = line
+                .find(MARKER)
+                .and_then(|at| line[at + MARKER.len()..].split('/').next());
+            match old {
+                Some(old) if !old.is_empty() => line.replace(old, version),
+                _ => line.to_owned(),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -116,5 +140,16 @@ mod tests {
         let out = set_line(text, "version = ", "\"1.0.0\"", Some("[workspace.package]")).unwrap();
         assert!(out.contains("[package]\nversion = \"9.9.9\""));
         assert!(out.contains("[workspace.package]\nversion = \"1.0.0\"\nedition"));
+    }
+
+    #[test]
+    fn readme_links_move_to_the_new_version() {
+        let text = "Get it:\n| macOS | [dmg](https://github.com/o/r/releases/download/v1.0.0/Drusite-1.0.0-macos.dmg) |\nVersion 1.0.0 is stable.\n";
+        let out = readme_downloads(text, "1.0.1");
+        assert!(out.contains("releases/download/v1.0.1/Drusite-1.0.1-macos.dmg"));
+        assert!(
+            out.contains("Version 1.0.0 is stable."),
+            "lines without links stay"
+        );
     }
 }

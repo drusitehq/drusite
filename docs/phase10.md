@@ -321,8 +321,8 @@ All input is Pointer Events, with `touch-action: none` on the board.
   order (frames left to right, top to bottom; inside each, top to bottom); the focused shape is
   selected and scrolled into view. Enter edits its text, arrows move it 1 px (Shift: 10 px),
   Delete removes it, Esc leaves.
-- A hidden list mirrors the board for screen readers: each item is "Sticky note, yellow: <text>",
-  "Connector from <a> to <b>", "Frame <name>, 6 items".
+- A hidden list mirrors the board for screen readers: each item is "Sticky note, yellow: `<text>`",
+  "Connector from `<a>` to `<b>`", "Frame `<name>`, 6 items".
 - **Frames panel** (the canvas's version of Phase 9's outline): the right-edge strip and its card
   list frames instead of headings; clicking one zooms to it. On phones it's in "…" → Frames.
   "Present" steps through frames full screen with ←/→ (or swipes).
