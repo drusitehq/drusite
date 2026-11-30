@@ -48,8 +48,8 @@ last release. Change the top of that file in each release pull request to say wh
 brings, and anything people must do to upgrade.
 
 **Upgrading across 1.0.** The server goes first, then the apps: encrypted workspaces need a 1.0
-server and 1.0 apps. Standard workspaces keep working with older apps, on sync protocol 1, until
-1.1. From 1.0, sync protocol 2 and the sealed formats (`docs/security/e2ee.md`) are stable: a
+server and 1.0 apps. Standard workspaces keep working with older apps, on sync protocol 1, until a
+release says otherwise in its notes. From 1.0, sync protocol 2 and the sealed formats (`docs/security/e2ee.md`) are stable: a
 format changes only through its format and suite bytes, and every 1.x app reads every format any
 1.x app wrote.
 

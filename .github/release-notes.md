@@ -1,22 +1,20 @@
-## 1.0.0
+## 1.1.0
 
-**End-to-end encrypted workspaces.** Each workspace is standard or end-to-end encrypted. In an
-encrypted one, only your devices and the people you share with can read it: your server stores
-what it can't open. Search, Ask and agents still work, on your devices. Owners can convert a
-workspace either way. [What it means for you](https://github.com/pranavajk1/drusite/blob/main/docs/guide/encryption.md) ·
-[the security design](https://github.com/pranavajk1/drusite/blob/main/docs/security/e2ee.md).
+**The desktop app on Windows and Linux.** 1.0.0's desktop app couldn't open its notes on Windows
+or Linux ("this platform has no store key support yet"). 1.1.0 keeps its keys in the Credential
+Manager on Windows and in your desktop's keyring on Linux (GNOME Keyring, KWallet or KeePassXC,
+through the Secret Service). 1.0.0 on those computers can't update itself, so download 1.1.0 below
+and install it over it. On Linux with no keyring running, the app says what to install.
 
-- Your keys, a 24-word recovery key, and new devices approved with a six-digit code.
-- Sharing, private pages and guests in encrypted workspaces, with new keys whenever someone loses access.
-- Agent devices: `drusite agent` serves MCP for encrypted workspaces, from wherever your agents run.
-- Export a workspace from your device, in Notion's Markdown & CSV layout.
-- Delete your account from Settings → Account & sync.
+- Closing "Add a property" on a database row's page no longer hides the page's text until it's
+  opened again.
+- The MCP tool `update_row` renames a row when given its title column, as `update_page` does.
+- [Documentation](https://pranavajk1.github.io/drusite/): installing, using, self-hosting, and the
+  configuration and command references.
 
-**Upgrading: the server first, then the apps.** Encrypted workspaces need a 1.0 server and 1.0
-apps. Standard workspaces keep working with older apps until 1.1.
-
-**From 1.0, the formats are stable.** Sync protocol 2 and every sealed format are 1.0's. A
-format changes only through its version bytes, and every 1.x app reads what any 1.x app wrote.
+**Upgrading:** in any order. Nothing about the server, sync or the formats changed. Apps from
+before 1.0 still sync standard workspaces on sync protocol 1; a release that stops will say so
+first.
 
 | | |
 |---|---|
