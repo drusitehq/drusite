@@ -415,8 +415,8 @@ impl<N: Notes> Tools<'_, N> {
     ) -> ToolResult<()> {
         if !self.agent.access.write {
             return Err(ToolError::Forbidden(
-                "you were connected to read only; the person can give you write access in \
-                 Drusite"
+                "you may only read; the person can let you edit in Drusite (Settings → Agents → \
+                 Edit permissions)"
                     .to_owned(),
             ));
         }

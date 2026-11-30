@@ -458,7 +458,7 @@ async fn an_agent_connects_reads_writes_and_the_person_undoes_it() {
             json!({ "page": page.to_string(), "markdown": "milk" }),
         )
         .await;
-    assert!(err && said.contains("read only"), "{said}");
+    assert!(err && said.contains("may only read"), "{said}");
 
     // Saying no sends the agent away with nothing.
     let denied = connect_agent(
