@@ -117,6 +117,51 @@ pub struct Config {
     pub workspaces: WorkspacesConfig,
     #[serde(default)]
     pub analytics: AnalyticsConfig,
+    #[serde(default)]
+    pub e2ee: E2eeConfig,
+}
+
+/// End-to-end encrypted workspaces (docs/phase11.md).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct E2eeConfig {
+    /// End-to-end encrypted workspaces at all: off, nobody can make one or convert one (those
+    /// that exist keep working). On unless set.
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// What a new workspace is: `ask` (the person chooses), `encrypted` or `standard`.
+    #[serde(default)]
+    pub new_workspaces: NewWorkspaces,
+    /// Owners of an encrypted workspace may let this server's AI read its pages when asked
+    /// (Ask, search by meaning, meeting notes): one request at a time, kept for none. On unless
+    /// set; off removes the option.
+    #[serde(default = "yes")]
+    pub server_ai: bool,
+    /// People may add agent devices (docs/phase11.md §6.4): headless Drusite processes that hold
+    /// keys for what they're given and serve MCP for encrypted workspaces. On unless set.
+    #[serde(default = "yes")]
+    pub agent_devices: bool,
+}
+
+/// What new workspaces are (docs/phase11.md §2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NewWorkspaces {
+    #[default]
+    Ask,
+    Encrypted,
+    Standard,
+}
+
+impl Default for E2eeConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            new_workspaces: NewWorkspaces::Ask,
+            server_ai: true,
+            agent_devices: true,
+        }
+    }
 }
 
 /// Workspaces with other people.

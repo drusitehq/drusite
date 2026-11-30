@@ -159,7 +159,12 @@ export class CoreError extends Error {
 }
 
 function isApiError(value: unknown): value is ApiError {
-  return typeof value === "object" && value !== null && "code" in value && "message" in value;
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "code" in value &&
+    "message" in value
+  );
 }
 
 export class CoreClient {
@@ -185,7 +190,9 @@ export class CoreClient {
       throw isApiError(error) ? new CoreError(error) : error;
     }
     if (response.type !== expected) {
-      throw new Error(`core answered ${command.type} with ${response.type}, expected ${expected}`);
+      throw new Error(
+        `core answered ${command.type} with ${response.type}, expected ${expected}`,
+      );
     }
     return response as Extract<Response, { type: T }>;
   }
@@ -195,14 +202,20 @@ export class CoreClient {
   }
 
   async createPage(parent: PageId | null, title: string): Promise<PageInfo> {
-    return (await this.call({ type: "createPage", parent, title }, "pageCreated")).page;
+    return (
+      await this.call({ type: "createPage", parent, title }, "pageCreated")
+    ).page;
   }
 
   async renamePage(page: PageId, title: string): Promise<void> {
     await this.call({ type: "renamePage", page, title }, "done");
   }
 
-  async movePage(page: PageId, parent: PageId | null, index: number): Promise<void> {
+  async movePage(
+    page: PageId,
+    parent: PageId | null,
+    index: number,
+  ): Promise<void> {
     await this.call({ type: "movePage", page, parent, index }, "done");
   }
 
@@ -236,12 +249,22 @@ export class CoreClient {
 
   /** The workspaces on this device and in the account. */
   async listWorkspaces(): Promise<WorkspaceInfo[]> {
-    return (await this.call({ type: "listWorkspaces" }, "workspaces")).workspaces;
+    return (await this.call({ type: "listWorkspaces" }, "workspaces"))
+      .workspaces;
   }
 
   /** Makes a new workspace here and opens it. */
-  async createWorkspace(name: string, icon: string): Promise<WorkspaceInfo[]> {
-    return (await this.call({ type: "createWorkspace", name, icon }, "workspaces")).workspaces;
+  async createWorkspace(
+    name: string,
+    icon: string,
+    encrypted = false,
+  ): Promise<WorkspaceInfo[]> {
+    return (
+      await this.call(
+        { type: "createWorkspace", name, icon, encrypted },
+        "workspaces",
+      )
+    ).workspaces;
   }
 
   /** Opens another workspace; `workspaceChanged` follows. */
@@ -250,7 +273,10 @@ export class CoreClient {
   }
 
   /** Renames the open workspace or changes its icon (`null` leaves it). */
-  async updateWorkspace(name: string | null, icon: string | null): Promise<void> {
+  async updateWorkspace(
+    name: string | null,
+    icon: string | null,
+  ): Promise<void> {
     await this.call({ type: "updateWorkspace", name, icon }, "done");
   }
 
@@ -263,19 +289,52 @@ export class CoreClient {
    * One call to the server's API, as this device: `path` is under `api/v1/`, and `ws/…` is the
    * open workspace's. Answers the server's JSON.
    */
-  async api<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
-    const out = await this.call({ type: "api", method, path, body: body === undefined ? null : JSON.stringify(body) }, "api");
+  async api<T>(
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+    path: string,
+    body?: unknown,
+  ): Promise<T> {
+    const out = await this.call(
+      {
+        type: "api",
+        method,
+        path,
+        body: body === undefined ? null : JSON.stringify(body),
+      },
+      "api",
+    );
     return JSON.parse(out.body || "null") as T;
+  }
+
+  /**
+   * End-to-end encryption's commands (Phase 11), which `lib/security/flow.ts` makes: the core does
+   * the cryptography and keeps the keys.
+   */
+  async e2ee<T extends Response["type"]>(
+    command: Command,
+    expected: T,
+  ): Promise<Extract<Response, { type: T }>> {
+    return this.call(command, expected);
   }
 
   /** A page's versions, newest first, grouped by `window` seconds (0: every change). */
   async pageHistory(page: PageId, window: number): Promise<History> {
-    return (await this.call({ type: "pageHistory", page, window }, "history")).history;
+    return (await this.call({ type: "pageHistory", page, window }, "history"))
+      .history;
   }
 
   /** A version as it looked, with what changed since `compare` highlighted. */
-  async pageVersion(page: PageId, version: string, compare: string | null): Promise<VersionView> {
-    return (await this.call({ type: "pageVersion", page, version, compare }, "version")).version;
+  async pageVersion(
+    page: PageId,
+    version: string,
+    compare: string | null,
+  ): Promise<VersionView> {
+    return (
+      await this.call(
+        { type: "pageVersion", page, version, compare },
+        "version",
+      )
+    ).version;
   }
 
   /** Puts a page back to a version, as a new edit. */
@@ -284,7 +343,11 @@ export class CoreClient {
   }
 
   /** Names a version, or takes its name away (`null`). */
-  async nameVersion(page: PageId, version: string, name: string | null): Promise<void> {
+  async nameVersion(
+    page: PageId,
+    version: string,
+    name: string | null,
+  ): Promise<void> {
     await this.call({ type: "nameVersion", page, version, name }, "done");
   }
 
@@ -297,13 +360,20 @@ export class CoreClient {
   }
 
   /** Keeps a file (`data` in base64) on the device and returns the block kind for it. */
-  async addAttachment(name: string, mime: string, data: string): Promise<BlockKind> {
-    return (await this.call({ type: "addAttachment", name, mime, data }, "attachment")).kind;
+  async addAttachment(
+    name: string,
+    mime: string,
+    data: string,
+  ): Promise<BlockKind> {
+    return (
+      await this.call({ type: "addAttachment", name, mime, data }, "attachment")
+    ).kind;
   }
 
   /** A file, in base64. Fails with code `notHere` while it's still coming from the server. */
   async readAttachment(blob: string): Promise<string> {
-    return (await this.call({ type: "readAttachment", blob }, "attachmentData")).data;
+    return (await this.call({ type: "readAttachment", blob }, "attachmentData"))
+      .data;
   }
 
   /** The Markdown bridge, or null where there is none (phones, the browser). */
@@ -318,12 +388,14 @@ export class CoreClient {
 
   /** Turns the Markdown bridge on with `folder`, or off. */
   async setBridgeFolder(folder: string | null): Promise<BridgeStatus> {
-    return (await this.call({ type: "setBridgeFolder", folder }, "bridge")).status;
+    return (await this.call({ type: "setBridgeFolder", folder }, "bridge"))
+      .status;
   }
 
   /** Imports a folder of Markdown notes as new pages. */
   async importFolder(folder: string): Promise<ImportReport> {
-    return (await this.call({ type: "importFolder", folder }, "imported")).report;
+    return (await this.call({ type: "importFolder", folder }, "imported"))
+      .report;
   }
 
   /** Agents: this computer's endpoint and tokens, and what agents did here and on the server. */
@@ -337,8 +409,14 @@ export class CoreClient {
   }
 
   /** A token for an agent on this computer: shown only now. */
-  async createAgentToken(name: string, access: AgentAccess): Promise<{ token: string; url: string }> {
-    const { token, url } = await this.call({ type: "createAgentToken", name, access }, "agentToken");
+  async createAgentToken(
+    name: string,
+    access: AgentAccess,
+  ): Promise<{ token: string; url: string }> {
+    const { token, url } = await this.call(
+      { type: "createAgentToken", name, access },
+      "agentToken",
+    );
     return { token, url };
   }
 
@@ -365,14 +443,19 @@ export class CoreClient {
     baseUrl: string | null;
     apiKey: string | null;
   }): Promise<AiProvider> {
-    return (await this.call({ type: "saveAiProvider", ...p }, "aiProviderSaved")).provider;
+    return (
+      await this.call({ type: "saveAiProvider", ...p }, "aiProviderSaved")
+    ).provider;
   }
 
   async deleteAiProvider(id: string): Promise<void> {
     await this.call({ type: "deleteAiProvider", id }, "done");
   }
 
-  async setAiFeature(feature: AiFeature, choice: AiChoice | null): Promise<void> {
+  async setAiFeature(
+    feature: AiFeature,
+    choice: AiChoice | null,
+  ): Promise<void> {
     await this.call({ type: "setAiFeature", feature, choice }, "done");
   }
 
@@ -381,8 +464,17 @@ export class CoreClient {
   }
 
   /** Test connection: the models, then a tiny request to each model given. */
-  async testAiProvider(provider: string, chatModel: string | null, embeddingModel: string | null): Promise<AiCheckStep[]> {
-    return (await this.call({ type: "testAiProvider", provider, chatModel, embeddingModel }, "aiCheck")).steps;
+  async testAiProvider(
+    provider: string,
+    chatModel: string | null,
+    embeddingModel: string | null,
+  ): Promise<AiCheckStep[]> {
+    return (
+      await this.call(
+        { type: "testAiProvider", provider, chatModel, embeddingModel },
+        "aiCheck",
+      )
+    ).steps;
   }
 
   /** Which of a device provider's models show in Ask, and models added by hand. */
@@ -403,7 +495,10 @@ export class CoreClient {
     baseUrl: string | null;
     apiKey: string | null;
   }): Promise<{ provider: AiProvider; keyDropped: boolean }> {
-    const { provider, keyDropped } = await this.call({ type: "saveAccountAiProvider", ...p }, "accountAiProviderSaved");
+    const { provider, keyDropped } = await this.call(
+      { type: "saveAccountAiProvider", ...p },
+      "accountAiProviderSaved",
+    );
     return { provider, keyDropped };
   }
 
@@ -413,7 +508,8 @@ export class CoreClient {
 
   /** What a server or account provider lists now. */
   async accountAiModels(provider: string): Promise<AiModel[]> {
-    return (await this.call({ type: "accountAiModels", provider }, "aiModels")).models;
+    return (await this.call({ type: "accountAiModels", provider }, "aiModels"))
+      .models;
   }
 
   async setAccountAiModels(provider: string, models: AiModel[]): Promise<void> {
@@ -421,8 +517,17 @@ export class CoreClient {
   }
 
   /** Test connection for a server or account provider, run by the server. */
-  async testAccountAiProvider(provider: string, chatModel: string | null, embeddingModel: string | null): Promise<AiCheckStep[]> {
-    return (await this.call({ type: "testAccountAiProvider", provider, chatModel, embeddingModel }, "aiCheck")).steps;
+  async testAccountAiProvider(
+    provider: string,
+    chatModel: string | null,
+    embeddingModel: string | null,
+  ): Promise<AiCheckStep[]> {
+    return (
+      await this.call(
+        { type: "testAccountAiProvider", provider, chatModel, embeddingModel },
+        "aiCheck",
+      )
+    ).steps;
   }
 
   /** The model a feature starts with, as `place:provider/model`, synced with the account. */
@@ -433,18 +538,40 @@ export class CoreClient {
   /** A new meeting: a row of the meetings database (made on first use) with its tabs. */
   /** `at` is local, `YYYY-MM-DDTHH:MM`. */
   async startMeeting(title: string, at: string): Promise<PageInfo> {
-    return (await this.call({ type: "startMeeting", title, at }, "meetingStarted")).page;
+    return (
+      await this.call({ type: "startMeeting", title, at }, "meetingStarted")
+    ).page;
   }
 
   /** Puts a meeting's recording at the top of its Transcript tab. */
-  async attachMeetingAudio(page: PageId, name: string, mime: string, data: string): Promise<BlockKind> {
-    return (await this.call({ type: "attachMeetingAudio", page, name, mime, data }, "attachment")).kind;
+  async attachMeetingAudio(
+    page: PageId,
+    name: string,
+    mime: string,
+    data: string,
+  ): Promise<BlockKind> {
+    return (
+      await this.call(
+        { type: "attachMeetingAudio", page, name, mime, data },
+        "attachment",
+      )
+    ).kind;
   }
 
   /** Puts a recording the app's recorder made at the top of a meeting's Transcript tab, read
    *  from its file (then deleted), rather than sent over as base64. */
-  async attachMeetingRecording(page: PageId, path: string, name: string, mime: string): Promise<BlockKind> {
-    return (await this.call({ type: "attachMeetingRecording", page, path, name, mime }, "attachment")).kind;
+  async attachMeetingRecording(
+    page: PageId,
+    path: string,
+    name: string,
+    mime: string,
+  ): Promise<BlockKind> {
+    return (
+      await this.call(
+        { type: "attachMeetingRecording", page, path, name, mime },
+        "attachment",
+      )
+    ).kind;
   }
 
   /** What a meeting is doing, in its row's Status. */
@@ -490,8 +617,16 @@ export class CoreClient {
 
   // ---- Databases ----
 
-  async createDatabase(parent: PageId | null, title: string, inline: boolean, template: Template): Promise<{ page: PageInfo; schema: Schema }> {
-    const { page, schema } = await this.call({ type: "createDatabase", parent, title, inline, template }, "databaseCreated");
+  async createDatabase(
+    parent: PageId | null,
+    title: string,
+    inline: boolean,
+    template: Template,
+  ): Promise<{ page: PageInfo; schema: Schema }> {
+    const { page, schema } = await this.call(
+      { type: "createDatabase", parent, title, inline, template },
+      "databaseCreated",
+    );
     return { page, schema };
   }
 
@@ -500,55 +635,116 @@ export class CoreClient {
   }
 
   async queryView(database: PageId, view: string | null): Promise<ViewResult> {
-    return (await this.call({ type: "queryView", database, view, clock: clock() }, "view")).result;
+    return (
+      await this.call(
+        { type: "queryView", database, view, clock: clock() },
+        "view",
+      )
+    ).result;
   }
 
-  async rowCells(row: PageId): Promise<{ schema: Schema | null; row: RowView | null }> {
-    const { schema, row: r } = await this.call({ type: "rowCells", row, clock: clock() }, "rowCells");
+  async rowCells(
+    row: PageId,
+  ): Promise<{ schema: Schema | null; row: RowView | null }> {
+    const { schema, row: r } = await this.call(
+      { type: "rowCells", row, clock: clock() },
+      "rowCells",
+    );
     return { schema, row: r };
   }
 
-  async putProperty(database: PageId, property: PropertyDef, twinName: string | null = null): Promise<Schema> {
-    return (await this.call({ type: "putProperty", database, property, twinName }, "database")).schema;
+  async putProperty(
+    database: PageId,
+    property: PropertyDef,
+    twinName: string | null = null,
+  ): Promise<Schema> {
+    return (
+      await this.call(
+        { type: "putProperty", database, property, twinName },
+        "database",
+      )
+    ).schema;
   }
 
   async deleteProperty(database: PageId, property: string): Promise<Schema> {
-    return (await this.call({ type: "deleteProperty", database, property }, "database")).schema;
+    return (
+      await this.call(
+        { type: "deleteProperty", database, property },
+        "database",
+      )
+    ).schema;
   }
 
   async putView(database: PageId, view: View): Promise<Schema> {
-    return (await this.call({ type: "putView", database, view }, "database")).schema;
+    return (await this.call({ type: "putView", database, view }, "database"))
+      .schema;
   }
 
   async deleteView(database: PageId, view: string): Promise<Schema> {
-    return (await this.call({ type: "deleteView", database, view }, "database")).schema;
+    return (await this.call({ type: "deleteView", database, view }, "database"))
+      .schema;
   }
 
-  async setCell(row: PageId, property: string, value: Value | null): Promise<void> {
+  async setCell(
+    row: PageId,
+    property: string,
+    value: Value | null,
+  ): Promise<void> {
     await this.call({ type: "setCell", row, property, value }, "done");
   }
 
-  async createRow(database: PageId, title: string, values: CellValue[] = [], after: PageId | null = null): Promise<PageInfo> {
-    return (await this.call({ type: "createRow", database, title, values, after }, "pageCreated")).page;
+  async createRow(
+    database: PageId,
+    title: string,
+    values: CellValue[] = [],
+    after: PageId | null = null,
+  ): Promise<PageInfo> {
+    return (
+      await this.call(
+        { type: "createRow", database, title, values, after },
+        "pageCreated",
+      )
+    ).page;
   }
 
-  async checkFormula(database: PageId, expression: string): Promise<FormulaCheck> {
-    return (await this.call({ type: "checkFormula", database, expression }, "formulaCheck")).check;
+  async checkFormula(
+    database: PageId,
+    expression: string,
+  ): Promise<FormulaCheck> {
+    return (
+      await this.call(
+        { type: "checkFormula", database, expression },
+        "formulaCheck",
+      )
+    ).check;
   }
 
   /** Imports a Notion export: its `.zip` or the folder it unzips to (desktops). */
   async importNotion(path: string): Promise<NotionReport> {
-    return (await this.call({ type: "importNotion", path }, "notionImported")).report;
+    return (await this.call({ type: "importNotion", path }, "notionImported"))
+      .report;
   }
 
   /** Imports a Notion export from its bytes (base64). */
+  /** The open workspace as a zip in Notion's Markdown & CSV layout, made on this device. */
+  async exportWorkspace(): Promise<Extract<Response, { type: "exported" }>> {
+    return await this.call({ type: "exportWorkspace" }, "exported");
+  }
+
   async importNotionData(name: string, data: string): Promise<NotionReport> {
-    return (await this.call({ type: "importNotionData", name, data }, "notionImported")).report;
+    return (
+      await this.call(
+        { type: "importNotionData", name, data },
+        "notionImported",
+      )
+    ).report;
   }
 
   /** Imports from Notion's API; a token given is kept for next time, none uses the kept one. */
   async importNotionApi(token: string | null): Promise<NotionReport> {
-    return (await this.call({ type: "importNotionApi", token }, "notionImported")).report;
+    return (
+      await this.call({ type: "importNotionApi", token }, "notionImported")
+    ).report;
   }
 
   async notionToken(): Promise<boolean> {
@@ -572,17 +768,22 @@ export class CoreClient {
   }
 
   async createCanvas(parent: PageId | null, title: string): Promise<PageInfo> {
-    return (await this.call({ type: "createCanvas", parent, title }, "pageCreated")).page;
+    return (
+      await this.call({ type: "createCanvas", parent, title }, "pageCreated")
+    ).page;
   }
 
   /** Changes an open canvas's shapes, as one change. */
   async editCanvas(page: PageId, edits: ShapeEdit[]): Promise<EditOutcome> {
-    return (await this.call({ type: "editCanvas", page, edits }, "edited")).outcome;
+    return (await this.call({ type: "editCanvas", page, edits }, "edited"))
+      .outcome;
   }
 
   /** Asks GitHub for a newer Drusite. Unsupported on the web, which updates with its server. */
   async checkForUpdates(prereleases: boolean): Promise<UpdateCheck> {
-    return (await this.call({ type: "checkForUpdates", prereleases }, "updateCheck")).check;
+    return (
+      await this.call({ type: "checkForUpdates", prereleases }, "updateCheck")
+    ).check;
   }
 
   /** Downloads, installs and restarts into `version`; it doesn't come back when it works. */
@@ -611,13 +812,22 @@ export class CoreClient {
     await this.call({ type: "signOut" }, "done");
   }
 
-  async setProperty(page: PageId, name: string, value: PropertyValue | null): Promise<void> {
+  async setProperty(
+    page: PageId,
+    name: string,
+    value: PropertyValue | null,
+  ): Promise<void> {
     await this.call({ type: "setProperty", page, name, value }, "done");
   }
 
   /** The journal entry for `date` (YYYY-MM-DD, the device's own day), made if there isn't one. */
-  async openJournalDay(date: string): Promise<{ page: PageInfo; created: boolean }> {
-    const { page, created } = await this.call({ type: "openJournalDay", date }, "journalDay");
+  async openJournalDay(
+    date: string,
+  ): Promise<{ page: PageInfo; created: boolean }> {
+    const { page, created } = await this.call(
+      { type: "openJournalDay", date },
+      "journalDay",
+    );
     return { page, created };
   }
 
@@ -630,12 +840,14 @@ export class CoreClient {
   }
 
   async setSetting(setting: Setting): Promise<Settings> {
-    return (await this.call({ type: "setSetting", setting }, "settings")).settings;
+    return (await this.call({ type: "setSetting", setting }, "settings"))
+      .settings;
   }
 
   /** Full-text search of this device's pages, best first, one hit per page. */
   async search(query: string, limit = 20): Promise<SearchHit[]> {
-    return (await this.call({ type: "search", query, limit }, "searchResults")).hits;
+    return (await this.call({ type: "search", query, limit }, "searchResults"))
+      .hits;
   }
 
   /** Whether Ask your notes works with this device's server, and with what. */
@@ -645,11 +857,13 @@ export class CoreClient {
 
   /** The saved conversations, most recent first. */
   async conversations(): Promise<ConversationSummary[]> {
-    return (await this.call({ type: "conversations" }, "conversations")).conversations;
+    return (await this.call({ type: "conversations" }, "conversations"))
+      .conversations;
   }
 
   async conversation(id: string): Promise<Conversation> {
-    return (await this.call({ type: "conversation", id }, "conversation")).conversation;
+    return (await this.call({ type: "conversation", id }, "conversation"))
+      .conversation;
   }
 
   async renameConversation(id: string, title: string): Promise<void> {
@@ -672,7 +886,10 @@ export class CoreClient {
     page: PageId | null = null,
     model: string | null = null,
   ): Promise<void> {
-    await this.call({ type: "ask", request, conversation, question, today, page, model }, "done");
+    await this.call(
+      { type: "ask", request, conversation, question, today, page, model },
+      "done",
+    );
   }
 
   /** Stops following an answer; the server still finishes and saves it. */
@@ -697,7 +914,8 @@ export class CoreClient {
 
   /** A new link for a published page; the old one stops working. */
   async regenerateShareLink(page: PageId): Promise<ShareInfo> {
-    return (await this.call({ type: "regenerateShareLink", page }, "share")).share;
+    return (await this.call({ type: "regenerateShareLink", page }, "share"))
+      .share;
   }
 
   /** Tells the core the UI is showing what it opened (benchmarks wait for this). */

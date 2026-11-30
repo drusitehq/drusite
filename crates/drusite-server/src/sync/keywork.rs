@@ -1,0 +1,541 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Who holds an encrypted workspace's key (docs/phase11.md §5.1, §5.5): the server can't make a
+//! wrap or a new key, so it asks a member's device to, and checks what comes back.
+//!
+//! - **Someone joins** (or sets up encryption after joining): a device of someone who may invite
+//!   gets [`KeyWork::waiting`], wraps the current key to each of them, and sends `ShareKeys`.
+//! - **Someone loses access** (removed, or one of their devices was lost and their account's
+//!   keys were replaced): the container is marked `rotation_due`. The next member's device to
+//!   connect gets [`KeyWork::rotate`], makes the next epoch, wraps it to everyone who keeps
+//!   access, seals the old key under it, and sends `Rotate`. The first one wins.
+//!
+//! Either way the people affected are told to reconnect, and get their keys with their next
+//! entries.
+
+use drusite_model::UserId;
+use drusite_proto::{AccountKeys, KeyWork, Rotate, ShareKeys};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use super::store::DocError;
+use crate::app::AppState;
+
+fn bad(message: impl Into<String>) -> DocError {
+    DocError::BadEntry(message.into())
+}
+
+const WRAPPED_LEN: usize = 2 + drusite_e2ee::wrap::ENCAPPED_LEN + 32 + 16;
+
+/// The account keys of `users`, each with the signed steps from their first version. Read as
+/// the system: these are public keys, for people the reader shares a workspace with.
+pub async fn account_keys(
+    conn: &mut PgConnection,
+    users: &[Uuid],
+) -> Result<Vec<AccountKeys>, DocError> {
+    if users.is_empty() {
+        return Ok(Vec::new());
+    }
+    type Row = (Uuid, i32, Vec<u8>, Vec<u8>, Option<Vec<u8>>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT user_id, version, signing_public, encryption_public, key_change
+         FROM e2ee_account_keys WHERE user_id = ANY($1) ORDER BY user_id, version",
+    )
+    .bind(users)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut out: Vec<AccountKeys> = Vec::new();
+    for (user, version, signing, encryption, change) in rows {
+        let version = u32::try_from(version).unwrap_or_default();
+        match out.last_mut().filter(|a| a.user == user.as_bytes()) {
+            Some(a) => {
+                a.version = version;
+                a.signing_public = signing.clone();
+                a.encryption_public = encryption;
+                a.steps.push(change.unwrap_or_default());
+                a.signing_history.push(signing);
+            }
+            None => out.push(AccountKeys {
+                user: user.as_bytes().to_vec(),
+                version,
+                signing_public: signing.clone(),
+                encryption_public: encryption,
+                steps: Vec::new(),
+                signing_history: vec![signing],
+            }),
+        }
+    }
+    Ok(out)
+}
+
+/// The container's current epoch, and whether it's due to be replaced.
+async fn epoch(conn: &mut PgConnection, container: Uuid) -> Result<Option<(i32, bool)>, DocError> {
+    Ok(sqlx::query_as(
+        "SELECT epoch, rotation_due FROM e2ee_container_epochs
+         WHERE container = $1 ORDER BY epoch DESC LIMIT 1",
+    )
+    .bind(container)
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// Whether `user` may give the workspace's key to others: whoever may invite.
+async fn may_share(conn: &mut PgConnection, user: Uuid, ws: Uuid) -> Result<bool, DocError> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce((SELECT m.role = 'owner' OR (m.role = 'editor' AND w.editors_can_invite)
+                          FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+                          WHERE m.workspace_id = $1 AND m.user_id = $2), false)",
+    )
+    .bind(ws)
+    .bind(user)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// Whether `user` holds a wrap of `container`'s `epoch`.
+async fn holds(
+    conn: &mut PgConnection,
+    user: Uuid,
+    container: Uuid,
+    epoch: i32,
+) -> Result<bool, DocError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM e2ee_container_keys
+                        WHERE container = $1 AND epoch = $2 AND user_id = $3)",
+    )
+    .bind(container)
+    .bind(epoch)
+    .bind(user)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// The members of `ws` who have encryption keys.
+async fn keyed_members(conn: &mut PgConnection, ws: Uuid) -> Result<Vec<Uuid>, DocError> {
+    Ok(sqlx::query_scalar(
+        "SELECT m.user_id FROM workspace_members m
+         WHERE m.workspace_id = $1
+           AND EXISTS (SELECT 1 FROM e2ee_account_keys a WHERE a.user_id = m.user_id)
+         ORDER BY m.user_id",
+    )
+    .bind(ws)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Who may hold `container`'s key, among people with encryption keys: the workspace's members for
+/// its own key; for a restricted tree, the people it's shared with (and every member, when it's
+/// shared with everyone).
+async fn access_list(
+    conn: &mut PgConnection,
+    ws: Uuid,
+    container: Uuid,
+) -> Result<Vec<Uuid>, DocError> {
+    if container == ws {
+        return keyed_members(conn, ws).await;
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT u FROM (
+             SELECT a.user_id AS u FROM page_access a WHERE a.tree_id = $2 AND a.user_id IS NOT NULL
+             UNION
+             SELECT m.user_id FROM workspace_members m
+             WHERE m.workspace_id = $1
+               AND EXISTS (SELECT 1 FROM page_access a WHERE a.tree_id = $2 AND a.user_id IS NULL)
+         ) people
+         WHERE EXISTS (SELECT 1 FROM e2ee_account_keys k WHERE k.user_id = people.u)
+         ORDER BY u",
+    )
+    .bind(ws)
+    .bind(container)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Whether `user` may give `container`'s key to others: whoever may invite, for the workspace's
+/// key; a member who can edit the tree, for a tree's (guests can't share further).
+async fn may_share_container(
+    conn: &mut PgConnection,
+    user: Uuid,
+    ws: Uuid,
+    container: Uuid,
+) -> Result<bool, DocError> {
+    if container == ws {
+        return may_share(conn, user, ws).await;
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = $1 AND m.user_id = $2)
+            AND EXISTS (SELECT 1 FROM page_access a
+                        WHERE a.tree_id = $3 AND a.role = 'editor'
+                          AND (a.user_id = $2 OR a.user_id IS NULL))",
+    )
+    .bind(ws)
+    .bind(user)
+    .bind(container)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// The containers of encrypted workspace `ws`: its own, and each restricted tree's.
+async fn containers(conn: &mut PgConnection, ws: Uuid) -> Result<Vec<Uuid>, DocError> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT container FROM e2ee_container_epochs WHERE workspace_id = $1 ORDER BY container",
+    )
+    .bind(ws)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// The key work `user`'s device can do for encrypted workspace `ws` now, if any.
+pub async fn work_for(state: &AppState, user: UserId, ws: Uuid) -> Result<Vec<KeyWork>, DocError> {
+    let mut tx = state.db().as_system().await?;
+    let me = *user.as_uuid();
+    let mut out = Vec::new();
+    for container in containers(&mut tx, ws).await? {
+        let Some((current, rotate)) = epoch(&mut tx, container).await? else {
+            continue;
+        };
+        if !holds(&mut tx, me, container, current).await? {
+            continue;
+        }
+        let people = access_list(&mut tx, ws, container).await?;
+        let mut waiting = Vec::new();
+        if !rotate && may_share_container(&mut tx, me, ws, container).await? {
+            let mut need = Vec::new();
+            for p in &people {
+                if !holds(&mut tx, *p, container, current).await? {
+                    need.push(*p);
+                }
+            }
+            waiting = account_keys(&mut tx, &need).await?;
+        }
+        let keep = if rotate {
+            account_keys(&mut tx, &people).await?
+        } else {
+            Vec::new()
+        };
+        // This person's agent devices that may hold it and haven't got the current key (§6.4):
+        // only their person's devices wrap to them, once a rotation is done.
+        let agents = if rotate {
+            Vec::new()
+        } else {
+            agents_waiting(state, &mut tx, me, ws, container, current).await?
+        };
+        if waiting.is_empty() && agents.is_empty() && !rotate {
+            continue;
+        }
+        out.push(KeyWork {
+            workspace: ws.as_bytes().to_vec(),
+            container: container.as_bytes().to_vec(),
+            epoch: u32::try_from(current).unwrap_or_default(),
+            waiting,
+            rotate,
+            keep,
+            agents,
+        });
+    }
+    tx.commit().await?;
+    Ok(out)
+}
+
+/// `user`'s agent devices that may hold `container` and have no wrap of epoch `current`: each
+/// one's newest certificate.
+async fn agents_waiting(
+    state: &AppState,
+    conn: &mut PgConnection,
+    user: Uuid,
+    ws: Uuid,
+    container: Uuid,
+    current: i32,
+) -> Result<Vec<drusite_proto::DeviceCertificate>, DocError> {
+    let rows: Vec<(Uuid, i32, Vec<u8>)> = sqlx::query_as(
+        "SELECT DISTINCT ON (a.grant_id) a.grant_id, d.version, d.certificate
+         FROM agent_devices a JOIN e2ee_device_keys d ON d.grant_id = a.grant_id
+         WHERE a.user_id = $1 AND $2 = ANY(a.workspaces)
+           AND NOT EXISTS (SELECT 1 FROM e2ee_agent_keys k
+                           WHERE k.grant_id = a.grant_id AND k.container = $3 AND k.epoch = $4)
+         ORDER BY a.grant_id, d.version DESC",
+    )
+    .bind(user)
+    .bind(ws)
+    .bind(container)
+    .bind(current)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut out = Vec::new();
+    for (grant, version, certificate) in rows {
+        let scope = crate::agent_devices::scope_of(state, grant)
+            .await
+            .map_err(|e| DocError::Invalid(e.to_string()))?;
+        if let Some(scope) = scope
+            && scope.may_hold(conn, ws, container).await?
+        {
+            out.push(drusite_proto::DeviceCertificate {
+                device: grant.as_bytes().to_vec(),
+                user: user.as_bytes().to_vec(),
+                account_version: u32::try_from(version).unwrap_or_default(),
+                certificate,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// The newest account version of `user`, if they have keys.
+async fn account_version(conn: &mut PgConnection, user: Uuid) -> Result<Option<i32>, DocError> {
+    Ok(
+        sqlx::query_scalar("SELECT max(version) FROM e2ee_account_keys WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(&mut *conn)
+            .await?,
+    )
+}
+
+/// Checks and stores wraps of the current key a device made for people waiting for it. Returns
+/// who got one.
+pub async fn share(
+    state: &AppState,
+    user: UserId,
+    grant: Uuid,
+    s: &ShareKeys,
+) -> Result<Vec<Uuid>, DocError> {
+    let ws = Uuid::from_slice(&s.workspace).map_err(|_| bad("IDs are 16 bytes"))?;
+    let mut tx = state.db().as_system().await?;
+    let me = *user.as_uuid();
+    let known = containers(&mut tx, ws).await?;
+    let mut given = Vec::new();
+    for k in &s.keys {
+        let container = Uuid::from_slice(&k.container).map_err(|_| bad("IDs are 16 bytes"))?;
+        let to = Uuid::from_slice(&k.user).map_err(|_| bad("IDs are 16 bytes"))?;
+        if !known.contains(&container) {
+            return Err(DocError::NotFound);
+        }
+        if !may_share_container(&mut tx, me, ws, container).await? {
+            return Err(DocError::Forbidden);
+        }
+        let Some((current, rotate)) = epoch(&mut tx, container).await? else {
+            return Err(DocError::NotFound);
+        };
+        if rotate || i64::from(k.epoch) != i64::from(current) {
+            return Err(DocError::StaleEpoch);
+        }
+        if !access_list(&mut tx, ws, container).await?.contains(&to)
+            || k.wrapped.len() != WRAPPED_LEN
+        {
+            return Err(bad("that isn't a wrap for someone with access"));
+        }
+        if account_version(&mut tx, to).await? != i32::try_from(k.account_version).ok() {
+            return Err(bad("the wrap is for another version of their keys"));
+        }
+        let inserted = sqlx::query(
+            "INSERT INTO e2ee_container_keys
+                 (workspace_id, container, epoch, user_id, account_version, wrapped, wrapped_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING",
+        )
+        .bind(ws)
+        .bind(container)
+        .bind(current)
+        .bind(to)
+        .bind(i32::try_from(k.account_version).unwrap_or_default())
+        .bind(&k.wrapped)
+        .bind(grant)
+        .execute(&mut *tx)
+        .await?;
+        if inserted.rows_affected() > 0 {
+            given.push(to);
+        }
+    }
+    // Keys for this person's agent devices, each checked against what it may hold (§6.4).
+    for k in &s.agent_keys {
+        let container = Uuid::from_slice(&k.container).map_err(|_| bad("IDs are 16 bytes"))?;
+        let to = Uuid::from_slice(&k.user).map_err(|_| bad("IDs are 16 bytes"))?;
+        let Some((current, rotate)) = epoch(&mut tx, container).await? else {
+            return Err(DocError::NotFound);
+        };
+        if rotate || i64::from(k.epoch) != i64::from(current) {
+            return Err(DocError::StaleEpoch);
+        }
+        if !holds(&mut tx, me, container, current).await? || k.wrapped.len() != WRAPPED_LEN {
+            return Err(DocError::Forbidden);
+        }
+        let scope = crate::agent_devices::scope_of(state, to)
+            .await
+            .map_err(|e| DocError::Invalid(e.to_string()))?;
+        let Some(scope) = scope.filter(|sc| sc.user == me) else {
+            return Err(bad("that isn't one of your agent devices"));
+        };
+        if !scope.may_hold(&mut tx, ws, container).await? {
+            return Err(bad("that agent device wasn't given this"));
+        }
+        sqlx::query(
+            "INSERT INTO e2ee_agent_keys (grant_id, workspace_id, container, epoch, wrapped, wrapped_by)
+             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
+        )
+        .bind(to)
+        .bind(ws)
+        .bind(container)
+        .bind(current)
+        .bind(&k.wrapped)
+        .bind(grant)
+        .execute(&mut *tx)
+        .await?;
+        if !given.contains(&me) {
+            given.push(me);
+        }
+    }
+    tx.commit().await?;
+    Ok(given)
+}
+
+/// Checks and stores a container's next epoch: its key wrapped to exactly the people who keep
+/// access, with the old key sealed under it. Returns everyone to tell.
+pub async fn rotate(
+    state: &AppState,
+    user: UserId,
+    grant: Uuid,
+    r: &Rotate,
+) -> Result<Vec<Uuid>, DocError> {
+    let ws = Uuid::from_slice(&r.workspace).map_err(|_| bad("IDs are 16 bytes"))?;
+    let container = Uuid::from_slice(&r.container).map_err(|_| bad("IDs are 16 bytes"))?;
+    let mut tx = state.db().as_system().await?;
+    if !containers(&mut tx, ws).await?.contains(&container) {
+        return Err(DocError::NotFound);
+    }
+    let me = *user.as_uuid();
+    let Some((current, _)) = epoch(&mut tx, container).await? else {
+        return Err(DocError::NotFound);
+    };
+    if i64::from(r.epoch) != i64::from(current) + 1 {
+        return Err(DocError::StaleEpoch);
+    }
+    if !holds(&mut tx, me, container, current).await? {
+        return Err(DocError::Forbidden);
+    }
+    if r.chain.len() < 2 + 24 + 32 + 16 {
+        return Err(bad("a new epoch seals the one before it"));
+    }
+    let members = access_list(&mut tx, ws, container).await?;
+    let mut wrapped_to: Vec<Uuid> = Vec::new();
+    for k in &r.keys {
+        let to = Uuid::from_slice(&k.user).map_err(|_| bad("IDs are 16 bytes"))?;
+        if k.container != container.as_bytes()
+            || k.epoch != r.epoch
+            || k.wrapped.len() != WRAPPED_LEN
+        {
+            return Err(bad("a wrap is for another key"));
+        }
+        if account_version(&mut tx, to).await? != i32::try_from(k.account_version).ok() {
+            return Err(bad("a wrap is for another version of someone's keys"));
+        }
+        wrapped_to.push(to);
+    }
+    wrapped_to.sort_unstable();
+    wrapped_to.dedup();
+    if wrapped_to != members {
+        // Everyone who keeps access, and nobody else.
+        return Err(bad("the new key must go to exactly the people with access"));
+    }
+    let epoch = i32::try_from(r.epoch).map_err(|_| bad("too far"))?;
+    sqlx::query(
+        "INSERT INTO e2ee_container_epochs (workspace_id, container, epoch, chain)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(ws)
+    .bind(container)
+    .bind(epoch)
+    .bind(&r.chain)
+    .execute(&mut *tx)
+    .await?;
+    for k in &r.keys {
+        sqlx::query(
+            "INSERT INTO e2ee_container_keys
+                 (workspace_id, container, epoch, user_id, account_version, wrapped, wrapped_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(ws)
+        .bind(container)
+        .bind(epoch)
+        .bind(Uuid::from_slice(&k.user).map_err(|_| bad("IDs are 16 bytes"))?)
+        .bind(i32::try_from(k.account_version).unwrap_or_default())
+        .bind(&k.wrapped)
+        .bind(grant)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    tracing::info!(%ws, epoch, "an encrypted workspace's key was replaced");
+    Ok(members)
+}
+
+/// Someone lost access to `ws` (removed, or a device of theirs was): its key is due to be
+/// replaced. Inside the caller's (system) transaction. Returns whether `ws` is encrypted.
+pub async fn rotation_due(conn: &mut PgConnection, ws: Uuid) -> Result<bool, DocError> {
+    // Its own key and every restricted tree's: whoever lost access may have had any of them.
+    let done = sqlx::query(
+        "UPDATE e2ee_container_epochs e SET rotation_due = true
+         WHERE e.workspace_id = $1
+           AND e.epoch = (SELECT max(epoch) FROM e2ee_container_epochs x WHERE x.container = e.container)",
+    )
+    .bind(ws)
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Someone lost access to one restricted tree: its key is due to be replaced. Returns whether it
+/// has keys (it's in an encrypted workspace).
+pub async fn tree_rotation_due(conn: &mut PgConnection, tree: Uuid) -> Result<bool, DocError> {
+    let done = sqlx::query(
+        "UPDATE e2ee_container_epochs SET rotation_due = true
+         WHERE container = $1
+           AND epoch = (SELECT max(epoch) FROM e2ee_container_epochs WHERE container = $1)",
+    )
+    .bind(tree)
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// The encrypted workspaces `user` is a member of.
+pub async fn encrypted_workspaces(
+    conn: &mut PgConnection,
+    user: Uuid,
+) -> Result<Vec<Uuid>, DocError> {
+    Ok(sqlx::query_scalar(
+        "SELECT w.id FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
+         WHERE m.user_id = $1 AND w.encryption = 'encrypted'",
+    )
+    .bind(user)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Every member of `ws`, so their devices can be told to reconnect.
+pub async fn members(conn: &mut PgConnection, ws: Uuid) -> Result<Vec<Uuid>, DocError> {
+    Ok(
+        sqlx::query_scalar("SELECT user_id FROM workspace_members WHERE workspace_id = $1")
+            .bind(ws)
+            .fetch_all(&mut *conn)
+            .await?,
+    )
+}
+
+/// Tells each of `users`' connections to start over, so their devices see new keys or work.
+pub async fn tell(state: &AppState, users: &[Uuid]) {
+    for u in users {
+        crate::members::notify_member(state, UserId::from_uuid(*u)).await;
+    }
+}
+
+/// The members of `ws` (an encrypted workspace) whose devices should look at its keys again: all
+/// of them (someone may need to rotate, or to share with a newcomer).
+pub async fn nudge(state: &AppState, ws: Uuid) {
+    let users = async {
+        let mut tx = state.db().as_system().await?;
+        let users = members(&mut tx, ws).await?;
+        tx.commit().await?;
+        Ok::<_, DocError>(users)
+    }
+    .await
+    .unwrap_or_default();
+    tell(state, &users).await;
+}

@@ -79,10 +79,21 @@ pub(crate) fn write_kind(map: &LoroMap, kind: &BlockKind) -> LoroResult<()> {
             name,
             mime,
             size,
+            sealed,
         } => {
             map.insert("blob", blob.as_str())?;
             map.insert("name", name.as_str())?;
             map.insert("mime", mime.as_str())?;
+            match sealed {
+                Some(f) => {
+                    map.insert("sealedId", f.id.as_str())?;
+                    map.insert("sealedKey", f.key.as_str())?;
+                }
+                None => {
+                    map.delete("sealedId")?;
+                    map.delete("sealedKey")?;
+                }
+            }
             map.insert("size", i64::from(*size))
         }
         BlockKind::MeetingSection { part } => map.insert("part", part.name()),
@@ -147,6 +158,10 @@ pub(crate) fn read_kind(map: Option<&LoroMap>) -> BlockKind {
             name: get_str(map, "name").unwrap_or_default(),
             mime: get_str(map, "mime").unwrap_or_default(),
             size: u32::try_from(get_int(map, "size")).unwrap_or(0),
+            sealed: match (get_str(map, "sealedId"), get_str(map, "sealedKey")) {
+                (Some(id), Some(key)) => Some(drusite_model::SealedFile { id, key }),
+                _ => None,
+            },
         },
         Some("meetingSection") => {
             match get_str(map, "part").and_then(|p| MeetingPart::from_name(&p)) {

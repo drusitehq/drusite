@@ -37,6 +37,11 @@ pub struct WorkspaceInfo {
     pub here: bool,
     /// It's the one open.
     pub current: bool,
+    /// End-to-end encrypted (docs/phase11.md §2): the switcher shows a lock.
+    pub encrypted: bool,
+    /// An encrypted workspace whose owner lets the server's AI read pages when asked (§6): the
+    /// lock shows a dot.
+    pub server_ai: bool,
 }
 
 fn setting_text(ws: &Workspace, key: &str) -> String {
@@ -64,7 +69,7 @@ pub(crate) fn name_of(ws: &Workspace) -> String {
 
 impl Core {
     /// Every workspace this device has, and the account's that it doesn't, by name.
-    pub(crate) fn list_workspaces(&self) -> Result<Vec<WorkspaceInfo>, ApiError> {
+    pub fn list_workspaces(&self) -> Result<Vec<WorkspaceInfo>, ApiError> {
         let current = self.workspace.id();
         let account = self.store.account_workspaces()?;
         let role_of = |id: &WorkspaceId| {
@@ -88,6 +93,8 @@ impl Core {
             };
             out.push(WorkspaceInfo {
                 role: role_of(&id),
+                encrypted: crate::e2ee::is_encrypted(&self.store, id.as_uuid())?,
+                server_ai: crate::e2ee::server_ai(&self.store, id.as_uuid())?,
                 id,
                 name,
                 icon,
@@ -102,13 +109,19 @@ impl Core {
             if out.iter().any(|w| w.id == id) {
                 continue;
             }
+            let encrypted = crate::e2ee::is_encrypted(&self.store, id.as_uuid())?;
             out.push(WorkspaceInfo {
                 id,
-                name: if name.is_empty() {
-                    "Untitled workspace".to_owned()
-                } else {
+                // An encrypted workspace's name is in its own document: the server can't say it.
+                name: if !name.is_empty() {
                     name
+                } else if encrypted {
+                    "Encrypted workspace".to_owned()
+                } else {
+                    "Untitled workspace".to_owned()
                 },
+                encrypted,
+                server_ai: crate::e2ee::server_ai(&self.store, id.as_uuid())?,
                 icon: String::new(),
                 role: Some(role),
                 here: false,
@@ -369,6 +382,21 @@ impl Core {
     /// Lets the account supervisor know when the open workspace changes, so it reconnects.
     pub fn set_switch_listener(&mut self, listener: Option<Box<dyn Fn() + Send>>) {
         self.on_switch = listener;
+    }
+
+    /// Notes that the account's workspace `id` is end-to-end encrypted, as the server listed it.
+    pub fn mark_workspace_encrypted(&mut self, id: WorkspaceId) -> Result<(), ApiError> {
+        crate::e2ee::mark_encrypted(&mut self.store, id.as_uuid())
+    }
+
+    /// Keeps whether encrypted workspace `id` lets the server's AI read pages when asked.
+    pub fn set_workspace_server_ai(&mut self, id: WorkspaceId, on: bool) -> Result<(), ApiError> {
+        crate::e2ee::set_server_ai(&mut self.store, id.as_uuid(), on)
+    }
+
+    /// Whether the open workspace lets the server's AI read pages when asked.
+    pub fn server_ai_here(&self) -> bool {
+        crate::e2ee::server_ai(&self.store, self.workspace.id().as_uuid()).unwrap_or(false)
     }
 
     /// The workspace the person asked to open that has to come from the server first.

@@ -27,6 +27,15 @@ pub fn answer(result: Result<Response, ApiError>) -> String {
     value.to_string()
 }
 
+/// A value the worker asked for, as JSON `{ "ok": … }`, or the core's error as `{ "err": … }`.
+pub fn answer_json<T: serde::Serialize>(result: Result<T, ApiError>) -> String {
+    let value = match result {
+        Ok(v) => serde_json::json!({ "ok": v }),
+        Err(error) => serde_json::json!({ "err": error }),
+    };
+    value.to_string()
+}
+
 /// A command from its JSON, or the error to answer with.
 pub fn command(json: &str) -> Result<Command, ApiError> {
     serde_json::from_str(json).map_err(|e| {

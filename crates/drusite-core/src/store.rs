@@ -29,7 +29,10 @@ use crate::{Error, Result};
 pub const STORE_FILE: &str = "workspace.drusite";
 
 /// The layout of the database itself (not of the documents in it).
-const STORE_SCHEMA: i32 = 13;
+const STORE_SCHEMA: i32 = 15;
+
+/// A vector as kept: page, block, the hash of its text, its scale and its int8 parts.
+pub type VectorRow = (String, String, Vec<u8>, f32, Vec<u8>);
 
 /// A token the person made for an agent on this computer (the token itself isn't kept).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -485,6 +488,143 @@ impl Store {
             )?;
             tx.commit()?;
         }
+        if version < 14 {
+            // End-to-end encryption: this device's keys and the account's (see `crate::e2ee`).
+            // Forgotten on sign-out.
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS e2ee (
+                     name  TEXT PRIMARY KEY,
+                     value BLOB NOT NULL
+                 ) STRICT;
+                 PRAGMA user_version = 14;",
+            )?;
+            tx.commit()?;
+        }
+        if version < 15 {
+            // Search by meaning on the device, in end-to-end encrypted workspaces (see
+            // `crate::meaning`): one int8 vector per block and model, with a hash of the text it
+            // was made from.
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS vectors (
+                     workspace TEXT NOT NULL,
+                     page      TEXT NOT NULL,
+                     block     TEXT NOT NULL,
+                     model     TEXT NOT NULL,
+                     hash      BLOB NOT NULL,
+                     scale     REAL NOT NULL,
+                     data      BLOB NOT NULL,
+                     PRIMARY KEY (workspace, model, page, block)
+                 ) STRICT;
+                 PRAGMA user_version = 15;",
+            )?;
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    /// The hashes of the texts `page`'s vectors were made from, by block.
+    pub fn vector_hashes(
+        &self,
+        workspace: &str,
+        model: &str,
+        page: &str,
+    ) -> Result<std::collections::HashMap<String, Vec<u8>>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT block, hash FROM vectors WHERE workspace = ?1 AND model = ?2 AND page = ?3",
+        )?;
+        let rows = stmt.query_map(params![workspace, model, page], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Keeps vectors for `model`.
+    pub fn put_vectors(
+        &mut self,
+        workspace: &str,
+        model: &str,
+        vectors: &[VectorRow],
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT INTO vectors (workspace, model, page, block, hash, scale, data)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT (workspace, model, page, block) DO UPDATE
+                     SET hash = excluded.hash, scale = excluded.scale, data = excluded.data",
+            )?;
+            for (page, block, hash, scale, data) in vectors {
+                stmt.execute(params![
+                    workspace,
+                    model,
+                    page,
+                    block,
+                    hash,
+                    f64::from(*scale),
+                    data
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Forgets the vectors of `page`'s blocks not in `keep` (all of them, for an empty `keep`).
+    pub fn drop_vectors(
+        &mut self,
+        workspace: &str,
+        page: &str,
+        keep: &std::collections::HashSet<String>,
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        let blocks: Vec<String> = {
+            let mut stmt = tx.prepare_cached(
+                "SELECT DISTINCT block FROM vectors WHERE workspace = ?1 AND page = ?2",
+            )?;
+            stmt.query_map(params![workspace, page], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        for b in blocks.iter().filter(|b| !keep.contains(*b)) {
+            tx.execute(
+                "DELETE FROM vectors WHERE workspace = ?1 AND page = ?2 AND block = ?3",
+                params![workspace, page, b],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The pages with vectors.
+    pub fn vector_pages(&self, workspace: &str) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT DISTINCT page FROM vectors WHERE workspace = ?1")?;
+        Ok(stmt
+            .query_map(params![workspace], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Every vector of `model`, as `(page, block, scale, data)`, for `each` to compare.
+    pub fn each_vector(
+        &self,
+        workspace: &str,
+        model: &str,
+        mut each: impl FnMut(&str, &str, f32, &[u8]),
+    ) -> Result<()> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT page, block, scale, data FROM vectors WHERE workspace = ?1 AND model = ?2",
+        )?;
+        let mut rows = stmt.query(params![workspace, model])?;
+        while let Some(r) = rows.next()? {
+            let page: String = r.get(0)?;
+            let block: String = r.get(1)?;
+            let scale: f64 = r.get(2)?;
+            let data = r.get_ref(3)?.as_blob().map_err(rusqlite::Error::from)?;
+            #[allow(clippy::cast_possible_truncation)]
+            each(&page, &block, scale as f32, data);
+        }
         Ok(())
     }
 
@@ -702,6 +842,7 @@ impl Store {
             params![id],
         )?;
         tx.execute("DELETE FROM docs WHERE workspace = ?1", params![id])?;
+        tx.execute("DELETE FROM vectors WHERE workspace = ?1", params![id])?;
         tx.execute(
             "DELETE FROM bridge_folders WHERE workspace = ?1",
             params![id],
@@ -909,6 +1050,35 @@ impl Store {
         Ok(())
     }
 
+    // ---- End-to-end encryption ----
+
+    /// A value of `crate::e2ee`'s, by name. The store is encrypted; these are its keys.
+    pub fn e2ee(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM e2ee WHERE name = ?1",
+                params![name],
+                |r| r.get::<_, Vec<u8>>(0),
+            )
+            .optional()?)
+    }
+
+    /// Keeps a value of `crate::e2ee`'s, or forgets it (`None`).
+    pub fn set_e2ee(&mut self, name: &str, value: Option<&[u8]>) -> Result<()> {
+        match value {
+            Some(v) => self.conn.execute(
+                "INSERT INTO e2ee (name, value) VALUES (?1, ?2)
+                 ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+                params![name, v],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM e2ee WHERE name = ?1", params![name])?,
+        };
+        Ok(())
+    }
+
     // ---- Account ----
 
     /// The server this device syncs with, if it ever signed in.
@@ -975,10 +1145,13 @@ impl Store {
         Ok(())
     }
 
-    /// Forgets the refresh token: signed out. The server is kept (see [`Self::sign_in`]).
+    /// Forgets the refresh token: signed out. The server is kept (see [`Self::sign_in`]). The
+    /// encryption keys go: a device signed out holds no keys.
     pub fn sign_out(&mut self) -> Result<()> {
-        self.conn
-            .execute("UPDATE account SET refresh_token = NULL WHERE id = 1", [])?;
+        let tx = self.conn.transaction()?;
+        tx.execute("UPDATE account SET refresh_token = NULL WHERE id = 1", [])?;
+        tx.execute("DELETE FROM e2ee", [])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -1035,6 +1208,13 @@ impl Store {
             .prepare("SELECT id FROM blobs WHERE uploaded = 0 ORDER BY id")?;
         let rows = stmt.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Sends a file up again (as it's now kept: converted to or from sealed).
+    pub fn set_blob_pending(&mut self, id: &str) -> Result<()> {
+        self.conn
+            .execute("UPDATE blobs SET uploaded = 0 WHERE id = ?1", [id])?;
+        Ok(())
     }
 
     pub fn blob_uploaded(&mut self, id: &str) -> Result<()> {

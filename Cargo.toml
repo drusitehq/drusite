@@ -25,6 +25,7 @@ drusite-markdown = { path = "crates/drusite-markdown" }
 drusite-mcp = { path = "crates/drusite-mcp" }
 drusite-formula = { path = "crates/drusite-formula" }
 drusite-db = { path = "crates/drusite-db" }
+drusite-e2ee = { path = "crates/drusite-e2ee" }
 tauri-plugin-drusite = { path = "crates/tauri-plugin-drusite" }
 
 # Third-party. Each is the newest stable release when added; bump them together.
@@ -121,6 +122,14 @@ sqlite-wasm-rs = { version = "0.6.3", default-features = false }
 sqlite-wasm-vfs = { version = "0.3.0", default-features = false }
 ruzstd = { version = "0.9.1", default-features = false }
 zeroize = "1.9.2"
+# End-to-end encryption (Phase 11).
+hpke = { version = "0.15.2", default-features = false }
+ed25519-dalek = { version = "3.0.0", default-features = false }
+hkdf = "0.13.0"
+aead-stream = "0.6.0"
+bip39 = { version = "3.0.0", default-features = false }
+rand_core = { version = "0.10.1", default-features = false }
+wasm-bindgen-test = "0.3"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -69,12 +69,13 @@ async fn queue_missing(state: &AppState, workspaces: bool) -> anyhow::Result<u64
     let queued = sqlx::query(
         "INSERT INTO search_queue (doc_id, workspace_id)
          SELECT d.id, d.workspace_id FROM documents d
-         WHERE ($2 AND d.kind = 'workspace')
+         WHERE NOT d.encrypted
+           AND (($2 AND d.kind = 'workspace')
             OR NOT EXISTS (SELECT 1 FROM search_blocks b
                            WHERE b.workspace_id = d.workspace_id AND b.page_id = d.id)
             OR ($1::text IS NOT NULL AND NOT EXISTS (
                 SELECT 1 FROM search_embeddings e
-                WHERE e.workspace_id = d.workspace_id AND e.page_id = d.id AND e.model = $1))
+                WHERE e.workspace_id = d.workspace_id AND e.page_id = d.id AND e.model = $1)))
          ON CONFLICT (doc_id) DO NOTHING",
     )
     .bind(model)
@@ -151,7 +152,7 @@ async fn round(state: &AppState) -> anyhow::Result<usize> {
             sqlx::query(
                 "INSERT INTO search_queue (doc_id, workspace_id, queued_at, attempts)
                  SELECT id, workspace_id, now() + make_interval(secs => $2), $3
-                 FROM documents WHERE id = $1
+                 FROM documents WHERE id = $1 AND NOT encrypted
                  ON CONFLICT (doc_id) DO NOTHING",
             )
             .bind(doc)
@@ -325,7 +326,8 @@ async fn index_doc(state: &AppState, doc: Uuid) -> anyhow::Result<()> {
             .collect();
         sqlx::query(
             "INSERT INTO search_queue (doc_id, workspace_id)
-             SELECT id, workspace_id FROM documents WHERE id = ANY($1) AND workspace_id = $2
+             SELECT id, workspace_id FROM documents
+             WHERE id = ANY($1) AND workspace_id = $2 AND NOT encrypted
              ON CONFLICT (doc_id) DO UPDATE SET queued_at = now(), attempts = 0",
         )
         .bind(&back)

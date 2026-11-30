@@ -62,7 +62,7 @@ pub(super) struct AskBody {
     model: Option<String>,
 }
 
-fn event(name: &str, data: &serde_json::Value) -> Event {
+pub(super) fn event(name: &str, data: &serde_json::Value) -> Event {
     Event::default().event(name).data(data.to_string())
 }
 
@@ -207,7 +207,7 @@ pub(super) async fn ask(
 
 /// Picks the model: `wanted` when it can answer here, else the asker's default, else the
 /// server's; with a notice when it isn't the one wanted.
-async fn choose(
+pub(super) async fn choose(
     state: &AppState,
     conn: &mut sqlx::PgConnection,
     user: drusite_model::UserId,
@@ -427,7 +427,7 @@ impl Answering {
             tx.commit().await?;
             id
         };
-        let (text, outcome, usage, error) = self.stream(chat, &request, send).await;
+        let (text, outcome, usage, error) = stream_answer(state, chat, &request, send).await;
         audit::finish(state, audit_id, outcome, usage.input, usage.output).await;
         let cited = prompt::cited(&text, prepared.refs.len());
         let sources = prepared
@@ -441,91 +441,90 @@ impl Answering {
             error,
         })
     }
+}
 
-    /// Streams the answer to the client; returns its text, how it went, and the tokens used.
-    async fn stream(
-        &self,
-        chat: &Resolved,
-        request: &ChatRequest,
-        send: &mpsc::Sender<Event>,
-    ) -> (
-        String,
-        &'static str,
-        drusite_ai::Usage,
-        Option<(&'static str, String)>,
-    ) {
-        let config = &self.asking.state.config().ask;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(config.timeout_secs);
-        let idle = Duration::from_secs(config.idle_secs);
-        let mut text = String::new();
-        let mut thoughts = Thoughts::default();
-        let mut usage = drusite_ai::Usage::default();
-        let failed = |e: &drusite_ai::AiError| {
-            tracing::warn!(error = audit::outcome_of(e), "the chat model failed");
-            (
-                audit::outcome_of(e),
-                Some(("provider", format!("The chat model failed: {e}"))),
-            )
+/// Streams an answer to the client; returns its text, how it went, and the tokens used.
+pub(super) async fn stream_answer(
+    state: &AppState,
+    chat: &Resolved,
+    request: &ChatRequest,
+    send: &mpsc::Sender<Event>,
+) -> (
+    String,
+    &'static str,
+    drusite_ai::Usage,
+    Option<(&'static str, String)>,
+) {
+    let config = &state.config().ask;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(config.timeout_secs);
+    let idle = Duration::from_secs(config.idle_secs);
+    let mut text = String::new();
+    let mut thoughts = Thoughts::default();
+    let mut usage = drusite_ai::Usage::default();
+    let failed = |e: &drusite_ai::AiError| {
+        tracing::warn!(error = audit::outcome_of(e), "the chat model failed");
+        (
+            audit::outcome_of(e),
+            Some(("provider", format!("The chat model failed: {e}"))),
+        )
+    };
+    let mut stream = match tokio::time::timeout_at(deadline, chat.provider.chat(request)).await {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) => {
+            let (o, err) = failed(&e);
+            return (text, o, usage, err);
+        }
+        Err(_) => return (text, "timeout", usage, Some(timeout())),
+    };
+    loop {
+        // Until the first words, a reasoning model may think quietly for a while; after
+        // that, a long silence means it's stuck.
+        let wait = if text.is_empty() {
+            deadline
+        } else {
+            deadline.min(tokio::time::Instant::now() + idle)
         };
-        let mut stream = match tokio::time::timeout_at(deadline, chat.provider.chat(request)).await
-        {
-            Ok(Ok(s)) => s,
-            Ok(Err(e)) => {
+        match tokio::time::timeout_at(wait, stream.next()).await {
+            Err(_) => {
+                text.push_str(&thoughts.finish());
+                return (text, "timeout", usage, Some(timeout()));
+            }
+            Ok(None) => {
+                text.push_str(&thoughts.finish());
+                let e = drusite_ai::AiError::Malformed("the answer stopped partway".into());
                 let (o, err) = failed(&e);
                 return (text, o, usage, err);
             }
-            Err(_) => return (text, "timeout", usage, Some(timeout())),
-        };
-        loop {
-            // Until the first words, a reasoning model may think quietly for a while; after
-            // that, a long silence means it's stuck.
-            let wait = if text.is_empty() {
-                deadline
-            } else {
-                deadline.min(tokio::time::Instant::now() + idle)
-            };
-            match tokio::time::timeout_at(wait, stream.next()).await {
-                Err(_) => {
-                    text.push_str(&thoughts.finish());
-                    return (text, "timeout", usage, Some(timeout()));
+            Ok(Some(Err(e))) => {
+                text.push_str(&thoughts.finish());
+                let (o, err) = failed(&e);
+                return (text, o, usage, err);
+            }
+            Ok(Some(Ok(ChatEvent::Text(t)))) => {
+                let shown = thoughts.push(&t);
+                if !shown.is_empty() {
+                    text.push_str(&shown);
+                    let _ = send.send(event("text", &json!({ "text": shown }))).await;
                 }
-                Ok(None) => {
-                    text.push_str(&thoughts.finish());
-                    let e = drusite_ai::AiError::Malformed("the answer stopped partway".into());
-                    let (o, err) = failed(&e);
-                    return (text, o, usage, err);
+            }
+            Ok(Some(Ok(ChatEvent::Done { usage: u, stop }))) => {
+                usage = u;
+                let rest = thoughts.finish();
+                if !rest.is_empty() {
+                    text.push_str(&rest);
+                    let _ = send.send(event("text", &json!({ "text": rest }))).await;
                 }
-                Ok(Some(Err(e))) => {
-                    text.push_str(&thoughts.finish());
-                    let (o, err) = failed(&e);
-                    return (text, o, usage, err);
+                if text.trim().is_empty() {
+                    let why = if stop.as_deref() == Some("length")
+                        || stop.as_deref() == Some("max_tokens")
+                    {
+                        "The model used all its tokens before answering (its thinking counts). Raise its max_tokens."
+                    } else {
+                        "The model gave an empty answer."
+                    };
+                    return (text, "empty", usage, Some(("empty", why.to_owned())));
                 }
-                Ok(Some(Ok(ChatEvent::Text(t)))) => {
-                    let shown = thoughts.push(&t);
-                    if !shown.is_empty() {
-                        text.push_str(&shown);
-                        let _ = send.send(event("text", &json!({ "text": shown }))).await;
-                    }
-                }
-                Ok(Some(Ok(ChatEvent::Done { usage: u, stop }))) => {
-                    usage = u;
-                    let rest = thoughts.finish();
-                    if !rest.is_empty() {
-                        text.push_str(&rest);
-                        let _ = send.send(event("text", &json!({ "text": rest }))).await;
-                    }
-                    if text.trim().is_empty() {
-                        let why = if stop.as_deref() == Some("length")
-                            || stop.as_deref() == Some("max_tokens")
-                        {
-                            "The model used all its tokens before answering (its thinking counts). Raise its max_tokens."
-                        } else {
-                            "The model gave an empty answer."
-                        };
-                        return (text, "empty", usage, Some(("empty", why.to_owned())));
-                    }
-                    return (text, "ok", usage, None);
-                }
+                return (text, "ok", usage, None);
             }
         }
     }

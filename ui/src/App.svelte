@@ -19,7 +19,6 @@
   import VersionHistory from "./lib/history/VersionHistory.svelte";
   import Switcher from "./lib/workspaces/Switcher.svelte";
   import UpdatesPanel from "./lib/updates/UpdatesPanel.svelte";
-  import NewWorkspace from "./lib/workspaces/NewWorkspace.svelte";
   import { outlineInMenu } from "./lib/outline-state.svelte";
   import PageTree from "./lib/PageTree.svelte";
   import SearchPalette from "./lib/Search.svelte";
@@ -99,10 +98,18 @@
     if (account.phase === "online") void sendViews();
   });
 
-  /** Moves a page into the person's Private, or back to everyone in the workspace (the server does it). */
+  /**
+   * Moves a page into the person's Private, or back to everyone in the workspace: the server does
+   * it, or in an end-to-end encrypted workspace this device does (docs/phase11.md §5.3).
+   */
   async function moveSection(id: PageId, to: "private" | "workspace") {
     try {
-      await client.api("POST", `ws/pages/${id}/move`, { to });
+      if (workspaces.find((w) => w.current)?.encrypted) {
+        const flow = await import("./lib/security/flow");
+        await flow.movePage(client, id, to);
+      } else {
+        await client.api("POST", `ws/pages/${id}/move`, { to });
+      }
     } catch (e) {
       show(e);
     }
@@ -1041,7 +1048,9 @@
   </div>
 {/if}
 {#if newWorkspace}
-  <NewWorkspace {client} onclose={() => (newWorkspace = false)} />
+  {#await import("./lib/workspaces/NewWorkspace.svelte") then { default: NewWorkspace }}
+    <NewWorkspace {client} onclose={() => (newWorkspace = false)} />
+  {/await}
 {/if}
 {#if updateOut}
   <div class="toast" role="status">
@@ -1083,6 +1092,12 @@
     <span class="toast-text">Moved “{trashed.title}” to the trash</span>
     <button class="toast-action" onclick={undoDelete}>Undo</button>
   </div>
+{/if}
+{#if signedInHere}
+  <!-- Another device asking for this account's encryption keys. -->
+  {#await import("./lib/security/Approvals.svelte") then { default: Approvals }}
+    <Approvals {client} online={account.phase === "online"} />
+  {/await}
 {/if}
 {#if settingsAt}
   <SettingsSheet

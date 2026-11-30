@@ -11,14 +11,19 @@ pub mod agents;
 pub mod ai;
 pub mod api;
 #[cfg(feature = "sqlite")]
+pub mod asking;
 pub mod attachments;
 pub mod auth;
 #[cfg(feature = "sqlite")]
 pub mod bridge;
 #[cfg(feature = "sqlite")]
+pub mod conversion;
+#[cfg(feature = "sqlite")]
 pub mod database;
+mod e2ee;
 #[cfg(feature = "sqlite")]
 mod engine;
+pub mod export;
 #[cfg(feature = "sqlite")]
 pub mod history;
 pub mod import;
@@ -26,7 +31,9 @@ pub mod import;
 pub mod journal;
 pub mod key;
 #[cfg(feature = "sqlite")]
+pub mod meaning;
 pub mod meetings;
+mod published;
 pub mod release;
 #[cfg(feature = "sqlite")]
 pub mod search;

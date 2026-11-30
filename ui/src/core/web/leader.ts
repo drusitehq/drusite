@@ -17,7 +17,8 @@ const BACKOFF_MIN = 1_000;
 const BACKOFF_MAX = 5 * 60_000;
 const FAILED_RETRY = 5 * 60_000;
 const FILES_AT_ONCE = 4;
-const SUBPROTOCOL = "drusite.sync.v1";
+/** Protocol 2 first (end-to-end encrypted workspaces); an older server picks 1. */
+const SUBPROTOCOLS = ["drusite.sync.v2", "drusite.sync.v1"];
 /** The close code the server ends a connection with when it signed this device out. */
 const SIGNED_OUT_CLOSE = 4001;
 
@@ -39,6 +40,11 @@ export class Leader {
   private wake: (() => void) | null = null;
   private stopped = false;
   private moving = new Set<string>();
+  private sendingCopies = false;
+  /** When vectors were last made here (search by meaning in an encrypted workspace). */
+  private vectorsAt = 0;
+  /** Files already sent with a published copy (page + blob), so each goes once. */
+  private copyFilesSent = new Set<string>();
   private asking = new Map<string, AbortController>();
   /** Signed in, as far as the last word from the server goes. */
   private signedIn = false;
@@ -127,6 +133,11 @@ export class Leader {
 
   /** The commands that need the server or the browser rather than the core, answered here. */
   private async account(from: string, command: Command): Promise<Response | null> {
+    // Ask in an end-to-end encrypted workspace: found and kept here (docs/phase11.md §6).
+    if (this.signedIn && (command.type === "setServerAi" || (this.core.asksHere() && /^(ask(Status)?|conversations?|renameConversation|deleteConversation|transcribeMeeting)$/.test(command.type)))) {
+      const answered = await (await import("./sealedAsk")).handle(this.here(), command);
+      if (answered) return answered;
+    }
     switch (command.type) {
       case "accountStatus":
         return { type: "account", status: this.status };
@@ -258,11 +269,11 @@ export class Leader {
           return { type: "share", share: local };
         }
       case "publish":
-        return { type: "share", share: await shareCall(() => server.publish(this.workspace, command.page, command.change)) };
+        return { type: "share", share: this.mirrored(command.page, await shareCall(() => server.publish(this.workspace, command.page, command.change))) };
       case "unpublish":
-        return { type: "share", share: await shareCall(() => server.unpublish(this.workspace, command.page)) };
+        return { type: "share", share: this.mirrored(command.page, await shareCall(() => server.unpublish(this.workspace, command.page))) };
       case "regenerateShareLink":
-        return { type: "share", share: await shareCall(() => server.regenerateShareLink(this.workspace, command.page)) };
+        return { type: "share", share: this.mirrored(command.page, await shareCall(() => server.regenerateShareLink(this.workspace, command.page))) };
       default:
         return null;
     }
@@ -452,7 +463,7 @@ export class Leader {
     const url = new URL("/api/v1/sync", location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     return new Promise((resolve) => {
-      const socket = new WebSocket(url, SUBPROTOCOL);
+      const socket = new WebSocket(url, SUBPROTOCOLS);
       socket.binaryType = "arraybuffer";
       this.socket = socket;
       let welcomed = false;
@@ -541,9 +552,53 @@ export class Leader {
     this.moveFiles();
   }
 
+  /** In an encrypted workspace the device keeps how a page is shared; elsewhere a no-op. */
+  private mirrored(page: string, share: ShareInfo): ShareInfo {
+    this.core.mirrorShare(page, JSON.stringify(share));
+    void this.sendCopies();
+    return share;
+  }
+
+  /** Published pages of an encrypted workspace: their readable copies, a minute after an edit. */
+  private async sendCopies(): Promise<void> {
+    if (this.sendingCopies || this.status.phase !== "online") return;
+    this.sendingCopies = true;
+    const ws = this.workspace;
+    for (const page of this.core.publishedDue()) {
+      const made = this.core.publishedCopy(page);
+      if (!made) continue;
+      const { copy, files } = JSON.parse(made) as { copy: unknown; files: string[] };
+      try {
+        for (const blob of files) {
+          const bytes = this.copyFilesSent.has(page + blob) ? null : this.core.publishedFile(blob);
+          if (!bytes) continue;
+          await server.sendPublishedFile(ws, page, blob, bytes);
+          this.copyFilesSent.add(page + blob);
+        }
+        await server.sendPublishedCopy(ws, page, copy);
+        if (!this.stopped) this.core.publishedSent(page);
+      } catch (e) {
+        console.warn("drusite: published copy", e);
+      }
+    }
+    this.sendingCopies = false;
+  }
+
+  private here() {
+    return { core: this.core, workspace: this.workspace, emit: (request: string, update: AskUpdate) => this.host.emit({ type: "ask", request, update }), after: () => this.after(), asking: this.asking };
+  }
+
   /** Attachments: up what the server lacks, down what the UI asked for. */
   private moveFiles(): void {
     if (this.status.phase !== "online") return;
+    void this.sendCopies();
+    if (this.core.asksHere() && this.core.serverAiHere() && Date.now() - this.vectorsAt > 30_000) {
+      this.vectorsAt = Date.now() + 3_600_000;
+      void import("./sealedAsk")
+        .then((m) => m.background(this.here()))
+        .catch(() => {})
+        .finally(() => (this.vectorsAt = Date.now()));
+    }
     const ws = this.workspace;
     const work: [string, boolean][] = [
       ...this.core.attachmentsToUpload().map((b): [string, boolean] => [b, true]),
@@ -561,8 +616,10 @@ export class Leader {
         this.guard(f);
         this.moveFiles();
       };
-      (up ? server.upload(ws, blob, bytes!).then(() => done(() => this.core.attachmentUploaded(blob))) :
-        server.download(ws, blob).then((got) =>
+      // In an encrypted workspace the server knows a file by its sealed ID.
+      const address = this.core.attachmentAddress(blob);
+      (up ? server.upload(ws, address, bytes!).then(() => done(() => this.core.attachmentUploaded(blob))) :
+        server.download(ws, address).then((got) =>
           done(() => (got ? this.core.attachmentArrived(blob, got) : this.core.attachmentUnavailable(blob))),
         )
       ).catch((e: unknown) => {

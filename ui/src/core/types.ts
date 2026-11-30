@@ -288,7 +288,12 @@ name: string;
 /**  Its media type, such as `image/png`. */
 mime: string; 
 /**  Its size in bytes. */
-size: number } | 
+size: number; 
+/**
+ *  In an end-to-end encrypted workspace: the file as the server stores it, sealed with
+ *  a key of its own (docs/phase11.md §7.1). `None` elsewhere.
+ */
+sealed?: SealedFile | null } | 
 /**
  *  One tab of a meeting's notes: Summary, Notes or Transcript. Its children are the blocks
  *  after it with a deeper indent, as a toggle's are; consecutive sections show as tabs. No
@@ -426,6 +431,96 @@ export type Command =
  */
 { type: "api"; method: string; path: string; body: string | null } | 
 /**
+ *  End-to-end encryption (Phase 11): what this device holds, without asking the server.
+ *  Answered with [`Response::E2ee`].
+ */
+{ type: "e2eeLocal" } | 
+/**
+ *  Makes the account's first encryption keys, held by this device. `user` and `device` are
+ *  from `GET api/v1/account/keys`. Answered with [`Response::E2eeSetUp`]: the body for
+ *  `POST api/v1/account/keys`, and the recovery key's words, shown once.
+ */
+{ type: "e2eeSetUp"; user: string; device: string; 
+/**
+ *  Starting over: the server's current key version, to make new keys at the next one
+ *  (everything lost, recovery key included).
+ */
+resetFrom?: number | null } | 
+/**
+ *  Brings this device up to date with the server's record of its keys (the JSON of
+ *  `GET api/v1/account/keys?since=<version>`). Answered with [`Response::E2ee`].
+ */
+{ type: "e2eeSync"; keys: string } | 
+/**
+ *  This device asks for the keys. Answered with [`Response::E2eeBody`]: the body for
+ *  `POST api/v1/account/approvals`.
+ */
+{ type: "e2eeRequestApproval" } | 
+/**
+ *  The waiting device's code, once another device answered (`approval` is the server's JSON
+ *  of the request; `account_signing` is from `GET api/v1/account/keys`). Answered with
+ *  [`Response::E2eeCode`], whose body is for `…/approvals/{id}/reveal`.
+ */
+{ type: "e2eeReveal"; approval: string; accountSigning: string } | 
+/**
+ *  An approving device takes up a request. Answered with [`Response::E2eeBody`]: the body
+ *  for `…/approvals/{id}/answer`.
+ */
+{ type: "e2eeAnswer"; approval: string } | 
+/**
+ *  The approving device's code, once the new device revealed its own. Answered with
+ *  [`Response::E2eeCode`] (no body).
+ */
+{ type: "e2eeApproverCode"; approval: string } | 
+/**
+ *  The approving device's yes, after the person compared the codes. Answered with
+ *  [`Response::E2eeBody`]: the body for `…/approvals/{id}/approve`.
+ */
+{ type: "e2eeApprove"; approval: string } | 
+/**
+ *  Opens the keys with the recovery key's words. Answered with [`Response::E2eeBody`]: the
+ *  body for `POST api/v1/account/devices/keys`.
+ */
+{ type: "e2eeRecover"; words: SecretText; keys: string } | 
+/**
+ *  This device's registration again, after a recovery whose upload failed. Answered with
+ *  [`Response::E2eeBody`].
+ */
+{ type: "e2eeRegister" } | 
+/**
+ *  A new recovery key. Answered with [`Response::E2eeSetUp`]: the body for
+ *  `POST api/v1/account/keys/recovery`, and the new words.
+ */
+{ type: "e2eeNewRecoveryKey" } | 
+/**
+ *  New account keys held by every device in `keys` except those in `remove` (device IDs).
+ *  Answered with [`Response::E2eeBody`]: the body for `POST api/v1/account/keys`.
+ */
+{ type: "e2eeRotate"; keys: string; remove: string[] } | 
+/**  Forgets every key this device holds. Answered with [`Response::Done`]. */
+{ type: "e2eeForget" } | 
+/**
+ *  Moves a page in an end-to-end encrypted workspace (Private, Shared, or back to the
+ *  workspace), done by this device since the server can't. Answered with
+ *  [`Response::E2eeBody`]: the body for `ws/pages/<page>/move-sealed`. Nothing changes here
+ *  until the move comes back through sync.
+ */
+{ type: "e2eeMovePage"; page: PageId; to: MoveTarget; 
+/**  For `shared`: what every member may do (`editor` or `viewer`). */
+everyone: string | null } | 
+/**
+ *  Everyone whose account keys this device knows, with safety codes. Answered with
+ *  [`Response::E2eePeople`].
+ */
+{ type: "e2eePeople" } | 
+/**
+ *  Accepts someone's changed keys, and marks their safety code verified or not. Answered
+ *  with [`Response::Done`].
+ */
+{ type: "e2eeTrust"; user: string; verified: boolean } | 
+/**  Whether a word is on the recovery key's list. Answered with [`Response::E2eeWord`]. */
+{ type: "e2eeCheckWord"; word: string } | 
+/**
  *  A page was looked at (in the foreground for a few seconds): noted for analytics, at most
  *  once per page per 30 minutes, until the server has it. Answered with [`Response::Done`].
  */
@@ -443,7 +538,25 @@ export type Command =
  *  Makes a new workspace on this device and opens it. Answered with
  *  [`Response::Workspaces`].
  */
-{ type: "createWorkspace"; name: string; icon: string } | 
+{ type: "createWorkspace"; name: string; icon: string; 
+/**
+ *  End-to-end encrypted (docs/phase11.md §2): only its members' devices can read it.
+ *  Needs this device to hold the account's keys (Settings → Security).
+ */
+encrypted?: boolean } | 
+/**
+ *  Lets the server's AI read the open end-to-end encrypted workspace's pages when asked, or
+ *  stops it (owners; docs/phase11.md §6). Through the server; answered with
+ *  [`Response::Workspaces`].
+ */
+{ type: "setServerAi"; enabled: boolean } | 
+/**
+ *  Turns end-to-end encryption on for the open workspace (owners; docs/phase11.md §8), or
+ *  off. Every device then converts its part in the background; `GET ws/encryption` says
+ *  where it's up to. `agent_device` serves the workspace's agents from then on. Through the
+ *  server; answered with [`Response::Done`].
+ */
+{ type: "setEncryption"; on: boolean; agentDevice?: string | null } | 
 /**
  *  Opens another workspace: [`Event::WorkspaceChanged`] follows, at once for one on this
  *  device, once it arrives for one only on the server.
@@ -726,6 +839,11 @@ model?: string | null } |
  *  under a new top-level page. Answered with [`Response::NotionImported`]; desktops.
  */
 { type: "importNotion"; path: string } | 
+/**
+ *  The open workspace as a zip in Notion's Markdown & CSV layout, made on this device, so
+ *  encrypted workspaces export too. Answered with [`Response::Exported`].
+ */
+{ type: "exportWorkspace" } | 
 /**  The same, from the export's bytes (base64), for phones and the browser. */
 { type: "importNotionData"; name: string; data: string } | 
 /**
@@ -792,6 +910,26 @@ export type DiffSpan = {
 	/**  `same`, `ins` or `del`. */
 	op: string,
 };
+
+/**  Where this device stands with the account's encryption keys. */
+export type E2eeStatus = 
+/**  Not compared with the server yet. */
+{ state: "unknown" } | 
+/**  The account has no encryption keys yet. */
+{ state: "notSetUp" } | 
+/**  The account has keys; this device needs approving, or the recovery key. */
+{ state: "needsDevice" } | 
+/**  This device asked for the keys and waits for another to approve it. */
+{ state: "waiting" } | 
+/**  This device holds the keys, at this version. */
+{ state: "ready"; version: number } | 
+/**  This device held keys that the account no longer gives it (it was removed). */
+{ state: "removed" } | 
+/**
+ *  What this device holds doesn't follow from the server's keys: they were reset elsewhere,
+ *  or aren't what they claim.
+ */
+{ state: "mismatch" };
 
 /**  One change to a page, as the editor makes it. */
 export type Edit = { type: "insertText"; block: BlockId; pos: number; text: string } | { type: "deleteText"; block: BlockId; pos: number; len: number } | { type: "format"; block: BlockId; start: number; end: number; mark: Mark; on: boolean } | 
@@ -891,6 +1029,18 @@ export type Event =
 export type ExpiryChange = 
 /**  Unix milliseconds, in the future. */
 { type: "set"; at: number } | { type: "clear" };
+
+/**  What an export held. */
+export type ExportReport = {
+	pages: number,
+	databases: number,
+	files: number,
+	/**
+	 *  Files that aren't on this device yet, by name: they're being fetched, so exporting again
+	 *  in a moment includes them.
+	 */
+	missing: string[],
+};
 
 /**  A property (or a database's column, view or row value) that changed. */
 export type FieldChange = {
@@ -1001,6 +1151,20 @@ export type ImportReport = {
 	unresolved: string[],
 };
 
+/**  Someone whose account keys this device knows (docs/phase11.md §3.6), for safety codes. */
+export type KeyedPerson = {
+	user: string,
+	/**  Their safety code at the keys trusted (or, when `changed`, at the keys offered). */
+	safetyCode: string,
+	/**
+	 *  Their keys changed in a way this device couldn't follow: nothing is shared with them,
+	 *  and their devices' changes aren't applied, until this is accepted.
+	 */
+	changed: boolean,
+	/**  Marked as verified by comparing safety codes. */
+	verified: boolean,
+};
+
 /**  How a view lays its rows out. */
 export type Layout = "table" | "board" | "calendar" | "list" | "gallery";
 
@@ -1031,6 +1195,15 @@ export type Marks = {
 
 /**  The tabs of a meeting's notes. */
 export type MeetingPart = "summary" | "notes" | "transcript";
+
+/**  Where a page moves in an end-to-end encrypted workspace (docs/phase11.md §5.3). */
+export type MoveTarget = 
+/**  Every member's: the workspace's own tree. */
+"workspace" | 
+/**  A new tree of this person's own. */
+"private" | 
+/**  A new tree every member has too, so it can be shared with guests. */
+"shared";
 
 /**  What an import from Notion made, and what it couldn't carry over. */
 export type NotionReport = {
@@ -1212,6 +1385,16 @@ export type Release = {
 export type Response = { type: "pages"; pages: PageInfo[] } | { type: "pageCreated"; page: PageInfo } | { type: "opened"; view: PageView } | { type: "edited"; outcome: EditOutcome } | { type: "account"; status: AccountStatus } | 
 /**  The journal entry for a day; `created` when it was made just now. */
 { type: "journalDay"; page: PageInfo; created: boolean } | { type: "settings"; settings: Settings } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "history"; history: History } | { type: "workspaces"; workspaces: WorkspaceInfo[] } | { type: "views"; views: PendingView[] } | 
+/**  What this device holds of the account's encryption keys. */
+{ type: "e2ee"; status: E2eeStatus; 
+/**  This person's safety code, once this device holds the keys. */
+safetyCode: string | null } | 
+/**  New keys or a new recovery key: the body to send, and the recovery key's words. */
+{ type: "e2eeSetUp"; body: string; words: SecretText } | 
+/**  A body to send to the server, as JSON text. */
+{ type: "e2eeBody"; body: string } | 
+/**  The six-digit code to show, and (for the waiting device) the body to send. */
+{ type: "e2eeCode"; code: string; body: string | null } | { type: "e2eeWord"; known: boolean } | { type: "e2eePeople"; people: KeyedPerson[] } | 
 /**  The server's answer to [`Command::Api`], as JSON text. */
 { type: "api"; body: string } | { type: "version"; version: VersionView } | { type: "attachment"; kind: BlockKind } | 
 /**  A file, in base64. */
@@ -1223,7 +1406,9 @@ serverProblem: string | null } | { type: "agentToken"; token: string; url: strin
 /**  Whether this build can reach AI providers. */
 available: boolean; kinds: AiKindInfo[]; providers: AiProvider[]; features: AiFeatureChoice[] } | { type: "aiProviderSaved"; provider: AiProvider } | { type: "accountAi"; ai: AccountAi } | { type: "meetingStarted"; page: PageInfo } | { type: "accountAiProviderSaved"; provider: AiProvider; 
 /**  The saved key was removed because the address changed. */
-keyDropped: boolean } | { type: "aiModels"; models: AiModel[] } | { type: "askStatus"; status: AskStatus } | { type: "conversations"; conversations: ConversationSummary[] } | { type: "conversation"; conversation: Conversation } | { type: "aiCheck"; steps: AiCheckStep[] } | { type: "share"; share: ShareInfo } | { type: "databaseCreated"; page: PageInfo; schema: Schema } | { type: "database"; schema: Schema } | { type: "view"; result: ViewResult } | { type: "rowCells"; schema: Schema | null; row: RowView | null } | { type: "formulaCheck"; check: FormulaCheck } | { type: "notionImported"; report: NotionReport } | { type: "notionToken"; saved: boolean } | { type: "updateCheck"; check: UpdateCheck } | { type: "done" };
+keyDropped: boolean } | { type: "aiModels"; models: AiModel[] } | { type: "askStatus"; status: AskStatus } | { type: "conversations"; conversations: ConversationSummary[] } | { type: "conversation"; conversation: Conversation } | { type: "aiCheck"; steps: AiCheckStep[] } | { type: "share"; share: ShareInfo } | { type: "databaseCreated"; page: PageInfo; schema: Schema } | { type: "database"; schema: Schema } | { type: "view"; result: ViewResult } | { type: "rowCells"; schema: Schema | null; row: RowView | null } | { type: "formulaCheck"; check: FormulaCheck } | { type: "notionImported"; report: NotionReport } | 
+/**  A workspace's export: its file name and the zip's bytes (base64). */
+{ type: "exported"; name: string; data: string; report: ExportReport } | { type: "notionToken"; saved: boolean } | { type: "updateCheck"; check: UpdateCheck } | { type: "done" };
 
 /**  How a rollup sums up the values it reaches. */
 export type RollupFunction = "show_original" | "show_unique" | "count_all" | "count_values" | "count_unique_values" | "count_empty" | "count_not_empty" | "percent_empty" | "percent_not_empty" | "sum" | "average" | "median" | "min" | "max" | "range" | "earliest_date" | "latest_date" | "date_range" | "checked" | "unchecked" | "percent_checked" | "percent_unchecked";
@@ -1261,6 +1446,16 @@ export type Schema = {
 	inline: boolean,
 };
 
+/**
+ *  An encrypted workspace's file as the server stores it: the ID of the sealed bytes, and the
+ *  key that opens them (base64url). The key is here, inside the encrypted page, so whoever can read
+ *  the page can read the file, wherever the page moves.
+ */
+export type SealedFile = {
+	id: string,
+	key: string,
+};
+
 /**  A page that matched a search, at the block that matched best (none when only the title did). */
 export type SearchHit = {
 	page: PageId,
@@ -1268,6 +1463,9 @@ export type SearchHit = {
 	block: BlockId | null,
 	snippet: SnippetPart[],
 };
+
+/**  Text that mustn't be logged, such as a recovery key's words: shown as `…` by `Debug`. */
+export type SecretText = string;
 
 /**  Where a page shows in the sidebar. */
 export type Section = 
@@ -1657,4 +1855,11 @@ export type WorkspaceInfo = {
 	here: boolean,
 	/**  It's the one open. */
 	current: boolean,
+	/**  End-to-end encrypted (docs/phase11.md §2): the switcher shows a lock. */
+	encrypted: boolean,
+	/**
+	 *  An encrypted workspace whose owner lets the server's AI read pages when asked (§6): the
+	 *  lock shows a dot.
+	 */
+	serverAi: boolean,
 };

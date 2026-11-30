@@ -195,10 +195,26 @@ struct PendingInvite {
     expires_at: i64,
 }
 
+/// An agent device a member added that can read this workspace (docs/phase11.md §6.4): listed so
+/// everyone sees what else holds its keys.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentMember {
+    id: Uuid,
+    name: String,
+    /// The member it belongs to.
+    user: Uuid,
+    /// It may edit (up to its person's role); otherwise it only reads.
+    write: bool,
+    /// It can also read its person's private pages and pages shared with them.
+    private: bool,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MembersView {
     members: Vec<Member>,
+    agent_devices: Vec<AgentMember>,
     invites: Vec<PendingInvite>,
     editors_can_invite: bool,
     allow_guests: bool,
@@ -249,6 +265,18 @@ async fn list_members(
         } else {
             Vec::new()
         };
+    // Enrolled agent devices of this workspace's members that were given it.
+    let agents: Vec<(Uuid, String, Uuid, bool, bool, String)> = sqlx::query_as(
+        "SELECT a.id, a.name, a.user_id, a.write, a.private, m.role
+         FROM agent_devices a
+         JOIN workspace_members m ON m.workspace_id = $1 AND m.user_id = a.user_id
+         WHERE $1 = ANY (a.workspaces) AND a.grant_id IS NOT NULL
+         ORDER BY a.created_at",
+    )
+    .bind(ws)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(internal)?;
     let settings: (bool, bool, Option<String>, String) = sqlx::query_as(
         "SELECT editors_can_invite, allow_guests, invite_link_role, invite_link_domains
          FROM workspaces WHERE id = $1",
@@ -272,6 +300,16 @@ async fn list_members(
                 email,
                 role,
                 added_at: ms(added),
+            })
+            .collect(),
+        agent_devices: agents
+            .into_iter()
+            .map(|(id, name, user, write, private, role)| AgentMember {
+                id,
+                name,
+                user,
+                write: write && role != "viewer",
+                private,
             })
             .collect(),
         invites: invites
@@ -654,8 +692,16 @@ async fn remove_member(
         ));
     }
     remove_in(&mut tx, ws, user).await?;
+    // An encrypted workspace's key is replaced, so they can't read anything written from now
+    // on (docs/phase11.md §5.5): the next member's device to connect does it.
+    let encrypted = crate::sync::keywork::rotation_due(&mut tx, ws)
+        .await
+        .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
     notify_member(&state, UserId::from_uuid(user)).await;
+    if encrypted {
+        crate::sync::keywork::nudge(&state, ws).await;
+    }
     tracing::info!(%ws, %user, leaving, "removed from a workspace");
     Ok(())
 }
@@ -673,6 +719,24 @@ pub(crate) async fn remove_in(
         .execute(&mut *conn)
         .await
         .map_err(internal)?;
+    // Their own document (their Ask chats, in an encrypted workspace) goes with them, and its key.
+    sqlx::query(
+        "DELETE FROM e2ee_container_epochs WHERE workspace_id = $1 AND container IN
+             (SELECT id FROM documents WHERE workspace_id = $1 AND kind = 'account' AND created_by = $2)",
+    )
+    .bind(ws)
+    .bind(user)
+    .execute(&mut *conn)
+    .await
+    .map_err(internal)?;
+    sqlx::query(
+        "DELETE FROM documents WHERE workspace_id = $1 AND kind = 'account' AND created_by = $2",
+    )
+    .bind(ws)
+    .bind(user)
+    .execute(&mut *conn)
+    .await
+    .map_err(internal)?;
     sqlx::query("DELETE FROM page_access WHERE workspace_id = $1 AND user_id = $2")
         .bind(ws)
         .bind(user)
@@ -1032,6 +1096,8 @@ async fn join(
         crate::access::changed(&state, ws, *page).await;
     }
     notify_member(&state, user).await;
+    // An encrypted workspace: someone who may invite wraps its key to them (§5.1).
+    crate::sync::keywork::nudge(&state, ws).await;
     tracing::info!(%ws, %user, "joined a workspace");
     info.already = true;
     Ok(Json(info))

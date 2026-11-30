@@ -259,6 +259,7 @@ impl Resolver for Links<'_> {
                 size: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
                 blob,
                 name,
+                sealed: None,
             });
         }
         // Any other file beside the notes becomes an attachment.
@@ -273,6 +274,7 @@ impl Resolver for Links<'_> {
             mime: guess_mime(&name).to_owned(),
             size: u32::try_from(bytes.len()).ok()?,
             name: name.clone(),
+            sealed: None,
         };
         self.new_files.borrow_mut().push((blob, name, bytes));
         Some(kind)
@@ -750,7 +752,7 @@ impl Core {
 
     /// A page's blocks and version, from the open copy if there is one. A canvas's are its
     /// text in reading order ([`canvas_text`]).
-    fn bridge_page(&self, id: PageId) -> Result<(Vec<Block>, VersionVector), ApiError> {
+    pub(crate) fn bridge_page(&self, id: PageId) -> Result<(Vec<Block>, VersionVector), ApiError> {
         let of = |page: &Page| -> Result<Vec<Block>, ApiError> {
             if page.is_canvas() {
                 canvas_text(page)

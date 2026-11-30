@@ -163,3 +163,144 @@ impl Core {
         Ok(())
     }
 }
+
+/// Where a page moves in an end-to-end encrypted workspace (docs/phase11.md §5.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum MoveTarget {
+    /// Every member's: the workspace's own tree.
+    Workspace,
+    /// A new tree of this person's own.
+    Private,
+    /// A new tree every member has too, so it can be shared with guests.
+    Shared,
+}
+
+impl Core {
+    /// Makes a move in an encrypted workspace, for the server to apply: the device does what the
+    /// server would for a standard workspace, on a copy, so nothing here changes until the result
+    /// comes back through sync. Answers the body for
+    /// `POST api/v1/workspaces/<ws>/pages/<page>/move-sealed`.
+    pub(crate) fn e2ee_move(
+        &mut self,
+        page: PageId,
+        to: MoveTarget,
+        everyone: Option<&str>,
+    ) -> Result<serde_json::Value, ApiError> {
+        use base64::Engine as _;
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use drusite_proto::DocKind as Wire;
+        let invalid = |m: &str| ApiError::new(crate::api::ErrorCode::Invalid, m);
+        let ws = *self.workspace.id().as_uuid();
+        if !crate::e2ee::is_encrypted(&self.store, &ws)? {
+            return Err(invalid("this workspace isn't end-to-end encrypted"));
+        }
+        let from = self.workspace.tree_of(page);
+        if (to == MoveTarget::Workspace) == from.is_none() {
+            return Err(invalid("the page is there already"));
+        }
+
+        // A copy of the workspace document with its trees: the move happens there.
+        let snapshot = self.workspace.export_snapshot()?;
+        let mut copy = drusite_crdt::Workspace::load_all(&[&snapshot])?;
+        for t in self.workspace.tree_ids() {
+            copy.attach_tree(&[&self.workspace.tree_export_snapshot(t)?])?;
+        }
+        let main_before = copy.version();
+        let from_before = match from {
+            Some(t) => Some(copy.tree_version(t)?),
+            None => None,
+        };
+        let new_tree = match to {
+            MoveTarget::Workspace => None,
+            MoveTarget::Private | MoveTarget::Shared => Some(copy.create_tree()?),
+        };
+        let moved = copy.move_to_tree(page, new_tree)?;
+        if moved.is_empty() {
+            return Err(invalid("nothing to move"));
+        }
+        let main_update = copy.export_updates(&main_before)?;
+        let from_update = match (from, &from_before) {
+            (Some(t), Some(before)) => Some(copy.tree_export_updates(t, before)?),
+            _ => None,
+        };
+        let tree_create = match new_tree {
+            Some(t) => Some(copy.tree_export_snapshot(t)?),
+            None => None,
+        };
+
+        // A new tree's first key: kept here, and wrapped to this person for the server.
+        let tree_key = match new_tree {
+            Some(t) => Some(crate::e2ee::new_container_key(
+                &mut self.store,
+                t.as_uuid(),
+            )?),
+            None => None,
+        };
+        let sealer = crate::e2ee::Sealer::load(&self.store)?
+            .ok_or_else(|| invalid("this device doesn't hold your keys"))?;
+        let b64 = |b: &[u8]| URL_SAFE_NO_PAD.encode(b);
+        let to_container = new_tree.map_or(ws, |t| *t.as_uuid());
+
+        let mut pages = Vec::new();
+        for p in &moved {
+            let Some((snap, version)) = self.page_snapshot(*p)? else {
+                return Err(invalid(
+                    "a page in the move isn't on this device yet; open it once, then move it",
+                ));
+            };
+            let through = self.store.sync_state(&p.to_string())?.server_seq;
+            if through == 0 {
+                return Err(invalid(
+                    "a page in the move hasn't synced yet; try again in a moment",
+                ));
+            }
+            let sealed = sealer.seal(
+                &ws,
+                &to_container,
+                p.as_uuid(),
+                Wire::Page,
+                &snap,
+                Some((through, &version.encode())),
+            )?;
+            pages.push(serde_json::json!({ "page": p.to_string(), "snapshot": b64(&sealed) }));
+        }
+        let workspace_update = sealer.seal(&ws, &ws, &ws, Wire::Workspace, &main_update, None)?;
+        let from_tree_update = match (from, from_update) {
+            (Some(t), Some(u)) => Some(b64(&sealer.seal(
+                &ws,
+                t.as_uuid(),
+                t.as_uuid(),
+                Wire::Tree,
+                &u,
+                None,
+            )?)),
+            _ => None,
+        };
+        let tree_create = match (new_tree, tree_create) {
+            (Some(t), Some(c)) => Some(b64(&sealer.seal(
+                &ws,
+                t.as_uuid(),
+                t.as_uuid(),
+                Wire::Tree,
+                &c,
+                None,
+            )?)),
+            _ => None,
+        };
+        Ok(serde_json::json!({
+            "to": match to {
+                MoveTarget::Workspace => "workspace",
+                MoveTarget::Private => "private",
+                MoveTarget::Shared => "shared",
+            },
+            "everyone": everyone,
+            "tree": new_tree.map(|t| t.to_string()),
+            "workspaceUpdate": b64(&workspace_update),
+            "fromTreeUpdate": from_tree_update,
+            "treeCreate": tree_create,
+            "treeKey": tree_key,
+            "pages": pages,
+        }))
+    }
+}

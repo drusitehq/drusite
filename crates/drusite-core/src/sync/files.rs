@@ -68,7 +68,7 @@ impl Files {
         done: &UnboundedSender<Done>,
     ) {
         let (ws, up, down) = {
-            let Ok(core) = core.lock() else { return };
+            let Ok(mut core) = core.lock() else { return };
             (
                 *core.workspace.id().as_uuid(),
                 core.attachments_to_upload().unwrap_or_default(),
@@ -86,7 +86,16 @@ impl Files {
             if self.moving.contains(&blob) {
                 continue;
             }
-            let Ok(url) = server.join(&format!("api/v1/workspaces/{ws}/attachments/{blob}")) else {
+            // In an encrypted workspace the server knows a file by its sealed ID.
+            let Some(address) = core
+                .lock()
+                .ok()
+                .and_then(|mut c| c.attachment_address(&blob).ok())
+            else {
+                continue;
+            };
+            let Ok(url) = server.join(&format!("api/v1/workspaces/{ws}/attachments/{address}"))
+            else {
                 continue;
             };
             let method = if upload { "PUT" } else { "GET" };
@@ -97,7 +106,7 @@ impl Files {
                 match core
                     .lock()
                     .ok()
-                    .and_then(|c| c.attachment(&blob).ok().flatten())
+                    .and_then(|mut c| c.attachment_for_upload(&blob).ok().flatten())
                 {
                     Some(b) => Some(b),
                     None => continue,

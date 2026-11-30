@@ -49,6 +49,8 @@
   let settingPassword = $state(false);
   let password = $state("");
   let pop = $state<HTMLElement | null>(null);
+  /** The open workspace is end-to-end encrypted: publishing makes a readable copy. */
+  let encrypted = $state(false);
   let place = $state<Place>({ top: 0, left: 0 });
   // svelte-ignore state_referenced_locally
   const from = anchor;
@@ -58,6 +60,10 @@
 
   onMount(() => {
     void load();
+    void client
+      .listWorkspaces()
+      .then((list) => (encrypted = list.some((w) => w.current && w.encrypted)))
+      .catch(() => {});
     if (phone || !from) return;
     let open = true;
     void tick().then(() => {
@@ -201,6 +207,11 @@
       <p class="share-problem" role="status"><Icon name="info" size={14} />{problem}</p>
     {:else if share && !share.canPublish && share.available}
       <p class="share-note">Only the workspace's editors and owners can publish pages.</p>
+    {/if}
+    {#if encrypted && share?.canPublish}
+      <p class="share-note">
+        <Icon name="lock" size={14} />Publishing gives the server a readable copy of what the link shows. Unpublishing deletes it.
+      </p>
     {/if}
 
     {#if share?.published && share.url}

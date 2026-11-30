@@ -34,6 +34,10 @@ criteria = "safe-to-deploy"
 version = "0.6.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.aead-stream]]
+version = "0.6.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.aes]]
 version = "0.7.5"
 criteria = "safe-to-deploy"
@@ -222,8 +226,16 @@ criteria = "safe-to-deploy"
 version = "1.8.3"
 criteria = "safe-to-deploy"
 
+[[exemptions.bip39]]
+version = "3.0.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.bit-vec]]
 version = "0.10.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.bitcoin_hashes]]
+version = "0.14.101"
 criteria = "safe-to-deploy"
 
 [[exemptions.bitflags]]
@@ -305,6 +317,10 @@ criteria = "safe-to-deploy"
 [[exemptions.cargo_toml]]
 version = "1.0.1"
 criteria = "safe-to-deploy"
+
+[[exemptions.cast]]
+version = "0.3.0"
+criteria = "safe-to-run"
 
 [[exemptions.cbc]]
 version = "0.2.1"
@@ -966,6 +982,10 @@ criteria = "safe-to-deploy"
 version = "0.9.4"
 criteria = "safe-to-deploy"
 
+[[exemptions.hex-conservative]]
+version = "0.2.3"
+criteria = "safe-to-deploy"
+
 [[exemptions.hkdf]]
 version = "0.13.0"
 criteria = "safe-to-deploy"
@@ -976,6 +996,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.hostname]]
 version = "0.4.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.hpke]]
+version = "0.15.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.html5ever]]
@@ -1210,6 +1234,14 @@ criteria = "safe-to-deploy"
 version = "0.1.0-rc.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.keccak]]
+version = "0.2.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.kem]]
+version = "0.3.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.keyboard-types]]
 version = "0.8.3"
 criteria = "safe-to-deploy"
@@ -1426,6 +1458,10 @@ criteria = "safe-to-deploy"
 version = "2.0.5"
 criteria = "safe-to-deploy"
 
+[[exemptions.minicov]]
+version = "0.3.8"
+criteria = "safe-to-run"
+
 [[exemptions.minimal-lexical]]
 version = "0.2.1"
 criteria = "safe-to-deploy"
@@ -1440,6 +1476,14 @@ criteria = "safe-to-deploy"
 
 [[exemptions.mio]]
 version = "1.2.5"
+criteria = "safe-to-deploy"
+
+[[exemptions.ml-kem]]
+version = "0.3.4"
+criteria = "safe-to-deploy"
+
+[[exemptions.module-lattice]]
+version = "0.2.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.muda]]
@@ -1625,6 +1669,10 @@ criteria = "safe-to-deploy"
 [[exemptions.oneshot]]
 version = "0.1.13"
 criteria = "safe-to-deploy"
+
+[[exemptions.oorandom]]
+version = "11.1.5"
+criteria = "safe-to-run"
 
 [[exemptions.openidconnect]]
 version = "4.1.0"
@@ -2262,6 +2310,14 @@ criteria = "safe-to-deploy"
 version = "0.10.9"
 criteria = "safe-to-deploy"
 
+[[exemptions.sha3]]
+version = "0.12.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.shake]]
+version = "0.1.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.signal-hook-registry]]
 version = "1.4.8"
 criteria = "safe-to-deploy"
@@ -2348,6 +2404,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.spki]]
 version = "0.8.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.sponge-cursor]]
+version = "0.1.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.sqlcipher-src]]
@@ -2766,6 +2826,10 @@ criteria = "safe-to-deploy"
 version = "0.29.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.turboshake]]
+version = "0.7.1"
+criteria = "safe-to-deploy"
+
 [[exemptions.turmoil]]
 version = "0.7.2"
 criteria = "safe-to-run"
@@ -2905,6 +2969,18 @@ criteria = "safe-to-deploy"
 [[exemptions.wasm-bindgen-shared]]
 version = "0.2.130"
 criteria = "safe-to-deploy"
+
+[[exemptions.wasm-bindgen-test]]
+version = "0.3.80"
+criteria = "safe-to-run"
+
+[[exemptions.wasm-bindgen-test-macro]]
+version = "0.3.80"
+criteria = "safe-to-run"
+
+[[exemptions.wasm-bindgen-test-shared]]
+version = "0.2.130"
+criteria = "safe-to-run"
 
 [[exemptions.wasm-streams]]
 version = "0.5.0"
@@ -3210,12 +3286,20 @@ criteria = "safe-to-deploy"
 version = "0.57.4"
 criteria = "safe-to-deploy"
 
+[[exemptions.x-wing]]
+version = "0.1.1"
+criteria = "safe-to-deploy"
+
 [[exemptions.x11]]
 version = "2.21.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.x11-dl]]
 version = "2.21.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.x25519-dalek]]
+version = "3.0.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.x509-cert]]

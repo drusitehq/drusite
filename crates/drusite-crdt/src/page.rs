@@ -19,7 +19,9 @@ use crate::layout::Layout;
 use crate::{Error, MARKER, Result};
 
 mod canvas;
+mod chats;
 pub use canvas::ShapePatch;
+pub use chats::ChatSummary;
 
 /// What an edit changed, so the editor redraws only that.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

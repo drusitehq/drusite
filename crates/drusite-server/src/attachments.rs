@@ -140,6 +140,45 @@ async fn upload(
             AuthError::Forbidden("forbidden", "you can't add files to this workspace")
         });
     }
+    // Being decrypted (docs/phase11.md §8): files come up readable, kept the standard way.
+    let decrypting: bool = sqlx::query_scalar(
+        "SELECT coalesce((SELECT converting = 'decrypting' FROM workspaces WHERE id = $1), false)",
+    )
+    .bind(ws)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !decrypting && crate::access::is_encrypted(&state, ws).await? {
+        // End-to-end encrypted (docs/phase11.md §7.1): the device sealed the file with a key of
+        // its own, and its ID is the hash of those bytes, checked above. Stored as it came.
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM attachments WHERE workspace_id = $1 AND lookup = $2)",
+        )
+        .bind(ws)
+        .bind(blob.as_str())
+        .fetch_one(&mut *tx)
+        .await?;
+        if exists {
+            return Ok(StatusCode::NO_CONTENT);
+        }
+        let address = state
+            .blobs()
+            .put_sealed(WorkspaceId::from_uuid(ws), &body)
+            .await
+            .map_err(storage)?;
+        sqlx::query(
+            "INSERT INTO attachments (workspace_id, lookup, key_version, address, size, created_by)
+             VALUES ($1, $2, 0, $3, $4, $5) ON CONFLICT DO NOTHING",
+        )
+        .bind(ws)
+        .bind(blob.as_str())
+        .bind(address.as_str())
+        .bind(i64::try_from(body.len()).unwrap_or(i64::MAX))
+        .bind(auth.user.as_uuid())
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        return Ok(StatusCode::CREATED);
+    }
     if find(&state, &mut tx, ws, &blob).await?.is_some() {
         return Ok(StatusCode::NO_CONTENT);
     }
@@ -178,7 +217,51 @@ async fn download(
     if !allowed(&state, &auth, role, Action::ReadWorkspace, ws) {
         return Err(AuthError::NotFound);
     }
-    let Some((version, address)) = find(&state, &mut tx, ws, &blob).await? else {
+    if crate::access::is_encrypted(&state, ws).await? {
+        let address: Option<String> = sqlx::query_scalar(
+            "SELECT address FROM attachments WHERE workspace_id = $1 AND lookup = $2 AND key_version = 0",
+        )
+        .bind(ws)
+        .bind(blob.as_str())
+        .fetch_optional(&mut *tx)
+        .await?;
+        // A file kept the standard way (its workspace is being converted): the server still
+        // opens it, for the device to seal.
+        let Some(address) = address.and_then(|a| BlobId::parse(&a)) else {
+            return standard_download(&state, tx, ws, &blob).await;
+        };
+        tx.commit().await?;
+        let bytes = state
+            .blobs()
+            .get_sealed(WorkspaceId::from_uuid(ws), &address)
+            .await
+            .map_err(storage)?;
+        return Ok((
+            [
+                (
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/octet-stream"),
+                ),
+                (
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("private, max-age=31536000, immutable"),
+                ),
+            ],
+            bytes,
+        )
+            .into_response());
+    }
+    standard_download(&state, tx, ws, &blob).await
+}
+
+/// A file kept the standard way, opened with the workspace's key.
+async fn standard_download(
+    state: &AppState,
+    mut tx: crate::db::UserTx<'static>,
+    ws: Uuid,
+    blob: &BlobId,
+) -> Result<Response, AuthError> {
+    let Some((version, address)) = find(state, &mut tx, ws, blob).await? else {
         return Err(AuthError::NotFound);
     };
     let key = state
@@ -222,6 +305,13 @@ pub async fn read(
     let Some(blob) = BlobId::parse(blob) else {
         return Ok(None);
     };
+    // An end-to-end encrypted workspace's files can't be read here.
+    if crate::access::is_encrypted(state, ws)
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}"))?
+    {
+        return Ok(None);
+    }
     let mut tx = state.db().as_user(user).await?;
     let Some((version, address)) = find_blob(state, &mut tx, ws, &blob).await? else {
         return Ok(None);

@@ -144,3 +144,15 @@ text_config = "simple"
 # dir = "/usr/share/drusite/web"
 # Off, the server has no web app even with one in dir (the image sets dir):
 # enabled = true
+
+[e2ee]
+# End-to-end encrypted workspaces (docs/phase11.md). Owners may let this server's AI read a
+# workspace's pages when asked (one request at a time, kept for none); false removes the option:
+# server_ai = true
+# People may add agent devices, which hold keys for what they're given and serve MCP for
+# encrypted workspaces; false turns them off for the whole server:
+# agent_devices = true
+# Off, nobody can make an encrypted workspace or convert one (those that exist keep working):
+# enabled = true
+# What a new workspace is: "ask" (each person chooses), "encrypted" or "standard":
+# new_workspaces = "ask"

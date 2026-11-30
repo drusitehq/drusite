@@ -100,19 +100,46 @@ impl Supervisor {
             .call("PUT", &path, Some(body(change)))
             .await
             .map_err(words)?;
-        Ok(s.into())
+        self.mirrored(page, s.into())
     }
 
     pub async fn unpublish(&self, page: PageId) -> Result<ShareInfo, String> {
         let path = self.share_path(page, "")?;
         let s: ServerShare = self.call("DELETE", &path, None).await.map_err(words)?;
-        Ok(s.into())
+        self.mirrored(page, s.into())
     }
 
     pub async fn regenerate_share_link(&self, page: PageId) -> Result<ShareInfo, String> {
         let path = self.share_path(page, "/regenerate")?;
         let s: ServerShare = self.call("POST", &path, None).await.map_err(words)?;
-        Ok(s.into())
+        self.mirrored(page, s.into())
+    }
+
+    /// Lets the server's AI read the open encrypted workspace's pages when asked, or stops it
+    /// (docs/phase11.md §6). Owners only; the server says no to anyone else.
+    pub async fn set_server_ai(&self, enabled: bool) -> Result<(), String> {
+        let path = self.ws_path("server-ai")?;
+        let _: Value = self
+            .call("PUT", &path, Some(json!({ "enabled": enabled })))
+            .await
+            .map_err(|f| f.message)?;
+        let mut core = self
+            .inner
+            .core
+            .lock()
+            .map_err(|_| "the core crashed".to_owned())?;
+        let ws = core.workspace_id();
+        core.set_workspace_server_ai(ws, enabled)
+            .map_err(|e| e.message)
+    }
+
+    /// In an end-to-end encrypted workspace, this device writes the share state into the
+    /// workspace document (the server can't), and sends the page's copy (docs/phase11.md §6).
+    fn mirrored(&self, page: PageId, share: ShareInfo) -> Result<ShareInfo, String> {
+        if let Ok(mut core) = self.inner.core.lock() {
+            core.mirror_share(page, &share).map_err(|e| e.message)?;
+        }
+        Ok(share)
     }
 }
 

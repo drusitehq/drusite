@@ -1,0 +1,42 @@
+[package]
+name = "drusite-e2ee"
+description = "End-to-end encryption for Drusite: keys, sealed entries, wraps and files, with no I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+# A deterministic random source, for the golden test vectors only. Never in a build that ships.
+vectors = []
+
+[dependencies]
+aead-stream = { workspace = true, features = ["alloc"] }
+bip39 = { workspace = true, features = ["alloc"] }
+blake3.workspace = true
+chacha20poly1305.workspace = true
+ed25519-dalek = { workspace = true, features = ["zeroize"] }
+getrandom.workspace = true
+hkdf.workspace = true
+hpke = { workspace = true, features = ["alloc", "chacha", "hkdfsha2", "mlkem", "x25519"] }
+rand_core.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+drusite-e2ee = { path = ".", features = ["vectors"] }
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+proptest.workspace = true
+
+[target.'cfg(target_family = "wasm")'.dev-dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+wasm-bindgen-test.workspace = true
+
+[lints]
+workspace = true

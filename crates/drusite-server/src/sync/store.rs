@@ -33,6 +33,22 @@ pub enum DocError {
     /// The update builds on changes the log doesn't have. Carries what the log does have.
     #[error("the update builds on changes the server doesn't have")]
     Gap(Vec<u8>),
+    /// An end-to-end encrypted document, for a device or writer that can't read one.
+    #[error("this workspace is end-to-end encrypted; update Drusite to open it")]
+    NeedsUpdate,
+    /// An end-to-end encrypted document, subscribed to as a standard one.
+    #[error("this workspace is end-to-end encrypted; subscribe to it as encrypted")]
+    Encrypted,
+    /// A standard document (its workspace is being converted, docs/phase11.md §8), subscribed to
+    /// as an encrypted one.
+    #[error("this document isn't encrypted yet; subscribe to it as standard")]
+    Standard,
+    /// A sealed entry under a container key that has been replaced.
+    #[error("sealed with a key that has been replaced; seal with the current one")]
+    StaleEpoch,
+    /// A sealed entry that doesn't check out.
+    #[error("{0}")]
+    BadEntry(String),
     #[error(transparent)]
     Server(#[from] anyhow::Error),
 }
@@ -138,8 +154,11 @@ pub struct Opened {
     pub workspace: Uuid,
     pub writable: bool,
     pub created: bool,
-    /// Every version the server's log holds; empty for a page that doesn't exist yet.
+    /// Every version the server's log holds; empty for a page that doesn't exist yet, and for
+    /// an encrypted document (devices work it out themselves).
     pub version: Vec<u8>,
+    /// The document is end-to-end encrypted.
+    pub encrypted: bool,
 }
 
 /// Opens a document for `user`, creating it (and, for a workspace document, the workspace) from
@@ -156,6 +175,135 @@ pub async fn open(
     origin: Uuid,
     tree: Option<Uuid>,
 ) -> Result<Opened, DocError> {
+    open_with(
+        state,
+        user,
+        writer,
+        doc,
+        workspace,
+        kind,
+        create,
+        origin,
+        tree,
+        &Sealing::default(),
+    )
+    .await
+}
+
+/// What a subscriber says about end-to-end encryption (protocol 2).
+#[derive(Debug, Clone, Default)]
+pub struct Sealing {
+    /// The subscriber speaks protocol 2, so it can take sealed entries.
+    pub protocol2: bool,
+    /// The subscription is for an encrypted document: `create` is a sealed entry.
+    pub encrypted: bool,
+    /// For a new encrypted workspace: its first key, wrapped to its creator.
+    pub create_keys: Vec<drusite_proto::ContainerKey>,
+}
+
+/// Opens (or, the first time, makes) a member's own document in an encrypted workspace: listed
+/// in a tree of its own that only they are in, sealed under its own key, wrapped to them alone.
+#[allow(clippy::too_many_arguments)]
+async fn open_account(
+    mut tx: crate::db::UserTx<'static>,
+    user: UserId,
+    writer: Writer,
+    doc: Uuid,
+    workspace: Uuid,
+    create: &[u8],
+    origin: Uuid,
+    sealing: &Sealing,
+) -> Result<Opened, DocError> {
+    let existing: Option<(Uuid, String)> =
+        sqlx::query_as("SELECT workspace_id, kind FROM documents WHERE id = $1")
+            .bind(doc)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let created = match existing {
+        Some((ws, kind)) if ws == workspace && kind == "account" => false,
+        Some(_) => {
+            return Err(DocError::Invalid(
+                "the document belongs elsewhere".to_owned(),
+            ));
+        }
+        // Nothing to make it from yet: it waits, as a page does.
+        None if create.is_empty() => false,
+        None => {
+            let [key] = sealing.create_keys.as_slice() else {
+                return Err(DocError::BadEntry(
+                    "your own document needs its first key, wrapped to you".to_owned(),
+                ));
+            };
+            // The rows a tree's policies read are written as the system: the checks are done.
+            sqlx::query("SELECT set_config('drusite.system', 'on', true)")
+                .execute(&mut *tx)
+                .await?;
+            let inserted = sqlx::query(
+                "INSERT INTO documents (id, workspace_id, kind, created_by, tree_id, encrypted)
+                 VALUES ($1, $2, 'account', $3, $1, true) ON CONFLICT DO NOTHING",
+            )
+            .bind(doc)
+            .bind(workspace)
+            .bind(user.as_uuid())
+            .execute(&mut *tx)
+            .await?;
+            if inserted.rows_affected() == 0 {
+                return Err(DocError::Forbidden);
+            }
+            sqlx::query(
+                "INSERT INTO page_access (tree_id, workspace_id, user_id, role, added_by)
+                 VALUES ($1, $2, $3, 'editor', $3)",
+            )
+            .bind(doc)
+            .bind(workspace)
+            .bind(user.as_uuid())
+            .execute(&mut *tx)
+            .await?;
+            super::sealed::create_container_key(&mut tx, user, writer.grant, workspace, doc, key)
+                .await?;
+            super::sealed::append(
+                &mut tx,
+                user,
+                writer,
+                doc,
+                workspace,
+                DocKind::Page,
+                create,
+                Some(origin),
+            )
+            .await?;
+            true
+        }
+    };
+    let version: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT known_version FROM documents WHERE id = $1")
+            .bind(doc)
+            .fetch_optional(&mut *tx)
+            .await?;
+    tx.commit().await?;
+    Ok(Opened {
+        workspace,
+        writable: true,
+        created,
+        version: version.unwrap_or_default(),
+        encrypted: true,
+    })
+}
+
+/// [`open`], for a subscriber that may speak protocol 2.
+#[allow(clippy::too_many_arguments)]
+pub async fn open_with(
+    state: &AppState,
+    user: UserId,
+    writer: Writer,
+    doc: Uuid,
+    workspace: Uuid,
+    kind: DocKind,
+    create: &[u8],
+    origin: Uuid,
+    tree: Option<Uuid>,
+    sealing: &Sealing,
+) -> Result<Opened, DocError> {
     if kind == DocKind::Workspace && doc != workspace {
         return Err(DocError::Invalid(
             "a workspace document's ID is its workspace's".to_owned(),
@@ -163,6 +311,45 @@ pub async fn open(
     }
     let mut tx = state.db().as_user(user).await?;
     let mut role = role(&mut tx, workspace).await?;
+    // An encrypted workspace's documents are sealed entries: only a protocol 2 device that
+    // says so may open them, and nothing restricted is encrypted yet (step 4 of the plan).
+    let ws_encrypted: Option<bool> =
+        sqlx::query_scalar("SELECT encryption = 'encrypted' FROM workspaces WHERE id = $1")
+            .bind(workspace)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if ws_encrypted == Some(true) {
+        // While it's being converted (docs/phase11.md §8), each document is standard until its
+        // turn: one that isn't sealed yet is opened as standard, by any app.
+        let doc_encrypted: Option<bool> = sqlx::query_scalar(
+            "SELECT encrypted FROM documents WHERE id = $1 AND workspace_id = $2",
+        )
+        .bind(doc)
+        .bind(workspace)
+        .fetch_optional(&mut *tx)
+        .await?;
+        match (doc_encrypted, sealing.encrypted) {
+            (Some(false), false) => {}
+            (Some(false), true) => return Err(DocError::Standard),
+            (_, false) if !sealing.protocol2 => return Err(DocError::NeedsUpdate),
+            (_, false) => return Err(DocError::Encrypted),
+            (_, true) => {}
+        }
+    } else if sealing.encrypted && !(ws_encrypted.is_none() && kind == DocKind::Workspace) {
+        return Err(DocError::Invalid(
+            "this workspace isn't end-to-end encrypted".to_owned(),
+        ));
+    }
+    // The asker's own document in an encrypted workspace: theirs alone (docs/phase11.md §6.3).
+    if kind == DocKind::Page
+        && ws_encrypted == Some(true)
+        && doc == drusite_model::ask::account_document(workspace, *user.as_uuid())
+    {
+        if role.is_none() {
+            return Err(DocError::Forbidden);
+        }
+        return open_account(tx, user, writer, doc, workspace, create, origin, sealing).await;
+    }
     // Row-level security hides a restricted tree, and the pages listed in it, from anyone
     // it isn't shared with: to them it doesn't exist.
     let existing: Option<(Uuid, String, Option<Uuid>)> =
@@ -207,31 +394,49 @@ pub async fn open(
                 if !writable {
                     return Err(DocError::Forbidden);
                 }
-                check_first_snapshot(doc, kind, create)?;
+                if !sealing.encrypted {
+                    check_first_snapshot(doc, kind, create)?;
+                }
                 let inserted = sqlx::query(
-                    "INSERT INTO documents (id, workspace_id, kind, created_by, tree_id)
-                     VALUES ($1, $2, 'page', $3, $4) ON CONFLICT DO NOTHING",
+                    "INSERT INTO documents (id, workspace_id, kind, created_by, tree_id, encrypted)
+                     VALUES ($1, $2, 'page', $3, $4, $5) ON CONFLICT DO NOTHING",
                 )
                 .bind(doc)
                 .bind(workspace)
                 .bind(user.as_uuid())
                 .bind(t)
+                .bind(sealing.encrypted)
                 .execute(&mut *tx)
                 .await?;
                 if inserted.rows_affected() == 0 {
                     return Err(DocError::Forbidden);
                 }
-                append_as(
-                    state,
-                    &mut tx,
-                    user,
-                    writer,
-                    doc,
-                    workspace,
-                    create,
-                    Some(origin),
-                )
-                .await?;
+                if sealing.encrypted {
+                    // Sealed under the tree's own key: `sealed::check` looks up the container.
+                    super::sealed::append(
+                        &mut tx,
+                        user,
+                        writer,
+                        doc,
+                        workspace,
+                        kind,
+                        create,
+                        Some(origin),
+                    )
+                    .await?;
+                } else {
+                    append_as(
+                        state,
+                        &mut tx,
+                        user,
+                        writer,
+                        doc,
+                        workspace,
+                        create,
+                        Some(origin),
+                    )
+                    .await?;
+                }
                 true
             }
         };
@@ -246,6 +451,7 @@ pub async fn open(
             writable,
             created,
             version: version.unwrap_or_default(),
+            encrypted: sealing.encrypted,
         });
     }
     let created = match existing.map(|(w, k, _)| (w, k)) {
@@ -274,10 +480,12 @@ pub async fn open(
             });
         }
         None => {
-            check_first_snapshot(doc, kind, create)?;
+            if !sealing.encrypted {
+                check_first_snapshot(doc, kind, create)?;
+            }
             if kind == DocKind::Workspace {
                 // The first device to sync a workspace claims it for its user.
-                claim_workspace(state, &mut tx, user, workspace).await?;
+                claim_workspace(state, &mut tx, user, workspace, writer.grant, sealing).await?;
                 role = Some(Role::Owner);
             } else if !allowed(
                 state,
@@ -289,8 +497,8 @@ pub async fn open(
                 return Err(DocError::Forbidden);
             }
             let inserted = sqlx::query(
-                "INSERT INTO documents (id, workspace_id, kind, created_by)
-                 VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+                "INSERT INTO documents (id, workspace_id, kind, created_by, encrypted)
+                 VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
             )
             .bind(doc)
             .bind(workspace)
@@ -300,23 +508,38 @@ pub async fn open(
                 "page"
             })
             .bind(user.as_uuid())
+            .bind(sealing.encrypted)
             .execute(&mut *tx)
             .await?;
             if inserted.rows_affected() == 0 {
                 // Taken by a document this user can't see.
                 return Err(DocError::Forbidden);
             }
-            append_as(
-                state,
-                &mut tx,
-                user,
-                writer,
-                doc,
-                workspace,
-                create,
-                Some(origin),
-            )
-            .await?;
+            if sealing.encrypted {
+                super::sealed::append(
+                    &mut tx,
+                    user,
+                    writer,
+                    doc,
+                    workspace,
+                    kind,
+                    create,
+                    Some(origin),
+                )
+                .await?;
+            } else {
+                append_as(
+                    state,
+                    &mut tx,
+                    user,
+                    writer,
+                    doc,
+                    workspace,
+                    create,
+                    Some(origin),
+                )
+                .await?;
+            }
             true
         }
     };
@@ -339,6 +562,7 @@ pub async fn open(
         writable,
         created,
         version: version.unwrap_or_default(),
+        encrypted: sealing.encrypted,
     })
 }
 
@@ -347,12 +571,35 @@ async fn claim_workspace(
     tx: &mut PgConnection,
     user: UserId,
     workspace: Uuid,
+    grant: Option<Uuid>,
+    sealing: &Sealing,
 ) -> Result<(), DocError> {
+    // What the server's owner offers (docs/phase11.md §2).
+    let e2ee = &state.config().e2ee;
+    use crate::config::NewWorkspaces;
+    if sealing.encrypted && (!e2ee.enabled || e2ee.new_workspaces == NewWorkspaces::Standard) {
+        return Err(DocError::Invalid(
+            "this server makes standard workspaces only".to_owned(),
+        ));
+    }
+    if !sealing.encrypted && e2ee.enabled && e2ee.new_workspaces == NewWorkspaces::Encrypted {
+        return Err(DocError::Invalid(
+            "this server makes end-to-end encrypted workspaces only: set up encryption in \
+             Settings → Security, then make the workspace again"
+                .to_owned(),
+        ));
+    }
     let inserted = sqlx::query(
-        "INSERT INTO workspaces (id, created_by) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        "INSERT INTO workspaces (id, created_by, encryption) VALUES ($1, $2, $3)
+         ON CONFLICT DO NOTHING",
     )
     .bind(workspace)
     .bind(user.as_uuid())
+    .bind(if sealing.encrypted {
+        "encrypted"
+    } else {
+        "standard"
+    })
     .execute(&mut *tx)
     .await?;
     if inserted.rows_affected() == 0 {
@@ -366,11 +613,16 @@ async fn claim_workspace(
     .bind(user.as_uuid())
     .execute(&mut *tx)
     .await?;
-    state
-        .keys()
-        .create(tx, WorkspaceId::from_uuid(workspace))
-        .await?;
-    tracing::info!(%workspace, %user, "workspace claimed");
+    if sealing.encrypted {
+        // End-to-end encrypted: its key is its members', wrapped to each. The server has none.
+        super::sealed::create_keys(tx, user, grant, workspace, &sealing.create_keys).await?;
+    } else {
+        state
+            .keys()
+            .create(tx, WorkspaceId::from_uuid(workspace))
+            .await?;
+    }
+    tracing::info!(%workspace, %user, encrypted = sealing.encrypted, "workspace claimed");
     Ok(())
 }
 
@@ -442,15 +694,19 @@ pub(crate) async fn append_as(
     origin: Option<Uuid>,
 ) -> Result<(i64, bool), DocError> {
     let meta = check_blob(update)?;
-    let row: Option<(i64, i64, Vec<u8>)> = sqlx::query_as(
-        "SELECT head_seq, snapshot_seq, known_version FROM documents
+    let row: Option<(i64, i64, Vec<u8>, bool)> = sqlx::query_as(
+        "SELECT head_seq, snapshot_seq, known_version, encrypted FROM documents
          WHERE id = $1 AND workspace_id = $2 FOR UPDATE",
     )
     .bind(doc)
     .bind(workspace)
     .fetch_optional(&mut *tx)
     .await?;
-    let (head, snapshot, known) = row.ok_or(DocError::NotFound)?;
+    let (head, snapshot, known, sealed) = row.ok_or(DocError::NotFound)?;
+    // Encrypted since this device subscribed (its workspace was converted): it seals from now.
+    if sealed {
+        return Err(DocError::Encrypted);
+    }
     // A log with a hole can't be compacted without losing what's after the hole, and nobody
     // could import it whole. Refuse, and say what the log has.
     let mut known = decode_version(&known)?;
@@ -653,6 +909,12 @@ pub async fn entries_after(
 ) -> Result<(Vec<Entry>, i64), DocError> {
     // One consistent view, so a compaction in between can't drop updates from under us.
     let mut tx = state.db().as_user_consistent(user).await?;
+    let encrypted: bool = sqlx::query_scalar(
+        "SELECT coalesce((SELECT encrypted FROM documents WHERE id = $1), false)",
+    )
+    .bind(doc)
+    .fetch_one(&mut *tx)
+    .await?;
     let mut entries = Vec::new();
     let mut high = after;
     let snapshot: Option<(i64, Vec<u8>)> = sqlx::query_as(
@@ -666,7 +928,11 @@ pub async fn entries_after(
     if let Some((through, sealed)) = snapshot
         && through > after
     {
-        let data = open_sealed(state, &mut tx, workspace, doc, through, true, &sealed).await?;
+        let data = if encrypted {
+            sealed
+        } else {
+            open_sealed(state, &mut tx, workspace, doc, through, true, &sealed).await?
+        };
         entries.push(Entry {
             seq: u64::try_from(through).unwrap_or_default(),
             data,
@@ -677,7 +943,7 @@ pub async fn entries_after(
     }
     let rows: Vec<(i64, Vec<u8>, Option<Uuid>)> = sqlx::query_as(
         "SELECT seq, data, origin FROM document_updates
-         WHERE doc_id = $1 AND workspace_id = $2 AND seq > $3 ORDER BY seq",
+         WHERE doc_id = $1 AND workspace_id = $2 AND seq > $3 AND replaced_at IS NULL ORDER BY seq",
     )
     .bind(doc)
     .bind(workspace)
@@ -689,7 +955,11 @@ pub async fn entries_after(
         if origin.is_some() && origin == skip_origin {
             continue;
         }
-        let data = open_sealed(state, &mut tx, workspace, doc, seq, false, &sealed).await?;
+        let data = if encrypted {
+            sealed
+        } else {
+            open_sealed(state, &mut tx, workspace, doc, seq, false, &sealed).await?
+        };
         entries.push(Entry {
             seq: u64::try_from(seq).unwrap_or_default(),
             data,
@@ -739,12 +1009,15 @@ pub async fn load(
     conn: &mut PgConnection,
     doc: Uuid,
 ) -> Result<Option<OpenedDoc>, DocError> {
-    let row: Option<(Uuid, String, i64)> =
-        sqlx::query_as("SELECT workspace_id, kind, head_seq FROM documents WHERE id = $1")
-            .bind(doc)
-            .fetch_optional(&mut *conn)
-            .await?;
-    let Some((workspace, kind, head)) = row else {
+    let row: Option<(Uuid, String, i64, bool)> = sqlx::query_as(
+        "SELECT workspace_id, kind, head_seq, encrypted FROM documents WHERE id = $1",
+    )
+    .bind(doc)
+    .fetch_optional(&mut *conn)
+    .await?;
+    // An end-to-end encrypted document can't be read here: to the server's own features (search,
+    // Ask, agents, meetings, publishing) it isn't there.
+    let Some((workspace, kind, head, false)) = row else {
         return Ok(None);
     };
     let mut parts = Vec::new();
@@ -779,9 +1052,22 @@ pub async fn load(
 
 /// The workspaces `user` belongs to, and their role in each.
 pub async fn workspaces(state: &AppState, user: UserId) -> Result<Vec<(Uuid, String)>, DocError> {
+    Ok(workspaces_with_encryption(state, user)
+        .await?
+        .into_iter()
+        .map(|(id, role, _, _)| (id, role))
+        .collect())
+}
+
+/// [`workspaces`], with whether each is end-to-end encrypted.
+pub async fn workspaces_with_encryption(
+    state: &AppState,
+    user: UserId,
+) -> Result<Vec<(Uuid, String, bool, bool)>, DocError> {
     let mut tx = state.db().as_user(user).await?;
     let rows = sqlx::query_as(
-        "SELECT m.workspace_id, m.role FROM workspace_members m
+        "SELECT m.workspace_id, m.role, w.encryption = 'encrypted', w.server_ai
+         FROM workspace_members m
          JOIN workspaces w ON w.id = m.workspace_id
          WHERE m.user_id = drusite_user_id() AND w.deleting_at IS NULL
          ORDER BY m.added_at",
@@ -835,11 +1121,13 @@ pub async fn workspace_name(state: &AppState, user: UserId, ws: Uuid) -> Result<
 pub async fn compact(state: &AppState, doc: Uuid) -> Result<(), DocError> {
     let mut tx = state.db().as_system().await?;
     let row: Option<(Uuid, i64, i64)> = sqlx::query_as(
-        "SELECT workspace_id, head_seq, snapshot_seq FROM documents WHERE id = $1 FOR UPDATE",
+        "SELECT workspace_id, head_seq, snapshot_seq FROM documents
+         WHERE id = $1 AND NOT encrypted FOR UPDATE",
     )
     .bind(doc)
     .fetch_optional(&mut *tx)
     .await?;
+    // Encrypted documents are compacted by devices (`sealed`).
     let Some((workspace, head, snapshot_seq)) = row else {
         return Ok(());
     };

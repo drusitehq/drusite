@@ -43,6 +43,8 @@ pub(crate) struct Search {
     built: Option<Built>,
     dirty: HashSet<PageId>,
     titles_changed: bool,
+    /// Pages whose vectors were found up to date, with the title then (`crate::meaning`).
+    pub(crate) vectors_checked: HashMap<PageId, String>,
 }
 
 struct Built {
@@ -54,6 +56,7 @@ struct Built {
 impl Search {
     /// A page's blocks changed (or it arrived from the server).
     pub(crate) fn page_changed(&mut self, page: PageId) {
+        self.vectors_checked.remove(&page);
         if self.built.is_some() {
             self.dirty.insert(page);
         }
@@ -158,8 +161,61 @@ impl Core {
         Ok(())
     }
 
+    /// Ask's ranking by words (docs/phase11.md §6.2), as the server's: blocks with any of the
+    /// question's telling words, leaving out words so common here that they say nothing, which
+    /// works in any language without a list of stop words. Pages in `excluded` are left out.
+    pub(crate) fn ask_by_words(
+        &mut self,
+        question: &str,
+        excluded: &HashSet<PageId>,
+        depth: usize,
+    ) -> Result<Vec<Found>, ApiError> {
+        let mut seen = HashSet::new();
+        let words: Vec<String> = Index::words(question)
+            .into_iter()
+            .filter(|w| w.chars().count() >= 2 && seen.insert(w.clone()))
+            .take(24)
+            .collect();
+        if words.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.refresh_index()?;
+        let built = self
+            .search
+            .built
+            .as_ref()
+            .ok_or_else(|| search_error("not built"))?;
+        let (total, with) = built.index.counts(&words);
+        let mut stats: Vec<(&String, usize)> =
+            words.iter().zip(with).filter(|(_, n)| *n > 0).collect();
+        if stats.is_empty() {
+            return Ok(Vec::new());
+        }
+        // A word on more than a quarter of the documents (and more than a handful) says
+        // nothing; if every word is like that, the rarest few still count.
+        let common = (total / 4).max(12);
+        stats.sort_by_key(|(_, n)| *n);
+        let mut telling: Vec<String> = stats
+            .iter()
+            .filter(|(_, n)| *n <= common)
+            .map(|(w, _)| (*w).clone())
+            .collect();
+        if telling.is_empty() {
+            telling = stats.iter().take(3).map(|(w, _)| (*w).clone()).collect();
+        }
+        let found = built.index.search_any(&telling, depth * 2)?;
+        Ok(found
+            .into_iter()
+            .filter(|f| !excluded.contains(&f.page))
+            .take(depth)
+            .collect())
+    }
+
     /// Each database row's values as one line of text.
-    fn row_values_text(&self, pages: &[drusite_crdt::PageNode]) -> HashMap<PageId, String> {
+    pub(crate) fn row_values_text(
+        &self,
+        pages: &[drusite_crdt::PageNode],
+    ) -> HashMap<PageId, String> {
         let mut out = HashMap::new();
         let clock = crate::database::Clock::utc();
         let db = crate::database::compute::Db::new(&self.workspace, clock.now, clock.utc_offset);

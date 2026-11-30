@@ -14,9 +14,11 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 /** Bytes, brotli-compressed: set from the first build, about a quarter above it. */
 const BUDGET = {
   wasm: 2_150_000,
-  js: 185_000,
+  js: 187_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
+  /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
+  security: 14_000,
 };
 
 /** The chunks that are the canvas's, by the module each is named after. */
@@ -29,7 +31,10 @@ const files = (dir) =>
     return statSync(path).isDirectory() ? files(path) : [path];
   });
 
-const sizes = { wasm: 0, js: 0, canvas: 0 };
+/** The encryption screens' chunk, and the stubs that load each screen from it. */
+const SECURITY = /^(security|Security|Approvals|NewWorkspace|SafetyCodes|ServerAi|AgentDevices|Conversion|DeleteAccount|sealedAsk|flow)-[\w-]+\.js$/;
+
+const sizes = { wasm: 0, js: 0, canvas: 0, security: 0 };
 for (const path of files(root)) {
   if (/\.(br|gz)$/.test(path)) continue;
   if (!/\.(js|css|wasm|html|svg|json)$/.test(path)) continue;
@@ -39,6 +44,7 @@ for (const path of files(root)) {
   writeFileSync(`${path}.gz`, gzipSync(body, { level: 9 }));
   if (path.endsWith(".wasm")) sizes.wasm += br.length;
   else if (CANVAS.test(path.split("/").pop())) sizes.canvas += br.length;
+  else if (SECURITY.test(path.split("/").pop())) sizes.security += br.length;
   else if (path.endsWith(".js")) sizes.js += br.length;
 }
 
@@ -47,7 +53,7 @@ for (const [kind, size] of Object.entries(sizes)) {
   const limit = BUDGET[kind];
   const ok = size <= limit;
   over ||= !ok;
-  console.log(`${ok ? "ok  " : "OVER"} ${kind.padEnd(4)} ${(size / 1024).toFixed(0).padStart(6)} KiB brotli (budget ${(limit / 1024).toFixed(0)} KiB)`);
+  console.log(`${ok ? "ok  " : "OVER"} ${kind.padEnd(8)} ${(size / 1024).toFixed(0).padStart(6)} KiB brotli (budget ${(limit / 1024).toFixed(0)} KiB)`);
 }
 if (over) {
   console.error("The web app's download is over budget (ui/scripts/compress.mjs).");

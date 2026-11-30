@@ -123,6 +123,49 @@ impl Index {
         Ok(())
     }
 
+    /// How many documents there are, and how many have `word`, for telling a question's
+    /// telling words from the common ones.
+    pub(crate) fn counts(&self, words: &[String]) -> (usize, Vec<usize>) {
+        let searcher = self.reader.searcher();
+        let total = usize::try_from(searcher.num_docs()).unwrap_or(usize::MAX);
+        let with = words
+            .iter()
+            .map(|w| {
+                [self.fields.title, self.fields.text]
+                    .into_iter()
+                    .map(|f| {
+                        searcher
+                            .doc_freq(&Term::from_field_text(f, w))
+                            .map_or(0, |n| usize::try_from(n).unwrap_or(usize::MAX))
+                    })
+                    .sum()
+            })
+            .collect();
+        (total, with)
+    }
+
+    /// Documents with any of the words, best first (Ask: a question isn't a search).
+    pub(crate) fn search_any(
+        &self,
+        words: &[String],
+        wanted: usize,
+    ) -> Result<Vec<Found>, ApiError> {
+        let f = self.fields;
+        let clauses: Vec<(Occur, Box<dyn Query>)> = words
+            .iter()
+            .flat_map(|w| {
+                [f.title, f.text].into_iter().map(move |field| {
+                    let q: Box<dyn Query> = Box::new(TermQuery::new(
+                        Term::from_field_text(field, w),
+                        IndexRecordOption::WithFreqs,
+                    ));
+                    (Occur::Should, q)
+                })
+            })
+            .collect();
+        self.top(&BooleanQuery::new(clauses), wanted)
+    }
+
     /// Documents with every word (the last as a prefix), best first.
     pub(crate) fn search(&self, words: &[String], wanted: usize) -> Result<Vec<Found>, ApiError> {
         let f = self.fields;
@@ -149,10 +192,14 @@ impl Index {
                 )
             })
             .collect();
-        let query = BooleanQuery::new(clauses);
+        self.top(&BooleanQuery::new(clauses), wanted)
+    }
+
+    fn top(&self, query: &BooleanQuery, wanted: usize) -> Result<Vec<Found>, ApiError> {
+        let f = self.fields;
         let searcher = self.reader.searcher();
         let top = searcher
-            .search(&query, &TopDocs::with_limit(wanted).order_by_score())
+            .search(query, &TopDocs::with_limit(wanted).order_by_score())
             .map_err(search_error)?;
         let mut out = Vec::with_capacity(top.len());
         for (_score, address) in top {

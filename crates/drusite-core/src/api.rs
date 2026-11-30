@@ -99,6 +99,93 @@ pub enum Command {
         path: String,
         body: Option<String>,
     },
+    /// End-to-end encryption (Phase 11): what this device holds, without asking the server.
+    /// Answered with [`Response::E2ee`].
+    E2eeLocal,
+    /// Makes the account's first encryption keys, held by this device. `user` and `device` are
+    /// from `GET api/v1/account/keys`. Answered with [`Response::E2eeSetUp`]: the body for
+    /// `POST api/v1/account/keys`, and the recovery key's words, shown once.
+    E2eeSetUp {
+        user: String,
+        device: String,
+        /// Starting over: the server's current key version, to make new keys at the next one
+        /// (everything lost, recovery key included).
+        #[serde(default)]
+        reset_from: Option<u32>,
+    },
+    /// Brings this device up to date with the server's record of its keys (the JSON of
+    /// `GET api/v1/account/keys?since=<version>`). Answered with [`Response::E2ee`].
+    E2eeSync {
+        keys: String,
+    },
+    /// This device asks for the keys. Answered with [`Response::E2eeBody`]: the body for
+    /// `POST api/v1/account/approvals`.
+    E2eeRequestApproval,
+    /// The waiting device's code, once another device answered (`approval` is the server's JSON
+    /// of the request; `account_signing` is from `GET api/v1/account/keys`). Answered with
+    /// [`Response::E2eeCode`], whose body is for `…/approvals/{id}/reveal`.
+    E2eeReveal {
+        approval: String,
+        account_signing: String,
+    },
+    /// An approving device takes up a request. Answered with [`Response::E2eeBody`]: the body
+    /// for `…/approvals/{id}/answer`.
+    E2eeAnswer {
+        approval: String,
+    },
+    /// The approving device's code, once the new device revealed its own. Answered with
+    /// [`Response::E2eeCode`] (no body).
+    E2eeApproverCode {
+        approval: String,
+    },
+    /// The approving device's yes, after the person compared the codes. Answered with
+    /// [`Response::E2eeBody`]: the body for `…/approvals/{id}/approve`.
+    E2eeApprove {
+        approval: String,
+    },
+    /// Opens the keys with the recovery key's words. Answered with [`Response::E2eeBody`]: the
+    /// body for `POST api/v1/account/devices/keys`.
+    E2eeRecover {
+        words: SecretText,
+        keys: String,
+    },
+    /// This device's registration again, after a recovery whose upload failed. Answered with
+    /// [`Response::E2eeBody`].
+    E2eeRegister,
+    /// A new recovery key. Answered with [`Response::E2eeSetUp`]: the body for
+    /// `POST api/v1/account/keys/recovery`, and the new words.
+    E2eeNewRecoveryKey,
+    /// New account keys held by every device in `keys` except those in `remove` (device IDs).
+    /// Answered with [`Response::E2eeBody`]: the body for `POST api/v1/account/keys`.
+    E2eeRotate {
+        keys: String,
+        remove: Vec<String>,
+    },
+    /// Forgets every key this device holds. Answered with [`Response::Done`].
+    E2eeForget,
+    /// Moves a page in an end-to-end encrypted workspace (Private, Shared, or back to the
+    /// workspace), done by this device since the server can't. Answered with
+    /// [`Response::E2eeBody`]: the body for `ws/pages/<page>/move-sealed`. Nothing changes here
+    /// until the move comes back through sync.
+    E2eeMovePage {
+        page: PageId,
+        to: crate::trees::MoveTarget,
+        /// For `shared`: what every member may do (`editor` or `viewer`).
+        everyone: Option<String>,
+    },
+    /// Everyone whose account keys this device knows, with safety codes. Answered with
+    /// [`Response::E2eePeople`].
+    E2eePeople,
+    /// Accepts someone's changed keys, and marks their safety code verified or not. Answered
+    /// with [`Response::Done`].
+    E2eeTrust {
+        user: String,
+        verified: bool,
+    },
+    /// Whether a word is on the recovery key's list. Answered with [`Response::E2eeWord`].
+    E2eeCheckWord {
+        word: String,
+    },
     /// A page was looked at (in the foreground for a few seconds): noted for analytics, at most
     /// once per page per 30 minutes, until the server has it. Answered with [`Response::Done`].
     RecordView {
@@ -118,6 +205,25 @@ pub enum Command {
     CreateWorkspace {
         name: String,
         icon: String,
+        /// End-to-end encrypted (docs/phase11.md §2): only its members' devices can read it.
+        /// Needs this device to hold the account's keys (Settings → Security).
+        #[serde(default)]
+        encrypted: bool,
+    },
+    /// Lets the server's AI read the open end-to-end encrypted workspace's pages when asked, or
+    /// stops it (owners; docs/phase11.md §6). Through the server; answered with
+    /// [`Response::Workspaces`].
+    SetServerAi {
+        enabled: bool,
+    },
+    /// Turns end-to-end encryption on for the open workspace (owners; docs/phase11.md §8), or
+    /// off. Every device then converts its part in the background; `GET ws/encryption` says
+    /// where it's up to. `agent_device` serves the workspace's agents from then on. Through the
+    /// server; answered with [`Response::Done`].
+    SetEncryption {
+        on: bool,
+        #[serde(default)]
+        agent_device: Option<String>,
     },
     /// Opens another workspace: [`Event::WorkspaceChanged`] follows, at once for one on this
     /// device, once it arrives for one only on the server.
@@ -523,6 +629,9 @@ pub enum Command {
     ImportNotion {
         path: String,
     },
+    /// The open workspace as a zip in Notion's Markdown & CSV layout, made on this device, so
+    /// encrypted workspaces export too. Answered with [`Response::Exported`].
+    ExportWorkspace,
     /// The same, from the export's bytes (base64), for phones and the browser.
     ImportNotionData {
         name: String,
@@ -1170,6 +1279,32 @@ pub enum Response {
     Views {
         views: Vec<PendingView>,
     },
+    /// What this device holds of the account's encryption keys.
+    E2ee {
+        status: E2eeStatus,
+        /// This person's safety code, once this device holds the keys.
+        safety_code: Option<String>,
+    },
+    /// New keys or a new recovery key: the body to send, and the recovery key's words.
+    E2eeSetUp {
+        body: String,
+        words: SecretText,
+    },
+    /// A body to send to the server, as JSON text.
+    E2eeBody {
+        body: String,
+    },
+    /// The six-digit code to show, and (for the waiting device) the body to send.
+    E2eeCode {
+        code: String,
+        body: Option<String>,
+    },
+    E2eeWord {
+        known: bool,
+    },
+    E2eePeople {
+        people: Vec<KeyedPerson>,
+    },
     /// The server's answer to [`Command::Api`], as JSON text.
     Api {
         body: String,
@@ -1260,6 +1395,12 @@ pub enum Response {
     },
     NotionImported {
         report: crate::database::notion::NotionReport,
+    },
+    /// A workspace's export: its file name and the zip's bytes (base64).
+    Exported {
+        name: String,
+        data: String,
+        report: crate::export::ExportReport,
     },
     NotionToken {
         saved: bool,
@@ -1480,6 +1621,62 @@ pub enum ErrorCode {
     /// The file isn't on this device yet; it's being fetched.
     NotHere,
     Internal,
+}
+
+/// Where this device stands with the account's encryption keys.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(
+    tag = "state",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum E2eeStatus {
+    /// Not compared with the server yet.
+    Unknown,
+    /// The account has no encryption keys yet.
+    NotSetUp,
+    /// The account has keys; this device needs approving, or the recovery key.
+    NeedsDevice,
+    /// This device asked for the keys and waits for another to approve it.
+    Waiting,
+    /// This device holds the keys, at this version.
+    Ready { version: u32 },
+    /// This device held keys that the account no longer gives it (it was removed).
+    Removed,
+    /// What this device holds doesn't follow from the server's keys: they were reset elsewhere,
+    /// or aren't what they claim.
+    Mismatch,
+}
+
+/// Someone whose account keys this device knows (docs/phase11.md §3.6), for safety codes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyedPerson {
+    pub user: String,
+    /// Their safety code at the keys trusted (or, when `changed`, at the keys offered).
+    pub safety_code: String,
+    /// Their keys changed in a way this device couldn't follow: nothing is shared with them,
+    /// and their devices' changes aren't applied, until this is accepted.
+    pub changed: bool,
+    /// Marked as verified by comparing safety codes.
+    pub verified: bool,
+}
+
+/// Text that mustn't be logged, such as a recovery key's words: shown as `…` by `Debug`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(transparent)]
+pub struct SecretText(pub String);
+
+impl std::fmt::Debug for SecretText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretText(…)")
+    }
+}
+
+impl Drop for SecretText {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.0);
+    }
 }
 
 impl ApiError {

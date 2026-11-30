@@ -231,8 +231,136 @@ impl Supervisor {
         Ok(format!("api/v1/workspaces/{}/{rest}", self.workspace()?))
     }
 
+    /// Whether the open workspace is end-to-end encrypted, so Ask runs on this device.
+    fn asks_here(&self) -> bool {
+        self.inner.core.lock().is_ok_and(|c| c.asks_here())
+    }
+
+    /// Ask in an end-to-end encrypted workspace: a model on this device answers, and this device
+    /// searches by meaning when it has an embedding model.
+    fn status_here(&self) -> AskStatus {
+        let none = |reason: &str, message: &str| AskStatus {
+            signed_in: true,
+            available: false,
+            message: Some(message.to_owned()),
+            reason: Some(reason.to_owned()),
+            model: None,
+            model_ref: None,
+            semantic: false,
+            embedding_model: None,
+            indexing: 0,
+            page_scope: true,
+        };
+        #[cfg(feature = "ai")]
+        {
+            let Ok(core) = self.inner.core.lock() else {
+                return none("unreachable", "Something went wrong; restart Drusite.");
+            };
+            let chat = core.device_chat_reference().ok().flatten();
+            let embedding = core.embedding_choice().ok().flatten().map(|(n, _, _)| n);
+            match chat.and_then(|r| core.device_model(&r).ok()) {
+                Some(m) => AskStatus {
+                    signed_in: true,
+                    available: true,
+                    message: None,
+                    reason: None,
+                    model: Some(m.name),
+                    model_ref: Some(m.reference),
+                    semantic: embedding.is_some(),
+                    embedding_model: embedding,
+                    indexing: 0,
+                    page_scope: true,
+                },
+                None => none(
+                    "no_device_model",
+                    "This workspace is end-to-end encrypted, so Ask answers with a model on this \
+                     device. Add one in Settings → AI.",
+                ),
+            }
+        }
+        #[cfg(not(feature = "ai"))]
+        none(
+            "no_device_model",
+            "This workspace is end-to-end encrypted, so Ask needs a model on the device, which \
+             this app can't use.",
+        )
+    }
+
     /// Whether Ask works with this device's server.
     pub async fn ask_status(&self) -> AskStatus {
+        if self.asks_here() {
+            let here = self.status_here();
+            let opted = self.inner.core.lock().is_ok_and(|c| c.server_ai_here());
+            if here.available || !opted {
+                return here;
+            }
+            // No model here, but the owner lets the server's AI read pages when asked.
+            let mut server = self.server_ask_status().await;
+            server.page_scope = true;
+            server.indexing = 0;
+            return server;
+        }
+        self.server_ask_status().await
+    }
+
+    /// Searching by meaning in an encrypted workspace (docs/phase11.md §6.1): this device's
+    /// vectors, made with its own embedding model, or with the server's when the owner lets the
+    /// server's AI read pages and this device has none. One batch; how many it made.
+    pub async fn make_vectors(&self) -> Result<usize, String> {
+        #[cfg(feature = "ai")]
+        {
+            let device = self
+                .inner
+                .core
+                .lock()
+                .map_err(|_| "the core crashed".to_owned())?
+                .embedding_choice()
+                .map_err(|e| e.message)?
+                .is_some();
+            if device {
+                return crate::ai::make_vectors(&self.inner.core)
+                    .await
+                    .map_err(|e| e.message);
+            }
+        }
+        let opted = self
+            .inner
+            .core
+            .lock()
+            .is_ok_and(|c| c.asks_here() && c.server_ai_here());
+        if !opted {
+            return Ok(0);
+        }
+        let Some(model) = self.server_ask_status().await.embedding_model else {
+            return Ok(0);
+        };
+        let name = format!("server:{model}");
+        let jobs = self
+            .inner
+            .core
+            .lock()
+            .map_err(|_| "the core crashed".to_owned())?
+            .vectors_wanted(&name, 32)
+            .map_err(|e| e.message)?;
+        if jobs.is_empty() {
+            return Ok(0);
+        }
+        let texts: Vec<String> = jobs.iter().map(|j| j.text.clone()).collect();
+        let (made_by, vectors) = self.embed_on_server(&texts).await?;
+        if made_by != name {
+            return Err("the server's embedding model changed; trying again".to_owned());
+        }
+        self.inner
+            .core
+            .lock()
+            .map_err(|_| "the core crashed".to_owned())?
+            .vectors_made(&name, &jobs, &vectors)
+            .map_err(|e| e.message)?;
+        Ok(jobs.len())
+    }
+
+    /// Whether Ask works with this device's server, as the server says.
+    async fn server_ask_status(&self) -> AskStatus {
         match self.access(None).await {
             Ok(_) => {}
             Err(TokenError::SignedOut) => return not_signed_in(),
@@ -310,6 +438,9 @@ impl Supervisor {
 
     /// The saved conversations, most recent first.
     pub async fn conversations(&self) -> Result<Vec<ConversationSummary>, String> {
+        if self.asks_here() {
+            return self.here(|c| c.local_conversations());
+        }
         let list: Vec<ServerSummary> = self
             .send_json("GET", &self.ws_path("conversations")?, None)
             .await?;
@@ -324,6 +455,33 @@ impl Supervisor {
     }
 
     pub async fn conversation(&self, id: &str) -> Result<Conversation, String> {
+        if self.asks_here() {
+            return self.here(|c| c.local_conversation(id));
+        }
+        self.server_conversation(id).await
+    }
+
+    /// The chats the server keeps, whatever this workspace is now: for moving them into this
+    /// account's own document when it's encrypted (docs/phase11.md §8).
+    pub(super) async fn server_conversations(&self) -> Result<Vec<String>, String> {
+        let list: Vec<ServerSummary> = self
+            .send_json("GET", &self.ws_path("conversations")?, None)
+            .await?;
+        Ok(list.into_iter().map(|c| c.id).collect())
+    }
+
+    pub(super) async fn forget_server_conversation(&self, id: &str) -> Result<(), String> {
+        let _: serde_json::Value = self
+            .send_json(
+                "DELETE",
+                &self.ws_path(&format!("conversations/{id}"))?,
+                None,
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub(super) async fn server_conversation(&self, id: &str) -> Result<Conversation, String> {
         let c: ServerConversation = self
             .send_json("GET", &self.ws_path(&format!("conversations/{id}"))?, None)
             .await?;
@@ -353,6 +511,9 @@ impl Supervisor {
     }
 
     pub async fn rename_conversation(&self, id: &str, title: &str) -> Result<(), String> {
+        if self.asks_here() {
+            return self.here(|c| c.local_chat_rename(id, title));
+        }
         let _: serde_json::Value = self
             .send_json(
                 "PATCH",
@@ -364,6 +525,9 @@ impl Supervisor {
     }
 
     pub async fn delete_conversation(&self, id: &str) -> Result<(), String> {
+        if self.asks_here() {
+            return self.here(|c| c.local_chat_delete(id));
+        }
         let _: serde_json::Value = self
             .send_json(
                 "DELETE",
@@ -372,6 +536,19 @@ impl Supervisor {
             )
             .await?;
         Ok(())
+    }
+
+    /// Runs `f` on the core, for the chats kept on this device.
+    fn here<T>(
+        &self,
+        f: impl FnOnce(&mut crate::engine::Core) -> Result<T, crate::api::ApiError>,
+    ) -> Result<T, String> {
+        let mut core = self
+            .inner
+            .core
+            .lock()
+            .map_err(|_| "the core crashed earlier".to_owned())?;
+        f(&mut core).map_err(|e| e.message)
     }
 
     /// Stops following an answer.
@@ -390,6 +567,17 @@ impl Supervisor {
         q: Question,
         on_update: impl Fn(&str, AskUpdate) + Send + 'static,
     ) -> Result<(), String> {
+        if self.asks_here() {
+            let opted = self.inner.core.lock().is_ok_and(|c| c.server_ai_here());
+            if opted {
+                return self.ask_prompted(q, on_update).await;
+            }
+            return Err(
+                "This workspace is end-to-end encrypted, so Ask answers with a model on this \
+                 device. Choose one, or add one in Settings → AI."
+                    .to_owned(),
+            );
+        }
         let Question {
             request,
             conversation,
@@ -424,6 +612,196 @@ impl Supervisor {
                 if let Ok(mut f) = following().lock() {
                     f.remove(&request);
                 }
+            })
+            .await;
+        });
+        Ok(())
+    }
+
+    /// A vector of `text` from the server's embedding model, for an encrypted workspace that
+    /// lets the server's AI read pages when asked, and the vectors' name.
+    pub(crate) async fn embed_on_server(
+        &self,
+        texts: &[String],
+    ) -> Result<(String, Vec<Vec<f32>>), String> {
+        #[derive(Deserialize)]
+        struct Embedded {
+            model: String,
+            vectors: Vec<Vec<f32>>,
+        }
+        let e: Embedded = self
+            .send_json(
+                "POST",
+                &self.ws_path("embed")?,
+                Some(serde_json::json!({ "texts": texts })),
+            )
+            .await?;
+        Ok((format!("server:{}", e.model), e.vectors))
+    }
+
+    /// Asks in an encrypted workspace that lets the server's AI read pages when asked
+    /// (docs/phase11.md §6): this device finds the blocks and builds the prompt, the server's
+    /// model (or the account's) answers it and keeps nothing, and this device keeps the chat.
+    async fn ask_prompted(
+        &self,
+        q: Question,
+        on_update: impl Fn(&str, AskUpdate) + Send + 'static,
+    ) -> Result<(), String> {
+        let core = Arc::clone(&self.inner.core);
+        let lock = || {
+            core.lock()
+                .map_err(|_| "the core crashed earlier".to_owned())
+        };
+        let conversation = q.conversation.clone().unwrap_or_else(crate::asking::new_id);
+        let history = match &q.conversation {
+            Some(id) => lock()?.local_history(id).map_err(|e| e.message)?,
+            None => Vec::new(),
+        };
+        let search = match history.iter().rev().find(|t| t.user) {
+            Some(p) => format!("{}\n{}", p.text, q.question),
+            None => q.question.clone(),
+        };
+        #[cfg(feature = "ai")]
+        let mut meaning = crate::ai::embed_question(&core, &search).await;
+        #[cfg(not(feature = "ai"))]
+        let mut meaning: Option<(String, Vec<f32>)> = None;
+        if meaning.is_none() {
+            meaning = self
+                .embed_on_server(std::slice::from_ref(&search))
+                .await
+                .ok()
+                .and_then(|(name, mut v)| Some((name, v.pop()?)));
+        }
+        let mut tag = [0u8; 6];
+        let _ = getrandom::fill(&mut tag);
+        let prompt = lock()?
+            .ask_prompt(
+                &q.question,
+                &history,
+                q.today.as_deref().unwrap_or_default(),
+                q.page,
+                meaning.as_ref().map(|(n, v)| (n.as_str(), v.as_slice())),
+                tag,
+            )
+            .map_err(|e| e.message)?;
+        let blocks: Vec<serde_json::Value> = prompt
+            .sources
+            .iter()
+            .map(|s| serde_json::json!([s.page, s.block]))
+            .collect();
+        let body = serde_json::json!({
+            "model": q.model,
+            "system": prompt.system,
+            "messages": prompt.messages,
+            "blocks": blocks,
+        });
+        let path = self.ws_path("ask/prompted")?;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        if let Ok(mut f) = following().lock() {
+            f.insert(q.request.clone(), Arc::clone(&cancelled));
+        }
+        let supervisor = self.clone();
+        tokio::spawn(async move {
+            let opened = supervisor.open_answer(&path, body).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                let request = q.request.clone();
+                let asked = crate::asking::user_message(&q.question, crate::trash::now_ms());
+                let text = Mutex::new(String::new());
+                let model: Mutex<(Option<String>, Option<String>)> = Mutex::new((None, None));
+                let ending: Mutex<Option<Option<String>>> = Mutex::new(None);
+                let update = |u: AskUpdate| match u {
+                    AskUpdate::Started {
+                        model: m,
+                        model_name,
+                        ..
+                    } => {
+                        if let Ok(mut held) = model.lock() {
+                            *held = (m.clone(), model_name.clone());
+                        }
+                        on_update(
+                            &request,
+                            AskUpdate::Started {
+                                conversation: conversation.clone(),
+                                title: q.question.trim().chars().take(80).collect(),
+                                message: asked.id.clone(),
+                                model: m,
+                                model_name,
+                            },
+                        );
+                        on_update(
+                            &request,
+                            AskUpdate::Sources {
+                                sources: crate::asking::numbered(&prompt.sources),
+                            },
+                        );
+                    }
+                    AskUpdate::Text { text: t } => {
+                        if let Ok(mut all) = text.lock() {
+                            all.push_str(&t);
+                        }
+                        on_update(&request, AskUpdate::Text { text: t });
+                    }
+                    AskUpdate::Done { .. } => {
+                        if let Ok(mut e) = ending.lock() {
+                            *e = Some(None);
+                        }
+                    }
+                    AskUpdate::Failed { message } => {
+                        if let Ok(mut e) = ending.lock() {
+                            *e = Some(Some(message));
+                        }
+                    }
+                    other => on_update(&request, other),
+                };
+                let read = opened.and_then(|r| read_answer(r, &cancelled, &update));
+                if let Ok(mut f) = following().lock() {
+                    f.remove(&request);
+                }
+                let error = match (read, ending.into_inner().ok().flatten()) {
+                    (_, Some(e)) => e,
+                    (Err(e), None) => Some(e),
+                    (Ok(()), None) => None,
+                };
+                let text = text.into_inner().unwrap_or_default();
+                if cancelled.load(Ordering::SeqCst) && text.is_empty() {
+                    return;
+                }
+                let (model_ref, model_name) = model.into_inner().unwrap_or_default();
+                let (sources, cited) = crate::asking::cited_sources(&prompt.sources, &text);
+                let answer = crate::api::AskMessage {
+                    id: crate::asking::new_id(),
+                    role: AskRole::Assistant,
+                    text,
+                    sources,
+                    model: model_name.clone(),
+                    model_ref: model_ref.clone(),
+                    error: error.clone(),
+                    at: crate::trash::now_ms() + 1,
+                };
+                let saved = core
+                    .lock()
+                    .map_err(|_| "the core crashed earlier".to_owned())
+                    .and_then(|mut c| {
+                        c.local_chat_add(
+                            &conversation,
+                            &q.question,
+                            &[asked.clone(), answer.clone()],
+                        )
+                        .map_err(|e| e.message)
+                    });
+                let last = match (error, saved) {
+                    (Some(message), _) => AskUpdate::Failed { message },
+                    (None, Ok(())) => AskUpdate::Done {
+                        message: Some(answer.id),
+                        cited,
+                        model: model_name,
+                        model_ref,
+                    },
+                    (None, Err(why)) => AskUpdate::Failed {
+                        message: format!("The answer couldn't be saved: {why}"),
+                    },
+                };
+                on_update(&request, last);
             })
             .await;
         });
@@ -510,6 +888,9 @@ impl Supervisor {
         model: DeviceModel,
         on_update: impl Fn(&str, AskUpdate) + Send + Sync + 'static,
     ) -> Result<(), String> {
+        if self.asks_here() {
+            return self.ask_here(q, model, on_update).await;
+        }
         let Question {
             request,
             conversation,
@@ -604,6 +985,122 @@ impl Supervisor {
             }
             if let Ok(mut f) = following().lock() {
                 f.remove(&request);
+            }
+        });
+        Ok(())
+    }
+}
+
+#[cfg(feature = "ai")]
+impl Supervisor {
+    /// Asks in an end-to-end encrypted workspace with a model on this device (docs/phase11.md
+    /// §6.2): this device finds the blocks, builds the prompt, asks the model and keeps the chat
+    /// in this account's own document. The server sees none of it.
+    pub async fn ask_here(
+        &self,
+        q: Question,
+        model: DeviceModel,
+        on_update: impl Fn(&str, AskUpdate) + Send + Sync + 'static,
+    ) -> Result<(), String> {
+        let core = std::sync::Arc::clone(&self.inner.core);
+        let lock = || {
+            core.lock()
+                .map_err(|_| "the core crashed earlier".to_owned())
+        };
+        let conversation = q.conversation.clone().unwrap_or_else(crate::asking::new_id);
+        let history = match &q.conversation {
+            Some(id) => lock()?.local_history(id).map_err(|e| e.message)?,
+            None => Vec::new(),
+        };
+        let search = match history.iter().rev().find(|t| t.user) {
+            Some(p) => format!("{}\n{}", p.text, q.question),
+            None => q.question.clone(),
+        };
+        let meaning = crate::ai::embed_question(&core, &search).await;
+        let mut tag = [0u8; 6];
+        let _ = getrandom::fill(&mut tag);
+        let today = q.today.clone().unwrap_or_default();
+        let prompt = lock()?
+            .ask_prompt(
+                &q.question,
+                &history,
+                &today,
+                q.page,
+                meaning.as_ref().map(|(n, v)| (n.as_str(), v.as_slice())),
+                tag,
+            )
+            .map_err(|e| e.message)?;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        if let Ok(mut f) = following().lock() {
+            f.insert(q.request.clone(), Arc::clone(&cancelled));
+        }
+        tokio::spawn(async move {
+            let request = q.request.clone();
+            let update = |u: AskUpdate| on_update(&request, u);
+            let asked = crate::asking::user_message(&q.question, crate::trash::now_ms());
+            update(AskUpdate::Started {
+                conversation: conversation.clone(),
+                title: q.question.trim().chars().take(80).collect(),
+                message: asked.id.clone(),
+                model: Some(model.reference.clone()),
+                model_name: Some(model.name.clone()),
+            });
+            update(AskUpdate::Sources {
+                sources: crate::asking::numbered(&prompt.sources),
+            });
+            let chat = drusite_ai::ChatRequest {
+                model: model.model.clone(),
+                system: Some(prompt.system.clone()),
+                messages: prompt
+                    .messages
+                    .iter()
+                    .map(|t| {
+                        if t.user {
+                            drusite_ai::Message::user(t.text.clone())
+                        } else {
+                            drusite_ai::Message::assistant(t.text.clone())
+                        }
+                    })
+                    .collect(),
+                max_tokens: DEVICE_MAX_TOKENS,
+                temperature: None,
+            };
+            let (text, error) = stream_device(&model.provider, &chat, &cancelled, &update).await;
+            if let Ok(mut f) = following().lock() {
+                f.remove(&request);
+            }
+            if cancelled.load(Ordering::SeqCst) && error.is_none() && text.is_empty() {
+                return;
+            }
+            let (sources, cited) = crate::asking::cited_sources(&prompt.sources, &text);
+            let answer = crate::api::AskMessage {
+                id: crate::asking::new_id(),
+                role: AskRole::Assistant,
+                text,
+                sources,
+                model: Some(model.name.clone()),
+                model_ref: Some(model.reference.clone()),
+                error: error.clone(),
+                at: crate::trash::now_ms() + 1,
+            };
+            let saved = core
+                .lock()
+                .map_err(|_| "the core crashed earlier".to_owned())
+                .and_then(|mut c| {
+                    c.local_chat_add(&conversation, &q.question, &[asked, answer.clone()])
+                        .map_err(|e| e.message)
+                });
+            match (error, saved) {
+                (Some(message), _) => update(AskUpdate::Failed { message }),
+                (None, Ok(())) => update(AskUpdate::Done {
+                    message: Some(answer.id),
+                    cited,
+                    model: Some(model.name.clone()),
+                    model_ref: Some(model.reference.clone()),
+                }),
+                (None, Err(why)) => update(AskUpdate::Failed {
+                    message: format!("The answer couldn't be saved: {why}"),
+                }),
             }
         });
         Ok(())

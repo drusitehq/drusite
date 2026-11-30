@@ -45,6 +45,13 @@ pub struct Core {
     pub(crate) bridge_last: Option<crate::api::BridgeRound>,
     /// A workspace of the account's to open once it comes from the server.
     pub(crate) wanted_workspace: Option<drusite_model::WorkspaceId>,
+    /// Approvals this device answered and hasn't finished.
+    pub(crate) e2ee_answers: crate::e2ee::Answers,
+    /// Encrypted entries that didn't check out and weren't applied, since the app started.
+    pub(crate) quarantined: u64,
+    /// Published pages of an encrypted workspace whose copies are to be sent, since when
+    /// (Unix ms; 0 for at once). See `crate::published`.
+    pub(crate) published_due: HashMap<drusite_model::PageId, i64>,
     /// Called when the open workspace changes, so the sync driver reconnects for it.
     pub(crate) on_switch: Option<Box<dyn Fn() + Send>>,
     /// Where saving each restricted tree of the open workspace goes on from.
@@ -71,6 +78,16 @@ impl std::fmt::Debug for Core {
 }
 
 impl Core {
+    fn e2ee_status(&self, status: crate::api::E2eeStatus) -> Result<Response, ApiError> {
+        Ok(Response::E2ee {
+            safety_code: match status {
+                crate::api::E2eeStatus::Ready { .. } => crate::e2ee::safety_code(&self.store)?,
+                _ => None,
+            },
+            status,
+        })
+    }
+
     /// Opens the workspace stored in `data_dir`, creating the store and an empty workspace the
     /// first time.
     pub fn open(data_dir: &Path, key: &StoreKey, events: EventSink) -> Result<Self> {
@@ -105,6 +122,9 @@ impl Core {
             on_bridge_change: None,
             bridge_last: None,
             wanted_workspace: None,
+            e2ee_answers: crate::e2ee::Answers::default(),
+            quarantined: 0,
+            published_due: HashMap::new(),
             on_switch: None,
             tree_at: HashMap::new(),
             wanted_trees: HashSet::new(),
@@ -121,6 +141,7 @@ impl Core {
     pub(crate) fn changed(&mut self, doc: uuid::Uuid) {
         self.search_changed(doc);
         self.mark_changed(doc);
+        self.note_published_change(doc);
         if let Some(notify) = &self.on_change {
             notify();
         }
@@ -202,6 +223,81 @@ impl Core {
                 self.store.views_sent(&ids)?;
                 Ok(Response::Done)
             }
+            Command::E2eeLocal => self.e2ee_status(crate::e2ee::local_status(&self.store)?),
+            Command::E2eeSetUp {
+                user,
+                device,
+                reset_from,
+            } => {
+                let (body, words) =
+                    crate::e2ee::set_up(&mut self.store, &user, &device, reset_from)?;
+                Ok(Response::E2eeSetUp {
+                    body: body.to_string(),
+                    words: crate::api::SecretText(words.to_string()),
+                })
+            }
+            Command::E2eeSync { keys } => {
+                let status = crate::e2ee::sync(&mut self.store, &keys)?;
+                self.e2ee_status(status)
+            }
+            Command::E2eeRequestApproval => Ok(Response::E2eeBody {
+                body: crate::e2ee::request_approval(&mut self.store)?.to_string(),
+            }),
+            Command::E2eeReveal {
+                approval,
+                account_signing,
+            } => {
+                let (body, code) = crate::e2ee::reveal(&self.store, &approval, &account_signing)?;
+                Ok(Response::E2eeCode {
+                    code,
+                    body: Some(body.to_string()),
+                })
+            }
+            Command::E2eeAnswer { approval } => Ok(Response::E2eeBody {
+                body: crate::e2ee::answer(&self.store, &mut self.e2ee_answers, &approval)?
+                    .to_string(),
+            }),
+            Command::E2eeApproverCode { approval } => Ok(Response::E2eeCode {
+                code: crate::e2ee::approver_code(&self.store, &self.e2ee_answers, &approval)?,
+                body: None,
+            }),
+            Command::E2eeApprove { approval } => Ok(Response::E2eeBody {
+                body: crate::e2ee::approve(&self.store, &mut self.e2ee_answers, &approval)?
+                    .to_string(),
+            }),
+            Command::E2eeRecover { words, keys } => Ok(Response::E2eeBody {
+                body: crate::e2ee::recover(&mut self.store, &words.0, &keys)?.to_string(),
+            }),
+            Command::E2eeRegister => Ok(Response::E2eeBody {
+                body: crate::e2ee::register(&self.store)?.to_string(),
+            }),
+            Command::E2eeNewRecoveryKey => {
+                let (body, words) = crate::e2ee::new_recovery_key(&self.store)?;
+                Ok(Response::E2eeSetUp {
+                    body: body.to_string(),
+                    words: crate::api::SecretText(words.to_string()),
+                })
+            }
+            Command::E2eeRotate { keys, remove } => Ok(Response::E2eeBody {
+                body: crate::e2ee::rotate(&self.store, &keys, &remove)?.to_string(),
+            }),
+            Command::E2eeForget => {
+                crate::e2ee::forget(&mut self.store)?;
+                Ok(Response::Done)
+            }
+            Command::E2eeMovePage { page, to, everyone } => Ok(Response::E2eeBody {
+                body: self.e2ee_move(page, to, everyone.as_deref())?.to_string(),
+            }),
+            Command::E2eePeople => Ok(Response::E2eePeople {
+                people: crate::e2ee::people(&self.store)?,
+            }),
+            Command::E2eeTrust { user, verified } => {
+                crate::e2ee::trust(&mut self.store, &user, verified)?;
+                Ok(Response::Done)
+            }
+            Command::E2eeCheckWord { word } => Ok(Response::E2eeWord {
+                known: crate::e2ee::is_word(&word),
+            }),
             Command::Api { .. } => Err(ApiError::new(
                 ErrorCode::Unsupported,
                 "Sign in to a Drusite server for this.",
@@ -209,8 +305,21 @@ impl Core {
             Command::ListWorkspaces => Ok(Response::Workspaces {
                 workspaces: self.list_workspaces()?,
             }),
-            Command::CreateWorkspace { name, icon } => {
-                self.create_workspace(&name, &icon)?;
+            Command::CreateWorkspace {
+                name,
+                icon,
+                encrypted,
+            } => {
+                if encrypted && !crate::e2ee::ready(&self.store)? {
+                    return Err(ApiError::new(
+                        ErrorCode::Invalid,
+                        "Set up encryption first, in Settings → Security.",
+                    ));
+                }
+                let id = self.create_workspace(&name, &icon)?;
+                if encrypted {
+                    crate::e2ee::new_workspace(&mut self.store, id.as_uuid())?;
+                }
                 Ok(Response::Workspaces {
                     workspaces: self.list_workspaces()?,
                 })
@@ -547,6 +656,14 @@ impl Core {
                 share.message = Some("Sign in to a Drusite server to publish pages.".to_owned());
                 Ok(Response::Share { share })
             }
+            Command::SetEncryption { .. } => Err(ApiError::new(
+                ErrorCode::Unsupported,
+                "Sign in to a Drusite server to change a workspace's encryption.",
+            )),
+            Command::SetServerAi { .. } => Err(ApiError::new(
+                ErrorCode::Unsupported,
+                "Sign in to a Drusite server to change what it may read.",
+            )),
             Command::Publish { .. }
             | Command::Unpublish { .. }
             | Command::RegenerateShareLink { .. } => Err(ApiError::new(
@@ -625,6 +742,15 @@ impl Core {
             Command::ImportNotion { path } => Ok(Response::NotionImported {
                 report: self.import_notion_path(Path::new(&path))?,
             }),
+            Command::ExportWorkspace => {
+                let (zip, report) = self.export_zip()?;
+                let title = crate::workspaces::name_of(&self.workspace);
+                Ok(Response::Exported {
+                    name: format!("{} export.zip", crate::bridge::paths::file_name(&title)),
+                    data: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &zip),
+                    report,
+                })
+            }
             Command::ImportNotionData { name, data } => Ok(Response::NotionImported {
                 report: self.import_notion_data(&name, &data)?,
             }),

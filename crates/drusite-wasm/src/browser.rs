@@ -50,6 +50,8 @@ fn frames(messages: Vec<ClientMessage>) -> Array {
 pub struct WasmCore {
     core: Core,
     persistent: bool,
+    /// Texts waiting for their vectors (search by meaning in an encrypted workspace).
+    vector_jobs: Vec<drusite_core::meaning::VectorJob>,
 }
 
 #[wasm_bindgen]
@@ -82,7 +84,11 @@ impl WasmCore {
         let mut core = Core::open(Path::new(DATA_DIR), &key, sink).map_err(js_error)?;
         core.set_change_listener(Some(Box::new(|| CHANGED.store(true, Ordering::SeqCst))));
         core.set_switch_listener(Some(Box::new(|| SWITCHED.store(true, Ordering::SeqCst))));
-        Ok(Self { core, persistent })
+        Ok(Self {
+            core,
+            persistent,
+            vector_jobs: Vec::new(),
+        })
     }
 
     #[wasm_bindgen(getter)]
@@ -160,8 +166,16 @@ impl WasmCore {
             role: String,
             #[serde(default)]
             name: String,
+            #[serde(default)]
+            encrypted: bool,
+            #[serde(default, rename = "serverAi")]
+            server_ai: bool,
         }
         let list: Vec<Info> = serde_json::from_str(account).map_err(js_error)?;
+        for w in list.iter().filter(|w| w.encrypted) {
+            let _ = self.core.mark_workspace_encrypted(w.id);
+            let _ = self.core.set_workspace_server_ai(w.id, w.server_ai);
+        }
         let named: Vec<(String, String, String)> = list
             .iter()
             .map(|w| (w.id.to_string(), w.name.clone(), w.role.clone()))
@@ -249,10 +263,205 @@ impl WasmCore {
         }
     }
 
+    // ---- Ask in an encrypted workspace (docs/phase11.md §6): found and kept here ----
+
+    /// Whether Ask runs here: the open workspace is end-to-end encrypted.
+    #[wasm_bindgen(js_name = asksHere)]
+    pub fn asks_here(&self) -> bool {
+        self.core.asks_here()
+    }
+
+    /// Whether its owner lets the server's AI read pages when asked.
+    #[wasm_bindgen(js_name = serverAiHere)]
+    pub fn server_ai_here(&self) -> bool {
+        self.core.server_ai_here()
+    }
+
+    /// The rest of Ask in an encrypted workspace, by name, with JSON arguments, answering JSON
+    /// `{ "ok": … }` or `{ "err": … }` (one export, so the worker's glue stays small):
+    /// `conversations`, `conversation {id}`, `rename {id, title}`, `delete {id}`,
+    /// `prompt {question, conversation?, today, page?, model?, vector?}` (the prompt, its sources
+    /// and the blocks they came from), `answered {conversation, question, asked, sources, text,
+    /// model?, modelRef?, error?}` (keeps the chat; the message and what it cited),
+    /// `wanted {model, max}` (texts that need vectors) and `made {model, vectors}`.
+    #[wasm_bindgen(js_name = askHere)]
+    pub fn ask_here(&mut self, op: &str, args: &str) -> String {
+        let v: serde_json::Value = serde_json::from_str(args).unwrap_or_default();
+        let s = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
+        let o = |k: &str| v[k].as_str().map(str::to_owned);
+        let json =
+            |r: Result<serde_json::Value, drusite_core::api::ApiError>| crate::answer_json(r);
+        match op {
+            "conversations" => json(
+                self.core
+                    .local_conversations()
+                    .map(|c| serde_json::to_value(c).unwrap_or_default()),
+            ),
+            "conversation" => json(
+                self.core
+                    .local_conversation(&s("id"))
+                    .map(|c| serde_json::to_value(c).unwrap_or_default()),
+            ),
+            "rename" => json(
+                self.core
+                    .local_chat_rename(&s("id"), &s("title"))
+                    .map(|()| serde_json::Value::Null),
+            ),
+            "delete" => json(
+                self.core
+                    .local_chat_delete(&s("id"))
+                    .map(|()| serde_json::Value::Null),
+            ),
+            "prompt" => json(self.prompt(&v)),
+            "answered" => {
+                let sources: Vec<drusite_core::asking::Retrieved> =
+                    serde_json::from_value(v["sources"].clone()).unwrap_or_default();
+                let now = js_sys::Date::now() as i64;
+                let question = s("question");
+                let text = s("text");
+                let mut asked = drusite_core::asking::user_message(&question, now);
+                asked.id = s("asked");
+                let (numbered, cited) = drusite_core::asking::cited_sources(&sources, &text);
+                let answer = drusite_core::api::AskMessage {
+                    id: drusite_core::asking::new_id(),
+                    role: drusite_core::api::AskRole::Assistant,
+                    text,
+                    sources: numbered,
+                    model: o("model"),
+                    model_ref: o("modelRef"),
+                    error: o("error"),
+                    at: now + 1,
+                };
+                let id = answer.id.clone();
+                json(
+                    self.core
+                        .local_chat_add(&s("conversation"), &question, &[asked, answer])
+                        .map(|()| serde_json::json!({ "message": id, "cited": cited })),
+                )
+            }
+            "wanted" => {
+                let max = v["max"]
+                    .as_u64()
+                    .and_then(|m| usize::try_from(m).ok())
+                    .unwrap_or(32);
+                let jobs = self.core.vectors_wanted(&s("model"), max);
+                json(jobs.map(|jobs| {
+                    let texts: Vec<String> = jobs.iter().map(|j| j.text.clone()).collect();
+                    self.vector_jobs = jobs;
+                    serde_json::json!(texts)
+                }))
+            }
+            "made" => {
+                let jobs = std::mem::take(&mut self.vector_jobs);
+                let vectors: Vec<Vec<f32>> =
+                    serde_json::from_value(v["vectors"].clone()).unwrap_or_default();
+                json(
+                    self.core
+                        .vectors_made(&s("model"), &jobs, &vectors)
+                        .map(|()| serde_json::Value::Null),
+                )
+            }
+            "meetingNotes" => {
+                let page = s("page").parse().map_err(|_| {
+                    drusite_core::api::ApiError::new(
+                        drusite_core::api::ErrorCode::Invalid,
+                        "not a page",
+                    )
+                });
+                json(page.and_then(|p| {
+                    let notes = self.core.meeting_notes(p)?;
+                    let instructions = self.core.settings()?.meeting_instructions;
+                    Ok(serde_json::json!({ "notes": notes, "instructions": instructions }))
+                }))
+            }
+            "meetingStatus" => json(
+                s("page")
+                    .parse()
+                    .map_err(|_| {
+                        drusite_core::api::ApiError::new(
+                            drusite_core::api::ErrorCode::Invalid,
+                            "not a page",
+                        )
+                    })
+                    .and_then(|p| self.core.set_meeting_status(p, o("status").as_deref()))
+                    .map(|()| serde_json::Value::Null),
+            ),
+            "meetingArrived" => {
+                use base64::Engine as _;
+                let b = |k: &str| {
+                    base64::engine::general_purpose::STANDARD
+                        .decode(s(k))
+                        .unwrap_or_default()
+                };
+                let bad = |m: &str| {
+                    drusite_core::api::ApiError::new(drusite_core::api::ErrorCode::Invalid, m)
+                };
+                let arrived = (|| {
+                    let page = s("page").parse().map_err(|_| bad("not a page"))?;
+                    let job = s("job").parse().map_err(|_| bad("not a job"))?;
+                    let version = v["version"]
+                        .as_u64()
+                        .and_then(|n| u32::try_from(n).ok())
+                        .ok_or_else(|| bad("no key version"))?;
+                    self.core
+                        .sealed_meeting_arrived(page, job, version, &b("key"), &b("result"))
+                })();
+                json(arrived.map(|()| serde_json::Value::Null))
+            }
+            _ => json(Err(drusite_core::api::ApiError::new(
+                drusite_core::api::ErrorCode::Invalid,
+                "no such call",
+            ))),
+        }
+    }
+
+    // ---- Published pages of an encrypted workspace, sent as readable copies ----
+
+    /// Keeps how `page` is shared (the JSON of a `ShareInfo` the server answered) in the
+    /// workspace document, where the server can't write it in an encrypted workspace.
+    #[wasm_bindgen(js_name = mirrorShare)]
+    pub fn mirror_share(&mut self, page: &str, share: &str) {
+        let (Ok(page), Ok(share)) = (page.parse(), serde_json::from_str(share)) else {
+            return;
+        };
+        let _ = self.core.mirror_share(page, &share);
+    }
+
+    /// Published pages whose copies are due to be sent.
+    #[wasm_bindgen(js_name = publishedDue)]
+    pub fn published_due(&self) -> Vec<String> {
+        self.core
+            .published_due()
+            .into_iter()
+            .map(|p| p.to_string())
+            .collect()
+    }
+
+    /// The copy `page`'s link shows, as JSON `{ "copy": …, "files": [content IDs] }`.
+    #[wasm_bindgen(js_name = publishedCopy)]
+    pub fn published_copy(&self, page: &str) -> Option<String> {
+        let page = page.parse().ok()?;
+        let (copy, files) = self.core.published_copy(page).ok()?;
+        serde_json::to_string(&serde_json::json!({ "copy": copy, "files": files })).ok()
+    }
+
+    /// A published file's readable bytes, to send with the copy.
+    #[wasm_bindgen(js_name = publishedFile)]
+    pub fn published_file(&self, blob: &str) -> Option<Vec<u8>> {
+        self.core.attachment(blob).ok().flatten()
+    }
+
+    #[wasm_bindgen(js_name = publishedSent)]
+    pub fn published_sent(&mut self, page: &str) {
+        if let Ok(page) = page.parse() {
+            self.core.published_sent(page);
+        }
+    }
+
     // ---- Attachments, which move over HTTP beside the connection ----
 
     #[wasm_bindgen(js_name = attachmentsToUpload)]
-    pub fn attachments_to_upload(&self) -> Vec<String> {
+    pub fn attachments_to_upload(&mut self) -> Vec<String> {
         self.core.attachments_to_upload().unwrap_or_default()
     }
 
@@ -261,8 +470,17 @@ impl WasmCore {
         self.core.attachments_wanted()
     }
 
-    pub fn attachment(&self, blob: &str) -> Option<Vec<u8>> {
-        self.core.attachment(blob).ok().flatten()
+    /// The bytes to upload: sealed again with the file's key in an encrypted workspace.
+    pub fn attachment(&mut self, blob: &str) -> Option<Vec<u8>> {
+        self.core.attachment_for_upload(blob).ok().flatten()
+    }
+
+    /// Where the server keeps a file: its sealed ID in an encrypted workspace.
+    #[wasm_bindgen(js_name = attachmentAddress)]
+    pub fn attachment_address(&mut self, blob: &str) -> String {
+        self.core
+            .attachment_address(blob)
+            .unwrap_or_else(|_| blob.to_owned())
     }
 
     #[wasm_bindgen(js_name = attachmentUploaded)]
@@ -280,6 +498,45 @@ impl WasmCore {
     #[wasm_bindgen(js_name = attachmentUnavailable)]
     pub fn attachment_unavailable(&mut self, blob: &str) {
         self.core.attachment_unavailable(blob);
+    }
+}
+
+impl WasmCore {
+    /// The prompt for `askHere("prompt", …)`.
+    fn prompt(
+        &mut self,
+        v: &serde_json::Value,
+    ) -> Result<serde_json::Value, drusite_core::api::ApiError> {
+        let question = v["question"].as_str().unwrap_or_default();
+        let history = match v["conversation"].as_str() {
+            Some(id) => self.core.local_history(id)?,
+            None => Vec::new(),
+        };
+        let vector: Option<Vec<f32>> = serde_json::from_value(v["vector"].clone()).ok();
+        let meaning = v["model"].as_str().zip(vector.as_deref());
+        let page = v["page"].as_str().and_then(|p| p.parse().ok());
+        let mut tag = [0u8; 6];
+        let _ = getrandom03::fill(&mut tag);
+        let p = self.core.ask_prompt(
+            question,
+            &history,
+            v["today"].as_str().unwrap_or_default(),
+            page,
+            meaning,
+            tag,
+        )?;
+        let blocks: Vec<serde_json::Value> = p
+            .sources
+            .iter()
+            .map(|s| serde_json::json!([s.page, s.block]))
+            .collect();
+        Ok(serde_json::json!({
+            "system": p.system,
+            "messages": p.messages,
+            "sources": p.sources,
+            "numbered": drusite_core::asking::numbered(&p.sources),
+            "blocks": blocks,
+        }))
     }
 }
 

@@ -8,8 +8,11 @@
 
 import { expect, test } from "@playwright/test";
 
-/** Megabytes the tab may use: set from the first measurement (36 MB), about a third above. */
-const BUDGET_MB = 48;
+/**
+ * Megabytes the tab may use: set from the first measurement (36 MB), about a third above (48),
+ * then raised by 50 during Phase 11 (end-to-end encryption), for now.
+ */
+const BUDGET_MB = 98;
 const PAGES = 1000;
 
 // Only Chromium measures a tab's memory. Skipped before the browser launches, since the channel

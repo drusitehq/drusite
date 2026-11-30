@@ -143,7 +143,46 @@ async fn open(handle: AppHandle) -> Result<Ready, ApiError> {
     ready.start_bridge();
     #[cfg(desktop)]
     ready.restart_agents().await;
+    background(ready.supervisor.clone());
     Ok(ready)
+}
+
+/// What an end-to-end encrypted workspace needs done in the background (docs/phase11.md §6):
+/// meeting notes the server made with the owner's opt-in, written into their pages, and, on
+/// desktops, vectors for search by meaning, made with this device's embedding model (or the
+/// server's, with the opt-in). A batch of vectors at a time until all are made, then a look every
+/// half minute.
+fn background(supervisor: Supervisor) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            if let Err(e) = supervisor.collect_meetings().await {
+                eprintln!("drusite: meeting notes from the server: {e}");
+            }
+            // Converting the open workspace (docs/phase11.md §8): batch after batch while there's
+            // work.
+            let converted = match supervisor.convert().await {
+                Ok(n) => n,
+                Err(e) => {
+                    eprintln!("drusite: converting the workspace: {e}");
+                    0
+                }
+            };
+            #[cfg(desktop)]
+            let made = supervisor.make_vectors().await;
+            #[cfg(not(desktop))]
+            let made: Result<usize, String> = Ok(0);
+            let pause = match made {
+                _ if converted > 0 => std::time::Duration::from_millis(200),
+                Ok(n) if n > 0 => std::time::Duration::from_millis(200),
+                Ok(_) => std::time::Duration::from_secs(30),
+                Err(e) => {
+                    eprintln!("drusite: making vectors: {e}");
+                    std::time::Duration::from_secs(300)
+                }
+            };
+            tokio::time::sleep(pause).await;
+        }
+    });
 }
 
 impl AppState {
@@ -605,6 +644,31 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
                 Ok(Response::Share { share })
             }
         },
+        Command::SetEncryption { on, agent_device } => {
+            if on {
+                ready
+                    .supervisor
+                    .start_encryption(agent_device.as_deref())
+                    .await
+            } else {
+                ready.supervisor.stop_encryption().await
+            }
+            .map_err(account_error)?;
+            Ok(Response::Done)
+        }
+        Command::SetServerAi { enabled } => {
+            ready
+                .supervisor
+                .set_server_ai(enabled)
+                .await
+                .map_err(account_error)?;
+            let workspaces = ready
+                .core
+                .lock()
+                .map_err(|_| internal("the core crashed earlier; restart Drusite"))?
+                .list_workspaces()?;
+            Ok(Response::Workspaces { workspaces })
+        }
         Command::Publish { page, change } => Ok(Response::Share {
             share: ready
                 .supervisor
@@ -629,7 +693,9 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
         command if drusite_core::database::notion_api::is_notion_api(&command) => {
             drusite_core::database::notion_api::run(&ready.core, command).await
         }
-        command @ (Command::ImportNotion { .. } | Command::ImportNotionData { .. }) => {
+        command @ (Command::ImportNotion { .. }
+        | Command::ImportNotionData { .. }
+        | Command::ExportWorkspace) => {
             let core = Arc::clone(&ready.core);
             // Reads the whole export: off the async threads.
             tauri::async_runtime::spawn_blocking(move || {

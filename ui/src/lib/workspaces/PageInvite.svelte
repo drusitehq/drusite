@@ -66,6 +66,7 @@
       .filter(Boolean);
     if (list.length === 0) return;
     try {
+      await encryptedMove("shared", "editor");
       sent = await client.api<Invited[]>("POST", "ws/invites", { emails: list, role, page });
       emails = "";
       await load();
@@ -74,8 +75,20 @@
     }
   }
 
+  /**
+   * In an end-to-end encrypted workspace, a workspace page goes into a tree of its own before it's
+   * restricted or shared beyond the workspace, and this device makes that move (§5.3); the server
+   * does it otherwise.
+   */
+  async function encryptedMove(to: "private" | "shared", how: "editor" | "viewer" | null) {
+    if (access?.tree !== null) return;
+    const flow = await import("../security/flow");
+    if (await flow.openIsEncrypted(client)) await flow.movePage(client, page, to, how);
+  }
+
   async function everyone(value: string) {
     try {
+      if (value === "none") await encryptedMove("private", null);
       access = await client.api<Access>("PATCH", `ws/pages/${page}/access`, { everyone: value === "none" ? null : value });
     } catch (err) {
       problem = words(err);

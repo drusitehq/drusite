@@ -190,8 +190,12 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::mcp::routes(&state))
         .merge(crate::publish::routes())
         .merge(crate::members::routes())
+        .merge(crate::account_deletion::routes())
         .merge(crate::access::routes())
         .merge(crate::analytics::routes())
+        .merge(crate::e2ee::routes())
+        .merge(crate::agent_devices::routes())
+        .merge(crate::conversion::routes())
         .merge(published_here(&state))
         .merge(crate::web::routes(&state))
         .layer(TimeoutLayer::with_status_code(
@@ -206,6 +210,7 @@ pub fn router(state: AppState) -> Router {
         // A big file on a slow network takes longer than an ordinary request may; its size is
         // bounded instead ([attachments] max_bytes).
         .merge(crate::attachments::routes(&state))
+        .merge(crate::meetings::upload_routes(&state))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             public_host,

@@ -27,6 +27,7 @@ impl Resolver for Files {
             name: name.to_owned(),
             mime: String::new(),
             size: 0,
+            sealed: None,
         })
     }
 }
@@ -168,7 +169,7 @@ fn kind() -> impl Strategy<Value = BlockKind> {
             }
         }),
         1 => ("[0-9a-f]{64}", "[a-zA-Z0-9 ._-]{1,12}\\.png").prop_map(|(blob, name)| {
-            BlockKind::Attachment { blob, name, mime: String::new(), size: 0 }
+            BlockKind::Attachment { blob, name, mime: String::new(), size: 0, sealed: None }
         }),
     ]
 }

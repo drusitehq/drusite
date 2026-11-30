@@ -6,12 +6,19 @@
 <script lang="ts" module>
   import type { IconName } from "./icons/icons";
 
-  export type Section = "account" | "appearance" | "workspace" | "members" | "journal" | "markdown" | "import" | "ai" | "agents" | "about";
+  export type Section = "account" | "security" | "appearance" | "workspace" | "members" | "journal" | "markdown" | "import" | "ai" | "agents" | "about";
   /** Where Settings opens: a section, or "home" (the first section on desktops, the list on phones). */
   export type Opening = Section | "home";
 
   const SECTIONS: { id: Section; label: string; icon: IconName; group: string; desc: string }[] = [
     { id: "account", label: "Account & sync", icon: "user-round", group: "Account", desc: "The server this device syncs your notes with." },
+    {
+      id: "security",
+      label: "Security",
+      icon: "lock",
+      group: "Account",
+      desc: "End-to-end encryption: your keys, your recovery key, and the devices that hold them.",
+    },
     { id: "appearance", label: "Appearance", icon: "palette", group: "Account", desc: "How Drusite looks on this device." },
     { id: "workspace", label: "General", icon: "building-2", group: "Workspace", desc: "This workspace's name, and the workspaces on this device." },
     { id: "members", label: "Members", icon: "users", group: "Workspace", desc: "Who's in this workspace, and inviting people." },
@@ -239,6 +246,10 @@
 
       {#if current === "account"}
         <Account {client} status={account} />
+      {:else if current === "security"}
+        {#await import("./security/Security.svelte") then { default: Security }}
+          <Security {client} {account} />
+        {/await}
       {:else if current === "appearance"}
         <div class="set-group">
           <div class="set-row">
@@ -368,12 +379,17 @@
         {/if}
       {:else if current === "workspace"}
         <General {client} {account} {workspaces} {onerror} />
+        {#if account.phase !== "signedOut"}
+          {#await import("./security/Conversion.svelte") then { default: Conversion }}<Conversion {client} {onerror} />{/await}
+        {/if}
       {:else if current === "members"}
         <Members {client} {account} name={workspaces.find((w) => w.current)?.name ?? "this workspace"} />
       {:else if current === "ai"}
+        {#await import("./security/ServerAi.svelte") then { default: ServerAi }}<ServerAi {client} {onerror} />{/await}
         <Ai {client} {onerror} />
       {:else if current === "agents"}
         <Agents {client} {server} {onerror} />
+        {#await import("./security/AgentDevices.svelte") then { default: AgentDevices }}<AgentDevices {client} {onerror} />{/await}
       {:else if current === "about"}
         {#await import("./About.svelte") then { default: About }}<About {client} {account} />{/await}
       {/if}

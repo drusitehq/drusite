@@ -241,6 +241,9 @@ async fn authorize_inner(
         // MCP clients must say which server their tokens are for (RFC 8707).
         match q.resource.as_deref().map(|r| r.trim_end_matches('/')) {
             Some(r) if r == mcp_resource(state) => Some(r.to_owned()),
+            // An agent device's MCP endpoint (docs/phase11.md §6.4): its person is checked when
+            // the code is spent.
+            Some(r) if crate::agent_devices::is_address(state, r).await => Some(r.to_owned()),
             _ => {
                 return fail(
                     "invalid_target",
@@ -677,6 +680,16 @@ async fn redeem(
             "the resource isn't the one the code was issued for",
         ));
     }
+    // A token for an agent device's endpoint is only for its own person.
+    if let Some(r) = resource.as_deref()
+        && r != mcp_resource(state)
+        && !crate::agent_devices::serves(state, r, user).await
+    {
+        return Err(OAuthError::new(
+            "invalid_target",
+            "that agent device isn't yours",
+        ));
+    }
     let method: Method =
         serde_json::from_value(serde_json::Value::String(method)).map_err(AuthError::from)?;
     let (grant, tokens) = tokens::create_grant(
@@ -789,12 +802,32 @@ pub async fn consent_page(
                 "Sign in as the account you started with, then try connecting again.",
             ));
         };
-        let spaces = crate::sync::store::workspaces(&state, consent.user)
+        let all = crate::sync::store::workspaces_with_encryption(&state, consent.user)
             .await
             .map_err(|e| AuthError::internal(anyhow::anyhow!("{e}")))?;
+        // An agent signing in for an agent device sees the workspaces it serves; one signing in
+        // for this server's /mcp sees which agent device serves each encrypted one (§6.4).
+        let device = consent
+            .request
+            .resource
+            .as_deref()
+            .filter(|r| *r != mcp_resource(&state));
+        let through = crate::agent_devices::serving(&state, *consent.user.as_uuid(), device).await;
+        let for_device = device.is_some();
+        let spaces: Vec<(Uuid, String)> = all
+            .iter()
+            .filter(|(ws, _, encrypted, _)| !for_device || (*encrypted && through.contains_key(ws)))
+            .map(|(ws, role, _, _)| (*ws, role.clone()))
+            .collect();
         let mut choices = String::new();
         for (n, (ws, role)) in spaces.iter().enumerate() {
-            let label = describe_workspace(&state, consent.user, *ws, n, spaces.len()).await;
+            let mut label = describe_workspace(&state, consent.user, *ws, n, spaces.len()).await;
+            if all.iter().any(|(w, _, e, _)| w == ws && *e) {
+                label = match through.get(ws) {
+                    Some(name) => format!("{label} (end-to-end encrypted · through {name})"),
+                    None => format!("{label} (end-to-end encrypted · needs an agent device)"),
+                };
+            }
             let read_only = if role == "viewer" {
                 " (you can only read it)"
             } else {

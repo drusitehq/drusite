@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use drusite_model::WorkspaceId;
 use drusite_proto::{
-    ClientMessage, Ping, SUBPROTOCOL, ServerMessage, client_message, server_message,
+    ClientMessage, Ping, SUBPROTOCOL, SUBPROTOCOL_V1, ServerMessage, client_message, server_message,
 };
 use futures_util::{SinkExt as _, StreamExt as _};
 use tokio::sync::Notify;
@@ -111,7 +111,11 @@ pub async fn run_observed(
         "dpop",
         header(&proof(key, "GET", &http, Some(access_token), now)?)?,
     );
-    headers.insert("sec-websocket-protocol", header(SUBPROTOCOL)?);
+    // Protocol 2 first; an older server picks 1, and encrypted workspaces wait for it to update.
+    headers.insert(
+        "sec-websocket-protocol",
+        header(&format!("{SUBPROTOCOL}, {SUBPROTOCOL_V1}"))?,
+    );
 
     let (mut socket, _) = match tokio_tungstenite::connect_async(request).await {
         Ok(ok) => ok,
@@ -171,6 +175,8 @@ pub async fn run_observed(
     // Attachments move over HTTP beside the connection.
     let (files_done, mut files_end) = tokio::sync::mpsc::unbounded_channel();
     let mut files = super::files::Files::default();
+    // Published pages of an encrypted workspace, a minute after an edit (docs/phase11.md §6).
+    let copies = super::copies::Copies::default();
     let result = async {
         queue_all(first);
         files.start(&core, server, &access(), key, &files_done);
@@ -201,6 +207,7 @@ pub async fn run_observed(
                 () = changed.notified() => {
                     queue_all(lock(&core)?.sync_outgoing().map_err(SyncError::from)?);
                     files.start(&core, server, &access(), key, &files_done);
+                    copies.start(&core, server, &access(), key);
                 }
                 Some(done) = files_end.recv() => {
                     files.finish(&core, done);
@@ -214,6 +221,7 @@ pub async fn run_observed(
                     queue_all(vec![ClientMessage::new(client_message::Body::Ping(Ping { nonce }))]);
                     queue_all(lock(&core)?.sync_retry().map_err(SyncError::from)?);
                     files.start(&core, server, &access(), key, &files_done);
+                    copies.start(&core, server, &access(), key);
                 }
                 ended = &mut writer => {
                     return match ended {

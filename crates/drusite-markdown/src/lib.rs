@@ -96,6 +96,12 @@ pub trait Resolver {
         let _ = (dest, wiki);
         None
     }
+
+    /// Whether each block carries its ID (`^id`), so edits to the file land on the same
+    /// blocks. An export that's never read back leaves them out.
+    fn block_ids(&self) -> bool {
+        true
+    }
 }
 
 /// The resolver that changes nothing.

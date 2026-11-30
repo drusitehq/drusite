@@ -13,6 +13,7 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+base64.workspace = true
 drusite-core.workspace = true
 drusite-model.workspace = true
 drusite-proto = { workspace = true, default-features = false, features = ["unzstd"] }

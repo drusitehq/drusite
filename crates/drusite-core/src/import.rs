@@ -234,6 +234,7 @@ impl Resolver for NoteLinks<'_> {
             mime: guess_mime(&name).to_owned(),
             size: u32::try_from(bytes.len()).ok()?,
             name: name.clone(),
+            sealed: None,
         };
         self.attached.borrow_mut().push((blob, name, bytes));
         Some(kind)

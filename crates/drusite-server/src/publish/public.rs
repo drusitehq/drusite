@@ -269,7 +269,14 @@ struct Live {
     allow_indexing: bool,
     phc: Option<String>,
     secret_version: i32,
-    tree: Workspace,
+    /// What the link shows: the workspace tree, or for an end-to-end encrypted workspace the
+    /// copy its device sent (docs/phase11.md §6).
+    source: Source,
+}
+
+enum Source {
+    Tree(Workspace),
+    Copy(drusite_model::published::PublishedCopy),
 }
 
 #[derive(sqlx::FromRow)]
@@ -308,21 +315,46 @@ async fn resolve(
     {
         return Ok(None);
     }
-    let Some(doc) = store::load(state, conn, row.workspace_id)
-        .await
-        .map_err(|e| anyhow::anyhow!("{e}"))?
-        .filter(|d| d.kind == "workspace")
-    else {
-        return Ok(None);
+    let encrypted: bool = sqlx::query_scalar(
+        "SELECT coalesce((SELECT encryption = 'encrypted' FROM workspaces WHERE id = $1), false)",
+    )
+    .bind(row.workspace_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    let source = if encrypted {
+        // The copy its device sent: until there is one, or while the page is in the trash, it
+        // isn't on the web.
+        let copy: Option<serde_json::Value> =
+            sqlx::query_scalar("SELECT copy FROM published_copies WHERE page_id = $1")
+                .bind(row.page_id)
+                .fetch_optional(&mut *conn)
+                .await?;
+        let Some(copy) = copy else {
+            return Ok(None);
+        };
+        let copy: drusite_model::published::PublishedCopy = serde_json::from_value(copy)?;
+        if copy.trashed {
+            return Ok(None);
+        }
+        Source::Copy(copy)
+    } else {
+        let Some(doc) = store::load(state, conn, row.workspace_id)
+            .await
+            .map_err(|e| anyhow::anyhow!("{e}"))?
+            .filter(|d| d.kind == "workspace")
+        else {
+            return Ok(None);
+        };
+        let tree = Workspace::load_all(&doc.parts())?;
+        // In the trash, or deleted for good: gone from the web, the same as never published.
+        if tree
+            .is_trashed(PageId::from_uuid(row.page_id))
+            .unwrap_or(true)
+        {
+            return Ok(None);
+        }
+        Source::Tree(tree)
     };
-    let tree = Workspace::load_all(&doc.parts())?;
-    // In the trash, or deleted for good: gone from the web, the same as never published.
-    if tree
-        .is_trashed(PageId::from_uuid(row.page_id))
-        .unwrap_or(true)
-    {
-        return Ok(None);
-    }
     Ok(Some(Live {
         token: token.to_owned(),
         page: row.page_id,
@@ -331,7 +363,7 @@ async fn resolve(
         allow_indexing: row.allow_indexing,
         phc: row.password_phc,
         secret_version: row.secret_version,
-        tree,
+        source,
     }))
 }
 
@@ -361,13 +393,31 @@ struct Site {
 
 impl Site {
     fn of(live: &Live) -> Option<Self> {
-        let all: HashMap<Uuid, PageNode> = live
-            .tree
-            .pages()
-            .ok()?
-            .into_iter()
-            .map(|n| (*n.id.as_uuid(), n))
-            .collect();
+        let all: HashMap<Uuid, PageNode> = match &live.source {
+            Source::Tree(tree) => tree
+                .pages()
+                .ok()?
+                .into_iter()
+                .map(|n| (*n.id.as_uuid(), n))
+                .collect(),
+            Source::Copy(copy) => copy
+                .nodes
+                .iter()
+                .map(|n| {
+                    (
+                        *n.id.as_uuid(),
+                        PageNode {
+                            id: n.id,
+                            parent: n.parent,
+                            title: n.title.clone(),
+                            children: n.children.clone(),
+                            kind: n.kind,
+                            properties: n.properties.clone(),
+                        },
+                    )
+                })
+                .collect(),
+        };
         let mut nodes = HashMap::new();
         let mut stack = vec![live.page];
         while let Some(id) = stack.pop() {
@@ -604,21 +654,38 @@ async fn page_response(
             return Ok(Some(gate(token, to, false, false, StatusCode::OK)));
         }
     }
-    let Some(doc) = store::load(state, &mut tx, target)
-        .await
-        .map_err(|e| anyhow::anyhow!("{e}"))?
-        .filter(|d| d.kind == "page" && d.workspace == live.ws)
-    else {
-        return Ok(None);
-    };
-    tx.commit().await?;
-    crate::analytics::public_view(state, live.ws, target).await;
-    let loaded = Page::load_all(&doc.parts())?;
-    // A canvas shows its board; its blocks are only its shapes' text.
-    let (blocks, shapes) = if loaded.is_canvas() {
-        (Vec::new(), loaded.shapes()?)
-    } else {
-        (loaded.blocks()?, Vec::new())
+    let (blocks, shapes) = match &live.source {
+        Source::Copy(copy) => {
+            let Some(p) = copy.pages.iter().find(|p| *p.id.as_uuid() == target) else {
+                return Ok(None);
+            };
+            tx.commit().await?;
+            crate::analytics::public_view(state, live.ws, target).await;
+            // A canvas shows its board; its blocks are only its shapes' text.
+            if p.shapes.is_empty() {
+                (p.blocks.clone(), Vec::new())
+            } else {
+                (Vec::new(), p.shapes.clone())
+            }
+        }
+        Source::Tree(_) => {
+            let Some(doc) = store::load(state, &mut tx, target)
+                .await
+                .map_err(|e| anyhow::anyhow!("{e}"))?
+                .filter(|d| d.kind == "page" && d.workspace == live.ws)
+            else {
+                return Ok(None);
+            };
+            tx.commit().await?;
+            crate::analytics::public_view(state, live.ws, target).await;
+            let loaded = Page::load_all(&doc.parts())?;
+            // A canvas shows its board; its blocks are only its shapes' text.
+            if loaded.is_canvas() {
+                (Vec::new(), loaded.shapes()?)
+            } else {
+                (loaded.blocks()?, Vec::new())
+            }
+        }
     };
     let Some(node) = site.nodes.get(&target) else {
         return Ok(None);
@@ -853,29 +920,35 @@ async fn file_response(
             return Ok(None);
         }
     }
-    let Some(doc) = store::load(state, &mut tx, target)
-        .await
-        .map_err(|e| anyhow::anyhow!("{e}"))?
-        .filter(|d| d.kind == "page" && d.workspace == live.ws)
-    else {
-        return Ok(None);
+    let blocks = match &live.source {
+        Source::Copy(copy) => match copy.pages.iter().find(|p| *p.id.as_uuid() == target) {
+            Some(p) => p.blocks.clone(),
+            None => return Ok(None),
+        },
+        Source::Tree(_) => {
+            let Some(doc) = store::load(state, &mut tx, target)
+                .await
+                .map_err(|e| anyhow::anyhow!("{e}"))?
+                .filter(|d| d.kind == "page" && d.workspace == live.ws)
+            else {
+                return Ok(None);
+            };
+            Page::load_all(&doc.parts())?.blocks()?
+        }
     };
     // Only a file the page shows now: one taken off the page is gone from the web with it.
-    let found = Page::load_all(&doc.parts())?
-        .blocks()?
-        .into_iter()
-        .find_map(|b| match b.kind {
-            BlockKind::Attachment {
-                blob, name, mime, ..
-            } if bool::from(subtle::ConstantTimeEq::ct_eq(
-                file_key(token, target, &blob).as_bytes(),
-                file.as_bytes(),
-            )) =>
-            {
-                Some((blob, name, mime))
-            }
-            _ => None,
-        });
+    let found = blocks.into_iter().find_map(|b| match b.kind {
+        BlockKind::Attachment {
+            blob, name, mime, ..
+        } if bool::from(subtle::ConstantTimeEq::ct_eq(
+            file_key(token, target, &blob).as_bytes(),
+            file.as_bytes(),
+        )) =>
+        {
+            Some((blob, name, mime))
+        }
+        _ => None,
+    });
     let Some((blob, name, mime)) = found else {
         return Ok(None);
     };
@@ -896,22 +969,41 @@ async fn file_response(
         let Some(blob) = BlobId::parse(&blob) else {
             return Ok(None);
         };
-        let Some((version, address)) =
-            crate::attachments::find_blob(state, &mut tx, live.ws, &blob).await?
-        else {
-            return Ok(None);
-        };
-        let key = state
-            .keys()
-            .version(
-                &mut tx,
-                WorkspaceId::from_uuid(live.ws),
-                u32::try_from(version).unwrap_or(0),
+        let bytes = if matches!(live.source, Source::Copy(_)) {
+            // An encrypted workspace's: the readable copy its device sent for this link.
+            let address: Option<String> = sqlx::query_scalar(
+                "SELECT address FROM published_files WHERE page_id = $1 AND blob = $2",
             )
+            .bind(live.page)
+            .bind(blob.as_str())
+            .fetch_optional(&mut *tx)
             .await?;
-        tx.commit().await?;
-        let address = BlobId::parse(&address).ok_or_else(|| anyhow::anyhow!("bad address"))?;
-        let bytes = state.blobs().get(&key, &address).await?;
+            tx.commit().await?;
+            let Some(address) = address.and_then(|a| BlobId::parse(&a)) else {
+                return Ok(None);
+            };
+            state
+                .blobs()
+                .get_sealed(WorkspaceId::from_uuid(live.ws), &address)
+                .await?
+        } else {
+            let Some((version, address)) =
+                crate::attachments::find_blob(state, &mut tx, live.ws, &blob).await?
+            else {
+                return Ok(None);
+            };
+            let key = state
+                .keys()
+                .version(
+                    &mut tx,
+                    WorkspaceId::from_uuid(live.ws),
+                    u32::try_from(version).unwrap_or(0),
+                )
+                .await?;
+            tx.commit().await?;
+            let address = BlobId::parse(&address).ok_or_else(|| anyhow::anyhow!("bad address"))?;
+            state.blobs().get(&key, &address).await?
+        };
         let content_type = if image {
             mime.to_ascii_lowercase()
         } else {

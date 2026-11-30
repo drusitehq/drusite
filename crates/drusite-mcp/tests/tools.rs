@@ -103,6 +103,7 @@ impl Notes for Memory {
         Ok(vec![WorkspaceInfo {
             id: self.id(),
             writable: self.writable,
+            elsewhere: None,
         }])
     }
 

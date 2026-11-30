@@ -22,7 +22,7 @@ const WEEK_START: &str = "weekStart";
 pub const JOURNAL_TITLE: &str = "Journal";
 
 impl Core {
-    pub(crate) fn settings(&self) -> Result<Settings, ApiError> {
+    pub fn settings(&self) -> Result<Settings, ApiError> {
         let mut settings = Settings::default();
         // A page in the trash no longer counts.
         let exists = |id: PageId| self.workspace.is_trashed(id).is_ok_and(|t| !t);

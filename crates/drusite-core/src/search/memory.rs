@@ -156,6 +156,44 @@ impl Index {
         out
     }
 
+    /// How many documents there are, and how many have each word.
+    pub(crate) fn counts(&self, words: &[String]) -> (usize, Vec<usize>) {
+        let with = words.iter().map(|w| self.matches(w, false).len()).collect();
+        (self.live, with)
+    }
+
+    /// Documents with any of the words, best first.
+    pub(crate) fn search_any(
+        &self,
+        words: &[String],
+        wanted: usize,
+    ) -> Result<Vec<Found>, ApiError> {
+        let mut scored: HashMap<u32, f32> = HashMap::new();
+        for w in words {
+            for (id, s) in self.matches(w, false) {
+                *scored.entry(id).or_default() += s;
+            }
+        }
+        Ok(self.ranked(scored, wanted))
+    }
+
+    fn ranked(&self, scored: HashMap<u32, f32>, wanted: usize) -> Vec<Found> {
+        let mut ranked: Vec<(u32, f32)> = scored.into_iter().collect();
+        ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        ranked
+            .into_iter()
+            .take(wanted)
+            .filter_map(|(id, _)| {
+                let doc = self.docs.get(id as usize)?.as_ref()?;
+                Some(Found {
+                    page: doc.page,
+                    block: doc.block,
+                    text: (doc.field == Field::Text).then(|| doc.source.clone()),
+                })
+            })
+            .collect()
+    }
+
     pub(crate) fn search(&self, words: &[String], wanted: usize) -> Result<Vec<Found>, ApiError> {
         let last = words.len().saturating_sub(1);
         let mut scored: Option<HashMap<u32, f32>> = None;
@@ -169,20 +207,7 @@ impl Index {
                     .collect(),
             });
         }
-        let mut ranked: Vec<(u32, f32)> = scored.unwrap_or_default().into_iter().collect();
-        ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        Ok(ranked
-            .into_iter()
-            .take(wanted)
-            .filter_map(|(id, _)| {
-                let doc = self.docs.get(id as usize)?.as_ref()?;
-                Some(Found {
-                    page: doc.page,
-                    block: doc.block,
-                    text: (doc.field == Field::Text).then(|| doc.source.clone()),
-                })
-            })
-            .collect())
+        Ok(self.ranked(scored.unwrap_or_default(), wanted))
     }
 }
 

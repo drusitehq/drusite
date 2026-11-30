@@ -5,6 +5,8 @@
 
 pub mod access;
 pub mod account;
+pub mod account_deletion;
+pub mod agent_devices;
 pub mod ai;
 pub mod analytics;
 pub mod app;
@@ -12,8 +14,11 @@ pub mod ask;
 pub mod attachments;
 pub mod auth;
 pub mod config;
+pub mod conversion;
 pub mod crypto;
 pub mod db;
+pub mod e2ee;
+mod e2ee_moves;
 pub mod health;
 pub mod keys;
 pub mod mcp;

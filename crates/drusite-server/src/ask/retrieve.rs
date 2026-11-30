@@ -21,7 +21,6 @@ use crate::sync::store;
 
 /// How far down each ranking fusion looks, and reciprocal rank fusion's constant.
 const DEPTH: i64 = 60;
-const RRF_K: f64 = 60.0;
 /// The most blocks taken from one page, and the most words of the question searched.
 const PER_PAGE: usize = 4;
 const MAX_TERMS: usize = 24;
@@ -184,12 +183,7 @@ pub async fn find(
         Some(v) => by_meaning(state, conn, scope, v).await?,
         None => Vec::new(),
     };
-    let mut fused: HashMap<(Uuid, Uuid), f64> = HashMap::new();
-    for ranking in [words, meaning] {
-        for (rank, key) in ranking.into_iter().enumerate() {
-            *fused.entry(key).or_default() += 1.0 / (RRF_K + rank as f64 + 1.0);
-        }
-    }
+    let fused = drusite_model::ask::fuse([words, meaning]);
     let mut ranked: Vec<((Uuid, Uuid), f64)> = fused.into_iter().collect();
     ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
 

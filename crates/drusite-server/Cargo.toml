@@ -30,6 +30,7 @@ sha2.workspace = true
 webauthn-rs = { workspace = true, features = ["conditional-ui", "danger-allow-state-serialisation"] }
 drusite-model.workspace = true
 drusite-crdt.workspace = true
+drusite-e2ee.workspace = true
 drusite-db.workspace = true
 drusite-proto.workspace = true
 loro.workspace = true
@@ -65,7 +66,8 @@ uuid = { workspace = true, features = ["serde"] }
 zeroize.workspace = true
 
 [dev-dependencies]
-drusite-core = { workspace = true, features = ["net"] }
+drusite-agent = { path = "../drusite-agent" }
+drusite-core = { workspace = true, features = ["net", "ai"] }
 fastrand.workspace = true
 proptest.workspace = true
 p256 = { workspace = true, features = ["ecdsa"] }

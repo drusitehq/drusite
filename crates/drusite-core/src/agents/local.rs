@@ -78,6 +78,7 @@ impl Notes for LocalNotes {
             Ok(vec![WorkspaceInfo {
                 id: core.workspace_id(),
                 writable: true,
+                elsewhere: None,
             }])
         })
         .await

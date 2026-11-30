@@ -17,6 +17,18 @@ pub fn is_blob_id(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// The sealed form of `blob` in a page's blocks, if one of them carries it.
+fn sealed_in(page: &drusite_crdt::Page, blob: &str) -> Option<drusite_model::SealedFile> {
+    page.blocks().ok()?.into_iter().find_map(|b| match b.kind {
+        BlockKind::Attachment {
+            blob: b2,
+            sealed: Some(s),
+            ..
+        } if b2 == blob => Some(s),
+        _ => None,
+    })
+}
+
 /// The ID of a file's content.
 pub fn blob_id(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
@@ -76,11 +88,25 @@ impl Core {
         } else {
             mime.trim().to_ascii_lowercase()
         };
+        // In an end-to-end encrypted workspace, sealed at once with a key of its own, which the
+        // block carries (docs/phase11.md §7.1).
+        let ws = *self.workspace.id().as_uuid();
+        let sealed = if crate::e2ee::is_encrypted(&self.store, &ws)? {
+            Some(crate::e2ee::seal_new_file(
+                &mut self.store,
+                &ws,
+                &blob,
+                bytes,
+            )?)
+        } else {
+            None
+        };
         Ok(BlockKind::Attachment {
             blob,
             name,
             mime,
             size,
+            sealed,
         })
     }
 
@@ -120,8 +146,223 @@ impl Core {
     }
 
     /// Files to send to the server.
-    pub fn attachments_to_upload(&self) -> Result<Vec<String>, ApiError> {
-        Ok(self.store.blobs_to_upload()?)
+    pub fn attachments_to_upload(&mut self) -> Result<Vec<String>, ApiError> {
+        let pending = self.store.blobs_to_upload()?;
+        let ws = *self.workspace.id().as_uuid();
+        if pending.is_empty() || !crate::e2ee::is_encrypted(&self.store, &ws)? || self.decrypting()
+        {
+            return Ok(pending);
+        }
+        // An encrypted workspace: only sealed files go up. Files that came in without a key (an
+        // import, the Markdown folder) get one first, in their blocks.
+        let missing: Vec<String> = pending
+            .iter()
+            .filter(|b| {
+                crate::e2ee::file_ref(&self.store, b)
+                    .ok()
+                    .flatten()
+                    .is_none()
+            })
+            .cloned()
+            .collect();
+        if !missing.is_empty() {
+            self.seal_attachment_blocks(&missing)?;
+        }
+        Ok(pending
+            .into_iter()
+            .filter(|b| {
+                crate::e2ee::file_ref(&self.store, b)
+                    .ok()
+                    .flatten()
+                    .is_some()
+            })
+            .collect())
+    }
+
+    /// Where the server keeps a file: its sealed ID in an encrypted workspace, else its own.
+    /// The open workspace is being decrypted: files go up readable, under their own IDs.
+    fn decrypting(&self) -> bool {
+        self.converting_to().as_deref() == Some("decrypting")
+    }
+
+    pub fn attachment_address(&mut self, blob: &str) -> Result<String, ApiError> {
+        // Being decrypted: a file here goes up readable, under its own ID; one still to fetch
+        // comes down sealed.
+        if self.decrypting() && self.store.blob(blob)?.is_some() {
+            return Ok(blob.to_owned());
+        }
+        Ok(match self.file_ref(blob)? {
+            Some(r) => r.id,
+            None => blob.to_owned(),
+        })
+    }
+
+    /// The bytes to upload: the file sealed again with its key in an encrypted workspace.
+    pub fn attachment_for_upload(&mut self, blob: &str) -> Result<Option<Vec<u8>>, ApiError> {
+        let Some(bytes) = self.store.blob(blob)? else {
+            return Ok(None);
+        };
+        let ws = *self.workspace.id().as_uuid();
+        if !crate::e2ee::is_encrypted(&self.store, &ws)? || self.decrypting() {
+            return Ok(Some(bytes));
+        }
+        match crate::e2ee::file_ref(&self.store, blob)? {
+            Some(r) => Ok(Some(crate::e2ee::seal_for_upload(&ws, &r, &bytes)?)),
+            // Never unsealed to an encrypted workspace's server.
+            None => Ok(None),
+        }
+    }
+
+    /// A file's sealed form: kept, or found in the blocks of the pages here (another device sealed
+    /// it), and kept from then on.
+    fn file_ref(&mut self, blob: &str) -> Result<Option<drusite_model::SealedFile>, ApiError> {
+        if let Some(r) = crate::e2ee::file_ref(&self.store, blob)? {
+            return Ok(Some(r));
+        }
+        let ws = *self.workspace.id().as_uuid();
+        if !crate::e2ee::is_encrypted(&self.store, &ws)? {
+            return Ok(None);
+        }
+        let mut found = None;
+        for open in self.open.values() {
+            found = found.or_else(|| sealed_in(&open.page, blob));
+        }
+        if found.is_none() {
+            for id in self.store.docs(crate::store::DocKind::Page)? {
+                let Ok(id) = id.parse() else { continue };
+                if let Ok((page, _)) = self.store.load_page(id) {
+                    found = sealed_in(&page, blob);
+                    if found.is_some() {
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(r) = &found {
+            crate::e2ee::keep_file_ref(&mut self.store, blob, r)?;
+        }
+        Ok(found)
+    }
+
+    /// Gives the attachment blocks of `blobs` (files without a key yet) a key of their own each,
+    /// sealing the files, so they can go to an encrypted workspace's server.
+    pub(crate) fn seal_attachment_blocks(&mut self, blobs: &[String]) -> Result<(), ApiError> {
+        let ws = *self.workspace.id().as_uuid();
+        let mut changed_pages = Vec::new();
+        for id in self.store.docs(crate::store::DocKind::Page)? {
+            let Ok(page_id) = id.parse::<drusite_model::PageId>() else {
+                continue;
+            };
+            // An open page is edited where it is; any other is loaded and saved.
+            let mut loaded = None;
+            if !self.open.contains_key(&page_id) {
+                match self.store.load_page(page_id) {
+                    Ok(p) => loaded = Some(p),
+                    Err(_) => continue,
+                }
+            }
+            let (page, at) = match (&mut loaded, self.open.get_mut(&page_id)) {
+                (Some((p, a)), _) => (p, a),
+                (None, Some(o)) => (&mut o.page, &mut o.at),
+                (None, None) => continue,
+            };
+            let mut changed = false;
+            for block in page.blocks()? {
+                if let BlockKind::Attachment {
+                    blob,
+                    name,
+                    mime,
+                    size,
+                    sealed: None,
+                } = &block.kind
+                    && blobs.contains(blob)
+                    && let Some(bytes) = self.store.blob(blob)?
+                {
+                    let r = crate::e2ee::seal_new_file(&mut self.store, &ws, blob, &bytes)?;
+                    page.set_kind(
+                        block.id,
+                        &BlockKind::Attachment {
+                            blob: blob.clone(),
+                            name: name.clone(),
+                            mime: mime.clone(),
+                            size: *size,
+                            sealed: Some(r),
+                        },
+                    )?;
+                    changed = true;
+                }
+            }
+            if changed {
+                self.store.save_page(page, at)?;
+                changed_pages.push(*page_id.as_uuid());
+            }
+        }
+        for doc in changed_pages {
+            self.mark_changed(doc);
+        }
+        if let Some(notify) = &self.on_change {
+            notify();
+        }
+        Ok(())
+    }
+
+    /// The blocks showing `blobs` lose their keys: their workspace is being decrypted
+    /// (docs/phase11.md §8), and the files go up readable.
+    pub(crate) fn unseal_attachment_blocks(&mut self, blobs: &[String]) -> Result<(), ApiError> {
+        let mut changed_pages = Vec::new();
+        for id in self.store.docs(crate::store::DocKind::Page)? {
+            let Ok(page_id) = id.parse::<drusite_model::PageId>() else {
+                continue;
+            };
+            // An open page is edited where it is; any other is loaded and saved.
+            let mut loaded = None;
+            if !self.open.contains_key(&page_id) {
+                match self.store.load_page(page_id) {
+                    Ok(p) => loaded = Some(p),
+                    Err(_) => continue,
+                }
+            }
+            let (page, at) = match (&mut loaded, self.open.get_mut(&page_id)) {
+                (Some((p, a)), _) => (p, a),
+                (None, Some(o)) => (&mut o.page, &mut o.at),
+                (None, None) => continue,
+            };
+            let mut changed = false;
+            for block in page.blocks()? {
+                if let BlockKind::Attachment {
+                    blob,
+                    name,
+                    mime,
+                    size,
+                    sealed: Some(_),
+                } = &block.kind
+                    && blobs.contains(blob)
+                {
+                    page.set_kind(
+                        block.id,
+                        &BlockKind::Attachment {
+                            blob: blob.clone(),
+                            name: name.clone(),
+                            mime: mime.clone(),
+                            size: *size,
+                            sealed: None,
+                        },
+                    )?;
+                    changed = true;
+                }
+            }
+            if changed {
+                self.store.save_page(page, at)?;
+                changed_pages.push(*page_id.as_uuid());
+            }
+        }
+        for doc in changed_pages {
+            self.mark_changed(doc);
+        }
+        if let Some(notify) = &self.on_change {
+            notify();
+        }
+        Ok(())
     }
 
     pub fn attachment_uploaded(&mut self, blob: &str) -> Result<(), ApiError> {
@@ -136,6 +377,15 @@ impl Core {
     /// A file fetched from the server. Refused if it isn't the file `blob` names.
     pub fn attachment_arrived(&mut self, blob: &str, bytes: &[u8]) -> Result<(), ApiError> {
         self.wanted_blobs.remove(blob);
+        // Sealed (an encrypted workspace's): opened with the key its block carries.
+        let opened;
+        let bytes = match self.file_ref(blob)? {
+            Some(r) if blob_id(bytes) != blob => {
+                opened = crate::e2ee::open_download(self.workspace.id().as_uuid(), &r, bytes)?;
+                opened.as_slice()
+            }
+            _ => bytes,
+        };
         if blob_id(bytes) != blob {
             return Err(ApiError::new(
                 ErrorCode::Invalid,
@@ -186,6 +436,7 @@ mod tests {
             name,
             mime,
             size,
+            ..
         } = kind
         else {
             panic!()
