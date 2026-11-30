@@ -62,8 +62,14 @@ transaction.
 [agents]
 enabled = true                      # false turns /mcp off
 max_token_days = 365                # the longest an account-page token can last
+# mcp_hosts = ["drusite:8080"]      # other names agents reach /mcp by
 # allow_insecure_client_ids = false # development only
 ```
+
+`/mcp` answers only requests addressed to `public_url`'s host, which stops DNS rebinding. An agent
+beside the server that calls it by another name, such as a container on the same Docker network
+calling `http://drusite:8080/mcp`, is refused with "Host header is not allowed" until that name
+is in `mcp_hosts`, as the request's `Host` gives it (with its port, if it has one).
 
 When the server fetches a client's metadata document it refuses addresses on private networks,
 unless `allow_insecure_client_ids` is on (only for testing a client on your own machine). Your

@@ -66,11 +66,10 @@ fn uuid_bytes(s: &str) -> Result<[u8; 16], ApiError> {
         .map_err(|_| invalid("not an ID"))
 }
 
+/// Now, in Unix milliseconds, from a clock that works in the browser too: `SystemTime::now()`
+/// panics on wasm32, which made setting up encryption in the web app fail.
 fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-        .unwrap_or(0)
+    u64::try_from(crate::trash::now_ms()).unwrap_or(0)
 }
 
 /// An account version's private keys, as seeds.

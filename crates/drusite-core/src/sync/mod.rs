@@ -181,6 +181,13 @@ impl Core {
         if self.store.sync_state(&id)?.on_server {
             return Ok(false);
         }
+        // A device that holds other workspaces isn't a new install: an empty one open here was
+        // made here, on purpose, and becomes another of the account's. (Taking the account's in
+        // its place failed, since the device has that one already, and the new workspace never
+        // reached the server.)
+        if self.store.workspaces()?.len() > 1 {
+            return Ok(false);
+        }
         // Nothing worth keeping: no pages, or only untitled, empty ones, and the Welcome page
         // as it was made here (crate::welcome): a new install opens on that.
         for node in self.workspace.pages()? {
@@ -1515,6 +1522,23 @@ mod tests {
         .unwrap();
         assert!(!mac.is_blank().unwrap());
         assert!(mac.sync_start_join(WorkspaceId::new()).is_err());
+    }
+
+    /// A new workspace made on a device that has others is its own, though it's empty: it goes
+    /// to the server as another of the account's, rather than the device taking one it has.
+    #[test]
+    fn a_new_workspace_on_a_device_with_others_is_its_own() {
+        let (mut mac, _d) = core();
+        let first = mac.workspace.id();
+        mac.handle(Command::CreateWorkspace {
+            name: "Garden".into(),
+            icon: String::new(),
+            encrypted: false,
+        })
+        .unwrap();
+        assert_ne!(mac.workspace.id(), first);
+        assert!(!mac.is_blank().unwrap());
+        assert_eq!(mac.workspace_to_join(&[(first, true)]).unwrap(), Join::Own);
     }
 
     /// The empty, untitled page a new install opens on isn't notes of its own; typing in it is.

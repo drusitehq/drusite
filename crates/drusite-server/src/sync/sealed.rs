@@ -410,13 +410,17 @@ pub async fn bad_snapshot(
     Ok(true)
 }
 
+/// A document's encrypted flag, head, snapshot's `through_seq`, first live update after it, and
+/// whether a device is compacting it.
+type BaseRow = (bool, i64, Option<i64>, Option<i64>, bool);
+
 /// Whether the server lacks an encrypted document's base: its log doesn't start at 1 and no
 /// snapshot covers what's missing before it. (A snapshot taken away while the log it replaced
 /// was already gone, as 1.2.0 could, leaves a document like this.) If so, and no device is
 /// compacting it already, it asks for a snapshot: `true` says to tell the subscribing device
 /// to compact, and lifts any `bad_compactor` mark, which was what took the base away.
 pub async fn ask_for_missing_base(conn: &mut PgConnection, doc: Uuid) -> Result<bool, DocError> {
-    let row: Option<(bool, i64, Option<i64>, Option<i64>, bool)> = sqlx::query_as(
+    let row: Option<BaseRow> = sqlx::query_as(
         "SELECT d.encrypted, d.head_seq, s.through_seq,
                 (SELECT min(u.seq) FROM document_updates u
                  WHERE u.doc_id = d.id AND u.seq > coalesce(s.through_seq, 0)),

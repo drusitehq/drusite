@@ -609,6 +609,12 @@ pub struct AgentsConfig {
     /// The longest an agent token made on the account page may last, in days.
     #[serde(default = "default_agent_token_days")]
     pub max_token_days: u32,
+    /// Other host names agents may reach `/mcp` by, besides `public_url`'s: say an agent in the
+    /// same Docker network or cluster that calls `http://drusite:8080/mcp`. Give each as the
+    /// request's `Host` says it, with its port where there is one (`drusite:8080`). A request
+    /// naming any other host is refused, which stops DNS rebinding.
+    #[serde(default)]
+    pub mcp_hosts: Vec<String>,
 }
 
 impl Default for AgentsConfig {
@@ -617,6 +623,7 @@ impl Default for AgentsConfig {
             enabled: true,
             allow_insecure_client_ids: false,
             max_token_days: default_agent_token_days(),
+            mcp_hosts: Vec::new(),
         }
     }
 }

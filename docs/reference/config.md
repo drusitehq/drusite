@@ -225,6 +225,7 @@ Environment: `DRUSITE__AGENTS__<KEY>`.
 | <a id="agents-enabled"></a>`enabled` | boolean | `true` | Agents can connect. On unless set. |
 | <a id="agents-allow-insecure-client-ids"></a>`allow_insecure_client_ids` | boolean | `false` | For development and tests only: accept client ID metadata documents served over plain HTTP, or from loopback and private addresses. |
 | <a id="agents-max-token-days"></a>`max_token_days` | integer | `365` | The longest an agent token made on the account page may last, in days. |
+| <a id="agents-mcp-hosts"></a>`mcp_hosts` | list of string | `[]` | Other host names agents may reach `/mcp` by, besides `public_url`'s: say an agent in the same Docker network or cluster that calls `http://drusite:8080/mcp`. Give each as the request's `Host` says it, with its port where there is one (`drusite:8080`). A request naming any other host is refused, which stops DNS rebinding. |
 
 ## `[ask]`
 

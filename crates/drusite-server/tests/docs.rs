@@ -320,10 +320,8 @@ fn other_variables() -> BTreeSet<String> {
     ] {
         walk(&repo().join(dir), &mut vars);
     }
-    for file in ["Dockerfile"] {
-        if let Ok(text) = std::fs::read_to_string(repo().join(file)) {
-            vars.extend(words_after(&text, "DRUSITE_"));
-        }
+    if let Ok(text) = std::fs::read_to_string(repo().join("Dockerfile")) {
+        vars.extend(words_after(&text, "DRUSITE_"));
     }
     vars
 }

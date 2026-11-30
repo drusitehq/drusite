@@ -120,8 +120,8 @@ pub const TOOLS: &[ToolSpec] = &[
         description: "Shares a page as a read-only link anyone can open (`publish: true`), \
                       changes how (with its subpages; findable by search engines), or takes it \
                       down (`publish: false`). Returns the link. Only works if the person \
-                      allowed you to publish when connecting you; ask them first, since a \
-                      published page is public.",
+                      allowed you to publish (in Drusite, Settings → Agents); ask them first, \
+                      since a published page is public.",
         read_only: false,
         destructive: false,
         schema: schema::<PublishPage>,
@@ -131,7 +131,7 @@ pub const TOOLS: &[ToolSpec] = &[
         title: "Move a page to the trash",
         description: "Moves a page, with the pages inside it, to the trash. Nothing is deleted \
                       for good: the person can restore it from the trash, or undo this. Only \
-                      works if the person allowed you to delete when connecting you.",
+                      works if the person allowed you to (in Drusite, Settings → Agents).",
         read_only: false,
         destructive: true,
         schema: schema::<DeletePage>,
@@ -427,8 +427,8 @@ impl<N: Notes> Tools<'_, N> {
         }
         if node.is_some_and(|n| n.kind == PageKind::Journal) && !self.agent.access.journal {
             return Err(ToolError::Forbidden(
-                "journal entries are read-only to agents unless the person allows more when \
-                 connecting you"
+                "journal entries are read-only to you unless the person allows it in Drusite \
+                 (Settings → Agents → Edit permissions)"
                     .to_owned(),
             ));
         }
@@ -438,8 +438,8 @@ impl<N: Notes> Tools<'_, N> {
     async fn publish_page(&self, a: PublishPage) -> ToolResult<String> {
         if !self.agent.access.publish {
             return Err(ToolError::Forbidden(
-                "you weren't allowed to publish pages; the person can allow it when connecting \
-                 you in Drusite"
+                "you weren't allowed to publish pages; the person can allow it in Drusite \
+                 (Settings → Agents → Edit permissions)"
                     .to_owned(),
             ));
         }
@@ -462,7 +462,7 @@ impl<N: Notes> Tools<'_, N> {
         if !self.agent.access.delete {
             return Err(ToolError::Forbidden(
                 "you weren't allowed to move pages to the trash; the person can allow it in \
-                 Drusite (Settings → Agents)"
+                 Drusite (Settings → Agents → Edit permissions)"
                     .to_owned(),
             ));
         }

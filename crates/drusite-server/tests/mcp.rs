@@ -911,3 +911,64 @@ async fn a_token_made_in_the_app_has_permissions_changed_later_may_trash_pages_a
         .await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
+
+/// An agent in the server's own network (a container beside it, say) reaches `/mcp` by a name
+/// other than `public_url`'s. That's refused, against DNS rebinding, unless `[agents] mcp_hosts`
+/// names it.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_host_name_for_mcp_is_refused_unless_configured() {
+    for (hosts, allowed) in [(None, false), (Some(r#"["drusite:8080"]"#), true)] {
+        let mut overrides = vec![
+            ("DRUSITE__AUTH__PASSWORD__ENABLED", "true"),
+            ("DRUSITE__AUTH__SELF_SIGNUP", "true"),
+        ];
+        if let Some(h) = hosts {
+            overrides.push(("DRUSITE__AGENTS__MCP_HOSTS", h));
+        }
+        let Some(server) = common::serve(&overrides).await else {
+            return;
+        };
+        let base = server.url.clone();
+        let mut browser = Browser::new(&base);
+        let (status, _) = browser
+            .post(
+                "/api/v1/auth/password/signup",
+                json!({ "email": "ops@example.com", "password": "correct horse battery" }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, made) = browser
+            .post(
+                "/api/v1/account/agent-tokens",
+                json!({ "name": "Beside it", "days": 1 }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{made}");
+        let response = reqwest::Client::new()
+            .post(base.join("mcp").unwrap())
+            .header("host", "drusite:8080")
+            .header(
+                "authorization",
+                format!("Bearer {}", made["token"].as_str().unwrap()),
+            )
+            .header("accept", "application/json, text/event-stream")
+            .json(&json!({
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": { "name": "beside", "version": "1" },
+                },
+            }))
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        let text = response.text().await.unwrap();
+        if allowed {
+            assert_eq!(status, StatusCode::OK, "{text}");
+        } else {
+            assert_eq!(status, StatusCode::FORBIDDEN, "{text}");
+        }
+    }
+}

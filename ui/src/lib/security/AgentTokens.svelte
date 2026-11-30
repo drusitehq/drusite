@@ -82,7 +82,9 @@
   onMount(() => {
     void client
       .listWorkspaces()
-      .then((list) => (workspaces = list.filter((w) => w.role)))
+      // Not guest workspaces (a token reads whole workspaces). One made here a moment ago may
+      // have no role yet: it is the person's, and the server checks membership anyway.
+      .then((list) => (workspaces = list.filter((w) => w.role !== "guest")))
       .catch(() => {});
     void load();
   });

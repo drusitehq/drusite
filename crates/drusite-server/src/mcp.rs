@@ -62,6 +62,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
             hosts.push(format!("{host}:{port}"));
         }
     }
+    hosts.extend(state.config().agents.mcp_hosts.iter().cloned());
     let notes = Arc::new(ServerNotes {
         state: state.clone(),
     });
