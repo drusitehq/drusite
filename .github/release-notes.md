@@ -13,6 +13,17 @@ kept: no copy, index or cache. Revoking a token removes its key at once.
 pages to Trash (the new `delete_page` tool, undoable, never a permanent delete) and publishing.
 Change them later in Settings → Agents; the server checks them on every call.
 
+**A new install opens on a Welcome page.** In place of an empty Untitled page, a brand-new
+account's first workspace gets a short quick start with links to the docs. It's made once, never
+again after you delete it, and existing accounts don't get one.
+
+**Links in pages open.** ⌘-click (Ctrl-click) a link, or use the Open button in the small popover
+under it, which is also how links open on phones. Only web and mail links open, never other
+kinds. [More](https://docs.drusite.pranavajk.com/using/pages.html)
+
+**The `/` menu scrolls smoothly** with a wheel, trackpad, finger or the arrow keys, on every
+device, instead of jittering and snapping back.
+
 **Dialogs sit over the whole window.** Confirmations opened from Settings, such as turning on
 end-to-end encryption, were drawn off to one side with the window half dimmed. They're centred
 now, with the window fully dimmed.
