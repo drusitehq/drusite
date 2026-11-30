@@ -6,12 +6,14 @@
 //!   is broken, which fails the build.
 //! - `bindings`: the UI's TypeScript types for the Core API.
 //! - `docs`: the docs' generated reference pages, and the checks that keep the rest current.
+//! - `launch`: starts the desktop app with the system's key store and checks its store opens.
 
 mod bindings;
 mod budgets;
 mod bump;
 mod canvas;
 mod keystroke;
+mod launch;
 mod mem;
 mod ram;
 mod spawn;
@@ -26,11 +28,14 @@ usage: cargo xtask budgets [all|keystroke|canvas|ram] [options]
        cargo xtask bindings [--check]
        cargo xtask bump <version>
        cargo xtask docs [--check]
+       cargo xtask launch [--app <path>]
 
 bindings       writes the UI's TypeScript types for the Core API (--check: fail if stale)
 bump           sets one version everywhere (Cargo.toml, tauri.conf.json, the Helm chart, Cargo.lock)
 docs           writes the generated reference pages in docs/reference/ (config, CLI), then checks
                every page against the code (--check: only check, as CI does)
+launch         starts the desktop app on a new data folder with the system's key store, twice,
+               and checks its store opens each time (--app: the binary; default: builds it)
 
   keystroke    the cost of one keystroke in a 10,000-block page
   canvas       moving 100 shapes and adding a note on a 1,000-shape canvas
@@ -82,6 +87,14 @@ fn run() -> Result<bool> {
                 Some(other) => bail!("unknown argument `{other}`\n\n{USAGE}"),
             };
             return docs(check);
+        }
+        Some("launch") => {
+            let app = match args.next().as_deref() {
+                Some("--app") => Some(PathBuf::from(args.next().context("--app needs a path")?)),
+                None => None,
+                Some(other) => bail!("unknown argument `{other}`\n\n{USAGE}"),
+            };
+            return launch::run(app);
         }
         Some("-h" | "--help" | "help") | None => {
             println!("{USAGE}");

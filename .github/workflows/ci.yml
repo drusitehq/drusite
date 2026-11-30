@@ -191,6 +191,56 @@ jobs:
         if: runner.os == 'Linux'
         run: xvfb-run -a cargo xtask budgets
 
+  launch:
+    name: the desktop app opens its store (${{ matrix.os }})
+    # The app as a person starts it: a new data folder and the system's own key store (no bench
+    # key), twice, so the second launch has to read back the key the first one made. Windows
+    # keeps it in the Credential Manager; Linux in GNOME Keyring through the Secret Service, in a
+    # D-Bus session with a virtual display. (macOS's Keychain is the same code as before; a CI
+    # runner's Keychain would prompt.)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: launch
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Install Tauri's Linux dependencies and a keyring
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libasound2-dev xvfb dbus-x11 gnome-keyring
+      # The key store itself, then the app. Without a keyring, the error says what to install.
+      - name: Launch (Linux, GNOME Keyring)
+        if: runner.os == 'Linux'
+        run: |
+          DRUSITE_TEST_NO_KEYRING=1 DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
+            cargo test --package tauri-plugin-drusite --lib --locked keys
+          dbus-run-session -- bash -euo pipefail -c '
+            echo -n ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            DRUSITE_TEST_KEYCHAIN=1 cargo test --package tauri-plugin-drusite --lib --locked keys
+            xvfb-run -a cargo xtask launch
+          '
+      # Not in Git's bash: its Perl can't configure the vendored OpenSSL build. One command a
+      # step: PowerShell carries on past a failing one.
+      - name: The key store (Windows, Credential Manager)
+        if: runner.os == 'Windows'
+        env:
+          DRUSITE_TEST_KEYCHAIN: "1"
+        run: cargo test --package tauri-plugin-drusite --lib --locked keys
+      - name: Launch (Windows)
+        if: runner.os == 'Windows'
+        run: cargo xtask launch
+
   wasm:
     name: the core as WebAssembly
     # The browser version: the core and its adapter built for wasm32 (clippy too), and the

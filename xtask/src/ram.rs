@@ -187,7 +187,7 @@ fn write_fixture(dir: &Path) -> Result<PathBuf> {
     Ok(key_file)
 }
 
-fn build_app() -> Result<PathBuf> {
+pub(crate) fn build_app() -> Result<PathBuf> {
     // The app embeds the built UI.
     let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui");
     let npm = if cfg!(windows) { "npm.cmd" } else { "npm" };
@@ -245,7 +245,7 @@ fn wait_ready(child: &mut App, ready_file: &Path) -> Result<()> {
     Ok(())
 }
 
-fn target_dir() -> PathBuf {
+pub(crate) fn target_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("CARGO_TARGET_DIR") {
         return dir.into();
     }

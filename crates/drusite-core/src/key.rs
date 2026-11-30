@@ -3,8 +3,10 @@
 //! The key the local store is encrypted with, and where it is kept.
 //!
 //! The key is 32 random bytes, handed to SQLCipher as a raw key (no passphrase, so no key
-//! derivation to slow down opening). On macOS it lives in the login Keychain as a generic password,
-//! not synced to iCloud Keychain; other platforms get their own key stores in later phases.
+//! derivation to slow down opening). On Apple platforms it lives in the Keychain as a generic
+//! password, not synced to iCloud Keychain; the app keeps it in the Credential Manager on
+//! Windows, the desktop's keyring on Linux, and behind a Keystore key on Android
+//! (`tauri-plugin-drusite`).
 //! Losing the key means losing the store, so it is created once and never rotated silently.
 
 use std::fmt;
@@ -27,6 +29,11 @@ impl StoreKey {
 
     pub fn from_bytes(bytes: [u8; 32]) -> Self {
         Self(Zeroizing::new(bytes))
+    }
+
+    /// The key's bytes, wiped when the copy is dropped.
+    pub fn to_bytes(&self) -> Zeroizing<[u8; 32]> {
+        self.0.clone()
     }
 
     /// The key as 64 hex digits.
