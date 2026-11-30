@@ -224,8 +224,13 @@ impl Core {
                 Ok(Response::Done)
             }
             Command::E2eeLocal => self.e2ee_status(crate::e2ee::local_status(&self.store)?),
-            Command::E2eeSetUp { user, device } => {
-                let (body, words) = crate::e2ee::set_up(&mut self.store, &user, &device)?;
+            Command::E2eeSetUp {
+                user,
+                device,
+                reset_from,
+            } => {
+                let (body, words) =
+                    crate::e2ee::set_up(&mut self.store, &user, &device, reset_from)?;
                 Ok(Response::E2eeSetUp {
                     body: body.to_string(),
                     words: crate::api::SecretText(words.to_string()),

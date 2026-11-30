@@ -97,7 +97,7 @@ export async function standing(client: CoreClient): Promise<Standing> {
 /** Makes the account's first keys. Answers the recovery key's words, to show once. */
 export async function setUp(client: CoreClient): Promise<string> {
   const keys = await client.api<ServerKeys>("GET", "api/v1/account/keys");
-  const made = await client.e2ee({ type: "e2eeSetUp", user: keys.user, device: keys.thisDevice }, "e2eeSetUp");
+  const made = await client.e2ee({ type: "e2eeSetUp", user: keys.user, device: keys.thisDevice, resetFrom: null }, "e2eeSetUp");
   const words = made.words;
   try {
     await client.api("POST", "api/v1/account/keys", JSON.parse(made.body));
@@ -108,6 +108,23 @@ export async function setUp(client: CoreClient): Promise<string> {
   }
   await standing(client);
   return words;
+}
+
+/**
+ * Starts over with new keys, for someone who lost every device and their recovery key (§3.5).
+ * People they share with see their safety code change, and give them access again once they
+ * accept it. Answers the new recovery key's words, to show once.
+ */
+export async function startOver(client: CoreClient): Promise<string> {
+  const keys = await client.api<ServerKeys>("GET", "api/v1/account/keys");
+  if (!keys.keys) return await setUp(client);
+  const made = await client.e2ee(
+    { type: "e2eeSetUp", user: keys.user, device: keys.thisDevice, resetFrom: keys.keys.version },
+    "e2eeSetUp",
+  );
+  await client.api("POST", "api/v1/account/keys", JSON.parse(made.body));
+  await standing(client);
+  return made.words;
 }
 
 /** Opens the keys with the recovery key's words. */

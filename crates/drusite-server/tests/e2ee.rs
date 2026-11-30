@@ -329,6 +329,7 @@ async fn set_up_approve_recover_and_remove_a_device() {
     let Response::E2eeSetUp { body, words } = mac.handle(Command::E2eeSetUp {
         user: keys["user"].as_str().unwrap().to_owned(),
         device: keys["thisDevice"].as_str().unwrap().to_owned(),
+        reset_from: None,
     }) else {
         panic!("no setup");
     };
@@ -516,6 +517,7 @@ async fn a_rotation_not_signed_by_the_old_keys_is_refused() {
     let Response::E2eeSetUp { body, .. } = mac.handle(Command::E2eeSetUp {
         user: keys["user"].as_str().unwrap().to_owned(),
         device: keys["thisDevice"].as_str().unwrap().to_owned(),
+        reset_from: None,
     }) else {
         panic!("no setup");
     };
@@ -534,6 +536,7 @@ async fn a_rotation_not_signed_by_the_old_keys_is_refused() {
     let Response::E2eeSetUp { body, .. } = evil.handle(Command::E2eeSetUp {
         user: ek["user"].as_str().unwrap().to_owned(),
         device: ek["thisDevice"].as_str().unwrap().to_owned(),
+        reset_from: None,
     }) else {
         panic!("no setup");
     };
@@ -578,6 +581,7 @@ async fn set_up(device: &Device) -> String {
     let Response::E2eeSetUp { body, words } = device.handle(Command::E2eeSetUp {
         user: keys["user"].as_str().unwrap().to_owned(),
         device: keys["thisDevice"].as_str().unwrap().to_owned(),
+        reset_from: None,
     }) else {
         panic!("no setup");
     };
@@ -1057,6 +1061,138 @@ async fn a_member_gets_the_key_from_a_device_and_removing_them_replaces_it() {
     .await;
     mac.disconnect();
     laptop.disconnect();
+    phone.disconnect();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn someone_who_lost_everything_starts_over_and_is_given_access_again() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let sam = account(&server.state, "sam@example.com").await;
+    let alex = account(&server.state, "alex@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    let mut laptop = Device::new(&server, alex, "Laptop").await;
+    set_up(&laptop).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Team".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let page = mac.create_page("Plans");
+    mac.type_text(page, "launch on friday");
+    mac.connect(None);
+    eventually_db("the page on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
+                .bind(page.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    })
+    .await;
+    let (_, invited) = mac
+        .api(
+            "POST",
+            &format!("api/v1/workspaces/{ws}/invites"),
+            Some(json!({"emails": ["alex@example.com"], "role": "editor"})),
+        )
+        .await;
+    let link = invited[0]["link"].as_str().unwrap().to_owned();
+    let cookie = browser(&server.state, alex).await;
+    assert_eq!(join(&server.url, &cookie, &link).await, 200);
+    laptop.connect(Some(ws));
+    eventually("the page on Alex's laptop", || {
+        laptop.text(page).is_some_and(|t| t.contains("friday"))
+    })
+    .await;
+    laptop.disconnect();
+    let old_code = safety_code(&laptop).await;
+
+    // Alex loses the laptop and the recovery key, and starts over on a new phone.
+    let phone = Device::new(&server, alex, "Phone").await;
+    let keys = phone.keys().await;
+    assert_eq!(keys["keys"]["version"], 1);
+    let Response::E2eeSetUp { body, words } = phone.handle(Command::E2eeSetUp {
+        user: keys["user"].as_str().unwrap().to_owned(),
+        device: keys["thisDevice"].as_str().unwrap().to_owned(),
+        reset_from: Some(1),
+    }) else {
+        panic!("no reset");
+    };
+    assert_eq!(words.0.split_whitespace().count(), 24);
+    phone
+        .ok(
+            "POST",
+            "api/v1/account/keys",
+            Some(serde_json::from_str(&body).unwrap()),
+        )
+        .await;
+    assert_eq!(phone.sync().await.0, E2eeStatus::Ready { version: 2 });
+    assert_ne!(safety_code(&phone).await, old_code);
+
+    // Sam's Mac sees the new keys weren't signed by the old ones, and shares nothing with them
+    // until Sam accepts them.
+    eventually_db("the workspace's key due to rotate", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT bool_or(rotation_due) FROM e2ee_container_epochs WHERE container = $1",
+            )
+            .bind(ws.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap_or(false)
+        }
+    })
+    .await;
+    let changed = || {
+        let Response::E2eePeople { people } = mac.handle(Command::E2eePeople) else {
+            panic!()
+        };
+        people
+            .iter()
+            .any(|p| p.user == alex.to_string() && p.changed)
+    };
+    eventually("Alex's safety code changed, on Sam's Mac", changed).await;
+    mac.handle(Command::E2eeTrust {
+        user: alex.to_string(),
+        verified: false,
+    });
+    // The next connection does the key work it held back.
+    mac.disconnect();
+    mac.connect(None);
+    eventually_db("the new key wrapped to Alex's new keys", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM e2ee_container_keys k
+                                JOIN e2ee_container_epochs e USING (container, epoch)
+                                WHERE k.container = $1 AND k.user_id = $2 AND e.epoch > 1)",
+            )
+            .bind(ws.as_uuid())
+            .bind(alex.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    })
+    .await;
+
+    // Alex's phone has the whole workspace again, what was written before included.
+    let mut phone = phone;
+    phone.connect(Some(ws));
+    eventually("the page on Alex's new phone", || {
+        phone.text(page).is_some_and(|t| t.contains("friday"))
+    })
+    .await;
+    assert_eq!(mac.quarantined() + phone.quarantined(), 0);
+    mac.disconnect();
     phone.disconnect();
 }
 

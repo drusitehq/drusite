@@ -423,14 +423,26 @@ fn recovery_context(user: &[u8; 16], version: u32) -> Vec<u8> {
 
 /// Makes the account's first keys, held by this device. Returns the body for
 /// `POST /api/v1/account/keys` and the recovery key's words, which are never shown again.
+///
+/// With `reset_from` (the server's current key version), they're new keys at the next version
+/// instead, for someone who lost every device and their recovery key (§3.5): not signed by the
+/// old ones, so everyone they share with sees their safety code change and accepts it before
+/// giving them access again.
 pub(crate) fn set_up(
     store: &mut Store,
     user: &str,
     device: &str,
+    reset_from: Option<u32>,
 ) -> Result<(Value, Zeroizing<String>), ApiError> {
-    if load::<Held>(store, HELD)?.is_some() {
+    if reset_from.is_none() && load::<Held>(store, HELD)?.is_some() {
         return Err(invalid("this device already has encryption keys"));
     }
+    let version = match reset_from {
+        Some(v) => v
+            .checked_add(1)
+            .ok_or_else(|| invalid("that isn't a key version"))?,
+        None => 1,
+    };
     let user = uuid_bytes(user)?;
     let device = uuid_bytes(device)?;
     let r = &mut OsRandom;
@@ -443,7 +455,7 @@ pub(crate) fn set_up(
         user,
         device,
         root: *root.as_bytes(),
-        current: Seeds::of(1, &account),
+        current: Seeds::of(version, &account),
         earlier: Vec::new(),
         device_signing: *dev_sign.seed(),
         device_encryption: *dev_enc.seed(),
@@ -452,7 +464,11 @@ pub(crate) fn set_up(
         &held,
         &account,
         &recovery,
-        "setup",
+        if reset_from.is_some() {
+            "reset"
+        } else {
+            "setup"
+        },
         None,
         vec![registration(&held, &dev_enc, &dev_sign)?],
     )?;

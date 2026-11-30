@@ -440,7 +440,12 @@ export type Command =
  *  from `GET api/v1/account/keys`. Answered with [`Response::E2eeSetUp`]: the body for
  *  `POST api/v1/account/keys`, and the recovery key's words, shown once.
  */
-{ type: "e2eeSetUp"; user: string; device: string } | 
+{ type: "e2eeSetUp"; user: string; device: string; 
+/**
+ *  Starting over: the server's current key version, to make new keys at the next one
+ *  (everything lost, recovery key included).
+ */
+resetFrom?: number | null } | 
 /**
  *  Brings this device up to date with the server's record of its keys (the JSON of
  *  `GET api/v1/account/keys?since=<version>`). Answered with [`Response::E2ee`].

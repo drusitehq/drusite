@@ -21,7 +21,7 @@
   /** Words to show: after setup, or a new recovery key. */
   let words = $state<string | null>(null);
   /** How this device is getting the keys: asking another device, or typing the words. */
-  let opening = $state<"ask" | "words" | null>(null);
+  let opening = $state<"ask" | "words" | "over" | null>(null);
   let request = $state<flow.Approval | null>(null);
   let code = $state<string | null>(null);
   let typed = $state("");
@@ -62,6 +62,14 @@
   function setUp() {
     void act(async () => {
       words = await flow.setUp(client);
+      await refresh();
+    });
+  }
+
+  function startOver() {
+    void act(async () => {
+      words = await flow.startOver(client);
+      opening = null;
       await refresh();
     });
   }
@@ -242,11 +250,25 @@
               <button type="submit" class="btn primary" disabled={busy || !!wordProblem || typed.trim().split(/\s+/).length !== 24}>Open</button>
             </div>
           </form>
+        {:else if opening === "over"}
+          <div class="form-card" data-testid="start-over">
+            <p class="set-label">Start over with new keys?</p>
+            <p class="set-desc">
+              Only if you've lost every device that had your keys and your recovery key. Your private pages, and encrypted
+              workspaces only you were in, can't be opened again. In shared ones, the other members see that your safety code
+              changed, and give you access again once they accept it. You get a new recovery key.
+            </p>
+            <div class="button-row form-actions">
+              <button class="btn ghost" onclick={() => (opening = null)}>Cancel</button>
+              <button class="btn danger solid" disabled={busy} onclick={startOver}>Start over</button>
+            </div>
+          </div>
         {:else}
           <div class="button-row">
             <button class="btn primary" disabled={busy} onclick={ask}>Approve from another device</button>
             <button class="btn" disabled={busy} onclick={() => (opening = "words")}>Use your recovery key</button>
           </div>
+          <button class="btn ghost small" disabled={busy} onclick={() => (opening = "over")}>Lost every device and your recovery key?</button>
         {/if}
       {/if}
     </div>

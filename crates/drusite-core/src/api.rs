@@ -108,6 +108,10 @@ pub enum Command {
     E2eeSetUp {
         user: String,
         device: String,
+        /// Starting over: the server's current key version, to make new keys at the next one
+        /// (everything lost, recovery key included).
+        #[serde(default)]
+        reset_from: Option<u32>,
     },
     /// Brings this device up to date with the server's record of its keys (the JSON of
     /// `GET api/v1/account/keys?since=<version>`). Answered with [`Response::E2ee`].
