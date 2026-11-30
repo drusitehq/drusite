@@ -6,10 +6,10 @@ you work with. One app for macOS, Windows, Linux, Android and iOS, and the same 
 Your notes live on a server you run, and any workspace can be **end-to-end encrypted**, so that
 server stores what it can't read.
 
-**[Documentation](https://pranavajk1.github.io/drusite/)** ·
-[Install](https://pranavajk1.github.io/drusite/using/install.html) ·
-[Self-hosting](https://pranavajk1.github.io/drusite/self-hosting/) ·
-[Configuration reference](https://pranavajk1.github.io/drusite/reference/config.html) ·
+**[Documentation](https://docs.drusite.pranavajk.com/)** ·
+[Install](https://docs.drusite.pranavajk.com/using/install.html) ·
+[Self-hosting](https://docs.drusite.pranavajk.com/self-hosting/) ·
+[Configuration reference](https://docs.drusite.pranavajk.com/reference/config.html) ·
 [Releases](https://github.com/pranavajk1/drusite/releases)
 
 ![A page in Drusite](docs/images/page.png)
@@ -17,13 +17,13 @@ server stores what it can't read.
 ## What's in it
 
 - **Pages and databases** as in Notion: table, board, calendar, list and gallery views, relations,
-  rollups and Notion's formula language. [Import from Notion](https://pranavajk1.github.io/drusite/using/import.html)
+  rollups and Notion's formula language. [Import from Notion](https://docs.drusite.pranavajk.com/using/import.html)
   keeps your pages, databases and formulas.
 - **Local-first sync**: every device keeps a full, encrypted copy, works offline, and merges
   edits from anyone without conflicts. Version history for every page.
 - **Workspaces you share**, with owners, editors, viewers, guests and private pages.
 - **End-to-end encrypted workspaces**: only your devices and the people you share with can read
-  them. [What it means for you](https://pranavajk1.github.io/drusite/using/encryption.html) ·
+  them. [What it means for you](https://docs.drusite.pranavajk.com/using/encryption.html) ·
   [the security design](docs/security/e2ee.md).
 - **AI that's yours to choose**: search by meaning, Ask your notes and meeting notes, with any
   provider (Anthropic, OpenAI, Google, Mistral, OpenRouter) or your own models (Ollama, vLLM,
@@ -52,7 +52,7 @@ with `SHA256SUMS`.
 | Browser | Your server's address |
 | Server | `ghcr.io/pranavajk1/drusite-server:1` and the Helm chart `oci://ghcr.io/pranavajk1/charts/drusite` |
 
-[Installing](https://pranavajk1.github.io/drusite/using/install.html) has the details for each
+[Installing](https://docs.drusite.pranavajk.com/using/install.html) has the details for each
 platform.
 
 ## Run your own server
@@ -69,9 +69,9 @@ docker compose run --rm drusite account create you@example.com
 ```
 
 Open the link it prints, add a passkey or a password, and go to `http://localhost:8080`. From
-there, [Self-hosting](https://pranavajk1.github.io/drusite/self-hosting/) takes you to production:
+there, [Self-hosting](https://docs.drusite.pranavajk.com/self-hosting/) takes you to production:
 your own database and store, HTTPS, single sign-on, email, AI, backups and upgrades, with
-[Kubernetes](https://pranavajk1.github.io/drusite/self-hosting/helm.html) too.
+[Kubernetes](https://docs.drusite.pranavajk.com/self-hosting/helm.html) too.
 
 ## Building from source
 
@@ -84,7 +84,7 @@ cargo test --workspace
 (cd ui && npm run tauri dev)     # the desktop app, reloading the UI as you edit
 ```
 
-[Architecture](https://pranavajk1.github.io/drusite/reference/architecture.html) explains the
+[Architecture](https://docs.drusite.pranavajk.com/reference/architecture.html) explains the
 crates; [`CONTRIBUTING.md`](CONTRIBUTING.md) lists every check CI runs.
 
 ## Contributing

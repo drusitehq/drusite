@@ -1,8 +1,8 @@
 # Deploying Drusite
 
 The guides for running a server now live in the documentation:
-**[Self-hosting](https://pranavajk1.github.io/drusite/self-hosting/)**, from a
-[ten-minute quick start](https://pranavajk1.github.io/drusite/self-hosting/quick-start.html) to
+**[Self-hosting](https://docs.drusite.pranavajk.com/self-hosting/)**, from a
+[ten-minute quick start](https://docs.drusite.pranavajk.com/self-hosting/quick-start.html) to
 production. Their source is in [`docs/self-hosting/`](../docs/self-hosting/README.md).
 
 | Folder | What it is | Guide |
