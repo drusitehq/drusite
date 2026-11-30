@@ -114,6 +114,7 @@ tauri-build = { version = "2.7.6", features = ["isolation"] }
 tauri-plugin = "2.7.4"
 tauri-plugin-dialog = "2.8.4"
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["rustls-tls", "zip"] }
+tauri-plugin-window-state = "2.5.0"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 uuid = { version = "1.29.3", features = ["v7"] }

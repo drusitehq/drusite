@@ -36,6 +36,7 @@ url.workspace = true
 drusite-core = { workspace = true, features = ["net", "watch", "mcp", "ai"] }
 tauri-plugin-dialog.workspace = true
 tauri-plugin-updater.workspace = true
+tauri-plugin-window-state.workspace = true
 
 [dev-dependencies]
 drusite-audio = { workspace = true, features = ["encode"] }

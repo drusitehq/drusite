@@ -2754,6 +2754,10 @@ criteria = "safe-to-deploy"
 version = "2.14.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.tauri-plugin-window-state]]
+version = "2.5.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.tauri-runtime]]
 version = "2.12.4"
 criteria = "safe-to-deploy"

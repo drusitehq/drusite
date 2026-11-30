@@ -116,7 +116,9 @@ pub(crate) async fn install(handle: &AppHandle, version: &str) -> Result<Respons
             }
         })?;
     // Everything the app keeps is saved as it's made (the store writes each change, and
-    // unsynced changes wait in it), so restarting loses nothing.
+    // unsynced changes wait in it), so restarting loses nothing. The window's size and place are
+    // saved first, so the new version opens where this one was.
+    crate::window::save(handle);
     handle.restart();
 }
 
