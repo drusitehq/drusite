@@ -15,7 +15,7 @@ create-missing = false
 [output.html]
 git-repository-url = "https://github.com/pranavajk1/drusite"
 edit-url-template = "https://github.com/pranavajk1/drusite/edit/main/{path}"
-site-url = "/drusite/"
+site-url = "/"
 default-theme = "light"
 preferred-dark-theme = "navy"
 no-section-label = true
