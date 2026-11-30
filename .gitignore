@@ -20,3 +20,4 @@ ui/playwright-report/
 # The browser version: the core as WebAssembly (ui/scripts/wasm.sh) and the built web app
 ui/src/core/web/wasm/
 ui/dist-web/
+ui/dist-e2e/

@@ -325,24 +325,27 @@
     {@render tabs()}
   </Modal>
 {:else}
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div
-    use:portal
-    bind:this={pop}
-    class="popover share-popover"
-    role="dialog"
-    aria-label="Share"
-    tabindex="-1"
-    style:top="{place.top}px"
-    style:left="{place.left}px"
-    onkeydown={(e) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        close();
-      }
-    }}
-  >
-    <div class="share-head">Share</div>
-    {@render tabs()}
+  <!-- The popover moves to <body>; this stays in its place (see `portal`). -->
+  <div class="portal-home" hidden>
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      use:portal
+      bind:this={pop}
+      class="popover share-popover"
+      role="dialog"
+      aria-label="Share"
+      tabindex="-1"
+      style:top="{place.top}px"
+      style:left="{place.left}px"
+      onkeydown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          close();
+        }
+      }}
+    >
+      <div class="share-head">Share</div>
+      {@render tabs()}
+    </div>
   </div>
 {/if}

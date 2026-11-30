@@ -67,7 +67,16 @@ export function dismissable(nodes: () => (Element | null | undefined)[], close: 
   };
 }
 
-/** A Svelte action: moves the element to <body>, so no transformed or clipping ancestor holds it. */
+/**
+ * A Svelte action: moves the element to <body>, so no transformed or clipping ancestor holds it.
+ *
+ * The element must not be the first or last node of a component or `{#if}`/`{#each}` block with
+ * other nodes in it. Svelte's production build removes a block by walking from its first node to
+ * its last through `nextSibling`; when the last has moved to <body>, the walk never reaches it and
+ * removes everything after the block instead (a property form closing once took the page's text
+ * with it). Wrap it in an element that stays (`<div class="portal-home" hidden>`), or make it the
+ * only node of its block. `e2e/properties.spec.ts` checks this on the production build.
+ */
 export function portal(node: HTMLElement) {
   document.body.append(node);
   return { destroy: () => node.remove() };

@@ -55,21 +55,24 @@
   });
 </script>
 
-{#if phone}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div use:portal class="sheet-backdrop" onclick={onclose}></div>
-{/if}
-<div
-  use:portal
-  bind:this={box}
-  class="popover db-popover"
-  class:db-sheet={phone}
-  role="dialog"
-  aria-label={label}
-  tabindex="-1"
-  style:top={phone ? null : `${place.top}px`}
-  style:left={phone ? null : `${place.left}px`}
-  style:width={phone ? null : `${width}px`}
->
-  {@render children()}
+<!-- The popover and its backdrop move to <body>; this stays, so the block around it ends here (see `portal`). -->
+<div class="portal-home" hidden>
+  {#if phone}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div use:portal class="sheet-backdrop" onclick={onclose}></div>
+  {/if}
+  <div
+    use:portal
+    bind:this={box}
+    class="popover db-popover"
+    class:db-sheet={phone}
+    role="dialog"
+    aria-label={label}
+    tabindex="-1"
+    style:top={phone ? null : `${place.top}px`}
+    style:left={phone ? null : `${place.left}px`}
+    style:width={phone ? null : `${width}px`}
+  >
+    {@render children()}
+  </div>
 </div>
