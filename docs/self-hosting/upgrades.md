@@ -61,5 +61,5 @@ with the server.
 ## Upgrading to 1.0 from a 0.x or 1.0 pre-release
 
 Encrypted workspaces need a 1.0 server and 1.0 apps, so upgrade the server first. Standard
-workspaces keep working with older apps on sync protocol 1 until 1.1, so people can update their
-apps at their own pace until then.
+workspaces keep working with older apps on sync protocol 1, so people can update their apps at
+their own pace; a release that stops accepting protocol 1 will say so in its notes first.

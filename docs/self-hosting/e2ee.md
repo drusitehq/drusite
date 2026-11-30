@@ -69,4 +69,5 @@ time, until those backups expire.
 ## Upgrading to 1.0
 
 Encrypted workspaces need a 1.0 server and 1.0 apps. Upgrade the server first, then the apps.
-Standard workspaces keep working with older apps, on sync protocol 1, until 1.1.
+Standard workspaces keep working with older apps, on sync protocol 1, until a release says
+otherwise in its notes.
