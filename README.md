@@ -28,7 +28,7 @@ server stores what it can't read.
 - **AI that's yours to choose**: search by meaning, Ask your notes and meeting notes, with any
   provider (Anthropic, OpenAI, Google, Mistral, OpenRouter) or your own models (Ollama, vLLM,
   LiteLLM and anything OpenAI-compatible). Drusite works fully without AI.
-- **Agents**: Claude Code and other MCP clients can read and edit your notes, in standard and
+- **Agents**: any MCP client (Claude Code, Codex, Hermes Agent, your own) can read and edit your notes, in standard and
   end-to-end encrypted workspaces alike, through your server's `/mcp`. They never delete anything
   for good (at most, if you allow it, they move pages to the trash), and every change can be undone.
 - **A journal, a canvas, publishing to the web, and a Markdown folder** that keeps your pages as
@@ -45,10 +45,10 @@ with `SHA256SUMS`.
 
 | Platform | Download |
 |---|---|
-| macOS (Apple silicon and Intel) | [Drusite-1.2.0-macos-universal.dmg](https://github.com/pranavajk1/drusite/releases/download/v1.2.0/Drusite-1.2.0-macos-universal.dmg) |
-| Windows (x64) | [Drusite-1.2.0-windows-x64-setup.exe](https://github.com/pranavajk1/drusite/releases/download/v1.2.0/Drusite-1.2.0-windows-x64-setup.exe) |
-| Linux (x86_64) | [AppImage](https://github.com/pranavajk1/drusite/releases/download/v1.2.0/Drusite-1.2.0-linux-x86_64.AppImage) · [.deb](https://github.com/pranavajk1/drusite/releases/download/v1.2.0/drusite_1.2.0_amd64.deb) · [.rpm](https://github.com/pranavajk1/drusite/releases/download/v1.2.0/drusite-1.2.0.x86_64.rpm) · [Arch](https://github.com/pranavajk1/drusite/releases/download/v1.2.0/drusite-1.2.0-x86_64.pkg.tar.zst) |
-| Android (arm64) | [drusite-1.2.0-arm64.apk](https://github.com/pranavajk1/drusite/releases/download/v1.2.0/drusite-1.2.0-arm64.apk) |
+| macOS (Apple silicon and Intel) | [Drusite-1.2.1-macos-universal.dmg](https://github.com/pranavajk1/drusite/releases/download/v1.2.1/Drusite-1.2.1-macos-universal.dmg) |
+| Windows (x64) | [Drusite-1.2.1-windows-x64-setup.exe](https://github.com/pranavajk1/drusite/releases/download/v1.2.1/Drusite-1.2.1-windows-x64-setup.exe) |
+| Linux (x86_64) | [AppImage](https://github.com/pranavajk1/drusite/releases/download/v1.2.1/Drusite-1.2.1-linux-x86_64.AppImage) · [.deb](https://github.com/pranavajk1/drusite/releases/download/v1.2.1/drusite_1.2.1_amd64.deb) · [.rpm](https://github.com/pranavajk1/drusite/releases/download/v1.2.1/drusite-1.2.1.x86_64.rpm) · [Arch](https://github.com/pranavajk1/drusite/releases/download/v1.2.1/drusite-1.2.1-x86_64.pkg.tar.zst) |
+| Android (arm64) | [drusite-1.2.1-arm64.apk](https://github.com/pranavajk1/drusite/releases/download/v1.2.1/drusite-1.2.1-arm64.apk) |
 | iPhone and iPad | TestFlight |
 | Browser | Your server's address |
 | Server | `ghcr.io/pranavajk1/drusite-server:1` and the Helm chart `oci://ghcr.io/pranavajk1/charts/drusite` |

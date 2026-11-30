@@ -1,36 +1,34 @@
-## 1.2.0
+## 1.2.1
 
-**Agents can work in end-to-end encrypted workspaces through your server.** An agent connects
-to the server's own `/mcp` with a token, exactly as for a standard workspace, and the workspace
-stays encrypted with one copy of the notes. Make the token in the app (Settings → Agents → Make
-a token): the app locks the workspace's key to that token, so the server can open pages only
-while an agent's request carries it, and only the pages that request needs. Nothing readable is
-kept: no copy, index or cache. Revoking a token removes its key at once.
-[More](https://docs.drusite.pranavajk.com/using/agents.html) ·
-[How it's secured](https://docs.drusite.pranavajk.com/security/e2ee.html)
+**Encrypted documents can't lose their start any more, and ones that did are repaired.** Right
+after 1.2.0 started, a device could report a good snapshot of an encrypted page as missing
+changes (it counted edits made after the snapshot), and the server then took the snapshot away
+although the log it replaced was already gone. The document was left without its beginning: an
+agent's token then failed with "not a Drusite workspace document", and a new device couldn't open
+it. Now devices check a snapshot only against what came before it, the server never drops a
+snapshot whose log is gone, and a document missing its start asks the next device of yours that
+has it for a fresh snapshot. **Update the server and open the app on a device that has the
+workspace**: affected documents heal on their own.
 
-**What an agent may do is up to you, per token:** read only or edit, journal entries, moving
-pages to Trash (the new `delete_page` tool, undoable, never a permanent delete) and publishing.
-Change them later in Settings → Agents; the server checks them on every call.
+**Tokens are easy to copy, and work with any agent.** After **Create token** the token, your
+server's MCP address and ready-made configuration each have their own Copy button: the standard
+`mcpServers` JSON first, then a Claude Code command and YAML (for Hermes Agent and others). The
+token is shown once. [More](https://docs.drusite.pranavajk.com/using/agents.html#tokens)
 
-**A new install opens on a Welcome page.** In place of an empty Untitled page, a brand-new
-account's first workspace gets a short quick start with links to the docs. It's made once, never
-again after you delete it, and existing accounts don't get one.
+**Tokens are short cards, and can be rotated.** Each shows its name, Active or Expired, what it may
+do, its workspaces, its last four characters, when it expires and when it was last used. **Edit
+permissions** opens a dialog, and **Rotate** gives the same token entry a new secret (and, for an
+encrypted workspace, new keys) and refuses the old one at once.
 
-**Links in pages open.** ⌘-click (Ctrl-click) a link, or use the Open button in the small popover
-under it, which is also how links open on phones. Only web and mail links open, never other
-kinds. [More](https://docs.drusite.pranavajk.com/using/pages.html#links)
+**Agent devices are removed.** Agents reach end-to-end encrypted workspaces through your server's
+`/mcp` with a token made in the app, so there is one copy of your notes, on your server. The
+server signs out any agent device that was enrolled and replaces the keys it held; the
+`drusite-agent` image and binaries are no longer published. A config that still sets
+`[e2ee] agent_devices` keeps loading.
 
-**The `/` menu scrolls smoothly** with a wheel, trackpad, finger or the arrow keys, on every
-device, instead of jittering and snapping back.
+**Account & sync no longer repeats the versions**: they're in Settings → About.
 
-**Dialogs sit over the whole window.** Confirmations opened from Settings, such as turning on
-end-to-end encryption, were drawn off to one side with the window half dimmed. They're centred
-now, with the window fully dimmed.
-
-**Upgrading:** the server first, then the apps. A token for an encrypted workspace needs a 1.2
-server and a 1.2 app to make it. Older apps keep working; if an older app changes a workspace's
-key (when someone is removed), its tokens get the new key once a 1.2 device next opens it.
+**Upgrading:** the server first, then the apps. Healing needs both at 1.2.1.
 
 | | |
 |---|---|
