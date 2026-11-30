@@ -41,9 +41,6 @@ pub struct ExportReport {
     pub missing: Vec<String>,
 }
 
-/// The zip's largest size: entries and offsets are 32-bit (no Zip64).
-const MAX_ZIP: usize = u32::MAX as usize;
-
 fn hex(id: PageId) -> String {
     id.as_uuid().simple().to_string()
 }
@@ -328,9 +325,6 @@ impl ZipWriter {
         common(&mut self.out);
         self.out.extend_from_slice(name.as_bytes());
         self.out.extend_from_slice(body);
-        if self.out.len() > MAX_ZIP {
-            return Err(too_big());
-        }
         self.central
             .extend_from_slice(&0x0201_4b50u32.to_le_bytes());
         self.central.extend_from_slice(&20u16.to_le_bytes());
@@ -342,6 +336,7 @@ impl ZipWriter {
         Ok(())
     }
 
+    /// The zip's offsets are 32-bit (no Zip64): one past 4 GB is refused here.
     fn finish(mut self) -> Result<Vec<u8>, ApiError> {
         let at = u32::try_from(self.out.len()).map_err(|_| too_big())?;
         let len = u32::try_from(self.central.len()).map_err(|_| too_big())?;
