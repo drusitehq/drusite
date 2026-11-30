@@ -170,6 +170,8 @@ test("the reveal keeps the focus, closes on Escape, and fits a phone", async ({ 
   const box = await reveal.evaluate((d) => {
     const r = d.getBoundingClientRect();
     const out = [...d.querySelectorAll<HTMLElement>("button, code, pre, p")].filter((el) => {
+      // A code block's long line scrolls inside its own box, as code does.
+      if (el.parentElement?.closest("pre")) return false;
       const b = el.getBoundingClientRect();
       return b.width > 0 && (b.left < r.left - 0.5 || b.right > r.right + 0.5);
     });

@@ -26,6 +26,15 @@ server signs out any agent device that was enrolled and replaces the keys it hel
 `drusite-agent` image and binaries are no longer published. A config that still sets
 `[e2ee] agent_devices` keeps loading.
 
+**The browser version can set up end-to-end encryption and make workspaces.** Setting up
+encryption in the web app crashed (a clock the browser doesn't have), and a workspace made there
+never reached the server. Both work now.
+
+**An agent beside your server can reach it by its own network name.** `/mcp` answers only
+requests addressed to your server's public name, against DNS rebinding; list the others agents
+use, such as a container's `drusite:8080`, in `[agents] mcp_hosts`.
+[More](https://docs.drusite.pranavajk.com/self-hosting/agents.html)
+
 **Account & sync no longer repeats the versions**: they're in Settings → About.
 
 **Upgrading:** the server first, then the apps. Healing needs both at 1.2.1.
