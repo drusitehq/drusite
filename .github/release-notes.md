@@ -1,4 +1,4 @@
-## Drusite 1.0
+## 1.0.0
 
 **End-to-end encrypted workspaces.** Each workspace is standard or end-to-end encrypted. In an
 encrypted one, only your devices and the people you share with can read it: your server stores
