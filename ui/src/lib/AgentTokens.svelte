@@ -13,7 +13,7 @@
   import type { CoreClient } from "../core/client";
   import type { WorkspaceInfo } from "../core/types";
   import Icon from "./ui/Icon.svelte";
-  import Switch from "./ui/Switch.svelte";
+  import Modal from "./ui/Modal.svelte";
 
   let { client, onerror }: { client: CoreClient; onerror: (e: unknown) => void } = $props();
 
@@ -48,6 +48,11 @@
   let days = $state(90);
   let made = $state<{ token: string; url: string; name: string } | null>(null);
   let copied = $state(false);
+  /** A change waiting on the person's yes in a dialog of the app's own (the phone apps' web views
+   *  don't all show the browser's `confirm()`). */
+  let asking = $state<{ kind: "publish"; agent: ServerAgent; next: Partial<Access> } | { kind: "revoke"; agent: ServerAgent } | null>(
+    null,
+  );
 
   const named = (id: string) => workspaces.find((w) => w.id === id)?.name ?? "a workspace";
   const isEncrypted = (id: string) => workspaces.some((w) => w.id === id && w.encrypted);
@@ -102,17 +107,14 @@
     }
   }
 
-  async function change(a: ServerAgent, next: Partial<Access>) {
+  async function change(a: ServerAgent, next: Partial<Access>, sure = false) {
     const access = { ...a.access, ...next };
     if (!access.write) Object.assign(access, { journal: false, delete: false, publish: false });
-    if (
-      next.publish &&
-      a.encryptedWorkspaces.length &&
-      !confirm(
-        "Publishing a page of an end-to-end encrypted workspace puts a readable copy of that page on your server, as publishing it from the app does. Allow it?",
-      )
-    )
+    if (next.publish && a.encryptedWorkspaces.length && !sure) {
+      asking = { kind: "publish", agent: a, next };
       return;
+    }
+    asking = null;
     try {
       const saved = await client.api<Access>("PATCH", `api/v1/agent-tokens/${a.id}`, access);
       agents = agents.map((x) => (x.id === a.id ? { ...x, access: saved } : x));
@@ -122,8 +124,7 @@
   }
 
   async function revoke(a: ServerAgent) {
-    if (!confirm(`Disconnect ${a.name}? It stops working at once${a.encryptedWorkspaces.length ? ", and the keys it could open are replaced" : ""}.`))
-      return;
+    asking = null;
     try {
       await client.api("DELETE", `api/v1/agent-tokens/${a.id}`);
       await load();
@@ -190,7 +191,7 @@
           {/if}
         </div>
       </div>
-      <button class="btn small danger" onclick={() => revoke(a)}>Disconnect</button>
+      <button class="btn small danger" onclick={() => (asking = { kind: "revoke", agent: a })}>Disconnect</button>
     </div>
   {/each}
 
@@ -248,6 +249,43 @@
     <button class="btn" onclick={() => ((making = true), (made = null))}>Make a token</button>
   {/if}
 </div>
+
+{#if asking}
+  {@const q = asking}
+  <Modal
+    title={q.kind === "revoke" ? `Disconnect ${q.agent.name || "this agent"}?` : "Let it publish pages?"}
+    size="sm"
+    onclose={() => {
+      asking = null;
+      void load();
+    }}
+  >
+    <div class="modal-body">
+      <p class="set-desc">
+        {#if q.kind === "revoke"}
+          It stops working at once{q.agent.encryptedWorkspaces.length ? ", and the keys it could open are replaced" : ""}.
+        {:else}
+          Publishing a page of an end-to-end encrypted workspace puts a readable copy of that page on your server, as publishing it
+          from the app does.
+        {/if}
+      </p>
+      <div class="button-row form-actions">
+        <button
+          class="btn ghost"
+          onclick={() => {
+            asking = null;
+            void load();
+          }}>Cancel</button
+        >
+        {#if q.kind === "revoke"}
+          <button class="btn danger" onclick={() => revoke(q.agent)}>Disconnect</button>
+        {:else}
+          <button class="btn primary" onclick={() => change(q.agent, q.next, true)}>Allow</button>
+        {/if}
+      </div>
+    </div>
+  </Modal>
+{/if}
 
 <style>
   .agent-command {
