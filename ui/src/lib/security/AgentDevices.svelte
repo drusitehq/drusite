@@ -11,6 +11,7 @@
 
   import type { CoreClient } from "../../core/client";
   import type { WorkspaceInfo } from "../../core/types";
+  import Modal from "../ui/Modal.svelte";
   import Switch from "../ui/Switch.svelte";
 
   let { client, onerror }: { client: CoreClient; onerror: (e: unknown) => void } = $props();
@@ -36,6 +37,8 @@
   let write = $state(false);
   let made = $state<{ command: string; expiresAt: number } | null>(null);
   let busy = $state(false);
+  /** The device whose Remove was pressed, while its confirm is open. */
+  let removing = $state<AgentDevice | null>(null);
   const stop = new AbortController();
 
   const named = (id: string) => encrypted.find((w) => w.id === id)?.name ?? "a workspace";
@@ -76,8 +79,10 @@
     }
   }
 
+  // A dialog of the app's own rather than the browser's `confirm()`, which the phone apps' web views
+  // don't all show.
   async function remove(d: AgentDevice) {
-    if (!confirm(`Remove ${d.name}? Every agent that uses it loses access, and the keys it held are replaced.`)) return;
+    removing = null;
     try {
       await client.api("DELETE", `api/v1/account/agent-devices/${d.id}`);
       await load();
@@ -111,7 +116,7 @@
               : "read only"} · {standing(d)}
           </span>
         </div>
-        <button class="btn ghost danger" onclick={() => remove(d)}>Remove</button>
+        <button class="btn ghost danger" onclick={() => (removing = d)}>Remove</button>
       </div>
     {/each}
     {#if made}
@@ -157,3 +162,15 @@
     font-size: var(--font-sm, 13px);
   }
 </style>
+
+{#if removing}
+  <Modal title="Remove {removing.name}?" size="sm" onclose={() => (removing = null)}>
+    <div class="modal-body approval">
+      <p class="set-desc">Every agent that uses it loses access, and the keys it held are replaced.</p>
+      <div class="button-row form-actions">
+        <button class="btn ghost" onclick={() => (removing = null)}>Cancel</button>
+        <button class="btn danger" onclick={() => removing && remove(removing)}>Remove</button>
+      </div>
+    </div>
+  </Modal>
+{/if}

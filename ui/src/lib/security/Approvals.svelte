@@ -83,7 +83,7 @@
 
 {#if request}
   <Modal title={request.agent ? "An agent device wants keys" : "A new device wants your keys"} size="sm" onclose={() => deny(false)}>
-    <div class="approval" data-testid="approval">
+    <div class="modal-body approval" data-testid="approval">
       {#if request.agent}
         <p class="set-desc">
           <strong>{request.agent.name}</strong>, the agent device you added, asks for the keys of {request.agent.workspaces.length === 1

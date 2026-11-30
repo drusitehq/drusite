@@ -3,11 +3,16 @@
   A dialog over the app. On desktops it's a centred card; on phones a sheet from the bottom
   (`sheet`) or the whole screen (`full`), as the Notion apps do. Escape and the backdrop close it,
   the focus goes into it, and comes back to where it was when it closes.
+
+  It moves to <body> (see `portal`), so it sits over the whole window wherever it's opened from: a
+  confirm opened inside Settings once took its sheet's styles (a `max-width` on the section's
+  children), and showed at the window's left with only a band of it dimmed.
 -->
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
 
   import { openLayer } from "../back";
+  import { portal } from "./floating";
   import Icon from "./Icon.svelte";
 
   let {
@@ -54,25 +59,28 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="modal-backdrop modal-{size}" onclick={onclose} onkeydown={key}>
-  <div
-    bind:this={dialog}
-    class="modal modal-{size} phone-{phone} {cls}"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby={title ? `${uid}-title` : undefined}
-    aria-label={title ? undefined : label}
-    tabindex="-1"
-    onclick={(e) => e.stopPropagation()}
-  >
-    {#if head && title}
-      <div class="modal-head">
-        <span class="sheet-grabber" aria-hidden="true"></span>
-        <h2 id="{uid}-title" class="modal-title">{title}</h2>
-        <button class="icon-btn modal-close" aria-label="Close" onclick={onclose}><Icon name="x" size={18} /></button>
-      </div>
-    {/if}
-    {@render children()}
+<!-- The dialog moves to <body>; this stays in its place (see `portal`). -->
+<div class="portal-home" hidden>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="modal-backdrop modal-{size}" use:portal onclick={onclose} onkeydown={key}>
+    <div
+      bind:this={dialog}
+      class="modal modal-{size} phone-{phone} {cls}"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={title ? `${uid}-title` : undefined}
+      aria-label={title ? undefined : label}
+      tabindex="-1"
+      onclick={(e) => e.stopPropagation()}
+    >
+      {#if head && title}
+        <div class="modal-head">
+          <span class="sheet-grabber" aria-hidden="true"></span>
+          <h2 id="{uid}-title" class="modal-title">{title}</h2>
+          <button class="icon-btn modal-close" aria-label="Close" onclick={onclose}><Icon name="x" size={18} /></button>
+        </div>
+      {/if}
+      {@render children()}
+    </div>
   </div>
 </div>

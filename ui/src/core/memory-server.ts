@@ -175,6 +175,8 @@ export class MemoryServer {
         s.inviteLink = (b.role as string | null) ?? null;
         s.inviteLinkDomains = (b.domains as string) ?? "";
         return { link: s.inviteLink ? `https://notes.example.test/join/${id()}` : null };
+      case "GET encryption":
+        return { encryption: "standard", converting: null, documents: 0, documentsLeft: 0, treesLeft: 0, filesLeft: 0, withoutKeys: [], agents: [] };
       case "DELETE ":
         if (!owner) fail("account", "only the workspace's owners can do that");
         s.deletedAt = Date.now();
