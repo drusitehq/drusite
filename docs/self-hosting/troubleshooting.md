@@ -76,6 +76,7 @@ the credentials can't list the bucket: see [Object storage](storage.md#what-the-
 | Ask's answers appear all at once at the end, or time out | The proxy buffers responses. Turn buffering off for the server (`proxy_buffering off`). |
 | Signing in from an app loops back to a login page that isn't Drusite's | A forward-auth or SSO layer in front of the server. Remove it, and use [OIDC](oidc.md) inside Drusite instead. |
 | Agents can't sign in | `/.well-known/oauth-protected-resource`, `/oauth/…` or `/mcp` aren't passed through. |
+| An agent says an encrypted workspace's key isn't in its sign-in | Its token was made on `/account`, or it signed in through the browser: neither carries a key. Make its token in the app (Settings → Agents → Make a token). If it says the key changed, open Drusite on a device of the token's person so it gets the new one. |
 
 ## Signing in
 

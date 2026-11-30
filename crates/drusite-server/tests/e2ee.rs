@@ -2963,3 +2963,569 @@ async fn a_standard_workspace_is_encrypted_and_back_again() {
     .await;
     mac.disconnect();
 }
+
+// ---- Agent tokens that carry their key (docs/security/e2ee.md §6.9) ----------------------------
+
+/// Everything any test in this binary logs, at every level, spans included: what an operator's
+/// log collector would get.
+fn captured_logs() -> &'static Arc<Mutex<Vec<u8>>> {
+    static LOGS: std::sync::OnceLock<Arc<Mutex<Vec<u8>>>> = std::sync::OnceLock::new();
+    LOGS.get_or_init(|| {
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let writer = Arc::clone(&buffer);
+        let make = move || Capture(Arc::clone(&writer));
+        // Every level, through the server's own filter (as `RUST_LOG=trace` would be).
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter(drusite_server::telemetry::keep_notes_out(
+                tracing_subscriber::EnvFilter::new("trace"),
+            ))
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .with_ansi(false)
+            .with_writer(make)
+            .try_init();
+        buffer
+    })
+}
+
+struct Capture(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Capture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// An MCP client over plain HTTP, with a bearer token.
+struct Mcp {
+    url: Url,
+    token: String,
+}
+
+impl Mcp {
+    async fn post(&self, body: &Value) -> reqwest::Response {
+        reqwest::Client::new()
+            .post(self.url.clone())
+            .header("authorization", format!("Bearer {}", self.token))
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-protocol-version", "2025-06-18")
+            .json(body)
+            .send()
+            .await
+            .unwrap()
+    }
+
+    /// Calls a tool: its text, and whether it was an error. `None` when the token is refused.
+    async fn try_tool(&self, name: &str, arguments: Value) -> Option<(String, bool)> {
+        let r = self
+            .post(&json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": { "name": name, "arguments": arguments },
+            }))
+            .await;
+        if r.status() == 401 {
+            return None;
+        }
+        assert_eq!(r.status(), 200);
+        let v: Value = r.json().await.unwrap();
+        assert!(v.get("error").is_none(), "{name}: {v}");
+        Some((
+            v["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+            v["result"]["isError"].as_bool().unwrap_or(false),
+        ))
+    }
+
+    async fn tool(&self, name: &str, arguments: Value) -> (String, bool) {
+        self.try_tool(name, arguments)
+            .await
+            .expect("the token was refused")
+    }
+
+    async fn ok(&self, name: &str, arguments: Value) -> String {
+        let (text, error) = self.tool(name, arguments).await;
+        if error {
+            let logged = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
+            for line in logged
+                .lines()
+                .filter(|l| l.contains("ERROR") || l.contains("WARN"))
+            {
+                eprintln!("{line}");
+            }
+        }
+        assert!(!error, "{name}: {text}");
+        text
+    }
+}
+
+/// Every row of every table, as text (bytea as hex): what a database dump or backup holds.
+async fn dump(pool: &sqlx::PgPool) -> String {
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let mut out = String::new();
+    for t in tables {
+        let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT t::text FROM \"{t}\" t"
+        )))
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        for r in rows {
+            out.push_str(&r);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+fn hex(s: &str) -> String {
+    s.bytes().map(|b| format!("{b:02x}")).collect()
+}
+
+async fn token_wraps(pool: &sqlx::PgPool, grant: uuid::Uuid) -> Vec<i32> {
+    sqlx::query_scalar("SELECT epoch FROM e2ee_token_keys WHERE grant_id = $1 ORDER BY epoch")
+        .bind(grant)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+async fn epochs(pool: &sqlx::PgPool, ws: WorkspaceId) -> i32 {
+    sqlx::query_scalar("SELECT max(epoch) FROM e2ee_container_epochs WHERE container = $1")
+        .bind(ws.as_uuid())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_token_uses_an_encrypted_workspace_through_the_servers_mcp() {
+    let logs = captured_logs();
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let sam = account(&server.state, "sam@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+
+    // Sam's encrypted workspace, with a page.
+    mac.handle(Command::CreateWorkspace {
+        name: "Garden".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let page = mac.create_page("Garden plans");
+    mac.type_text(page, "plant the zucchini-7f3a");
+    mac.connect(None);
+    eventually_db("the page on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
+                .bind(page.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    })
+    .await;
+
+    // The Mac makes a token for it: the server gets the hash, the certificate and the wrap.
+    let Response::AgentTokenMade { token, body } = mac.handle(Command::MakeAgentToken {
+        workspaces: vec![ws.to_string()],
+    }) else {
+        panic!("no token");
+    };
+    let token = token.0.clone();
+    assert!(token.starts_with("dra_") && token.len() == 4 + 43);
+    let mut body: Value = serde_json::from_str(&body).unwrap();
+    assert!(body.get("token").is_none());
+    let grant: uuid::Uuid = body["id"].as_str().unwrap().parse().unwrap();
+    body["name"] = json!("Hermes");
+    body["days"] = json!(30);
+    body["write"] = json!(true);
+    body["workspaces"] = json!([ws.to_string()]);
+    let made = mac.ok("POST", "api/v1/agent-tokens", Some(body)).await;
+    assert!(made["mcpUrl"].as_str().unwrap().ends_with("/mcp"));
+    assert_eq!(token_wraps(&pool, grant).await, vec![1]);
+
+    // Members see it can read the workspace, and whose it is.
+    let members = mac
+        .ok("GET", &format!("api/v1/workspaces/{ws}/members"), None)
+        .await;
+    assert_eq!(members["agentTokens"][0]["name"], "Hermes");
+    assert_eq!(members["agentTokens"][0]["user"], sam.to_string());
+    // Settings → Agents lists it.
+    let agents = mac.ok("GET", "api/v1/agent-tokens", None).await;
+    assert_eq!(agents[0]["kind"], "token");
+    assert_eq!(agents[0]["encryptedWorkspaces"][0], ws.to_string());
+
+    // The agent reads, searches, edits and makes a page, exactly as in a standard workspace.
+    let mcp = Mcp {
+        url: server.url.join("mcp").unwrap(),
+        token: token.clone(),
+    };
+    let listed = mcp.ok("list_workspaces", json!({})).await;
+    assert!(listed.contains(&ws.to_string()), "{listed}");
+    assert!(!listed.contains("encrypted:"), "{listed}");
+    let read = mcp
+        .ok("read_page", json!({ "page": page.to_string() }))
+        .await;
+    assert!(read.contains("zucchini-7f3a"), "{read}");
+    let found = mcp.ok("search", json!({ "query": "zucchini-7f3a" })).await;
+    assert!(found.contains("Garden plans"), "{found}");
+    mcp.ok(
+        "append_to_page",
+        json!({ "page": page.to_string(), "markdown": "harvest in august-91c2" }),
+    )
+    .await;
+    // The Mac checks the token's signature and opens its edit: nothing quarantined.
+    eventually("the agent's edit on the Mac", || {
+        mac.text(page).is_some_and(|t| t.contains("august-91c2"))
+    })
+    .await;
+    assert_eq!(mac.quarantined(), 0);
+    let created = mcp
+        .ok(
+            "create_page",
+            json!({ "title": "Seed list", "markdown": "tomatoes-55e1" }),
+        )
+        .await;
+    let seeds: PageId = created
+        .split("(page ")
+        .nth(1)
+        .unwrap()
+        .trim_end_matches(").")
+        .parse()
+        .unwrap();
+    eventually("the agent's page on the Mac", || {
+        mac.text(seeds).is_some_and(|t| t.contains("tomatoes-55e1"))
+    })
+    .await;
+    // Its entries are sealed and signed by the token, like a device's.
+    let devices: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT data FROM document_updates WHERE doc_id = $1")
+            .bind(seeds.as_uuid())
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert!(devices.iter().all(|d| {
+        drusite_e2ee::entry::ParsedEntry::parse(d)
+            .unwrap()
+            .header
+            .device
+            == *grant.as_bytes()
+    }));
+
+    // Permissions are checked on the server, on every call, and can change without a new token.
+    let (said, refused) = mcp
+        .tool("delete_page", json!({ "page": seeds.to_string() }))
+        .await;
+    assert!(refused && said.contains("allowed"), "{said}");
+    mac.ok(
+        "PATCH",
+        &format!("api/v1/agent-tokens/{grant}"),
+        Some(json!({ "write": true, "delete": true })),
+    )
+    .await;
+    let trashed = mcp
+        .ok("delete_page", json!({ "page": seeds.to_string() }))
+        .await;
+    assert!(trashed.contains("trash"), "{trashed}");
+    let tree = mcp.ok("list_pages", json!({})).await;
+    assert!(!tree.contains("Seed list"), "{tree}");
+    mac.ok(
+        "PATCH",
+        &format!("api/v1/agent-tokens/{grant}"),
+        Some(json!({ "write": false })),
+    )
+    .await;
+    let (said, refused) = mcp
+        .tool(
+            "append_to_page",
+            json!({ "page": page.to_string(), "markdown": "not allowed now" }),
+        )
+        .await;
+    assert!(refused, "{said}");
+    mac.ok(
+        "PATCH",
+        &format!("api/v1/agent-tokens/{grant}"),
+        Some(json!({ "write": true, "delete": true })),
+    )
+    .await;
+
+    // What agents changed: each summary sealed with the workspace's key, opened on the Mac, and
+    // the trash undone there.
+    let items = mac
+        .ok(
+            "GET",
+            &format!("api/v1/workspaces/{ws}/agent-activity"),
+            None,
+        )
+        .await;
+    assert_eq!(items.as_array().unwrap().len(), 3, "{items}");
+    assert!(items.as_array().unwrap().iter().all(|i| i["summary"] == ""));
+    let Response::ServerAgentCalls { activity } = mac.handle(Command::OpenServerAgentCalls {
+        items: items.to_string(),
+    }) else {
+        panic!()
+    };
+    let deleted = activity
+        .iter()
+        .find(|c| c.tool == "delete_page")
+        .unwrap()
+        .clone();
+    assert_eq!(deleted.summary, "Moved “Seed list” to the trash");
+    let (status, refused) = mac
+        .api(
+            "POST",
+            &format!("api/v1/workspaces/{ws}/agent-activity/{}/undo", deleted.id),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (status, refused["error"].as_str()),
+        (400, Some("on_device"))
+    );
+    let item = items
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == deleted.id.as_str())
+        .unwrap();
+    mac.handle(Command::UndoSealedAgentCall {
+        tool: "delete_page".into(),
+        effects: item["effects"].to_string(),
+    });
+    mac.ok(
+        "POST",
+        &format!(
+            "api/v1/workspaces/{ws}/agent-activity/{}/undone",
+            deleted.id
+        ),
+        None,
+    )
+    .await;
+    for _ in 0..100 {
+        if mcp.ok("list_pages", json!({})).await.contains("Seed list") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(mcp.ok("list_pages", json!({})).await.contains("Seed list"));
+
+    // It fails closed: a wrap that doesn't open gives an error, never anything readable.
+    let saved: Vec<u8> =
+        sqlx::query_scalar("SELECT wrapped FROM e2ee_token_keys WHERE grant_id = $1")
+            .bind(grant)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    sqlx::query(
+        "UPDATE e2ee_token_keys SET wrapped = overlay(wrapped placing '\\x00'::bytea from 1200 for 1)
+         WHERE grant_id = $1",
+    )
+    .bind(grant)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (said, failed) = mcp
+        .tool("read_page", json!({ "page": page.to_string() }))
+        .await;
+    assert!(failed && !said.contains("zucchini"), "{said}");
+    sqlx::query("UPDATE e2ee_token_keys SET wrapped = $2 WHERE grant_id = $1")
+        .bind(grant)
+        .bind(&saved)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // A dump of the database alone opens no wrap: the token's hash derives other keys.
+    let hash: Vec<u8> =
+        sqlx::query_scalar("SELECT token_hash FROM access_tokens WHERE grant_id = $1")
+            .bind(grant)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let from_hash = drusite_e2ee::token::TokenKeys::derive(&hash).unwrap();
+    let context =
+        drusite_e2ee::wrap::container_context(ws.as_uuid().as_bytes(), 1, grant.as_bytes(), 0);
+    assert!(
+        drusite_e2ee::wrap::unwrap_key(
+            &from_hash.encryption,
+            drusite_e2ee::wrap::WrapPurpose::ContainerToToken,
+            &context,
+            &saved
+        )
+        .is_err()
+    );
+
+    // A token for this workspace can't read another, even one named in its access: it holds no
+    // key there. Sam's tablet makes a second encrypted workspace.
+    let mut tablet = Device::new(&server, sam, "Tablet").await;
+    approve(&mac, &tablet).await;
+    tablet.sync().await;
+    tablet.handle(Command::CreateWorkspace {
+        name: "Other".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let other = tablet.workspace();
+    let elsewhere = tablet.create_page("Elsewhere");
+    tablet.type_text(elsewhere, "private-b1c2");
+    tablet.connect(None);
+    eventually_db("the other workspace's page", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
+                .bind(elsewhere.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    })
+    .await;
+    let (said, failed) = mcp
+        .tool("read_page", json!({ "page": elsewhere.to_string() }))
+        .await;
+    assert!(failed && !said.contains("private-b1c2"), "{said}");
+    sqlx::query(
+        "UPDATE oauth_grants SET access = jsonb_set(access, '{workspaces}', access->'workspaces' || to_jsonb($2::text))
+         WHERE id = $1",
+    )
+    .bind(grant)
+    .bind(other.to_string())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let listed = mcp.ok("list_workspaces", json!({})).await;
+    assert!(
+        listed.contains(&format!("{other} (end-to-end encrypted:")),
+        "{listed}"
+    );
+    let (said, failed) = mcp
+        .tool("read_page", json!({ "page": elsewhere.to_string() }))
+        .await;
+    assert!(failed && !said.contains("private-b1c2"), "{said}");
+    let (said, failed) = mcp
+        .tool(
+            "search",
+            json!({ "query": "private-b1c2", "workspace": other.to_string() }),
+        )
+        .await;
+    assert!(failed && !said.contains("private-b1c2"), "{said}");
+    tablet.disconnect();
+
+    // The workspace's key is replaced: the Mac wraps the new key to the live token too, and it
+    // keeps working.
+    sqlx::query("UPDATE e2ee_container_epochs SET rotation_due = true WHERE container = $1")
+        .bind(ws.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    drusite_server::sync::keywork::nudge(&server.state, *ws.as_uuid()).await;
+    eventually_db("epoch 2, with the token's wrap", || {
+        let pool = pool.clone();
+        async move { token_wraps(&pool, grant).await.contains(&2) }
+    })
+    .await;
+    mcp.ok(
+        "append_to_page",
+        json!({ "page": page.to_string(), "markdown": "after the new key-3d4e" }),
+    )
+    .await;
+    let newest: Vec<u8> = sqlx::query_scalar(
+        "SELECT data FROM document_updates WHERE doc_id = $1 ORDER BY seq DESC LIMIT 1",
+    )
+    .bind(page.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        drusite_e2ee::entry::ParsedEntry::parse(&newest)
+            .unwrap()
+            .header
+            .epoch,
+        2
+    );
+    eventually("the edit under the new key on the Mac", || {
+        mac.text(page).is_some_and(|t| t.contains("key-3d4e"))
+    })
+    .await;
+    assert_eq!(mac.quarantined(), 0);
+    let read = mcp
+        .ok("read_page", json!({ "page": page.to_string() }))
+        .await;
+    assert!(
+        read.contains("zucchini-7f3a") && read.contains("key-3d4e"),
+        "{read}"
+    );
+
+    // Revoking it works at once: its wraps are gone, its next call is refused, and the key is
+    // replaced without it.
+    mac.ok("DELETE", &format!("api/v1/agent-tokens/{grant}"), None)
+        .await;
+    assert!(token_wraps(&pool, grant).await.is_empty());
+    assert!(
+        mcp.try_tool("read_page", json!({ "page": page.to_string() }))
+            .await
+            .is_none()
+    );
+    eventually_db("epoch 3", || {
+        let pool = pool.clone();
+        async move { epochs(&pool, ws).await == 3 }
+    })
+    .await;
+    assert!(token_wraps(&pool, grant).await.is_empty());
+    let members = mac
+        .ok("GET", &format!("api/v1/workspaces/{ws}/members"), None)
+        .await;
+    assert_eq!(members["agentTokens"], json!([]));
+
+    // Nothing readable was written anywhere: not the database, not the object store, not the
+    // logs. (The token's name is the person's own label, and isn't from the notes.)
+    let markers = [
+        "zucchini-7f3a",
+        "august-91c2",
+        "tomatoes-55e1",
+        "key-3d4e",
+        "Garden plans",
+        "Seed list",
+        "private-b1c2",
+    ];
+    let everything = dump(&pool).await;
+    for m in markers {
+        assert!(!everything.contains(m), "the database holds {m:?}");
+        assert!(
+            !everything.contains(&hex(m)),
+            "the database holds {m:?} as bytes"
+        );
+    }
+    assert!(!everything.contains(&token), "the database holds the token");
+    for object in server.state.blobs().every_object().await.unwrap() {
+        for m in markers {
+            assert!(
+                !contains(&object, m.as_bytes()),
+                "the object store holds {m:?}"
+            );
+        }
+    }
+    let logged = String::from_utf8_lossy(&logs.lock().unwrap()).into_owned();
+    for m in markers {
+        if let Some(line) = logged.lines().find(|l| l.contains(m)) {
+            panic!("the logs hold {m:?}: {line}");
+        }
+    }
+    assert!(!logged.contains(&token[4..]), "the logs hold the token");
+    mac.disconnect();
+}

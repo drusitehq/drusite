@@ -75,6 +75,8 @@ export default defineConfig(({ mode }) => ({
           // app chunk, which mustn't be what's waiting.
           if (id.endsWith("/src/main.ts")) return undefined;
           if (id.includes("/src/lib/canvas/") || id.includes("/src/core/web/") || id.includes("/src/core/memory")) return undefined;
+          // Settings → Agents → Tokens: its own chunk, loaded only when Agents opens.
+          if (id.endsWith("/src/lib/security/AgentTokens.svelte")) return undefined;
           // End-to-end encryption's screens, and New workspace (which asks whether it's encrypted):
           // loaded once you're signed in, or when one opens.
           if (id.includes("/src/lib/security/") || id.endsWith("/src/lib/workspaces/NewWorkspace.svelte")) return "security";

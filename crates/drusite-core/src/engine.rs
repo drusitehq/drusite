@@ -285,6 +285,20 @@ impl Core {
                 crate::e2ee::forget(&mut self.store)?;
                 Ok(Response::Done)
             }
+            Command::MakeAgentToken { workspaces } => {
+                let (token, body) = crate::e2ee::make_agent_token(&self.store, &workspaces)?;
+                Ok(Response::AgentTokenMade {
+                    token: crate::api::SecretText(token.to_string()),
+                    body: body.to_string(),
+                })
+            }
+            Command::OpenServerAgentCalls { items } => Ok(Response::ServerAgentCalls {
+                activity: self.open_server_agent_calls(&items)?,
+            }),
+            Command::UndoSealedAgentCall { tool, effects } => {
+                self.undo_sealed_agent_call(tool, &effects)?;
+                Ok(Response::Done)
+            }
             Command::E2eeMovePage { page, to, everyone } => Ok(Response::E2eeBody {
                 body: self.e2ee_move(page, to, everyone.as_deref())?.to_string(),
             }),

@@ -93,6 +93,8 @@ export class MemoryServer {
   }
 
   call(ws: string, method: string, path: string, body: unknown): unknown {
+    // The person's agents through the server (Settings → Agents → Tokens): none here.
+    if (path === "api/v1/agent-tokens" && method === "GET") return [];
     if (path === "api/v1/workspaces/deleted") {
       return [...this.spaces.entries()]
         .filter(([, s]) => s.deletedAt !== null && s.members.some((m) => m.you && m.role === "owner"))

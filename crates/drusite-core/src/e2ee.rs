@@ -949,6 +949,123 @@ fn approve_agent(
     Ok(json!({ "certificate": b64(&cert), "agentKeys": keys }))
 }
 
+/// The context of a container key's wrap to an agent token (docs/security/e2ee.md §6.9).
+fn token_context(container: &Uuid, epoch: u32, token: &[u8; 16]) -> Vec<u8> {
+    drusite_e2ee::wrap::container_context(container.as_bytes(), epoch, token, 0)
+}
+
+/// Makes an agent token that carries its key (docs/security/e2ee.md §6.9), for the encrypted
+/// workspaces among `workspaces`: 32 random bytes, which never leave this device except to the
+/// person; the key pairs derived from them; a certificate of the token's keys by the account's
+/// signing key; and each encrypted workspace's current key wrapped to the token's encryption
+/// key. Returns the token's text, shown once, and the body for `POST api/v1/agent-tokens` (to
+/// which the UI adds the name and what it may do): the token's ID, the hash it's looked up by,
+/// the certificate and the wraps. Never the token, nor anything that opens a wrap without it.
+pub(crate) fn make_agent_token(
+    store: &Store,
+    workspaces: &[String],
+) -> Result<(Zeroizing<String>, Value), ApiError> {
+    let c = containers(store)?;
+    let encrypted: Vec<Uuid> = workspaces
+        .iter()
+        .filter_map(|w| Uuid::parse_str(w).ok())
+        .filter(|w| c.encrypted.contains(&w.to_string()))
+        .collect();
+    let mut secret = Zeroizing::new([0u8; drusite_e2ee::token::SECRET_LEN]);
+    getrandom::fill(secret.as_mut())
+        .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
+    let token = Zeroizing::new(format!("dra_{}", b64(secret.as_ref())));
+    let hash = blake3::hash(token.as_bytes());
+    let id = Uuid::now_v7();
+    let mut body = json!({ "id": id, "tokenHash": b64(hash.as_bytes()) });
+    if encrypted.is_empty() {
+        return Ok((token, body));
+    }
+    let held =
+        load::<Held>(store, HELD)?.ok_or_else(|| invalid("this device doesn't hold your keys"))?;
+    let keys = drusite_e2ee::token::TokenKeys::derive(secret.as_ref()).map_err(crypto)?;
+    let cert = DeviceCertificate {
+        user: held.user,
+        account_version: held.current.version,
+        device: *id.as_bytes(),
+        signing: keys.signing.public(),
+        encryption: keys.encryption.public().clone(),
+        created_ms: now_ms(),
+        agent: true,
+    }
+    .issue(&held.current.keys().signing)
+    .map_err(crypto)?;
+    let mut wraps = Vec::new();
+    for ws in &encrypted {
+        let Some((epoch, key)) = c
+            .keys
+            .get(&ws.to_string())
+            .and_then(|e| e.iter().max_by_key(|(e, _)| **e))
+        else {
+            return Err(invalid(
+                "this device doesn't hold that encrypted workspace's key yet: open it here first",
+            ));
+        };
+        let wrapped = wrap_key(
+            keys.encryption.public(),
+            WrapPurpose::ContainerToToken,
+            &token_context(ws, *epoch, id.as_bytes()),
+            &SymKey::from_bytes(*key),
+            &mut OsRandom,
+        )
+        .map_err(crypto)?;
+        wraps.push(json!({
+            "workspace": ws, "container": ws, "epoch": epoch, "wrapped": b64(&wrapped),
+        }));
+    }
+    body["certificate"] = json!(b64(&cert));
+    body["accountVersion"] = json!(held.current.version);
+    body["keys"] = json!(wraps);
+    Ok((token, body))
+}
+
+/// Opens an agent call's summary in an encrypted workspace (§6.9), sealed under the
+/// workspace's key at an epoch this device may hold. `None` if it doesn't (yet).
+pub(crate) fn open_agent_summary(store: &Store, activity: &Uuid, sealed: &[u8]) -> Option<String> {
+    let (container, epoch) = drusite_e2ee::token::summary_key_of(sealed).ok()?;
+    let c = containers(store).ok()?;
+    let key = c
+        .keys
+        .get(&Uuid::from_bytes(container).to_string())?
+        .get(&epoch)?;
+    drusite_e2ee::token::open_summary(&SymKey::from_bytes(*key), activity.as_bytes(), sealed).ok()
+}
+
+/// The encryption key of an agent token, from its certificate, if its person's account key as
+/// this device trusts it signed it for that token.
+fn token_key(
+    c: &Containers,
+    held: &Held,
+    cert: &drusite_proto::DeviceCertificate,
+) -> Option<([u8; 16], EncryptionPublic)> {
+    let user = <[u8; 16]>::try_from(cert.user.as_slice()).ok()?;
+    let signer = if user == held.user {
+        std::iter::once(&held.current)
+            .chain(held.earlier.iter())
+            .find(|s| s.version == cert.account_version)?
+            .keys()
+            .signing
+            .public()
+    } else {
+        let p = c.people.get(&Uuid::from_bytes(user).to_string())?;
+        if p.changed {
+            return None;
+        }
+        SigningPublic(*p.signing.get(&cert.account_version)?)
+    };
+    let checked = DeviceCertificate::verify(&cert.certificate, &signer).ok()?;
+    if !checked.agent || checked.user != user || checked.device.as_slice() != cert.device.as_slice()
+    {
+        return None;
+    }
+    Some((checked.device, checked.encryption))
+}
+
 /// Opens the account's keys with the recovery key's words, and makes this device hold them.
 /// Returns the body for `POST /api/v1/account/devices/keys`.
 pub(crate) fn recover(
@@ -2041,12 +2158,17 @@ pub(crate) fn key_work(
             &mut OsRandom,
         )
         .map_err(crypto)?;
+        // Live agent tokens get the new key too, so they keep working (§6.9). One whose
+        // certificate this device can't check is left out: a device that can gives it the key
+        // later.
+        let token_keys = token_wraps(&c, &held, &container, next, &key, &work.tokens);
         out.push(Body::Rotate(drusite_proto::Rotate {
             workspace: work.workspace.clone(),
             container: work.container.clone(),
             epoch: next,
             chain,
             keys: wraps.into_iter().flatten().collect(),
+            token_keys,
         }));
     } else {
         let wraps: Vec<_> = work
@@ -2091,15 +2213,51 @@ pub(crate) fn key_work(
                 })
             })
             .collect();
-        if !wraps.is_empty() || !agent_keys.is_empty() {
+        let token_keys = token_wraps(&c, &held, &container, work.epoch, &current, &work.tokens);
+        if !wraps.is_empty() || !agent_keys.is_empty() || !token_keys.is_empty() {
             out.push(Body::ShareKeys(drusite_proto::ShareKeys {
                 workspace: work.workspace.clone(),
                 keys: wraps,
                 agent_keys,
+                token_keys,
             }));
         }
     }
     Ok(out)
+}
+
+/// `key` (of `container` at `epoch`) wrapped to each agent token in `tokens` whose certificate
+/// checks out.
+fn token_wraps(
+    c: &Containers,
+    held: &Held,
+    container: &Uuid,
+    epoch: u32,
+    key: &SymKey,
+    tokens: &[drusite_proto::DeviceCertificate],
+) -> Vec<drusite_proto::ContainerKey> {
+    tokens
+        .iter()
+        .filter_map(|cert| {
+            let (device, public) = token_key(c, held, cert)?;
+            let wrapped = wrap_key(
+                &public,
+                WrapPurpose::ContainerToToken,
+                &token_context(container, epoch, &device),
+                key,
+                &mut OsRandom,
+            )
+            .ok()?;
+            Some(drusite_proto::ContainerKey {
+                container: container.as_bytes().to_vec(),
+                epoch,
+                account_version: 0,
+                wrapped,
+                chain: Vec::new(),
+                user: device.to_vec(),
+            })
+        })
+        .collect()
 }
 
 /// Everyone whose account keys this device knows, with their safety codes (§3.6).

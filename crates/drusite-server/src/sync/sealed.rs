@@ -76,16 +76,19 @@ pub async fn current_epoch(
     Ok(epoch.and_then(|e| u32::try_from(e).ok()))
 }
 
-/// The newest certificate of a device (sign-in grant), with its account version.
+/// The newest certificate of a device (sign-in grant), or of an agent token that carries keys
+/// (docs/security/e2ee.md §6.9), with its account version.
 async fn certificate(
     conn: &mut PgConnection,
     grant: Uuid,
 ) -> Result<Option<(Uuid, i32, Vec<u8>, Vec<u8>)>, DocError> {
     Ok(sqlx::query_as(
-        "SELECT d.user_id, d.version, d.certificate, a.signing_public
-         FROM e2ee_device_keys d
-         JOIN e2ee_account_keys a ON a.user_id = d.user_id AND a.version = d.version
-         WHERE d.grant_id = $1 ORDER BY d.version DESC LIMIT 1",
+        "SELECT c.user_id, c.version, c.certificate, a.signing_public
+         FROM (SELECT grant_id, user_id, version, certificate FROM e2ee_device_keys
+               UNION ALL
+               SELECT grant_id, user_id, version, certificate FROM e2ee_token_certificates) c
+         JOIN e2ee_account_keys a ON a.user_id = c.user_id AND a.version = c.version
+         WHERE c.grant_id = $1 ORDER BY c.version DESC LIMIT 1",
     )
     .bind(grant)
     .fetch_optional(&mut *conn)
@@ -442,7 +445,8 @@ fn key_rows(rows: Vec<KeyRow>) -> Vec<ContainerKey> {
         .collect()
 }
 
-/// The certificates of the devices that sealed `entries`, every version each held.
+/// The certificates of the devices (and agent tokens) that sealed `entries`, every version each
+/// held.
 pub async fn certificates_for(
     conn: &mut PgConnection,
     devices: &[Uuid],
@@ -452,7 +456,11 @@ pub async fn certificates_for(
     }
     let rows: Vec<(Uuid, Uuid, i32, Vec<u8>)> = sqlx::query_as(
         "SELECT grant_id, user_id, version, certificate FROM e2ee_device_keys
-         WHERE grant_id = ANY($1) ORDER BY grant_id, version",
+         WHERE grant_id = ANY($1)
+         UNION ALL
+         SELECT grant_id, user_id, version, certificate FROM e2ee_token_certificates
+         WHERE grant_id = ANY($1)
+         ORDER BY 1, 3",
     )
     .bind(devices)
     .fetch_all(&mut *conn)

@@ -38,6 +38,8 @@
   interface View {
     members: Member[];
     agentDevices?: AgentMember[];
+    /** Agent tokens that can read this encrypted workspace through the server, and whose. */
+    agentTokens?: { id: string; name: string; user: string; write: boolean }[];
     invites: Invite[];
     editorsCanInvite: boolean;
     allowGuests: boolean;
@@ -258,6 +260,19 @@
           </span>
         </div>
         <span class="member-role">Agent device</span>
+      </div>
+    {/each}
+    {#each view.agentTokens ?? [] as t (t.id)}
+      <div class="set-row member-row" data-testid="agent-token-member">
+        <span class="member-avatar" aria-hidden="true"><Icon name="bot" size={14} /></span>
+        <div class="set-row-text">
+          <span class="set-label">{t.name}</span>
+          <span class="set-desc">
+            {view.members.find((m) => m.user === t.user)?.name ?? "A member"}'s agent token · {t.write ? "can edit" : "reads only"} · through
+            the server, which opens this workspace only while the agent uses it
+          </span>
+        </div>
+        <span class="member-role">Agent token</span>
       </div>
     {/each}
     {#if confirmRemove}

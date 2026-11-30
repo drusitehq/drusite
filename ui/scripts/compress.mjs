@@ -19,6 +19,8 @@ const BUDGET = {
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
   security: 14_000,
+  /** Settings → Agents → Tokens (lib/security/AgentTokens.svelte), loaded only when Agents opens. */
+  agents: 4_000,
 };
 
 /** The chunks that are the canvas's, by the module each is named after. */
@@ -34,7 +36,10 @@ const files = (dir) =>
 /** The encryption screens' chunk, and the stubs that load each screen from it. */
 const SECURITY = /^(security|Security|Approvals|NewWorkspace|SafetyCodes|ServerAi|AgentDevices|Conversion|DeleteAccount|sealedAsk|flow)-[\w-]+\.js$/;
 
-const sizes = { wasm: 0, js: 0, canvas: 0, security: 0 };
+/** The agent tokens' screen, a chunk of its own. */
+const AGENTS = /^AgentTokens-[\w-]+\.js$/;
+
+const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0 };
 for (const path of files(root)) {
   if (/\.(br|gz)$/.test(path)) continue;
   if (!/\.(js|css|wasm|html|svg|json)$/.test(path)) continue;
@@ -45,6 +50,7 @@ for (const path of files(root)) {
   if (path.endsWith(".wasm")) sizes.wasm += br.length;
   else if (CANVAS.test(path.split("/").pop())) sizes.canvas += br.length;
   else if (SECURITY.test(path.split("/").pop())) sizes.security += br.length;
+  else if (AGENTS.test(path.split("/").pop())) sizes.agents += br.length;
   else if (path.endsWith(".js")) sizes.js += br.length;
 }
 

@@ -210,11 +210,24 @@ struct AgentMember {
     private: bool,
 }
 
+/// An agent token that can read this encrypted workspace through the server
+/// (docs/security/e2ee.md §6.9), and whose it is.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TokenMember {
+    id: Uuid,
+    name: String,
+    user: Uuid,
+    /// It may edit (up to its person's role); otherwise it only reads.
+    write: bool,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MembersView {
     members: Vec<Member>,
     agent_devices: Vec<AgentMember>,
+    agent_tokens: Vec<TokenMember>,
     invites: Vec<PendingInvite>,
     editors_can_invite: bool,
     allow_guests: bool,
@@ -277,6 +290,9 @@ async fn list_members(
     .fetch_all(&mut *tx)
     .await
     .map_err(internal)?;
+    let tokens = crate::agent_tokens::readers_of(&mut tx, ws)
+        .await
+        .map_err(internal)?;
     let settings: (bool, bool, Option<String>, String) = sqlx::query_as(
         "SELECT editors_can_invite, allow_guests, invite_link_role, invite_link_domains
          FROM workspaces WHERE id = $1",
@@ -310,6 +326,15 @@ async fn list_members(
                 user,
                 write: write && role != "viewer",
                 private,
+            })
+            .collect(),
+        agent_tokens: tokens
+            .into_iter()
+            .map(|(id, name, user, write)| TokenMember {
+                id,
+                name,
+                user,
+                write,
             })
             .collect(),
         invites: invites
@@ -749,7 +774,18 @@ pub(crate) async fn remove_in(
         .execute(&mut *conn)
         .await
         .map_err(internal)?;
-    // Agents signed in as them stop reaching it too: every agent request checks membership.
+    // Agents signed in as them stop reaching it too: every agent request checks membership. Their
+    // agent tokens' keys of it go now (docs/security/e2ee.md §6.9); the rotation that follows
+    // leaves them out.
+    sqlx::query(
+        "DELETE FROM e2ee_token_keys k USING oauth_grants g
+         WHERE k.grant_id = g.id AND k.workspace_id = $1 AND g.user_id = $2",
+    )
+    .bind(ws)
+    .bind(user)
+    .execute(&mut *conn)
+    .await
+    .map_err(internal)?;
     Ok(())
 }
 

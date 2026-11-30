@@ -127,6 +127,16 @@ pub const TOOLS: &[ToolSpec] = &[
         schema: schema::<PublishPage>,
     },
     ToolSpec {
+        name: "delete_page",
+        title: "Move a page to the trash",
+        description: "Moves a page, with the pages inside it, to the trash. Nothing is deleted \
+                      for good: the person can restore it from the trash, or undo this. Only \
+                      works if the person allowed you to delete when connecting you.",
+        read_only: false,
+        destructive: true,
+        schema: schema::<DeletePage>,
+    },
+    ToolSpec {
         name: "query_database",
         title: "Read a database",
         description: "Reads a database (a page whose rows are pages, as in Notion): its \
@@ -204,6 +214,12 @@ pub(crate) struct PublishPage {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct DeletePage {
+    /// The page's ID (or a `drusite:page/…` link to it).
+    pub(crate) page: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub(crate) struct ReadJournal {
     /// The day, as YYYY-MM-DD.
     pub(crate) date: String,
@@ -278,6 +294,7 @@ pub async fn call<N: Notes>(
         "append_to_page" => tools.append_to_page(args(arguments)?).await,
         "update_page" => tools.update_page(args(arguments)?).await,
         "publish_page" => tools.publish_page(args(arguments)?).await,
+        "delete_page" => tools.delete_page(args(arguments)?).await,
         "query_database" => tools.query_database(args(arguments)?).await,
         "add_row" => tools.add_row(args(arguments)?).await,
         "update_row" => tools.update_row(args(arguments)?).await,
@@ -439,6 +456,42 @@ impl<N: Notes> Tools<'_, N> {
         self.notes
             .share(self.agent, at.info.id, at.node.id, request)
             .await
+    }
+
+    async fn delete_page(&self, a: DeletePage) -> ToolResult<String> {
+        if !self.agent.access.delete {
+            return Err(ToolError::Forbidden(
+                "you weren't allowed to move pages to the trash; the person can allow it in \
+                 Drusite (Settings → Agents)"
+                    .to_owned(),
+            ));
+        }
+        let mut at = self.locate(&a.page).await?;
+        self.may_write(&at.info, Some(&at.node))?;
+        let before = at.ws.version();
+        at.ws.trash_page(at.node.id, now_ms())?;
+        let after = at.ws.version();
+        let title = at.ws.title(at.node.id)?;
+        let change = Change {
+            created: Vec::new(),
+            pages: Vec::new(),
+            workspace: Some(at.ws.export_updates(&before)?),
+        };
+        let activity = Activity {
+            tool: "delete_page".to_owned(),
+            summary: format!("Moved {} to the trash", quote(&title)),
+            effects: vec![Effect::Workspace {
+                before: before.encode(),
+                after: after.encode(),
+            }],
+        };
+        self.notes
+            .commit(self.agent, at.info.id, change, activity)
+            .await?;
+        Ok(format!(
+            "Moved {} to the trash. The person can restore it from there.",
+            quote(&title)
+        ))
     }
 
     async fn list_workspaces(&self) -> ToolResult<String> {
@@ -823,4 +876,11 @@ fn set_properties(
 fn same_value(a: &PropertyValue, b: &PropertyValue) -> bool {
     a.compare(b) == std::cmp::Ordering::Equal
         && std::mem::discriminant(a) == std::mem::discriminant(b)
+}
+
+/// Now, in Unix milliseconds, for a page put in the trash.
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }

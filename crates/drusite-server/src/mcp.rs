@@ -46,6 +46,10 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route(
             "/api/v1/workspaces/{ws}/agent-activity/{id}/undo",
             post(undo_activity),
+        )
+        .route(
+            "/api/v1/workspaces/{ws}/agent-activity/{id}/undone",
+            post(mark_undone),
         );
     if !state.config().agents.enabled {
         return activity;
@@ -186,11 +190,18 @@ async fn require_agent(
     else {
         return challenge(&state, Some("invalid_token"));
     };
+    // A token its person's app made for an encrypted workspace carries its key: derived here for
+    // this request only, and dropped with it (docs/security/e2ee.md §6.9).
+    let unlock = match crate::agent_tokens::unlock(&state, grant.grant.0, token).await {
+        Ok(u) => u.map(|u| u as Arc<dyn std::any::Any + Send + Sync>),
+        Err(e) => return e.into_response(),
+    };
     request.extensions_mut().insert(Agent {
         name: grant.client_name,
         access,
         user: Some(*grant.user.as_uuid()),
         grant: grant.grant.0,
+        unlock,
     });
     next.run(request).await
 }
@@ -206,6 +217,7 @@ pub async fn list_workspaces_for(state: &AppState, user: UserId) -> String {
         access: Access::read_only(),
         user: Some(*user.as_uuid()),
         grant: Uuid::nil(),
+        unlock: None,
     };
     drusite_mcp::call_tool(&notes, &agent, "list_workspaces", serde_json::json!({}))
         .await
@@ -370,6 +382,32 @@ enum Record<'a> {
     Undone(Uuid),
 }
 
+impl ServerNotes {
+    /// The token's keys, when `ws` is end-to-end encrypted: an error if the token carries none,
+    /// so nothing falls back to anything readable. `None` for a standard workspace.
+    async fn sealed<'a>(
+        &self,
+        agent: &'a Agent,
+        ws: Uuid,
+    ) -> ToolResult<Option<&'a crate::agent_tokens::Unlocked>> {
+        let encrypted = crate::access::is_encrypted(&self.state, ws)
+            .await
+            .map_err(server)?;
+        if !encrypted {
+            return Ok(None);
+        }
+        match crate::agent_tokens::unlocked(agent) {
+            Some(u) => Ok(Some(u)),
+            None => Err(ToolError::Forbidden(NO_TOKEN_KEY.to_owned())),
+        }
+    }
+}
+
+/// Why an agent can't open an encrypted workspace through this server.
+const NO_TOKEN_KEY: &str = "this workspace is end-to-end encrypted, and this sign-in doesn't \
+    carry its key: its person can make a token for it in the Drusite app (Settings → Agents → \
+    Make a token)";
+
 impl Notes for ServerNotes {
     async fn workspaces(&self, agent: &Agent) -> ToolResult<Vec<WorkspaceInfo>> {
         let user = user_of(agent)?;
@@ -378,8 +416,14 @@ impl Notes for ServerNotes {
             .map_err(doc_error)?;
         let mut out = Vec::with_capacity(list.len());
         for (id, role, encrypted, _) in list {
-            // This server can't open an encrypted workspace: an agent device serves it (§6.4).
-            let elsewhere = if encrypted {
+            // A token that carries this workspace's key opens it here (§6.9).
+            let opens = match crate::agent_tokens::unlocked(agent) {
+                Some(u) if encrypted => crate::agent_tokens::holds(&self.state, u, id).await?,
+                _ => false,
+            };
+            // Otherwise this server can't open an encrypted workspace: an agent device serves
+            // it (§6.4), or a token made in the app.
+            let elsewhere = if encrypted && !opens {
                 let mut tx = self.state.db().as_system().await.map_err(server)?;
                 let served: Option<(String, String)> = sqlx::query_as(
                     "SELECT name, address FROM agent_devices
@@ -394,11 +438,12 @@ impl Notes for ServerNotes {
                 .map_err(server)?;
                 tx.commit().await.map_err(server)?;
                 Some(match served {
-                    Some((name, address)) => {
-                        format!("reach it through the agent device {name}, at {address}")
-                    }
-                    None => "no agent device serves it yet; its owner can add one in Drusite \
-                             (Settings → Agents → Add an agent device)"
+                    Some((name, address)) => format!(
+                        "reach it through the agent device {name}, at {address}, or with a \
+                         token for it made in the Drusite app (Settings → Agents → Make a token)"
+                    ),
+                    None => "this sign-in doesn't carry its key; its person can make a token for \
+                             it in the Drusite app (Settings → Agents → Make a token)"
                         .to_owned(),
                 })
             } else {
@@ -414,6 +459,10 @@ impl Notes for ServerNotes {
     }
 
     async fn workspace(&self, agent: &Agent, ws: WorkspaceId) -> ToolResult<Workspace> {
+        if let Some(u) = self.sealed(agent, *ws.as_uuid()).await? {
+            return crate::agent_tokens::workspace(&self.state, u, user_of(agent)?, *ws.as_uuid())
+                .await;
+        }
         let doc = load_doc(&self.state, user_of(agent)?, *ws.as_uuid(), "workspace")
             .await?
             .ok_or_else(|| ToolError::NotFound("no such workspace".to_owned()))?;
@@ -439,6 +488,16 @@ impl Notes for ServerNotes {
     }
 
     async fn page(&self, agent: &Agent, ws: WorkspaceId, page: PageId) -> ToolResult<Page> {
+        if let Some(u) = self.sealed(agent, *ws.as_uuid()).await? {
+            return crate::agent_tokens::page(
+                &self.state,
+                u,
+                user_of(agent)?,
+                *ws.as_uuid(),
+                *page.as_uuid(),
+            )
+            .await;
+        }
         let doc = load_doc(&self.state, user_of(agent)?, *page.as_uuid(), "page")
             .await?
             .filter(|d| d.workspace == *ws.as_uuid())
@@ -455,6 +514,18 @@ impl Notes for ServerNotes {
         query: &str,
         limit: usize,
     ) -> ToolResult<Vec<Hit>> {
+        // Decrypted and scanned in this request; no index is made or kept (§6.9).
+        if let Some(u) = self.sealed(agent, *ws.as_uuid()).await? {
+            return crate::agent_tokens::search(
+                &self.state,
+                u,
+                user_of(agent)?,
+                *ws.as_uuid(),
+                query,
+                limit,
+            )
+            .await;
+        }
         if !self.state.config().search.enabled {
             return Err(ToolError::Invalid(
                 "search is turned off on this server; use list_pages".to_owned(),
@@ -490,6 +561,27 @@ impl Notes for ServerNotes {
     ) -> ToolResult<String> {
         use crate::publish::{Actor, ShareChange};
         let user = user_of(agent)?;
+        if let Some(u) = self.sealed(agent, *ws.as_uuid()).await? {
+            let share = crate::agent_tokens::share(
+                &self.state,
+                u,
+                agent,
+                user,
+                *ws.as_uuid(),
+                *page.as_uuid(),
+                &request,
+            )
+            .await?;
+            return Ok(match share.url {
+                Some(url) => format!(
+                    "Published. The server now keeps a readable copy of this one page, and \
+                     anyone with this link can read it: {url}"
+                ),
+                None => {
+                    "The page is no longer published; its link doesn't work any more.".to_owned()
+                }
+            });
+        }
         let actor = Actor {
             user,
             agent: Some(crate::policy::AgentRights {
@@ -578,9 +670,27 @@ impl Notes for ServerNotes {
         change: Change,
         activity: Activity,
     ) -> ToolResult<()> {
+        let user = user_of(agent)?;
+        if let Some(u) = self.sealed(agent, *ws.as_uuid()).await? {
+            if !crate::agent_tokens::may_edit(role_in(&self.state, user, *ws.as_uuid()).await?) {
+                return Err(ToolError::Forbidden(
+                    "the person can only read this workspace".to_owned(),
+                ));
+            }
+            return crate::agent_tokens::save(
+                &self.state,
+                u,
+                agent,
+                user,
+                *ws.as_uuid(),
+                change,
+                activity,
+            )
+            .await;
+        }
         save(
             &self.state,
-            user_of(agent)?,
+            user,
             *ws.as_uuid(),
             change,
             Record::New(agent, activity),
@@ -601,6 +711,12 @@ struct ActivityItem {
     at: i64,
     undone_at: Option<i64>,
     pages: Vec<Uuid>,
+    /// In an end-to-end encrypted workspace (§6.9) the summary is sealed with the workspace's
+    /// key: the device opens it, and undoes the call itself, from `effects`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sealed_summary: Option<crate::e2ee::B64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effects: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -625,6 +741,7 @@ type ActivityRow = (
     serde_json::Value,
     OffsetDateTime,
     Option<OffsetDateTime>,
+    bool,
 );
 
 async fn open_summary(
@@ -659,7 +776,7 @@ async fn list_activity(
         .await
         .map_err(AuthError::internal)?;
     let rows: Vec<ActivityRow> = sqlx::query_as(
-        "SELECT id, agent_name, tool, summary, effects, created_at, undone_at
+        "SELECT id, agent_name, tool, summary, effects, created_at, undone_at, e2ee
          FROM agent_activity WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT $2",
     )
     .bind(ws)
@@ -667,9 +784,14 @@ async fn list_activity(
     .fetch_all(&mut *tx)
     .await?;
     let mut items = Vec::with_capacity(rows.len());
-    for (id, agent, tool, sealed, effects, at, undone) in rows {
-        let summary = open_summary(&state, &mut tx, ws, id, &sealed).await?;
-        let effects: Vec<drusite_mcp::Effect> = serde_json::from_value(effects).unwrap_or_default();
+    for (id, agent, tool, sealed, effects_json, at, undone, e2ee) in rows {
+        let (summary, sealed_summary) = if e2ee {
+            (String::new(), Some(crate::e2ee::B64(sealed)))
+        } else {
+            (open_summary(&state, &mut tx, ws, id, &sealed).await?, None)
+        };
+        let effects: Vec<drusite_mcp::Effect> =
+            serde_json::from_value(effects_json.clone()).unwrap_or_default();
         let activity = Activity {
             tool: tool.clone(),
             summary: String::new(),
@@ -688,10 +810,45 @@ async fn list_activity(
             at: millis(at),
             undone_at: undone.map(millis),
             pages,
+            effects: e2ee.then_some(effects_json),
+            sealed_summary,
         });
     }
     tx.commit().await?;
     Ok(Json(items))
+}
+
+/// `POST /api/v1/workspaces/{ws}/agent-activity/{id}/undone`: a device undid a call in an
+/// end-to-end encrypted workspace itself (its edit came by sync, sealed): it's marked undone.
+async fn mark_undone(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Path((ws, id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<serde_json::Value>, AuthError> {
+    if !auth.can_write() {
+        return Err(AuthError::Forbidden(
+            "read_only",
+            "this sign-in can only read",
+        ));
+    }
+    let mut tx = state
+        .db()
+        .as_user(auth.user)
+        .await
+        .map_err(AuthError::internal)?;
+    let done = sqlx::query(
+        "UPDATE agent_activity SET undone_at = now(), undone_by = $3
+         WHERE id = $1 AND workspace_id = $2 AND e2ee AND undone_at IS NULL",
+    )
+    .bind(id)
+    .bind(ws)
+    .bind(auth.user.as_uuid())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(serde_json::json!({
+        "status": if done.rows_affected() > 0 { "undone" } else { "unchanged" }
+    })))
 }
 
 /// `POST /api/v1/workspaces/{ws}/agent-activity/{id}/undo`: takes back what one call did,
@@ -712,19 +869,27 @@ async fn undo_activity(
         .as_user(auth.user)
         .await
         .map_err(AuthError::internal)?;
-    let row: Option<(String, serde_json::Value, Option<OffsetDateTime>)> = sqlx::query_as(
-        "SELECT tool, effects, undone_at FROM agent_activity WHERE id = $1 AND workspace_id = $2",
+    let row: Option<(String, serde_json::Value, Option<OffsetDateTime>, bool)> = sqlx::query_as(
+        "SELECT tool, effects, undone_at, e2ee FROM agent_activity WHERE id = $1 AND workspace_id = $2",
     )
     .bind(id)
     .bind(ws)
     .fetch_optional(&mut *tx)
     .await?;
     tx.commit().await?;
-    let Some((tool, effects, undone)) = row else {
+    let Some((tool, effects, undone, e2ee)) = row else {
         return Err(AuthError::NotFound);
     };
     if undone.is_some() {
         return Ok(Json(serde_json::json!({ "status": "already_undone" })));
+    }
+    if e2ee {
+        // The server can't open an encrypted workspace outside an agent's own request: the
+        // person's device undoes it, then says so (`…/undone`).
+        return Err(AuthError::BadRequest(
+            "on_device",
+            "this workspace is end-to-end encrypted: undo it in the Drusite app".to_owned(),
+        ));
     }
     let activity = Activity {
         tool,

@@ -24,7 +24,8 @@ Each workspace is one or the other, and its owners can convert it either way.
 - **Standard**: the server can read the workspace, so its search, Ask, agents over `/mcp`,
   meeting jobs and analytics work there. It's encrypted at rest with the server's own keys.
 - **End-to-end encrypted**: the server stores ciphertext it can't open. Only the members'
-  devices, and agent devices they add, hold keys.
+  devices, and agent devices they add, hold keys. An agent token a member makes carries a key
+  too, which the server can use only while that token is presented (§6.9).
 
 ## 2. Threat model
 
@@ -43,6 +44,8 @@ Each workspace is one or the other, and its owners can convert it either way.
 
 - **A compromised, unlocked device.** It holds the keys and the notes.
 - **The host of an agent device you add.** It holds keys for what you gave it, by design.
+- **Whoever holds an agent token you make for an encrypted workspace**, and **whoever controls
+  the running server while an agent uses it**: either can read that workspace (§6.9).
 - **A server that changes the code it serves to the browser.** The web app comes from the
   server, and an operator who changes it can take keys from that browser. The desktop and phone
   apps are signed builds from GitHub releases and run no code from the server.
@@ -68,7 +71,7 @@ Each workspace is one or the other, and its owners can convert it either way.
 | Loro peer IDs (random 64-bit numbers), and which device each belongs to | Yes | Yes |
 | Page views, if an owner turns Analytics on (off by default when encrypted) | By document ID only | Yes |
 | Published pages | Yes: publishing uploads a readable copy | Yes |
-| What an agent reads | No, through the server. An agent device reads what you gave it, on a host you choose. | Yes, through `/mcp` |
+| What an agent reads | Only while an agent presents a token a member made for it (§6.9), in that request's memory. An agent device reads what you gave it, on a host you choose. | Yes, through `/mcp` |
 
 So an operator learns a workspace's shape: who works with whom, how many pages there are, how big
 they are and when they change. Not what they say.
@@ -157,6 +160,7 @@ another purpose or place:
 | Container key to a member | 3 | container, epoch, user, their key version |
 | Container key to an agent device | 4 | container, epoch, device, 0 |
 | A server-made result to an account (opt-in meeting notes) | 5 | job, user, their key version |
+| Container key to an agent token (§6.9) | 6 | container, epoch, token, 0 |
 
 **The epoch chain**: each epoch's key seals the previous epoch's key (associated data `drusite
 epoch chain v1`, the container and the epoch), so whoever holds the current key can read the
@@ -306,6 +310,64 @@ In an encrypted workspace, search by meaning and Ask run on the device. An owner
 server's AI read pages when asked: the device then sends only what that request needs. The server
 keeps nothing it read. Meeting notes made that way come back sealed to the person (purpose 5).
 
+### 6.9 Agent tokens that carry their key
+
+An agent can use an encrypted workspace through the server's own `/mcp`, as it uses a standard
+one, with a token a member's device made. There's still one copy of the notes, the sealed one on
+the server: no agent device, no mirror, and no readable copy, index, embedding or cache kept
+anywhere.
+
+**Making it** (Settings → Agents → Make a token, on a device that holds the keys):
+
+1. The device draws 32 random bytes, the token's secret. The token is `dra_` and the secret in
+   base64url, shown once to the person and never sent to the server at this point.
+2. From the secret it derives two key pairs with HKDF-SHA256, each under its own label
+   (`drusite agent token signing v1`, `drusite agent token encryption v1`): an Ed25519 signing
+   key and an X-Wing encryption key (`drusite-e2ee`'s `token.rs`).
+3. It certifies the token's public keys with the account's signing key, as an agent device's
+   (§5.3, `agent` set), naming the token's ID as the device.
+4. It wraps each chosen workspace's current key to the token's encryption key (purpose 6).
+5. It sends the token's ID, the BLAKE3 hash of its text (how the server looks tokens up, as for
+   every access token), the certificate and the wraps. The server checks the certificate against
+   the account's current key, that the wraps are of each workspace's current epoch, and that the
+   person holds it.
+
+**On each request** the server looks the token up by its hash, as for any token, then derives the
+token's private keys from the token presented, opens its newest wrap of the workspace's key, walks
+the epoch chain back as far as the documents need, and opens only the entries the tool call
+reads, checking each one's signature against its device's certificate as a device does. Edits are
+sealed under the current epoch and signed with the token's own key, and the server's checks of a
+push (§6.1) hold for them as for any device. Search opens and scans the pages in the request; no
+index or embedding is made. The keys are wiped when the request ends, and the decrypted bytes are
+dropped with it. If a key doesn't unwrap, the call fails: nothing falls back to anything readable.
+
+- **What a dump gives**: the wraps, the public keys, the certificate and the token's hash. The
+  hash is BLAKE3 of the token's text; the keys are HKDF of its raw secret under other labels, so
+  neither gives the other, and nothing on the server opens a wrap without the token.
+- **What it reaches**: the workspaces chosen, and in them only what every member can (the
+  workspace's own key, never a private or shared tree's). Another workspace holds no wrap to it,
+  so naming it in the token's access gets nothing.
+- **What it may do** (read only or edit, journal, moving pages to the trash, publishing) is set
+  when it's made and changed in Settings → Agents; the server reads it afresh on every call, and
+  never allows more than the person's role.
+- **Key changes**: the device that rotates a workspace's key (§6.3) also wraps the new key to
+  every live token whose certificate it can check against its person's pinned key. One left out
+  (by an older app) gets it later from a device that may share the key. Revoking a token, or its
+  running out, deletes its wraps at once and makes the key due to rotate, without it.
+- **Visibility**: members see each token that can read their workspace, and whose it is. Every
+  change it makes is in What agents changed, with its summary sealed under the workspace's key
+  (`drusite agent activity key v1`); the server can't undo one, so a member's device does.
+- **Publishing** a page uploads a readable copy of that page (§3), as publishing from a device
+  does.
+- **Logs**: the MCP library logs requests and results in full at debug level, so the server holds
+  it at `warn` whatever the log level.
+
+**The honest limit**: this trusts the running server for the length of each request. Whoever
+controls the server while an agent uses it could capture the token as it arrives and read that
+workspace, now and later; and whoever holds the token can read it, through the server. A database
+or backup taken alone opens nothing. If that's more trust than you want, an agent device (§6.5)
+keeps the keys on a host you choose instead.
+
 ## 7. What the browser can and can't promise
 
 The browser is a device like any other, with keys in its OPFS store that are wiped on sign-out.
@@ -340,4 +402,6 @@ time an encrypted workspace opens in a browser.
   yet.
 - **End to end**: `crates/drusite-server/tests/e2ee.rs` runs real devices against a real server
   and PostgreSQL: setup, approval, sync, rotation, private pages and guests, agent devices, and
-  conversion.
+  conversion; and an agent token on an encrypted workspace (`an_agent_token_uses_…`), through
+  reading, search, edits, the trash, permissions, a key rotation and revocation, which checks that
+  a dump of the database, the object store and logs at every level hold none of it.

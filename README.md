@@ -28,8 +28,9 @@ server stores what it can't read.
 - **AI that's yours to choose**: search by meaning, Ask your notes and meeting notes, with any
   provider (Anthropic, OpenAI, Google, Mistral, OpenRouter) or your own models (Ollama, vLLM,
   LiteLLM and anything OpenAI-compatible). Drusite works fully without AI.
-- **Agents**: Claude Code and other MCP clients can read and edit your notes, never delete, and
-  every change can be undone.
+- **Agents**: Claude Code and other MCP clients can read and edit your notes, in standard and
+  end-to-end encrypted workspaces alike, through your server's `/mcp`. They never delete anything
+  for good (at most, if you allow it, they move pages to the trash), and every change can be undone.
 - **A journal, a canvas, publishing to the web, and a Markdown folder** that keeps your pages as
   plain files on your computer, both ways.
 

@@ -96,6 +96,7 @@ async fn introspect(check: &Check, token: &str) -> Result<Checked, String> {
             access,
             user: serde_json::from_value(v["user"].clone()).ok(),
             grant: serde_json::from_value(v["grant"].clone()).map_err(|e| e.to_string())?,
+            unlock: None,
         }),
         dpop_jkt: v["dpopJkt"].as_str().map(str::to_owned),
         at: Instant::now(),

@@ -38,6 +38,8 @@ pub mod release;
 #[cfg(feature = "sqlite")]
 pub mod search;
 #[cfg(feature = "sqlite")]
+mod server_agents;
+#[cfg(feature = "sqlite")]
 pub mod store;
 #[cfg(feature = "sqlite")]
 pub mod sync;

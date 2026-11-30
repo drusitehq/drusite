@@ -84,6 +84,19 @@ impl BlobStore {
         }
     }
 
+    /// Every object in the store, for tests that check what an operator could read there.
+    #[doc(hidden)]
+    pub async fn every_object(&self) -> Result<Vec<Bytes>, StorageError> {
+        use futures_util::TryStreamExt as _;
+        let prefix = (!self.prefix.as_ref().is_empty()).then_some(&self.prefix);
+        let metas: Vec<object_store::ObjectMeta> = self.store.list(prefix).try_collect().await?;
+        let mut out = Vec::with_capacity(metas.len());
+        for m in metas {
+            out.push(self.store.get(&m.location).await?.bytes().await?);
+        }
+        Ok(out)
+    }
+
     fn path(&self, parts: &[&str]) -> Path {
         let mut path = self.prefix.clone();
         for part in parts {

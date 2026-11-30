@@ -367,7 +367,7 @@ async function showAccount() {
         signOut(d, "Sign out"))))
     : h("p", { class: "muted" }, "None."));
   sections.push(h("h2", {}, "Agents"),
-    h("p", { class: "muted" }, "Agents (MCP clients such as Claude Code) can read your notes, and change them if you allow it. They can never delete pages, and you can undo what they change in the app."),
+    h("p", { class: "muted" }, "Agents (MCP clients such as Claude Code) can read your notes, and change them if you allow it. They never delete anything for good, and you can undo what they change in the app."),
     agents.length
       ? h("ul", { class: "list" }, agents.map((d) => h("li", {},
           h("span", {}, d.name || "Agent", h("br"), h("small", { class: "muted" },
@@ -388,6 +388,7 @@ function accessText(access) {
   const parts = ["reads and writes"];
   if (access.journal) parts.push("journal too");
   if (access.publish) parts.push("publishes pages");
+  if (access.delete) parts.push("moves pages to the trash");
   return parts.join(", ");
 }
 
@@ -401,6 +402,7 @@ function agentTokenForm() {
         write: f.elements.access.value === "write",
         journal: f.elements.journal.checked,
         publish: f.elements.publish.checked,
+        delete: f.elements.delete.checked,
         days: Number(value(f, "days")),
       });
       f.reset();
@@ -417,6 +419,8 @@ function agentTokenForm() {
     h("label", { class: "choice" }, h("input", { type: "radio", name: "access", value: "write" }), " Read, add and edit pages"),
     h("label", { class: "choice" }, h("input", { type: "checkbox", name: "journal" }), " Edit journal entries too"),
     h("label", { class: "choice" }, h("input", { type: "checkbox", name: "publish" }), " Publish pages to the web"),
+    h("label", { class: "choice" }, h("input", { type: "checkbox", name: "delete" }), " Move pages to the trash (they can be restored)"),
+    h("p", { class: "muted" }, "End-to-end encrypted workspaces need a token made in the Drusite app (Settings → Agents → Make a token), which holds their key. A token made here can't read them."),
     field("days", "Lasts this many days", "number", { required: true, min: 1, max: 365, value: 90 }),
     h("button", { type: "submit" }, "Make a token"));
   out.append(form);

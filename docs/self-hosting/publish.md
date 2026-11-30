@@ -75,8 +75,10 @@ tls_key = "/etc/drusite/tls/privkey.pem"
 ## Who may publish
 
 A workspace's editors and owners (viewers and guests can't). An agent publishes only if its
-person allowed it when connecting it, and its publishing shows in the agents' activity. Agent
-devices can't publish.
+person allowed it (when connecting it, or later in Settings → Agents), and its publishing shows in
+the agents' activity. Agent devices can't publish. An agent with a token for an encrypted
+workspace publishes one page at a time, and the server keeps a readable copy of that page, as
+when a device publishes it.
 
 In an [end-to-end encrypted workspace](e2ee.md), publishing is a choice to make a readable copy:
 the editor's device uploads a plaintext copy of the page to the server, and refreshes it after

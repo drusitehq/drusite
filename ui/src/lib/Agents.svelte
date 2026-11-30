@@ -130,8 +130,8 @@
 
 <div class="set-group">
   <p class="set-desc">
-    Agents such as Claude Code can read your notes and, if you allow it, add to and edit them. They can never delete
-    pages, and journal entries stay read-only to them unless you allow more. Everything they change is listed below,
+    Agents such as Claude Code can read your notes and, if you allow it, add to and edit them. They never delete anything
+    for good, and journal entries stay read-only to them unless you allow more. Everything they change is listed below,
     where you can undo it.
   </p>
 </div>
@@ -150,6 +150,8 @@
       </button>
     </div>
   </div>
+  <!-- Loaded with the encryption screens: it makes tokens that carry a workspace's key. -->
+  {#await import("./security/AgentTokens.svelte") then { default: AgentTokens }}<AgentTokens {client} {onerror} />{/await}
 {/if}
 
 {#if local?.available}

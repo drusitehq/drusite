@@ -47,7 +47,7 @@ full list, and what encryption doesn't protect against.
 |---|---|
 | Search | On the members' devices. The server builds no index. |
 | Ask, search by meaning, meeting notes | On the devices, with models kept on them; or, if an owner allows it, through the server's or account models one request at a time, with nothing kept |
-| Agents | Through an [agent device](agents.md#agent-devices) or the desktop app's local MCP; the server's `/mcp` points agents at the agent device |
+| Agents | Through the server's `/mcp` with a [token that carries the workspace's key](agents.md#encrypted-workspaces-through-mcp), made in the app; or an [agent device](agents.md#agent-devices), or the desktop app's local MCP |
 | Publish to web | The editor's device uploads a readable copy of each published page |
 | Analytics | Off unless an owner turns it on |
 

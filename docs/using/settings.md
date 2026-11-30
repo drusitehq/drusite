@@ -21,7 +21,7 @@ Settings belong to one of four places, and that decides who changes them and whe
 | Your server, signing out, deleting your account | Your account | Settings → Account & sync |
 | Your keys, recovery key and devices for encrypted workspaces | Your account | Settings → Security |
 | AI providers you add to your account, and which model each feature starts with | Your account | Settings → AI |
-| Agents connected through your server, and agent devices | Your account | Settings → Agents |
+| Agents connected through your server (tokens, and what each may do), and agent devices | Your account | Settings → Agents |
 | Journal: where entries go, the template, the week's first day, whether Ask reads it | The workspace's journal, synced | Settings → Journal |
 | Name and icon | The workspace | Settings → General |
 | End-to-end encryption, on or off | The workspace | Settings → General |

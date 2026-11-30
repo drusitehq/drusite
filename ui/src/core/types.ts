@@ -500,6 +500,26 @@ resetFrom?: number | null } |
 /**  Forgets every key this device holds. Answered with [`Response::Done`]. */
 { type: "e2eeForget" } | 
 /**
+ *  Makes an agent token for the server's MCP endpoint (docs/security/e2ee.md §6.9): for
+ *  the end-to-end encrypted workspaces among `workspaces`, it carries their key. Answered
+ *  with [`Response::AgentTokenMade`]: the token, shown once, and the body for
+ *  `POST api/v1/agent-tokens` (the UI adds the name and what it may do).
+ */
+{ type: "makeAgentToken"; workspaces: string[] } | 
+/**
+ *  What agents did through the server, as `GET ws/agent-activity` lists it (its JSON), with
+ *  the summaries of an encrypted workspace's calls opened here. Answered with
+ *  [`Response::ServerAgentCalls`].
+ */
+{ type: "openServerAgentCalls"; items: string } | 
+/**
+ *  Undoes an agent's call through the server in an end-to-end encrypted workspace, here
+ *  (the server can't): `effects` is the call's, as the server lists it. The undo syncs like
+ *  any edit. Answered with [`Response::Done`]; then the UI tells the server
+ *  (`POST ws/agent-activity/<id>/undone`).
+ */
+{ type: "undoSealedAgentCall"; tool: string; effects: string } | 
+/**
  *  Moves a page in an end-to-end encrypted workspace (Private, Shared, or back to the
  *  workspace), done by this device since the server can't. Answered with
  *  [`Response::E2eeBody`]: the body for `ws/pages/<page>/move-sealed`. Nothing changes here
@@ -1393,6 +1413,11 @@ safetyCode: string | null } |
 { type: "e2eeSetUp"; body: string; words: SecretText } | 
 /**  A body to send to the server, as JSON text. */
 { type: "e2eeBody"; body: string } | 
+/**
+ *  An agent token just made: the token, shown once, and the body to send with the name and
+ *  permissions added.
+ */
+{ type: "agentTokenMade"; token: SecretText; body: string } | { type: "serverAgentCalls"; activity: AgentCall[] } | 
 /**  The six-digit code to show, and (for the waiting device) the body to send. */
 { type: "e2eeCode"; code: string; body: string | null } | { type: "e2eeWord"; known: boolean } | { type: "e2eePeople"; people: KeyedPerson[] } | 
 /**  The server's answer to [`Command::Api`], as JSON text. */

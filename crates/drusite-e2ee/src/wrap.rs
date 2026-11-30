@@ -38,6 +38,9 @@ pub enum WrapPurpose {
     ContainerToAgentDevice = 4,
     /// A result the server made for someone (a transcript, with the opt-in), to their account key.
     ResultToAccount = 5,
+    /// A container's key at an epoch, to an agent token's own key, derived from its secret
+    /// ([`crate::token`]).
+    ContainerToToken = 6,
 }
 
 fn info(purpose: WrapPurpose, context: &[u8]) -> Vec<u8> {

@@ -919,6 +919,7 @@ pub async fn consent_answer(
     let mut write = false;
     let mut journal = false;
     let mut publish = false;
+    let mut delete = false;
     let mut chosen = Vec::new();
     for (k, v) in url::form_urlencoded::parse(&body) {
         match &*k {
@@ -927,6 +928,7 @@ pub async fn consent_answer(
             "access" => write = v == "write",
             "journal" => journal = v == "on",
             "publish" => publish = v == "on",
+            "delete" => delete = v == "on",
             "workspace" => chosen.extend(v.parse::<Uuid>().ok()),
             _ => {}
         }
@@ -963,6 +965,7 @@ pub async fn consent_answer(
             write,
             journal: write && journal,
             publish: write && publish,
+            delete: write && delete,
             workspaces: Some(
                 chosen
                     .into_iter()

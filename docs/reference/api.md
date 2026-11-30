@@ -54,7 +54,8 @@ Attachments go over plain HTTP beside it, under `/api/v1/workspaces/<id>/…`, b
 | `/api/v1/workspaces/<id>/meetings…` | Meeting jobs |
 | `/api/v1/workspaces/<id>/shares` | Published pages |
 | `/api/v1/workspaces/<id>/views`, `…/updates` | Analytics and the Updates feed |
-| `/api/v1/workspaces/<id>/agent-activity` | What agents changed, for undo |
+| `/api/v1/workspaces/<id>/agent-activity` | What agents changed, for undo (in an encrypted workspace a device undoes it, then posts `…/<call>/undone`) |
+| `/api/v1/agent-tokens` | The account's agents through `/mcp`: making a token (with its key, for an encrypted workspace), listing them, changing what one may do, revoking one |
 | `/api/v1/account/agent-devices`, `/api/v1/agent-devices/…` | Agent devices: adding, enrolling, checking tokens |
 | `/mcp` | MCP over Streamable HTTP, for agents |
 
