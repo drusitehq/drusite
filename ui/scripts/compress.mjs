@@ -14,7 +14,8 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 /** Bytes, brotli-compressed: set from the first build, about a quarter above it. */
 const BUDGET = {
   wasm: 2_150_000,
-  js: 187_000,
+  /** Raised from 187 000 for opening links in a page (editor/links.ts), about 1.5 kB. */
+  js: 190_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
