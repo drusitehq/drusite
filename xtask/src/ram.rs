@@ -188,10 +188,15 @@ fn write_fixture(dir: &Path) -> Result<PathBuf> {
 }
 
 pub(crate) fn build_app() -> Result<PathBuf> {
-    // The app embeds the built UI.
+    // The app embeds the built UI. CI builds it once for every job (`DRUSITE_UI_BUILT=1`, with
+    // `ui/dist` in place); otherwise it's built here.
     let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui");
     let npm = if cfg!(windows) { "npm.cmd" } else { "npm" };
-    if !ui.join("node_modules").exists() {
+    let prebuilt = std::env::var_os("DRUSITE_UI_BUILT").is_some();
+    if prebuilt && !ui.join("dist").join("index.html").exists() {
+        bail!("DRUSITE_UI_BUILT is set, but ui/dist has no index.html");
+    }
+    if !prebuilt && !ui.join("node_modules").exists() {
         let status = Command::new(npm)
             .args(["ci", "--no-fund", "--no-audit"])
             .current_dir(&ui)
@@ -201,13 +206,15 @@ pub(crate) fn build_app() -> Result<PathBuf> {
             bail!("npm ci failed");
         }
     }
-    let status = Command::new(npm)
-        .args(["run", "build"])
-        .current_dir(&ui)
-        .status()
-        .context("cannot run npm")?;
-    if !status.success() {
-        bail!("building the UI failed");
+    if !prebuilt {
+        let status = Command::new(npm)
+            .args(["run", "build"])
+            .current_dir(&ui)
+            .status()
+            .context("cannot run npm")?;
+        if !status.success() {
+            bail!("building the UI failed");
+        }
     }
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let status = Command::new(cargo)

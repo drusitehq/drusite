@@ -42,7 +42,9 @@ export default defineConfig({
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },
   ],
   webServer: {
-    command: `VITE_DRUSITE_TEST=1 npx vite build --mode web && npx vite preview --mode web --port ${PORT} --strictPort`,
+    // CI builds the test bundle once for every browser (DRUSITE_WEB_BUILT=1, with dist-web in
+    // place) and only serves it here.
+    command: `${process.env.DRUSITE_WEB_BUILT ? "" : "VITE_DRUSITE_TEST=1 npx vite build --mode web && "}npx vite preview --mode web --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
     timeout: 120_000,
