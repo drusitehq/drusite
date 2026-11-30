@@ -409,6 +409,14 @@
   }
 }
 
+/* A touch screen keeps :hover on the row a finger last touched, scrolling included. A finger
+   doesn't move the highlight (a tap picks), so only the highlighted row is tinted there. */
+@media (hover: none) {
+  .slash-menu .menu-item:hover:not(.active) {
+    background: none;
+  }
+}
+
 .slash-hint {
   color: var(--text-3);
   pointer-events: none;
