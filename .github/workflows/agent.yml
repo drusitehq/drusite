@@ -46,7 +46,11 @@ jobs:
           key: agent-${{ matrix.target }}
       - name: Build
         shell: bash
-        run: cargo build --release --locked --package drusite-agent --target "${{ matrix.target }}"
+        run: |
+          # Git's bash brings its own Perl, which can't configure the vendored OpenSSL under
+          # SQLCipher; the runner's Strawberry Perl can (as the desktop build does).
+          if [ "$RUNNER_OS" = Windows ]; then export PATH="/c/Strawberry/perl/bin:$PATH"; fi
+          cargo build --release --locked --package drusite-agent --target "${{ matrix.target }}"
       - name: Package
         shell: bash
         run: |
