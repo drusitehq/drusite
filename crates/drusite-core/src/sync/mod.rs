@@ -69,6 +69,11 @@ pub(crate) struct Subscription {
     create_version: Option<VersionVector>,
     /// End-to-end encrypted: entries are sealed (docs/phase11.md §4).
     encrypted: bool,
+    /// Encrypted only: what the server is known, on this connection, to hold at a sequence
+    /// number (entries it sent, and this device's pushes it stored), until a snapshot through
+    /// that far has been checked. A snapshot through `t` must cover these up to `t`, and
+    /// nothing after: the log goes on past a snapshot.
+    held: Vec<(u64, VersionVector)>,
 }
 
 /// How one document stands with the server.
@@ -322,6 +327,7 @@ impl Core {
                 pushed: VersionVector::default(),
                 create_version: None,
                 encrypted,
+                held: Vec::new(),
             },
         );
         self.sync = Some(session);
@@ -504,6 +510,7 @@ impl Core {
                     pushed: vv,
                     create_version,
                     encrypted,
+                    held: Vec::new(),
                 },
             );
         }
@@ -807,6 +814,14 @@ impl Core {
                         sub.encrypted |= s.encrypted;
                         sub.create_version.take()
                     });
+                // The server lacks part of this encrypted document (or its log is long): a
+                // snapshot of everything here puts it right.
+                if s.encrypted
+                    && s.compact_wanted
+                    && let Some(session) = self.sync.as_mut()
+                {
+                    session.compact.insert(doc);
+                }
                 if self.store.load(&key)?.is_some() {
                     let mut state = self.store.sync_state(&key)?;
                     state.on_server = true;
@@ -847,6 +862,11 @@ impl Core {
                 let key = doc.to_string();
                 if self.store.load(&key)?.is_none() {
                     return Ok(Vec::new());
+                }
+                if let Some(sub) = self.sync.as_mut().and_then(|s| s.subscribed.get_mut(&doc))
+                    && sub.encrypted
+                {
+                    sub.held.push((a.seq, version.clone()));
                 }
                 let mut state = self.store.sync_state(&key)?;
                 state.server_vv.merge(&version);
@@ -1080,10 +1100,26 @@ impl Core {
                 Err(crate::e2ee::OpenError::Bad(_)) => self.quarantined += 1,
             }
         }
+        if let Some(sub) = self.sync.as_mut().and_then(|s| s.subscribed.get_mut(&doc)) {
+            for e in &opened {
+                if let Ok(v) = drusite_crdt::blob_version(&e.data) {
+                    sub.held.push((e.seq, v));
+                }
+            }
+        }
         let mut out = Vec::new();
         if let Some(c) = &u.compacted {
-            let key = doc.to_string();
-            let known = self.store.sync_state(&key)?.server_vv;
+            // What the server is known to have held through the snapshot's sequence number.
+            // Not everything this device knows the server has: changes logged after the
+            // snapshot aren't in it, and needn't be (checking those made 1.2.0 devices report
+            // good snapshots as bad).
+            let mut known = VersionVector::default();
+            if let Some(sub) = self.sync.as_mut().and_then(|s| s.subscribed.get_mut(&doc)) {
+                for (_, v) in sub.held.iter().filter(|(seq, _)| *seq <= c.through_seq) {
+                    known.merge(v);
+                }
+                sub.held.retain(|(seq, _)| *seq > c.through_seq);
+            }
             match sealer
                 .snapshot_version(&ws, &doc, &c.header, &c.sealed_version)
                 .and_then(|v| VersionVector::decode(&v).ok())

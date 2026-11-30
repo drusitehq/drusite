@@ -880,6 +880,192 @@ async fn a_device_compacts_an_encrypted_page_and_a_bad_snapshot_is_undone() {
     phone.disconnect();
 }
 
+async fn head_of(pool: &sqlx::PgPool, doc: uuid::Uuid) -> i64 {
+    sqlx::query_scalar("SELECT coalesce(max(head_seq), 0) FROM documents WHERE id = $1")
+        .bind(doc)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Types on the Mac and waits for the server to log it.
+async fn type_and_push(mac: &Device, pool: &sqlx::PgPool, page: PageId, text: &str) {
+    let before = head_of(pool, *page.as_uuid()).await;
+    mac.type_text(page, text);
+    eventually_db("the push", || {
+        let pool = pool.clone();
+        async move { head_of(&pool, *page.as_uuid()).await > before }
+    })
+    .await;
+}
+
+/// 1.2.0 could lose an encrypted document's base: a device reported a good snapshot as bad (it
+/// counted changes logged after the snapshot), and the server took the snapshot away though the
+/// log it replaced had already been deleted. Now the device checks only what the snapshot
+/// replaced, the server keeps a snapshot whose log is gone, and a document left without its base
+/// is made whole again by the next device that holds it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_snapshot_whose_log_is_gone_stays_and_a_lost_base_heals() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let sam = account(&server.state, "sam@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Secrets".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let page = mac.create_page("Long");
+    mac.connect(None);
+    let pool = server.db.admin.pool().clone();
+    let doc = *page.as_uuid();
+    for word in ["one", " two", " three"] {
+        type_and_push(&mac, &pool, page, word).await;
+    }
+    // The log has grown long: the next push is asked to compact.
+    sqlx::query("UPDATE documents SET snapshot_seq = head_seq - 499 WHERE id = $1")
+        .bind(doc)
+        .execute(&pool)
+        .await
+        .unwrap();
+    mac.type_text(page, " four");
+    eventually_db("the Mac's snapshot", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM document_snapshots WHERE doc_id = $1 AND made_by IS NOT NULL)",
+            )
+            .bind(doc)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    })
+    .await;
+    let through: i64 =
+        sqlx::query_scalar("SELECT through_seq FROM document_snapshots WHERE doc_id = $1")
+            .bind(doc)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    // The log goes on past the snapshot. Reconnecting, the Mac is told of the snapshot again
+    // and checks it: what came after it isn't missing from it.
+    type_and_push(&mac, &pool, page, " five").await;
+    mac.disconnect();
+    mac.connect(None);
+    type_and_push(&mac, &pool, page, " six").await;
+    let (snapshot_seq, bad): (i64, Option<uuid::Uuid>) =
+        sqlx::query_as("SELECT snapshot_seq, bad_compactor FROM documents WHERE id = $1")
+            .bind(doc)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(snapshot_seq, through, "the snapshot wasn't reported");
+    assert_eq!(bad, None);
+
+    // The replaced log is deleted (as after 14 days). A report now must not take the
+    // snapshot away: it's the only copy of the page's start.
+    sqlx::query("DELETE FROM document_updates WHERE doc_id = $1 AND replaced_at IS NOT NULL")
+        .bind(doc)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut tx = server.state.db().as_system().await.unwrap();
+    assert!(
+        !drusite_server::sync::sealed::bad_snapshot(&mut tx, doc, through)
+            .await
+            .unwrap()
+    );
+    tx.commit().await.unwrap();
+    let kept: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM document_snapshots WHERE doc_id = $1 AND through_seq = $2),
+                (SELECT snapshot_seq FROM documents WHERE id = $1)",
+    )
+    .bind(doc)
+    .bind(through)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, (1, through));
+
+    // What 1.2.0 did instead: the snapshot is gone, the log starts after it, and the snapshot's
+    // maker is marked. No device could load the page from the server now.
+    mac.disconnect();
+    sqlx::query(
+        "UPDATE documents SET snapshot_seq = 0,
+             bad_compactor = (SELECT made_by FROM document_snapshots WHERE doc_id = $1)
+         WHERE id = $1",
+    )
+    .bind(doc)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM document_snapshots WHERE doc_id = $1")
+        .bind(doc)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let first: i64 = sqlx::query_scalar("SELECT min(seq) FROM document_updates WHERE doc_id = $1")
+        .bind(doc)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(first > 1);
+
+    // The Mac holds all of it. Connecting, it's asked for a snapshot, and its answer puts the
+    // base back, though it was the one marked.
+    mac.connect(None);
+    eventually_db("the healing snapshot", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM document_snapshots WHERE doc_id = $1)",
+            )
+            .bind(doc)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    })
+    .await;
+    let (snapshot_seq, bad, compacting): (i64, Option<uuid::Uuid>, bool) = sqlx::query_as(
+        "SELECT snapshot_seq, bad_compactor, compacting_until IS NOT NULL FROM documents WHERE id = $1",
+    )
+    .bind(doc)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(snapshot_seq > through);
+    assert_eq!((bad, compacting), (None, false));
+
+    // A new device gets all of it from the server.
+    let mut phone = Device::new(&server, sam, "Phone").await;
+    approve(&mac, &phone).await;
+    phone.sync().await;
+    phone.connect(Some(ws));
+    eventually("the whole page on the phone", || {
+        phone
+            .text(page)
+            .is_some_and(|t| t.contains("one two three four five six"))
+    })
+    .await;
+    assert_eq!(phone.quarantined(), 0);
+    // And a whole document isn't asked for again.
+    let mut tx = server.state.db().as_system().await.unwrap();
+    assert!(
+        !drusite_server::sync::sealed::ask_for_missing_base(&mut tx, doc)
+            .await
+            .unwrap()
+    );
+    tx.rollback().await.unwrap();
+    mac.disconnect();
+    phone.disconnect();
+}
+
 /// A browser signed in as `user`, for the join page.
 async fn browser(state: &AppState, user: UserId) -> String {
     let cookie = drusite_server::auth::session::start(state, user, Method::Password)

@@ -444,6 +444,12 @@ impl Connection {
         let skip = opened.created.then_some(self.origin);
         let head = self.deliver_from(doc, skip).await?;
         let peers = self.new_peers(doc).await;
+        // A device that can write an encrypted document holds all of it: if the server's copy
+        // lacks its base, this device is asked for a snapshot that puts it back.
+        let compact_wanted = opened.encrypted
+            && opened.writable
+            && self.can_write
+            && self.ask_for_missing_base(doc).await;
         self.send(&ServerMessage::new(Body::Subscribed(Subscribed {
             doc: s.doc,
             head_seq: u64::try_from(head).unwrap_or_default(),
@@ -452,7 +458,7 @@ impl Connection {
             version: opened.version,
             peers,
             encrypted: opened.encrypted,
-            compact_wanted: false,
+            compact_wanted,
         })))
         .await?;
         // An encrypted workspace's own document: any key work this device can do. An agent
@@ -664,6 +670,21 @@ impl Connection {
             ..Updates::default()
         })))
         .await
+    }
+
+    /// See [`super::sealed::ask_for_missing_base`]. A failure only delays the repair.
+    async fn ask_for_missing_base(&mut self, doc: Uuid) -> bool {
+        let asked = async {
+            let mut tx = self.state.db().as_system().await?;
+            let asked = super::sealed::ask_for_missing_base(&mut tx, doc).await?;
+            tx.commit().await?;
+            Ok::<_, DocError>(asked)
+        }
+        .await;
+        asked.unwrap_or_else(|e| {
+            tracing::error!(%doc, error = %e, "checking an encrypted document's log is whole");
+            false
+        })
     }
 
     /// A device found an encrypted document's snapshot missing changes (§4.4).
