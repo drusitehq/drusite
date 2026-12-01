@@ -77,7 +77,7 @@ change per environment can come from `env` instead (`DRUSITE__AUTH__SELF_SIGNUP`
 
 ```bash
 helm install drusite oci://ghcr.io/pranavajk1/charts/drusite \
-  --version 1.2.0 -n drusite -f values.yaml
+  --version 1.3.0 -n drusite -f values.yaml
 kubectl -n drusite rollout status deploy/drusite
 ```
 
@@ -92,10 +92,10 @@ kubectl -n drusite exec deploy/drusite -- drusite-server account create you@exam
 
 ```bash
 helm upgrade drusite oci://ghcr.io/pranavajk1/charts/drusite \
-  --version 1.2.1 -n drusite -f values.yaml
+  --version 1.3.0 -n drusite -f values.yaml
 ```
 
-The chart's version is the server's: chart 1.2.1 runs server 1.2.1 unless `image.tag` says
+The chart's version is the server's: chart 1.3.0 runs server 1.3.0 unless `image.tag` says
 otherwise. Read [Upgrading](upgrades.md) before a minor or major version.
 
 ## More than one replica
@@ -110,7 +110,7 @@ them twice.
 Both are signed with cosign by the workflow that built them:
 
 ```bash
-cosign verify ghcr.io/pranavajk1/charts/drusite:1.2.0 \
+cosign verify ghcr.io/pranavajk1/charts/drusite:1.3.0 \
   --certificate-identity-regexp '^https://github.com/pranavajk1/drusite/\.github/workflows/image\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
