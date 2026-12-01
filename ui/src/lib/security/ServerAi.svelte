@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   Workspace settings → AI, in an end-to-end encrypted workspace (docs/phase11.md §6): whether its
-  owner lets the server's AI read the pages one request needs. Off unless an owner turns it on;
-  everyone else sees how it stands.
+  owner lets the server's AI read the pages one request needs. On unless an owner turns it off
+  (1.2.1); everyone else sees how it stands. The server keeps the choice; every device reads it
+  from the server's list of workspaces.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
