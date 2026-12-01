@@ -168,6 +168,13 @@ p.set-desc {
   margin-bottom: var(--space-3);
 }
 
+/* A section's own buttons, under its description, lined up with its text. */
+.set-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .set-value {
   display: flex;
   align-items: center;
@@ -252,17 +259,80 @@ p.set-desc {
 
 /* ---- AI and agents ---- */
 
-.ai-provider .list-row {
+/* A provider of the person's own, as a card: as the agent token list (Settings → Agents). */
+.ai-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-card {
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  border-radius: var(--radius-md, 8px);
+  box-shadow: inset 0 0 0 1px var(--border);
+  min-width: 0;
+}
+
+.ai-card-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ai-card-top .ai-card-icon {
+  flex: none;
+  color: var(--text-3);
+}
+
+.ai-card-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.ai-card-badge {
+  flex: none;
+  color: var(--text-2);
+  background: var(--bg-subtle);
+}
+
+.ai-card-summary,
+.ai-card-meta {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-ui);
+  overflow-wrap: anywhere;
+}
+
+.ai-card-summary {
+  color: var(--text);
+}
+
+.ai-card-meta {
+  color: var(--text-2);
+}
+
+.ai-card-meta .ai-models-toggle {
+  font-size: inherit;
+}
+
+.ai-card-actions {
+  display: flex;
   flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  margin-left: calc(-1 * var(--space-2));
 }
 
-.ai-provider .button-row {
-  margin-left: auto;
-}
-
-/* The name and address keep a readable width: on a phone the buttons go under them instead. */
-.ai-provider .list-row-text {
-  flex-basis: 200px;
+.ai-card .ai-check {
+  margin: var(--space-2) 0 var(--space-1);
 }
 
 .ai-check {

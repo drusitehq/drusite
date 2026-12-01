@@ -37,7 +37,7 @@ test("a provider is added with its models, and Ask can switch to them", async ({
   const list = sheet.getByRole("list", { name: "AI providers" });
   await expect(list).toContainText("My gateway");
   await expect(list).toContainText("Account");
-  await expect(list).toContainText("key …4321");
+  await expect(list).toContainText("Key ending 4321");
   await expect(list).not.toContainText("sk-gate");
   await expect(sheet.getByRole("list", { name: "Test connection: My gateway" })).toContainText("It offers 5 models");
   const models = sheet.getByRole("list", { name: "Models of My gateway" });
@@ -111,7 +111,7 @@ test("a provider can stay on this device, and features fall back to the server",
   await expect(sheet.getByTestId("ai-server-embeddings")).toHaveText("Off: this server has no embedding model, so search matches words only.");
 });
 
-test("on a phone, a provider's buttons go under its name, not beside it", async ({ page }) => {
+test("on a phone, a provider is a card with its buttons under its details", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page);
   await page.getByRole("button", { name: "Pages", exact: true }).last().click();
@@ -124,9 +124,15 @@ test("on a phone, a provider's buttons go under its name, not beside it", async 
   await expect(form.getByLabel("Address", { exact: true })).toHaveAttribute("autocapitalize", "off");
   await form.getByLabel("Address", { exact: true }).fill("http://127.0.0.1:8765/v1");
   await form.getByRole("button", { name: "Save" }).click();
-  const row = sheet.getByRole("list", { name: "AI providers" }).locator("li", { hasText: "Test server" });
-  const text = await row.locator(".list-row-text").boundingBox();
-  const buttons = await row.locator(".button-row").boundingBox();
-  expect(text!.width).toBeGreaterThan(200);
-  expect(buttons!.y).toBeGreaterThanOrEqual(text!.y + text!.height);
+  // A card: its name, what and where, then its buttons under all of that, none cut off.
+  const card = sheet.getByRole("list", { name: "AI providers" }).locator("li", { hasText: "Test server" });
+  const summary = await card.locator(".ai-card-summary").boundingBox();
+  const buttons = await card.locator(".ai-card-actions").boundingBox();
+  const box = await card.boundingBox();
+  expect(summary!.width).toBeGreaterThan(200);
+  expect(buttons!.y).toBeGreaterThanOrEqual(summary!.y + summary!.height);
+  for (const b of await card.locator(".ai-card-actions .btn").all()) {
+    const r = (await b.boundingBox())!;
+    expect(r.x + r.width).toBeLessThanOrEqual(box!.x + box!.width);
+  }
 });
