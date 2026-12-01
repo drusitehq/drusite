@@ -1,54 +1,46 @@
-## 1.2.1
+## 1.3.0
 
-**Encrypted documents can't lose their start any more, and ones that did are repaired.** Right
-after 1.2.0 started, a device could report a good snapshot of an encrypted page as missing
-changes (it counted edits made after the snapshot), and the server then took the snapshot away
-although the log it replaced was already gone. The document was left without its beginning: an
-agent's token then failed with "not a Drusite workspace document", and a new device couldn't open
-it. Now devices check a snapshot only against what came before it, the server never drops a
-snapshot whose log is gone, and a document missing its start asks the next device of yours that
-has it for a fresh snapshot. **Update the server and open the app on a device that has the
-workspace**: affected documents heal on their own.
+**Agents can do what you can.** Your server's `/mcp` has 40 tools, up from 14: rename, move,
+duplicate and restore pages; set a page's icon, cover, description and properties; insert,
+replace and delete parts of a page; add, change and delete a database's rows, properties and
+views; write a journal day (`write_journal`); and read and draw on a canvas. Every tool keeps to
+the token's permissions, can be undone, and works in end-to-end encrypted workspaces. Nothing is
+deleted for good: pages and rows go to the trash. `docs/using/agents.md` lists them all.
 
-**Ask works in end-to-end encrypted workspaces.** It said "Ask your notes isn't available" unless
-the device had a model of its own. Now your server's AI answers there as in any workspace: your
-device finds the blocks a question needs and sends only those, and the server keeps none of it.
-An owner can turn this off for a workspace in Settings → AI (**Let your server's AI read pages
-when asked**), and a server with `[e2ee] server_ai = false` never reads any.
+**Icons, covers and descriptions.** Above a page's title: **Add icon** (an emoji, or a picture),
+**Add cover** (a gradient or a picture, which you can reposition) and **Add description**. They
+work on pages, databases and canvases, show in the sidebar, the breadcrumb, search and a
+database's views, and sync like the rest of the page, encrypted in an encrypted workspace.
 
-**Tokens are easy to copy, and work with any agent.** After **Create token** the token, your
-server's MCP address and ready-made configuration each have their own Copy button: the standard
-`mcpServers` JSON first, then a Claude Code command and YAML (for Hermes Agent and others). The
-token is shown once. [More](https://docs.drusite.pranavajk.com/using/agents.html#tokens)
+**Calendars.** **Settings → Calendars** connects Google, Outlook and Microsoft 365, Nextcloud, any
+CalDAV server, or a calendar's address (webcal or `.ics`). The sidebar shows your next events, and
+**View all** lists two weeks, with **Join** for video calls. An event opens its meeting notes,
+made the first time with its title, date and attendees. Connections belong to your account; what
+they sign in with is sealed on your server, and events are never stored there. Google and
+Microsoft need your server's admin to register an app first: see
+`docs/self-hosting/calendars.md`.
 
-**Tokens are short cards, and can be rotated.** Each shows its name, Active or Expired, what it may
-do, its workspaces, its last four characters, when it expires and when it was last used. **Edit
-permissions** opens a dialog, and **Rotate** gives the same token entry a new secret (and, for an
-encrypted workspace, new keys) and refuses the old one at once.
+**Opening a journal day no longer makes an entry.** **Today**, or a day picked in the calendar,
+opens ready to write, with the date and your template's content. The entry is made the moment you
+write in it, pick a mood or set a property; look and leave, and nothing is kept, so browsing days
+no longer leaves empty entries behind.
 
-**Agent devices are removed.** Agents reach end-to-end encrypted workspaces through your server's
-`/mcp` with a token made in the app, so there is one copy of your notes, on your server. The
-server signs out any agent device that was enrolled and replaces the keys it held; the
-`drusite-agent` image and binaries are no longer published. A config that still sets
-`[e2ee] agent_devices` keeps loading.
+**"Let your server's AI read pages when asked" stays on.** The desktop and phone apps read the
+server's answer wrongly and noted the choice as off at every sign-in and restart, so Ask stopped
+using your server's AI in encrypted workspaces. They read it right now; the server always kept
+your choice.
 
-**The browser version can set up end-to-end encryption and make workspaces.** Setting up
-encryption in the web app crashed (a clock the browser doesn't have), and a workspace made there
-never reached the server. Both work now.
+**Smaller downloads.** Release builds leave out debugging data: the Android APK goes from 281 MB
+to 54 MB, and the Linux downloads should shrink the same way.
 
-**An agent beside your server can reach it by its own network name.** `/mcp` answers only
-requests addressed to your server's public name, against DNS rebinding; list the others agents
-use, such as a container's `drusite:8080`, in `[agents] mcp_hosts`.
-[More](https://docs.drusite.pranavajk.com/self-hosting/agents.html)
+**The Android icon is whole.** Samsung's and other launchers' masks cut off its tips; it now sits
+inside every mask, with a themed (monochrome) version too.
 
-**Your own AI provider on a private address says so.** A server that calls only public addresses
-for people's providers (`[ai.accounts] reach = "public"`, the default) refused a public name that
-resolves to a private address, as it should, but said "Couldn't find" the name. It now says the
-name is on a private network address and how to allow it: `reach = "any"`.
+Also: AI providers in Settings are cards, as tokens are, and **Turn off end-to-end encryption** is
+a red button.
 
-**Account & sync no longer repeats the versions**: they're in Settings → About.
-
-**Upgrading:** the server first, then the apps. Healing needs both at 1.2.1.
+**Upgrading:** the server first, then the apps. The server adds its calendar tables when it
+starts.
 
 | | |
 |---|---|

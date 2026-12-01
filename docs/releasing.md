@@ -4,23 +4,23 @@ Everything is built on GitHub, by merging a **release pull request**: one that c
 version. Nobody builds a release on their own machine.
 
 ```bash
-git switch -c release-1.2.0
-cargo xtask bump 1.2.0     # one version everywhere: Cargo.toml, tauri.conf.json, the Helm chart, the README's downloads
-git commit -sS -am "Release 1.2.0" && git push -u origin release-1.2.0   # then open the PR
+git switch -c release-1.3.0
+cargo xtask bump 1.3.0     # one version everywhere: Cargo.toml, tauri.conf.json, the Helm chart, the README's downloads
+git commit -sS -am "Release 1.3.0" && git push -u origin release-1.3.0   # then open the PR
 ```
 
 When it's merged, `release.yml` sees a version with no tag yet and releases it:
 - **The apps:** it builds every app, in the table below.
-- **The server image:** published as `ghcr.io/pranavajk1/drusite-server:1.2.0`, with `1.2`, `1`
+- **The server image:** published as `ghcr.io/pranavajk1/drusite-server:1.3.0`, with `1.3`, `1`
   and `latest` moved to it, and signed.
-- **The Helm chart:** published to `oci://ghcr.io/pranavajk1/charts/drusite` at `1.2.0`, signed.
-- **The GitHub release:** it makes the release, and with it the tag `v1.2.0` on the merged commit.
+- **The Helm chart:** published to `oci://ghcr.io/pranavajk1/charts/drusite` at `1.3.0`, signed.
+- **The GitHub release:** it makes the release, and with it the tag `v1.3.0` on the merged commit.
 
 Other details:
 - Every release is a full release, the one Check for Updates offers everyone, whatever its version
-  looks like: `1.3.0-beta.1` included. To make a **pre-release** instead, offered only to people
+  looks like: `1.4.0-beta.1` included. To make a **pre-release** instead, offered only to people
   who turned pre-releases on, add the `pre-release` label to the release pull request before
-  merging. Its image then gets only its own tag, not `1.2`, `1` or `latest`.
+  merging. Its image then gets only its own tag, not `1.3`, `1` or `latest`.
 - Any other push to main runs one small job that finds the version already tagged, and builds
   nothing. No build runs on pull requests.
 - If a build fails, re-run the workflow, or merge the fix: that push releases the same version
