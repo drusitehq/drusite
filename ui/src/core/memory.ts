@@ -45,6 +45,7 @@ import type {
   Span,
   TrashItem,
   WorkspaceInfo,
+  JournalDraft,
   Section,
 } from "./types";
 import { MemoryHistory } from "./memory-history";
@@ -445,10 +446,49 @@ export class MemoryCore {
     return page;
   }
 
-  private journalDay(date: string): { page: PageInfo; created: boolean } {
-    const existing = this.info().find(
-      (p) => p.kind === "journal" && p.properties.some((x) => x.name === DATE && x.value.type === "date" && x.value.value === date),
+  /** The entry for `date`, if there is one. */
+  private journalEntry(date: string): PageInfo | null {
+    return (
+      this.info().find(
+        (p) => p.kind === "journal" && p.properties.some((x) => x.name === DATE && x.value.type === "date" && x.value.value === date),
+      ) ?? null
     );
+  }
+
+  /** A new entry's blocks: the template's, filled in for `date`, or one empty paragraph. */
+  private entryBlocks(date: string): MemPage["blocks"] {
+    const template = this.currentSettings().journalTemplate;
+    if (template === null) return [{ id: newId(), kind: { type: "paragraph" }, indent: 0, text: "", marks: [] }];
+    const fill = (t: string) =>
+      t.replaceAll("{{date}}", date).replaceAll("{{title}}", dayTitle(date)).replaceAll("{{weekday}}", dayTitle(date).split(",")[0]!);
+    return this.page(template).blocks.map((b) => {
+      const text = fill(b.text);
+      return { id: newId(), kind: b.kind, indent: b.indent, text, marks: text.split("").map((_, i) => b.marks[Math.min(i, b.marks.length - 1)] ?? {}) };
+    });
+  }
+
+  /** As the core: the entry, or how a new one would start, with nothing stored. */
+  private peekJournalDay(date: string): { page: PageInfo | null; draft: JournalDraft | null } {
+    const page = this.journalEntry(date);
+    if (page) return { page, draft: null };
+    const draft: MemPage = {
+      id: newId(),
+      parent: null,
+      title: dayTitle(date),
+      children: [],
+      blocks: this.entryBlocks(date),
+      kind: "journal",
+      properties: [],
+    };
+    const shown = this.shownIndents(draft);
+    return {
+      page: null,
+      draft: { title: draft.title, blocks: draft.blocks.map((b, i) => ({ id: b.id, kind: b.kind, indent: shown[i]!, spans: spans(b) })) },
+    };
+  }
+
+  private journalDay(date: string): { page: PageInfo; created: boolean } {
+    const existing = this.journalEntry(date);
     if (existing) return { page: existing, created: false };
     let parent = this.currentSettings().journalParent;
     if (parent === null) {
@@ -464,15 +504,7 @@ export class MemoryCore {
     } else {
       page = this.addPage(parent, dayTitle(date), "journal", [{ name: DATE, value: { type: "date", value: date } }]);
     }
-    const template = this.currentSettings().journalTemplate;
-    if (template !== null) {
-      const fill = (t: string) =>
-        t.replaceAll("{{date}}", date).replaceAll("{{title}}", dayTitle(date)).replaceAll("{{weekday}}", dayTitle(date).split(",")[0]!);
-      page.blocks = this.page(template).blocks.map((b) => {
-        const text = fill(b.text);
-        return { id: newId(), kind: b.kind, indent: b.indent, text, marks: text.split("").map((_, i) => b.marks[Math.min(i, b.marks.length - 1)] ?? {}) };
-      });
-    }
+    page.blocks = this.entryBlocks(date);
     this.workspaceChanged();
     return { page: this.info().find((p) => p.id === page.id)!, created: true };
   }
@@ -1049,6 +1081,8 @@ export class MemoryCore {
       }
       case "openJournalDay":
         return { type: "journalDay", ...this.journalDay(command.date) };
+      case "peekJournalDay":
+        return { type: "journalPeek", ...this.peekJournalDay(command.date) };
       case "queryPages":
         return { type: "pages", pages: runQuery(this.info(), command.query) };
       case "settings":

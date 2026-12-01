@@ -698,6 +698,13 @@ encrypted?: boolean } |
  *  the template if there isn't one yet. Answered with [`Response::JournalDay`].
  */
 { type: "openJournalDay"; date: string } | 
+/**
+ *  The journal entry for `date` if there is one, or else how a new one would start: its
+ *  title and the template's blocks, filled in for the day. Nothing is stored, so browsing
+ *  days leaves no empty entries; the UI makes the entry ([`Command::OpenJournalDay`]) on
+ *  the first change. Answered with [`Response::JournalPeek`].
+ */
+{ type: "peekJournalDay"; date: string } | 
 /**  The pages a query matches. Answered with [`Response::Pages`]. */
 { type: "queryPages"; query: PageQuery } | 
 /**  The settings that sync with the account. Answered with [`Response::Settings`]. */
@@ -1224,6 +1231,17 @@ export type ImportReport = {
 	unresolved: string[],
 };
 
+/**  A journal entry that isn't stored yet: what [`Command::OpenJournalDay`] would make. */
+export type JournalDraft = {
+	title: string,
+	/**
+	 *  The template's blocks, filled in for the day; one empty paragraph without a template.
+	 *  Their IDs are the draft's own: the entry made from it has the same blocks, in the same
+	 *  order, under new IDs.
+	 */
+	blocks: Block[],
+};
+
 /**  Someone whose account keys this device knows (docs/phase11.md §3.6), for safety codes. */
 export type KeyedPerson = {
 	user: string,
@@ -1491,7 +1509,9 @@ export type Release = {
 /**  The core's answer to a [`Command`]. */
 export type Response = { type: "pages"; pages: PageInfo[] } | { type: "pageCreated"; page: PageInfo } | { type: "opened"; view: PageView } | { type: "edited"; outcome: EditOutcome } | { type: "account"; status: AccountStatus } | 
 /**  The journal entry for a day; `created` when it was made just now. */
-{ type: "journalDay"; page: PageInfo; created: boolean } | { type: "settings"; settings: Settings } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "history"; history: History } | { type: "workspaces"; workspaces: WorkspaceInfo[] } | { type: "views"; views: PendingView[] } | 
+{ type: "journalDay"; page: PageInfo; created: boolean } | 
+/**  A day's entry (`page`), or, when it has none yet, the entry it would start as (`draft`). */
+{ type: "journalPeek"; page: PageInfo | null; draft: JournalDraft | null } | { type: "settings"; settings: Settings } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "history"; history: History } | { type: "workspaces"; workspaces: WorkspaceInfo[] } | { type: "views"; views: PendingView[] } | 
 /**  What this device holds of the account's encryption keys. */
 { type: "e2ee"; status: E2eeStatus; 
 /**  This person's safety code, once this device holds the keys. */

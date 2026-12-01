@@ -379,6 +379,13 @@ pub enum Command {
     OpenJournalDay {
         date: Day,
     },
+    /// The journal entry for `date` if there is one, or else how a new one would start: its
+    /// title and the template's blocks, filled in for the day. Nothing is stored, so browsing
+    /// days leaves no empty entries; the UI makes the entry ([`Command::OpenJournalDay`]) on
+    /// the first change. Answered with [`Response::JournalPeek`].
+    PeekJournalDay {
+        date: Day,
+    },
     /// The pages a query matches. Answered with [`Response::Pages`].
     QueryPages {
         query: PageQuery,
@@ -1312,6 +1319,11 @@ pub enum Response {
         page: PageInfo,
         created: bool,
     },
+    /// A day's entry (`page`), or, when it has none yet, the entry it would start as (`draft`).
+    JournalPeek {
+        page: Option<PageInfo>,
+        draft: Option<JournalDraft>,
+    },
     Settings {
         settings: Settings,
     },
@@ -1569,6 +1581,17 @@ pub struct PageInfo {
     pub cover: Option<drusite_model::PageCover>,
     /// A line or two under its title; empty for none.
     pub description: String,
+}
+
+/// A journal entry that isn't stored yet: what [`Command::OpenJournalDay`] would make.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct JournalDraft {
+    pub title: String,
+    /// The template's blocks, filled in for the day; one empty paragraph without a template.
+    /// Their IDs are the draft's own: the entry made from it has the same blocks, in the same
+    /// order, under new IDs.
+    pub blocks: Vec<Block>,
 }
 
 /// An open page: everything the editor needs to show it.

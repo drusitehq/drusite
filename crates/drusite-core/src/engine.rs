@@ -509,6 +509,13 @@ impl Core {
                 let (page, created) = self.journal_day(date)?;
                 Ok(Response::JournalDay { page, created })
             }
+            Command::PeekJournalDay { date } => {
+                let (page, draft) = match self.journal_entry(date)? {
+                    Some(page) => (Some(page), None),
+                    None => (None, Some(self.journal_draft(date)?)),
+                };
+                Ok(Response::JournalPeek { page, draft })
+            }
             Command::QueryPages { query } => Ok(Response::Pages {
                 pages: self.query_pages(&query)?,
             }),

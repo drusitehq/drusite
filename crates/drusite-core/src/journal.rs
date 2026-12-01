@@ -8,7 +8,7 @@ use drusite_model::{Day, PageId, PageKind, PageQuery, Property, PropertyValue, j
 
 use drusite_model::database::{DateTime, DateValue, Value};
 
-use crate::api::{ApiError, ErrorCode, PageInfo, Setting, Settings};
+use crate::api::{ApiError, ErrorCode, JournalDraft, PageInfo, Setting, Settings};
 use crate::database::Template;
 use crate::engine::Core;
 
@@ -178,16 +178,10 @@ impl Core {
     /// The journal entry for `date`: the oldest one there is (two devices offline can each make
     /// one), or a new one made from the template.
     pub(crate) fn journal_day(&mut self, date: Day) -> Result<(PageInfo, bool), ApiError> {
-        let wanted = PropertyValue::Date(date);
-        let existing = self
-            .pages()?
-            .into_iter()
-            .filter(|p| p.kind == PageKind::Journal)
-            .filter(|p| property(&p.properties, journal::DATE) == Some(&wanted))
-            .min_by_key(|p| p.id);
-        if let Some(page) = existing {
+        if let Some(page) = self.journal_entry(date)? {
             return Ok((page, false));
         }
+        let wanted = PropertyValue::Date(date);
 
         let settings = self.settings()?;
         let parent = match settings.journal_parent {
@@ -235,6 +229,31 @@ impl Core {
             .find(|p| p.id == page.id())
             .ok_or_else(|| ApiError::new(ErrorCode::Internal, "journal entry vanished"))?;
         Ok((info, true))
+    }
+
+    /// The entry for `date`, if there is one: the oldest (two devices offline can each make one).
+    pub(crate) fn journal_entry(&self, date: Day) -> Result<Option<PageInfo>, ApiError> {
+        let wanted = PropertyValue::Date(date);
+        Ok(self
+            .pages()?
+            .into_iter()
+            .filter(|p| p.kind == PageKind::Journal)
+            .filter(|p| property(&p.properties, journal::DATE) == Some(&wanted))
+            .min_by_key(|p| p.id))
+    }
+
+    /// How a new entry for `date` would start, made as [`Self::journal_day`] makes one but kept
+    /// in memory: nothing is stored, not even the journal itself.
+    pub(crate) fn journal_draft(&mut self, date: Day) -> Result<JournalDraft, ApiError> {
+        let mut page = drusite_crdt::Page::create()?;
+        if let Some(template) = self.settings()?.journal_template {
+            let blocks = self.page_blocks(template)?;
+            page.fill_from(&blocks, |text| fill_in(text, date))?;
+        }
+        Ok(JournalDraft {
+            title: date.title(),
+            blocks: page.blocks()?,
+        })
     }
 
     /// A top-level "Journal" database, remembered in the settings.
@@ -552,11 +571,9 @@ mod tests {
         .unwrap();
     }
 
-    #[test]
-    fn a_day_is_made_from_the_template() {
-        let mut f = fixture();
-        let Response::PageCreated { page: template } = f
-            .core
+    /// A template page: a heading with a placeholder, then an empty to-do. Set as the journal's.
+    fn make_template(core: &mut Core) -> PageId {
+        let Response::PageCreated { page: template } = core
             .handle(Command::CreatePage {
                 parent: None,
                 title: "Daily template".into(),
@@ -565,51 +582,182 @@ mod tests {
         else {
             panic!()
         };
-        let Response::Opened { view } = f
-            .core
+        let Response::Opened { view } = core
             .handle(Command::OpenPage { page: template.id })
             .unwrap()
         else {
             panic!()
         };
         let first = view.blocks[0].id;
-        f.core
-            .handle(Command::Edit {
-                page: template.id,
-                edits: vec![
-                    Edit::SetKind {
-                        block: first,
-                        kind: BlockKind::Heading {
-                            level: HeadingLevel::H2,
-                        },
+        core.handle(Command::Edit {
+            page: template.id,
+            edits: vec![
+                Edit::SetKind {
+                    block: first,
+                    kind: BlockKind::Heading {
+                        level: HeadingLevel::H2,
                     },
-                    Edit::InsertText {
-                        block: first,
-                        pos: 0,
-                        text: "How was {{weekday}}?".into(),
-                    },
-                    Edit::Split {
-                        block: first,
-                        pos: 20,
-                        kind: BlockKind::Todo { checked: false },
-                    },
-                ],
-            })
+                },
+                Edit::InsertText {
+                    block: first,
+                    pos: 0,
+                    text: "How was {{weekday}}?".into(),
+                },
+                Edit::Split {
+                    block: first,
+                    pos: 20,
+                    kind: BlockKind::Todo { checked: false },
+                },
+            ],
+        })
+        .unwrap();
+        core.handle(Command::ClosePage { page: template.id })
             .unwrap();
-        f.core
-            .handle(Command::SetSetting {
-                setting: Setting::JournalTemplate(Some(template.id)),
-            })
-            .unwrap();
-        let (entry, _) = open_day(&mut f.core, "2026-11-26");
-        let Response::Opened { view } =
-            f.core.handle(Command::OpenPage { page: entry.id }).unwrap()
-        else {
+        core.handle(Command::SetSetting {
+            setting: Setting::JournalTemplate(Some(template.id)),
+        })
+        .unwrap();
+        template.id
+    }
+
+    fn open_view(core: &mut Core, page: PageId) -> crate::api::PageView {
+        let Response::Opened { view } = core.handle(Command::OpenPage { page }).unwrap() else {
             panic!()
         };
+        view
+    }
+
+    fn peek(core: &mut Core, date: &str) -> (Option<PageInfo>, Option<JournalDraft>) {
+        match core
+            .handle(Command::PeekJournalDay { date: day(date) })
+            .unwrap()
+        {
+            Response::JournalPeek { page, draft } => (page, draft),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn entries(core: &mut Core, date: &str) -> Vec<PageInfo> {
+        let wanted = PropertyValue::Date(day(date));
+        core.pages()
+            .unwrap()
+            .into_iter()
+            .filter(|p| p.kind == PageKind::Journal)
+            .filter(|p| property(&p.properties, journal::DATE) == Some(&wanted))
+            .collect()
+    }
+
+    #[test]
+    fn a_day_is_made_from_the_template() {
+        let mut f = fixture();
+        make_template(&mut f.core);
+        let (entry, _) = open_day(&mut f.core, "2026-11-26");
+        let view = open_view(&mut f.core, entry.id);
         let texts: Vec<_> = view.blocks.iter().map(|b| b.text()).collect();
         assert_eq!(texts, ["How was Thursday?", ""]);
         assert_eq!(view.blocks[1].kind, BlockKind::Todo { checked: false });
+    }
+
+    /// Opening a day without writing in it stores nothing: no entry, and not even the journal.
+    #[test]
+    fn peeking_at_a_day_stores_nothing() {
+        let mut f = fixture();
+        // Without a template: the date as the title and one empty paragraph.
+        let before = f.core.pages().unwrap();
+        let (page, draft) = peek(&mut f.core, "2026-11-26");
+        assert!(page.is_none());
+        let draft = draft.unwrap();
+        assert_eq!(draft.title, "Thursday, 26 November 2026");
+        assert_eq!(draft.blocks.len(), 1);
+        assert_eq!(draft.blocks[0].kind, BlockKind::Paragraph);
+        assert_eq!(draft.blocks[0].text(), "");
+        assert_eq!(f.core.pages().unwrap(), before);
+        assert_eq!(settings(&mut f.core).journal_parent, None);
+
+        // With one: its blocks, filled in for the day, as the entry would have them.
+        make_template(&mut f.core);
+        let before = f.core.pages().unwrap();
+        f.events.lock().unwrap().clear();
+        let (page, draft) = peek(&mut f.core, "2026-11-27");
+        assert!(page.is_none());
+        let draft = draft.unwrap();
+        let texts: Vec<_> = draft.blocks.iter().map(|b| b.text()).collect();
+        assert_eq!(texts, ["How was Friday?", ""]);
+        assert_eq!(
+            draft.blocks[0].kind,
+            BlockKind::Heading {
+                level: HeadingLevel::H2
+            }
+        );
+        assert_eq!(draft.blocks[1].kind, BlockKind::Todo { checked: false });
+        // Peeking again, and at other days, still stores nothing and tells nobody of a change.
+        peek(&mut f.core, "2026-11-27");
+        peek(&mut f.core, "2026-12-01");
+        assert_eq!(f.core.pages().unwrap(), before);
+        assert!(entries(&mut f.core, "2026-11-27").is_empty());
+        assert_eq!(settings(&mut f.core).journal_parent, None);
+        assert!(
+            !f.events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e, Event::PagesChanged { .. })),
+            "a peek changed the page tree"
+        );
+
+        // A day that has an entry answers with it, and no draft.
+        let (entry, _) = open_day(&mut f.core, "2026-11-28");
+        let (page, draft) = peek(&mut f.core, "2026-11-28");
+        assert_eq!(page.map(|p| p.id), Some(entry.id));
+        assert!(draft.is_none());
+    }
+
+    /// The UI's first change makes the entry, once: from the template, with the draft's blocks
+    /// in the draft's order, so the change lands where it was made.
+    #[test]
+    fn the_first_edit_makes_one_entry_from_the_template() {
+        let mut f = fixture();
+        make_template(&mut f.core);
+        let (_, draft) = peek(&mut f.core, "2026-11-26");
+        let draft = draft.unwrap();
+
+        // The first keystroke: the UI makes the entry, opens it and types into the block at
+        // the draft block's place.
+        let (entry, created) = open_day(&mut f.core, "2026-11-26");
+        assert!(created);
+        assert_eq!(entry.title, draft.title);
+        let view = open_view(&mut f.core, entry.id);
+        let shape = |blocks: &[drusite_model::Block]| -> Vec<(BlockKind, String)> {
+            blocks.iter().map(|b| (b.kind.clone(), b.text())).collect()
+        };
+        assert_eq!(shape(&view.blocks), shape(&draft.blocks));
+        let todo = view.blocks[1].id;
+        f.core
+            .handle(Command::Edit {
+                page: entry.id,
+                edits: vec![Edit::InsertText {
+                    block: todo,
+                    pos: 0,
+                    text: "Walk".into(),
+                }],
+            })
+            .unwrap();
+
+        // Later changes, and opening the day again, find that entry: still only the one.
+        let (again, created) = open_day(&mut f.core, "2026-11-26");
+        assert!(!created);
+        assert_eq!(again.id, entry.id);
+        set_mood(&mut f.core, entry.id, 4.0);
+        let (page, draft) = peek(&mut f.core, "2026-11-26");
+        assert_eq!(page.map(|p| p.id), Some(entry.id));
+        assert!(draft.is_none());
+        assert_eq!(entries(&mut f.core, "2026-11-26").len(), 1);
+        let texts: Vec<_> = open_view(&mut f.core, entry.id)
+            .blocks
+            .iter()
+            .map(|b| b.text())
+            .collect();
+        assert_eq!(texts, ["How was Thursday?", "Walk"]);
     }
 
     #[test]
@@ -791,6 +939,16 @@ mod tests {
             serde_json::from_str::<Command>(r#"{"type":"openJournalDay","date":"2026-2-30"}"#)
                 .is_err()
         );
+        let Response::JournalPeek { page, draft } = call(
+            &mut f.core,
+            r#"{"type":"peekJournalDay","date":"2026-11-27"}"#,
+        ) else {
+            panic!()
+        };
+        assert!(page.is_none());
+        let json = serde_json::to_value(draft.unwrap()).unwrap();
+        assert_eq!(json["title"], "Friday, 27 November 2026");
+        assert_eq!(json["blocks"].as_array().map(Vec::len), Some(1));
     }
 
     #[test]

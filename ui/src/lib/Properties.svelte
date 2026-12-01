@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import type { CoreClient } from "../core/client";
-  import type { PageInfo, PropertyValue } from "../core/types";
+  import type { PageId, PageInfo, PropertyValue } from "../core/types";
   import { dateOf, dayTitle } from "../journal/dates";
   import { DATE, MOOD, moodOf } from "../journal/mood";
   import type { IconName } from "./icons/icons";
@@ -14,12 +14,15 @@
     page,
     onerror,
     headOnly = false,
+    ensure,
   }: {
     client: CoreClient;
     page: PageInfo;
     onerror: (e: unknown) => void;
     /** Only a journal entry's date and mood: a row's other properties are its columns. */
     headOnly?: boolean;
+    /** The page's ID, making it first: a journal day not written in yet has none. */
+    ensure?: () => Promise<PageId>;
   } = $props();
 
   const journal = $derived(page.kind === "journal");
@@ -33,7 +36,7 @@
 
   async function set(n: string, value: PropertyValue | null) {
     try {
-      await client.setProperty(page.id, n, value);
+      await client.setProperty(ensure ? await ensure() : page.id, n, value);
     } catch (e) {
       onerror(e);
     }

@@ -3,21 +3,122 @@
 // The journal: today's entry, its mood, the Journals screen, the filter block and the
 // settings, on the in-memory core.
 
-import { expect, test } from "@playwright/test";
+import { type Page, expect, test } from "@playwright/test";
 
 import { dayTitle, today } from "../src/journal/dates";
 import { choose, openApp, openSettings } from "./helpers";
 
-test("Today opens one entry per day, under the Journal page", async ({ page }) => {
+/** The journal entries the core holds: their titles and text. */
+async function entries(page: Page): Promise<{ title: string; text: string }[]> {
+  return page.evaluate(async () => {
+    const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+    const r = await core.handle({ type: "listPages" });
+    if (r.type !== "pages") return [];
+    return Promise.all(
+      r.pages
+        .filter((p) => p.kind === "journal")
+        .map(async (p) => ({
+          title: p.title,
+          text: (await core.blocks(p.id)).map((b) => b.spans.map((s) => s.text).join("")).join("\n"),
+        })),
+    );
+  });
+}
+
+test("Today opens ready to write, and the first keystroke makes its one entry", async ({ page }) => {
   await openApp(page);
+  await page.getByLabel("Page title").fill("Notes");
   const title = dayTitle(today());
-  await page.getByRole("button", { name: "Today", exact: true }).click();
-  await expect(page.getByLabel("Page title")).toHaveValue(title);
+  const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+  const todayRow = sidebar.getByRole("button", { name: "Today", exact: true });
   const tree = page.locator(".sidebar .tree");
+  await todayRow.click();
+  // The day, ready to write: its date as the title, the mood picker, the editor. No dialog.
+  await expect(page.getByLabel("Page title")).toHaveValue(title);
+  await expect(page.getByRole("radio", { name: "Good" })).toBeVisible();
+  await expect(page.locator(".editor")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(todayRow).toHaveClass(/current/);
+  // ...with nothing stored: no entry, no Journal page.
+  await expect(tree.getByText("Journal", { exact: true })).toHaveCount(0);
+  expect(await entries(page)).toEqual([]);
+
+  // Left without a change, it leaves nothing behind.
+  await page.getByRole("treeitem", { name: "Notes" }).click();
+  await expect(page.getByLabel("Page title")).toHaveValue("Notes");
+  expect(await entries(page)).toEqual([]);
+  await expect(tree.getByText("Journal", { exact: true })).toHaveCount(0);
+
+  // The first keystroke makes the entry, and everything typed lands in it.
+  await todayRow.click();
+  await expect(page.getByLabel("Page title")).toHaveValue(title);
+  await page.locator(".editor").click();
+  await page.keyboard.type("Slept well");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Long walk");
   await expect(tree.getByText("Journal", { exact: true })).toBeVisible();
-  // A second press opens the same entry instead of making another.
-  await page.getByRole("button", { name: "Today", exact: true }).click();
   await expect(tree.getByText(title)).toHaveCount(1);
+  await expect.poll(() => entries(page)).toEqual([{ title, text: "Slept well\nLong walk" }]);
+  await expect(todayRow).toHaveClass(/current/);
+
+  // Today again opens that entry instead of making another.
+  await page.getByRole("treeitem", { name: "Notes" }).click();
+  await todayRow.click();
+  await expect(page.locator(".editor")).toContainText("Slept wellLong walk");
+  await expect(tree.getByText(title)).toHaveCount(1);
+  expect(await entries(page)).toHaveLength(1);
+});
+
+test("a calendar day opens ready to write, with the template; the mood picker makes the entry", async ({ page }) => {
+  await openApp(page);
+  // A template with a heading, as a person might set one up.
+  await page.keyboard.type("How was {{weekday}}?");
+  await page.getByLabel("Page title").fill("Template");
+  const sheet = await openSettings(page, "Journal");
+  await choose(page, sheet.getByLabel("New entries start from"), "Template");
+  await sheet.getByRole("button", { name: "Close" }).click();
+  // Today's entry, written in, so the journal and its calendar exist.
+  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await page.getByRole("radio", { name: "Okay" }).click();
+  await expect.poll(async () => (await entries(page)).length).toBe(1);
+
+  const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+  await sidebar.getByRole("button", { name: "Journals", exact: true }).click();
+  const views = page.getByRole("region", { name: "Journals" });
+  // An earlier day: the 1st, or the day before when today is the 1st (last month's page).
+  const now = new Date();
+  const lastMonth = now.getDate() === 1;
+  const other = new Date(now.getFullYear(), now.getMonth(), lastMonth ? 0 : 1);
+  const iso = `${other.getFullYear()}-${String(other.getMonth() + 1).padStart(2, "0")}-${String(other.getDate()).padStart(2, "0")}`;
+  const label = other.toLocaleDateString(undefined, { dateStyle: "full" });
+  const pick = async () => {
+    if (lastMonth) await views.getByRole("button", { name: "Previous month" }).click();
+    await views.getByRole("button", { name: label, exact: true }).click();
+  };
+  await pick();
+
+  // The day with the template's content as it will be, and nothing stored.
+  const weekday = dayTitle(iso).split(",")[0];
+  await expect(page.getByLabel("Page title")).toHaveValue(dayTitle(iso));
+  await expect(page.locator(".editor")).toContainText(`How was ${weekday}?`);
+  expect(await entries(page)).toHaveLength(1);
+
+  // Browsing on stores nothing either.
+  await sidebar.getByRole("button", { name: "Journals", exact: true }).click();
+  await pick();
+  await expect(page.getByLabel("Page title")).toHaveValue(dayTitle(iso));
+  expect(await entries(page)).toHaveLength(1);
+
+  // A mood is a change: it makes the entry from the template, and the mood is on it.
+  await page.getByRole("radio", { name: "Great" }).click();
+  await expect(page.getByRole("radio", { name: "Great" })).toHaveAttribute("aria-checked", "true");
+  await expect
+    .poll(async () => (await entries(page)).find((e) => e.title === dayTitle(iso))?.text)
+    .toBe(`How was ${weekday}?`);
+  expect(await entries(page)).toHaveLength(2);
+  await sidebar.getByRole("button", { name: "Journals", exact: true }).click();
+  if (lastMonth) await views.getByRole("button", { name: "Previous month" }).click();
+  await expect(views.getByRole("button", { name: `${label}, has an entry, Great` })).toBeVisible();
 });
 
 test("a mood is picked, changed and cleared", async ({ page }) => {
@@ -96,6 +197,8 @@ test("settings: a template fills new entries, and weeks can start on Sunday", as
   await page.getByRole("button", { name: "Today", exact: true }).click();
   const weekday = dayTitle(today()).split(",")[0];
   await expect(page.locator(".editor")).toContainText(`How was ${weekday}?`);
+  // Written in, the day has its entry, and the journal its screen.
+  await page.getByRole("radio", { name: "Okay" }).click();
   await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Journals", exact: true }).click();
   await expect(page.locator(".jv-calendar th").first()).toHaveText("Sun");
 });
@@ -103,6 +206,7 @@ test("settings: a template fills new entries, and weeks can start on Sunday", as
 test("Journals is a screen of its own, and the Journal page is an ordinary page", async ({ page }) => {
   await openApp(page);
   await page.getByRole("button", { name: "Today", exact: true }).click();
+  await page.getByRole("radio", { name: "Okay" }).click();
   const sidebar = page.getByRole("complementary", { name: "Sidebar" });
   const journals = sidebar.getByRole("button", { name: "Journals", exact: true });
   const todayRow = sidebar.getByRole("button", { name: "Today", exact: true });

@@ -95,6 +95,21 @@ export function findBlock(doc: Node, id: string): number | null {
   return null;
 }
 
+/**
+ * Makes the page a draft stands for (a journal day not written in yet): its ID, and its view
+ * as the core made it.
+ */
+export type Materialize = () => Promise<PageView>;
+
+/** Whether two lists of blocks show the same thing: kinds, indents and text, in order. */
+function sameShape(a: Block[], b: Block[]): boolean {
+  const text = (x: Block) => x.spans.map((s) => s.text).join("");
+  return (
+    a.length === b.length &&
+    a.every((x, i) => JSON.stringify(x.kind) === JSON.stringify(b[i]!.kind) && x.indent === b[i]!.indent && text(x) === text(b[i]!))
+  );
+}
+
 /** The binding for one open page. */
 export class PageSync {
   private queue: LocalEdit[] = [];
@@ -103,12 +118,62 @@ export class PageSync {
   private view: EditorView | null = null;
   /** The number of edits sent to the core, for tests and diagnostics. */
   sent = 0;
+  /** The page, once it exists: a draft's is made by the first edit (`materialize`). */
+  page: string;
+  private making: Promise<string> | null = null;
 
+  /**
+   * A draft (`materialize` given) is a page that doesn't exist yet, shown from `blocks`. The
+   * first change makes it: the page made has the same blocks under its own IDs, which take
+   * the draft's place, so the change lands where it was made.
+   */
   constructor(
     private readonly client: CoreClient,
-    readonly page: string,
+    page: string,
     private readonly onError: (error: unknown) => void = (e) => console.error(e),
-  ) {}
+    private materialize: Materialize | null = null,
+    private readonly blocks: Block[] = [],
+  ) {
+    this.page = page;
+  }
+
+  /** The page's ID, making the page first if it's a draft. */
+  ready(): Promise<string> {
+    if (!this.materialize) return Promise.resolve(this.page);
+    this.making ??= this.make(this.materialize);
+    return this.making;
+  }
+
+  private async make(materialize: Materialize): Promise<string> {
+    let made: PageView;
+    try {
+      made = await materialize();
+    } catch (error) {
+      this.making = null;
+      throw error;
+    }
+    this.page = made.id;
+    this.materialize = null;
+    if (sameShape(this.blocks, made.blocks)) {
+      this.blocks.forEach((b, i) => this.alias.set(b.id, made.blocks[i]!.id));
+      // The editor's blocks take the page's IDs.
+      const view = this.view;
+      if (view) {
+        const tr = view.state.tr;
+        for (const [draft, real] of this.alias) {
+          const pos = findBlock(tr.doc, draft);
+          if (pos !== null) tr.setNodeAttribute(pos, "id", real);
+        }
+        if (tr.docChanged) view.dispatch(tr.setMeta(FROM_CORE, true).setMeta("addToHistory", false));
+      }
+    } else {
+      // Not what the draft showed (another device wrote the day first): show the page as it
+      // is. What was typed into the draft can't be placed in it, so it goes.
+      this.queue = [];
+      this.replace(made.blocks);
+    }
+    return made.id;
+  }
 
   attach(view: EditorView): void {
     this.view = view;
@@ -157,6 +222,15 @@ export class PageSync {
   }
 
   private async send(): Promise<void> {
+    if (this.materialize) {
+      try {
+        await this.ready();
+      } catch (error) {
+        this.queue = [];
+        this.onError(error);
+        return;
+      }
+    }
     while (this.queue.length > 0) {
       // A batch ends before the first edit that needs a block this batch creates.
       const creating = new Set<string>();
@@ -226,6 +300,8 @@ export class PageSync {
   async reload(view?: PageView): Promise<void> {
     for (;;) {
       await this.flush();
+      // A draft has nothing in the core to reload from.
+      if (this.materialize) return;
       let fresh = view;
       const sent = this.sent;
       if (!fresh) {

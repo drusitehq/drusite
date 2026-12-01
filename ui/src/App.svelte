@@ -4,7 +4,7 @@
 
   import mark from "./assets/mark-64.png";
   import type { CoreClient } from "./core/client";
-  import type { AccountStatus, BlockId, PageId, PageInfo, SearchHit, Section, Settings, WorkspaceInfo } from "./core/types";
+  import type { AccountStatus, BlockId, JournalDraft, PageId, PageInfo, SearchHit, Section, Settings, WorkspaceInfo } from "./core/types";
   import { setAttachmentClient } from "./editor/attachments";
   import { setQueryHost } from "./editor/query";
   import { today } from "./journal/dates";
@@ -53,6 +53,14 @@
   const AGENDA = "agenda";
   /** The Journals screen's place in the history, which otherwise holds page ids. */
   const JOURNALS = "journals";
+  /**
+   * A journal day with no entry, open and ready to write: the date as the title, the
+   * template's content. Nothing is stored until the first change makes the entry (`page`);
+   * left without one, the day leaves nothing behind. Like the Journals screen, `current` stays
+   * the page that was open until then. In the history as `day:` and its date.
+   */
+  let day = $state<{ date: string; draft: JournalDraft; page: PageId | null } | null>(null);
+  const DAY = "day:";
   let error = $state<string | null>(null);
   let readySent = false;
   let account = $state<AccountStatus>({ server: null, email: null, phase: "signedOut", message: null, serverVersion: null });
@@ -289,7 +297,7 @@
             return;
           }
         }
-        if (gone || (current === null && loaded && making === 0)) {
+        if (gone || (current === null && loaded && making === 0 && !day)) {
           const first = pages[0];
           if (first) select(first.id, "replace");
           else if (gone) select(null);
@@ -305,6 +313,7 @@
         if (current) localStorage.setItem(`${LAST}.${currentWorkspace?.id ?? ""}`, current);
         reopen = localStorage.getItem(`${LAST}.${event.workspace}`);
         journals = false;
+        day = null;
         agenda = false;
         showHistory = null;
         void client.listWorkspaces().then((w) => (workspaces = w), show);
@@ -333,6 +342,7 @@
         loaded = true;
         stopHistory = startHistory(current, (id) => {
           if (id === JOURNALS) openJournals("none");
+          else if (id.startsWith(DAY)) void openDay(id.slice(DAY.length), "none");
           else if (id === AGENDA) openAgenda("none");
           else if (byId.has(id)) select(id, "none");
         });
@@ -359,6 +369,7 @@
     else if (how === "replace") replacePage(id);
     current = id;
     journals = false;
+    if (day && day.page !== id) day = null;
     agenda = false;
     drawer = false;
     if (id) localStorage.setItem(LAST, id);
@@ -369,6 +380,7 @@
   function openJournals(how: "push" | "none" = "push") {
     if (how === "push" && !journals) pushPage(JOURNALS);
     journals = true;
+    day = null;
     agenda = false;
     drawer = false;
   }
@@ -378,6 +390,7 @@
     if (how === "push" && !agenda) pushPage(AGENDA);
     agenda = true;
     journals = false;
+    day = null;
     drawer = false;
   }
 
@@ -518,18 +531,35 @@
     return items;
   }
 
-  /** Opens the journal entry for `date`, making it from the template if it's new. */
-  async function openDay(date: string) {
-    making++;
+  /**
+   * Opens the journal entry for `date`. A day without one opens ready to write, with nothing
+   * stored: its entry is made from the template on the first change (`dayCreated`).
+   */
+  async function openDay(date: string, how: "push" | "none" = "push") {
     try {
-      const { page } = await client.openJournalDay(date);
-      pages = await client.listPages();
-      select(page.id);
+      const { page, draft } = await client.peekJournalDay(date);
+      if (page) return select(page.id, how);
+      if (!draft || (day && day.date === date && day.page === null)) return;
+      if (how === "push") pushPage(DAY + date);
+      day = { date, draft, page: null };
+      journals = false;
+      agenda = false;
+      drawer = false;
     } catch (e) {
       show(e);
-    } finally {
-      making--;
     }
+  }
+
+  /** The open day's first change made its entry: it's now the open page. */
+  function dayCreated(page: PageInfo) {
+    if (!day || day.page !== null) return;
+    day.page = page.id;
+    current = page.id;
+    replacePage(page.id);
+    localStorage.setItem(LAST, page.id);
+    // Listed until the core's own list arrives (`pagesChanged`): a list read here could be
+    // older than that one, and undo the first change's mood.
+    if (!pages.some((p) => p.id === page.id)) pages = [...pages, page];
   }
 
   async function deletePage(id: PageId) {
@@ -630,14 +660,32 @@
   }
 
   const byId = $derived(new Map(pages.map((p) => [p.id, p])));
-  const info = $derived(current ? (byId.get(current) ?? null) : null);
-  /** The page on screen: none while the Journals screen is open. */
-  const shown = $derived(journals || agenda ? null : current);
+  /** The open day before its entry is made: as the entry will be listed. */
+  const dayInfo = $derived<PageInfo | null>(
+    day && day.page === null
+      ? {
+          id: "" as PageId,
+          parent: settings.journalParent,
+          title: day.draft.title,
+          children: [],
+          kind: "journal",
+          properties: [{ name: "Date", value: { type: "date", value: day.date } }],
+          published: false,
+          section: "workspace",
+          icon: null,
+          cover: null,
+          description: "",
+        }
+      : null,
+  );
+  const info = $derived(dayInfo ?? (current ? (byId.get(current) ?? null) : null));
+  /** The page on screen: none while the Journals or Upcoming events screen is open, or a day not written in yet. */
+  const shown = $derived(journals || agenda || dayInfo ? null : current);
   /**
    * One row in the sidebar is lit, the most specific place: Journals for its screen, Today for
    * today's entry, and otherwise the open page in the tree.
    */
-  const onToday = $derived(shown !== null && info?.kind === "journal" && dateOfEntry(info) === today());
+  const onToday = $derived((shown !== null || dayInfo !== null) && info?.kind === "journal" && dateOfEntry(info) === today());
   const title = $derived(info?.title ?? "");
   /** The open page's ancestors, outermost first, for the breadcrumb. */
   const trail = $derived.by(() => {
@@ -854,7 +902,7 @@
         <nav class="breadcrumb" aria-label="Breadcrumb">
           <span class="crumb current topbar-title" aria-current="page">Upcoming events</span>
         </nav>
-      {:else if current}
+      {:else if current || day}
         <nav class="breadcrumb" aria-label="Breadcrumb">
           {#each trail as p (p.id)}
             <button class="crumb" onclick={() => select(p.id)}
@@ -930,7 +978,7 @@
           <h1 class="page-title journals-title">Journals</h1>
           <JournalViews {pages} weekStart={settings.weekStart} onday={openDay} onselect={(p) => select(p.id)} />
         </article>
-      {:else if current}
+      {:else if current || day}
         {#if info && info.section !== "workspace"}
           <p class="page-access-line">
             <Icon name="lock" size={14} />{info.section === "private" ? "Only you can see this page" : "Shared with some people"}
@@ -938,15 +986,15 @@
           </p>
         {/if}
         {#if info && settings.meetingsParent && info.parent === settings.meetingsParent}
-          {#key current}<MeetingBar {client} page={current} onerror={show} />{/key}
+          {#key current}{#if current}<MeetingBar {client} page={current} onerror={show} />{/if}{/key}
         {/if}
-        {#key current}
-          {#if info?.kind === "canvas"}
+        {#key day ? DAY + day.date : current}
+          {#if !day && info?.kind === "canvas"}
             <!-- The canvas is its own chunk, loaded the first time one opens. -->
             {#await import("./lib/canvas/CanvasPage.svelte") then { default: CanvasPage }}
               <CanvasPage
                 {client}
-                page={current}
+                page={current!}
                 {title}
                 {pages}
                 {reveal}
@@ -959,11 +1007,13 @@
           {:else}
             <PageEditor
               {client}
-              page={current}
+              page={current!}
               {title}
               {info}
               {pages}
               {reveal}
+              day={day && day.page === null ? day : null}
+              oncreated={dayCreated}
               onselect={select}
               onopened={opened}
               onerror={show}

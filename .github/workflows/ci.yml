@@ -1,9 +1,13 @@
 name: CI
 
-# Runs on pull requests into main, the only way changes reach it (main is protected), so not
-# again on the push that merges one.
+# Runs on pull requests into main, the only way changes reach it (main is protected). The push
+# that merges one runs only the Windows builds, to save their Rust cache on main: a pull request's
+# own cache can't be read by any other pull request, but main's can, and on Windows a warm cache
+# turns a 30-minute build into a few minutes.
 on:
   pull_request:
+    branches: [main]
+  push:
     branches: [main]
   workflow_dispatch:
 
@@ -25,6 +29,7 @@ env:
 jobs:
   fmt:
     name: rustfmt
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,14 +66,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        # On the push to main, Windows only: see `on:` above.
+        os: ${{ fromJSON(github.event_name == 'push' && '["windows-latest"]' || '["macos-latest","ubuntu-latest","windows-latest"]') }}
+        include:
+          # The server ships only as a Linux image: it's built and tested on Linux (here and in
+          # the server job) and macOS, not on Windows, where its dependencies (aws-lc, sqlx,
+          # cedar, webauthn, OpenTelemetry: ~180 crates) were a third of the build.
+          - os: windows-latest
+            packages: --workspace --exclude drusite-server
     needs: ui-build
     runs-on: ${{ matrix.os }}
+    env:
+      PACKAGES: ${{ matrix.packages || '--workspace' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Windows links a large PDB for every test binary; line tables keep a failing test's file and
+      # line in its backtrace at a fraction of the size, which also keeps the cache small.
+      - name: Smaller debugging data (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only" >> "$GITHUB_ENV"
+      # Windows saves its cache only from main, which every pull request can restore; a pull
+      # request's own copy (2 GB+) only pushed others out of the repository's 10 GB.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ runner.os != 'Windows' || github.ref == 'refs/heads/main' }}
       # The app embeds the built UI, so it has to exist before anything compiles drusite-app.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -79,26 +103,29 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libasound2-dev xvfb dbus-x11 gnome-keyring
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - run: cargo clippy ${{ env.PACKAGES }} --all-targets --locked -- -D warnings
+      - run: cargo test ${{ env.PACKAGES }} --locked
       # The key store, with what the tests above compiled: Windows keeps the key in the Credential
       # Manager; Linux in GNOME Keyring through the Secret Service, in a D-Bus session. Without a
       # keyring, the error says what to install. (macOS's Keychain would prompt on a runner.)
+      # The same packages as above, filtered to the key store's tests: `--package
+      # tauri-plugin-drusite` alone resolves other features and rebuilt ~240 crates (11 minutes
+      # on Windows).
       - name: The key store (Linux, GNOME Keyring)
         if: runner.os == 'Linux'
         run: |
           DRUSITE_TEST_NO_KEYRING=1 DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
-            cargo test --package tauri-plugin-drusite --lib --locked keys
+            cargo test $PACKAGES --lib --locked desktop::keys
           dbus-run-session -- bash -euo pipefail -c '
             echo -n ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null
-            DRUSITE_TEST_KEYCHAIN=1 cargo test --package tauri-plugin-drusite --lib --locked keys
+            DRUSITE_TEST_KEYCHAIN=1 cargo test $PACKAGES --lib --locked desktop::keys
           '
       # Not in Git's bash: its Perl can't configure the vendored OpenSSL build.
       - name: The key store (Windows, Credential Manager)
         if: runner.os == 'Windows'
         env:
           DRUSITE_TEST_KEYCHAIN: "1"
-        run: cargo test --package tauri-plugin-drusite --lib --locked keys
+        run: cargo test ${{ env.PACKAGES }} --lib --locked desktop::keys
       # xtask is a workspace member, so the tests above built it: no release build just for this.
       - name: The TypeScript types match the Rust Core API
         if: runner.os == 'Linux'
@@ -106,6 +133,7 @@ jobs:
 
   server:
     name: server on PostgreSQL 16
+    if: github.event_name != 'push'
     # Once, on the oldest PostgreSQL Drusite supports (newer releases keep what it relies on),
     # with pgvector, plus an S3-compatible store (versitygw) and a KMS (OpenBao Transit). Images
     # are pinned by digest.
@@ -149,6 +177,7 @@ jobs:
 
   self-hosted-ai:
     name: self-hosted AI
+    if: github.event_name != 'push'
     # The self-hosted path for real: a Whisper server (Speaches, faster-whisper's tiny model)
     # and a chat model (Ollama, a small Qwen), both through the OpenAI-compatible connector. A
     # clip is spoken by espeak-ng here, then listed, checked, transcribed and summarised.
@@ -183,6 +212,7 @@ jobs:
 
   simulation:
     name: sync simulation
+    if: github.event_name != 'push'
     # Real cores through network chaos in turmoil; every edit must survive (see
     # crates/drusite-core/tests/simulation.rs). Too slow for the ordinary test run, so it's
     # ignored there and runs here. The stores go to RAM: each core's SQLCipher store syncs every
@@ -204,7 +234,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        # On the push to main, Windows only: see `on:` above.
+        os: ${{ fromJSON(github.event_name == 'push' && '["windows-latest"]' || '["macos-latest","ubuntu-latest","windows-latest"]') }}
     needs: ui-build
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -215,7 +246,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # As in the check job: Windows saves its cache only from main.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ runner.os != 'Windows' || github.ref == 'refs/heads/main' }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ui-dist
@@ -250,6 +284,7 @@ jobs:
 
   wasm:
     name: the core as WebAssembly
+    if: github.event_name != 'push'
     # The browser version: the core and its adapter built for wasm32 (clippy too), and the
     # JavaScript glue the web app loads it with, for the jobs below.
     runs-on: ubuntu-latest
@@ -394,6 +429,7 @@ jobs:
 
   supply-chain:
     name: supply chain
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

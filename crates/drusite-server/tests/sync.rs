@@ -759,3 +759,103 @@ async fn an_account_from_before_the_welcome_page_gets_none() {
     old.disconnect();
     new.disconnect();
 }
+
+impl Device {
+    /// A journal day as the app opens it: its entry, or `None` while it has none (nothing is
+    /// stored for a day only looked at).
+    fn peek_day(&self, date: &str) -> Option<PageId> {
+        match self.handle(Command::PeekJournalDay {
+            date: date.parse().unwrap(),
+        }) {
+            Response::JournalPeek { page, draft } => {
+                assert_eq!(page.is_none(), draft.is_some());
+                page.map(|p| p.id)
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The first change to a day: its entry, made if it has none. `true` if made here.
+    fn write_day(&self, date: &str) -> (PageId, bool) {
+        match self.handle(Command::OpenJournalDay {
+            date: date.parse().unwrap(),
+        }) {
+            Response::JournalDay { page, created } => (page.id, created),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The journal entries for `date`.
+    fn entries(&self, date: &str) -> Vec<PageId> {
+        let Response::Pages { pages } = self.handle(Command::ListPages) else {
+            panic!()
+        };
+        let day = drusite_model::PropertyValue::Date(date.parse().unwrap());
+        pages
+            .into_iter()
+            .filter(|p| p.kind == drusite_model::PageKind::Journal)
+            .filter(|p| {
+                p.properties
+                    .iter()
+                    .any(|x| x.name == "Date" && x.value == day)
+            })
+            .map(|p| p.id)
+            .collect()
+    }
+}
+
+/// Two devices open the same day, which has no entry; both write in it. The first change makes
+/// the entry, and the other device's first change finds it: one entry, with both devices'
+/// writing in it.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_devices_writing_a_new_day_make_one_entry() {
+    let Some(server) = common::serve(&password_server()).await else {
+        return;
+    };
+    let user = account(&server.state, "day@example.test").await;
+    let mut mac = Device::new(&server.state, user, "read write").await;
+    let notes = mac.create_page("Notes");
+    let ws = mac.workspace();
+    mac.connect(&server.url, None);
+    eventually("the Mac's workspace is on the server", || {
+        server_has_doc(&server, *ws.as_uuid())
+    })
+    .await;
+    let mut phone = Device::new(&server.state, user, "read write").await;
+    phone.connect(&server.url, Some(ws));
+    eventually("the phone has the Mac's notes", || {
+        phone.workspace() == ws && phone.text(notes).is_some()
+    })
+    .await;
+
+    // Both open the day: neither stores anything.
+    let date = "2026-11-30";
+    assert_eq!(mac.peek_day(date), None);
+    assert_eq!(phone.peek_day(date), None);
+    assert!(mac.entries(date).is_empty() && phone.entries(date).is_empty());
+
+    // The Mac's first keystroke makes the entry.
+    let (entry, created) = mac.write_day(date);
+    assert!(created);
+    mac.type_text(entry, "Rain all morning.");
+    eventually("the phone has the entry", || {
+        phone.peek_day(date) == Some(entry) && phone.text(entry).is_some()
+    })
+    .await;
+
+    // The phone's first keystroke, in the day it had open, lands in that same entry.
+    let (found, created) = phone.write_day(date);
+    assert!(!created);
+    assert_eq!(found, entry);
+    phone.type_text(entry, " Sun after lunch.");
+    let both = |t: Option<String>| t.as_deref() == Some("Rain all morning. Sun after lunch.");
+    eventually("both have both devices' writing", || {
+        both(mac.text(entry)) && both(phone.text(entry))
+    })
+    .await;
+    assert_eq!(mac.entries(date), [entry]);
+    assert_eq!(phone.entries(date), [entry]);
+
+    mac.disconnect();
+    phone.disconnect();
+}
