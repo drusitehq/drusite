@@ -3440,3 +3440,144 @@ async fn an_encrypted_first_workspace_keeps_its_welcome_page_sealed() {
     mac.disconnect();
     phone.disconnect();
 }
+
+/// The tools added in 1.3 (pages' places, looks and properties, parts of pages, a database's
+/// schema and views, the trash, canvases) through a token in an encrypted workspace: the Mac
+/// opens what the agent did, and the server never holds any of it readable.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_token_uses_every_kind_of_tool_in_an_encrypted_workspace() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let sam = account(&server.state, "sam@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Garden".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let plans = mac.create_page("Garden plans");
+    mac.type_text(plans, "plant the zucchini-7f3a");
+    let beds = mac.create_page("Beds");
+    mac.connect(None);
+    eventually_db("the pages on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM documents WHERE id = ANY($1)")
+                .bind(vec![*plans.as_uuid(), *beds.as_uuid()])
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                == 2
+        }
+    })
+    .await;
+    let Response::AgentTokenMade { token, body } = mac.handle(Command::MakeAgentToken {
+        workspaces: vec![ws.to_string()],
+    }) else {
+        panic!("no token");
+    };
+    let mut body: Value = serde_json::from_str(&body).unwrap();
+    body["name"] = json!("Hermes");
+    body["days"] = json!(30);
+    body["write"] = json!(true);
+    body["delete"] = json!(true);
+    body["workspaces"] = json!([ws.to_string()]);
+    mac.ok("POST", "api/v1/agent-tokens", Some(body)).await;
+    let mcp = Mcp {
+        url: server.url.join("mcp").unwrap(),
+        token: token.0.clone(),
+    };
+    let id_in = |said: &str| -> PageId {
+        said.split("(page ")
+            .nth(1)
+            .unwrap()
+            .split([')', ','])
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+
+    // A page's look, place and one property.
+    let p = plans.to_string();
+    mcp.ok("set_page_icon", json!({ "page": p, "icon": "🌱" })).await;
+    mcp.ok("set_page_cover", json!({ "page": p, "cover": "moss", "position": 30 })).await;
+    mcp.ok("set_page_description", json!({ "page": p, "description": "Where everything grows-d41e" }))
+        .await;
+    mcp.ok("set_page_property", json!({ "page": p, "name": "Season", "value": "spring-0b77" }))
+        .await;
+    mcp.ok("move_page", json!({ "page": p, "parent": beds.to_string() })).await;
+    let read = mcp.ok("read_page", json!({ "page": p })).await;
+    for want in ["drusite-icon: \"🌱\"", "drusite-cover: \"moss\"", "grows-d41e", "Season: spring-0b77"] {
+        assert!(read.contains(want), "{want}: {read}");
+    }
+
+    // Part of a page: a section under a heading, then a block after another.
+    mcp.ok("insert_blocks", json!({ "page": p, "after": "start", "markdown": "## Next steps\nold step\n## Later" }))
+        .await;
+    mcp.ok("replace_section", json!({ "page": p, "heading": "Next steps", "markdown": "- [ ] water the beds-5c1d" }))
+        .await;
+
+    // A database with its properties, a view, a row, and the row to the trash and back.
+    let db = id_in(
+        &mcp.ok(
+            "create_database",
+            json!({ "title": "Harvest", "properties": [{ "name": "Crop", "type": "select", "options": ["Zucchini", "Beans"] }, { "name": "Kilos", "type": "number" }] }),
+        )
+        .await,
+    );
+    mcp.ok("update_property", json!({ "database": db.to_string(), "property": "Crop", "add_options": ["Squash"] }))
+        .await;
+    mcp.ok("add_view", json!({ "database": db.to_string(), "name": "Heavy", "layout": "table", "filter": { "conditions": [{ "property": "Kilos", "op": "greater", "value": "2" }] } }))
+        .await;
+    let row = id_in(&mcp.ok("add_row", json!({ "database": db.to_string(), "title": "First picking", "values": { "Crop": "Squash", "Kilos": "3" } })).await);
+    let heavy = mcp.ok("query_database", json!({ "database": db.to_string(), "view": "Heavy" })).await;
+    assert!(heavy.contains("First picking") && heavy.contains("Kilos greater 2"), "{heavy}");
+    mcp.ok("delete_row", json!({ "row": row.to_string() })).await;
+    assert!(mcp.ok("list_trash", json!({})).await.contains("First picking"));
+    mcp.ok("restore_page", json!({ "page": row.to_string() })).await;
+
+    // A canvas, drawn on.
+    let canvas = id_in(&mcp.ok("create_page", json!({ "title": "Layout", "kind": "canvas" })).await);
+    mcp.ok("add_canvas_shapes", json!({ "canvas": canvas.to_string(), "shapes": [{ "kind": "note", "text": "compost-e9a0", "color": "green" }] }))
+        .await;
+    assert!(mcp.ok("read_canvas", json!({ "canvas": canvas.to_string() })).await.contains("compost-e9a0"));
+
+    // The Mac has all of it, opened with the workspace's key.
+    eventually("the agent's edits on the Mac", || {
+        let Response::Pages { pages } = mac.handle(Command::ListPages) else {
+            return false;
+        };
+        let Some(info) = pages.iter().find(|x| x.id == plans) else {
+            return false;
+        };
+        info.parent == Some(beds)
+            && info.description == "Where everything grows-d41e"
+            && matches!(&info.icon, Some(drusite_model::PageIcon::Emoji { emoji }) if emoji == "🌱")
+            && info.cover.as_ref().is_some_and(|c| c.position == 30)
+            && pages.iter().any(|x| x.id == row)
+            && mac.text(plans).is_some_and(|t| t.contains("water the beds-5c1d") && !t.contains("old step"))
+    })
+    .await;
+    assert_eq!(mac.quarantined(), 0);
+
+    // Nothing of it is readable on the server.
+    let bytes: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT data FROM document_updates UNION ALL SELECT data FROM document_snapshots",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap_or_default();
+    assert!(!bytes.is_empty());
+    for secret in ["grows-d41e", "spring-0b77", "water the beds-5c1d", "compost-e9a0", "First picking", "Squash"] {
+        assert!(
+            !bytes.iter().any(|b| b.windows(secret.len()).any(|w| w == secret.as_bytes())),
+            "{secret} is readable on the server"
+        );
+    }
+    mac.disconnect();
+}

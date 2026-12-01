@@ -438,14 +438,18 @@ async fn read_only_agents_and_the_journal_are_refused() {
     .unwrap_err();
     assert!(matches!(err, ToolError::NotFound(_)), "{err}");
 
-    // Nothing deletes for good: the one tool named so moves pages to the trash, and says it's
-    // destructive.
+    // Nothing deletes for good: the tools that take things out say they're destructive, and the
+    // ones for pages and rows move them to the trash.
     for t in drusite_mcp::TOOLS
         .iter()
         .filter(|t| t.name.contains("delete"))
     {
-        assert_eq!(t.name, "delete_page");
-        assert!(t.destructive && !t.read_only);
+        assert!(t.destructive && !t.read_only, "{}", t.name);
+        if matches!(t.name, "delete_page" | "delete_row") {
+            assert!(t.description.contains("trash"), "{}", t.name);
+        } else {
+            assert!(t.description.contains("undo"), "{}", t.name);
+        }
     }
 }
 
@@ -736,4 +740,848 @@ async fn update_row_sets_the_title_column() {
     .await
     .unwrap();
     assert!(same.contains("Nothing changed"), "{same}");
+}
+
+fn agent_with(write: bool, journal: bool, delete: bool) -> Agent {
+    let mut a = agent(write, journal);
+    a.access.delete = delete;
+    a
+}
+
+/// A block's reference, as read_page shows it.
+fn block_ref(notes: &Memory, page: PageId, text: &str) -> String {
+    let pages = notes.pages.lock().unwrap();
+    let b = pages[&page]
+        .blocks()
+        .unwrap()
+        .into_iter()
+        .find(|b| b.text() == text)
+        .unwrap();
+    format!("^{}", encode_block_id(b.id))
+}
+
+fn node(notes: &Memory, page: PageId) -> drusite_crdt::PageNode {
+    notes
+        .ws
+        .lock()
+        .unwrap()
+        .pages()
+        .unwrap()
+        .into_iter()
+        .find(|n| n.id == page)
+        .unwrap()
+}
+
+#[tokio::test]
+async fn every_tool_has_a_unique_name_and_an_object_schema() {
+    let mut names = std::collections::HashSet::new();
+    for t in drusite_mcp::TOOLS {
+        assert!(names.insert(t.name), "{} twice", t.name);
+        let schema = (t.schema)();
+        assert_eq!(
+            schema.get("type").and_then(|v| v.as_str()),
+            Some("object"),
+            "{}",
+            t.name
+        );
+        assert!(
+            !t.description.is_empty() && !t.title.is_empty(),
+            "{}",
+            t.name
+        );
+    }
+    // The tools 1.2 had keep their names.
+    for old in [
+        "list_workspaces",
+        "list_pages",
+        "read_page",
+        "read_journal",
+        "search",
+        "create_page",
+        "append_to_page",
+        "update_page",
+        "publish_page",
+        "delete_page",
+        "query_database",
+        "add_row",
+        "update_row",
+        "create_database",
+    ] {
+        assert!(names.contains(old), "{old} is gone");
+    }
+    assert_eq!(names.len(), 40);
+}
+
+#[tokio::test]
+async fn pages_are_renamed_moved_and_duplicated() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let home = notes.add(None, "Home", &["Rooms"]);
+    let trip = notes.add(None, "Trip", &["Day one", "Day two"]);
+    let sub = notes.add(Some(trip), "Packing", &["Boots"]);
+
+    run(
+        &notes,
+        &a,
+        "rename_page",
+        json!({ "page": trip.to_string(), "title": "Alps trip" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(node(&notes, trip).title, "Alps trip");
+
+    // Under Home, its subpage with it; never under itself.
+    let said = run(
+        &notes,
+        &a,
+        "move_page",
+        json!({ "page": trip.to_string(), "parent": home.to_string() }),
+    )
+    .await
+    .unwrap();
+    assert!(said.contains("under “Home”"), "{said}");
+    assert_eq!(node(&notes, trip).parent, Some(home));
+    assert_eq!(node(&notes, sub).parent, Some(trip));
+    let e = run(
+        &notes,
+        &a,
+        "move_page",
+        json!({ "page": trip.to_string(), "parent": sub.to_string() }),
+    )
+    .await
+    .unwrap_err();
+    assert!(e.to_string().contains("can't go under itself"), "{e}");
+    run(
+        &notes,
+        &a,
+        "move_page",
+        json!({ "page": trip.to_string(), "index": 0 }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(notes.ws.lock().unwrap().roots()[0], trip);
+
+    // A copy with its content, icon and subpages, beside the original.
+    run(
+        &notes,
+        &a,
+        "set_page_icon",
+        json!({ "page": trip.to_string(), "icon": "🏔️" }),
+    )
+    .await
+    .unwrap();
+    let said = run(
+        &notes,
+        &a,
+        "duplicate_page",
+        json!({ "page": trip.to_string(), "include_subpages": true }),
+    )
+    .await
+    .unwrap();
+    let copy: PageId = said
+        .split("(page ")
+        .nth(1)
+        .unwrap()
+        .split([',', ')'])
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(
+        said.contains("with 1 pages inside it") || said.contains("with 1 page"),
+        "{said}"
+    );
+    let c = node(&notes, copy);
+    assert_eq!(c.title, "Alps trip (copy)");
+    assert_eq!(
+        c.icon,
+        Some(drusite_model::PageIcon::Emoji {
+            emoji: "🏔️".into()
+        })
+    );
+    assert_eq!(notes.texts(copy), ["Day one", "Day two"]);
+    assert_eq!(c.children.len(), 1);
+    assert_eq!(notes.texts(c.children[0]), ["Boots"]);
+    assert_eq!(
+        notes.ws.lock().unwrap().roots()[1],
+        copy,
+        "right after the original"
+    );
+
+    // Undone, the copy goes to the trash.
+    notes.undo_last();
+    assert!(notes.ws.lock().unwrap().is_trashed(copy).unwrap());
+}
+
+#[tokio::test]
+async fn the_trash_is_listed_and_pages_come_back_only_if_allowed() {
+    let notes = Memory::new();
+    let page = notes.add(None, "Old notes", &["Keep me"]);
+    let trash = agent_with(true, false, true);
+    run(
+        &notes,
+        &trash,
+        "delete_page",
+        json!({ "page": page.to_string() }),
+    )
+    .await
+    .unwrap();
+    let listed = run(&notes, &agent(false, false), "list_trash", json!({}))
+        .await
+        .unwrap();
+    assert!(
+        listed.contains(&format!("“Old notes” (page {page})")),
+        "{listed}"
+    );
+
+    let e = run(
+        &notes,
+        &agent(true, false),
+        "restore_page",
+        json!({ "page": page.to_string() }),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(e, ToolError::Forbidden(_)), "{e}");
+    let said = run(
+        &notes,
+        &trash,
+        "restore_page",
+        json!({ "page": page.to_string() }),
+    )
+    .await
+    .unwrap();
+    assert!(said.contains("Restored “Old notes”"), "{said}");
+    assert!(!notes.ws.lock().unwrap().is_trashed(page).unwrap());
+    let e = run(
+        &notes,
+        &trash,
+        "restore_page",
+        json!({ "page": page.to_string() }),
+    )
+    .await
+    .unwrap_err();
+    assert!(e.to_string().contains("isn't in the trash"), "{e}");
+}
+
+#[tokio::test]
+async fn icon_cover_description_and_one_property_are_set_and_read() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let page = notes.add(None, "Garden", &["Tomatoes"]);
+    let p = page.to_string();
+    run(
+        &notes,
+        &a,
+        "set_page_icon",
+        json!({ "page": p, "icon": "🌱" }),
+    )
+    .await
+    .unwrap();
+    run(
+        &notes,
+        &a,
+        "set_page_cover",
+        json!({ "page": p, "cover": "moss" }),
+    )
+    .await
+    .unwrap();
+    run(
+        &notes,
+        &a,
+        "set_page_cover",
+        json!({ "page": p, "position": 20 }),
+    )
+    .await
+    .unwrap();
+    run(
+        &notes,
+        &a,
+        "set_page_description",
+        json!({ "page": p, "description": "What grows where." }),
+    )
+    .await
+    .unwrap();
+    run(
+        &notes,
+        &a,
+        "set_page_property",
+        json!({ "page": p, "name": "Planted", "value": "2026-04-01" }),
+    )
+    .await
+    .unwrap();
+    let md = run(&notes, &a, "read_page", json!({ "page": p }))
+        .await
+        .unwrap();
+    for want in [
+        "drusite-icon: \"🌱\"",
+        "drusite-cover: \"moss\"",
+        "drusite-cover-position: 20",
+        "drusite-description: \"What grows where.\"",
+        "Planted: 2026-04-01",
+    ] {
+        assert!(md.contains(want), "{want} in {md}");
+    }
+    // Sending the page back with its frontmatter keeps them, and doesn't make properties of them.
+    run(
+        &notes,
+        &a,
+        "update_page",
+        json!({ "page": p, "markdown": md }),
+    )
+    .await
+    .unwrap();
+    let n = node(&notes, page);
+    assert!(
+        n.properties.iter().all(|p| !p.name.starts_with("drusite-")),
+        "{:?}",
+        n.properties
+    );
+    assert_eq!(n.description, "What grows where.");
+
+    // A gradient that isn't one, an icon that isn't an emoji, a picture that isn't on the page.
+    for (tool, args) in [
+        ("set_page_cover", json!({ "page": p, "cover": "plaid" })),
+        (
+            "set_page_icon",
+            json!({ "page": p, "icon": "not an emoji at all, really" }),
+        ),
+        (
+            "set_page_icon",
+            json!({ "page": p, "icon": format!("drusite:file/{}", "a".repeat(64)) }),
+        ),
+    ] {
+        assert!(run(&notes, &a, tool, args).await.is_err(), "{tool}");
+    }
+
+    // Each is undone on its own.
+    run(
+        &notes,
+        &a,
+        "set_page_property",
+        json!({ "page": p, "name": "Planted", "value": null }),
+    )
+    .await
+    .unwrap();
+    assert!(node(&notes, page).properties.is_empty());
+    notes.undo_last();
+    assert_eq!(node(&notes, page).properties.len(), 1);
+}
+
+#[tokio::test]
+async fn blocks_are_inserted_replaced_and_taken_out_in_place() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let page = notes.add(
+        None,
+        "Plan",
+        &[
+            "Intro",
+            "Next steps",
+            "Call Bob",
+            "Book flights",
+            "Later",
+            "Someday",
+        ],
+    );
+    {
+        // Make "Next steps" and "Later" headings.
+        let mut pages = notes.pages.lock().unwrap();
+        let doc = pages.get_mut(&page).unwrap();
+        for b in doc.blocks().unwrap() {
+            if b.text() == "Next steps" || b.text() == "Later" {
+                doc.set_kind(
+                    b.id,
+                    &BlockKind::Heading {
+                        level: drusite_model::HeadingLevel::H2,
+                    },
+                )
+                .unwrap();
+            }
+        }
+    }
+    let p = page.to_string();
+    let intro = block_ref(&notes, page, "Intro");
+    run(
+        &notes,
+        &a,
+        "insert_blocks",
+        json!({ "page": p, "after": intro, "markdown": "Written by the agent." }),
+    )
+    .await
+    .unwrap();
+    run(
+        &notes,
+        &a,
+        "insert_blocks",
+        json!({ "page": p, "after": "start", "markdown": "# Top" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        notes.texts(page)[..3],
+        ["Top", "Intro", "Written by the agent."]
+    );
+
+    run(
+        &notes,
+        &a,
+        "replace_section",
+        json!({ "page": p, "heading": "next steps", "markdown": "- [ ] Call Bob\n- [ ] Pack" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        notes.texts(page),
+        [
+            "Top",
+            "Intro",
+            "Written by the agent.",
+            "Next steps",
+            "Call Bob",
+            "Pack",
+            "Later",
+            "Someday"
+        ]
+    );
+
+    let from = block_ref(&notes, page, "Intro");
+    let to = block_ref(&notes, page, "Written by the agent.");
+    run(
+        &notes,
+        &a,
+        "replace_blocks",
+        json!({ "page": p, "from": from, "to": to, "markdown": "One line now." }),
+    )
+    .await
+    .unwrap();
+    let top = block_ref(&notes, page, "Top");
+    run(
+        &notes,
+        &a,
+        "delete_blocks",
+        json!({ "page": p, "blocks": [top] }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        notes.texts(page),
+        [
+            "One line now.",
+            "Next steps",
+            "Call Bob",
+            "Pack",
+            "Later",
+            "Someday"
+        ]
+    );
+
+    // Undone, the block comes back; a block that isn't there is refused.
+    notes.undo_last();
+    assert_eq!(notes.texts(page)[0], "Top");
+    let e = run(
+        &notes,
+        &a,
+        "delete_blocks",
+        json!({ "page": p, "blocks": [top.clone(), "^not-a-block"] }),
+    )
+    .await
+    .unwrap_err();
+    assert!(e.to_string().contains("block reference"), "{e}");
+}
+
+#[tokio::test]
+async fn a_database_is_made_with_properties_and_its_schema_and_views_change() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let made = run(
+        &notes,
+        &a,
+        "create_database",
+        json!({
+            "title": "Reading",
+            "properties": [
+                { "name": "Author", "type": "text" },
+                { "name": "Genre", "type": "select", "options": ["Fiction", { "name": "History", "color": "brown" }] },
+                { "name": "Pages", "type": "number" },
+                { "name": "Long", "type": "formula", "expression": "prop(\"Pages\") > 400" }
+            ]
+        }),
+    )
+    .await
+    .unwrap();
+    let db = id_in(&made).to_string();
+    let row = id_in(
+        &run(&notes, &a, "add_row", json!({ "database": db, "title": "SPQR", "values": { "Genre": "History", "Pages": "600" } }))
+            .await
+            .unwrap(),
+    );
+
+    // A bad formula is refused, as the app refuses it.
+    let e = run(&notes, &a, "add_property", json!({ "database": db, "name": "Bad", "type": "formula", "expression": "prop(\"Nope\") +" }))
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("formula"), "{e}");
+
+    // Options renamed and added; the row keeps its option through a rename.
+    run(
+        &notes,
+        &a,
+        "update_property",
+        json!({
+            "database": db, "property": "Genre", "name": "Kind",
+            "rename_options": { "History": "Non-fiction" }, "add_options": ["Poetry"]
+        }),
+    )
+    .await
+    .unwrap();
+    let q = run(&notes, &a, "query_database", json!({ "database": db }))
+        .await
+        .unwrap();
+    assert!(
+        q.contains("Kind (select): Fiction | Non-fiction | Poetry"),
+        "{q}"
+    );
+    assert!(q.contains("| SPQR |"), "{q}");
+    assert!(q.contains("Non-fiction"), "{q}");
+    run(
+        &notes,
+        &a,
+        "set_row_value",
+        json!({ "row": row.to_string(), "property": "Author", "value": "Mary Beard" }),
+    )
+    .await
+    .unwrap();
+
+    // A view with a filter and a sort, changed, then taken out; the last one stays.
+    run(
+        &notes,
+        &a,
+        "add_view",
+        json!({
+            "database": db, "name": "Long reads", "layout": "list",
+            "filter": { "conditions": [{ "property": "Pages", "op": "greater", "value": "400" }] },
+            "sorts": [{ "property": "Pages", "descending": true }]
+        }),
+    )
+    .await
+    .unwrap();
+    let q = run(
+        &notes,
+        &a,
+        "query_database",
+        json!({ "database": db, "view": "Long reads" }),
+    )
+    .await
+    .unwrap();
+    assert!(q.contains("filter: Pages greater 400"), "{q}");
+    assert!(q.contains("sorted by Pages descending"), "{q}");
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Long reads", "filter": null, "group_by": "Kind" }),
+    )
+    .await
+    .unwrap();
+    let q = run(
+        &notes,
+        &a,
+        "query_database",
+        json!({ "database": db, "view": "Long reads" }),
+    )
+    .await
+    .unwrap();
+    assert!(
+        q.contains("grouped by Kind") && !q.contains("filter:"),
+        "{q}"
+    );
+    let views = |q: &str| {
+        q.lines()
+            .find(|l| l.starts_with("Views:"))
+            .unwrap()
+            .to_owned()
+    };
+    run(
+        &notes,
+        &a,
+        "delete_view",
+        json!({ "database": db, "view": "Long reads" }),
+    )
+    .await
+    .unwrap();
+    let q = run(&notes, &a, "query_database", json!({ "database": db }))
+        .await
+        .unwrap();
+    assert!(!views(&q).contains("Long reads"), "{q}");
+    let e = run(
+        &notes,
+        &a,
+        "delete_view",
+        json!({ "database": db, "view": "Table" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(e.to_string().contains("at least one view"), "{e}");
+
+    // A property taken out comes back, values and all, on undo.
+    run(
+        &notes,
+        &a,
+        "delete_property",
+        json!({ "database": db, "property": "Author" }),
+    )
+    .await
+    .unwrap();
+    let q = run(&notes, &a, "query_database", json!({ "database": db }))
+        .await
+        .unwrap();
+    assert!(!q.contains("Mary Beard"), "{q}");
+    notes.undo_last();
+    let q = run(&notes, &a, "query_database", json!({ "database": db }))
+        .await
+        .unwrap();
+    assert!(q.contains("Mary Beard"), "{q}");
+
+    // Retyped: Pages becomes text, its numbers kept as they read.
+    run(
+        &notes,
+        &a,
+        "update_property",
+        json!({ "database": db, "property": "Long", "type": "checkbox" }),
+    )
+    .await
+    .unwrap();
+    let q = run(&notes, &a, "query_database", json!({ "database": db }))
+        .await
+        .unwrap();
+    assert!(q.contains("Long (checkbox)"), "{q}");
+}
+
+#[tokio::test]
+async fn rows_go_to_the_trash_only_if_allowed() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = id_in(
+        &run(
+            &notes,
+            &a,
+            "create_database",
+            json!({ "title": "Tasks", "template": "tasks" }),
+        )
+        .await
+        .unwrap(),
+    );
+    let row = id_in(
+        &run(
+            &notes,
+            &a,
+            "add_row",
+            json!({ "database": db.to_string(), "title": "Old task" }),
+        )
+        .await
+        .unwrap(),
+    );
+    let e = run(&notes, &a, "delete_row", json!({ "row": row.to_string() }))
+        .await
+        .unwrap_err();
+    assert!(matches!(e, ToolError::Forbidden(_)), "{e}");
+    let said = run(
+        &notes,
+        &agent_with(true, false, true),
+        "delete_row",
+        json!({ "row": row.to_string() }),
+    )
+    .await
+    .unwrap();
+    assert!(
+        said.contains("Moved the row “Old task” of “Tasks” to the trash"),
+        "{said}"
+    );
+    assert!(notes.ws.lock().unwrap().is_trashed(row).unwrap());
+    let e = run(
+        &notes,
+        &agent_with(true, false, true),
+        "delete_row",
+        json!({ "row": db.to_string() }),
+    )
+    .await
+    .unwrap_err();
+    assert!(e.to_string().contains("isn't a row"), "{e}");
+}
+
+#[tokio::test]
+async fn the_journal_is_written_only_with_leave_and_from_its_template() {
+    let notes = Memory::new();
+    let journal_page = notes.add(None, "Journal", &["All my days"]);
+    let template = notes.add(None, "Day template", &["{{weekday}}: gratitude"]);
+    {
+        let mut ws = notes.ws.lock().unwrap();
+        for (k, v) in [
+            ("journal.parent", journal_page),
+            ("journal.template", template),
+        ] {
+            ws.set_setting(k, Some(drusite_crdt::SettingValue::Text(v.to_string())))
+                .unwrap();
+        }
+    }
+    let day = json!({ "date": "2026-12-01", "markdown": "Walked to the lake." });
+    let e = run(&notes, &agent(true, false), "write_journal", day.clone())
+        .await
+        .unwrap_err();
+    assert!(matches!(e, ToolError::Forbidden(_)), "{e}");
+
+    let a = agent(true, true);
+    let said = run(&notes, &a, "write_journal", day).await.unwrap();
+    let entry = id_in(&said);
+    assert_eq!(
+        notes.texts(entry),
+        ["Tuesday: gratitude", "Walked to the lake."]
+    );
+    let read = run(&notes, &a, "read_journal", json!({ "date": "2026-12-01" }))
+        .await
+        .unwrap();
+    assert!(read.contains("Walked to the lake."), "{read}");
+
+    run(
+        &notes,
+        &a,
+        "write_journal",
+        json!({ "date": "2026-12-01", "markdown": "Then soup." }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        notes.texts(entry),
+        ["Tuesday: gratitude", "Walked to the lake.", "Then soup."]
+    );
+    run(
+        &notes,
+        &a,
+        "write_journal",
+        json!({ "date": "2026-12-01", "markdown": "Only this.", "mode": "replace" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(notes.texts(entry), ["Only this."]);
+}
+
+#[tokio::test]
+async fn canvases_are_made_drawn_on_and_read() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let canvas = id_in(
+        &run(
+            &notes,
+            &a,
+            "create_page",
+            json!({ "title": "Ideas", "kind": "canvas" }),
+        )
+        .await
+        .unwrap(),
+    );
+    let c = canvas.to_string();
+    let said = run(
+        &notes,
+        &a,
+        "add_canvas_shapes",
+        json!({
+            "canvas": c,
+            "shapes": [
+                { "kind": "note", "x": 0, "y": 0, "text": "Plan", "color": "yellow" },
+                { "kind": "rect", "x": 400, "y": 0, "text": "Do" }
+            ]
+        }),
+    )
+    .await
+    .unwrap();
+    let ids: Vec<String> = said
+        .rsplit("in order: ")
+        .next()
+        .unwrap()
+        .trim_end_matches('.')
+        .split(", ")
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(ids.len(), 2);
+    run(
+        &notes,
+        &a,
+        "add_canvas_shapes",
+        json!({ "canvas": c, "shapes": [{ "kind": "connector", "from": ids[0], "to": ids[1] }] }),
+    )
+    .await
+    .unwrap();
+    run(
+        &notes,
+        &a,
+        "update_canvas_shape",
+        json!({ "canvas": c, "shape": ids[1], "text": "Done", "x": 500 }),
+    )
+    .await
+    .unwrap();
+    let read = run(&notes, &a, "read_canvas", json!({ "canvas": c }))
+        .await
+        .unwrap();
+    assert!(
+        read.contains(&format!("note {} at (0, 0), 200×200, yellow: Plan", ids[0])),
+        "{read}"
+    );
+    assert!(
+        read.contains(&format!("rect {} at (500, 0)", ids[1])),
+        "{read}"
+    );
+    assert!(
+        read.contains(&format!("from {} to {}", ids[0], ids[1])),
+        "{read}"
+    );
+    assert!(read.contains(": Done"), "{read}");
+    // read_page shows a canvas the same way.
+    assert_eq!(
+        run(&notes, &a, "read_page", json!({ "page": c }))
+            .await
+            .unwrap(),
+        read
+    );
+    run(
+        &notes,
+        &a,
+        "delete_canvas_shapes",
+        json!({ "canvas": c, "shapes": [ids[0]] }),
+    )
+    .await
+    .unwrap();
+    assert!(
+        !run(&notes, &a, "read_canvas", json!({ "canvas": c }))
+            .await
+            .unwrap()
+            .contains(": Plan")
+    );
+    notes.undo_last();
+    assert!(
+        run(&notes, &a, "read_canvas", json!({ "canvas": c }))
+            .await
+            .unwrap()
+            .contains(": Plan")
+    );
+
+    // Blocks tools aren't for a canvas; read-only agents only read.
+    let e = run(
+        &notes,
+        &a,
+        "insert_blocks",
+        json!({ "page": c, "markdown": "hi" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(e.to_string().contains("canvas"), "{e}");
+    let e = run(
+        &notes,
+        &agent(false, false),
+        "add_canvas_shapes",
+        json!({ "canvas": c, "shapes": [{ "kind": "note" }] }),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(e, ToolError::Forbidden(_)), "{e}");
 }

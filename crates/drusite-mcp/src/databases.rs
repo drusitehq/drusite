@@ -52,10 +52,20 @@ pub(crate) struct CreateDatabase {
     pub(crate) title: String,
     /// "tasks" for a task database with a board; leave it out for an empty one.
     pub(crate) template: Option<String>,
+    /// Its properties (columns), after the title: each a name and a type, with what the type
+    /// needs, as add_property takes them.
+    pub(crate) properties: Option<Vec<crate::schema::PropertySpec>>,
     /// The page to put it under; leave it out for the top level.
     pub(crate) parent: Option<String>,
     /// The workspace's ID, for a top-level database; leave it out when there is one.
     pub(crate) workspace: Option<String>,
+}
+
+/// Whether `db` is the journal's database.
+pub(crate) fn journal_database(ws: &Workspace, db: PageId) -> bool {
+    ws.settings().unwrap_or_default().into_iter().any(|(k, v)| {
+        k == "journal.parent" && v == drusite_crdt::SettingValue::Text(db.to_string())
+    })
 }
 
 /// A row's values, as frontmatter properties (none if the page isn't a row).
@@ -229,10 +239,16 @@ impl<N: Notes> Tools<'_, N> {
             .iter()
             .map(|v| format!("{} ({})", v.name, v.layout.name()))
             .collect::<Vec<_>>();
+        let how = crate::schema::describe_view(&schema, &view);
         out.push_str(&format!(
-            "\nViews: {}. Showing {}: {} of {} rows.\n",
+            "\nViews: {}. Showing {}{}: {} of {} rows.\n",
             views.join(", "),
             quote(&view.name),
+            if how.is_empty() {
+                String::new()
+            } else {
+                format!(" ({how})")
+            },
             result.shown,
             result.total
         ));
@@ -306,13 +322,45 @@ impl<N: Notes> Tools<'_, N> {
         if !at.ws.is_database(db) {
             return Err(ToolError::Invalid("that page isn't a database".to_owned()));
         }
+        // The journal's database: its rows are journal entries.
+        let journal = journal_database(&at.ws, db);
+        if journal && !self.agent.access.journal {
+            return Err(ToolError::Forbidden(
+                "journal entries are read-only to you unless the person allows it in Drusite \
+                 (Settings → Agents → Edit permissions); write_journal writes a day"
+                    .to_owned(),
+            ));
+        }
         let ws = &mut at.ws;
         let before = ws.version();
-        let mut page = ws.create_page(Some(db), a.title.trim())?;
+        let kind = if journal {
+            drusite_model::PageKind::Journal
+        } else {
+            drusite_model::PageKind::Page
+        };
+        let mut page = ws.create_page_of(Some(db), a.title.trim(), kind, &[])?;
         let id = page.id();
-        // A new row starts in its status's first to-do option, as in the app.
+        // A new row starts in its status's first to-do option, and gets its next unique ID, as
+        // in the app.
         let schema = ws.schema(db)?;
         for p in &schema.properties {
+            if matches!(p.kind, PropertyKind::UniqueId { .. }) {
+                let next = ws
+                    .rows(db)?
+                    .iter()
+                    .filter_map(|r| match ws.row(*r, &schema).ok()?.values.get(&p.id) {
+                        Some(drusite_model::database::Value::UniqueId(n)) => Some(*n),
+                        _ => None,
+                    })
+                    .max()
+                    .unwrap_or(0)
+                    + 1;
+                ws.set_value(
+                    id,
+                    &p.id,
+                    Some(&drusite_model::database::Value::UniqueId(next)),
+                )?;
+            }
             if matches!(p.kind, PropertyKind::Status)
                 && let Some(o) = p
                     .options
@@ -443,6 +491,9 @@ impl<N: Notes> Tools<'_, N> {
         let id = page.id();
         if tasks {
             tasks_template(&mut ws, id, &schema)?;
+        }
+        if let Some(props) = &a.properties {
+            crate::schema::add_properties(&mut ws, id, props)?;
         }
         let change = Change {
             created: vec![(id, page.export_snapshot()?)],

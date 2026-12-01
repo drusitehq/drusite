@@ -123,15 +123,33 @@ made there and shown once in the same dialog as a server token's. The browser ca
 
 ## What agents can do
 
+Agents can do what you can do by hand, each with a tool of its own. What changes notes needs
+an agent allowed to edit; the journal, the trash and publishing each need your leave too.
+
 | Tool | |
 |---|---|
-| `list_workspaces`, `list_pages` | See your workspaces and their page tree |
-| `read_page`, `read_journal` | Read a page, or a day's journal entry, as Markdown |
+| `list_workspaces`, `list_pages` | See your workspaces and their page tree (with icons, and which pages are databases or canvases) |
+| `read_page`, `read_journal` | Read a page, or a day's journal entry, as Markdown: its properties, icon, cover and description in the frontmatter, each block with its reference |
 | `search` | Search by words (and by meaning, where there's an embedding model) |
-| `create_page`, `append_to_page`, `update_page` | Make, add to and edit pages |
-| `delete_page` | Move a page to the trash, only if you allowed it |
-| `query_database`, `add_row`, `update_row`, `create_database` | Read databases through their views, and add or change rows by property name |
+| `create_page` | Make a page or a canvas, with an icon and a description |
+| `append_to_page`, `insert_blocks` | Add to the end of a page, or at a place in it |
+| `replace_blocks`, `replace_section`, `delete_blocks` | Change part of a page: some blocks, or what's under a heading |
+| `update_page` | Send a whole page back, edited |
+| `rename_page`, `move_page`, `duplicate_page` | Rename, move (under another page, or to the top), and copy pages |
+| `set_page_property`, `set_page_icon`, `set_page_cover`, `set_page_description` | One property, the icon, the cover (a gradient, or a picture on the page, moved up or down), the description |
+| `delete_page`, `list_trash`, `restore_page` | Move a page to the trash, see the trash, and bring a page back: only if you allowed the trash |
+| `query_database` | Read a database through one of its views (its filter, sorts and groups are said in words) |
+| `create_database` | Make a database, with its properties, or the tasks template |
+| `add_row`, `update_row`, `set_row_value`, `delete_row` | Add rows, change their values (several, or one), and move a row to the trash |
+| `add_property`, `update_property`, `delete_property` | A database's properties: add one of any type, rename it, change its type or its options, take it out |
+| `add_view`, `update_view`, `delete_view` | A database's views: table, board, calendar, list or gallery, with a filter, sorts and grouping |
+| `write_journal` | Write in a day's journal entry, made from your template if the day has none: only if you allowed the journal |
+| `read_canvas`, `add_canvas_shapes`, `update_canvas_shape`, `delete_canvas_shapes` | Read a canvas, and draw notes, shapes, connectors, frames and page cards on it |
 | `publish_page` | Publish a page, only if you allowed it |
+
+Every tool works the same in an end-to-end encrypted workspace, through a token that carries its
+key. Nothing an agent does deletes anything for good: pages and rows go to the trash, and a
+property or blocks taken out come back with Undo.
 
 ## Seeing and undoing what they did
 

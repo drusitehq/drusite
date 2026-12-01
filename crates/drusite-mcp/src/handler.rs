@@ -18,11 +18,15 @@ use rmcp::{ErrorData, RoleServer, ServerHandler};
 use crate::tools::{self, TOOLS, ToolSpec};
 use crate::{Agent, Notes, ToolError};
 
-const INSTRUCTIONS: &str = "Drusite holds the person's notes: pages in a tree, and a journal \
-    with an entry per day. Find pages with search or list_pages, and read them with read_page \
-    (Markdown; each block ends with its ID). When you add to the notes, prefer append_to_page \
-    for adding and update_page for edits, keeping the block references read_page gave you. \
-    Nothing you do deletes a page, and the person can undo any change you make.";
+const INSTRUCTIONS: &str = "Drusite holds the person's notes: pages in a tree, databases \
+    (pages whose rows are pages), canvases (whiteboards), and a journal with an entry per day. \
+    Find pages with search or list_pages, and read them with read_page (Markdown; each block \
+    ends with its ID), query_database or read_canvas. To change part of a page, prefer \
+    append_to_page, insert_blocks, replace_blocks or replace_section over sending the whole page \
+    back with update_page. A page's title, place, icon, cover, description and properties each \
+    have a tool of their own, as do a database's rows, properties and views. Nothing you do \
+    deletes a page for good: delete_page and delete_row move pages to the trash, and the person \
+    can undo any change you make.";
 
 /// Drusite's MCP server, over whatever [`Notes`] the place running it has.
 #[derive(Debug)]
