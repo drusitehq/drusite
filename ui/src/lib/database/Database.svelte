@@ -11,6 +11,9 @@
   import type { CoreClient } from "../../core/client";
   import type { PageId, PageInfo, Person, PropertyDef, RowGroup, RowView, Schema, Value, View, ViewResult } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
+  import PageIcon from "../page/PageIcon.svelte";
+  import { gradientCss } from "../page/covers";
+  import { attachmentUrl } from "../../editor/attachments";
   import CellEditor from "./CellEditor.svelte";
   import CellValue from "./CellValue.svelte";
   import { type Drop, draggable } from "./drag";
@@ -127,6 +130,9 @@
     return [...m.values()];
   });
   const databases = $derived(pages.filter((p) => p.kind === "database"));
+  const byPage = $derived(new Map(pages.map((p) => [p.id, p])));
+  /** A row's page entry: its icon and cover. */
+  const pageOf = (id: PageId) => byPage.get(id);
 
   // ---- Editing ----
   let editing = $state<{ row: RowView; prop: PropertyDef; anchor: HTMLElement } | null>(null);
@@ -306,8 +312,15 @@
   });
 </script>
 
-{#snippet title(row: RowView)}
-  <span class="row-title">{row.title || "Untitled"}</span>
+{#snippet title(row: RowView, icon = true)}
+  {#if icon && pageOf(row.id)?.icon}
+    <span class="row-named"
+      ><PageIcon icon={pageOf(row.id)?.icon} fallback={null} size={16} class="row-icon" /><span class="row-title">{row.title || "Untitled"}</span
+      ></span
+    >
+  {:else}
+    <span class="row-title">{row.title || "Untitled"}</span>
+  {/if}
 {/snippet}
 
 {#snippet props(row: RowView, compact: boolean)}
@@ -440,7 +453,7 @@
         {#each g.rows as r (r.id)}
           <li>
             <button class="db-list-row" onclick={() => onopen(r.id)}>
-              <Icon name="file-text" size={16} />{@render title(r)}<span class="db-list-props">{@render props(r, true)}</span>
+              <PageIcon icon={pageOf(r.id)?.icon} size={16} />{@render title(r, false)}<span class="db-list-props">{@render props(r, true)}</span>
             </button>
           </li>
         {/each}
@@ -452,8 +465,21 @@
       {#if grouped}<div class="db-group-head"><span class="chip tag-{g.color}">{g.label || "No value"}</span></div>{/if}
       <div class="gallery">
         {#each g.rows as r (r.id)}
+          {@const look = pageOf(r.id)}
           <div class="card gallery-card" role="button" tabindex="0" onclick={() => onopen(r.id)} onkeydown={(e) => e.key === "Enter" && onopen(r.id)}>
-            <div class="gallery-cover" aria-hidden="true"><Icon name="file-text" size={28} /></div>
+            <div
+              class="gallery-cover"
+              class:has-cover={!!look?.cover}
+              style:background={look?.cover?.image.type === "gradient" ? gradientCss(look.cover.image.name) : null}
+              aria-hidden="true"
+            >
+              {#if look?.cover?.image.type === "image"}
+                {#await attachmentUrl(look.cover.image.file.blob, look.cover.image.file.mime) then url}
+                  <img class="gallery-cover-image" src={url} alt="" style:object-position="50% {look.cover.position}%" />
+                {/await}
+              {/if}
+              {#if !look?.cover && !look?.icon}<PageIcon icon={null} size={28} />{/if}
+            </div>
             {@render title(r)}
             {@render props(r, false)}
           </div>

@@ -234,7 +234,8 @@
   color: var(--text-3);
 }
 
-.tree-caret .icon {
+.tree-caret .icon,
+.tree-caret .page-icon {
   grid-area: 1 / 1;
   transition: transform var(--dur) var(--ease-out), opacity var(--dur-fast);
 }

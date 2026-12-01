@@ -11,6 +11,7 @@
   import type { PageId, PageInfo, Shape, ShapeId, ShapeKind } from "../../core/types";
   import { attachmentUrl } from "../../editor/attachments";
   import Icon from "./CanvasIcon.svelte";
+  import PageIcon from "../page/PageIcon.svelte";
   import Menu, { type MenuItem } from "../ui/Menu.svelte";
   import type { IconName } from "../icons/icons";
   import type { CanvasIconName } from "./icons";
@@ -1435,7 +1436,7 @@
         {@const t = s.page ? pageTitle(s.page) : null}
         <div class="canvas-card" style:left="{b.x}px" style:top="{b.y}px" style:width="{b.w}px" style:height="{b.h}px">
           {#if t !== null}
-            <div class="canvas-card-title"><Icon name="file-text" size={16} /> {t || "Untitled"}</div>
+            <div class="canvas-card-title"><PageIcon icon={pages.find((p) => p.id === s.page)?.icon} size={16} /> {t || "Untitled"}</div>
             {#if camera.zoom >= 0.4}
               {#each excerpts[s.page!] ?? [] as line, i (i)}<p>{line}</p>{/each}
             {/if}
@@ -1626,7 +1627,7 @@
           picking = false;
           addPageCard(p.id, pickAt ?? toWorld(camera, { x: width / 2, y: height / 2 }));
           pickAt = null;
-        }}><Icon name="file-text" size={14} /> {p.title || "Untitled"}</button
+        }}><PageIcon icon={p.icon} kind={p.kind} size={14} /> {p.title || "Untitled"}</button
       >
     {/each}
   </div>

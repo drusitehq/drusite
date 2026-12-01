@@ -8,7 +8,10 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use drusite_model::{PageId, PageKind, Property, PropertyValue, SCHEMA_VERSION, WorkspaceId};
+use drusite_model::{
+    MAX_DESCRIPTION, PageCover, PageIcon, PageId, PageKind, Property, PropertyValue,
+    SCHEMA_VERSION, WorkspaceId,
+};
 use loro::{
     ContainerTrait, ExportMode, LoroDoc, LoroMap, LoroText, LoroTree, LoroValue, TreeID,
     TreeParentId, ValueOrContainer, VersionVector,
@@ -31,7 +34,18 @@ pub struct PageNode {
     pub kind: PageKind,
     /// In name order.
     pub properties: Vec<Property>,
+    /// Its icon, before its title wherever it's named.
+    pub icon: Option<PageIcon>,
+    /// Its cover, a banner above its title.
+    pub cover: Option<PageCover>,
+    /// A line or two under its title; empty for none.
+    pub description: String,
 }
+
+/// The tree entry keys of a page's icon and cover (each as JSON), and its description.
+const ICON: &str = "icon";
+const COVER: &str = "cover";
+const DESCRIPTION: &str = "desc";
 
 /// A page in the trash.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -589,6 +603,99 @@ impl Workspace {
         })
     }
 
+    /// A page's icon.
+    pub fn icon(&self, id: PageId) -> Result<Option<PageIcon>> {
+        self.guard.run(|| {
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
+            Ok(read_json(&meta, ICON))
+        })
+    }
+
+    /// Sets a page's icon, or takes it away (`None`). Last writer wins.
+    pub fn set_icon(&mut self, id: PageId, icon: Option<&PageIcon>) -> Result<()> {
+        if let Some(i) = icon {
+            i.check().map_err(Error::Invalid)?;
+        }
+        self.set_json(id, ICON, icon)
+    }
+
+    /// A page's cover.
+    pub fn cover(&self, id: PageId) -> Result<Option<PageCover>> {
+        self.guard.run(|| {
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
+            Ok(read_json(&meta, COVER))
+        })
+    }
+
+    /// Sets a page's cover (or moves it: a new position), or takes it away (`None`). Last writer
+    /// wins.
+    pub fn set_cover(&mut self, id: PageId, cover: Option<&PageCover>) -> Result<()> {
+        let cover = cover
+            .cloned()
+            .map(PageCover::checked)
+            .transpose()
+            .map_err(Error::Invalid)?;
+        self.set_json(id, COVER, cover.as_ref())
+    }
+
+    /// A page's description; empty for none.
+    pub fn description(&self, id: PageId) -> Result<String> {
+        self.guard.run(|| {
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
+            Ok(attrs::get_str(&meta, DESCRIPTION).unwrap_or_default())
+        })
+    }
+
+    /// Sets a page's description; empty takes it away. Kept to [`MAX_DESCRIPTION`] characters,
+    /// without control characters other than line breaks. Last writer wins.
+    pub fn set_description(&mut self, id: PageId, description: &str) -> Result<()> {
+        let clean: String = description
+            .chars()
+            .filter(|c| *c == '\n' || !c.is_control())
+            .take(MAX_DESCRIPTION)
+            .collect();
+        let clean = clean.trim();
+        self.guard.run(|| {
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
+            if attrs::get_str(&meta, DESCRIPTION).unwrap_or_default() == clean {
+                return Ok(());
+            }
+            if clean.is_empty() {
+                meta.delete(DESCRIPTION)?;
+            } else {
+                meta.insert(DESCRIPTION, clean)?;
+            }
+            self.commit_all();
+            Ok(())
+        })
+    }
+
+    /// Writes `value` as JSON at `key` of a page's entry, or deletes the key (`None`); nothing
+    /// changes when it's there already.
+    fn set_json<T: serde::Serialize>(
+        &mut self,
+        id: PageId,
+        key: &str,
+        value: Option<&T>,
+    ) -> Result<()> {
+        let json = value
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| Error::Invalid(e.to_string()))?;
+        self.guard.run(|| {
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
+            if attrs::get_str(&meta, key) == json {
+                return Ok(());
+            }
+            match &json {
+                Some(j) => meta.insert(key, j.as_str())?,
+                None => meta.delete(key)?,
+            }
+            self.commit_all();
+            Ok(())
+        })
+    }
+
     fn settings_map(&self) -> LoroMap {
         self.doc.get_map("settings")
     }
@@ -742,6 +849,9 @@ impl Workspace {
                     kind: attrs::get_str(&meta, "kind")
                         .map_or(PageKind::Page, |k| PageKind::from_name(&k)),
                     properties: read_props(&meta),
+                    icon: read_json(&meta, ICON),
+                    cover: read_json(&meta, COVER),
+                    description: attrs::get_str(&meta, DESCRIPTION).unwrap_or_default(),
                 });
             }
             Ok(out)
@@ -1360,6 +1470,12 @@ fn decode_share(value: &LoroValue) -> Option<ShareMirror> {
 }
 
 /// The key a property is stored under in its page's tree entry.
+/// A value kept as JSON at `key` of a tree entry; none if it's missing or this build can't read
+/// it.
+fn read_json<T: serde::de::DeserializeOwned>(meta: &LoroMap, key: &str) -> Option<T> {
+    serde_json::from_str(&attrs::get_str(meta, key)?).ok()
+}
+
 fn prop_key(name: &str) -> String {
     format!("{PROP_PREFIX}{name}")
 }

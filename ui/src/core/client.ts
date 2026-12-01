@@ -29,6 +29,8 @@ import type {
   UpdateCheck,
   ImportReport,
   Event,
+  PageCover,
+  PageIcon,
   PageId,
   PageInfo,
   PageQuery,
@@ -211,6 +213,18 @@ export class CoreClient {
     return (
       await this.call({ type: "createPage", parent, title }, "pageCreated")
     ).page;
+  }
+
+  async setPageIcon(page: PageId, icon: PageIcon | null): Promise<void> {
+    await this.call({ type: "setPageIcon", page, icon }, "done");
+  }
+
+  async setPageCover(page: PageId, cover: PageCover | null): Promise<void> {
+    await this.call({ type: "setPageCover", page, cover }, "done");
+  }
+
+  async setPageDescription(page: PageId, description: string): Promise<void> {
+    await this.call({ type: "setPageDescription", page, description }, "done");
   }
 
   async renamePage(page: PageId, title: string): Promise<void> {

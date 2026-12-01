@@ -15,6 +15,7 @@
   import JournalViews from "./lib/JournalViews.svelte";
   import { canvasBlocked, checkOnLaunch, setServerVersion, skip as skipUpdate } from "./lib/updates-check";
   import PageEditor from "./lib/PageEditor.svelte";
+  import PageIcon from "./lib/page/PageIcon.svelte";
   import OutlineSheet from "./lib/OutlineSheet.svelte";
   import VersionHistory from "./lib/history/VersionHistory.svelte";
   import Switcher from "./lib/workspaces/Switcher.svelte";
@@ -815,10 +816,14 @@
       {:else if current}
         <nav class="breadcrumb" aria-label="Breadcrumb">
           {#each trail as p (p.id)}
-            <button class="crumb" onclick={() => select(p.id)}>{p.title || "Untitled"}</button>
+            <button class="crumb" onclick={() => select(p.id)}
+              ><PageIcon icon={p.icon} fallback={null} size={14} class="crumb-icon" />{p.title || "Untitled"}</button
+            >
             <span class="crumb-sep" aria-hidden="true">/</span>
           {/each}
-          <span class="crumb current topbar-title" aria-current="page">{title || "Untitled"}</span>
+          <span class="crumb current topbar-title" aria-current="page"
+            ><PageIcon icon={info?.icon} fallback={null} size={14} class="crumb-icon" />{title || "Untitled"}</span
+          >
         </nav>
       {:else}
         <span class="breadcrumb"></span>

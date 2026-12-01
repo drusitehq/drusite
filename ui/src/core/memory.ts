@@ -31,6 +31,8 @@ import type {
   Edit,
   Event,
   Marks,
+  PageCover,
+  PageIcon,
   PageId,
   PageInfo,
   PageKind,
@@ -78,6 +80,9 @@ interface MemPage {
   section?: Section;
   /** A canvas's shapes, by ID. */
   shapes?: Map<ShapeId, Shape>;
+  icon?: PageIcon | null;
+  cover?: PageCover | null;
+  description?: string;
 }
 
 /** How long the trash keeps a page, as in the core. */
@@ -223,6 +228,9 @@ export class MemoryCore {
         properties: this.propertiesOf(p).sort((a, b) => (a.name < b.name ? -1 : 1)),
         published: this.shares.has(p.id),
         section: this.sectionOf(p),
+        icon: p.icon ?? null,
+        cover: p.cover ?? null,
+        description: p.description ?? "",
       });
       for (const c of p.children.filter(shown)) walk(this.page(c));
     };
@@ -702,6 +710,29 @@ export class MemoryCore {
         this.emit({ type: "pagesChanged", pages: this.info() });
         return { type: "pageCreated", page: this.info().find((p) => p.id === id)! };
       }
+      case "setPageIcon": {
+        const icon = command.icon;
+        if (icon?.type === "emoji" && (icon.emoji.trim() !== icon.emoji || [...icon.emoji].length === 0 || [...icon.emoji].length > 16))
+          fail("invalid", "an icon is one emoji");
+        if (icon?.type === "image" && !icon.file.mime.startsWith("image/")) fail("invalid", "an icon or a cover must be an image");
+        this.page(command.page).icon = icon;
+        this.workspaceChanged();
+        return { type: "done" };
+      }
+      case "setPageCover": {
+        const cover = command.cover;
+        if (cover?.image.type === "image" && !cover.image.file.mime.startsWith("image/")) fail("invalid", "an icon or a cover must be an image");
+        this.page(command.page).cover = cover && { ...cover, position: Math.min(100, Math.max(0, Math.round(cover.position))) };
+        this.workspaceChanged();
+        return { type: "done" };
+      }
+      case "setPageDescription":
+        this.page(command.page).description = command.description
+          .replace(/[\u0000-\u0009\u000b-\u001f]/g, "")
+          .slice(0, 2000)
+          .trim();
+        this.workspaceChanged();
+        return { type: "done" };
       case "renamePage":
         this.page(command.page).title = command.title;
         this.emit({ type: "pagesChanged", pages: this.info() });
