@@ -89,14 +89,21 @@ async function newLeader(id: string) {
   if (before !== null) await reopen();
 }
 
-/** Opens this tab's pages under the new owner, and has the editor show them as saved. */
+/**
+ * Opens this tab's pages under the new owner, and has the editor show them as saved. It says
+ * the page changed rather than hand over the page as opened here: the person may be typing,
+ * and what was opened can be older than that typing. The editor reads the page itself, after
+ * what's typed is in.
+ */
 async function reopen() {
   for (const [page, views] of open) {
+    let opened = false;
     for (let i = 0; i < views; i++) {
       const r = await call({ type: "openPage", page });
-      if (i === 0 && "ok" in r && r.ok.type === "opened")
-        toTab({ kind: "event", event: { type: "pageReloaded", view: r.ok.view, reason: "another tab closed" } });
+      opened ||= "ok" in r && r.ok.type === "opened";
     }
+    const patch = { upserted: [], removed: [], order: null, shapes: [], shapesRemoved: [] };
+    if (opened) toTab({ kind: "event", event: { type: "pageChanged", page, patch } });
   }
 }
 
