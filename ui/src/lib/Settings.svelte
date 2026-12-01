@@ -6,7 +6,19 @@
 <script lang="ts" module>
   import type { IconName } from "./icons/icons";
 
-  export type Section = "account" | "security" | "appearance" | "workspace" | "members" | "journal" | "markdown" | "import" | "ai" | "agents" | "about";
+  export type Section =
+    | "account"
+    | "security"
+    | "appearance"
+    | "workspace"
+    | "members"
+    | "journal"
+    | "markdown"
+    | "import"
+    | "ai"
+    | "agents"
+    | "calendars"
+    | "about";
   /** Where Settings opens: a section, or "home" (the first section on desktops, the list on phones). */
   export type Opening = Section | "home";
 
@@ -33,6 +45,7 @@
     { id: "import", label: "Import", icon: "folder-input", group: "Notes", desc: "Bring in notes from Notion, or a folder of Markdown notes." },
     { id: "ai", label: "AI", icon: "sparkles", group: "Connections", desc: "Models that answer questions about your notes." },
     { id: "agents", label: "Agents", icon: "bot", group: "Connections", desc: "Agents that work with your notes over MCP." },
+    { id: "calendars", label: "Calendars", icon: "calendar", group: "Connections", desc: "Your upcoming events, and meeting notes from them." },
     { id: "about", label: "About", icon: "info", group: "Drusite", desc: "This app's version, your server's, and updates." },
   ];
 </script>
@@ -389,6 +402,12 @@
         <Ai {client} {onerror} />
       {:else if current === "agents"}
         <Agents {client} {server} {onerror} />
+      {:else if current === "calendars"}
+        {#if server}
+          {#await import("./calendar/Calendars.svelte") then { default: Calendars }}<Calendars {client} {onerror} />{/await}
+        {:else}
+          <div class="set-group"><p class="set-desc">Sign in to a Drusite server (Account & sync) to connect your calendars.</p></div>
+        {/if}
       {:else if current === "about"}
         {#await import("./About.svelte") then { default: About }}<About {client} {account} />{/await}
       {/if}

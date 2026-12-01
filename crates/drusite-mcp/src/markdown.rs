@@ -46,6 +46,7 @@ pub(crate) fn page_to_markdown(
     title: &str,
     kind: PageKind,
     properties: &[Property],
+    extra: &str,
     blocks: &[Block],
 ) -> String {
     let front = Frontmatter {
@@ -53,7 +54,7 @@ pub(crate) fn page_to_markdown(
         kind,
         title: Some(title.to_owned()),
         properties: properties.to_vec(),
-        extra: String::new(),
+        extra: extra.to_owned(),
     };
     drusite_markdown::write(&front, blocks, &AgentResolver::new(blocks))
 }

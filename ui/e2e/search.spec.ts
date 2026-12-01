@@ -24,7 +24,9 @@ test("search finds a block on another page and opens it there", async ({ page })
   await page.keyboard.press("Enter");
   await expect(box).toBeHidden();
   await expect(page.getByLabel("Page title")).toHaveValue("Errands");
-  // The cursor is in the block that matched.
+  // The cursor is in the block that matched, once the page's document is open (on the
+  // WebAssembly core that's a few milliseconds after its title shows).
+  await expect(page.locator(".editor")).toBeFocused();
   await page.keyboard.type("» ");
   await expect(page.locator(".editor .block").nth(1)).toHaveText("» Call the plumber about the heron-shaped tap");
 });

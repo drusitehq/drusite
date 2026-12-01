@@ -13,6 +13,8 @@
   import Database from "./database/Database.svelte";
   import RowProperties from "./database/RowProperties.svelte";
   import Outline from "./Outline.svelte";
+  import PageDescription from "./page/PageDescription.svelte";
+  import PageHeader from "./page/PageHeader.svelte";
 
   let {
     client,
@@ -88,6 +90,17 @@
   }
 
   let titleInput: HTMLInputElement;
+
+  /** Add description was chosen: its field shows under the title, empty, until it loses the focus. */
+  let describing = $state(false);
+
+  /** Enter in the description goes on to the page's text, as Enter in the title does. */
+  function toBody() {
+    if (!editor) return;
+    const { view } = editor;
+    view.dispatch(view.state.tr.setSelection(TextSelection.atStart(view.state.doc)));
+    view.focus();
+  }
 
   /** Puts the cursor at the start of `block` and scrolls it into view. */
   function showBlock(block: BlockId): boolean {
@@ -207,7 +220,8 @@
   });
 </script>
 
-<article class="page" class:journal-page={info?.kind === "journal"} class:database-page={isDatabase}>
+<article class="page" class:journal-page={info?.kind === "journal"} class:database-page={isDatabase} class:has-cover={!!info?.cover}>
+  <PageHeader {client} {info} {describing} ondescribe={() => (describing = true)} {onerror} />
   <input
     bind:this={titleInput}
     class="page-title"
@@ -219,6 +233,9 @@
     onfocus={() => (typing = true)}
     onblur={() => (typing = false)}
   />
+  {#if info && (info.description || describing)}
+    <PageDescription {client} {info} focus={describing} ondone={() => (describing = false)} onenter={toBody} {onerror} />
+  {/if}
   {#if isRow}
     {#if info?.kind === "journal"}
       <!-- A journal entry in the journal's database: its date and mood, then the other columns. -->

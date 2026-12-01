@@ -5,6 +5,7 @@
   import type { CoreClient } from "../core/client";
   import type { PageInfo, SearchHit } from "../core/types";
   import Icon from "./ui/Icon.svelte";
+  import PageIcon from "./page/PageIcon.svelte";
   import Modal from "./ui/Modal.svelte";
 
   let {
@@ -94,7 +95,7 @@
         {@const place = where(hit)}
         <li id="search-hit-{i}" role="option" aria-selected={i === active}>
           <button class="search-hit" class:active={i === active} onmouseenter={() => (active = i)} onclick={() => onopen(hit)}>
-            <Icon name={byId.get(hit.page)?.kind === "journal" ? "calendar-days" : "file-text"} size={18} />
+            <PageIcon icon={byId.get(hit.page)?.icon} kind={byId.get(hit.page)?.kind ?? "page"} size={18} />
             <span class="search-text">
               <span class="search-title">{hit.title || "Untitled"}{#if place}<span class="search-where">— {place}</span>{/if}</span>
               {#if hit.block}

@@ -14,14 +14,20 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 /** Bytes, brotli-compressed: set from the first build, about a quarter above it. */
 const BUDGET = {
   wasm: 2_150_000,
-  /** Raised from 187 000 for opening links in a page (editor/links.ts), about 1.5 kB. */
-  js: 190_000,
+  /** Raised from 187 000 for opening links in a page (editor/links.ts), about 1.5 kB; from
+   *  190 000 for every page's icon, cover and description (lib/page/) and the sidebar's Upcoming
+   *  events (lib/calendar/), about 3.5 kB. Their pickers and screens load on their own. */
+  js: 197_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
   security: 14_000,
   /** Settings → Agents → Tokens (lib/security/AgentTokens.svelte), loaded only when Agents opens. */
   agents: 4_000,
+  /** The icon and cover pickers with the emoji (lib/page/), loaded when one opens. */
+  pickers: 26_000,
+  /** All upcoming events and Settings → Calendars (lib/calendar/), loaded when one opens. */
+  calendars: 8_000,
 };
 
 /** The chunks that are the canvas's, by the module each is named after. */
@@ -40,7 +46,13 @@ const SECURITY = /^(security|Security|Approvals|NewWorkspace|SafetyCodes|ServerA
 /** The agent tokens' screen, a chunk of its own. */
 const AGENTS = /^AgentTokens-[\w-]+\.js$/;
 
-const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0 };
+/** The pickers' chunk and the stubs that load each from it. */
+const PICKERS = /^(pickers|IconPicker|CoverPicker|emoji)-[\w-]+\.js$/;
+
+/** The calendar screens' chunk and their stubs. */
+const CALENDARS = /^(calendars|Agenda|Calendars)-[\w-]+\.js$/;
+
+const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0 };
 for (const path of files(root)) {
   if (/\.(br|gz)$/.test(path)) continue;
   if (!/\.(js|css|wasm|html|svg|json)$/.test(path)) continue;
@@ -52,6 +64,8 @@ for (const path of files(root)) {
   else if (CANVAS.test(path.split("/").pop())) sizes.canvas += br.length;
   else if (SECURITY.test(path.split("/").pop())) sizes.security += br.length;
   else if (AGENTS.test(path.split("/").pop())) sizes.agents += br.length;
+  else if (PICKERS.test(path.split("/").pop())) sizes.pickers += br.length;
+  else if (CALENDARS.test(path.split("/").pop())) sizes.calendars += br.length;
   else if (path.endsWith(".js")) sizes.js += br.length;
 }
 

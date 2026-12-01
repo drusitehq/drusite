@@ -5,6 +5,7 @@
   import type { PageId, PageInfo, Section } from "../core/types";
   import type { IconName } from "./icons/icons";
   import Icon from "./ui/Icon.svelte";
+  import PageIcon from "./page/PageIcon.svelte";
   import Menu, { type MenuItem } from "./ui/Menu.svelte";
 
   let {
@@ -195,7 +196,7 @@
             else expanded.add(id);
           }}
         >
-          <Icon name={iconOf(page)} class="tree-page-icon" />
+          <PageIcon icon={page.icon} kind={page.kind} fallback={iconOf(page)} class="tree-page-icon" />
           {#if kids(page).length > 0}<Icon name="chevron-right" class="tree-chevron" />{/if}
         </button>
         <span class="tree-title">{page.title || "Untitled"}</span>

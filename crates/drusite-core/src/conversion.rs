@@ -158,6 +158,18 @@ impl Core {
     /// The attachment blocks of the pages in `docs`, sealed or not.
     fn files_of(&self, docs: &[Uuid], sealed: bool) -> Result<BTreeSet<String>, ApiError> {
         let mut out = BTreeSet::new();
+        // The workspace document (or a restricted tree) carries the pages' icons and covers.
+        let entries = docs.iter().any(|d| {
+            d == self.workspace.id().as_uuid()
+                || self.workspace.tree_ids().iter().any(|t| t.as_uuid() == d)
+        });
+        if entries {
+            for (_, _, file) in crate::attachments::entry_files(&self.workspace) {
+                if file.sealed.is_some() == sealed {
+                    out.insert(file.blob);
+                }
+            }
+        }
         for doc in docs {
             let page = PageId::from_uuid(*doc);
             let blocks = match self.open.get(&page) {

@@ -13,6 +13,7 @@ pub mod app;
 pub mod ask;
 pub mod attachments;
 pub mod auth;
+pub mod calendars;
 pub mod cli;
 pub mod config;
 pub mod config_reference;

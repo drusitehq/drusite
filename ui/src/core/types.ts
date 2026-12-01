@@ -338,6 +338,20 @@ export type BridgeStatus = {
 	last: BridgeRound | null,
 };
 
+/**  A calendar event, as the app hands it to [`Command::OpenEventNote`]. */
+export type CalendarEvent = {
+	/**  The server's ID for it (its calendar's, and the occurrence's). */
+	id: string,
+	title: string,
+	/**  In the person's own time zone, as the device shows it. */
+	start: string,
+	end: string | null,
+	/**  Names, or addresses where there's no name. */
+	attendees: string[],
+	/**  A video call's address. */
+	meetingUrl: string | null,
+};
+
 /**  One cell, ready to show. */
 export type Cell = {
 	property: string,
@@ -665,6 +679,18 @@ encrypted?: boolean } |
 { type: "cancelSignIn" } | 
 /**  Signs this device out of its server. Its notes stay on the device. */
 { type: "signOut" } | 
+/**
+ *  Sets a page's icon (an emoji, or an image added with [`Command::AddAttachment`]), or takes
+ *  it away. Answered with [`Response::Done`].
+ */
+{ type: "setPageIcon"; page: PageId; icon: PageIcon | null } | 
+/**
+ *  Sets a page's cover, moves it (a new position), or takes it away. Answered with
+ *  [`Response::Done`].
+ */
+{ type: "setPageCover"; page: PageId; cover: PageCover | null } | 
+/**  Sets a page's description; empty takes it away. Answered with [`Response::Done`]. */
+{ type: "setPageDescription"; page: PageId; description: string } | 
 /**  Sets a page's property, or removes it (`value` none). */
 { type: "setProperty"; page: PageId; name: string; value: PropertyValue | null } | 
 /**
@@ -749,6 +775,12 @@ encrypted?: boolean } |
  *  `at`, with Summary, Notes and Transcript tabs. Answered with [`Response::MeetingStarted`].
  */
 { type: "startMeeting"; title: string; at: string } | 
+/**
+ *  The meeting notes for a calendar event: the meetings database's row made for it before,
+ *  or a new one (as [`Command::StartMeeting`] makes one) with the event's title, Date,
+ *  Attendees and Event. Answered with [`Response::MeetingStarted`].
+ */
+{ type: "openEventNote"; event: CalendarEvent } | 
 /**
  *  Adds a meeting's recording (base64) to the top of its Transcript tab, as an attachment.
  *  Answered with [`Response::Attachment`].
@@ -926,6 +958,16 @@ export type Cover = { type: "none" } |
 { type: "pageContent" } | 
 /**  The first image in a files property. */
 { type: "property"; property: string };
+
+/**  What a cover shows. */
+export type CoverImage = 
+/**
+ *  One of the app's own gradients, by name (`ui/src/lib/page/covers.ts`); one this build
+ *  doesn't know shows as the first.
+ */
+{ type: "gradient"; name: string } | 
+/**  An uploaded image. */
+{ type: "image"; file: PageFile };
 
 export type DateUnit = "day" | "week" | "month" | "year";
 
@@ -1251,6 +1293,34 @@ export type NotionReport = {
 /**  How a number property shows its numbers (Notion's formats). */
 export type NumberFormat = "number" | "number_with_commas" | "percent" | "dollar" | "canadian_dollar" | "australian_dollar" | "euro" | "pound" | "yen" | "ruble" | "rupee" | "won" | "yuan" | "real" | "lira" | "franc" | "hong_kong_dollar" | "new_zealand_dollar" | "krona" | "norwegian_krone" | "mexican_peso" | "rand" | "new_taiwan_dollar" | "danish_krone" | "zloty" | "baht" | "forint" | "koruna" | "shekel" | "chilean_peso" | "philippine_peso" | "dirham" | "colombian_peso" | "riyal" | "ringgit" | "leu" | "argentine_peso" | "uruguayan_peso" | "singapore_dollar";
 
+/**  A page's cover: a banner above its title. */
+export type PageCover = {
+	image: CoverImage,
+	/**
+	 *  Which part of the image shows when the banner is shorter than it, as a percentage of the
+	 *  way down: 0 its top, 50 its middle, 100 its bottom.
+	 */
+	position: number,
+};
+
+/**
+ *  A file a page shows above its title (an uploaded icon, or a cover image): an attachment of the
+ *  page's workspace, as an attachment block names one, with its key in an encrypted workspace.
+ */
+export type PageFile = {
+	/**  The attachment ID: the BLAKE3 hash of the file. */
+	blob: string,
+	mime: string,
+	/**  Its key, in an end-to-end encrypted workspace, so every device can fetch and open it. */
+	sealed?: SealedFile | null,
+};
+
+/**
+ *  A page's icon, shown before its title wherever the page is named: an emoji, or an uploaded
+ *  image.
+ */
+export type PageIcon = { type: "emoji"; emoji: string } | { type: "image"; file: PageFile };
+
 /**
  *  A page.
  * 
@@ -1271,6 +1341,12 @@ export type PageInfo = {
 	published: boolean,
 	/**  Where it shows: for everyone in the workspace, private, or shared with some people. */
 	section: Section,
+	/**  Its icon, before its title wherever it's named. */
+	icon: PageIcon | null,
+	/**  Its cover, a banner above its title. */
+	cover: PageCover | null,
+	/**  A line or two under its title; empty for none. */
+	description: string,
 };
 
 /**  What a page is for. */

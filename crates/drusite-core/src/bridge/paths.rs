@@ -141,6 +141,9 @@ mod tests {
             children: Vec::new(),
             kind: PageKind::Page,
             properties: Vec::new(),
+            icon: None,
+            cover: None,
+            description: String::new(),
         }
     }
 

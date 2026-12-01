@@ -8,7 +8,7 @@ import { TextSelection } from "prosemirror-state";
 import { Slice, Fragment } from "prosemirror-model";
 import { undo, redo } from "prosemirror-history";
 import { toggleMark } from "prosemirror-commands";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { CoreClient } from "../core/client";
 import { MemoryCore } from "../core/memory";
@@ -401,6 +401,35 @@ describe("the binding", () => {
       [{ type: "divider" }, 0, ""],
       [{ type: "code", language: "" }, 0, "a\n  b"],
     ]);
+  });
+
+  it("keeps what's typed while the page reloads", async () => {
+    // A reload (another tab took the store over, a restore) reads the page from the core. A read
+    // that answers late holds the page as it was before what's typed meanwhile; showing it would
+    // take that typing off the screen while the core keeps it.
+    const t = await setup(["hello"]);
+    const call = t.memory.transport.call.bind(t.memory.transport);
+    let answer!: () => void;
+    const held = new Promise<void>((r) => (answer = r));
+    let holding = true;
+    t.memory.transport.call = async (command) => {
+      const result = await call(command);
+      if (command.type === "openPage" && holding) {
+        holding = false;
+        await held;
+      }
+      return result;
+    };
+    cursorAt(t.editor, 0, 5);
+    type(t.editor, " there");
+    const reloading = t.editor.sync.reload();
+    await vi.waitFor(() => expect(holding).toBe(false));
+    type(t.editor, " again");
+    await t.editor.sync.flush();
+    answer();
+    await reloading;
+    await agree(t);
+    expect(t.memory.blocks(t.page).map((b) => b.spans.map((s) => s.text).join(""))).toEqual(["hello there again"]);
   });
 
   it("stays in step through 1,000 random edits", async () => {

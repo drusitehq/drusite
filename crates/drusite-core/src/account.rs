@@ -123,7 +123,9 @@ struct OAuthError {
     error_description: String,
 }
 
+/// A workspace as `GET /api/v1/workspaces` lists it (in camelCase, as all of the server's API).
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct WorkspaceInfo {
     id: WorkspaceId,
     role: String,
@@ -133,7 +135,9 @@ struct WorkspaceInfo {
     /// End-to-end encrypted (newer servers say).
     #[serde(default)]
     encrypted: bool,
-    /// Its owner lets the server's AI read pages when asked (newer servers say).
+    /// Its owner lets the server's AI read pages when asked (newer servers say). Read as
+    /// `serverAi`: read as `server_ai`, it was always missing, so every sign-in and restart noted
+    /// it as off and Ask stopped using the server.
     #[serde(default)]
     server_ai: bool,
 }
@@ -1135,6 +1139,18 @@ async fn workspace_to_join(
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn the_server_ai_choice_is_read_as_the_server_lists_it() {
+        let listed = r#"[{"id":"0193f2a0-0000-7000-8000-000000000001","role":"owner","name":"",
+            "encrypted":true,"serverAi":true}]"#;
+        let list: Vec<WorkspaceInfo> = serde_json::from_str(listed).unwrap();
+        assert!(list[0].encrypted);
+        assert!(
+            list[0].server_ai,
+            "serverAi must be read, or a restart turns it off"
+        );
+    }
 
     #[test]
     fn typed_addresses_become_base_urls() {

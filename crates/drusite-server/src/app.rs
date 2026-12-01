@@ -37,6 +37,7 @@ struct Inner {
     embedder: Option<Embedder>,
     ai: crate::ai::AiState,
     publish: crate::publish::PublicState,
+    calendars: crate::calendars::CalendarState,
 }
 
 /// Everything a request handler needs. Cheap to clone.
@@ -60,9 +61,11 @@ impl AppState {
             }
         };
         let ai = crate::ai::AiState::from_config(&config);
+        let calendars = crate::calendars::CalendarState::from_config(&config);
         Self(Arc::new(Inner {
             embedder,
             ai,
+            calendars,
             publish: crate::publish::PublicState::new(&config),
             config,
             db,
@@ -119,6 +122,11 @@ impl AppState {
     /// The AI the server offers, and what people keep in their accounts.
     pub fn ai(&self) -> &crate::ai::AiState {
         &self.0.ai
+    }
+
+    /// Calendars people connect.
+    pub fn calendars(&self) -> &crate::calendars::CalendarState {
+        &self.0.calendars
     }
 }
 
@@ -187,6 +195,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::ask::routes())
         .merge(crate::ai::routes::routes())
         .merge(crate::meetings::routes())
+        .merge(crate::calendars::routes())
         .merge(crate::mcp::routes(&state))
         .merge(crate::publish::routes())
         .merge(crate::members::routes())

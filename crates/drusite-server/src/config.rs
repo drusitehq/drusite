@@ -129,6 +129,86 @@ pub struct Config {
     pub analytics: AnalyticsConfig,
     #[serde(default)]
     pub e2ee: E2eeConfig,
+    #[serde(default)]
+    pub calendars: CalendarsConfig,
+}
+
+/// Calendars people connect, to see upcoming events and make meeting notes from them
+/// (docs/self-hosting/calendars.md). CalDAV (Nextcloud, iCloud, Fastmail…) and calendar feeds
+/// need nothing here; Google and Microsoft need an OAuth app the server's admin registers.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarsConfig {
+    /// Off: nobody can connect a calendar, and connected ones aren't read. On unless set.
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// Which addresses this server will call for CalDAV servers and calendar feeds: `public`
+    /// (the public internet only) or `any` (private addresses too: a Nextcloud on the same home
+    /// network).
+    #[serde(default)]
+    pub reach: Reach,
+    /// Google Calendar, through an OAuth client of type "Web application" whose redirect URI is
+    /// `<public_url>/api/v1/calendars/oauth/callback`.
+    pub google: Option<OAuthAppConfig>,
+    /// Outlook and Microsoft 365, through an app registration (Microsoft Entra) whose redirect
+    /// URI is `<public_url>/api/v1/calendars/oauth/callback`.
+    pub microsoft: Option<MicrosoftAppConfig>,
+}
+
+impl Default for CalendarsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            reach: Reach::default(),
+            google: None,
+            microsoft: None,
+        }
+    }
+}
+
+/// An OAuth client: its ID and secret.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OAuthAppConfig {
+    /// The OAuth client's ID, from Google Cloud's Credentials page.
+    pub client_id: String,
+    /// Its secret. Give it with `client_secret_file`.
+    pub client_secret: Secret,
+    /// Where it signs in and reads, instead of the provider's own (for tests).
+    #[serde(default)]
+    #[schemars(skip)]
+    pub endpoints: Option<CalendarEndpoints>,
+}
+
+/// A calendar provider's addresses, for tests.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarEndpoints {
+    pub authorize: String,
+    pub token: String,
+    pub api: String,
+}
+
+/// A Microsoft app registration.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MicrosoftAppConfig {
+    /// The app registration's Application (client) ID, from Microsoft Entra.
+    pub client_id: String,
+    /// Its secret. Give it with `client_secret_file`.
+    pub client_secret: Secret,
+    /// Who may sign in: `common` (personal Microsoft accounts and any organisation's), `consumers`
+    /// (personal accounts only), `organizations`, or one directory's ID. `common` unless set.
+    #[serde(default = "common")]
+    pub tenant: String,
+    /// Where it signs in and reads, instead of Microsoft's own (for tests).
+    #[serde(default)]
+    #[schemars(skip)]
+    pub endpoints: Option<CalendarEndpoints>,
+}
+
+fn common() -> String {
+    "common".to_owned()
 }
 
 /// End-to-end encrypted workspaces (docs/phase11.md).

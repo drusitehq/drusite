@@ -32,6 +32,15 @@ config: |
   [auth.passkeys]
   enabled = true
 
+  # Calendars people connect (docs/self-hosting/calendars.md). CalDAV, Nextcloud and calendar
+  # addresses need nothing here; Google and Microsoft need an OAuth app of your own.
+  # [calendars.google]
+  # client_id = "1234-abc.apps.googleusercontent.com"
+  # client_secret_file = "/run/secrets/drusite/google-client-secret"
+  # [calendars.microsoft]
+  # client_id = "00000000-0000-0000-0000-000000000000"
+  # client_secret_file = "/run/secrets/drusite/microsoft-client-secret"
+
 # A Secret, created outside the chart (by hand, External Secrets, Sealed Secrets...), whose keys
 # are mounted as files under /run/secrets/drusite/. The default config above reads
 # `database-url`, `s3-secret-access-key` and `master-key` (`drusite-server keys generate`).
