@@ -6,6 +6,7 @@
 
 import type {
   AccountAi,
+  CalendarEvent,
   AccountStatus,
   AgentAccess,
   AgentSource,
@@ -213,6 +214,11 @@ export class CoreClient {
     return (
       await this.call({ type: "createPage", parent, title }, "pageCreated")
     ).page;
+  }
+
+  /** The meeting notes for a calendar event: made the first time, the same page after. */
+  async openEventNote(event: CalendarEvent): Promise<PageInfo> {
+    return (await this.call({ type: "openEventNote", event }, "meetingStarted")).page;
   }
 
   async setPageIcon(page: PageId, icon: PageIcon | null): Promise<void> {

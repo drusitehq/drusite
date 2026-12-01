@@ -21,7 +21,7 @@ mod magic;
 pub mod mail;
 pub mod oauth;
 mod oidc;
-mod pages;
+pub(crate) mod pages;
 mod passkeys;
 pub(crate) mod password;
 mod secret;

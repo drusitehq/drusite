@@ -338,6 +338,20 @@ export type BridgeStatus = {
 	last: BridgeRound | null,
 };
 
+/**  A calendar event, as the app hands it to [`Command::OpenEventNote`]. */
+export type CalendarEvent = {
+	/**  The server's ID for it (its calendar's, and the occurrence's). */
+	id: string,
+	title: string,
+	/**  In the person's own time zone, as the device shows it. */
+	start: string,
+	end: string | null,
+	/**  Names, or addresses where there's no name. */
+	attendees: string[],
+	/**  A video call's address. */
+	meetingUrl: string | null,
+};
+
 /**  One cell, ready to show. */
 export type Cell = {
 	property: string,
@@ -761,6 +775,12 @@ encrypted?: boolean } |
  *  `at`, with Summary, Notes and Transcript tabs. Answered with [`Response::MeetingStarted`].
  */
 { type: "startMeeting"; title: string; at: string } | 
+/**
+ *  The meeting notes for a calendar event: the meetings database's row made for it before,
+ *  or a new one (as [`Command::StartMeeting`] makes one) with the event's title, Date,
+ *  Attendees and Event. Answered with [`Response::MeetingStarted`].
+ */
+{ type: "openEventNote"; event: CalendarEvent } | 
 /**
  *  Adds a meeting's recording (base64) to the top of its Transcript tab, as an attachment.
  *  Answered with [`Response::Attachment`].

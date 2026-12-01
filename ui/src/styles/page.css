@@ -806,3 +806,148 @@
   font-size: var(--text-sm);
   color: var(--text-2);
 }
+
+/* ---- Upcoming events, all of them ---- */
+
+.agenda-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.agenda-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.agenda-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.agenda-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md, 8px);
+  background: var(--danger-soft);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.agenda-problem .icon {
+  margin-top: 2px;
+  color: var(--danger);
+}
+
+.agenda-problem .link-btn {
+  margin-left: auto;
+  flex: none;
+}
+
+.agenda-empty {
+  margin-top: var(--space-8);
+}
+
+.agenda-day {
+  margin-bottom: var(--space-6);
+}
+
+.agenda-day-name {
+  margin: 0 0 var(--space-2);
+  padding-bottom: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--text-2);
+  box-shadow: 0 1px 0 var(--divider);
+}
+
+.agenda-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agenda-event {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border-radius: var(--radius-sm);
+}
+
+.agenda-event.past {
+  opacity: 0.55;
+}
+
+.agenda-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+
+.agenda-open:hover {
+  background: var(--bg-hover);
+}
+
+.agenda-time {
+  flex: none;
+  width: 72px;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.agenda-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.agenda-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-weight: var(--weight-medium);
+}
+
+.agenda-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--text-3);
+}
+
+.agenda-join {
+  flex: none;
+}
+
+@media (max-width: 700px) {
+  .agenda-time {
+    width: 60px;
+  }
+
+  /* The title on its own line, the buttons under it. */
+  .agenda-head {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .agenda-title {
+    flex-basis: 100%;
+  }
+
+  .agenda-actions {
+    margin: 0 0 var(--space-3) auto;
+  }
+}

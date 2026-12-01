@@ -888,6 +888,22 @@ export class MemoryCore {
         this.workspaceChanged();
         return { type: "meetingStarted", page: this.info().find((p) => p.id === page.id)! };
       }
+      case "openEventNote": {
+        const ev = command.event;
+        const made = this.pages.find((p) => p.trashedAt === undefined && p.properties.some((x) => x.name === "Calendar event" && x.value.type === "text" && x.value.value === ev.id));
+        if (made) return { type: "meetingStarted", page: this.info().find((p) => p.id === made.id)! };
+        const started = await this.handle({ type: "startMeeting", title: ev.title, at: ev.start });
+        if (started.type !== "meetingStarted") fail("internal", "no meeting");
+        const page = this.page(started.page.id);
+        const db = page.parent!;
+        if (!this.dbs.schema(db).properties.some((p) => p.id === "event")) this.dbs.putProperty(db, { id: "event", name: "Event", kind: { type: "text" }, options: [], position: 5, description: null });
+        this.dbs.setCell(page.id, "event", { type: "text", value: ev.meetingUrl ? `${ev.title.trim()} · ${ev.meetingUrl}` : ev.title.trim() });
+        if (ev.attendees.length) this.dbs.setCell(page.id, "attendees", { type: "text", value: ev.attendees.join(", ") });
+        this.dbs.setCell(page.id, "date", { type: "date", value: { start: ev.start, end: ev.end } });
+        page.properties.push({ name: "Calendar event", value: { type: "text", value: ev.id } });
+        this.workspaceChanged();
+        return { type: "meetingStarted", page: this.info().find((p) => p.id === page.id)! };
+      }
       case "attachMeetingRecording":
       case "attachMeetingAudio": {
         const data = command.type === "attachMeetingAudio" ? command.data : this.recordingFiles.get(command.path);

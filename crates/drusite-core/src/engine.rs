@@ -658,6 +658,9 @@ impl Core {
             Command::StartMeeting { title, at } => Ok(Response::MeetingStarted {
                 page: self.start_meeting(&title, at)?,
             }),
+            Command::OpenEventNote { event } => Ok(Response::MeetingStarted {
+                page: self.event_note(&event)?,
+            }),
             Command::AttachMeetingAudio {
                 page,
                 name,

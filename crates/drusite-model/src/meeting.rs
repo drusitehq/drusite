@@ -49,6 +49,13 @@ pub const DURATION_COLUMN: &str = "duration";
 /// Failed: and why.
 pub const STATUS_COLUMN: &str = "status";
 
+/// The calendar event a meeting is for, by its title: the column apps show it in.
+pub const EVENT_COLUMN: &str = "event";
+
+/// The page property that ties a meeting's page to its calendar event (the event's ID, as the
+/// server lists it), so opening the event again opens the same page.
+pub const EVENT_PROPERTY: &str = "Calendar event";
+
 /// A new meeting's title before the summary suggests one: `Meeting, 28 Nov 2026, 14:05`.
 pub const TITLE_PREFIX: &str = "Meeting, ";
 

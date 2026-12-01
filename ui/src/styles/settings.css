@@ -923,3 +923,62 @@ p.set-desc {
   margin: var(--space-1) 0;
   font-size: var(--text-md);
 }
+
+/* ---- Calendars ---- */
+
+.conn-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.conn-note {
+  margin-top: var(--space-2);
+}
+
+.conn-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.conn-waiting > span {
+  flex: 1 1 220px;
+}
+
+.conn-form {
+  margin-top: var(--space-3);
+}
+
+.conn-problem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--danger);
+}
+
+.conn-calendars {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conn-calendar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row);
+}
+
+.conn-calendar-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-md);
+  color: var(--text);
+}

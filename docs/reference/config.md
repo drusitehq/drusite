@@ -367,3 +367,37 @@ Environment: `DRUSITE__E2EE__<KEY>`.
 | <a id="e2ee-new-workspaces"></a>`new_workspaces` | `"ask"`, `"encrypted"`, `"standard"` | `"ask"` | What a new workspace is: `ask` (the person chooses), `encrypted` or `standard`. |
 | <a id="e2ee-server-ai"></a>`server_ai` | boolean | `true` | Whether this server's AI reads an encrypted workspace's pages when asked (Ask, search by meaning, meeting notes): one request at a time, kept for none, unless an owner turns it off for the workspace. On unless set; off means it never reads any. |
 
+## `[calendars]`
+
+Calendars people connect, to see upcoming events and make meeting notes from them (docs/self-hosting/calendars.md). CalDAV (Nextcloud, iCloud, Fastmail…) and calendar feeds need nothing here; Google and Microsoft need an OAuth app the server's admin registers.
+
+Environment: `DRUSITE__CALENDARS__<KEY>`.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| <a id="calendars-enabled"></a>`enabled` | boolean | `true` | Off: nobody can connect a calendar, and connected ones aren't read. On unless set. |
+| <a id="calendars-reach"></a>`reach` | `"public"`, `"any"` | `"public"` | Which addresses this server will call for CalDAV servers and calendar feeds: `public` (the public internet only) or `any` (private addresses too: a Nextcloud on the same home network). |
+
+## `[calendars.google]`
+
+Google Calendar, through an OAuth client of type "Web application" whose redirect URI is `<public_url>/api/v1/calendars/oauth/callback`.
+
+Environment: `DRUSITE__CALENDARS__GOOGLE__<KEY>`.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| <a id="calendars-google-client-id"></a>`client_id` | string | **required** | The OAuth client's ID, from Google Cloud's Credentials page. |
+| <a id="calendars-google-client-secret"></a>`client_secret` | string (secret) | **required** | Its secret. Give it with `client_secret_file`. |
+
+## `[calendars.microsoft]`
+
+Outlook and Microsoft 365, through an app registration (Microsoft Entra) whose redirect URI is `<public_url>/api/v1/calendars/oauth/callback`.
+
+Environment: `DRUSITE__CALENDARS__MICROSOFT__<KEY>`.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| <a id="calendars-microsoft-client-id"></a>`client_id` | string | **required** | The app registration's Application (client) ID, from Microsoft Entra. |
+| <a id="calendars-microsoft-client-secret"></a>`client_secret` | string (secret) | **required** | Its secret. Give it with `client_secret_file`. |
+| <a id="calendars-microsoft-tenant"></a>`tenant` | string | `"common"` | Who may sign in: `common` (personal Microsoft accounts and any organisation's), `consumers` (personal accounts only), `organizations`, or one directory's ID. `common` unless set. |
+

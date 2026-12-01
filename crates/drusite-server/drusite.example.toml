@@ -153,3 +153,21 @@ text_config = "simple"
 # enabled = true
 # What a new workspace is: "ask" (each person chooses), "encrypted" or "standard":
 # new_workspaces = "ask"
+
+[calendars]
+# Calendars people connect, for their upcoming events and meeting notes from them
+# (docs/self-hosting/calendars.md). Events are fetched when a device asks and never stored.
+# Off, nobody can connect one:
+# enabled = true
+# CalDAV servers and calendar addresses on private networks (a Nextcloud next to this server):
+# reach = "any"
+# Google Calendar: an OAuth client of type "Web application", redirect URI
+# <public_url>/api/v1/calendars/oauth/callback.
+# [calendars.google]
+# client_id = "1234-abc.apps.googleusercontent.com"
+# client_secret_file = "/run/secrets/drusite/google-client-secret"
+# Outlook and Microsoft 365: an app registration with the same redirect URI.
+# [calendars.microsoft]
+# client_id = "00000000-0000-0000-0000-000000000000"
+# client_secret_file = "/run/secrets/drusite/microsoft-client-secret"
+# tenant = "common"

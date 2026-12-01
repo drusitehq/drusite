@@ -10,8 +10,8 @@ use drusite_crdt::merge::apply;
 use drusite_crdt::{Page, SettingValue};
 use drusite_model::database::{DateTime, DateValue, PropertyKind, Value, View, ViewProperty};
 use drusite_model::meeting::{
-    ATTENDEES_COLUMN, DATE_COLUMN, DURATION_COLUMN, MEETINGS_PARENT_SETTING, MEETINGS_TITLE,
-    STATUS_COLUMN, TITLE_PREFIX, duration_words,
+    ATTENDEES_COLUMN, DATE_COLUMN, DURATION_COLUMN, EVENT_COLUMN, EVENT_PROPERTY,
+    MEETINGS_PARENT_SETTING, MEETINGS_TITLE, STATUS_COLUMN, TITLE_PREFIX, duration_words,
 };
 use drusite_model::{BlockKind, PageId};
 
@@ -123,6 +123,89 @@ impl Core {
         self.pages()?
             .into_iter()
             .find(|p| p.id == page.id())
+            .ok_or_else(|| ApiError::new(ErrorCode::Internal, "the meeting vanished"))
+    }
+
+    /// The meeting notes for a calendar event: the row made for it before (wherever it was
+    /// moved to in the meetings database, as long as it's not in the trash), or a new meeting
+    /// with the event's title, times, attendees and the event's own column.
+    pub(crate) fn event_note(
+        &mut self,
+        event: &crate::api::CalendarEvent,
+    ) -> Result<PageInfo, ApiError> {
+        let id = event.id.trim();
+        if id.is_empty() || id.len() > 500 {
+            return Err(bad("not a calendar event"));
+        }
+        let made = self.pages()?.into_iter().find(|p| {
+            p.properties.iter().any(|x| {
+                x.name == EVENT_PROPERTY
+                    && matches!(&x.value, drusite_model::PropertyValue::Text(t) if t == id)
+            })
+        });
+        if let Some(page) = made {
+            return Ok(page);
+        }
+        let page = self.start_meeting(&event.title, event.start)?;
+        let db = self.meetings_parent()?;
+        // Meetings databases made before 1.3 have no Event column yet.
+        let schema = self.workspace.schema(db)?;
+        if schema.property(EVENT_COLUMN).is_none() {
+            let position = schema
+                .properties
+                .iter()
+                .map(|p| p.position)
+                .fold(0.0, f64::max)
+                + 1.0;
+            let mut p = crate::database::def("Event", PropertyKind::Text, position);
+            p.id = EVENT_COLUMN.into();
+            self.workspace.put_property(db, &p)?;
+            for mut v in self.workspace.schema(db)?.views {
+                if v.layout == drusite_model::database::Layout::Table
+                    && !v.properties.iter().any(|x| x.id == EVENT_COLUMN)
+                {
+                    v.properties.push(ViewProperty {
+                        id: EVENT_COLUMN.into(),
+                        width: None,
+                    });
+                    self.workspace.put_view(db, &v)?;
+                }
+            }
+        }
+        let text = |s: &str| Value::Text(s.to_owned());
+        let event_text = match &event.meeting_url {
+            Some(u) => format!("{} · {u}", event.title.trim()),
+            None => event.title.trim().to_owned(),
+        };
+        self.workspace
+            .set_value(page.id, EVENT_COLUMN, Some(&text(&event_text)))?;
+        let names: Vec<&str> = event
+            .attendees
+            .iter()
+            .map(|a| a.trim())
+            .filter(|a| !a.is_empty())
+            .collect();
+        if !names.is_empty() {
+            self.workspace
+                .set_value(page.id, ATTENDEES_COLUMN, Some(&text(&names.join(", "))))?;
+        }
+        self.workspace.set_value(
+            page.id,
+            DATE_COLUMN,
+            Some(&Value::Date(DateValue {
+                start: event.start,
+                end: event.end.filter(|e| *e != event.start),
+            })),
+        )?;
+        self.workspace.set_property(
+            page.id,
+            EVENT_PROPERTY,
+            Some(&drusite_model::PropertyValue::Text(id.to_owned())),
+        )?;
+        self.save_workspace()?;
+        self.pages()?
+            .into_iter()
+            .find(|p| p.id == page.id)
             .ok_or_else(|| ApiError::new(ErrorCode::Internal, "the meeting vanished"))
     }
 

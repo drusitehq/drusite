@@ -96,6 +96,34 @@ pub struct AccountKeys {
 }
 
 impl AccountKeys {
+    /// Seals a secret of the account's (a calendar's sign-in) with its data key, bound to
+    /// `context` (what it is and where it belongs).
+    pub(crate) async fn seal_secret(
+        &self,
+        source: &KeySource,
+        conn: &mut PgConnection,
+        user: Uuid,
+        context: &[u8],
+        secret: &[u8],
+    ) -> Result<Vec<u8>, AccountError> {
+        let key = self.current(source, conn, user).await?;
+        Ok(key.encrypt(context, secret)?)
+    }
+
+    /// Opens what [`Self::seal_secret`] sealed, for the same context.
+    pub(crate) async fn open_secret(
+        &self,
+        source: &KeySource,
+        conn: &mut PgConnection,
+        user: Uuid,
+        context: &[u8],
+        sealed: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, AccountError> {
+        let version = crate::crypto::sealed_key_version(sealed)?;
+        let key = self.version(source, conn, user, version).await?;
+        Ok(Zeroizing::new(key.decrypt(context, sealed)?))
+    }
+
     fn cached(&self, user: Uuid, version: u32) -> Option<Arc<WorkspaceKey>> {
         self.cache
             .read()

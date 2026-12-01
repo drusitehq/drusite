@@ -53,6 +53,16 @@ export interface MemoryPages {
   setSection(page: string, section: "workspace" | "private" | "shared"): void;
 }
 
+/** A connected calendar account, as `GET /api/v1/calendars` lists it. */
+export interface CalendarAccount {
+  id: string;
+  kind: string;
+  name: string;
+  url: string | null;
+  problem: string | null;
+  calendars: { id: string; name: string; color: string | null; shown: boolean }[];
+}
+
 /** A token or signed-in agent through the server, as `GET /api/v1/agent-tokens` lists it. */
 export interface ServerAgent {
   id: string;
@@ -169,7 +179,110 @@ export class MemoryServer {
     return fail("invalid", "not found");
   }
 
+  /** Connected calendars, as `crates/drusite-server/src/calendars` keeps them. */
+  calendarAccounts: CalendarAccount[] = [];
+  /** A Google sign-in in the browser: done on the next look. */
+  private googlePending = false;
+  private nextcloudPolls = new Map<string, number>();
+
+  private calendars(method: string, path: string, body: unknown): unknown {
+    const b = (body ?? {}) as Record<string, unknown>;
+    const route = path.replace(/^api\/v1\/calendars\/?/, "").split("?")[0]!;
+    const add = (kind: string, name: string, calendars: string[]) => {
+      const a: CalendarAccount = {
+        id: id(),
+        kind,
+        name,
+        url: kind === "caldav" ? "https://cloud.example.test/remote.php/dav/" : null,
+        problem: null,
+        calendars: calendars.map((n, i) => ({ id: id(), name: n, color: ["#4f8ff7", "#e0794d", "#36a36f"][i % 3]!, shown: true })),
+      };
+      this.calendarAccounts.push(a);
+      return a;
+    };
+    if (method === "GET" && route === "") {
+      if (this.googlePending) {
+        this.googlePending = false;
+        add("google", "ada@example.test", ["Ada", "Holidays"]);
+      }
+      return { enabled: true, google: true, microsoft: false, accounts: this.calendarAccounts };
+    }
+    if (method === "GET" && route === "events") return this.calendarEvents(path);
+    if (method === "POST" && route === "caldav") {
+      if (b.password === "wrong") fail("invalid", "The server didn't accept the user name and password. With Nextcloud, use an app password (Settings → Security).");
+      return { account: add("caldav", `${String(b.username)} on ${String(b.url).replace(/^https?:\/\//, "").split("/")[0]}`, ["Work"]).id };
+    }
+    if (method === "POST" && route === "feed") {
+      if (!/^(https?|webcals?):\/\//.test(String(b.url))) fail("invalid", "That isn't a calendar's address (https://… or webcal://…).");
+      return { account: add("ics", String(b.name || "School"), [String(b.name || "School")]).id };
+    }
+    if (method === "POST" && route === "nextcloud") {
+      const flow = id();
+      this.nextcloudPolls.set(flow, 0);
+      return { flow, login: `${String(b.url).replace(/\/$/, "")}/index.php/login/v2/flow` };
+    }
+    const nc = /^nextcloud\/(.+)$/.exec(route);
+    if (method === "POST" && nc) {
+      const n = this.nextcloudPolls.get(nc[1]!);
+      if (n === undefined) fail("invalid", "That sign-in has expired; start again.");
+      if (n < 1) {
+        this.nextcloudPolls.set(nc[1]!, n + 1);
+        return { done: false };
+      }
+      this.nextcloudPolls.delete(nc[1]!);
+      return { done: true, account: add("caldav", "ada on cloud.example.test", ["Personal", "Family"]).id };
+    }
+    const oauth = /^oauth\/(google|microsoft)$/.exec(route);
+    if (method === "POST" && oauth) {
+      if (oauth[1] === "microsoft") fail("unsupported", "This server isn't set up for Outlook and Microsoft 365; its admin adds an OAuth app first (docs/self-hosting/calendars.md).");
+      this.googlePending = true;
+      return { url: "https://accounts.example.test/o/oauth2/v2/auth?state=memory" };
+    }
+    const shown = /^shown\/(.+)$/.exec(route);
+    if (method === "PATCH" && shown) {
+      const c = this.calendarAccounts.flatMap((a) => a.calendars).find((c) => c.id === shown[1]);
+      if (!c) fail("invalid", "not found");
+      c.shown = Boolean(b.shown);
+      return { shown: c.shown };
+    }
+    const acc = /^accounts\/([^/]+)(\/refresh)?$/.exec(route);
+    if (acc) {
+      const i = this.calendarAccounts.findIndex((a) => a.id === acc[1]);
+      if (i < 0) fail("invalid", "not found");
+      if (method === "DELETE") this.calendarAccounts.splice(i, 1);
+      return null;
+    }
+    return fail("invalid", "not found");
+  }
+
+  /** Events around the range asked for: one today, one tomorrow evening, a whole day after. */
+  private calendarEvents(path: string): unknown {
+    const from = new Date(new URL(`https://x/${path}`).searchParams.get("from") ?? Date.now());
+    const day = (n: number, h: number, m = 0) => {
+      const d = new Date(from);
+      d.setDate(d.getDate() + n);
+      d.setHours(h, m, 0, 0);
+      return d;
+    };
+    const iso = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, "Z");
+    const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const events: unknown[] = [];
+    for (const a of this.calendarAccounts) {
+      for (const c of a.calendars.filter((c) => c.shown)) {
+        const base = { calendar: c.id, calendarName: c.name, color: c.color, location: null, link: null };
+        if (c.name === "Work" || c.name === "Ada" || c.name === "Personal") {
+          events.push({ ...base, id: `${c.id}:review`, title: "Design review", start: iso(day(0, 23, 30)), end: iso(day(1, 0, 15)), allDay: false, attendees: [{ name: "Grace Hopper", email: "grace@example.test" }], meetingUrl: "https://meet.google.com/abc-defg-hij" });
+          events.push({ ...base, id: `${c.id}:omnidian`, title: "Omnidian, Inc.", start: iso(day(1, 18)), end: iso(day(1, 19)), allDay: false, attendees: [{ name: null, email: "pranava@example.test" }], meetingUrl: null });
+        } else {
+          events.push({ ...base, id: `${c.id}:term`, title: "Term starts", start: ymd(day(2, 0)), end: ymd(day(3, 0)), allDay: true, attendees: [], meetingUrl: null });
+        }
+      }
+    }
+    return { events, problems: [] };
+  }
+
   call(ws: string, method: string, path: string, body: unknown): unknown {
+    if (path === "api/v1/calendars" || path.startsWith("api/v1/calendars/") || path.startsWith("api/v1/calendars?")) return this.calendars(method, path, body);
     if (path === "api/v1/agent-tokens" || path.startsWith("api/v1/agent-tokens/")) return this.tokens(method, path, body);
     if (path === "api/v1/workspaces/deleted") {
       return [...this.spaces.entries()]

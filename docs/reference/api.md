@@ -52,6 +52,7 @@ Attachments go over plain HTTP beside it, under `/api/v1/workspaces/<id>/…`, b
 | `/api/v1/ai`, `/api/v1/ai/providers` | AI providers and models: the server's and the account's |
 | `/api/v1/workspaces/<id>/ai-audit` | What was sent to which AI provider, for owners |
 | `/api/v1/workspaces/<id>/meetings…` | Meeting jobs |
+| `/api/v1/calendars`, `…/events`, `…/caldav`, `…/feed`, `…/nextcloud`, `…/oauth/<google\|microsoft>`, `…/oauth/callback`, `…/shown/<calendar>`, `…/accounts/<id>` | Connected calendars: what's connected, connecting one (OAuth, CalDAV, a Nextcloud's login flow, a feed), showing or hiding a calendar, disconnecting; and the events of a range, fetched when asked and never stored |
 | `/api/v1/workspaces/<id>/shares` | Published pages |
 | `/api/v1/workspaces/<id>/views`, `…/updates` | Analytics and the Updates feed |
 | `/api/v1/workspaces/<id>/agent-activity` | What agents changed, for undo (in an encrypted workspace a device undoes it, then posts `…/<call>/undone`) |

@@ -498,6 +498,12 @@ pub enum Command {
         title: String,
         at: drusite_model::database::DateTime,
     },
+    /// The meeting notes for a calendar event: the meetings database's row made for it before,
+    /// or a new one (as [`Command::StartMeeting`] makes one) with the event's title, Date,
+    /// Attendees and Event. Answered with [`Response::MeetingStarted`].
+    OpenEventNote {
+        event: CalendarEvent,
+    },
     /// Adds a meeting's recording (base64) to the top of its Transcript tab, as an attachment.
     /// Answered with [`Response::Attachment`].
     AttachMeetingAudio {
@@ -1524,6 +1530,22 @@ pub struct PendingView {
     /// Unix milliseconds. (A plain number for TypeScript: never NaN.)
     #[specta(type = u32)]
     pub at: f64,
+}
+
+/// A calendar event, as the app hands it to [`Command::OpenEventNote`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarEvent {
+    /// The server's ID for it (its calendar's, and the occurrence's).
+    pub id: String,
+    pub title: String,
+    /// In the person's own time zone, as the device shows it.
+    pub start: drusite_model::database::DateTime,
+    pub end: Option<drusite_model::database::DateTime>,
+    /// Names, or addresses where there's no name.
+    pub attendees: Vec<String>,
+    /// A video call's address.
+    pub meeting_url: Option<String>,
 }
 
 /// A page's place in the tree.

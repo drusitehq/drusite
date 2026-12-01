@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
 
   import mark from "./assets/mark-64.png";
   import type { CoreClient } from "./core/client";
@@ -16,6 +16,8 @@
   import { canvasBlocked, checkOnLaunch, setServerVersion, skip as skipUpdate } from "./lib/updates-check";
   import PageEditor from "./lib/PageEditor.svelte";
   import PageIcon from "./lib/page/PageIcon.svelte";
+  import { type CalEvent, feed, forNote } from "./lib/calendar/feed.svelte";
+  import Upcoming from "./lib/calendar/Upcoming.svelte";
   import OutlineSheet from "./lib/OutlineSheet.svelte";
   import VersionHistory from "./lib/history/VersionHistory.svelte";
   import Switcher from "./lib/workspaces/Switcher.svelte";
@@ -46,6 +48,9 @@
    * ordinary page. `current` stays the page that was open, for Back and for when it closes.
    */
   let journals = $state(false);
+  /** The Upcoming events screen (View all) is open. */
+  let agenda = $state(false);
+  const AGENDA = "agenda";
   /** The Journals screen's place in the history, which otherwise holds page ids. */
   const JOURNALS = "journals";
   let error = $state<string | null>(null);
@@ -300,6 +305,7 @@
         if (current) localStorage.setItem(`${LAST}.${currentWorkspace?.id ?? ""}`, current);
         reopen = localStorage.getItem(`${LAST}.${event.workspace}`);
         journals = false;
+        agenda = false;
         showHistory = null;
         void client.listWorkspaces().then((w) => (workspaces = w), show);
       }
@@ -327,6 +333,7 @@
         loaded = true;
         stopHistory = startHistory(current, (id) => {
           if (id === JOURNALS) openJournals("none");
+          else if (id === AGENDA) openAgenda("none");
           else if (byId.has(id)) select(id, "none");
         });
       } catch (e) {
@@ -352,6 +359,7 @@
     else if (how === "replace") replacePage(id);
     current = id;
     journals = false;
+    agenda = false;
     drawer = false;
     if (id) localStorage.setItem(LAST, id);
     else localStorage.removeItem(LAST);
@@ -361,8 +369,36 @@
   function openJournals(how: "push" | "none" = "push") {
     if (how === "push" && !journals) pushPage(JOURNALS);
     journals = true;
+    agenda = false;
     drawer = false;
   }
+
+  /** Opens all upcoming events; `push` lets Back return to what was open before. */
+  function openAgenda(how: "push" | "none" = "push") {
+    if (how === "push" && !agenda) pushPage(AGENDA);
+    agenda = true;
+    journals = false;
+    drawer = false;
+  }
+
+  /** Opens a calendar event's meeting notes, made the first time. */
+  async function openEvent(e: CalEvent) {
+    drawer = false;
+    try {
+      const page = await client.openEventNote(forNote(e));
+      pages = await client.listPages();
+      select(page.id);
+    } catch (err) {
+      show(err);
+    }
+  }
+
+  // Calendars are the account's, on its server: asked for while signed in.
+  $effect(() => {
+    const on = signedInHere;
+    // Only signing in or out restarts it, not the feed's own state changing.
+    untrack(() => feed.start(on ? client : null));
+  });
 
   // What's open over the page closes with Back: the pages drawer, and Ask where it fills a phone.
   $effect(() => {
@@ -596,7 +632,7 @@
   const byId = $derived(new Map(pages.map((p) => [p.id, p])));
   const info = $derived(current ? (byId.get(current) ?? null) : null);
   /** The page on screen: none while the Journals screen is open. */
-  const shown = $derived(journals ? null : current);
+  const shown = $derived(journals || agenda ? null : current);
   /**
    * One row in the sidebar is lit, the most specific place: Journals for its screen, Today for
    * today's entry, and otherwise the open page in the tree.
@@ -716,6 +752,7 @@
           >
         </button>
       </div>
+      <Upcoming onopen={openEvent} onall={() => openAgenda()} current={agenda} />
       {#if !sectioned}
         <div class="nav-section">
           <span class="nav-section-label">Pages</span>
@@ -813,6 +850,10 @@
         <nav class="breadcrumb" aria-label="Breadcrumb">
           <span class="crumb current topbar-title" aria-current="page">Journals</span>
         </nav>
+      {:else if agenda}
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <span class="crumb current topbar-title" aria-current="page">Upcoming events</span>
+        </nav>
       {:else if current}
         <nav class="breadcrumb" aria-label="Breadcrumb">
           {#each trail as p (p.id)}
@@ -880,7 +921,11 @@
           <button class="btn small ghost" onclick={() => (error = null)}>Dismiss</button>
         </div>
       {/if}
-      {#if journals}
+      {#if agenda}
+        {#await import("./lib/calendar/Agenda.svelte") then { default: Agenda }}
+          <Agenda {client} onopen={openEvent} onsettings={() => (settingsAt = "calendars")} />
+        {/await}
+      {:else if journals}
         <article class="page journals-screen" {@attach opened}>
           <h1 class="page-title journals-title">Journals</h1>
           <JournalViews {pages} weekStart={settings.weekStart} onday={openDay} onselect={(p) => select(p.id)} />
