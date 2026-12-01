@@ -3504,23 +3504,49 @@ async fn an_agent_token_uses_every_kind_of_tool_in_an_encrypted_workspace() {
 
     // A page's look, place and one property.
     let p = plans.to_string();
-    mcp.ok("set_page_icon", json!({ "page": p, "icon": "🌱" })).await;
-    mcp.ok("set_page_cover", json!({ "page": p, "cover": "moss", "position": 30 })).await;
-    mcp.ok("set_page_description", json!({ "page": p, "description": "Where everything grows-d41e" }))
+    mcp.ok("set_page_icon", json!({ "page": p, "icon": "🌱" }))
         .await;
-    mcp.ok("set_page_property", json!({ "page": p, "name": "Season", "value": "spring-0b77" }))
-        .await;
-    mcp.ok("move_page", json!({ "page": p, "parent": beds.to_string() })).await;
+    mcp.ok(
+        "set_page_cover",
+        json!({ "page": p, "cover": "moss", "position": 30 }),
+    )
+    .await;
+    mcp.ok(
+        "set_page_description",
+        json!({ "page": p, "description": "Where everything grows-d41e" }),
+    )
+    .await;
+    mcp.ok(
+        "set_page_property",
+        json!({ "page": p, "name": "Season", "value": "spring-0b77" }),
+    )
+    .await;
+    mcp.ok(
+        "move_page",
+        json!({ "page": p, "parent": beds.to_string() }),
+    )
+    .await;
     let read = mcp.ok("read_page", json!({ "page": p })).await;
-    for want in ["drusite-icon: \"🌱\"", "drusite-cover: \"moss\"", "grows-d41e", "Season: spring-0b77"] {
+    for want in [
+        "drusite-icon: \"🌱\"",
+        "drusite-cover: \"moss\"",
+        "grows-d41e",
+        "Season: spring-0b77",
+    ] {
         assert!(read.contains(want), "{want}: {read}");
     }
 
     // Part of a page: a section under a heading, then a block after another.
-    mcp.ok("insert_blocks", json!({ "page": p, "after": "start", "markdown": "## Next steps\nold step\n## Later" }))
-        .await;
-    mcp.ok("replace_section", json!({ "page": p, "heading": "Next steps", "markdown": "- [ ] water the beds-5c1d" }))
-        .await;
+    mcp.ok(
+        "insert_blocks",
+        json!({ "page": p, "after": "start", "markdown": "## Next steps\nold step\n## Later" }),
+    )
+    .await;
+    mcp.ok(
+        "replace_section",
+        json!({ "page": p, "heading": "Next steps", "markdown": "- [ ] water the beds-5c1d" }),
+    )
+    .await;
 
     // A database with its properties, a view, a row, and the row to the trash and back.
     let db = id_in(
@@ -3530,22 +3556,49 @@ async fn an_agent_token_uses_every_kind_of_tool_in_an_encrypted_workspace() {
         )
         .await,
     );
-    mcp.ok("update_property", json!({ "database": db.to_string(), "property": "Crop", "add_options": ["Squash"] }))
-        .await;
+    mcp.ok(
+        "update_property",
+        json!({ "database": db.to_string(), "property": "Crop", "add_options": ["Squash"] }),
+    )
+    .await;
     mcp.ok("add_view", json!({ "database": db.to_string(), "name": "Heavy", "layout": "table", "filter": { "conditions": [{ "property": "Kilos", "op": "greater", "value": "2" }] } }))
         .await;
     let row = id_in(&mcp.ok("add_row", json!({ "database": db.to_string(), "title": "First picking", "values": { "Crop": "Squash", "Kilos": "3" } })).await);
-    let heavy = mcp.ok("query_database", json!({ "database": db.to_string(), "view": "Heavy" })).await;
-    assert!(heavy.contains("First picking") && heavy.contains("Kilos greater 2"), "{heavy}");
-    mcp.ok("delete_row", json!({ "row": row.to_string() })).await;
-    assert!(mcp.ok("list_trash", json!({})).await.contains("First picking"));
-    mcp.ok("restore_page", json!({ "page": row.to_string() })).await;
+    let heavy = mcp
+        .ok(
+            "query_database",
+            json!({ "database": db.to_string(), "view": "Heavy" }),
+        )
+        .await;
+    assert!(
+        heavy.contains("First picking") && heavy.contains("Kilos greater 2"),
+        "{heavy}"
+    );
+    mcp.ok("delete_row", json!({ "row": row.to_string() }))
+        .await;
+    assert!(
+        mcp.ok("list_trash", json!({}))
+            .await
+            .contains("First picking")
+    );
+    mcp.ok("restore_page", json!({ "page": row.to_string() }))
+        .await;
 
     // A canvas, drawn on.
-    let canvas = id_in(&mcp.ok("create_page", json!({ "title": "Layout", "kind": "canvas" })).await);
+    let canvas = id_in(
+        &mcp.ok(
+            "create_page",
+            json!({ "title": "Layout", "kind": "canvas" }),
+        )
+        .await,
+    );
     mcp.ok("add_canvas_shapes", json!({ "canvas": canvas.to_string(), "shapes": [{ "kind": "note", "text": "compost-e9a0", "color": "green" }] }))
         .await;
-    assert!(mcp.ok("read_canvas", json!({ "canvas": canvas.to_string() })).await.contains("compost-e9a0"));
+    assert!(
+        mcp.ok("read_canvas", json!({ "canvas": canvas.to_string() }))
+            .await
+            .contains("compost-e9a0")
+    );
 
     // The Mac has all of it, opened with the workspace's key.
     eventually("the agent's edits on the Mac", || {
@@ -3560,7 +3613,9 @@ async fn an_agent_token_uses_every_kind_of_tool_in_an_encrypted_workspace() {
             && matches!(&info.icon, Some(drusite_model::PageIcon::Emoji { emoji }) if emoji == "🌱")
             && info.cover.as_ref().is_some_and(|c| c.position == 30)
             && pages.iter().any(|x| x.id == row)
-            && mac.text(plans).is_some_and(|t| t.contains("water the beds-5c1d") && !t.contains("old step"))
+            && mac
+                .text(plans)
+                .is_some_and(|t| t.contains("water the beds-5c1d") && !t.contains("old step"))
     })
     .await;
     assert_eq!(mac.quarantined(), 0);
@@ -3573,9 +3628,18 @@ async fn an_agent_token_uses_every_kind_of_tool_in_an_encrypted_workspace() {
     .await
     .unwrap_or_default();
     assert!(!bytes.is_empty());
-    for secret in ["grows-d41e", "spring-0b77", "water the beds-5c1d", "compost-e9a0", "First picking", "Squash"] {
+    for secret in [
+        "grows-d41e",
+        "spring-0b77",
+        "water the beds-5c1d",
+        "compost-e9a0",
+        "First picking",
+        "Squash",
+    ] {
         assert!(
-            !bytes.iter().any(|b| b.windows(secret.len()).any(|w| w == secret.as_bytes())),
+            !bytes
+                .iter()
+                .any(|b| b.windows(secret.len()).any(|w| w == secret.as_bytes())),
             "{secret} is readable on the server"
         );
     }
