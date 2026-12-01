@@ -4,7 +4,7 @@
   import { TextSelection } from "prosemirror-state";
 
   import { CoreError, type CoreClient } from "../core/client";
-  import type { BlockId, PageId, PageInfo } from "../core/types";
+  import type { BlockId, JournalDraft, PageId, PageInfo, PageView } from "../core/types";
   import { attrsOf } from "../editor/convert";
   import Properties from "./Properties.svelte";
   import { focusEnd } from "../editor/commands";
@@ -21,6 +21,8 @@
     info,
     pages,
     reveal = null,
+    day = null,
+    oncreated,
     onselect,
     onopened,
     onerror,
@@ -33,6 +35,13 @@
     pages: PageInfo[];
     /** A block to scroll to and put the cursor in (from a search hit). */
     reveal?: { block: BlockId; seq: number } | null;
+    /**
+     * A journal day with no entry yet, shown ready to write (`page` is ignored). Nothing is
+     * stored until the first change (typing, the title, the mood or a property), which makes
+     * the entry from the template and carries on in it; `oncreated` hears of it.
+     */
+    day?: { date: string; draft: JournalDraft } | null;
+    oncreated?: (page: PageInfo) => void;
     onselect: (id: PageId) => void;
     onopened: () => void;
     onerror: (e: unknown) => void;
@@ -41,7 +50,33 @@
   // This editor's page, fixed when it's made. The `page` prop is live: once the app switches to
   // another page, it already names that one while this editor is still saving and closing.
   // svelte-ignore state_referenced_locally
-  const id = page;
+  const unsaved = day;
+  /** None until a day's first change makes its entry. */
+  // svelte-ignore state_referenced_locally
+  let id = $state<PageId | null>(unsaved ? null : page);
+  // svelte-ignore state_referenced_locally
+  const existing = page;
+
+  /** The page's ID, making the day's entry first if there isn't one yet. */
+  function ensure(): Promise<PageId> {
+    if (id) return Promise.resolve(id);
+    if (editor) return editor.sync.ready() as Promise<PageId>;
+    return materialize().then((v) => v.id);
+  }
+
+  /** Makes the day's entry and opens it (closed with the editor); once, whoever asks first. */
+  let made: Promise<PageView> | null = null;
+  function materialize(): Promise<PageView> {
+    made ??= (async () => {
+      const { page: entry } = await client.openJournalDay(unsaved!.date);
+      const view = await client.openPage(entry.id);
+      id = entry.id;
+      oncreated?.(entry);
+      return view;
+    })();
+    made.catch(() => (made = null));
+    return made;
+  }
 
   let mount = $state<HTMLDivElement>(null!);
   let editor: Editor | null = null;
@@ -71,7 +106,7 @@
     renaming = setTimeout(async () => {
       renaming = undefined;
       try {
-        await client.renamePage(id, draft);
+        await client.renamePage(await ensure(), draft);
       } catch (e) {
         onerror(e);
       }
@@ -135,7 +170,13 @@
   // A database's page shows its views, not a document (as a full-page database in Notion).
   // svelte-ignore state_referenced_locally
   const isDatabase = info?.kind === "database";
-  const isRow = $derived(!!info?.parent && pages.find((p) => p.id === info?.parent)?.kind === "database");
+  // A day not written in yet is a row too when its entry will be one: the journal is a database,
+  // or there's no journal yet (the first entry makes one). Its columns show once it's made.
+  const isRow = $derived(
+    id === null
+      ? !info?.parent || pages.find((p) => p.id === info?.parent)?.kind === "database"
+      : !!info?.parent && pages.find((p) => p.id === info?.parent)?.kind === "database",
+  );
 
   onMount(() => {
     if (isDatabase) {
@@ -143,20 +184,28 @@
       return;
     }
     let closed = false;
+    if (unsaved) {
+      // Shown from the draft: the editor makes the entry on the first change.
+      editor = createEditor(mount, client, { id: "" as PageId, title: unsaved.draft.title, blocks: unsaved.draft.blocks, shapes: [] }, onerror, onselect, materialize);
+      editorView = editor.view;
+      editorOpen = editor;
+      if (!touch) editor.view.focus();
+      onopened();
+    }
     const stop = client.subscribe((event) => {
       if (!editor) return;
       if (event.type === "pageReloaded" && event.view.id === id) void editor.sync.reload(event.view);
       if (event.type === "pageChanged" && event.page === id) void editor.sync.reload();
     });
-    (async () => {
+    if (!unsaved) (async () => {
       // A page another device just made can be in the page list before its own document
       // arrives; wait for it rather than fail.
       const deadline = Date.now() + 60_000;
       for (;;) {
         try {
-          const view = await client.openPage(id);
+          const view = await client.openPage(existing);
           if (closed) {
-            await client.closePage(id).catch(() => {});
+            await client.closePage(existing).catch(() => {});
             return;
           }
           arriving = false;
@@ -192,12 +241,18 @@
       void (async () => {
         if (renaming !== undefined) {
           clearTimeout(renaming);
-          await client.renamePage(id, draft).catch((err) => {
-            if (!(err instanceof CoreError && err.code === "unknownPage")) onerror(err);
-          });
+          await ensure()
+            .then((page) => client.renamePage(page, draft))
+            .catch((err) => {
+              if (!(err instanceof CoreError && err.code === "unknownPage")) onerror(err);
+            });
         }
         if (!e) return;
         await e.close();
+        // A day left without a change: nothing was made, so nothing to close.
+        if (unsaved && made === null) return;
+        if (made) await made.catch(() => {});
+        if (id === null) return;
         // Gone already (deleted, or given up for the account's notes) is fine.
         await client.closePage(id).catch((err) => {
           if (!(err instanceof CoreError && err.code === "unknownPage")) onerror(err);
@@ -222,14 +277,16 @@
   {#if isRow}
     {#if info?.kind === "journal"}
       <!-- A journal entry in the journal's database: its date and mood, then the other columns. -->
-      <Properties {client} page={info} {onerror} headOnly />
+      <Properties {client} page={info} {onerror} {ensure} headOnly />
     {/if}
-    <RowProperties {client} page={id} {pages} onopen={onselect} {onerror} hide={info?.kind === "journal" ? ["date", "mood"] : []} />
+    {#if id !== null}
+      <RowProperties {client} page={id} {pages} onopen={onselect} {onerror} hide={info?.kind === "journal" ? ["date", "mood"] : []} />
+    {/if}
   {:else if info && !isDatabase}
-    <Properties {client} page={info} {onerror} />
+    <Properties {client} page={info} {onerror} {ensure} />
   {/if}
   {#if isDatabase}
-    <Database {client} database={id} {pages} onopen={onselect} {onerror} />
+    <Database {client} database={existing} {pages} onopen={onselect} {onerror} />
   {/if}
   {#if arriving}
     <p class="page-arriving">This page is still on its way from the server…</p>

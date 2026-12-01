@@ -31,6 +31,7 @@ import type {
   Event,
   PageId,
   PageInfo,
+  JournalDraft,
   PageQuery,
   PageView,
   PropertyValue,
@@ -840,6 +841,16 @@ export class CoreClient {
       "journalDay",
     );
     return { page, created };
+  }
+
+  /**
+   * The journal entry for `date` if there is one, or else how a new one would start (its
+   * title and the template's blocks). Nothing is stored: the entry is made by
+   * `openJournalDay`, on the first change.
+   */
+  async peekJournalDay(date: string): Promise<{ page: PageInfo | null; draft: JournalDraft | null }> {
+    const { page, draft } = await this.call({ type: "peekJournalDay", date }, "journalPeek");
+    return { page, draft };
   }
 
   async queryPages(query: PageQuery): Promise<PageInfo[]> {

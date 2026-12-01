@@ -72,7 +72,9 @@ test("new entries start from an empty page or an ordinary one, never the journal
   await page.keyboard.press("Enter");
   await page.keyboard.type("Grateful for {{weekday}}");
   await page.getByRole("button", { name: "Today", exact: true }).click();
-  await expect(page.getByRole("radio", { name: "Okay" })).toBeVisible();
+  // Written in (a mood will do), the day has its entry.
+  await page.getByRole("radio", { name: "Okay" }).click();
+  await expect(page.getByRole("radio", { name: "Okay" })).toHaveAttribute("aria-checked", "true");
 
   const sheet = await openSettings(page, "Journal");
   await expect(sheet.getByLabel("New entries start from")).toHaveText("Empty page");
@@ -100,6 +102,7 @@ test("new entries start from an empty page or an ordinary one, never the journal
 test("the sidebar's Journals isn't drawn like the Journal page in the tree", async ({ page }) => {
   await openApp(page);
   await page.getByRole("button", { name: "Today", exact: true }).click();
+  await page.getByRole("radio", { name: "Okay" }).click();
   const sidebar = page.getByRole("complementary", { name: "Sidebar" });
   const nav = sidebar.getByRole("button", { name: "Journals", exact: true });
   await expect(nav).toBeVisible();
@@ -121,6 +124,8 @@ test.describe("on a phone", () => {
     await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Today" }).click();
     // Today's entry opens first; opening it closes the drawer, so the drawer waits for it.
     await expect(page.getByLabel("Page title")).toHaveValue(dayTitle(today()));
+    await page.getByRole("radio", { name: "Okay" }).click();
+    await expect(page.getByRole("radio", { name: "Okay" })).toHaveAttribute("aria-checked", "true");
     await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Pages" }).click();
     const sidebar = page.getByRole("complementary", { name: "Sidebar" });
     await expect(sidebar.getByRole("button", { name: "Journals", exact: true })).toBeVisible();

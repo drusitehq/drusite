@@ -17,7 +17,7 @@ import { docNode } from "./convert";
 import { clipboardParser } from "./schema";
 import { linkPlugin, openWebLink } from "./links";
 import { slashMenu } from "./slash";
-import { PageSync, idPlugin } from "./sync";
+import { type Materialize, PageSync, idPlugin } from "./sync";
 
 export { PAGE_LINK } from "./links";
 
@@ -36,8 +36,10 @@ export function createEditor(
   page: PageView,
   onError?: (error: unknown) => void,
   openPage?: (id: PageId) => void,
+  /** For a draft (`page` doesn't exist yet): makes it, on the first change. */
+  materialize?: Materialize,
 ): Editor {
-  const sync = new PageSync(client, page.id, onError);
+  const sync = new PageSync(client, page.id, onError, materialize ?? null, page.blocks);
   const listeners = new Set<() => void>();
   const links = linkPlugin({
     web: (href) => void openWebLink(client, href).catch((e: unknown) => onError?.(e)),
@@ -56,8 +58,17 @@ export function createEditor(
       for (const fn of listeners) fn();
       if (tr.getMeta(PICK_FILES)) pickFiles(view);
       const template = tr.getMeta(MAKE_DATABASE) as Template | undefined;
-      if (template) makeDatabase(view, page.id, template).catch((e: unknown) => onError?.(e));
-      if (tr.getMeta(MAKE_CANVAS)) makeCanvas(view, page.id).catch((e: unknown) => onError?.(e));
+      // In a draft, these make the page first: they go inside it.
+      if (template)
+        sync
+          .ready()
+          .then((id) => makeDatabase(view, id as PageId, template))
+          .catch((e: unknown) => onError?.(e));
+      if (tr.getMeta(MAKE_CANVAS))
+        sync
+          .ready()
+          .then((id) => makeCanvas(view, id as PageId))
+          .catch((e: unknown) => onError?.(e));
     },
     // Files pasted or dropped become attachments.
     handlePaste: (v, event) => {
