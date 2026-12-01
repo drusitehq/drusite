@@ -180,6 +180,214 @@ pub const TOOLS: &[ToolSpec] = &[
         destructive: false,
         schema: schema::<crate::databases::CreateDatabase>,
     },
+    ToolSpec {
+        name: "rename_page",
+        title: "Rename a page",
+        description: "Gives a page (or database, or canvas) a new title.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::pages::RenamePage>,
+    },
+    ToolSpec {
+        name: "move_page",
+        title: "Move a page",
+        description: "Moves a page under another page, or to the top level (`parent` left out), at a place among its siblings (`index`, from 0; last if left out). Its subpages go with it. To move a row to another database, add it there instead.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::pages::MovePage>,
+    },
+    ToolSpec {
+        name: "duplicate_page",
+        title: "Duplicate a page",
+        description: "Copies a page, canvas or database (its properties and views; its rows too with `include_subpages`), with its icon, cover and description, next to the original. Returns the copy's page ID.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::pages::DuplicatePage>,
+    },
+    ToolSpec {
+        name: "list_trash",
+        title: "List the trash",
+        description: "Lists the pages in the trash, most recent first, with their page IDs, for restore_page.",
+        read_only: true,
+        destructive: false,
+        schema: schema::<crate::pages::ListTrash>,
+    },
+    ToolSpec {
+        name: "restore_page",
+        title: "Restore a page from the trash",
+        description: "Takes a page out of the trash, with the pages that went with it, back where it was (at the top level if the page it was under is still in the trash). Only works if the person allowed you to use the trash (Settings → Agents).",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::pages::RestorePage>,
+    },
+    ToolSpec {
+        name: "set_page_property",
+        title: "Set one property of a page",
+        description: "Sets one property of a page by name, or removes it (`value` null), leaving the others. On a row of a database it sets that column, as set_row_value does.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::pages::SetPageProperty>,
+    },
+    ToolSpec {
+        name: "set_page_icon",
+        title: "Set a page's icon",
+        description: "Gives a page an icon (one emoji, or a picture already on the page as `drusite:file/<id>`), shown before its title everywhere; null takes it away.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::pages::SetPageIcon>,
+    },
+    ToolSpec {
+        name: "set_page_cover",
+        title: "Set a page's cover",
+        description: "Gives a page a cover (a banner above its title): a gradient by name or a picture already on the page (`drusite:file/<id>`); `position` moves a picture up or down (0–100); null takes the cover away.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::pages::SetPageCover>,
+    },
+    ToolSpec {
+        name: "set_page_description",
+        title: "Set a page's description",
+        description: "Sets the line or two under a page's title; empty takes it away.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::pages::SetPageDescription>,
+    },
+    ToolSpec {
+        name: "insert_blocks",
+        title: "Insert blocks into a page",
+        description: "Adds Markdown to a page at a place: after a block (by its reference from read_page), at the start, or at the end. Nothing already there changes.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::blocks::InsertBlocks>,
+    },
+    ToolSpec {
+        name: "replace_blocks",
+        title: "Replace blocks of a page",
+        description: "Replaces one block, or a run of blocks from `from` to `to` (references from read_page), with Markdown, leaving the rest of the page alone. Empty Markdown takes them out. The person can undo it.",
+        read_only: false,
+        destructive: true,
+        schema: schema::<crate::blocks::ReplaceBlocks>,
+    },
+    ToolSpec {
+        name: "replace_section",
+        title: "Replace a section of a page",
+        description: "Rewrites what's under a heading (by its reference or its text), up to the next heading of the same or a higher level, leaving the rest of the page alone. The person can undo it.",
+        read_only: false,
+        destructive: true,
+        schema: schema::<crate::blocks::ReplaceSection>,
+    },
+    ToolSpec {
+        name: "delete_blocks",
+        title: "Take blocks out of a page",
+        description: "Takes blocks out of a page, by their references from read_page. The person can undo it.",
+        read_only: false,
+        destructive: true,
+        schema: schema::<crate::blocks::DeleteBlocks>,
+    },
+    ToolSpec {
+        name: "delete_row",
+        title: "Move a row to the trash",
+        description: "Moves a database's row (a page) to the trash, where the person can restore it. Only works if the person allowed you to use the trash (Settings → Agents).",
+        read_only: false,
+        destructive: true,
+        schema: schema::<crate::schema::DeleteRow>,
+    },
+    ToolSpec {
+        name: "set_row_value",
+        title: "Set one value of a row",
+        description: "Sets one property of a database row, by name, as add_row reads values (null clears it). The title column renames the row.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::schema::SetRowValue>,
+    },
+    ToolSpec {
+        name: "add_property",
+        title: "Add a property to a database",
+        description: "Adds a property (a column) to a database: its name and type, with what the type needs (options for a select or status, an expression for a formula, the database a relation links to…). It shows in every view.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::schema::AddProperty>,
+    },
+    ToolSpec {
+        name: "update_property",
+        title: "Change a database property",
+        description: "Renames a property, changes its type (values that fit the new type stay), or its options: all of them (`options`), or some (`add_options`, `remove_options`, `rename_options`). Rows keep an option they have when it's renamed.",
+        read_only: false,
+        destructive: true,
+        schema: schema::<crate::schema::UpdateProperty>,
+    },
+    ToolSpec {
+        name: "delete_property",
+        title: "Take a property out of a database",
+        description: "Takes a property out of a database's schema. Its values stay hidden in the rows, so undoing this brings them back. The title, and the journal's Date and Mood, stay.",
+        read_only: false,
+        destructive: true,
+        schema: schema::<crate::schema::DeleteProperty>,
+    },
+    ToolSpec {
+        name: "add_view",
+        title: "Add a view to a database",
+        description: "Adds a view: a table, board, calendar, list or gallery, with an optional filter (conditions that must all, or any, hold), sorts, grouping and the properties it shows.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::schema::AddView>,
+    },
+    ToolSpec {
+        name: "update_view",
+        title: "Change a database view",
+        description: "Changes a view's name, layout, filter (null takes it away), sorts, grouping (null stops it) or the properties it shows.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::schema::UpdateView>,
+    },
+    ToolSpec {
+        name: "delete_view",
+        title: "Take a view out of a database",
+        description: "Takes a view out of a database; it keeps at least one. Its rows stay, and the person can undo it.",
+        read_only: false,
+        destructive: true,
+        schema: schema::<crate::schema::DeleteView>,
+    },
+    ToolSpec {
+        name: "write_journal",
+        title: "Write in the journal",
+        description: "Writes Markdown in the journal for a day: added to the end of its entry, or (`mode: \"replace\"`) as the whole entry. Makes the day's entry if it has none, from the journal's template. Only works if the person allowed you to change journal entries (Settings → Agents).",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::journal::WriteJournal>,
+    },
+    ToolSpec {
+        name: "read_canvas",
+        title: "Read a canvas",
+        description: "Lists a canvas's shapes (notes, text, shapes, connectors, frames, page cards, pictures and pen strokes), bottom to top, with each one's ID, place, size, colour and text.",
+        read_only: true,
+        destructive: false,
+        schema: schema::<crate::canvas::ReadCanvas>,
+    },
+    ToolSpec {
+        name: "add_canvas_shapes",
+        title: "Add shapes to a canvas",
+        description: "Draws shapes on a canvas: sticky notes, text, rectangles, ellipses, diamonds, triangles, lines, connectors between shapes (`from`, `to`), frames, and cards showing a page. Returns their IDs.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::canvas::AddCanvasShapes>,
+    },
+    ToolSpec {
+        name: "update_canvas_shape",
+        title: "Change a shape on a canvas",
+        description: "Moves, resizes, recolours, retexts or reconnects one shape on a canvas; what's left out stays.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::canvas::UpdateCanvasShape>,
+    },
+    ToolSpec {
+        name: "delete_canvas_shapes",
+        title: "Take shapes off a canvas",
+        description: "Takes shapes off a canvas, by their IDs. The person can undo it.",
+        read_only: false,
+        destructive: true,
+        schema: schema::<crate::canvas::DeleteCanvasShapes>,
+    },
 ];
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -240,8 +448,14 @@ pub(crate) struct Search {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(crate) struct CreatePage {
     pub(crate) title: String,
-    /// The content, as Markdown.
+    /// The content, as Markdown (not for a canvas).
     pub(crate) markdown: Option<String>,
+    /// "page" (if left out) or "canvas" (a whiteboard; draw on it with add_canvas_shapes).
+    pub(crate) kind: Option<String>,
+    /// Its icon: one emoji.
+    pub(crate) icon: Option<String>,
+    /// Its description, under the title.
+    pub(crate) description: Option<String>,
     /// The page to put it under; leave it out for the top level.
     pub(crate) parent: Option<String>,
     /// The workspace's ID, for a top-level page; leave it out when there is one.
@@ -299,6 +513,32 @@ pub async fn call<N: Notes>(
         "add_row" => tools.add_row(args(arguments)?).await,
         "update_row" => tools.update_row(args(arguments)?).await,
         "create_database" => tools.create_database(args(arguments)?).await,
+        "rename_page" => tools.rename_page(args(arguments)?).await,
+        "move_page" => tools.move_page(args(arguments)?).await,
+        "duplicate_page" => tools.duplicate_page(args(arguments)?).await,
+        "list_trash" => tools.list_trash(args(arguments)?).await,
+        "restore_page" => tools.restore_page(args(arguments)?).await,
+        "set_page_property" => tools.set_page_property(args(arguments)?).await,
+        "set_page_icon" => tools.set_page_icon(args(arguments)?).await,
+        "set_page_cover" => tools.set_page_cover(args(arguments)?).await,
+        "set_page_description" => tools.set_page_description(args(arguments)?).await,
+        "insert_blocks" => tools.insert_blocks(args(arguments)?).await,
+        "replace_blocks" => tools.replace_blocks(args(arguments)?).await,
+        "replace_section" => tools.replace_section(args(arguments)?).await,
+        "delete_blocks" => tools.delete_blocks(args(arguments)?).await,
+        "delete_row" => tools.delete_row(args(arguments)?).await,
+        "set_row_value" => tools.set_row_value(args(arguments)?).await,
+        "add_property" => tools.add_property(args(arguments)?).await,
+        "update_property" => tools.update_property(args(arguments)?).await,
+        "delete_property" => tools.delete_property(args(arguments)?).await,
+        "add_view" => tools.add_view(args(arguments)?).await,
+        "update_view" => tools.update_view(args(arguments)?).await,
+        "delete_view" => tools.delete_view(args(arguments)?).await,
+        "write_journal" => tools.write_journal(args(arguments)?).await,
+        "read_canvas" => tools.read_canvas(args(arguments)?).await,
+        "add_canvas_shapes" => tools.add_canvas_shapes(args(arguments)?).await,
+        "update_canvas_shape" => tools.update_canvas_shape(args(arguments)?).await,
+        "delete_canvas_shapes" => tools.delete_canvas_shapes(args(arguments)?).await,
         other => Err(ToolError::NotFound(format!(
             "there is no tool called {other}"
         ))),
@@ -313,7 +553,7 @@ pub(crate) fn page_id(s: &str) -> ToolResult<PageId> {
         .map_err(|_| ToolError::Invalid(format!("{s:?} isn't a page ID")))
 }
 
-fn workspace_id(s: &str) -> ToolResult<WorkspaceId> {
+pub(crate) fn workspace_id(s: &str) -> ToolResult<WorkspaceId> {
     s.trim()
         .parse()
         .map_err(|_| ToolError::Invalid(format!("{s:?} isn't a workspace ID")))
@@ -340,7 +580,7 @@ pub(crate) struct Tools<'a, N> {
 }
 
 impl<N: Notes> Tools<'_, N> {
-    async fn visible(&self) -> ToolResult<Vec<WorkspaceInfo>> {
+    pub(crate) async fn visible(&self) -> ToolResult<Vec<WorkspaceInfo>> {
         let mut all = self.notes.workspaces(self.agent).await?;
         all.retain(|w| self.agent.access.sees(w.id));
         Ok(all)
@@ -558,8 +798,17 @@ impl<N: Notes> Tools<'_, N> {
             } else {
                 &n.title
             };
+            let icon = match &n.icon {
+                Some(drusite_model::PageIcon::Emoji { emoji }) => format!("{emoji} "),
+                _ => String::new(),
+            };
+            let kind = match n.kind {
+                PageKind::Database => ", database",
+                PageKind::Canvas => ", canvas",
+                _ => "",
+            };
             out.push_str(&format!(
-                "{}- {title} (page {}{date})\n",
+                "{}- {icon}{title} (page {}{kind}{date})\n",
                 "  ".repeat(d),
                 n.id
             ));
@@ -589,11 +838,19 @@ impl<N: Notes> Tools<'_, N> {
         let doc = self.notes.workspace(self.agent, ws).await?;
         let mut properties = node.properties.clone();
         properties.extend(crate::databases::row_values(&doc, node.id));
+        if node.kind == PageKind::Canvas {
+            return self
+                .read_canvas(crate::canvas::ReadCanvas {
+                    canvas: node.id.to_string(),
+                })
+                .await;
+        }
         Ok(page_to_markdown(
             node.id,
             &node.title,
             node.kind,
             &properties,
+            &crate::pages::look_yaml(&doc, node.id),
             &page.blocks()?,
         ))
     }
@@ -667,9 +924,34 @@ impl<N: Notes> Tools<'_, N> {
                 (info, ws, None)
             }
         };
+        let kind = match a.kind.as_deref().map(str::trim) {
+            None | Some("" | "page") => PageKind::Page,
+            Some("canvas" | "whiteboard") => PageKind::Canvas,
+            Some("database") => {
+                return Err(ToolError::Invalid(
+                    "make a database with create_database".to_owned(),
+                ));
+            }
+            Some(other) => {
+                return Err(ToolError::Invalid(format!(
+                    "no kind {}: use page or canvas",
+                    quote(other)
+                )));
+            }
+        };
+        if parent.is_some_and(|p| ws.is_database(p)) {
+            return Err(ToolError::Invalid(
+                "a page in a database is a row: add one with add_row".to_owned(),
+            ));
+        }
         let ws_before = ws.version();
-        let mut page = ws.create_page(parent, a.title.trim())?;
+        let mut page = ws.create_page_of(parent, a.title.trim(), kind, &[])?;
         let id = page.id();
+        if kind == PageKind::Canvas && a.markdown.as_deref().is_some_and(|m| !m.trim().is_empty()) {
+            return Err(ToolError::Invalid(
+                "a canvas has shapes, not text: make it, then use add_canvas_shapes".to_owned(),
+            ));
+        }
         if let Some(md) = &a.markdown {
             let read = markdown::read(md, &[]);
             let mut wanted = markdown::wanted(&read);
@@ -679,9 +961,25 @@ impl<N: Notes> Tools<'_, N> {
             if !wanted.is_empty() {
                 merge::apply(&mut page, &wanted)?;
             }
-            for p in &read.front.properties {
+            for p in read
+                .front
+                .properties
+                .iter()
+                .filter(|p| !p.name.starts_with("drusite-"))
+            {
                 ws.set_property(id, &p.name, Some(&p.value))?;
             }
+        }
+        if let Some(i) = a.icon.as_deref().map(str::trim).filter(|i| !i.is_empty()) {
+            ws.set_icon(
+                id,
+                Some(&drusite_model::PageIcon::Emoji {
+                    emoji: i.to_owned(),
+                }),
+            )?;
+        }
+        if let Some(d) = &a.description {
+            ws.set_description(id, d)?;
         }
         let change = Change {
             created: vec![(id, page.export_snapshot()?)],
@@ -700,7 +998,7 @@ impl<N: Notes> Tools<'_, N> {
         Ok(format!("Created {} (page {id}).", quote(&title)))
     }
 
-    async fn append_to_page(&self, a: AppendToPage) -> ToolResult<String> {
+    pub(crate) async fn append_to_page(&self, a: AppendToPage) -> ToolResult<String> {
         let at = self.locate(&a.page).await?;
         self.may_write(&at.info, Some(&at.node))?;
         let mut page = self.notes.page(self.agent, at.info.id, at.node.id).await?;
@@ -754,7 +1052,7 @@ impl<N: Notes> Tools<'_, N> {
         Ok(format!("Added {what} to {}.", quote(&at.node.title)))
     }
 
-    async fn update_page(&self, a: UpdatePage) -> ToolResult<String> {
+    pub(crate) async fn update_page(&self, a: UpdatePage) -> ToolResult<String> {
         if a.markdown.is_none() && a.title.is_none() {
             return Err(ToolError::Invalid(
                 "send markdown, a title, or both".to_owned(),
@@ -792,7 +1090,16 @@ impl<N: Notes> Tools<'_, N> {
                 });
             }
             if markdown::has_frontmatter(md) {
-                properties = Some(read.front.properties.clone());
+                // `drusite-icon` and the like are read_page's, for reading; their own tools set
+                // them.
+                properties = Some(
+                    read.front
+                        .properties
+                        .iter()
+                        .filter(|p| !p.name.starts_with("drusite-"))
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                );
                 if title.is_none() {
                     title = read.front.title.clone().map(|t| t.trim().to_owned());
                 }
@@ -846,12 +1153,85 @@ impl<N: Notes> Tools<'_, N> {
     }
 }
 
-fn is_blank(kind: &BlockKind, spans: &[Span]) -> bool {
+impl<N: Notes> Tools<'_, N> {
+    /// Saves what a call changed in the workspace document since `before` (titles, the tree,
+    /// properties, schemas), and records it as `tool` did `summary`. Says so when nothing
+    /// changed.
+    pub(crate) async fn commit_workspace(
+        &self,
+        ws_id: WorkspaceId,
+        ws: Workspace,
+        before: &drusite_crdt::VersionVector,
+        tool: &str,
+        summary: String,
+    ) -> ToolResult<String> {
+        let after = ws.version();
+        if after == *before {
+            return Ok("Nothing changed: it's like that already.".to_owned());
+        }
+        let change = Change {
+            workspace: Some(ws.export_updates(before)?),
+            ..Change::default()
+        };
+        drop(ws);
+        let activity = Activity {
+            tool: tool.to_owned(),
+            summary: summary.clone(),
+            effects: vec![Effect::Workspace {
+                before: before.encode(),
+                after: after.encode(),
+            }],
+        };
+        self.notes
+            .commit(self.agent, ws_id, change, activity)
+            .await?;
+        Ok(format!("{summary}."))
+    }
+
+    /// Refuses moving pages to the trash, or out of it, unless the person allowed it.
+    pub(crate) fn may_trash(&self) -> ToolResult<()> {
+        if self.agent.access.delete {
+            return Ok(());
+        }
+        Err(ToolError::Forbidden(
+            "you weren't allowed to move pages to the trash or out of it; the person can allow it \
+             in Drusite (Settings → Agents → Edit permissions)"
+                .to_owned(),
+        ))
+    }
+
+    /// A page the agent may look at, in the trash or not (for restoring one).
+    pub(crate) async fn locate_any(
+        &self,
+        page: &str,
+    ) -> ToolResult<(WorkspaceInfo, Workspace, PageId)> {
+        let id = page_id(page)?;
+        let missing = || ToolError::NotFound("no such page".to_owned());
+        let ws_id = self
+            .notes
+            .find_page(self.agent, id)
+            .await?
+            .ok_or_else(missing)?;
+        let info = self
+            .visible()
+            .await?
+            .into_iter()
+            .find(|w| w.id == ws_id && w.elsewhere.is_none())
+            .ok_or_else(missing)?;
+        let ws = self.notes.workspace(self.agent, ws_id).await?;
+        if !ws.all_pages().contains(&id) {
+            return Err(missing());
+        }
+        Ok((info, ws, id))
+    }
+}
+
+pub(crate) fn is_blank(kind: &BlockKind, spans: &[Span]) -> bool {
     *kind == BlockKind::Paragraph && spans.iter().all(|s| s.text.is_empty())
 }
 
 /// Makes a page's properties `wanted`, changing only what differs.
-fn set_properties(
+pub(crate) fn set_properties(
     ws: &mut Workspace,
     page: PageId,
     now: &[Property],
@@ -879,7 +1259,7 @@ fn same_value(a: &PropertyValue, b: &PropertyValue) -> bool {
 }
 
 /// Now, in Unix milliseconds, for a page put in the trash.
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))

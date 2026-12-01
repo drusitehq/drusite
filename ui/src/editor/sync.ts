@@ -291,20 +291,30 @@ export class PageSync {
     void this.reload();
   }
 
-  /** Replaces what the editor shows with what the core holds. */
+  /**
+   * Replaces what the editor shows with what the core holds: `view` if the core sent one, else
+   * read after the edits made so far are in. Typing that goes in while it reads may be missing
+   * from what's read, so then it reads again, rather than take that typing off the screen while
+   * the core keeps it.
+   */
   async reload(view?: PageView): Promise<void> {
-    await this.flush();
-    // A draft has nothing in the core to reload from.
-    if (this.materialize) return;
-    this.queue = [];
-    this.alias.clear();
-    let fresh = view;
-    if (!fresh) {
-      // Opening is counted, so this read is matched by a close; the editor's own open remains.
-      fresh = await this.client.openPage(this.page as never);
-      await this.client.closePage(this.page as never);
+    for (;;) {
+      await this.flush();
+      // A draft has nothing in the core to reload from.
+      if (this.materialize) return;
+      let fresh = view;
+      const sent = this.sent;
+      if (!fresh) {
+        // Opening is counted, so this read is matched by a close; the editor's own open remains.
+        fresh = await this.client.openPage(this.page as never);
+        await this.client.closePage(this.page as never);
+        if (this.sent !== sent || this.sending || this.queue.length > 0) continue;
+      }
+      this.queue = [];
+      this.alias.clear();
+      this.replace(fresh.blocks);
+      return;
     }
-    this.replace(fresh.blocks);
   }
 
   replace(blocks: Block[]): void {

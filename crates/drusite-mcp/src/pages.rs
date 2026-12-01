@@ -1,0 +1,594 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Pages as a person handles them in the sidebar and above a title: renaming, moving, duplicating,
+//! the trash, a page's own properties, and its icon, cover and description.
+
+use drusite_crdt::{Page, Workspace};
+use drusite_model::{
+    BlockKind, CoverImage, PageCover, PageFile, PageIcon, PageId, PageKind, Property, PropertyValue,
+};
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+use crate::tools::{Tools, page_id, quote};
+use crate::{Activity, Change, Effect, Notes, ToolError, ToolResult};
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct RenamePage {
+    /// The page's ID (or a `drusite:page/…` link to it).
+    pub(crate) page: String,
+    /// Its new title.
+    pub(crate) title: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct MovePage {
+    /// The page to move.
+    pub(crate) page: String,
+    /// The page to put it under; leave it out (or null) for the top level of its workspace.
+    pub(crate) parent: Option<String>,
+    /// Its place among its new siblings, from 0 (first); leave it out to put it last.
+    pub(crate) index: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct DuplicatePage {
+    /// The page to copy: a page, a canvas or a database.
+    pub(crate) page: String,
+    /// The copy's title; "<title> (copy)" if left out.
+    pub(crate) title: Option<String>,
+    /// Copy the pages inside it too (a database's rows); false if left out.
+    #[serde(default)]
+    pub(crate) include_subpages: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct ListTrash {
+    /// The workspace's ID; leave it out when there is one.
+    pub(crate) workspace: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct RestorePage {
+    /// A page in the trash (list_trash names them).
+    pub(crate) page: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct SetPageProperty {
+    /// The page's ID. For a row of a database, this sets one of the row's values, as
+    /// set_row_value does.
+    pub(crate) page: String,
+    /// The property's name.
+    pub(crate) name: String,
+    /// Its value as text: a date as YYYY-MM-DD, true/false, a number, or text. Null removes it.
+    pub(crate) value: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct SetPageIcon {
+    /// The page's ID.
+    pub(crate) page: String,
+    /// One emoji ("🚀"), or a picture already on the page (`drusite:file/<id>`, as read_page shows
+    /// its images). Null takes the icon away.
+    pub(crate) icon: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct SetPageCover {
+    /// The page's ID.
+    pub(crate) page: String,
+    /// A gradient by name (amethyst, dusk, sea, moss, sand, ember, slate, blush, sky, night), or
+    /// a picture already on the page (`drusite:file/<id>`). Null takes the cover away. Leave it
+    /// out to keep the cover and only move it.
+    #[serde(default, deserialize_with = "some")]
+    pub(crate) cover: Option<Option<String>>,
+    /// Which part of a picture shows, as a percentage of the way down: 0 its top, 50 its
+    /// middle (if left out for a new cover), 100 its bottom.
+    pub(crate) position: Option<u8>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct SetPageDescription {
+    /// The page's ID.
+    pub(crate) page: String,
+    /// A line or two shown under the title; empty takes it away.
+    pub(crate) description: String,
+}
+
+/// A field that's there as null reads as `Some(None)`, apart from one left out (`None`).
+fn some<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
+}
+
+/// The gradients a cover can be (`ui/src/lib/page/covers.ts`).
+pub(crate) const GRADIENTS: [&str; 10] = [
+    "amethyst", "dusk", "sea", "moss", "sand", "ember", "slate", "blush", "sky", "night",
+];
+
+/// A picture on `page`, named as read_page shows it.
+fn picture_on(page: &Page, link: &str) -> ToolResult<PageFile> {
+    let blob = link.trim().strip_prefix("drusite:file/").ok_or_else(|| {
+        ToolError::Invalid(
+            "a picture is named as read_page shows it: drusite:file/<id>, of an image already on \
+             the page"
+                .to_owned(),
+        )
+    })?;
+    page.blocks()?
+        .into_iter()
+        .find_map(|b| match b.kind {
+            BlockKind::Attachment {
+                blob: id,
+                mime,
+                sealed,
+                ..
+            } if id == blob => Some(PageFile {
+                blob: id,
+                mime,
+                sealed,
+            }),
+            _ => None,
+        })
+        .ok_or_else(|| ToolError::NotFound("that picture isn't on the page".to_owned()))
+}
+
+/// A page's icon, cover and description, for its frontmatter in read_page.
+pub(crate) fn look_yaml(ws: &Workspace, page: PageId) -> String {
+    let json = |s: &str| serde_json::to_string(s).unwrap_or_default();
+    let mut out = String::new();
+    match ws.icon(page).ok().flatten() {
+        Some(PageIcon::Emoji { emoji }) => {
+            out.push_str(&format!("drusite-icon: {}\n", json(&emoji)))
+        }
+        Some(PageIcon::Image { file }) => {
+            out.push_str(&format!(
+                "drusite-icon: {}\n",
+                json(&format!("drusite:file/{}", file.blob))
+            ));
+        }
+        None => {}
+    }
+    if let Some(c) = ws.cover(page).ok().flatten() {
+        let what = match &c.image {
+            CoverImage::Gradient { name } => name.clone(),
+            CoverImage::Image { file } => format!("drusite:file/{}", file.blob),
+        };
+        out.push_str(&format!("drusite-cover: {}\n", json(&what)));
+        out.push_str(&format!("drusite-cover-position: {}\n", c.position));
+    }
+    let d = ws.description(page).unwrap_or_default();
+    if !d.is_empty() {
+        out.push_str(&format!("drusite-description: {}\n", json(&d)));
+    }
+    out
+}
+
+/// Reads a typed value the way a person types one: a date, true/false, a number, else text.
+pub(crate) fn typed_value(s: &str) -> PropertyValue {
+    let t = s.trim();
+    if let Ok(d) = t.parse::<drusite_model::Day>() {
+        return PropertyValue::Date(d);
+    }
+    match t {
+        "true" => return PropertyValue::Checkbox(true),
+        "false" => return PropertyValue::Checkbox(false),
+        _ => {}
+    }
+    if let Ok(n) = t.parse::<f64>()
+        && n.is_finite()
+    {
+        return PropertyValue::Number(n);
+    }
+    PropertyValue::Text(s.to_owned())
+}
+
+impl<N: Notes> Tools<'_, N> {
+    pub(crate) async fn rename_page(&self, a: RenamePage) -> ToolResult<String> {
+        let mut at = self.locate(&a.page).await?;
+        self.may_write(&at.info, Some(&at.node))?;
+        let before = at.ws.version();
+        at.ws.set_title(at.node.id, a.title.trim())?;
+        self.commit_workspace(
+            at.info.id,
+            at.ws,
+            &before,
+            "rename_page",
+            format!(
+                "Renamed {} to {}",
+                quote(&at.node.title),
+                quote(a.title.trim())
+            ),
+        )
+        .await
+    }
+
+    pub(crate) async fn move_page(&self, a: MovePage) -> ToolResult<String> {
+        let mut at = self.locate(&a.page).await?;
+        self.may_write(&at.info, Some(&at.node))?;
+        let parent = match a.parent.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(p) => {
+                let id = page_id(p)?;
+                let node = at
+                    .ws
+                    .pages()?
+                    .into_iter()
+                    .find(|n| n.id == id)
+                    .ok_or_else(|| {
+                        ToolError::NotFound(
+                            "no such page to move it under, in the same workspace".to_owned(),
+                        )
+                    })?;
+                self.may_write(&at.info, Some(&node))?;
+                if node.kind == PageKind::Database {
+                    return Err(ToolError::Invalid(
+                        "a page under a database is a row: use add_row to make one".to_owned(),
+                    ));
+                }
+                Some(id)
+            }
+        };
+        let siblings = match parent {
+            Some(p) => at
+                .ws
+                .pages()?
+                .into_iter()
+                .find(|n| n.id == p)
+                .map_or(0, |n| n.children.len()),
+            None => at.ws.roots().len(),
+        };
+        let index = a.index.map_or(siblings, |i| i as usize);
+        let before = at.ws.version();
+        at.ws
+            .move_page(at.node.id, parent, index)
+            .map_err(|e| match e {
+                drusite_crdt::Error::Cycle => ToolError::Invalid(
+                    "a page can't go under itself or its own subpages".to_owned(),
+                ),
+                other => other.into(),
+            })?;
+        let where_to = match parent {
+            Some(p) => format!("under {}", quote(&at.ws.title(p)?)),
+            None => "to the top level".to_owned(),
+        };
+        self.commit_workspace(
+            at.info.id,
+            at.ws,
+            &before,
+            "move_page",
+            format!("Moved {} {where_to}", quote(&at.node.title)),
+        )
+        .await
+    }
+
+    pub(crate) async fn duplicate_page(&self, a: DuplicatePage) -> ToolResult<String> {
+        let mut at = self.locate(&a.page).await?;
+        self.may_write(
+            &at.info,
+            at.node
+                .parent
+                .and_then(|p| at.ws.pages().ok()?.into_iter().find(|n| n.id == p))
+                .as_ref(),
+        )?;
+        if at.node.kind == PageKind::Journal {
+            return Err(ToolError::Invalid(
+                "a journal entry is one per day; write to another day with write_journal"
+                    .to_owned(),
+            ));
+        }
+        let title = a
+            .title
+            .as_deref()
+            .map(str::trim)
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{} (copy)", at.node.title));
+        let ws_before = at.ws.version();
+        let mut created = Vec::new();
+        let copy = self
+            .copy_page(
+                &mut at.ws,
+                at.info.id,
+                at.node.id,
+                at.node.parent,
+                &title,
+                a.include_subpages,
+                &mut created,
+            )
+            .await?;
+        // Next to the original, as a person's copy would be.
+        let siblings = match at.node.parent {
+            Some(p) => at
+                .ws
+                .pages()?
+                .into_iter()
+                .find(|n| n.id == p)
+                .map(|n| n.children)
+                .unwrap_or_default(),
+            None => at.ws.roots(),
+        };
+        if let Some(i) = siblings.iter().position(|&s| s == at.node.id) {
+            at.ws.move_page(copy, at.node.parent, i + 1)?;
+        }
+        let change = Change {
+            created: created.clone(),
+            pages: Vec::new(),
+            workspace: Some(at.ws.export_updates(&ws_before)?),
+        };
+        let summary = format!("Duplicated {} as {}", quote(&at.node.title), quote(&title));
+        let activity = Activity {
+            tool: "duplicate_page".to_owned(),
+            summary: summary.clone(),
+            effects: vec![Effect::Created { page: copy }],
+        };
+        self.notes
+            .commit(self.agent, at.info.id, change, activity)
+            .await?;
+        let more = if created.len() > 1 {
+            format!(", with {} pages inside it", created.len() - 1)
+        } else {
+            String::new()
+        };
+        Ok(format!("{summary} (page {copy}{more})."))
+    }
+
+    /// Copies `from` (and, with `deep`, what's under it) under `parent`, adding each new page's
+    /// document to `created`. Returns the copy.
+    #[allow(clippy::too_many_arguments)]
+    async fn copy_page(
+        &self,
+        ws: &mut Workspace,
+        ws_id: drusite_model::WorkspaceId,
+        from: PageId,
+        parent: Option<PageId>,
+        title: &str,
+        deep: bool,
+        created: &mut Vec<(PageId, Vec<u8>)>,
+    ) -> ToolResult<PageId> {
+        let node = ws
+            .pages()?
+            .into_iter()
+            .find(|n| n.id == from)
+            .ok_or_else(|| ToolError::NotFound("no such page".to_owned()))?;
+        let source = self.notes.page(self.agent, ws_id, from).await?;
+        let (mut page, id) = if node.kind == PageKind::Database {
+            let (page, mut schema) = ws.create_database(parent, title, false)?;
+            let id = page.id();
+            let old = ws.schema(from)?;
+            for v in &schema.views.clone() {
+                ws.delete_view(id, &v.id)?;
+            }
+            for p in &old.properties {
+                ws.put_property(id, p)?;
+            }
+            for v in &old.views {
+                ws.put_view(id, v)?;
+            }
+            schema = ws.schema(id)?;
+            let _ = schema;
+            (page, id)
+        } else {
+            let page = ws.create_page_of(parent, title, node.kind, &node.properties)?;
+            let id = page.id();
+            (page, id)
+        };
+        // A row keeps its values.
+        if let Some(db) = parent.filter(|p| ws.is_database(*p))
+            && let Ok(schema) = ws.schema(db)
+            && let Ok(row) = ws.row(from, &schema)
+        {
+            for (prop, value) in &row.values {
+                ws.set_value(id, prop, Some(value))?;
+            }
+        }
+        if let Some(icon) = &node.icon {
+            ws.set_icon(id, Some(icon))?;
+        }
+        if let Some(cover) = &node.cover {
+            ws.set_cover(id, Some(cover))?;
+        }
+        ws.set_description(id, &node.description)?;
+        if node.kind == PageKind::Canvas {
+            let edits: Vec<_> = source
+                .shapes()?
+                .into_iter()
+                .map(|s| drusite_model::canvas::ShapeEdit::Put { shape: Box::new(s) })
+                .collect();
+            page.edit_shapes(&edits)?;
+        } else {
+            page.fill_from(&source.blocks()?, str::to_owned)?;
+        }
+        created.push((id, page.export_snapshot()?));
+        if deep {
+            for child in node.children {
+                let t = ws.title(child)?;
+                Box::pin(self.copy_page(ws, ws_id, child, Some(id), &t, true, created)).await?;
+            }
+        }
+        Ok(id)
+    }
+
+    pub(crate) async fn list_trash(&self, a: ListTrash) -> ToolResult<String> {
+        let info = self.pick(a.workspace.as_deref()).await?;
+        let ws = self.notes.workspace(self.agent, info.id).await?;
+        let mut out = String::new();
+        for t in ws.trash()? {
+            let with = match t.subpages {
+                0 => String::new(),
+                1 => ", with 1 page inside it".to_owned(),
+                n => format!(", with {n} pages inside it"),
+            };
+            out.push_str(&format!("- {} (page {}{with})\n", quote(&t.title), t.id));
+        }
+        if out.is_empty() {
+            out.push_str("The trash is empty.");
+        }
+        Ok(out)
+    }
+
+    pub(crate) async fn restore_page(&self, a: RestorePage) -> ToolResult<String> {
+        self.may_trash()?;
+        let (info, mut ws, id) = self.locate_any(&a.page).await?;
+        self.may_write(&info, None)?;
+        if !ws.trash()?.iter().any(|t| t.id == id) {
+            return Err(ToolError::Invalid(
+                "that page isn't in the trash (a page inside one that is comes back with it)"
+                    .to_owned(),
+            ));
+        }
+        if ws.kind(id)? == PageKind::Journal && !self.agent.access.journal {
+            return Err(ToolError::Forbidden(
+                "journal entries are read-only to you unless the person allows it in Drusite \
+                 (Settings → Agents → Edit permissions)"
+                    .to_owned(),
+            ));
+        }
+        let before = ws.version();
+        ws.restore_page(id)?;
+        let title = ws.title(id)?;
+        self.commit_workspace(
+            info.id,
+            ws,
+            &before,
+            "restore_page",
+            format!("Restored {} from the trash", quote(&title)),
+        )
+        .await
+    }
+
+    pub(crate) async fn set_page_property(&self, a: SetPageProperty) -> ToolResult<String> {
+        let mut at = self.locate(&a.page).await?;
+        self.may_write(&at.info, Some(&at.node))?;
+        let id = at.node.id;
+        let name = a.name.trim();
+        if name.starts_with("drusite-") {
+            return Err(ToolError::Invalid(
+                "that's not a property: use set_page_icon, set_page_cover or set_page_description"
+                    .to_owned(),
+            ));
+        }
+        let before = at.ws.version();
+        let is_row_value = at
+            .ws
+            .database_of(id)
+            .and_then(|db| at.ws.schema(db).ok())
+            .is_some_and(|s| s.property_named(name).is_some());
+        if is_row_value {
+            let value = Property {
+                name: name.to_owned(),
+                value: PropertyValue::Text(a.value.clone().unwrap_or_default()),
+            };
+            crate::databases::set_row_values(&mut at.ws, id, &[value])?;
+        } else {
+            let value = a.value.as_deref().map(typed_value);
+            at.ws.set_property(id, name, value.as_ref())?;
+        }
+        let what = if a.value.is_some() { "Set" } else { "Cleared" };
+        self.commit_workspace(
+            at.info.id,
+            at.ws,
+            &before,
+            "set_page_property",
+            format!("{what} {} on {}", quote(name), quote(&at.node.title)),
+        )
+        .await
+    }
+
+    pub(crate) async fn set_page_icon(&self, a: SetPageIcon) -> ToolResult<String> {
+        let mut at = self.locate(&a.page).await?;
+        self.may_write(&at.info, Some(&at.node))?;
+        let icon = match a.icon.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(s) if s.starts_with("drusite:file/") => {
+                let page = self.notes.page(self.agent, at.info.id, at.node.id).await?;
+                Some(PageIcon::Image {
+                    file: picture_on(&page, s)?,
+                })
+            }
+            Some(s) => Some(PageIcon::Emoji {
+                emoji: s.to_owned(),
+            }),
+        };
+        let before = at.ws.version();
+        at.ws.set_icon(at.node.id, icon.as_ref())?;
+        let summary = match &icon {
+            Some(PageIcon::Emoji { emoji }) => {
+                format!("Gave {} the icon {emoji}", quote(&at.node.title))
+            }
+            Some(PageIcon::Image { .. }) => {
+                format!("Gave {} a picture as its icon", quote(&at.node.title))
+            }
+            None => format!("Took the icon off {}", quote(&at.node.title)),
+        };
+        self.commit_workspace(at.info.id, at.ws, &before, "set_page_icon", summary)
+            .await
+    }
+
+    pub(crate) async fn set_page_cover(&self, a: SetPageCover) -> ToolResult<String> {
+        let mut at = self.locate(&a.page).await?;
+        self.may_write(&at.info, Some(&at.node))?;
+        let id = at.node.id;
+        let now = at.ws.cover(id)?;
+        let cover = match a.cover.as_ref().map(|c| c.as_deref().map(str::trim)) {
+            // Only moved.
+            None => {
+                let Some(mut c) = now else {
+                    return Err(ToolError::Invalid(
+                        "the page has no cover to move".to_owned(),
+                    ));
+                };
+                c.position = a.position.ok_or_else(|| {
+                    ToolError::Invalid("send a cover, a position, or both".to_owned())
+                })?;
+                Some(c)
+            }
+            Some(None | Some("")) => None,
+            Some(Some(s)) if s.starts_with("drusite:file/") => {
+                let page = self.notes.page(self.agent, at.info.id, id).await?;
+                Some(PageCover {
+                    image: CoverImage::Image {
+                        file: picture_on(&page, s)?,
+                    },
+                    position: a.position.unwrap_or(50),
+                })
+            }
+            Some(Some(name)) => {
+                let name = name.to_ascii_lowercase();
+                if !GRADIENTS.contains(&name.as_str()) {
+                    return Err(ToolError::Invalid(format!(
+                        "no gradient {}: use one of {}, or a picture on the page",
+                        quote(&name),
+                        GRADIENTS.join(", ")
+                    )));
+                }
+                Some(PageCover {
+                    image: CoverImage::Gradient { name },
+                    position: a.position.unwrap_or(50),
+                })
+            }
+        };
+        let before = at.ws.version();
+        at.ws.set_cover(id, cover.as_ref())?;
+        let summary = match (&cover, a.cover.is_none()) {
+            (Some(_), true) => format!("Moved the cover of {}", quote(&at.node.title)),
+            (Some(_), false) => format!("Gave {} a cover", quote(&at.node.title)),
+            (None, _) => format!("Took the cover off {}", quote(&at.node.title)),
+        };
+        self.commit_workspace(at.info.id, at.ws, &before, "set_page_cover", summary)
+            .await
+    }
+
+    pub(crate) async fn set_page_description(&self, a: SetPageDescription) -> ToolResult<String> {
+        let mut at = self.locate(&a.page).await?;
+        self.may_write(&at.info, Some(&at.node))?;
+        let before = at.ws.version();
+        at.ws.set_description(at.node.id, &a.description)?;
+        let summary = if a.description.trim().is_empty() {
+            format!("Took the description off {}", quote(&at.node.title))
+        } else {
+            format!("Described {}", quote(&at.node.title))
+        };
+        self.commit_workspace(at.info.id, at.ws, &before, "set_page_description", summary)
+            .await
+    }
+}

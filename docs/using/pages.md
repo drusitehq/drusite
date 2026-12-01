@@ -16,6 +16,22 @@ people typing in the same paragraph both keep what they typed.
 - **Files**: drop or paste them onto a page. They're synced through your server, up to its size
   limit (100 MB unless your server says otherwise).
 
+## Icon, cover and description
+
+Hover above a page's title for **Add icon**, **Add cover** and **Add description** (on a phone,
+they're always there). The same goes for databases and canvases.
+
+- **Icon**: an emoji (search them by name; your recent ones come first) or a picture of your own.
+  It shows before the page's title in the sidebar, the breadcrumb, search, a database's list and
+  gallery, and on canvas cards. Click it to change or remove it.
+- **Cover**: a banner across the top of the page, one of Drusite's gradients or a picture of your
+  own. **Reposition** moves a picture up or down (drag it, or use the arrow keys), and **Change
+  cover** replaces or removes it. In a database's gallery, a row's cover is its card's picture.
+- **Description**: a line or two under the title.
+
+They sync with the page, and in an end-to-end encrypted workspace they're encrypted with it,
+pictures included.
+
 ## Links
 
 A click on a link puts the cursor in it, as anywhere else on the page, so you can edit its text.

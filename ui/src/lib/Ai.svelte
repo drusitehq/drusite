@@ -323,27 +323,29 @@
       can't keep providers of its own: add one to your account instead.{/if}
   </p>
   {#if kept.length}
-    <ul class="list ai-providers" aria-label="AI providers">
+    <ul class="ai-cards ai-providers" aria-label="AI providers">
       {#each kept as k (k.provider.id)}
         {@const p = k.provider}
         {@const r = results[p.id]}
-        <li class="ai-provider">
-          <div class="list-row">
-            <Icon name={k.place === "account" ? "user-round" : "plug"} class="list-row-icon" />
-            <div class="list-row-text">
-              <span>{p.name} <small class="ai-place">{PLACE_LABEL[k.place]}</small></span>
-              <small>{label(p.kind)}{p.baseUrl ? ` · ${p.baseUrl}` : ""}{p.keyHint ? ` · key ${p.keyHint}` : ""}</small>
-              <button class="link-btn ai-models-toggle" aria-expanded={!!opened[p.id]} onclick={() => (opened = { ...opened, [p.id]: !opened[p.id] })}>
-                {count(p)}
-              </button>
-            </div>
-            <div class="button-row">
-              <button class="btn small" disabled={r?.running} onclick={() => test(k)}>
-                {#if r?.running}<Icon name="loader-circle" size={14} class="spin" />Testing…{:else}Test connection{/if}
-              </button>
-              <button class="btn small ghost" onclick={() => edit(k)}>Edit</button>
-              <button class="btn small ghost danger" onclick={() => remove(k)}>Remove</button>
-            </div>
+        <li class="ai-card ai-provider" data-testid="ai-provider">
+          <div class="ai-card-top">
+            <Icon name={k.place === "account" ? "user-round" : "plug"} size={16} class="ai-card-icon" />
+            <span class="ai-card-name">{p.name}</span>
+            <span class="badge ai-card-badge">{PLACE_LABEL[k.place]}</span>
+          </div>
+          <p class="ai-card-summary">{label(p.kind)}{p.baseUrl ? ` · ${p.baseUrl}` : ""}</p>
+          <p class="ai-card-meta">
+            {#if p.keyHint}<span>Key ending {p.keyHint.replace(/^[.…]+/, "")}</span><span aria-hidden="true">{" · "}</span>{/if}
+            <button class="link-btn ai-models-toggle" aria-expanded={!!opened[p.id]} onclick={() => (opened = { ...opened, [p.id]: !opened[p.id] })}>
+              {count(p)}
+            </button>
+          </p>
+          <div class="ai-card-actions">
+            <button class="btn small ghost" disabled={r?.running} onclick={() => test(k)}>
+              {#if r?.running}<Icon name="loader-circle" size={14} class="spin" />Testing…{:else}<Icon name="activity" size={14} />Test connection{/if}
+            </button>
+            <button class="btn small ghost" onclick={() => edit(k)}><Icon name="sliders-horizontal" size={14} />Edit</button>
+            <button class="btn small ghost danger" onclick={() => remove(k)}>Remove</button>
           </div>
           {#if r && r.steps.length}
             <ul class="ai-check" aria-label="Test connection: {p.name}">

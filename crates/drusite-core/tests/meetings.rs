@@ -297,3 +297,86 @@ fn a_recording_is_attached_from_its_file() {
     });
     assert!(missing.unwrap_err().message.contains("couldn't be read"));
 }
+
+#[test]
+fn a_calendar_events_note_is_made_once_with_its_details() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core =
+        Core::open(dir.path(), &StoreKey::generate().unwrap(), Box::new(|_| {})).unwrap();
+    let day = Day::new(2026, 12, 2).unwrap();
+    let event = drusite_core::api::CalendarEvent {
+        id: "cal-1:g1".into(),
+        title: "Omnidian, Inc.".into(),
+        start: DateTime {
+            day,
+            minutes: Some(18 * 60),
+        },
+        end: Some(DateTime {
+            day,
+            minutes: Some(19 * 60),
+        }),
+        attendees: vec!["Ada Lovelace".into(), "grace@example.com".into()],
+        meeting_url: Some("https://meet.google.com/xyz".into()),
+    };
+    let Response::MeetingStarted { page } = core
+        .handle(Command::OpenEventNote {
+            event: event.clone(),
+        })
+        .unwrap()
+    else {
+        panic!("no meeting");
+    };
+    assert_eq!(page.title, "Omnidian, Inc.");
+    let db = page.parent.unwrap();
+    let Response::RowCells { row, .. } = core
+        .handle(Command::RowCells {
+            row: page.id,
+            clock: drusite_core::database::Clock::utc(),
+        })
+        .unwrap()
+    else {
+        panic!("no cells");
+    };
+    let row = row.unwrap();
+    let text = |id: &str| {
+        row.cells
+            .iter()
+            .find(|c| c.property == id)
+            .map(|c| c.text.clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        text("event"),
+        "Omnidian, Inc. · https://meet.google.com/xyz"
+    );
+    assert_eq!(text("attendees"), "Ada Lovelace, grace@example.com");
+    assert!(
+        text("date").contains("6:00 PM") || text("date").contains("18:00"),
+        "{}",
+        text("date")
+    );
+    // Its tabs, as any meeting's.
+    let Response::Opened { view } = core.handle(Command::OpenPage { page: page.id }).unwrap()
+    else {
+        panic!("not opened");
+    };
+    assert!(view.blocks.iter().any(|b| matches!(
+        b.kind,
+        BlockKind::MeetingSection {
+            part: MeetingPart::Notes
+        }
+    )));
+
+    // The event again: the same page, not another.
+    let Response::MeetingStarted { page: again } =
+        core.handle(Command::OpenEventNote { event }).unwrap()
+    else {
+        panic!("no meeting");
+    };
+    assert_eq!(again.id, page.id);
+    let Response::Database { schema } = core.handle(Command::Database { database: db }).unwrap()
+    else {
+        panic!("no database");
+    };
+    assert_eq!(schema.property("event").unwrap().name, "Event");
+}

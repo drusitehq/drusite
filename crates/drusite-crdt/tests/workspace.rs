@@ -388,3 +388,113 @@ fn share_state_is_mirrored_and_reaches_other_devices() {
     assert_eq!(other.share(a).unwrap(), None);
     assert!(other.shared_pages().is_empty());
 }
+
+#[test]
+fn icons_covers_and_descriptions_sync_and_merge() {
+    use drusite_model::{CoverImage, PageCover, PageFile, PageIcon, SealedFile};
+    let mut a = Workspace::create().unwrap();
+    let page = a.create_page(None, "Trip").unwrap().id();
+    let mut b = fork(&a);
+
+    // Each device changes a different one: both stay.
+    a.set_icon(
+        page,
+        Some(&PageIcon::Emoji {
+            emoji: "🏔️".into()
+        }),
+    )
+    .unwrap();
+    let photo = PageFile {
+        blob: "ab".repeat(32),
+        mime: "image/jpeg".into(),
+        sealed: Some(SealedFile {
+            id: "cd".repeat(32),
+            key: "key".into(),
+        }),
+    };
+    b.set_cover(
+        page,
+        Some(&PageCover {
+            image: CoverImage::Image {
+                file: photo.clone(),
+            },
+            position: 170,
+        }),
+    )
+    .unwrap();
+    b.set_description(page, "  Ten days in the Alps.\u{7}\nWith the kids.  ")
+        .unwrap();
+    sync(&mut a, &mut b);
+    for ws in [&a, &b] {
+        let node = ws
+            .pages()
+            .unwrap()
+            .into_iter()
+            .find(|n| n.id == page)
+            .unwrap();
+        assert_eq!(
+            node.icon,
+            Some(PageIcon::Emoji {
+                emoji: "🏔️".into()
+            })
+        );
+        let cover = node.cover.unwrap();
+        assert_eq!(
+            cover.image,
+            CoverImage::Image {
+                file: photo.clone()
+            }
+        );
+        assert_eq!(cover.position, 100, "kept within 0–100");
+        assert_eq!(node.description, "Ten days in the Alps.\nWith the kids.");
+    }
+
+    // Reloaded from bytes, the same.
+    let again = Workspace::load(&a.export_snapshot().unwrap()).unwrap();
+    assert_eq!(
+        again.description(page).unwrap(),
+        "Ten days in the Alps.\nWith the kids."
+    );
+
+    // Taken away, and setting the same twice changes nothing.
+    let v = a.version();
+    a.set_description(page, "Ten days in the Alps.\nWith the kids.")
+        .unwrap();
+    assert_eq!(a.version(), v);
+    a.set_icon(page, None).unwrap();
+    a.set_cover(page, None).unwrap();
+    a.set_description(page, " ").unwrap();
+    let node = a
+        .pages()
+        .unwrap()
+        .into_iter()
+        .find(|n| n.id == page)
+        .unwrap();
+    assert_eq!(
+        (node.icon, node.cover, node.description),
+        (None, None, String::new())
+    );
+
+    // What isn't an icon or a cover is refused.
+    for bad in ["", "two\nlines", " 🏔️", "a very long name that is no emoji"] {
+        assert!(
+            a.set_icon(page, Some(&PageIcon::Emoji { emoji: bad.into() }))
+                .is_err(),
+            "{bad:?}"
+        );
+    }
+    let not_image = PageFile {
+        mime: "application/pdf".into(),
+        ..photo.clone()
+    };
+    assert!(
+        a.set_icon(page, Some(&PageIcon::Image { file: not_image }))
+            .is_err()
+    );
+    let gradient = |name: &str| PageCover {
+        image: CoverImage::Gradient { name: name.into() },
+        position: 50,
+    };
+    assert!(a.set_cover(page, Some(&gradient("../etc"))).is_err());
+    a.set_cover(page, Some(&gradient("dusk"))).unwrap();
+}

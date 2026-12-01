@@ -29,6 +29,49 @@ fn sealed_in(page: &drusite_crdt::Page, blob: &str) -> Option<drusite_model::Sea
     })
 }
 
+/// Which of a page's own files: its icon or its cover.
+#[derive(Clone, Copy)]
+pub(crate) enum EntryFile {
+    Icon,
+    Cover,
+}
+
+/// The files pages show above their titles (uploaded icons and covers), with the page and which.
+pub(crate) fn entry_files(
+    ws: &drusite_crdt::Workspace,
+) -> Vec<(drusite_model::PageId, EntryFile, drusite_model::PageFile)> {
+    let mut out = Vec::new();
+    for n in ws.pages().unwrap_or_default() {
+        if let Some(drusite_model::PageIcon::Image { file }) = &n.icon {
+            out.push((n.id, EntryFile::Icon, file.clone()));
+        }
+        if let Some(drusite_model::CoverImage::Image { file }) = n.cover.as_ref().map(|c| &c.image)
+        {
+            out.push((n.id, EntryFile::Cover, file.clone()));
+        }
+    }
+    out
+}
+
+/// Gives a page's icon or cover file `file` instead (the same file, with or without its key).
+fn set_entry_file(
+    ws: &mut drusite_crdt::Workspace,
+    page: drusite_model::PageId,
+    which: EntryFile,
+    file: drusite_model::PageFile,
+) -> Result<(), ApiError> {
+    match which {
+        EntryFile::Icon => ws.set_icon(page, Some(&drusite_model::PageIcon::Image { file }))?,
+        EntryFile::Cover => {
+            if let Some(mut cover) = ws.cover(page)? {
+                cover.image = drusite_model::CoverImage::Image { file };
+                ws.set_cover(page, Some(&cover))?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The ID of a file's content.
 pub fn blob_id(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
@@ -223,7 +266,11 @@ impl Core {
         if !crate::e2ee::is_encrypted(&self.store, &ws)? {
             return Ok(None);
         }
-        let mut found = None;
+        // An uploaded icon or cover carries its key in the page's entry.
+        let mut found = entry_files(&self.workspace)
+            .into_iter()
+            .find(|(_, _, f)| f.blob == blob)
+            .and_then(|(_, _, f)| f.sealed);
         for open in self.open.values() {
             found = found.or_else(|| sealed_in(&open.page, blob));
         }
@@ -300,6 +347,25 @@ impl Core {
         for doc in changed_pages {
             self.mark_changed(doc);
         }
+        // Icons and covers, in the pages' entries.
+        let mut entries = false;
+        for (page, which, file) in entry_files(&self.workspace) {
+            if file.sealed.is_none()
+                && blobs.contains(&file.blob)
+                && let Some(bytes) = self.store.blob(&file.blob)?
+            {
+                let r = crate::e2ee::seal_new_file(&mut self.store, &ws, &file.blob, &bytes)?;
+                let sealed = drusite_model::PageFile {
+                    sealed: Some(r),
+                    ..file
+                };
+                set_entry_file(&mut self.workspace, page, which, sealed)?;
+                entries = true;
+            }
+        }
+        if entries {
+            self.save_workspace()?;
+        }
         if let Some(notify) = &self.on_change {
             notify();
         }
@@ -358,6 +424,20 @@ impl Core {
         }
         for doc in changed_pages {
             self.mark_changed(doc);
+        }
+        let mut entries = false;
+        for (page, which, file) in entry_files(&self.workspace) {
+            if file.sealed.is_some() && blobs.contains(&file.blob) {
+                let open = drusite_model::PageFile {
+                    sealed: None,
+                    ..file
+                };
+                set_entry_file(&mut self.workspace, page, which, open)?;
+                entries = true;
+            }
+        }
+        if entries {
+            self.save_workspace()?;
         }
         if let Some(notify) = &self.on_change {
             notify();

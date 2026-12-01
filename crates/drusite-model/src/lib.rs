@@ -146,6 +146,106 @@ pub struct SealedFile {
     pub key: String,
 }
 
+/// A file a page shows above its title (an uploaded icon, or a cover image): an attachment of the
+/// page's workspace, as an attachment block names one, with its key in an encrypted workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PageFile {
+    /// The attachment ID: the BLAKE3 hash of the file.
+    pub blob: String,
+    pub mime: String,
+    /// Its key, in an end-to-end encrypted workspace, so every device can fetch and open it.
+    #[serde(default)]
+    pub sealed: Option<SealedFile>,
+}
+
+/// A page's icon, shown before its title wherever the page is named: an emoji, or an uploaded
+/// image.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum PageIcon {
+    Emoji { emoji: String },
+    Image { file: PageFile },
+}
+
+/// The most text a page's description keeps.
+pub const MAX_DESCRIPTION: usize = 2000;
+
+/// A page's cover: a banner above its title.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PageCover {
+    pub image: CoverImage,
+    /// Which part of the image shows when the banner is shorter than it, as a percentage of the
+    /// way down: 0 its top, 50 its middle, 100 its bottom.
+    pub position: u8,
+}
+
+/// What a cover shows.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum CoverImage {
+    /// One of the app's own gradients, by name (`ui/src/lib/page/covers.ts`); one this build
+    /// doesn't know shows as the first.
+    Gradient { name: String },
+    /// An uploaded image.
+    Image { file: PageFile },
+}
+
+impl PageIcon {
+    /// Refuses what isn't an icon: an emoji must be short text on one line, and an image must
+    /// name an attachment.
+    pub fn check(&self) -> Result<(), String> {
+        match self {
+            Self::Emoji { emoji } => {
+                let n = emoji.chars().count();
+                if n == 0 || n > 16 || emoji.chars().any(char::is_control) || emoji.trim() != emoji
+                {
+                    return Err("an icon is one emoji".to_owned());
+                }
+                Ok(())
+            }
+            Self::Image { file } => file.check(),
+        }
+    }
+}
+
+impl PageCover {
+    /// Refuses what isn't a cover, and keeps its position within 0–100.
+    pub fn checked(mut self) -> Result<Self, String> {
+        self.position = self.position.min(100);
+        match &self.image {
+            CoverImage::Gradient { name } => {
+                if name.is_empty()
+                    || name.len() > 40
+                    || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+                {
+                    return Err(format!("no cover gradient {name:?}"));
+                }
+            }
+            CoverImage::Image { file } => file.check()?,
+        }
+        Ok(self)
+    }
+}
+
+impl PageFile {
+    fn check(&self) -> Result<(), String> {
+        let hex = self.blob.len() == 64
+            && self
+                .blob
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if !hex {
+            return Err("not an attachment ID".to_owned());
+        }
+        if !self.mime.starts_with("image/") || self.mime.len() > 100 {
+            return Err("an icon or a cover must be an image".to_owned());
+        }
+        Ok(())
+    }
+}
+
 /// What a block is. Changing it is an attribute change on the same block, never a new block, so
 /// a concurrent edit to the block's text survives.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]

@@ -493,3 +493,95 @@ async fn a_short_lived_token_is_refreshed_before_it_runs_out() {
     phone.create_page("Still syncing");
     assert_eq!(phone.status.borrow().phase, SyncPhase::Online);
 }
+
+/// An encrypted workspace's owner chose whether the server's AI reads pages when asked: the app
+/// keeps showing that choice after it quits and starts again, both ways. The app reads the choice
+/// from the server's list of workspaces each time it connects.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_server_ai_choice_survives_a_restart() {
+    let Some(server) = common::serve(&password_server()).await else {
+        return;
+    };
+    let mut mac = Device::new();
+    mac.sign_in(&server.url, "ada@example.com", true).await;
+    mac.wait_for(SyncPhase::Online).await;
+
+    // Set up encryption, as Settings → Security does, then make an encrypted workspace.
+    let keys = mac
+        .supervisor
+        .api("GET", "api/v1/account/keys?since=0", None)
+        .await
+        .unwrap();
+    let Response::E2eeSetUp { body, .. } = mac.handle(Command::E2eeSetUp {
+        user: keys["user"].as_str().unwrap().to_owned(),
+        device: keys["thisDevice"].as_str().unwrap().to_owned(),
+        reset_from: None,
+    }) else {
+        panic!("no setup");
+    };
+    mac.supervisor
+        .api("POST", "api/v1/account/keys", Some(&body))
+        .await
+        .unwrap();
+    let keys = mac
+        .supervisor
+        .api("GET", "api/v1/account/keys?since=0", None)
+        .await
+        .unwrap()
+        .to_string();
+    mac.handle(Command::E2eeSync { keys });
+    mac.handle(Command::CreateWorkspace {
+        name: "House".to_owned(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.core.lock().unwrap().workspace_id();
+    mac.supervisor.kick();
+    let deadline = tokio::time::Instant::now() + WAIT;
+    loop {
+        let listed = mac
+            .supervisor
+            .api("GET", "api/v1/workspaces", None)
+            .await
+            .unwrap();
+        let there = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["id"] == ws.to_string() && w["encrypted"] == true);
+        if there {
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "{listed}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let server_ai = |d: &Device| -> bool {
+        let Response::Workspaces { workspaces } = d.handle(Command::ListWorkspaces) else {
+            panic!("no workspaces");
+        };
+        let here = workspaces.iter().find(|w| w.current).unwrap();
+        assert!(here.encrypted);
+        assert_eq!(here.server_ai, d.core.lock().unwrap().server_ai_here());
+        here.server_ai
+    };
+    // On from the start (1.2.1), and still on after a restart.
+    assert!(server_ai(&mac));
+    mac.restart();
+    mac.wait_for(SyncPhase::Online).await;
+    assert_eq!(mac.core.lock().unwrap().workspace_id(), ws);
+    assert!(server_ai(&mac), "a restart turned the server's AI off");
+
+    // Off, and still off after a restart.
+    mac.supervisor.set_server_ai(false).await.unwrap();
+    assert!(!server_ai(&mac));
+    mac.restart();
+    mac.wait_for(SyncPhase::Online).await;
+    assert!(!server_ai(&mac), "a restart turned the server's AI back on");
+
+    // On again, and it stays on.
+    mac.supervisor.set_server_ai(true).await.unwrap();
+    mac.restart();
+    mac.wait_for(SyncPhase::Online).await;
+    assert!(server_ai(&mac), "a restart turned the server's AI off");
+}

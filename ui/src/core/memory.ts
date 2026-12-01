@@ -31,6 +31,8 @@ import type {
   Edit,
   Event,
   Marks,
+  PageCover,
+  PageIcon,
   PageId,
   PageInfo,
   PageKind,
@@ -79,6 +81,9 @@ interface MemPage {
   section?: Section;
   /** A canvas's shapes, by ID. */
   shapes?: Map<ShapeId, Shape>;
+  icon?: PageIcon | null;
+  cover?: PageCover | null;
+  description?: string;
 }
 
 /** How long the trash keeps a page, as in the core. */
@@ -224,6 +229,9 @@ export class MemoryCore {
         properties: this.propertiesOf(p).sort((a, b) => (a.name < b.name ? -1 : 1)),
         published: this.shares.has(p.id),
         section: this.sectionOf(p),
+        icon: p.icon ?? null,
+        cover: p.cover ?? null,
+        description: p.description ?? "",
       });
       for (const c of p.children.filter(shown)) walk(this.page(c));
     };
@@ -734,6 +742,29 @@ export class MemoryCore {
         this.emit({ type: "pagesChanged", pages: this.info() });
         return { type: "pageCreated", page: this.info().find((p) => p.id === id)! };
       }
+      case "setPageIcon": {
+        const icon = command.icon;
+        if (icon?.type === "emoji" && (icon.emoji.trim() !== icon.emoji || [...icon.emoji].length === 0 || [...icon.emoji].length > 16))
+          fail("invalid", "an icon is one emoji");
+        if (icon?.type === "image" && !icon.file.mime.startsWith("image/")) fail("invalid", "an icon or a cover must be an image");
+        this.page(command.page).icon = icon;
+        this.workspaceChanged();
+        return { type: "done" };
+      }
+      case "setPageCover": {
+        const cover = command.cover;
+        if (cover?.image.type === "image" && !cover.image.file.mime.startsWith("image/")) fail("invalid", "an icon or a cover must be an image");
+        this.page(command.page).cover = cover && { ...cover, position: Math.min(100, Math.max(0, Math.round(cover.position))) };
+        this.workspaceChanged();
+        return { type: "done" };
+      }
+      case "setPageDescription":
+        this.page(command.page).description = command.description
+          .replace(/[\u0000-\u0009\u000b-\u001f]/g, "")
+          .slice(0, 2000)
+          .trim();
+        this.workspaceChanged();
+        return { type: "done" };
       case "renamePage":
         this.page(command.page).title = command.title;
         this.emit({ type: "pagesChanged", pages: this.info() });
@@ -886,6 +917,22 @@ export class MemoryCore {
         const tab = (part: "summary" | "notes" | "transcript"): MemBlock => ({ id: newId(), kind: { type: "meetingSection", part }, indent: 0, text: "", marks: [] });
         const line = (): MemBlock => ({ id: newId(), kind: { type: "paragraph" }, indent: 1, text: "", marks: [] });
         page.blocks = [tab("summary"), line(), tab("notes"), line(), tab("transcript"), line()];
+        this.workspaceChanged();
+        return { type: "meetingStarted", page: this.info().find((p) => p.id === page.id)! };
+      }
+      case "openEventNote": {
+        const ev = command.event;
+        const made = this.pages.find((p) => p.trashedAt === undefined && p.properties.some((x) => x.name === "Calendar event" && x.value.type === "text" && x.value.value === ev.id));
+        if (made) return { type: "meetingStarted", page: this.info().find((p) => p.id === made.id)! };
+        const started = await this.handle({ type: "startMeeting", title: ev.title, at: ev.start });
+        if (started.type !== "meetingStarted") fail("internal", "no meeting");
+        const page = this.page(started.page.id);
+        const db = page.parent!;
+        if (!this.dbs.schema(db).properties.some((p) => p.id === "event")) this.dbs.putProperty(db, { id: "event", name: "Event", kind: { type: "text" }, options: [], position: 5, description: null });
+        this.dbs.setCell(page.id, "event", { type: "text", value: ev.meetingUrl ? `${ev.title.trim()} · ${ev.meetingUrl}` : ev.title.trim() });
+        if (ev.attendees.length) this.dbs.setCell(page.id, "attendees", { type: "text", value: ev.attendees.join(", ") });
+        this.dbs.setCell(page.id, "date", { type: "date", value: { start: ev.start, end: ev.end } });
+        page.properties.push({ name: "Calendar event", value: { type: "text", value: ev.id } });
         this.workspaceChanged();
         return { type: "meetingStarted", page: this.info().find((p) => p.id === page.id)! };
       }

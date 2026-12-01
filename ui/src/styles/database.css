@@ -688,12 +688,27 @@ tr:hover .open-row,
 }
 
 .gallery-cover {
+  position: relative;
   display: grid;
   place-items: center;
   height: 96px;
   margin-bottom: var(--space-2);
   background: var(--bg-subtle);
   color: var(--text-3);
+  overflow: hidden;
+}
+
+/* A row's own cover fills the card's top, as the page's does above its title. */
+.gallery-cover-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.gallery-cover.has-cover .page-icon {
+  position: relative;
 }
 
 .gallery-new {
@@ -1138,4 +1153,22 @@ tr:hover .open-row,
   .prop-row {
     grid-template-columns: 120px minmax(0, 1fr);
   }
+}
+
+/* A row's own icon, before its title in a table, a board card and a gallery card. */
+.row-icon {
+  display: inline-grid;
+  margin-right: 6px;
+  vertical-align: -3px;
+}
+
+/* On a title that wraps (a board card), the icon stays by its first line. */
+.row-named {
+  display: inline-flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.row-named .row-icon {
+  margin-top: 0.1em;
 }

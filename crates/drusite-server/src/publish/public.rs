@@ -413,6 +413,9 @@ impl Site {
                             children: n.children.clone(),
                             kind: n.kind,
                             properties: n.properties.clone(),
+                            icon: None,
+                            cover: None,
+                            description: String::new(),
                         },
                     )
                 })

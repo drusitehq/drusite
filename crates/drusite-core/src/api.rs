@@ -351,6 +351,23 @@ pub enum Command {
     CancelSignIn,
     /// Signs this device out of its server. Its notes stay on the device.
     SignOut,
+    /// Sets a page's icon (an emoji, or an image added with [`Command::AddAttachment`]), or takes
+    /// it away. Answered with [`Response::Done`].
+    SetPageIcon {
+        page: PageId,
+        icon: Option<drusite_model::PageIcon>,
+    },
+    /// Sets a page's cover, moves it (a new position), or takes it away. Answered with
+    /// [`Response::Done`].
+    SetPageCover {
+        page: PageId,
+        cover: Option<drusite_model::PageCover>,
+    },
+    /// Sets a page's description; empty takes it away. Answered with [`Response::Done`].
+    SetPageDescription {
+        page: PageId,
+        description: String,
+    },
     /// Sets a page's property, or removes it (`value` none).
     SetProperty {
         page: PageId,
@@ -487,6 +504,12 @@ pub enum Command {
     StartMeeting {
         title: String,
         at: drusite_model::database::DateTime,
+    },
+    /// The meeting notes for a calendar event: the meetings database's row made for it before,
+    /// or a new one (as [`Command::StartMeeting`] makes one) with the event's title, Date,
+    /// Attendees and Event. Answered with [`Response::MeetingStarted`].
+    OpenEventNote {
+        event: CalendarEvent,
     },
     /// Adds a meeting's recording (base64) to the top of its Transcript tab, as an attachment.
     /// Answered with [`Response::Attachment`].
@@ -1521,6 +1544,22 @@ pub struct PendingView {
     pub at: f64,
 }
 
+/// A calendar event, as the app hands it to [`Command::OpenEventNote`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarEvent {
+    /// The server's ID for it (its calendar's, and the occurrence's).
+    pub id: String,
+    pub title: String,
+    /// In the person's own time zone, as the device shows it.
+    pub start: drusite_model::database::DateTime,
+    pub end: Option<drusite_model::database::DateTime>,
+    /// Names, or addresses where there's no name.
+    pub attendees: Vec<String>,
+    /// A video call's address.
+    pub meeting_url: Option<String>,
+}
+
 /// A page's place in the tree.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -1536,6 +1575,12 @@ pub struct PageInfo {
     pub published: bool,
     /// Where it shows: for everyone in the workspace, private, or shared with some people.
     pub section: crate::trees::Section,
+    /// Its icon, before its title wherever it's named.
+    pub icon: Option<drusite_model::PageIcon>,
+    /// Its cover, a banner above its title.
+    pub cover: Option<drusite_model::PageCover>,
+    /// A line or two under its title; empty for none.
+    pub description: String,
 }
 
 /// A journal entry that isn't stored yet: what [`Command::OpenJournalDay`] would make.

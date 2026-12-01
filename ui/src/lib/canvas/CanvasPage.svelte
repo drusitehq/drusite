@@ -5,6 +5,8 @@
 
   import { CoreError, type CoreClient } from "../../core/client";
   import type { BlockId, PageId, PageInfo, ShapeId } from "../../core/types";
+  import PageDescription from "../page/PageDescription.svelte";
+  import PageHeader from "../page/PageHeader.svelte";
   import Board from "./Board.svelte";
   import { CanvasDoc } from "./doc.svelte";
 
@@ -41,6 +43,9 @@
   let draft = $state("");
   let typing = $state(false);
   let renaming: ReturnType<typeof setTimeout> | undefined;
+  /** Add description was chosen: its field shows under the title until it loses the focus. */
+  let describing = $state(false);
+  const info = $derived(pages.find((p) => p.id === id) ?? null);
 
   $effect(() => {
     if (renaming === undefined && !typing) draft = title;
@@ -102,7 +107,8 @@
   });
 </script>
 
-<article class="page canvas-page">
+<article class="page canvas-page" class:has-cover={!!info?.cover}>
+  <PageHeader {client} {info} {readOnly} {describing} ondescribe={() => (describing = true)} {onerror} />
   <input
     class="page-title canvas-title"
     placeholder="Untitled"
@@ -113,6 +119,9 @@
     onfocus={() => (typing = true)}
     onblur={() => (typing = false)}
   />
+  {#if info && (info.description || describing)}
+    <PageDescription {client} {info} {readOnly} focus={describing} ondone={() => (describing = false)} {onerror} />
+  {/if}
   {#if arriving}
     <p class="page-arriving">This canvas is still on its way from the server…</p>
   {/if}

@@ -486,6 +486,21 @@ impl Core {
             Command::SignIn { .. } | Command::CancelSignIn | Command::SignOut => Err(
                 ApiError::new(ErrorCode::Unsupported, "signing in needs the Drusite app"),
             ),
+            Command::SetPageIcon { page, icon } => {
+                self.workspace.set_icon(page, icon.as_ref())?;
+                self.save_workspace()?;
+                Ok(Response::Done)
+            }
+            Command::SetPageCover { page, cover } => {
+                self.workspace.set_cover(page, cover.as_ref())?;
+                self.save_workspace()?;
+                Ok(Response::Done)
+            }
+            Command::SetPageDescription { page, description } => {
+                self.workspace.set_description(page, &description)?;
+                self.save_workspace()?;
+                Ok(Response::Done)
+            }
             Command::SetProperty { page, name, value } => {
                 self.set_page_property(page, &name, value.as_ref())?;
                 Ok(Response::Done)
@@ -649,6 +664,9 @@ impl Core {
             )),
             Command::StartMeeting { title, at } => Ok(Response::MeetingStarted {
                 page: self.start_meeting(&title, at)?,
+            }),
+            Command::OpenEventNote { event } => Ok(Response::MeetingStarted {
+                page: self.event_note(&event)?,
             }),
             Command::AttachMeetingAudio {
                 page,
@@ -825,6 +843,9 @@ impl Core {
                 children: n.children,
                 kind: n.kind,
                 properties: n.properties,
+                icon: n.icon,
+                cover: n.cover,
+                description: n.description,
             })
             .collect();
         self.entry_properties(&mut pages)?;
