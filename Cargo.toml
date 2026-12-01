@@ -149,7 +149,11 @@ todo = "warn"
 unwrap_used = "warn"
 
 [profile.release]
-debug = "line-tables-only"
+# No debugging data in what people download. On Android and Linux it stays inside the app's
+# library (an unstripped 1.2.1 APK was 281 MB, 230 MB of it this). Function names stay, so a
+# backtrace still says where; panics carry their file and line either way.
+debug = false
+strip = "debuginfo"
 
 # The browser build: small over fast to compile. `cargo build --profile wasm --target
 # wasm32-unknown-unknown -p drusite-wasm` (see ui/scripts/wasm.sh).
