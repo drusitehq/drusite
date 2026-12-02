@@ -180,7 +180,7 @@ mod tests {
     #[test]
     fn its_docs_links_are_pages_of_the_docs() {
         let summary = include_str!("../../../docs/SUMMARY.md");
-        let site = "https://docs.drusite.pranavajk.com/";
+        let site = "https://docs.drusite.dev/";
         let links: Vec<String> = drusite_markdown::read(MARKDOWN, &Links)
             .blocks
             .iter()
