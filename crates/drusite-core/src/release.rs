@@ -20,6 +20,14 @@ pub const REPO: &str = match option_env!("DRUSITE_RELEASES_REPO") {
     None => "pranavajk1/drusite",
 };
 
+/// Other names this build's releases are published under: the project's repository moves to the
+/// `drusitehq` organisation, and GitHub then gives its releases' pages and files there, so a build
+/// from before the move must still open them. A fork's build accepts only its own repository.
+const ALSO: &[&str] = match option_env!("DRUSITE_RELEASES_REPO") {
+    Some(_) => &[],
+    None => &["drusitehq/drusite"],
+};
+
 /// This build's version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -219,8 +227,12 @@ pub fn choose<'a>(
 /// Whether `url` is one of this repository's pages or files on GitHub: the only links the
 /// app opens for Check for Updates.
 pub fn is_release_link(url: &str) -> bool {
-    let prefix = format!("https://github.com/{REPO}/");
-    url.starts_with(&prefix)
+    let ours = |repo: &str| {
+        url.strip_prefix("https://github.com/")
+            .and_then(|rest| rest.strip_prefix(repo))
+            .is_some_and(|rest| rest.starts_with('/'))
+    };
+    (ours(REPO) || ALSO.iter().any(|r| ours(r)))
         && !url.contains("..")
         && url
             .bytes()
@@ -397,6 +409,18 @@ mod tests {
             "https://github.com/{REPO}/releases/tag/v1.0.0"
         )));
         assert!(!is_release_link("https://github.com/someone/else/releases"));
+        // A repository whose name only starts with ours isn't ours.
+        assert!(!is_release_link(&format!(
+            "https://github.com/{REPO}-evil/releases"
+        )));
+        for also in ALSO {
+            assert!(is_release_link(&format!(
+                "https://github.com/{also}/releases/download/v1.3.1/drusite-1.3.1-arm64.apk"
+            )));
+            assert!(!is_release_link(&format!(
+                "https://github.com/{also}-evil/releases"
+            )));
+        }
         assert!(!is_release_link(&format!(
             "https://github.com/{REPO}/../../x"
         )));
