@@ -29,8 +29,7 @@ At the start of a line:
 | `- `, `* ` or `+ ` | A bulleted list |
 | `1. ` (any number, or `1)`) | A numbered list |
 | `[] ` or `- [ ] ` | A to-do; `- [x] ` for a ticked one |
-| `" ` | A quote |
-| `> ` | A toggle |
+| `> ` or `" ` | A quote |
 | `! ` | A callout |
 | `` ``` `` then a space | A code block; `` ```js `` then Enter for one in a language |
 | `---` | A divider; `***` or `___` then Enter does the same |
@@ -51,8 +50,10 @@ A `*` or `_` inside a word stays as it is, so `snake_case` and `2*3*4` don't tur
 
 **Pasting**: plain text pasted from a text editor, a terminal or a chat is read as Markdown,
 headings, lists (nested ones indented), to-dos, quotes, dividers, fenced code and inline
-formatting included. A `> ` line pasted is a quote, as in any Markdown. Paste with Shift held
+formatting included. Paste with Shift held
 (⌘⇧V, Ctrl+Shift+V) to keep the text as it is.
+
+A toggle has no typed shortcut: type `/toggle`, or pick **Toggle** in the `/` menu.
 
 Drusite has no highlight or tables in pages, so `==text==` and `| a | b |` stay as typed. For a
 table, use a database (`/` menu → **Database**).

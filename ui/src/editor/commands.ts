@@ -312,9 +312,10 @@ export function baseKeys(): Plugin {
 
 /**
  * Markdown shortcuts. At the start of a block, as in Notion: `# ` to `### `, `- `, `* `, `+ `,
- * `1. `, `[] ` (also after `- `), `" ` (quote), `> ` (toggle), ` ``` ` and a space (or ` ```lang `
+ * `1. `, `[] ` (also after `- `), `> ` or `" ` (quote), ` ``` ` and a space (or ` ```lang `
  * and Enter), `---`. Inside text: `**bold**`, `*italic*`, `` `code` ``, `~~struck~~`,
  * `[text](url)` and web addresses (see `markdown.ts`). None fires in a code block or inline code.
+ * A toggle comes from the `/` menu.
  */
 export function markdownShortcuts(): Plugin {
   const rule = (pattern: RegExp, kind: (m: RegExpMatchArray) => BlockKind | null) =>
@@ -338,7 +339,8 @@ export function markdownShortcuts(): Plugin {
       rule(/^[-*+]\s$/, () => ({ type: "bulleted" })),
       rule(/^\d{1,9}[.)]\s$/, () => ({ type: "numbered" })),
       rule(/^\[( |x|X)?\]\s$/, (m) => ({ type: "todo", checked: m[1] === "x" || m[1] === "X" })),
-      rule(/^"\s$/, () => ({ type: "quote" })),
+      // `> ` is a quote, as in Markdown (and in what Drusite exports); `" ` too, as in Notion.
+      rule(/^[>"]\s$/, () => ({ type: "quote" })),
       rule(/^```([\w+#.-]*)\s$/, (m) => (reservedLanguage(m[1]!) ? null : { type: "code", language: m[1]! })),
       new InputRule(
         /^---$/,
@@ -363,7 +365,6 @@ export function markdownShortcuts(): Plugin {
         tr.insert(at, blockType.create({ id: null, kind: { type: "paragraph" }, indent: attrsOf(block).indent }));
         return tr.setSelection(TextSelection.create(tr.doc, at + 1));
       }),
-      rule(/^>\s$/, () => ({ type: "toggle" })),
       ...inlineRules(),
       // `/file` and a space opens the file picker; what's chosen goes on the page.
       new InputRule(/^\/file\s$/, (state, _match, start, end) => {

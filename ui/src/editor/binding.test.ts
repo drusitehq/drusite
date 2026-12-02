@@ -587,6 +587,7 @@ describe("Markdown while typing", () => {
       ["- [ ] ", "open"],
       ["- [x] ", "done"],
       ['" ', "quoted"],
+      ["> ", "also quoted"],
       ["```ts ", "let a = 1"],
     ];
     const t = await setup(lines.map(() => ""));
@@ -603,6 +604,7 @@ describe("Markdown while typing", () => {
       [{ type: "todo", checked: false }, "open"],
       [{ type: "todo", checked: true }, "done"],
       [{ type: "quote" }, "quoted"],
+      [{ type: "quote" }, "also quoted"],
       [{ type: "code", language: "ts" }, "let a = 1"],
     ]);
   });

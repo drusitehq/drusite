@@ -58,7 +58,9 @@ test("Mod-Enter ticks and unticks the to-dos it's on", async ({ page }) => {
 });
 
 test("a toggle folds and unfolds what's nested under it", async ({ page }) => {
-  await page.keyboard.type("> Parent");
+  await page.keyboard.type("/toggle");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Parent");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
   await page.keyboard.type("Child");
@@ -98,6 +100,8 @@ const shortcuts = [
   { typed: "[] ", kind: { type: "todo", checked: false }, tag: "DIV" },
   { typed: "[x] ", kind: { type: "todo", checked: true }, tag: "DIV" },
   { typed: "1. ", kind: { type: "numbered" }, tag: "DIV" },
+  { typed: "> ", kind: { type: "quote" }, tag: "BLOCKQUOTE" },
+  { typed: '" ', kind: { type: "quote" }, tag: "BLOCKQUOTE" },
 ] as const;
 
 for (const { typed, kind, tag } of shortcuts) {
