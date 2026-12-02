@@ -16,8 +16,10 @@ const BUDGET = {
   wasm: 2_150_000,
   /** Raised from 187 000 for opening links in a page (editor/links.ts), about 1.5 kB; from
    *  190 000 for every page's icon, cover and description (lib/page/) and the sidebar's Upcoming
-   *  events (lib/calendar/), about 3.5 kB. Their pickers and screens load on their own. */
-  js: 197_000,
+   *  events (lib/calendar/), about 3.5 kB. Their pickers and screens load on their own. Raised
+   *  from 197 000 for typing and pasting Markdown (editor/markdown.ts), about 3 kB; Settings →
+   *  Fonts loads on its own. */
+  js: 199_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
@@ -28,6 +30,8 @@ const BUDGET = {
   pickers: 26_000,
   /** All upcoming events and Settings → Calendars (lib/calendar/), loaded when one opens. */
   calendars: 8_000,
+  /** Settings → Appearance → Fonts (lib/Fonts.svelte), loaded only when Appearance opens. */
+  fonts: 4_000,
 };
 
 /** The chunks that are the canvas's, by the module each is named after. */
@@ -52,7 +56,10 @@ const PICKERS = /^(pickers|IconPicker|CoverPicker|emoji)-[\w-]+\.js$/;
 /** The calendar screens' chunk and their stubs. */
 const CALENDARS = /^(calendars|Agenda|Calendars)-[\w-]+\.js$/;
 
-const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0 };
+/** The Fonts settings screen, a chunk of its own. */
+const FONTS = /^Fonts-[\w-]+\.js$/;
+
+const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0, fonts: 0 };
 for (const path of files(root)) {
   if (/\.(br|gz)$/.test(path)) continue;
   if (!/\.(js|css|wasm|html|svg|json)$/.test(path)) continue;
@@ -66,6 +73,7 @@ for (const path of files(root)) {
   else if (AGENTS.test(path.split("/").pop())) sizes.agents += br.length;
   else if (PICKERS.test(path.split("/").pop())) sizes.pickers += br.length;
   else if (CALENDARS.test(path.split("/").pop())) sizes.calendars += br.length;
+  else if (FONTS.test(path.split("/").pop())) sizes.fonts += br.length;
   else if (path.endsWith(".js")) sizes.js += br.length;
 }
 

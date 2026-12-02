@@ -62,7 +62,6 @@
   import Account from "./Account.svelte";
   import Agents from "./Agents.svelte";
   import Ai from "./Ai.svelte";
-  import Fonts from "./Fonts.svelte";
   import { openLayer } from "./back";
   import NotionImport from "./NotionImport.svelte";
   import Icon from "./ui/Icon.svelte";
@@ -290,7 +289,7 @@
             <Switch id="show-outline" checked={outline.enabled} onchange={setOutlineEnabled} />
           </div>
         </div>
-        <Fonts {client} {account} {onerror} />
+        {#await import("./Fonts.svelte") then { default: Fonts }}<Fonts {client} {account} {onerror} />{/await}
       {:else if current === "journal"}
         <div class="set-group">
           <div class="set-row">
