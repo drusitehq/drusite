@@ -1,0 +1,25 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The header's links: the website, then GitHub, as on drusite.dev.
+import Default from '@astrojs/starlight/components/SocialIcons.astro';
+---
+
+<a class="site-link" href="https://drusite.dev/">drusite.dev</a>
+<Default />
+
+<style>
+  .site-link {
+    padding: 6px 10px;
+    margin-inline-end: 0.25rem;
+    border-radius: var(--radius-sm);
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .site-link:hover {
+    background: var(--bg-hover);
+    color: var(--sl-color-white);
+  }
+</style>

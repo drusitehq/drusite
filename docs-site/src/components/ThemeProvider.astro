@@ -1,0 +1,16 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Light, or dark when the reader's system is, as on drusite.dev. There's no theme switch, so
+// nothing is stored.
+---
+
+<script is:inline>
+  (() => {
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      document.documentElement.dataset.theme = query.matches ? 'dark' : 'light';
+    };
+    apply();
+    query.addEventListener('change', apply);
+  })();
+</script>
