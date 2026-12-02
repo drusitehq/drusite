@@ -173,7 +173,7 @@ mod tests {
             .collect();
         assert_eq!(links.len(), 9);
         assert!(links.iter().all(|l| l.starts_with("https://")));
-        assert!(links.contains(&"https://github.com/pranavajk1/drusite".to_owned()));
+        assert!(links.contains(&"https://github.com/drusitehq/drusite".to_owned()));
     }
 
     /// Every link to the docs site is to one of its pages.

@@ -14,7 +14,7 @@ name: drusite
 
 services:
   drusite:
-    image: ghcr.io/pranavajk1/drusite-server:${DRUSITE_VERSION:-1}
+    image: ghcr.io/drusitehq/drusite-server:${DRUSITE_VERSION:-1}
     restart: unless-stopped
     environment:
       DRUSITE_CONFIG: /etc/drusite/drusite.toml

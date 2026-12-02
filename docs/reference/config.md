@@ -6,7 +6,7 @@ Every setting `drusite-server` reads, made from the server's own code, so it mat
 
 ## How values are read
 
-- **One TOML file**, named by `--config` or `DRUSITE_CONFIG`. [`drusite.example.toml`](https://github.com/pranavajk1/drusite/blob/main/crates/drusite-server/drusite.example.toml) is a commented example.
+- **One TOML file**, named by `--config` or `DRUSITE_CONFIG`. [`drusite.example.toml`](https://github.com/drusitehq/drusite/blob/main/crates/drusite-server/drusite.example.toml) is a commented example.
 - **Any key from the environment.** `DRUSITE__`, then the table and the key, separated by double underscores, in capitals: `[auth.password] enabled` is `DRUSITE__AUTH__PASSWORD__ENABLED`. `true`, `false`, numbers and `[...]` lists are read as TOML; anything else is a string (quote it, `'"123"'`, to force one). The environment wins over the file.
 - **Any key from a file.** Add `_file` to a key to read its value from that file, with the trailing newline removed: `url_file = "/run/secrets/database-url"`, or `DRUSITE__DATABASE__URL_FILE`. Setting both `url` and `url_file` is an error. Use it for every secret, so none sits in the config.
 - **Unknown keys are errors**, so a typo stops the server instead of being ignored. `drusite-server check-config` loads a config, says what's wrong with it, and exits.

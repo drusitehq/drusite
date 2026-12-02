@@ -34,7 +34,7 @@ test("a new install opens on the Welcome page: a quick start, with links to the 
     `${DOCS}import.html`,
     `${DOCS}agents.html`,
     `${DOCS}install.html`,
-    "https://github.com/pranavajk1/drusite",
+    "https://github.com/drusitehq/drusite",
   ]);
 });
 

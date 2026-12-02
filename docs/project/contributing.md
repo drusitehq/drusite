@@ -3,7 +3,7 @@
 Drusite is licensed under the AGPL-3.0-or-later, with an additional permission for app stores.
 There's no CLA; commits must be signed.
 
-[`CONTRIBUTING.md`](https://github.com/pranavajk1/drusite/blob/main/CONTRIBUTING.md) in the
+[`CONTRIBUTING.md`](https://github.com/drusitehq/drusite/blob/main/CONTRIBUTING.md) in the
 repository has everything: the licence terms for contributions, every check CI runs and how to
 run them, the server's tests with PostgreSQL and S3, the sync simulation, and building for phones.
 
@@ -28,6 +28,6 @@ Run the desktop app with the UI reloading as you edit:
 
 ## Changing the docs
 
-These pages live in [`docs/`](https://github.com/pranavajk1/drusite/tree/main/docs). Every page
+These pages live in [`docs/`](https://github.com/drusitehq/drusite/tree/main/docs). Every page
 has an edit button. [Keeping these docs current](docs.md) says how they're checked against the
 code, and what to run when you change a setting or a command.

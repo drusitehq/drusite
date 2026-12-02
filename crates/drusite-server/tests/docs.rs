@@ -174,9 +174,9 @@ fn cli_references_are_current() {
         &cli_page(
             drusite_server::cli::Cli::command(),
             "`drusite-server`",
-            "The server binary, in the `ghcr.io/pranavajk1/drusite-server` image. With no command \
+            "The server binary, in the `ghcr.io/drusitehq/drusite-server` image. With no command \
              it serves. In the image, run a command with `docker run --rm \
-             ghcr.io/pranavajk1/drusite-server:1 <command>`, or `docker compose run --rm drusite \
+             ghcr.io/drusitehq/drusite-server:1 <command>`, or `docker compose run --rm drusite \
              <command>` beside a Compose deployment, so it reads the same config.",
         ),
     );

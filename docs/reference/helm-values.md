@@ -1,7 +1,7 @@
 # Helm chart values
 
-Every value of the chart at `oci://ghcr.io/pranavajk1/charts/drusite`, from
-[`deploy/helm/drusite/values.yaml`](https://github.com/pranavajk1/drusite/blob/main/deploy/helm/drusite/values.yaml).
+Every value of the chart at `oci://ghcr.io/drusitehq/charts/drusite`, from
+[`deploy/helm/drusite/values.yaml`](https://github.com/drusitehq/drusite/blob/main/deploy/helm/drusite/values.yaml).
 CI checks this page against that file: a value added to the chart and not explained here fails
 the build. [Kubernetes with Helm](../self-hosting/helm.md) shows them in use.
 
@@ -9,7 +9,7 @@ the build. [Kubernetes with Helm](../self-hosting/helm.md) shows them in use.
 
 | Value | Default | What it does |
 |---|---|---|
-| `image.repository` | `ghcr.io/pranavajk1/drusite-server` | The server's image. |
+| `image.repository` | `ghcr.io/drusitehq/drusite-server` | The server's image. |
 | `image.tag` | `""` | The image tag. Empty means the chart's `appVersion`, which is the release the chart came with. |
 | `image.digest` | `""` | A digest (`sha256:…`) to pin the image to, added after the tag. Recommended in production. |
 | `image.pullPolicy` | `IfNotPresent` | The pod's image pull policy. |

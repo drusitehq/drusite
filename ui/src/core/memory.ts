@@ -1273,7 +1273,7 @@ export class MemoryCore {
               version: offered.version,
               prerelease: !!offered.prerelease,
               notes: "Canvas, and Check for Updates.",
-              url: `https://github.com/pranavajk1/drusite/releases/tag/v${offered.version}`,
+              url: `https://github.com/drusitehq/drusite/releases/tag/v${offered.version}`,
               published: "2026-12-01T00:00:00Z",
               assets: [],
             }

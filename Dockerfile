@@ -57,7 +57,7 @@ RUN cd ui && npm run build:web
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
 LABEL org.opencontainers.image.title="drusite-server" \
       org.opencontainers.image.description="The Drusite sync server" \
-      org.opencontainers.image.source="https://github.com/pranavajk1/drusite" \
+      org.opencontainers.image.source="https://github.com/drusitehq/drusite" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 COPY --from=build /out/drusite-server /usr/local/bin/drusite-server
 COPY --from=web /src/ui/dist-web/ /usr/share/drusite/web/

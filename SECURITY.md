@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please report it privately, through GitHub's
-[private vulnerability reporting](https://github.com/pranavajk1/drusite/security/advisories/new),
+[private vulnerability reporting](https://github.com/drusitehq/drusite/security/advisories/new),
 not in a public issue. Say what you found, how to reproduce it, and what it lets someone do.
 
 Reports are answered as soon as they can be. A fix is released as soon as it's ready, with an advisory

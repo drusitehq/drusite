@@ -1,6 +1,6 @@
 # Docker Compose
 
-[`deploy/compose`](https://github.com/pranavajk1/drusite/tree/main/deploy/compose) runs a whole
+[`deploy/compose`](https://github.com/drusitehq/drusite/tree/main/deploy/compose) runs a whole
 Drusite server on one machine: `drusite-server`, PostgreSQL 18 with pgvector, and SeaweedFS as the
 S3-compatible store. This page turns the [quick start](quick-start.md) into a server for real use.
 
@@ -14,7 +14,7 @@ S3-compatible store. This page turns the [quick start](quick-start.md) into a se
 ## 1. Get the files and make the secrets
 
 ```bash
-git clone --depth 1 https://github.com/pranavajk1/drusite.git
+git clone --depth 1 https://github.com/drusitehq/drusite.git
 cp -r drusite/deploy/compose /srv/drusite && cd /srv/drusite
 ./setup.sh
 ```
@@ -33,7 +33,7 @@ cp -r drusite/deploy/compose /srv/drusite && cd /srv/drusite
 
 ## 2. Choose the version
 
-`compose.yaml` runs `ghcr.io/pranavajk1/drusite-server:${DRUSITE_VERSION:-1}`: the newest 1.x
+`compose.yaml` runs `ghcr.io/drusitehq/drusite-server:${DRUSITE_VERSION:-1}`: the newest 1.x
 release whenever the image is pulled. To choose when you upgrade, pin a full version in a `.env`
 file beside `compose.yaml`:
 

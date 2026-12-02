@@ -13,7 +13,7 @@ version bytes, and every 1.x app reads what any 1.x app wrote.
 
 ## Before you upgrade
 
-1. Read the release notes on the [releases page](https://github.com/pranavajk1/drusite/releases).
+1. Read the release notes on the [releases page](https://github.com/drusitehq/drusite/releases).
    The top says what the release brings and anything you must do.
 2. [Back up](keys-and-backups.md) the database and the bucket.
 3. Check the new version accepts your config, without starting it. With Docker Compose:
@@ -38,7 +38,7 @@ docker compose up -d
 **Helm**:
 
 ```bash
-helm upgrade drusite oci://ghcr.io/pranavajk1/charts/drusite --version 1.3.1 -n drusite -f values.yaml
+helm upgrade drusite oci://ghcr.io/drusitehq/charts/drusite --version 1.3.1 -n drusite -f values.yaml
 ```
 
 The server applies new database migrations when it starts, before it listens. With several

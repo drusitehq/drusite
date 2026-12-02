@@ -21,7 +21,7 @@ cat > secrets/s3.json <<JSON
   "credentials": [{"accessKey": "drusite", "secretKey": "$s3"}],
   "actions": ["Admin", "Read", "Write", "List", "Tagging"]}]}
 JSON
-docker run --rm "ghcr.io/pranavajk1/drusite-server:${DRUSITE_VERSION:-1}" keys generate > secrets/master_key
+docker run --rm "ghcr.io/drusitehq/drusite-server:${DRUSITE_VERSION:-1}" keys generate > secrets/master_key
 # The containers' users must be able to read them.
 chmod 644 secrets/*
 echo "wrote secrets/; next: edit drusite.toml, then docker compose up -d"

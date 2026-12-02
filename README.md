@@ -10,7 +10,7 @@ server stores what it can't read.
 [Install](https://docs.drusite.pranavajk.com/using/install.html) ·
 [Self-hosting](https://docs.drusite.pranavajk.com/self-hosting/) ·
 [Configuration reference](https://docs.drusite.pranavajk.com/reference/config.html) ·
-[Releases](https://github.com/pranavajk1/drusite/releases)
+[Releases](https://github.com/drusitehq/drusite/releases)
 
 ![A page in Drusite](docs/images/page.png)
 
@@ -40,18 +40,18 @@ server stores what it can't read.
 
 ## Download
 
-Drusite 1.0.0. Every release is on the [releases page](https://github.com/pranavajk1/drusite/releases/latest),
+Drusite 1.0.0. Every release is on the [releases page](https://github.com/drusitehq/drusite/releases/latest),
 with `SHA256SUMS`.
 
 | Platform | Download |
 |---|---|
-| macOS (Apple silicon and Intel) | [Drusite-1.3.1-macos-universal.dmg](https://github.com/pranavajk1/drusite/releases/download/v1.3.1/Drusite-1.3.1-macos-universal.dmg) |
-| Windows (x64) | [Drusite-1.3.1-windows-x64-setup.exe](https://github.com/pranavajk1/drusite/releases/download/v1.3.1/Drusite-1.3.1-windows-x64-setup.exe) |
-| Linux (x86_64) | [AppImage](https://github.com/pranavajk1/drusite/releases/download/v1.3.1/Drusite-1.3.1-linux-x86_64.AppImage) · [.deb](https://github.com/pranavajk1/drusite/releases/download/v1.3.1/drusite_1.3.1_amd64.deb) · [.rpm](https://github.com/pranavajk1/drusite/releases/download/v1.3.1/drusite-1.3.1.x86_64.rpm) · [Arch](https://github.com/pranavajk1/drusite/releases/download/v1.3.1/drusite-1.3.1-x86_64.pkg.tar.zst) |
-| Android (arm64) | [drusite-1.3.1-arm64.apk](https://github.com/pranavajk1/drusite/releases/download/v1.3.1/drusite-1.3.1-arm64.apk) |
+| macOS (Apple silicon and Intel) | [Drusite-1.3.1-macos-universal.dmg](https://github.com/drusitehq/drusite/releases/download/v1.3.1/Drusite-1.3.1-macos-universal.dmg) |
+| Windows (x64) | [Drusite-1.3.1-windows-x64-setup.exe](https://github.com/drusitehq/drusite/releases/download/v1.3.1/Drusite-1.3.1-windows-x64-setup.exe) |
+| Linux (x86_64) | [AppImage](https://github.com/drusitehq/drusite/releases/download/v1.3.1/Drusite-1.3.1-linux-x86_64.AppImage) · [.deb](https://github.com/drusitehq/drusite/releases/download/v1.3.1/drusite_1.3.1_amd64.deb) · [.rpm](https://github.com/drusitehq/drusite/releases/download/v1.3.1/drusite-1.3.1.x86_64.rpm) · [Arch](https://github.com/drusitehq/drusite/releases/download/v1.3.1/drusite-1.3.1-x86_64.pkg.tar.zst) |
+| Android (arm64) | [drusite-1.3.1-arm64.apk](https://github.com/drusitehq/drusite/releases/download/v1.3.1/drusite-1.3.1-arm64.apk) |
 | iPhone and iPad | TestFlight |
 | Browser | Your server's address |
-| Server | `ghcr.io/pranavajk1/drusite-server:1` and the Helm chart `oci://ghcr.io/pranavajk1/charts/drusite` |
+| Server | `ghcr.io/drusitehq/drusite-server:1` and the Helm chart `oci://ghcr.io/drusitehq/charts/drusite` |
 
 [Installing](https://docs.drusite.pranavajk.com/using/install.html) has the details for each
 platform.
@@ -62,7 +62,7 @@ PostgreSQL with pgvector, an S3-compatible store and the server, on one machine 
 Compose:
 
 ```bash
-git clone --depth 1 https://github.com/pranavajk1/drusite.git
+git clone --depth 1 https://github.com/drusitehq/drusite.git
 cd drusite/deploy/compose
 ./setup.sh
 docker compose up -d

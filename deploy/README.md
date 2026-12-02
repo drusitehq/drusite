@@ -8,7 +8,7 @@ production. Their source is in [`docs/self-hosting/`](../docs/self-hosting/READM
 | Folder | What it is | Guide |
 |---|---|---|
 | [`compose/`](compose/) | The server, PostgreSQL with pgvector and SeaweedFS, on one machine | [Docker Compose](../docs/self-hosting/docker-compose.md) |
-| [`helm/drusite`](helm/drusite) | A Helm chart for the server alone, published to `oci://ghcr.io/pranavajk1/charts/drusite` | [Kubernetes with Helm](../docs/self-hosting/helm.md), [every value](../docs/reference/helm-values.md) |
+| [`helm/drusite`](helm/drusite) | A Helm chart for the server alone, published to `oci://ghcr.io/drusitehq/charts/drusite` | [Kubernetes with Helm](../docs/self-hosting/helm.md), [every value](../docs/reference/helm-values.md) |
 
 Every setting is in the [configuration reference](../docs/reference/config.md), generated from the
 server's code.
