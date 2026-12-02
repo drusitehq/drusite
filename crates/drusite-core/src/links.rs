@@ -42,7 +42,7 @@ mod tests {
     #[test]
     fn opens_web_pages_and_email() {
         for url in [
-            "https://docs.drusite.pranavajk.com/using/pages.html",
+            "https://docs.drusite.dev/using/pages.html",
             "http://example.com",
             "HTTPS://Example.com/a?b=c#d",
             "  https://example.com/  ",
