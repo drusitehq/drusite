@@ -1,22 +1,24 @@
-## 1.3.2
+## 1.3.3
 
-**Drusite has moved.** The project is now at
-[github.com/drusitehq/drusite](https://github.com/drusitehq/drusite), and its documentation at
-[docs.drusite.dev](https://docs.drusite.dev). The apps check for updates there, and their links
-(About, the release page, the Welcome page a new install makes) lead there. Links to the old
-repository still work: GitHub redirects them.
+**Type Markdown and it formats as you go.** `*italic*`, `**bold**`, `***both***`, `` `code` ``,
+`~~strikethrough~~`, `[text](url)` links, and web addresses that link themselves. At the start of
+a line: `>` for a quote, any `N.` for a numbered list, `- [ ]` for a to-do, ```` ```lang ```` for
+a code block in that language, `***` for a divider. Backspace right after one undoes it. Pasting
+plain-text Markdown gives formatted blocks. The full list is under "Typing in Markdown" in the
+guide's [Pages](https://docs.drusite.dev/using/pages.html) section.
 
-**Server images and the Helm chart** are published to `ghcr.io/drusitehq`. Every earlier release
-was copied there with the same digests and signatures, and also stays at `ghcr.io/pranavajk1`.
-To move an existing install, change `ghcr.io/pranavajk1` to `ghcr.io/drusitehq` in your Compose
-file or Helm values; the chart's default image is now the new one. Releases up to 1.3.1 are signed
-as `pranavajk1/drusite`, from 1.3.2 as `drusitehq/drusite`: `docs/self-hosting/releases.md` has a
-`cosign verify` command that accepts both.
+Two shortcuts change: `> ` now makes a quote, as in Markdown (a toggle is `/toggle`), and
+```` ``` ```` becomes a code block after a space or Enter, so the language can be typed first.
 
-A Welcome page made by an earlier version keeps its old documentation links; edit them, or delete
-the page.
+**Fonts.** Settings → Appearance → Fonts chooses the font for body text, headings and code, and
+installs your own (`.woff2`, `.woff`, `.ttf`, `.otf`). Both are kept in your account on the
+server, so every signed-in device shows the same. The server checks each file before keeping it.
+Installed fonts are sealed with your account's key, but aren't end-to-end encrypted: the server
+has to read a font to check it.
 
-Nothing else changes: no new features, and no database migration.
+**Settings:** the AI provider list no longer touches the Add a provider button.
+
+**Servers:** a database migration adds the fonts tables; it runs on start, as usual.
 
 | | |
 |---|---|
