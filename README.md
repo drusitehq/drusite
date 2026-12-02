@@ -98,3 +98,8 @@ report a vulnerability, see [`SECURITY.md`](SECURITY.md).
 
 [AGPL-3.0-or-later](LICENSE), with an additional permission for app stores
 ([`APP-STORE-EXCEPTION.md`](APP-STORE-EXCEPTION.md), a draft until it has been reviewed).
+
+## Trademarks
+
+The name "Drusite" and its logo are not covered by the licence. Use them freely to refer to
+Drusite, but a modified version needs its own name. See [`TRADEMARKS.md`](TRADEMARKS.md).
