@@ -45,10 +45,10 @@ with `SHA256SUMS`.
 
 | Platform | Download |
 |---|---|
-| macOS (Apple silicon and Intel) | [Drusite-1.3.0-macos-universal.dmg](https://github.com/pranavajk1/drusite/releases/download/v1.3.0/Drusite-1.3.0-macos-universal.dmg) |
-| Windows (x64) | [Drusite-1.3.0-windows-x64-setup.exe](https://github.com/pranavajk1/drusite/releases/download/v1.3.0/Drusite-1.3.0-windows-x64-setup.exe) |
-| Linux (x86_64) | [AppImage](https://github.com/pranavajk1/drusite/releases/download/v1.3.0/Drusite-1.3.0-linux-x86_64.AppImage) · [.deb](https://github.com/pranavajk1/drusite/releases/download/v1.3.0/drusite_1.3.0_amd64.deb) · [.rpm](https://github.com/pranavajk1/drusite/releases/download/v1.3.0/drusite-1.3.0.x86_64.rpm) · [Arch](https://github.com/pranavajk1/drusite/releases/download/v1.3.0/drusite-1.3.0-x86_64.pkg.tar.zst) |
-| Android (arm64) | [drusite-1.3.0-arm64.apk](https://github.com/pranavajk1/drusite/releases/download/v1.3.0/drusite-1.3.0-arm64.apk) |
+| macOS (Apple silicon and Intel) | [Drusite-1.3.1-macos-universal.dmg](https://github.com/pranavajk1/drusite/releases/download/v1.3.1/Drusite-1.3.1-macos-universal.dmg) |
+| Windows (x64) | [Drusite-1.3.1-windows-x64-setup.exe](https://github.com/pranavajk1/drusite/releases/download/v1.3.1/Drusite-1.3.1-windows-x64-setup.exe) |
+| Linux (x86_64) | [AppImage](https://github.com/pranavajk1/drusite/releases/download/v1.3.1/Drusite-1.3.1-linux-x86_64.AppImage) · [.deb](https://github.com/pranavajk1/drusite/releases/download/v1.3.1/drusite_1.3.1_amd64.deb) · [.rpm](https://github.com/pranavajk1/drusite/releases/download/v1.3.1/drusite-1.3.1.x86_64.rpm) · [Arch](https://github.com/pranavajk1/drusite/releases/download/v1.3.1/drusite-1.3.1-x86_64.pkg.tar.zst) |
+| Android (arm64) | [drusite-1.3.1-arm64.apk](https://github.com/pranavajk1/drusite/releases/download/v1.3.1/drusite-1.3.1-arm64.apk) |
 | iPhone and iPad | TestFlight |
 | Browser | Your server's address |
 | Server | `ghcr.io/pranavajk1/drusite-server:1` and the Helm chart `oci://ghcr.io/pranavajk1/charts/drusite` |

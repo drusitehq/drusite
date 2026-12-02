@@ -6,7 +6,7 @@
 |---|---|---|
 | `/healthz` | `ok` while the process is up | Liveness |
 | `/readyz` | `200` with `{"status":"ok","checks":{"database":"ok","storage":"ok","keys":"ok"}}` when it can serve; `503` with `"failing"` for the check that isn't | Readiness, load balancers, uptime monitors |
-| `/api/v1/version` | `{"version":"1.3.0","protocol":2}` | Checking which release is running |
+| `/api/v1/version` | `{"version":"1.3.1","protocol":2}` | Checking which release is running |
 
 `/readyz` checks that the database answers with every migration applied, that the object store
 answers, and, with OpenBao or Vault, that the key source works. Each check has three seconds. It
