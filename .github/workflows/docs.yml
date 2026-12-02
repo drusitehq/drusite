@@ -1,7 +1,7 @@
 name: Docs
 
-# The documentation site (docs/, built with mdBook) and the checks that keep it in step with the
-# code. On a pull request: check the docs against the code, and build the site. On a push to main
+# The documentation site (the Markdown in docs/, built with Astro Starlight from docs-site/) and the
+# checks that keep it in step with the code. On a pull request: check the docs against the code, and build the site. On a push to main
 # (a merged pull request): build the site and publish it to GitHub Pages.
 
 on:
@@ -21,8 +21,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  MDBOOK_VERSION: 0.5.4
-  MDBOOK_SHA256: 3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7
+  ASTRO_TELEMETRY_DISABLED: "1"
 
 # Third-party actions are pinned to a full commit SHA. That the docs match the code
 # (crates/drusite-server/tests/docs.rs, which `cargo xtask docs` runs) is checked in CI's
@@ -36,19 +35,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install mdBook
-        run: |
-          archive="mdbook-v$MDBOOK_VERSION-x86_64-unknown-linux-gnu.tar.gz"
-          curl -sSfL -o "$RUNNER_TEMP/$archive" \
-            "https://github.com/rust-lang/mdBook/releases/download/v$MDBOOK_VERSION/$archive"
-          echo "$MDBOOK_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/bin"
-          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - run: mdbook build
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Build the site
+        working-directory: docs-site
+        run: npm ci --no-fund && npm run build
+      # Every link between pages resolves, and every address mdBook served is still there.
+      - name: Check the links and the old addresses
+        working-directory: docs-site
+        run: npm run check
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: target/book
+          path: docs-site/dist
 
   deploy:
     name: publish to GitHub Pages

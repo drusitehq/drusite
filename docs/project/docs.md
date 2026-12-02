@@ -42,16 +42,26 @@ time.
 
 ## The site
 
-The site is built with [mdBook](https://rust-lang.github.io/mdBook/) from `docs/`, with the
-table of contents in `docs/SUMMARY.md`, and published to GitHub Pages by
-`.github/workflows/docs.yml` on every push to `main`. To preview it:
+The site is built with [Astro Starlight](https://starlight.astro.build/) from `docs-site/`, which
+reads the pages where they are, in `docs/`, with the table of contents in `docs/SUMMARY.md`. It is
+published to GitHub Pages by `.github/workflows/docs.yml` on every push to `main`. To preview it,
+with Node.js:
 
 ```bash
-mdbook serve --open
+cd docs-site && npm ci && npm run dev
 ```
 
-mdBook is a single Rust binary (`cargo install mdbook`, or your package manager's), its pages are
-plain Markdown that also read well on GitHub, and it has search built in.
+and open <http://localhost:4321>. It reloads as you edit a page. `npm run build` then
+`npm run check` builds the site as CI does and checks that every link between pages resolves and
+every published address still answers.
+
+The pages stay plain Markdown that reads well on GitHub too, with no frontmatter:
+
+- a page's title is its first `# heading`, and its sidebar label is its line in `SUMMARY.md`;
+- a new page needs a line in `SUMMARY.md`, or it isn't built;
+- link to other pages by their `.md` file (`../using/install.md`); the site turns that into the
+  page's address (`/using/install.html`). Released apps link to those `.html` addresses, so a page
+  that moves leaves a redirect behind, in `REDIRECTS` in `docs-site/astro.config.mjs`.
 
 ## Writing for these docs
 

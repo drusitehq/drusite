@@ -21,3 +21,6 @@ ui/playwright-report/
 ui/src/core/web/wasm/
 ui/dist-web/
 ui/dist-e2e/
+
+# Astro's generated types (docs-site)
+.astro/

@@ -58,6 +58,7 @@
 
 - [Configuration](reference/config.md)
 - [Command line](reference/cli.md)
+  - [drusite-server](reference/cli/drusite-server.md)
 - [Helm chart values](reference/helm-values.md)
 - [HTTP API](reference/api.md)
 - [Architecture](reference/architecture.md)

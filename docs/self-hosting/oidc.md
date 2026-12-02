@@ -124,7 +124,7 @@ sign in, or leave `auto_create` off and [invite](accounts.md#invitations) people
 | `groups_claim` | `"groups"` | The ID token's claim that lists them |
 | `enabled` | `true` | Hide the provider without deleting its settings |
 
-The [configuration reference](../reference/config.md#auth-oidc-id) has them all, with their
+The [configuration reference](../reference/config.md#authoidcid) has them all, with their
 environment variables (`DRUSITE__AUTH__OIDC__KEYCLOAK__CLIENT_SECRET_FILE`, say).
 
 ## When it fails

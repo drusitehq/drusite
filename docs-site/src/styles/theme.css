@@ -1,0 +1,181 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/*
+  The docs take their look from the app, as drusite.dev does: the colours, type and radii are the
+  app's tokens (ui/src/styles/tokens.css and design/DESIGN.md), copied from the website's
+  src/styles/global.css. System fonts only. Starlight's own variables are set from them below.
+*/
+
+:root {
+  --font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto,
+    "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+}
+
+/* Dark: Starlight's base, used when the system is dark. */
+:root,
+::backdrop {
+  --bg: #1b1a1f;
+  --bg-sidebar: #212026;
+  --bg-elevated: #26252c;
+  --bg-subtle: #27262d;
+  --bg-hover: rgb(255 255 255 / 0.06);
+  --bg-code: #17161b;
+  --text: #e8e6ed;
+  --text-2: #a19eaa;
+  --border: #302e36;
+  --border-strong: #403e47;
+  --accent: #7a56ea;
+  --accent-hover: #6c48dc;
+  --accent-text: #b39cfa;
+  --accent-soft: #2d2545;
+  --focus: rgb(160 131 247 / 0.55);
+
+  --sl-color-white: #f4f2f8;
+  --sl-color-gray-1: var(--text);
+  --sl-color-gray-2: #cfccd6;
+  --sl-color-gray-3: var(--text-2);
+  --sl-color-gray-4: #6f6c78;
+  --sl-color-gray-5: var(--border-strong);
+  --sl-color-gray-6: var(--bg-elevated);
+  --sl-color-black: var(--bg);
+
+  --sl-color-accent-low: var(--accent-soft);
+  --sl-color-accent: var(--accent);
+  --sl-color-accent-high: var(--accent-text);
+
+  --sl-color-text: var(--text);
+  --sl-color-text-accent: var(--accent-text);
+  --sl-color-bg: var(--bg);
+  --sl-color-bg-nav: color-mix(in srgb, var(--bg) 86%, transparent);
+  --sl-color-bg-sidebar: var(--bg-sidebar);
+  --sl-color-bg-inline-code: var(--bg-subtle);
+  --sl-color-hairline-light: var(--border-strong);
+  --sl-color-hairline: var(--border);
+  --sl-color-hairline-shade: var(--border);
+}
+
+:root[data-theme="light"],
+[data-theme="light"] ::backdrop {
+  --bg: #ffffff;
+  --bg-sidebar: #f8f7fa;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #f4f3f6;
+  --bg-hover: rgb(43 34 64 / 0.055);
+  --bg-code: #f8f7fa;
+  --text: #2b2930;
+  --text-2: #6f6c78;
+  --border: #ebe9ef;
+  --border-strong: #dad7e1;
+  --accent: #6d45e0;
+  --accent-hover: #5c35cc;
+  --accent-text: #6339d6;
+  --accent-soft: #f0ebfd;
+  --focus: rgb(109 69 224 / 0.45);
+
+  --sl-color-white: #18161c;
+  --sl-color-gray-1: var(--text);
+  --sl-color-gray-2: #45424c;
+  --sl-color-gray-3: var(--text-2);
+  --sl-color-gray-4: #a19eaa;
+  --sl-color-gray-5: var(--border-strong);
+  --sl-color-gray-6: var(--border);
+  --sl-color-gray-7: var(--bg-sidebar);
+  --sl-color-black: var(--bg);
+
+  --sl-color-accent-low: var(--accent-soft);
+  --sl-color-accent: var(--accent);
+  --sl-color-accent-high: var(--accent-text);
+
+  --sl-color-text: var(--text);
+  --sl-color-text-accent: var(--accent-text);
+  --sl-color-text-invert: #ffffff;
+  --sl-color-bg: var(--bg);
+  --sl-color-bg-nav: color-mix(in srgb, var(--bg) 86%, transparent);
+  --sl-color-bg-sidebar: var(--bg-sidebar);
+  --sl-color-bg-inline-code: var(--bg-subtle);
+  --sl-color-bg-accent: var(--accent);
+  --sl-color-hairline-light: var(--border-strong);
+  --sl-color-hairline: var(--border);
+  --sl-color-hairline-shade: var(--border);
+}
+
+:root {
+  --sl-font: var(--font);
+  --sl-font-mono: var(--font-mono);
+  --sl-line-height: 1.65;
+  --sl-text-h1: 2rem;
+  --sl-text-h2: 1.5rem;
+  --sl-text-h3: 1.25rem;
+  --sl-text-h4: 1.0625rem;
+  --sl-content-width: 46rem;
+}
+
+/* The header, as on drusite.dev: translucent, blurred, a hairline under it. */
+header.header {
+  backdrop-filter: saturate(1.4) blur(12px);
+  -webkit-backdrop-filter: saturate(1.4) blur(12px);
+}
+
+.site-title {
+  color: var(--sl-color-white);
+  font-size: 17px;
+  gap: 10px;
+}
+
+.site-title img {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+
+/* The sidebar: quiet links, the current page in the accent's soft fill, as the app's sidebar. */
+.sidebar-content a {
+  border-radius: var(--radius-sm);
+}
+
+.sidebar-content a[aria-current="page"],
+.sidebar-content a[aria-current="page"]:hover,
+.sidebar-content a[aria-current="page"]:focus {
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.sidebar-content .large {
+  color: var(--sl-color-white);
+  font-weight: 600;
+}
+
+/* Content */
+.sl-markdown-content a {
+  color: var(--accent-text);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.sl-markdown-content code:not(:where(.not-content *, pre *)) {
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+
+.sl-markdown-content table {
+  font-size: var(--sl-text-sm);
+}
+
+.sl-markdown-content :is(th, td) {
+  border-color: var(--border);
+}
+
+.sl-markdown-content blockquote {
+  border-inline-start-color: var(--accent);
+  color: var(--text-2);
+}
+
+:focus-visible {
+  outline-color: var(--focus);
+}
