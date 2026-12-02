@@ -14,10 +14,11 @@ import {
   toggleMark,
 } from "prosemirror-commands";
 import { redo, undo } from "prosemirror-history";
-import { InputRule, inputRules, undoInputRule } from "prosemirror-inputrules";
+import { InputRule, inputRules } from "prosemirror-inputrules";
 import type { MarkType } from "prosemirror-model";
 import { keymap } from "prosemirror-keymap";
-import { type Plugin, type Command as PmCommand, type EditorState, TextSelection, type Transaction } from "prosemirror-state";
+import { Plugin, PluginKey, type Command as PmCommand, type EditorState, TextSelection, type Transaction } from "prosemirror-state";
+import type { StepMap, Transform } from "prosemirror-transform";
 
 import type { BlockKind } from "../core/types";
 import { childrenEnd, isFolded } from "./blocks";
@@ -25,6 +26,7 @@ import { attrsOf } from "./convert";
 import { PICK_FILES } from "./attachments";
 import { inCodeBlock, inlineRules, reservedLanguage } from "./markdown";
 import { defaultQueryJson } from "./query";
+import { FROM_CORE } from "./sync";
 import { type BlockAttrs, MAX_INDENT, blockType, schema } from "./schema";
 
 const LISTS = new Set<BlockKind["type"]>(["bulleted", "numbered", "todo"]);
@@ -253,7 +255,7 @@ export function editorKeymap(): Plugin {
     "Shift-Enter": insertNewline,
     "Mod-Enter": chainCommands(toggleTodo, exitCode),
     // Backspace right after a Markdown shortcut turns it back into what was typed.
-    Backspace: chainCommands(undoInputRule, deleteSelection, backspaceAtStart, joinBackward, selectNodeBackward),
+    Backspace: chainCommands(undoShortcut, deleteSelection, backspaceAtStart, joinBackward, selectNodeBackward),
     Delete: chainCommands(deleteSelection, joinForward),
     Tab: indentBy(1),
     "Shift-Tab": indentBy(-1),
@@ -304,6 +306,71 @@ export const toolbar = {
       );
     };
   },
+};
+
+/** The last Markdown shortcut applied, for Backspace to undo: what the input-rules plugin stores. */
+interface Applied {
+  transform: Transform;
+  from: number;
+  to: number;
+  text: string;
+}
+
+const lastShortcutKey = new PluginKey<Applied | null>("markdown-last-shortcut");
+
+/**
+ * Remembers the last Markdown shortcut until the person does something else. prosemirror-
+ * inputrules forgets it on any change, but the core answers each edit with a transaction of its
+ * own (the new block's ID), and with a slower core that lands before the Backspace. Changes that
+ * move no text (setting an ID or an indent) don't count as doing something else.
+ */
+export const lastShortcut = new Plugin<Applied | null>({
+  key: lastShortcutKey,
+  state: {
+    init: () => null,
+    apply(tr, prev, oldState) {
+      for (const p of oldState.plugins) {
+        if (!(p.spec as { isInputRules?: boolean }).isInputRules) continue;
+        const applied = tr.getMeta(p) as Applied | undefined;
+        if (applied) return applied;
+      }
+      if (!prev) return null;
+      const bookkeeping = tr.getMeta(FROM_CORE) === true || tr.getMeta("appendedTransaction") !== undefined;
+      const movesNothing = tr.steps.every((step) => isEmptyMap(step.getMap()));
+      if (bookkeeping && movesNothing) return prev;
+      return tr.selectionSet || tr.docChanged ? null : prev;
+    },
+  },
+});
+
+/** Whether a step's map moves no position: it changed attributes or marks, not text. */
+function isEmptyMap(map: StepMap): boolean {
+  let empty = true;
+  map.forEach(() => (empty = false));
+  return empty;
+}
+
+/** Backspace right after a Markdown shortcut: puts back what was typed, as prosemirror-inputrules' `undoInputRule` does. */
+const undoShortcut: PmCommand = (state, dispatch) => {
+  const applied = lastShortcutKey.getState(state);
+  if (!applied) return false;
+  if (dispatch) {
+    const tr = state.tr;
+    const { transform } = applied;
+    try {
+      for (let j = transform.steps.length - 1; j >= 0; j--) tr.step(transform.steps[j]!.invert(transform.docs[j]!));
+    } catch {
+      return false;
+    }
+    if (applied.text) {
+      const marks = tr.doc.resolve(applied.from).marks();
+      tr.replaceWith(applied.from, applied.to, state.schema.text(applied.text, marks));
+    } else {
+      tr.delete(applied.from, applied.to);
+    }
+    dispatch(tr);
+  }
+  return true;
 };
 
 export function baseKeys(): Plugin {

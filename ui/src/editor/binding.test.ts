@@ -573,9 +573,18 @@ describe("Markdown while typing", () => {
     key(t.editor, "Backspace");
     await agree(t);
     expect(spansOf(t, 0)).toEqual([["**b**", []]]);
+    // Also once the core has answered in between, as a slower core does (the web app's).
+    t.editor.view.dispatch(t.editor.view.state.tr.insert(t.editor.view.state.doc.content.size, schema.nodes.block!.create()));
+    cursorAt(t.editor, 2, 0);
+    typeEach(t.editor, "---");
+    await agree(t);
+    expect(norm(shown(t.editor)).map((b) => b.kind.type)).toEqual(["paragraph", "paragraph", "divider", "paragraph"]);
+    key(t.editor, "Backspace");
+    await agree(t);
     expect(norm(shown(t.editor)).map((b) => [b.kind.type, b.text])).toEqual([
       ["paragraph", "**b**"],
       ["paragraph", "## "],
+      ["paragraph", "---"],
     ]);
   });
 

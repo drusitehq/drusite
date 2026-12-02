@@ -12,7 +12,7 @@ import { PICK_FILES, insertFiles, pickFiles } from "./attachments";
 import { blockView, displayPlugin } from "./blocks";
 import { MAKE_CANVAS, makeCanvas } from "./canvas.svelte";
 import { MAKE_DATABASE, makeDatabase } from "./database.svelte";
-import { baseKeys, editorKeymap, markdownShortcuts } from "./commands";
+import { baseKeys, editorKeymap, lastShortcut, markdownShortcuts } from "./commands";
 import { docNode } from "./convert";
 import { clipboardParser } from "./schema";
 import { linkPlugin, openWebLink } from "./links";
@@ -48,7 +48,7 @@ export function createEditor(
   });
   const state = EditorState.create({
     doc: docNode(page.blocks),
-    plugins: [slashMenu(), links, markdownShortcuts(), editorKeymap(), baseKeys(), history(), idPlugin, displayPlugin],
+    plugins: [slashMenu(), links, markdownShortcuts(), lastShortcut, editorKeymap(), baseKeys(), history(), idPlugin, displayPlugin],
   });
   const view = new EditorView(mount, {
     state,
