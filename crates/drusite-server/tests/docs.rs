@@ -404,7 +404,9 @@ fn pages_name_only_settings_the_server_has() {
             let Some((table, rest)) = inner.split_once(']') else {
                 continue;
             };
-            if !table.starts_with(|c: char| c.is_ascii_lowercase())
+            // `[text](url)` is Markdown's link, as the editor's shortcuts list it.
+            if rest.starts_with('(')
+                || !table.starts_with(|c: char| c.is_ascii_lowercase())
                 || !table
                     .chars()
                     .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-<>".contains(c))

@@ -142,6 +142,8 @@ export const schema = new Schema({
     },
     code: {
       inclusive: false,
+      // Markdown shortcuts don't fire inside inline code.
+      code: true,
       toDOM: () => ["code", 0],
       parseDOM: [{ tag: "code" }],
     },

@@ -16,6 +16,7 @@ import { baseKeys, editorKeymap, markdownShortcuts } from "./commands";
 import { docNode } from "./convert";
 import { clipboardParser } from "./schema";
 import { linkPlugin, openWebLink } from "./links";
+import { pasteMarkdown } from "./markdown";
 import { slashMenu } from "./slash";
 import { type Materialize, PageSync, idPlugin } from "./sync";
 
@@ -53,6 +54,8 @@ export function createEditor(
     state,
     nodeViews: { block: blockView },
     clipboardParser,
+    // Plain text pasted from elsewhere is read as Markdown.
+    clipboardTextParser: (text, $context, plain) => pasteMarkdown(text, $context, plain),
     dispatchTransaction: (tr) => {
       sync.dispatch(tr);
       for (const fn of listeners) fn();

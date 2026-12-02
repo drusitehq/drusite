@@ -14,7 +14,7 @@ import {
   toggleMark,
 } from "prosemirror-commands";
 import { redo, undo } from "prosemirror-history";
-import { InputRule, inputRules } from "prosemirror-inputrules";
+import { InputRule, inputRules, undoInputRule } from "prosemirror-inputrules";
 import type { MarkType } from "prosemirror-model";
 import { keymap } from "prosemirror-keymap";
 import { type Plugin, type Command as PmCommand, type EditorState, TextSelection, type Transaction } from "prosemirror-state";
@@ -23,6 +23,7 @@ import type { BlockKind } from "../core/types";
 import { childrenEnd, isFolded } from "./blocks";
 import { attrsOf } from "./convert";
 import { PICK_FILES } from "./attachments";
+import { inCodeBlock, inlineRules, reservedLanguage } from "./markdown";
 import { defaultQueryJson } from "./query";
 import { type BlockAttrs, MAX_INDENT, blockType, schema } from "./schema";
 
@@ -56,6 +57,11 @@ const enter: PmCommand = (state, dispatch) => {
     dispatch?.(state.tr.insertText("\n").scrollIntoView());
     return true;
   }
+  const line = kind.type === "paragraph" && state.selection.empty ? enterShortcut(state, block.pos) : null;
+  if (line) {
+    dispatch?.(line.scrollIntoView());
+    return true;
+  }
   if (block.empty && kind.type !== "paragraph") {
     const tr = state.tr;
     if (indent > 0 && LISTS.has(kind.type)) setAttrs(tr, block.pos, { indent: indent - 1 });
@@ -86,6 +92,36 @@ const enter: PmCommand = (state, dispatch) => {
     dispatch?.(tr.scrollIntoView());
   });
 };
+
+/** Turns `pos` into a divider, with what followed the `---` on a new line below it, and the cursor there. */
+function makeDivider(tr: Transaction, pos: number): Transaction {
+  const block = tr.doc.nodeAt(pos)!;
+  tr.setNodeAttribute(pos, "kind", { type: "divider" });
+  // Text after the `---` moves to the new line rather than hiding inside the divider.
+  const text = tr.doc.nodeAt(pos)!.content;
+  if (text.size > 0) tr.delete(pos + 1, pos + 1 + text.size);
+  const para = blockType.create({ id: null, kind: { type: "paragraph" }, indent: attrsOf(block).indent }, text);
+  const at = pos + tr.doc.nodeAt(pos)!.nodeSize;
+  tr.insert(at, para);
+  return tr.setSelection(TextSelection.create(tr.doc, at + 1));
+}
+
+/**
+ * Enter at the end of a paragraph that's a whole Markdown line: ` ```lang ` starts a code block in
+ * that language, `***` and `___` make a divider (`---` already did, as it was typed).
+ */
+function enterShortcut(state: EditorState, pos: number): Transaction | null {
+  const node = state.doc.nodeAt(pos)!;
+  if (state.selection.from !== pos + 1 + node.content.size) return null;
+  const text = node.textContent;
+  const fence = /^```([\w+#.-]*)$/.exec(text);
+  if (fence && !reservedLanguage(fence[1]!)) {
+    const tr = state.tr.delete(pos + 1, pos + 1 + node.content.size);
+    return tr.setNodeAttribute(pos, "kind", { type: "code", language: fence[1]! });
+  }
+  if (/^(\*\*\*|___)$/.test(text)) return makeDivider(state.tr.delete(pos + 1, pos + 1 + node.content.size), pos);
+  return null;
+}
 
 /** Backspace at the start of a block first turns it into a paragraph, then outdents, then joins. */
 const backspaceAtStart: PmCommand = (state, dispatch) => {
@@ -216,7 +252,8 @@ export function editorKeymap(): Plugin {
     Enter: enter,
     "Shift-Enter": insertNewline,
     "Mod-Enter": chainCommands(toggleTodo, exitCode),
-    Backspace: chainCommands(deleteSelection, backspaceAtStart, joinBackward, selectNodeBackward),
+    // Backspace right after a Markdown shortcut turns it back into what was typed.
+    Backspace: chainCommands(undoInputRule, deleteSelection, backspaceAtStart, joinBackward, selectNodeBackward),
     Delete: chainCommands(deleteSelection, joinForward),
     Tab: indentBy(1),
     "Shift-Tab": indentBy(-1),
@@ -273,41 +310,46 @@ export function baseKeys(): Plugin {
   return keymap(baseKeymap);
 }
 
-/** Markdown shortcuts at the start of a block, as in Notion: `# `, `- `, `1. `, `[] `, `" ` (quote), `> ` (toggle), ` ``` `, `---`. */
+/**
+ * Markdown shortcuts. At the start of a block, as in Notion: `# ` to `### `, `- `, `* `, `+ `,
+ * `1. `, `[] ` (also after `- `), `" ` (quote), `> ` (toggle), ` ``` ` and a space (or ` ```lang `
+ * and Enter), `---`. Inside text: `**bold**`, `*italic*`, `` `code` ``, `~~struck~~`,
+ * `[text](url)` and web addresses (see `markdown.ts`). None fires in a code block or inline code.
+ */
 export function markdownShortcuts(): Plugin {
-  const rule = (pattern: RegExp, kind: (m: RegExpMatchArray) => BlockKind) =>
-    new InputRule(pattern, (state, match, start, end) => {
-      const $start = state.doc.resolve(start);
-      if ($start.parentOffset !== 0) return null;
-      const tr = state.tr.delete(start, end);
-      tr.setNodeAttribute($start.before(1), "kind", kind(match));
-      return tr;
-    });
+  const rule = (pattern: RegExp, kind: (m: RegExpMatchArray) => BlockKind | null) =>
+    new InputRule(
+      pattern,
+      (state, match, start, end) => {
+        const $start = state.doc.resolve(start);
+        if ($start.parentOffset !== 0 || inCodeBlock($start)) return null;
+        const k = kind(match);
+        if (!k) return null;
+        const tr = state.tr.delete(start, end);
+        tr.setNodeAttribute($start.before(1), "kind", k);
+        return tr;
+      },
+      { inCodeMark: false },
+    );
   return inputRules({
     rules: [
-      rule(/^(#{1,3})\s$/, (m) => ({ type: "heading", level: `h${m[1]!.length}` as "h1" | "h2" | "h3" })),
-      rule(/^[-*]\s$/, () => ({ type: "bulleted" })),
-      rule(/^1[.)]\s$/, () => ({ type: "numbered" })),
-      rule(/^\[( |x)?\]\s$/, (m) => ({ type: "todo", checked: m[1] === "x" })),
+      // Markdown's #### to ###### are the smallest heading Drusite has, as when pasted.
+      rule(/^(#{1,6})\s$/, (m) => ({ type: "heading", level: `h${Math.min(m[1]!.length, 3)}` as "h1" | "h2" | "h3" })),
+      rule(/^[-*+]\s$/, () => ({ type: "bulleted" })),
+      rule(/^\d{1,9}[.)]\s$/, () => ({ type: "numbered" })),
+      rule(/^\[( |x|X)?\]\s$/, (m) => ({ type: "todo", checked: m[1] === "x" || m[1] === "X" })),
       rule(/^"\s$/, () => ({ type: "quote" })),
-      rule(/^```$/, () => ({ type: "code", language: "" })),
-      new InputRule(/^---$/, (state, _match, start, end) => {
-        // A divider holds no text you can see, so the cursor goes on to a new line below it.
-        const $start = state.doc.resolve(start);
-        if ($start.parentOffset !== 0) return null;
-        const pos = $start.before(1);
-        const block = state.doc.nodeAt(pos)!;
-        const tr = state.tr.delete(start, end);
-        tr.setNodeAttribute(pos, "kind", { type: "divider" });
-        const rest = tr.doc.nodeAt(pos)!;
-        // Text after the `---` moves to the new line rather than hiding inside the divider.
-        const text = rest.content;
-        if (text.size > 0) tr.delete(pos + 1, pos + 1 + text.size);
-        const para = blockType.create({ id: null, kind: { type: "paragraph" }, indent: attrsOf(block).indent }, text);
-        const at = pos + tr.doc.nodeAt(pos)!.nodeSize;
-        tr.insert(at, para);
-        return tr.setSelection(TextSelection.create(tr.doc, at + 1));
-      }),
+      rule(/^```([\w+#.-]*)\s$/, (m) => (reservedLanguage(m[1]!) ? null : { type: "code", language: m[1]! })),
+      new InputRule(
+        /^---$/,
+        (state, _match, start, end) => {
+          // A divider holds no text you can see, so the cursor goes on to a new line below it.
+          const $start = state.doc.resolve(start);
+          if ($start.parentOffset !== 0 || inCodeBlock($start)) return null;
+          return makeDivider(state.tr.delete(start, end), $start.before(1));
+        },
+        { inCodeMark: false },
+      ),
       rule(/^!\s$/, () => ({ type: "callout", icon: "💡" })),
       // `/filter` and a space makes a filter block, with a paragraph after it to carry on in.
       new InputRule(/^\/filter\s$/, (state, _match, start, end) => {
@@ -322,12 +364,13 @@ export function markdownShortcuts(): Plugin {
         return tr.setSelection(TextSelection.create(tr.doc, at + 1));
       }),
       rule(/^>\s$/, () => ({ type: "toggle" })),
+      ...inlineRules(),
       // `/file` and a space opens the file picker; what's chosen goes on the page.
       new InputRule(/^\/file\s$/, (state, _match, start, end) => {
         const $start = state.doc.resolve(start);
         if ($start.parentOffset !== 0 || $start.parent.content.size !== end - start) return null;
         return state.tr.delete(start, end).setMeta(PICK_FILES, true);
-      }),
+      }, { undoable: false }),
     ],
   });
 }
