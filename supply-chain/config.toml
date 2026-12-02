@@ -338,6 +338,10 @@ criteria = "safe-to-deploy"
 version = "1.25.2"
 criteria = "safe-to-deploy"
 
+[[exemptions.bytemuck_derive]]
+version = "1.12.1"
+criteria = "safe-to-deploy"
+
 [[exemptions.bytes]]
 version = "1.12.2"
 criteria = "safe-to-deploy"
@@ -876,6 +880,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.flume]]
 version = "0.12.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.font-types]]
+version = "0.12.7"
 criteria = "safe-to-deploy"
 
 [[exemptions.foreign-types-macros]]
@@ -2088,6 +2096,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.rayon]]
 version = "1.12.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.read-fonts]]
+version = "0.47.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.redox_syscall]]

@@ -982,3 +982,24 @@ p.set-desc {
   font-size: var(--text-md);
   color: var(--text);
 }
+
+/* ---- Fonts (Settings → Appearance) ---- */
+
+/* A line in the chosen font, under each choice. */
+.font-sample {
+  margin-top: var(--space-1);
+  color: var(--text-2);
+  font-size: var(--text-md);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fonts-installed {
+  display: block;
+  margin-top: var(--space-4);
+}
+
+.fonts-add {
+  margin-top: var(--space-2);
+}

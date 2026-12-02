@@ -8,10 +8,13 @@ import App from "./App.svelte";
 import "./styles/index.css";
 import { CoreClient, type Transport } from "./core/client";
 import { applyTheme, watchSystemTheme } from "./core/theme";
+import { applyRemembered as applyFonts } from "./core/fonts";
 
-// Before the first paint, so a dark-mode user never sees a white flash.
+// Before the first paint, so a dark-mode user never sees a white flash, and text starts in the
+// fonts this device last knew the account to have.
 applyTheme();
 watchSystemTheme();
+applyFonts();
 
 /**
  * The transport for wherever the UI is running: Tauri's IPC in the app; in a browser, the core as

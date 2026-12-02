@@ -17,6 +17,8 @@ Backblaze B2 and Wasabi are set up the same way.
   404 unless the credentials may list the bucket.
 - Objects are stored under `workspaces/<workspace>/blobs/<id>`, after [`prefix`](../reference/config.md#storage-prefix)
   if you set one to share a bucket.
+- [Fonts](../using/fonts.md) people install are kept the same way, under an ID derived from their
+  account in place of a workspace's, sealed with their account's key.
 
 ## SeaweedFS
 

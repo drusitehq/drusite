@@ -39,6 +39,7 @@
 - [Signing in and devices](using/sign-in.md)
 - [Workspaces, roles and sharing](using/workspaces.md)
 - [Settings: device, account and server](using/settings.md)
+- [Fonts](using/fonts.md)
 - [Encrypted workspaces](using/encryption.md)
 - [Pages, the outline and version history](using/pages.md)
 - [Databases](using/databases.md)

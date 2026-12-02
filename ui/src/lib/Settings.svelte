@@ -31,7 +31,7 @@
       group: "Account",
       desc: "End-to-end encryption: your keys, your recovery key, and the devices that hold them.",
     },
-    { id: "appearance", label: "Appearance", icon: "palette", group: "Account", desc: "How Drusite looks on this device." },
+    { id: "appearance", label: "Appearance", icon: "palette", group: "Account", desc: "How Drusite looks: the theme on this device, and your fonts on every device." },
     { id: "workspace", label: "General", icon: "building-2", group: "Workspace", desc: "This workspace's name, and the workspaces on this device." },
     { id: "members", label: "Members", icon: "users", group: "Workspace", desc: "Who's in this workspace, and inviting people." },
     {
@@ -62,6 +62,7 @@
   import Account from "./Account.svelte";
   import Agents from "./Agents.svelte";
   import Ai from "./Ai.svelte";
+  import Fonts from "./Fonts.svelte";
   import { openLayer } from "./back";
   import NotionImport from "./NotionImport.svelte";
   import Icon from "./ui/Icon.svelte";
@@ -289,6 +290,7 @@
             <Switch id="show-outline" checked={outline.enabled} onchange={setOutlineEnabled} />
           </div>
         </div>
+        <Fonts {client} {account} {onerror} />
       {:else if current === "journal"}
         <div class="set-group">
           <div class="set-row">

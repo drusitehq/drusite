@@ -82,6 +82,59 @@ const MCP_URL = "https://notes.example.test/mcp";
 
 export class MemoryServer {
   private readonly spaces = new Map<string, WorkspaceServer>();
+  /** The account's fonts (`/api/v1/fonts`), each with its file in base64. */
+  private fontChoices = { body: "default", heading: "default", code: "default" };
+  private installedFonts: { id: string; family: string; fileName: string; format: string; weight: number; italic: boolean; size: number; hash: string; createdAt: string; data: string }[] = [];
+
+  /**
+   * `/api/v1/fonts`, as the server answers. The server parses each font; this only looks at its
+   * first bytes, and calls its family after its file.
+   */
+  private fonts(method: string, path: string, body: unknown): unknown {
+    const route = path.slice("api/v1/fonts".length);
+    const b = (body ?? {}) as Record<string, unknown>;
+    const view = ({ data: _, ...f }: (typeof this.installedFonts)[number]) => f;
+    if (method === "GET" && route === "") {
+      return { choices: { ...this.fontChoices }, fonts: this.installedFonts.map(view), limits: { maxBytes: 10 * 1024 * 1024, maxFonts: 40 } };
+    }
+    if (method === "PUT" && route === "/choices") {
+      const want = b as typeof this.fontChoices;
+      const families = new Set(this.installedFonts.map((f) => f.family));
+      for (const c of [want.body, want.heading, want.code]) {
+        const ok = ["default", "system", "serif", "mono"].includes(c) || (c?.startsWith("font:") && families.has(c.slice(5)));
+        if (!ok) fail("invalid", `"${c}" isn't a built-in font or one you've installed`);
+      }
+      this.fontChoices = { body: want.body, heading: want.heading, code: want.code };
+      return { ...this.fontChoices };
+    }
+    if (method === "POST" && route === "") {
+      const data = String(b.data ?? "");
+      const fileName = String(b.fileName ?? "font");
+      const magic = atob(data.slice(0, 8)).slice(0, 4);
+      const format = ({ wOF2: "woff2", wOFF: "woff", OTTO: "otf", true: "ttf", "\0\x01\0\0": "ttf" } as Record<string, string>)[magic];
+      if (!format) fail("invalid", "This isn't a font file Drusite can use: it takes .woff2, .woff, .ttf and .otf.");
+      const hash = `${data.length}-${data.slice(0, 16)}-${data.slice(-16)}`;
+      const same = this.installedFonts.find((f) => f.hash === hash);
+      if (same) return view(same);
+      const family = fileName.replace(/\.[^.]*$/, "").replace(/-(Regular|Bold|Italic|BoldItalic)$/, "");
+      const font = { id: id(), family, fileName, format, weight: /Bold/.test(fileName) ? 700 : 400, italic: /Italic/.test(fileName), size: Math.floor((data.length * 3) / 4), hash, createdAt: new Date().toISOString(), data };
+      this.installedFonts.push(font);
+      return view(font);
+    }
+    const one = /^\/([^/]+)(\/file)?$/.exec(route);
+    const font = one && this.installedFonts.find((f) => f.id === one[1]);
+    if (!font) return fail("invalid", "not found");
+    if (method === "GET" && one[2]) return { hash: font.hash, data: font.data };
+    if (method === "DELETE" && !one[2]) {
+      this.installedFonts = this.installedFonts.filter((f) => f !== font);
+      if (!this.installedFonts.some((f) => f.family === font.family)) {
+        const gone = `font:${font.family}`;
+        for (const k of ["body", "heading", "code"] as const) if (this.fontChoices[k] === gone) this.fontChoices[k] = "default";
+      }
+      return null;
+    }
+    return fail("invalid", "not found");
+  }
 
   constructor(private readonly pages: MemoryPages) {}
   /** Who this device is signed in as: the in-memory core's account. */
@@ -284,6 +337,7 @@ export class MemoryServer {
   call(ws: string, method: string, path: string, body: unknown): unknown {
     if (path === "api/v1/calendars" || path.startsWith("api/v1/calendars/") || path.startsWith("api/v1/calendars?")) return this.calendars(method, path, body);
     if (path === "api/v1/agent-tokens" || path.startsWith("api/v1/agent-tokens/")) return this.tokens(method, path, body);
+    if (path === "api/v1/fonts" || path.startsWith("api/v1/fonts/")) return this.fonts(method, path, body);
     if (path === "api/v1/workspaces/deleted") {
       return [...this.spaces.entries()]
         .filter(([, s]) => s.deletedAt !== null && s.members.some((m) => m.you && m.role === "owner"))
