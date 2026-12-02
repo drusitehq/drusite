@@ -82,6 +82,8 @@ export default defineConfig(({ mode }) => ({
           if (id.includes("/src/lib/canvas/") || id.includes("/src/core/web/") || id.includes("/src/core/memory")) return undefined;
           // Settings → Agents → Tokens: its own chunk, loaded only when Agents opens.
           if (id.endsWith("/src/lib/security/AgentTokens.svelte")) return undefined;
+          // Settings → Appearance → Fonts: its own chunk, loaded only when Appearance opens.
+          if (id.endsWith("/src/lib/Fonts.svelte")) return undefined;
           // The icon and cover pickers, with the emoji: their own chunk, loaded when one opens.
           if (/\/src\/lib\/page\/(IconPicker\.svelte|CoverPicker\.svelte|emoji\.ts)$/.test(id)) return "pickers";
           // All upcoming events and Settings → Calendars: loaded when one opens.
