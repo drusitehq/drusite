@@ -135,7 +135,11 @@ test("plain-text Markdown pastes as formatted blocks", async ({ page }) => {
   await page.locator(".editor").evaluate((el) => {
     const data = new DataTransfer();
     data.setData("text/plain", "## Notes\n- **one**\n  - two\n- [x] done\n```sh\nls -la\n```");
-    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    // Firefox leaves the data out of a ClipboardEvent made by script, so the event carries it as
+    // a real paste's would (as in attachments.spec.ts).
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: data });
+    el.dispatchEvent(paste);
   });
   await expectBlocks(page, [
     { kind: { type: "heading", level: "h2" }, indent: 0, text: "Notes" },
