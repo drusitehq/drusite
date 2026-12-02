@@ -33,6 +33,7 @@
 .editor h1,
 .editor h2,
 .editor h3 {
+  font-family: var(--font-heading);
   line-height: var(--leading-tight);
   font-weight: var(--weight-semibold);
   margin-bottom: 1px;

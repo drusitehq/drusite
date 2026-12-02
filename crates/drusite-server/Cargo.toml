@@ -10,6 +10,9 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
+read-fonts.workspace = true
+flate2.workspace = true
+brotli-decompressor.workspace = true
 jiff.workspace = true
 quick-xml.workspace = true
 argon2.workspace = true
@@ -69,6 +72,7 @@ uuid = { workspace = true, features = ["serde"] }
 zeroize.workspace = true
 
 [dev-dependencies]
+brotli.workspace = true
 drusite-core = { workspace = true, features = ["net", "ai"] }
 fastrand.workspace = true
 proptest.workspace = true

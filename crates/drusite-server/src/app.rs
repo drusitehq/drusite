@@ -196,6 +196,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::ai::routes::routes())
         .merge(crate::meetings::routes())
         .merge(crate::calendars::routes())
+        .merge(crate::fonts::routes())
         .merge(crate::mcp::routes(&state))
         .merge(crate::publish::routes())
         .merge(crate::members::routes())
@@ -220,6 +221,7 @@ pub fn router(state: AppState) -> Router {
         // bounded instead ([attachments] max_bytes).
         .merge(crate::attachments::routes(&state))
         .merge(crate::meetings::upload_routes(&state))
+        .merge(crate::fonts::upload_routes())
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             public_host,

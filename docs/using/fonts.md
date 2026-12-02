@@ -1,0 +1,62 @@
+# Fonts
+
+Drusite shows text in your system's own sans-serif font unless you choose another. You can pick a
+font for **body text**, for **headings** and for **code**, and install fonts of your own. Both
+are kept in your account on your Drusite server, so every device you sign in on, and the web app,
+shows the same.
+
+Choosing fonts needs a Drusite server: open **Settings → Appearance → Fonts** once you're signed
+in.
+
+## Choosing fonts
+
+Each kind of text has its own list:
+
+| Choice | Shows |
+|---|---|
+| **Default** | Body text and headings: your system's sans-serif font (San Francisco on Apple devices, Segoe UI on Windows, Roboto or similar on Android and Linux). Headings follow the body text. Code: your system's monospace font. |
+| **System UI** | The font your operating system draws its own interface in. |
+| **Serif** | Your system's serif font (New York on Apple devices, Cambria or Georgia elsewhere). |
+| **Monospace** | Your system's monospace font. |
+| Fonts you installed | Each family you've installed, by name. |
+
+**Body text** is pages and the rest of the app. **Headings** are page titles and headings in
+pages; left on *Default*, they're in the body text's font. **Code** is code blocks and inline
+code.
+
+A change shows at once on the device you make it on. Other devices pick it up the next time
+they connect, or when you come back to the app after a minute away.
+
+Drusite comes with no fonts of its own and never downloads any: the built-in choices are the
+fonts already on your device, so they look a little different on each system.
+
+## Installing fonts
+
+Choose **Install a font…** and pick one or more font files: `.woff2`, `.woff`, `.ttf` or `.otf`,
+up to 10 MB each, 40 files in an account. A font's family is the name the font gives itself, so a
+family's regular, bold and italic files show as one choice; install each of them for bold and
+italic text to look right. Without them, the browser draws bold and italic from the regular file.
+
+Your server checks every file before it keeps it: what it starts with, its size, and that it
+unpacks and its tables can be read. A file that isn't a font, or is damaged, is refused with the
+reason. Font collections (`.ttc`) can't be installed; install the fonts in them one by one.
+
+Only install fonts you're allowed to use. Many fonts, such as those under the SIL Open Font
+Licence, can be used anywhere; others are licensed per device or per person.
+
+## Removing a font
+
+**Remove** beside an installed file deletes it from your account. When the last file of a family
+goes, text that was shown in it goes back to *Default*.
+
+## Where fonts are kept
+
+- Your choices and your installed fonts are kept on your server with your account, not in a
+  workspace: people you share a workspace with see their own fonts, not yours.
+- Font files are kept in your server's file storage, sealed with a key of your account's, as your
+  AI provider keys are. Your server has to read a font to check it, so fonts aren't end-to-end
+  encrypted, even when your workspaces are. A font file says nothing about your notes.
+- Each device keeps a copy of the files it uses and your last choices, so text draws in the right
+  font straight away and offline. Signing out removes them from the device.
+- Deleting your account deletes your fonts' records and your account's key with it, so the files
+  left in storage can't be opened, as with a deleted workspace's files.

@@ -26,7 +26,7 @@
   outline: none;
   background: none;
   color: var(--text);
-  font: var(--weight-bold) var(--text-title) / 1.2 var(--font);
+  font: var(--weight-bold) var(--text-title) / 1.2 var(--font-heading);
   letter-spacing: -0.01em;
   margin: 0 0 var(--space-2);
   padding: var(--space-1) 0;

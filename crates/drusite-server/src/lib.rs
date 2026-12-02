@@ -22,6 +22,7 @@ pub mod crypto;
 pub mod db;
 pub mod e2ee;
 mod e2ee_moves;
+pub mod fonts;
 pub mod health;
 pub mod keys;
 pub mod mcp;

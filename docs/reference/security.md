@@ -38,6 +38,9 @@ Plain HTTP is refused except for `localhost`.
 - **AI**: what's sent to which provider is recorded without the text, and page text is treated as
   data, never instructions. People's own provider keys are sealed with a key of their account's.
   See [AI providers](../self-hosting/ai.md#what-goes-where).
+- **Fonts** people install are checked before they're kept (their first bytes, their size, and
+  that they unpack within bounds and their tables parse; anything else is refused), then sealed
+  with a key of their account's in the file store. See [Fonts](../using/fonts.md).
 - **Agents** delete nothing for good: at most, if allowed, they move pages to the trash. What each
   may do is checked on every call, and every change they make is recorded and can be undone. The
   MCP library's own debug logs, which hold page text, are kept out of the logs.

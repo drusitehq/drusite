@@ -6,6 +6,7 @@
   import type { CoreClient } from "./core/client";
   import type { AccountStatus, BlockId, JournalDraft, PageId, PageInfo, SearchHit, Section, Settings, WorkspaceInfo } from "./core/types";
   import { setAttachmentClient } from "./editor/attachments";
+  import { forget as forgetFonts, refresh as refreshFonts } from "./core/fonts";
   import { setQueryHost } from "./editor/query";
   import { today } from "./journal/dates";
   import { dateOfEntry } from "./journal/mood";
@@ -258,6 +259,36 @@
     };
   });
 
+  // The account's fonts (Settings → Appearance): fetched once sync is online, again when the
+  // window comes back after a while (another device may have changed them), and forgotten on
+  // signing out.
+  let fontsFetchedAt = 0;
+  /** Whether `account` is the core's answer yet, not the placeholder it starts as. */
+  let accountKnown = $state(false);
+  function syncFonts() {
+    if (!accountKnown) return;
+    if (account.phase === "signedOut") {
+      fontsFetchedAt = 0;
+      forgetFonts();
+      return;
+    }
+    if (account.phase !== "online") return;
+    fontsFetchedAt = Date.now();
+    void refreshFonts(client).catch((e) => console.warn("drusite: fonts", e));
+  }
+  $effect(() => {
+    void account.phase;
+    void accountKnown;
+    untrack(syncFonts);
+  });
+  onMount(() => {
+    const back = () => {
+      if (document.visibilityState === "visible" && Date.now() - fontsFetchedAt > 60_000) syncFonts();
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  });
+
   let pageMenu = $state<HTMLElement | null>(null);
   // The slash menu's "Meeting notes".
   onMount(() => {
@@ -305,6 +336,7 @@
       }
       if (event.type === "accountChanged") {
         account = event.status;
+        accountKnown = true;
         void client.listWorkspaces().then((w) => (workspaces = w), () => {});
       }
       if (event.type === "workspacesChanged") workspaces = event.workspaces;
@@ -330,6 +362,7 @@
     (async () => {
       try {
         account = await client.accountStatus();
+        accountKnown = true;
         workspaces = await client.listWorkspaces().catch(() => []);
         settings = await client.settings();
         pages = await client.listPages();

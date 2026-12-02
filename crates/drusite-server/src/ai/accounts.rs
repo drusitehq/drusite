@@ -74,7 +74,7 @@ pub fn key_hint(key: &str) -> Option<String> {
 /// The ID an account's data key is wrapped under. The key source binds a wrapped key to a
 /// workspace ID; an account's is derived from the user's, in a space of its own, so it can never
 /// be a workspace's.
-fn key_owner(user: Uuid) -> WorkspaceId {
+pub(crate) fn key_owner(user: Uuid) -> WorkspaceId {
     let bytes = blake3::derive_key("drusite 2026 account data key owner", user.as_bytes());
     let mut id = [0u8; 16];
     id.copy_from_slice(&bytes[..16]);
@@ -122,6 +122,28 @@ impl AccountKeys {
         let version = crate::crypto::sealed_key_version(sealed)?;
         let key = self.version(source, conn, user, version).await?;
         Ok(Zeroizing::new(key.decrypt(context, sealed)?))
+    }
+
+    /// The account's newest data key, for a file of the account's own (an installed font) to
+    /// be sealed with in the blob store.
+    pub(crate) async fn data_key(
+        &self,
+        source: &KeySource,
+        conn: &mut PgConnection,
+        user: Uuid,
+    ) -> Result<Arc<WorkspaceKey>, KeyError> {
+        self.current(source, conn, user).await
+    }
+
+    /// One version of the account's data key, to open what [`Self::data_key`] sealed.
+    pub(crate) async fn data_key_version(
+        &self,
+        source: &KeySource,
+        conn: &mut PgConnection,
+        user: Uuid,
+        version: u32,
+    ) -> Result<Arc<WorkspaceKey>, KeyError> {
+        self.version(source, conn, user, version).await
     }
 
     fn cached(&self, user: Uuid, version: u32) -> Option<Arc<WorkspaceKey>> {
