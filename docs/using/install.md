@@ -1,7 +1,7 @@
 # Install the apps
 
 Drusite is one app for every platform, plus the same app in a browser. Download it from the
-[latest release](https://github.com/pranavajk1/drusite/releases/latest). Each file's name has the
+[latest release](https://github.com/drusitehq/drusite/releases/latest). Each file's name has the
 version in it; check them against the release's `SHA256SUMS` if you like.
 
 | Platform | File | Updates |

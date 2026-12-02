@@ -10,7 +10,7 @@ server other people use, carry on with [Docker Compose](docker-compose.md) or
 ## 1. Get the Compose files
 
 ```bash
-git clone --depth 1 https://github.com/pranavajk1/drusite.git
+git clone --depth 1 https://github.com/drusitehq/drusite.git
 cd drusite/deploy/compose
 ```
 

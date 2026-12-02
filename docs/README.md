@@ -34,6 +34,6 @@ These docs are for **Drusite 1.3**. The server and the apps share one version nu
 works with a 1.x server; when the two differ, update the server first
 ([Upgrading](self-hosting/upgrades.md)).
 
-Drusite is licensed under the [AGPL-3.0-or-later](https://github.com/pranavajk1/drusite/blob/main/LICENSE).
+Drusite is licensed under the [AGPL-3.0-or-later](https://github.com/drusitehq/drusite/blob/main/LICENSE).
 Found something wrong in these docs? Every page has an edit button at the top right, or
-[open an issue](https://github.com/pranavajk1/drusite/issues).
+[open an issue](https://github.com/drusitehq/drusite/issues).

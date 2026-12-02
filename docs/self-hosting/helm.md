@@ -22,7 +22,7 @@ kubectl create namespace drusite
 kubectl -n drusite create secret generic drusite \
   --from-literal=database-url='postgres://drusite:PASSWORD@postgres.example.test:5432/drusite' \
   --from-literal=s3-secret-access-key='SECRET' \
-  --from-literal=master-key="$(docker run --rm ghcr.io/pranavajk1/drusite-server:1 keys generate)"
+  --from-literal=master-key="$(docker run --rm ghcr.io/drusitehq/drusite-server:1 keys generate)"
 ```
 
 Keep a copy of `master-key` outside the cluster: see
@@ -76,7 +76,7 @@ change per environment can come from `env` instead (`DRUSITE__AUTH__SELF_SIGNUP`
 ## 3. Install
 
 ```bash
-helm install drusite oci://ghcr.io/pranavajk1/charts/drusite \
+helm install drusite oci://ghcr.io/drusitehq/charts/drusite \
   --version 1.3.1 -n drusite -f values.yaml
 kubectl -n drusite rollout status deploy/drusite
 ```
@@ -91,7 +91,7 @@ kubectl -n drusite exec deploy/drusite -- drusite-server account create you@exam
 ## Upgrading
 
 ```bash
-helm upgrade drusite oci://ghcr.io/pranavajk1/charts/drusite \
+helm upgrade drusite oci://ghcr.io/drusitehq/charts/drusite \
   --version 1.3.1 -n drusite -f values.yaml
 ```
 
@@ -110,8 +110,8 @@ them twice.
 Both are signed with cosign by the workflow that built them:
 
 ```bash
-cosign verify ghcr.io/pranavajk1/charts/drusite:1.3.1 \
-  --certificate-identity-regexp '^https://github.com/pranavajk1/drusite/\.github/workflows/image\.yml@' \
+cosign verify ghcr.io/drusitehq/charts/drusite:1.3.1 \
+  --certificate-identity-regexp '^https://github.com/(drusitehq|pranavajk1)/drusite/\.github/workflows/image\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 

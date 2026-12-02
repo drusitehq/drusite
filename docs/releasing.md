@@ -11,9 +11,9 @@ git commit -sS -am "Release 1.3.0" && git push -u origin release-1.3.0   # then 
 
 When it's merged, `release.yml` sees a version with no tag yet and releases it:
 - **The apps:** it builds every app, in the table below.
-- **The server image:** published as `ghcr.io/pranavajk1/drusite-server:1.3.0`, with `1.3`, `1`
+- **The server image:** published as `ghcr.io/drusitehq/drusite-server:1.3.0`, with `1.3`, `1`
   and `latest` moved to it, and signed.
-- **The Helm chart:** published to `oci://ghcr.io/pranavajk1/charts/drusite` at `1.3.0`, signed.
+- **The Helm chart:** published to `oci://ghcr.io/drusitehq/charts/drusite` at `1.3.0`, signed.
 - **The GitHub release:** it makes the release, and with it the tag `v1.3.0` on the merged commit.
 
 Other details:

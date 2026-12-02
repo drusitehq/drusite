@@ -13,4 +13,4 @@ A few things to try first. This is an ordinary page: change it, move it, or send
 ## Get the apps
 
 - [Install Drusite](https://docs.drusite.pranavajk.com/using/install.html) on macOS, Windows, Linux, Android and iPhone, or use it in a browser.
-- Drusite is open source: [github.com/pranavajk1/drusite](https://github.com/pranavajk1/drusite).
+- Drusite is open source: [github.com/drusitehq/drusite](https://github.com/drusitehq/drusite).

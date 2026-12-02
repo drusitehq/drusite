@@ -153,7 +153,7 @@ it("opens a new install on the Welcome page, once, and keeps an emptied workspac
   expect(t.text()).toContain("Quick start");
   const links = [...t.target.querySelectorAll<HTMLAnchorElement>(".ProseMirror a")].map((a) => a.href);
   expect(links).toContain("https://docs.drusite.pranavajk.com/using/pages.html");
-  expect(links).toContain("https://github.com/pranavajk1/drusite");
+  expect(links).toContain("https://github.com/drusitehq/drusite");
   t.close();
   // Started again, still the one.
   t = await start(fresh);

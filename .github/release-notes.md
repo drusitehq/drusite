@@ -17,6 +17,6 @@ stay at 1.3.0).
 | Linux | `.AppImage`; `.deb` (Debian, Ubuntu); `.rpm` (Fedora, openSUSE); `.pkg.tar.zst` (Arch: `sudo pacman -U` it) |
 | Android | `.apk` to install; `.aab` is for Google Play |
 | iOS | TestFlight |
-| Server | the image `ghcr.io/pranavajk1/drusite-server`, and the Helm chart `oci://ghcr.io/pranavajk1/charts/drusite` |
+| Server | the image `ghcr.io/drusitehq/drusite-server`, and the Helm chart `oci://ghcr.io/drusitehq/charts/drusite` |
 
 Check the files against `SHA256SUMS`.

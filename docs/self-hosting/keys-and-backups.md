@@ -37,7 +37,7 @@ path = "/run/secrets/master_key"
 For both, make a key with:
 
 ```bash
-docker run --rm ghcr.io/pranavajk1/drusite-server:1 keys generate
+docker run --rm ghcr.io/drusitehq/drusite-server:1 keys generate
 ```
 
 It prints one entry, `mk-1a2b3c4d:<32 bytes in base64>`: an ID, a colon and the key. The variable or

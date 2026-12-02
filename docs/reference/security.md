@@ -1,7 +1,7 @@
 # Security model
 
 What protects your notes, layer by layer, and where the details are. To report a vulnerability,
-see [SECURITY.md](https://github.com/pranavajk1/drusite/blob/main/SECURITY.md).
+see [SECURITY.md](https://github.com/drusitehq/drusite/blob/main/SECURITY.md).
 
 ## On devices
 

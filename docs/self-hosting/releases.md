@@ -1,6 +1,6 @@
 # Releases and update channels
 
-Every release is published on [GitHub](https://github.com/pranavajk1/drusite/releases) with the
+Every release is published on [GitHub](https://github.com/drusitehq/drusite/releases) with the
 apps for every platform, `SHA256SUMS`, and the server image and Helm chart at
 the same version.
 
@@ -34,7 +34,7 @@ server's version, with whether they match.
 
 What happens on each platform is in [Check for Updates](../using/updates.md). A fork that ships
 its own builds points its apps at its own releases with the build-time variable
-`DRUSITE_RELEASES_REPO` (default `pranavajk1/drusite`).
+`DRUSITE_RELEASES_REPO` (default `drusitehq/drusite`).
 
 ## Verifying what you run
 
@@ -51,12 +51,14 @@ The images and the chart are signed with cosign by the workflow that built them,
 and build provenance:
 
 ```bash
-cosign verify ghcr.io/pranavajk1/drusite-server:1 \
-  --certificate-identity-regexp '^https://github.com/pranavajk1/drusite/\.github/workflows/image\.yml@' \
+cosign verify ghcr.io/drusitehq/drusite-server:1 \
+  --certificate-identity-regexp '^https://github.com/(drusitehq|pranavajk1)/drusite/\.github/workflows/image\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-The same works for `ghcr.io/pranavajk1/charts/drusite`.
+The same works for `ghcr.io/drusitehq/charts/drusite`. The repository was `pranavajk1/drusite` until
+1.3.1, so the signatures of those releases name it; the pattern accepts both. Their images and
+charts are also still at `ghcr.io/pranavajk1`, unchanged, for installs that name it.
 
 ## How releases are made
 

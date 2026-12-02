@@ -1,6 +1,6 @@
 # The server's image. The tag defaults to the chart's appVersion; pin a digest in production.
 image:
-  repository: ghcr.io/pranavajk1/drusite-server
+  repository: ghcr.io/drusitehq/drusite-server
   tag: ""
   digest: ""
   pullPolicy: IfNotPresent

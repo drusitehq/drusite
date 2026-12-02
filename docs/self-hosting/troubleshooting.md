@@ -112,7 +112,7 @@ the credentials can't list the bucket: see [Object storage](storage.md#what-the-
 
 ## Still stuck
 
-Search the [issues](https://github.com/pranavajk1/drusite/issues), or open one with the server's
+Search the [issues](https://github.com/drusitehq/drusite/issues), or open one with the server's
 version (`/api/v1/version`), what you ran, and the log lines around the error. Remove addresses,
 emails and tokens from logs first. Security problems go privately, as
-[SECURITY.md](https://github.com/pranavajk1/drusite/blob/main/SECURITY.md) says.
+[SECURITY.md](https://github.com/drusitehq/drusite/blob/main/SECURITY.md) says.

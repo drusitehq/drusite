@@ -380,7 +380,7 @@ one.
 ## How values are read
 
 - **One TOML file**, named by `--config` or `DRUSITE_CONFIG`. \
-[`drusite.example.toml`](https://github.com/pranavajk1/drusite/blob/main/crates/drusite-server/drusite.example.toml) \
+[`drusite.example.toml`](https://github.com/drusitehq/drusite/blob/main/crates/drusite-server/drusite.example.toml) \
 is a commented example.
 - **Any key from the environment.** `DRUSITE__`, then the table and the key, separated by double \
 underscores, in capitals: `[auth.password] enabled` is `DRUSITE__AUTH__PASSWORD__ENABLED`. `true`, \

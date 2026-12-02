@@ -17,15 +17,14 @@ use specta::Type;
 /// `DRUSITE_RELEASES_REPO` when it builds.
 pub const REPO: &str = match option_env!("DRUSITE_RELEASES_REPO") {
     Some(r) => r,
-    None => "pranavajk1/drusite",
+    None => "drusitehq/drusite",
 };
 
-/// Other names this build's releases are published under: the project's repository moves to the
-/// `drusitehq` organisation, and GitHub then gives its releases' pages and files there, so a build
-/// from before the move must still open them. A fork's build accepts only its own repository.
+/// The repository's earlier name: it was `pranavajk1/drusite` until 1.3.1, and links to it still
+/// lead to the same releases. A fork's build accepts only its own repository.
 const ALSO: &[&str] = match option_env!("DRUSITE_RELEASES_REPO") {
     Some(_) => &[],
-    None => &["drusitehq/drusite"],
+    None => &["pranavajk1/drusite"],
 };
 
 /// This build's version.

@@ -16,7 +16,7 @@
 
   let { client, account }: { client: CoreClient; account: AccountStatus } = $props();
 
-  const REPO_URL = "https://github.com/pranavajk1/drusite";
+  const REPO_URL = "https://github.com/drusitehq/drusite";
   const mac = /Macintosh|Mac OS X/.test(navigator.userAgent) && navigator.maxTouchPoints <= 1;
 
   let checking = $state(false);
