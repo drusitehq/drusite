@@ -33,7 +33,7 @@ PR, merged after #37. Where the build differs from the plan, it says so just bel
   so a local build never needs the private key.
 - **Links to the release page and the APK** open through Drusite's own plugin (the system browser
   on desktops, an `ACTION_VIEW` intent on Android, Safari on iOS), and only for
-  `https://github.com/pranavajk1/drusite/…`. Tauri's opener plugin pulls in crates `cargo deny`
+  `https://github.com/drusitehq/drusite/…`. Tauri's opener plugin pulls in crates `cargo deny`
   refuses as unmaintained.
 - **The web app's main bundle keeps its budget** because the app is built as one chunk again
   (`manualChunks`): split up for the canvas, the pieces compressed 10 KB worse.
@@ -63,7 +63,7 @@ Two pieces of work, then a release checklist:
    ink and frames, with pages on it and it inside pages. It's a kind of page, so it syncs, merges,
    shares, keeps history and is searched like any other page.
 2. **Check for Updates**: Settings → About shows this app's version and the server's, and checks
-   GitHub's releases of `pranavajk1/drusite`. Desktops download, install and restart in the app;
+   GitHub's releases of `drusitehq/drusite`. Desktops download, install and restart in the app;
    phones say there's a new version and link to it.
 3. **1.0.0**: what changes when the next tag is a stable release instead of an alpha.
 
@@ -384,7 +384,7 @@ nothing to check: the web app updates when the server does.
 
 One Rust function, `drusite_core::release::latest(channel)` (feature `net`), used by every platform:
 
-- `GET https://api.github.com/repos/pranavajk1/drusite/releases?per_page=20` with
+- `GET https://api.github.com/repos/drusitehq/drusite/releases?per_page=20` with
   `Accept: application/vnd.github+json` and a generic `User-Agent: Drusite/<version>`. No token, no
   account, nothing about the user or their notes. GitHub's limit for unauthenticated calls (60 an
   hour per address) is far above one check a day.
@@ -394,7 +394,7 @@ One Rust function, `drusite_core::release::latest(channel)` (feature `net`), use
 - It returns the version, its notes (Markdown), its page URL, and its assets (name, URL, size).
   `ETag` is kept, so a repeat check that finds nothing new costs GitHub nothing.
 - The repository is a build-time constant (`DRUSITE_RELEASES_REPO`, default
-  `pranavajk1/drusite`), so a fork that ships its own builds points its apps at its own releases.
+  `drusitehq/drusite`), so a fork that ships its own builds points its apps at its own releases.
 
 Results: **Up to date** ("Drusite 1.0.0 is the latest version"); **Update available** ("Drusite
 1.0.1 is available", the first 12 lines of its notes and "Full release notes"); **Couldn't check**

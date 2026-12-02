@@ -1,14 +1,22 @@
-## 1.3.1
+## 1.3.2
 
-**Ready for the project's move.** Drusite's repository is moving to the `drusitehq` organisation
-on GitHub. After the move, GitHub lists each release's page and files there, and apps up to 1.3.0
-open release links only at the old address: **View release**, and the update buttons on Android
-and Arch, would do nothing. From 1.3.1 the apps open them at either address. The desktop updater
-keeps working either way.
+**Drusite has moved.** The project is now at
+[github.com/drusitehq/drusite](https://github.com/drusitehq/drusite), and its documentation at
+[docs.drusite.dev](https://docs.drusite.dev). The apps check for updates there, and their links
+(About, the release page, the Welcome page a new install makes) lead there. Links to the old
+repository still work: GitHub redirects them.
 
-Update to 1.3.1 before the move, on every device, so that the next release's links open. Nothing
-else changes: no new features, no change to your notes, and the server needs no upgrade (it may
-stay at 1.3.0).
+**Server images and the Helm chart** are published to `ghcr.io/drusitehq`. Every earlier release
+was copied there with the same digests and signatures, and also stays at `ghcr.io/pranavajk1`.
+To move an existing install, change `ghcr.io/pranavajk1` to `ghcr.io/drusitehq` in your Compose
+file or Helm values; the chart's default image is now the new one. Releases up to 1.3.1 are signed
+as `pranavajk1/drusite`, from 1.3.2 as `drusitehq/drusite`: `docs/self-hosting/releases.md` has a
+`cosign verify` command that accepts both.
+
+A Welcome page made by an earlier version keeps its old documentation links; edit them, or delete
+the page.
+
+Nothing else changes: no new features, and no database migration.
 
 | | |
 |---|---|
