@@ -245,6 +245,8 @@ export async function refresh(client: Client): Promise<FontsOverview> {
 
 /** Signed out: the account's fonts aren't this device's any more. */
 export function forget() {
+  // Nothing to undo on a device that never had the account's fonts (most starts signed out).
+  if (!remembered() && loaded.size === 0) return;
   remember(null);
   applyChoices(DEFAULT_CHOICES);
   unload(new Set());

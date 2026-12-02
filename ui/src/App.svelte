@@ -263,7 +263,10 @@
   // window comes back after a while (another device may have changed them), and forgotten on
   // signing out.
   let fontsFetchedAt = 0;
+  /** Whether `account` is the core's answer yet, not the placeholder it starts as. */
+  let accountKnown = $state(false);
   function syncFonts() {
+    if (!accountKnown) return;
     if (account.phase === "signedOut") {
       fontsFetchedAt = 0;
       forgetFonts();
@@ -275,6 +278,7 @@
   }
   $effect(() => {
     void account.phase;
+    void accountKnown;
     untrack(syncFonts);
   });
   onMount(() => {
@@ -332,6 +336,7 @@
       }
       if (event.type === "accountChanged") {
         account = event.status;
+        accountKnown = true;
         void client.listWorkspaces().then((w) => (workspaces = w), () => {});
       }
       if (event.type === "workspacesChanged") workspaces = event.workspaces;
@@ -357,6 +362,7 @@
     (async () => {
       try {
         account = await client.accountStatus();
+        accountKnown = true;
         workspaces = await client.listWorkspaces().catch(() => []);
         settings = await client.settings();
         pages = await client.listPages();
