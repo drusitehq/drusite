@@ -66,7 +66,8 @@ export async function openApp(page: Page): Promise<void> {
 function shownBlocks(page: Page): Promise<(ShownBlock & { id: string | null; hidden: boolean })[]> {
   return page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>(".editor > [data-kind]")].map((el) => {
-      const text = el.querySelector<HTMLElement>(":scope > .block-text, :scope > code") ?? el;
+      // A code block's text is in its `<code>`; elsewhere a `<code>` is inline code, part of the text.
+      const text = el.querySelector<HTMLElement>(el.tagName === "PRE" ? ":scope > code" : ":scope > .block-text") ?? el;
       const box = el.querySelector<HTMLInputElement>(":scope > input.todo-box");
       return {
         id: el.getAttribute("data-block-id"),

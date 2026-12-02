@@ -78,7 +78,9 @@ test("a heading in a folded toggle is greyed, and jumping to it unfolds the togg
   await page.keyboard.press("Enter");
   await page.keyboard.type("# Two");
   await page.keyboard.press("Enter");
-  await page.keyboard.type("> Details");
+  await page.keyboard.type("/toggle");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Details");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
   await page.keyboard.type("## Hidden");

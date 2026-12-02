@@ -16,6 +16,48 @@ people typing in the same paragraph both keep what they typed.
 - **Files**: drop or paste them onto a page. They're synced through your server, up to its size
   limit (100 MB unless your server says otherwise).
 
+## Typing in Markdown
+
+Type Markdown and it turns into formatting as you go. **Backspace** straight after it changes
+it back to what you typed, and none of it happens in a code block or in inline code.
+
+At the start of a line:
+
+| Type | For |
+| --- | --- |
+| `# `, `## `, `### ` | A heading (`####` and smaller are the smallest heading) |
+| `- `, `* ` or `+ ` | A bulleted list |
+| `1. ` (any number, or `1)`) | A numbered list |
+| `[] ` or `- [ ] ` | A to-do; `- [x] ` for a ticked one |
+| `> ` or `" ` | A quote |
+| `! ` | A callout |
+| `` ``` `` then a space | A code block; `` ```js `` then Enter for one in a language |
+| `---` | A divider; `***` or `___` then Enter does the same |
+
+Inside text, when you type the closing mark:
+
+| Type | For |
+| --- | --- |
+| `*text*` or `_text_` | *Italic* |
+| `**text**` or `__text__` | **Bold** |
+| `***text***` | Bold italic |
+| `` `text` `` | Inline code |
+| `~~text~~` | ~~Strikethrough~~ |
+| `[text](https://…)` | A link |
+| `https://…` then a space | A link to that address |
+
+A `*` or `_` inside a word stays as it is, so `snake_case` and `2*3*4` don't turn italic.
+
+**Pasting**: plain text pasted from a text editor, a terminal or a chat is read as Markdown,
+headings, lists (nested ones indented), to-dos, quotes, dividers, fenced code and inline
+formatting included. Paste with Shift held
+(⌘⇧V, Ctrl+Shift+V) to keep the text as it is.
+
+A toggle has no typed shortcut: type `/toggle`, or pick **Toggle** in the `/` menu.
+
+Drusite has no highlight or tables in pages, so `==text==` and `| a | b |` stay as typed. For a
+table, use a database (`/` menu → **Database**).
+
 ## Icon, cover and description
 
 Hover above a page's title for **Add icon**, **Add cover** and **Add description** (on a phone,

@@ -58,7 +58,9 @@ test("Mod-Enter ticks and unticks the to-dos it's on", async ({ page }) => {
 });
 
 test("a toggle folds and unfolds what's nested under it", async ({ page }) => {
-  await page.keyboard.type("> Parent");
+  await page.keyboard.type("/toggle");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Parent");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
   await page.keyboard.type("Child");
@@ -98,6 +100,8 @@ const shortcuts = [
   { typed: "[] ", kind: { type: "todo", checked: false }, tag: "DIV" },
   { typed: "[x] ", kind: { type: "todo", checked: true }, tag: "DIV" },
   { typed: "1. ", kind: { type: "numbered" }, tag: "DIV" },
+  { typed: "> ", kind: { type: "quote" }, tag: "BLOCKQUOTE" },
+  { typed: '" ', kind: { type: "quote" }, tag: "BLOCKQUOTE" },
 ] as const;
 
 for (const { typed, kind, tag } of shortcuts) {
@@ -107,6 +111,45 @@ for (const { typed, kind, tag } of shortcuts) {
     expect(await page.locator(".editor > [data-kind]").evaluate((el) => el.tagName)).toBe(tag);
   });
 }
+
+test("Markdown inside text formats it as it's typed, and Backspace puts the Markdown back", async ({ page }) => {
+  await page.keyboard.type("a **bold** *it* `code` ~~gone~~ [link](https://example.com) snake_case 2*3*4 end");
+  await expectBlocks(page, [{ kind: paragraph, text: "a bold it code gone link snake_case 2*3*4 end" }]);
+  const editor = page.locator(".editor");
+  await expect(editor.locator("strong")).toHaveText("bold");
+  await expect(editor.locator("em")).toHaveText("it");
+  await expect(editor.locator("code")).toHaveText("code");
+  await expect(editor.locator("s")).toHaveText("gone");
+  await expect(editor.locator("a")).toHaveAttribute("href", "https://example.com");
+
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("**undo**");
+  await page.keyboard.press("Backspace");
+  await expectBlocks(page, [
+    { kind: paragraph, text: "a bold it code gone link snake_case 2*3*4 end" },
+    { kind: paragraph, text: "**undo**" },
+  ]);
+});
+
+test("plain-text Markdown pastes as formatted blocks", async ({ page }) => {
+  await page.locator(".editor").evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "## Notes\n- **one**\n  - two\n- [x] done\n```sh\nls -la\n```");
+    // Firefox leaves the data out of a ClipboardEvent made by script, so the event carries it as
+    // a real paste's would (as in attachments.spec.ts).
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: data });
+    el.dispatchEvent(paste);
+  });
+  await expectBlocks(page, [
+    { kind: { type: "heading", level: "h2" }, indent: 0, text: "Notes" },
+    { kind: { type: "bulleted" }, indent: 0, text: "one" },
+    { kind: { type: "bulleted" }, indent: 1, text: "two" },
+    { kind: todo(true), indent: 0, text: "done" },
+    { kind: { type: "code", language: "sh" }, indent: 0, text: "ls -la" },
+  ]);
+  await expect(page.locator(".editor strong")).toHaveText("one");
+});
 
 test("Markdown shortcuts only work at the start of a block", async ({ page }) => {
   await page.keyboard.type("Not # a heading");

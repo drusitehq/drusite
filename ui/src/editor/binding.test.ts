@@ -444,7 +444,7 @@ describe("the binding", () => {
       return ((x ^ (x >>> 14)) >>> 0) % n;
     };
     const keys = ["Enter", "Backspace", "Delete", "Tab", "Shift-Tab", "Mod-b", "Mod-i", "Mod-z", "Mod-Shift-z"];
-    const words = ["a", "bc", " ", "é", "日本", "🙂", "- ", "1. "];
+    const words = ["a", "bc", " ", "é", "日本", "🙂", "- ", "1. ", "*", "`"];
     for (let step = 0; step < 1000; step++) {
       const doc = view.state.doc;
       const blockIndex = rnd(doc.childCount);
@@ -473,6 +473,239 @@ describe("the binding", () => {
     console.log(`random edits: ${t.editor.sync.sent} sent, kinds ${[...kinds].sort().join(" ")}, ${view.state.doc.childCount} blocks`);
     expect(t.editor.sync.sent).toBeGreaterThan(500);
     for (const kind of ["insertText", "deleteText", "split", "join", "format", "setIndent", "setKind"]) expect(kinds).toContain(kind);
+  });
+});
+
+/** One block's text as spans: [text, the marks on it]. */
+function spansOf(t: Awaited<ReturnType<typeof setup>>, index = 0): [string, string[]][] {
+  const block = t.memory.blocks(t.page)[index]!;
+  return block.spans.map((s) => [
+    s.text,
+    Object.entries(s.marks)
+      .filter(([k, v]) => (k === "link" ? v !== null : v))
+      .map(([k, v]) => (k === "link" ? `link:${String(v)}` : k)),
+  ]);
+}
+
+/** A paste as the browser sends it, with only plain text on the clipboard. */
+function pastePlain(editor: Editor, text: string) {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
+    value: { getData: (type: string) => (type === "text/plain" ? text : ""), files: [], types: ["text/plain"] },
+  });
+  editor.view.dom.dispatchEvent(event);
+}
+
+function typeEach(editor: Editor, text: string) {
+  for (const c of text) type(editor, c);
+}
+
+describe("Markdown while typing", () => {
+  it.each([
+    ["*it*", ["italic"]],
+    ["_it_", ["italic"]],
+    ["**it**", ["bold"]],
+    ["__it__", ["bold"]],
+    ["***it***", ["bold", "italic"]],
+    ["___it___", ["bold", "italic"]],
+    ["`it`", ["code"]],
+    ["~~it~~", ["strikethrough"]],
+  ])("turns %s into formatted text, and what follows is plain", async (typed, marks) => {
+    const t = await setup([""]);
+    cursorAt(t.editor, 0, 0);
+    typeEach(t.editor, `a ${typed}`);
+    typeEach(t.editor, " b");
+    await agree(t);
+    expect(spansOf(t)).toEqual([
+      ["a ", []],
+      ["it", marks],
+      [" b", []],
+    ]);
+  });
+
+  it.each(["snake_case_word", "2*3*4", "a * b * c", "a ** b **", "file__name__x", "x_y_z"])("leaves %s as typed", async (typed) => {
+    const t = await setup([""]);
+    cursorAt(t.editor, 0, 0);
+    typeEach(t.editor, typed);
+    await agree(t);
+    expect(spansOf(t)).toEqual([[typed, []]]);
+  });
+
+  it("makes links from [text](url) and from web addresses", async () => {
+    const t = await setup([""]);
+    cursorAt(t.editor, 0, 0);
+    typeEach(t.editor, "see [the docs](https://docs.drusite.dev) or https://drusite.dev. ok");
+    await agree(t);
+    expect(spansOf(t)).toEqual([
+      ["see ", []],
+      ["the docs", ["link:https://docs.drusite.dev"]],
+      [" or ", []],
+      ["https://drusite.dev", ["link:https://drusite.dev"]],
+      [". ok", []],
+    ]);
+  });
+
+  it("does nothing inside a code block or inline code", async () => {
+    const t = await setup(["", ""]);
+    const { view } = t.editor;
+    view.dispatch(view.state.tr.setNodeAttribute(0, "kind", { type: "code", language: "" }));
+    cursorAt(t.editor, 0, 0);
+    typeEach(t.editor, "# a *b* `c` [d](e) - ");
+    cursorAt(t.editor, 1, 0);
+    view.dispatch(view.state.tr.insert(view.state.selection.from, schema.text("x **y*", [schema.marks.code!.create()])));
+    type(t.editor, "*");
+    await agree(t);
+    expect(shown(t.editor)[0]!.kind).toEqual({ type: "code", language: "" });
+    expect(spansOf(t, 0)).toEqual([["# a *b* `c` [d](e) - ", []]]);
+    expect(spansOf(t, 1)).toEqual([
+      ["x **y*", ["code"]],
+      ["*", []],
+    ]);
+  });
+
+  it("puts back what was typed on Backspace right after a shortcut", async () => {
+    const t = await setup(["", ""]);
+    cursorAt(t.editor, 0, 0);
+    typeEach(t.editor, "**b**");
+    key(t.editor, "Backspace");
+    cursorAt(t.editor, 1, 0);
+    typeEach(t.editor, "## ");
+    key(t.editor, "Backspace");
+    await agree(t);
+    expect(spansOf(t, 0)).toEqual([["**b**", []]]);
+    // Also once the core has answered in between, as a slower core does (the web app's).
+    t.editor.view.dispatch(t.editor.view.state.tr.insert(t.editor.view.state.doc.content.size, schema.nodes.block!.create()));
+    cursorAt(t.editor, 2, 0);
+    typeEach(t.editor, "---");
+    await agree(t);
+    expect(norm(shown(t.editor)).map((b) => b.kind.type)).toEqual(["paragraph", "paragraph", "divider", "paragraph"]);
+    key(t.editor, "Backspace");
+    await agree(t);
+    expect(norm(shown(t.editor)).map((b) => [b.kind.type, b.text])).toEqual([
+      ["paragraph", "**b**"],
+      ["paragraph", "## "],
+      ["paragraph", "---"],
+    ]);
+  });
+
+  it("makes blocks from what's typed at the start of a line", async () => {
+    const lines: [string, string][] = [
+      ["#### ", "four"],
+      ["7. ", "seventh"],
+      ["+ ", "plus"],
+      ["- [ ] ", "open"],
+      ["- [x] ", "done"],
+      ['" ', "quoted"],
+      ["> ", "also quoted"],
+      ["```ts ", "let a = 1"],
+    ];
+    const t = await setup(lines.map(() => ""));
+    for (const [i, [prefix, text]] of lines.entries()) {
+      cursorAt(t.editor, i, 0);
+      typeEach(t.editor, prefix);
+      type(t.editor, text);
+    }
+    await agree(t);
+    expect(norm(shown(t.editor)).map((b) => [b.kind, b.text])).toEqual([
+      [{ type: "heading", level: "h3" }, "four"],
+      [{ type: "numbered" }, "seventh"],
+      [{ type: "bulleted" }, "plus"],
+      [{ type: "todo", checked: false }, "open"],
+      [{ type: "todo", checked: true }, "done"],
+      [{ type: "quote" }, "quoted"],
+      [{ type: "quote" }, "also quoted"],
+      [{ type: "code", language: "ts" }, "let a = 1"],
+    ]);
+  });
+
+  it("starts a code block in a language, or a divider, on Enter", async () => {
+    const t = await setup([""]);
+    cursorAt(t.editor, 0, 0);
+    typeEach(t.editor, "```python");
+    key(t.editor, "Enter");
+    type(t.editor, "print()");
+    key(t.editor, "Mod-Enter");
+    typeEach(t.editor, "***");
+    key(t.editor, "Enter");
+    type(t.editor, "after");
+    await agree(t);
+    expect(norm(shown(t.editor)).map((b) => [b.kind, b.text])).toEqual([
+      [{ type: "code", language: "python" }, "print()"],
+      [{ type: "divider" }, ""],
+      [{ type: "paragraph" }, "after"],
+    ]);
+  });
+});
+
+describe("Pasting Markdown as plain text", () => {
+  it("pastes it as formatted blocks", async () => {
+    const t = await setup([""]);
+    cursorAt(t.editor, 0, 0);
+    pastePlain(
+      t.editor,
+      [
+        "# Title",
+        "",
+        "Some **bold**, *italic*, `code`, ~~gone~~ and [a link](https://example.com).",
+        "- one",
+        "  - nested",
+        "1. first",
+        "- [ ] todo",
+        "- [x] done",
+        "> quoted",
+        "---",
+        "```js",
+        "const a = 1;",
+        "",
+        "a();",
+        "```",
+        "snake_case and 2*3*4",
+      ].join("\n"),
+    );
+    await agree(t);
+    expect(norm(shown(t.editor)).map((b) => [b.kind, b.indent, b.text])).toEqual([
+      [{ type: "heading", level: "h1" }, 0, "Title"],
+      [{ type: "paragraph" }, 0, "Some bold, italic, code, gone and a link."],
+      [{ type: "bulleted" }, 0, "one"],
+      [{ type: "bulleted" }, 1, "nested"],
+      [{ type: "numbered" }, 0, "first"],
+      [{ type: "todo", checked: false }, 0, "todo"],
+      [{ type: "todo", checked: true }, 0, "done"],
+      [{ type: "quote" }, 0, "quoted"],
+      [{ type: "divider" }, 0, ""],
+      [{ type: "code", language: "js" }, 0, "const a = 1;\n\na();"],
+      [{ type: "paragraph" }, 0, "snake_case and 2*3*4"],
+    ]);
+    expect(spansOf(t, 1)).toEqual([
+      ["Some ", []],
+      ["bold", ["bold"]],
+      [", ", []],
+      ["italic", ["italic"]],
+      [", ", []],
+      ["code", ["code"]],
+      [", ", []],
+      ["gone", ["strikethrough"]],
+      [" and ", []],
+      ["a link", ["link:https://example.com"]],
+      [".", []],
+    ]);
+  });
+
+  it("pastes one line into text as inline formatting, and into code as it is", async () => {
+    const t = await setup(["start end", ""]);
+    const { view } = t.editor;
+    view.dispatch(view.state.tr.setNodeAttribute(view.state.doc.child(0).nodeSize, "kind", { type: "code", language: "" }));
+    cursorAt(t.editor, 0, 6);
+    pastePlain(t.editor, "# not a **heading** ");
+    cursorAt(t.editor, 1, 0);
+    pastePlain(t.editor, "**raw**\n# text");
+    await agree(t);
+    expect(spansOf(t, 0)).toEqual([
+      ["start # not a ", []],
+      ["heading", ["bold"]],
+      ["end", []],
+    ]);
+    expect(norm(shown(t.editor))[1]!.text).toBe("**raw**\n# text");
   });
 });
 
