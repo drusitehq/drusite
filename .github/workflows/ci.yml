@@ -32,6 +32,11 @@ env:
 # The toolchain comes from rust-toolchain.toml; rustup on the runners installs it on first use.
 # Third-party actions are pinned to a full commit SHA, and images to a digest.
 #
+# The Rust caches leave out rust-cache's environment hash: it covers every toolchain installed,
+# the runner image's own stable among them, so each image update (rolled out runner by runner)
+# changed the key and a pull request found no cache. rust-toolchain.toml and Cargo.lock are in
+# the key, and the environment is the same on main and on pull requests.
+#
 # The branch protection requires one check, `CI passed`, at the end: it fails if any job failed
 # and accepts a skipped one, so a pull request skips what its changes can't break (see
 # `changes`) without leaving a required check waiting forever.
@@ -164,6 +169,7 @@ jobs:
       # Linux's cache is also the server's and the self-hosted AI's, which build the same crates.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          add-rust-environment-hash-key: false
           shared-key: check
           workspaces: ${{ runner.os == 'Windows' && '. -> ../dev/target' || '.' }}
           save-if: true
@@ -247,6 +253,7 @@ jobs:
       # Linux's clippy-and-tests cache: the same crates, so only the server's own are compiled.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          add-rust-environment-hash-key: false
           shared-key: check
           save-if: false
       - name: Start the S3 store and the KMS
@@ -285,6 +292,7 @@ jobs:
       # As in the server job: Linux's clippy-and-tests cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          add-rust-environment-hash-key: false
           shared-key: check
           save-if: false
       - name: Start the models
@@ -322,6 +330,7 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          add-rust-environment-hash-key: false
           save-if: true
       - run: cargo test --package drusite-core --test simulation --release --locked -- --ignored --nocapture
 
@@ -388,6 +397,7 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          add-rust-environment-hash-key: false
           save-if: true
       # SQLCipher is C: clang compiles it for wasm32, and llvm-ar archives it so the linker can
       # find its symbols (the system ar can't index wasm objects).
@@ -417,6 +427,7 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          add-rust-environment-hash-key: false
           save-if: true
       - name: Install wasm-bindgen and llvm-ar
         run: |
