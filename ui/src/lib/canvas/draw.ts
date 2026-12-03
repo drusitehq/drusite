@@ -49,7 +49,8 @@ export function readPaint(el: Element): Paint {
     added: v("--accent"),
     changed: v("--warning"),
     removed: v("--danger"),
-    font: v("--font") || "sans-serif",
+    // Shapes' text is a page's content: the pages' font.
+    font: v("--font-page") || v("--font") || "sans-serif",
   };
 }
 

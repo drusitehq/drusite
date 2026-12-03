@@ -83,29 +83,39 @@ const MCP_URL = "https://notes.example.test/mcp";
 export class MemoryServer {
   private readonly spaces = new Map<string, WorkspaceServer>();
   /** The account's fonts (`/api/v1/fonts`), each with its file in base64. */
-  private fontChoices = { body: "default", heading: "default", code: "default" };
+  private fontChoices = { interface: "default", pages: "default", code: "default" };
   private installedFonts: { id: string; family: string; fileName: string; format: string; weight: number; italic: boolean; size: number; hash: string; createdAt: string; data: string }[] = [];
 
   /**
    * `/api/v1/fonts`, as the server answers. The server parses each font; this only looks at its
    * first bytes, and calls its family after its file.
    */
+  /** The choices as the server answers: by area, plus `body` and `heading` for 1.3.3's apps. */
+  private fontChoicesView() {
+    return { ...this.fontChoices, body: this.fontChoices.pages, heading: "default" };
+  }
+
   private fonts(method: string, path: string, body: unknown): unknown {
     const route = path.slice("api/v1/fonts".length);
     const b = (body ?? {}) as Record<string, unknown>;
     const view = ({ data: _, ...f }: (typeof this.installedFonts)[number]) => f;
     if (method === "GET" && route === "") {
-      return { choices: { ...this.fontChoices }, fonts: this.installedFonts.map(view), limits: { maxBytes: 10 * 1024 * 1024, maxFonts: 40 } };
+      return { choices: this.fontChoicesView(), fonts: this.installedFonts.map(view), limits: { maxBytes: 10 * 1024 * 1024, maxFonts: 40 } };
     }
     if (method === "PUT" && route === "/choices") {
-      const want = b as typeof this.fontChoices;
+      // By area, or as a 1.3.3 app sends them (`body`, `heading`, `code`), as the server takes them.
+      const want = {
+        interface: String(b.interface ?? this.fontChoices.interface),
+        pages: String(b.pages ?? b.body ?? ""),
+        code: String(b.code ?? ""),
+      };
       const families = new Set(this.installedFonts.map((f) => f.family));
-      for (const c of [want.body, want.heading, want.code]) {
+      for (const c of [want.interface, want.pages, want.code]) {
         const ok = ["default", "system", "serif", "mono"].includes(c) || (c?.startsWith("font:") && families.has(c.slice(5)));
         if (!ok) fail("invalid", `"${c}" isn't a built-in font or one you've installed`);
       }
-      this.fontChoices = { body: want.body, heading: want.heading, code: want.code };
-      return { ...this.fontChoices };
+      this.fontChoices = want;
+      return this.fontChoicesView();
     }
     if (method === "POST" && route === "") {
       const data = String(b.data ?? "");
@@ -129,7 +139,7 @@ export class MemoryServer {
       this.installedFonts = this.installedFonts.filter((f) => f !== font);
       if (!this.installedFonts.some((f) => f.family === font.family)) {
         const gone = `font:${font.family}`;
-        for (const k of ["body", "heading", "code"] as const) if (this.fontChoices[k] === gone) this.fontChoices[k] = "default";
+        for (const k of ["interface", "pages", "code"] as const) if (this.fontChoices[k] === gone) this.fontChoices[k] = "default";
       }
       return null;
     }

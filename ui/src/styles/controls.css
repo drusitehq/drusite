@@ -158,7 +158,8 @@
 }
 
 .input[type="date"] {
-  font-family: var(--font);
+  /* Browsers draw date inputs in their own font: this one takes its place's (a database cell's is the page's). */
+  font-family: inherit;
 }
 
 /* Native selects that stay native (inside the editor's filter block): drawn like the rest. */

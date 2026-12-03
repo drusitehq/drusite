@@ -14,12 +14,13 @@ Settings belong to one of four places, and that decides who changes them and whe
 | Setting | Scope | Where |
 |---|---|---|
 | Theme, page outline on or off | This device | Settings → Appearance |
+| Auto-closing Markdown and brackets | This device | Settings → Editor |
 | The Markdown folder | This device, per workspace | Settings → Markdown folder |
 | Agents on this computer (local MCP) | This device | Settings → Agents |
 | AI providers kept on this device, and their keys | This device | Settings → AI |
 | Check for updates automatically, get pre-releases | This device | Settings → About |
 | Your server, signing out, deleting your account | Your account | Settings → Account & sync |
-| [Fonts](fonts.md) for body text, headings and code, and fonts you install | Your account | Settings → Appearance |
+| [Fonts](fonts.md) for the interface, pages and code, and fonts you install | Your account | Settings → Appearance |
 | Your keys, recovery key and devices for encrypted workspaces | Your account | Settings → Security |
 | AI providers you add to your account, and which model each feature starts with | Your account | Settings → AI |
 | Agents connected through your server (tokens, and what each may do) | Your account | Settings → Agents |

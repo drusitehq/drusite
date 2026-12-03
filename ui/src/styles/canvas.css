@@ -63,7 +63,7 @@
   box-sizing: border-box;
   margin: 0;
   color: var(--text);
-  font-family: var(--font);
+  font-family: var(--font-page);
   line-height: 1.35;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

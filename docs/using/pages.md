@@ -48,6 +48,32 @@ Inside text, when you type the closing mark:
 
 A `*` or `_` inside a word stays as it is, so `snake_case` and `2*3*4` don't turn italic.
 
+**Closing pairs for you**: as in Obsidian, typing an opening `*`, `_`, `` ` ``, `~`, `=`, `"`,
+`(` or `[` adds its closing partner after the cursor: `*` gives `**` with the cursor in the
+middle, and `**` gives `****`. Type in between and it's formatted as you go, as Obsidian's live
+preview shows it: after `*` it's italic from the first letter, after `**` bold, `***` both,
+`` ` `` inline code, `~~` struck through. Type the closing mark at the end to stop (all of it:
+`**` after bold), and **Backspace** straight after puts the Markdown back. Typing a whole
+`*word*` in one go works the same.
+
+Also:
+
+- typing a closing `)`, `]` or `"` when it's already next steps over it;
+- with text selected, typing one of them wraps the text;
+- **Backspace** in an empty pair deletes both.
+
+At the start of a line block shortcuts still work: `* ` and `" ` (the space takes the closer
+away), `[] ` and `[ ] ` (typing `]` steps over), and `` ```js `` or `***` then Enter.
+
+It doesn't close anything:
+
+- after or before a letter or digit, so `2*3` and `snake_case` stay as typed;
+- in a code block or inline code (except that a backtick steps over the one closing inline code);
+- when a space follows an opening `*`, `_`, `~`, `=` or `` ` ``, which can't start formatting:
+  `a = b` and `2 * 3` stay as typed.
+
+Switch it off in **Settings → Editor → Auto-close Markdown and brackets**, for this device.
+
 **Pasting**: plain text pasted from a text editor, a terminal or a chat is read as Markdown,
 headings, lists (nested ones indented), to-dos, quotes, dividers, fenced code and inline
 formatting included. Paste with Shift held

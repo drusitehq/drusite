@@ -56,7 +56,7 @@ Attachments go over plain HTTP beside it, under `/api/v1/workspaces/<id>/…`, b
 | `/api/v1/workspaces/<id>/shares` | Published pages |
 | `/api/v1/workspaces/<id>/views`, `…/updates` | Analytics and the Updates feed |
 | `/api/v1/workspaces/<id>/agent-activity` | What agents changed, for undo (in an encrypted workspace a device undoes it, then posts `…/<call>/undone`) |
-| `/api/v1/fonts`, `…/choices`, `…/<id>`, `…/<id>/file` | The account's [fonts](../using/fonts.md): which font body text, headings and code show in (`PUT …/choices`), installing one (`POST`, the file in base64; checked, up to 10 MB), fetching a file (`{hash, data}`), removing one |
+| `/api/v1/fonts`, `…/choices`, `…/<id>`, `…/<id>/file` | The account's [fonts](../using/fonts.md): which font the interface, pages and code show in (`PUT …/choices` with `interface`, `pages`, `code`; 1.3.3's `body`, `heading`, `code` still work, and answers carry `body` and `heading` for its apps), installing one (`POST`, the file in base64; checked, up to 10 MB), fetching a file (`{hash, data}`), removing one |
 | `/api/v1/agent-tokens` | The account's agents through `/mcp`: making a token (with its key, for an encrypted workspace), listing them, changing what one may do (`PATCH …/<id>`), rotating one (`POST …/<id>/rotate`: a new secret, and new keys, for the same entry; the old one is refused at once), revoking one |
 | `/mcp` | MCP over Streamable HTTP, for agents |
 

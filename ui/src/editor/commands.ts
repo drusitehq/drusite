@@ -25,6 +25,7 @@ import { childrenEnd, isFolded } from "./blocks";
 import { attrsOf } from "./convert";
 import { PICK_FILES } from "./attachments";
 import { inCodeBlock, inlineRules, reservedLanguage } from "./markdown";
+import { deletePair } from "./pairs";
 import { defaultQueryJson } from "./query";
 import { FROM_CORE } from "./sync";
 import { type BlockAttrs, MAX_INDENT, blockType, schema } from "./schema";
@@ -255,7 +256,7 @@ export function editorKeymap(): Plugin {
     "Shift-Enter": insertNewline,
     "Mod-Enter": chainCommands(toggleTodo, exitCode),
     // Backspace right after a Markdown shortcut turns it back into what was typed.
-    Backspace: chainCommands(undoShortcut, deleteSelection, backspaceAtStart, joinBackward, selectNodeBackward),
+    Backspace: chainCommands(undoShortcut, deletePair(), deleteSelection, backspaceAtStart, joinBackward, selectNodeBackward),
     Delete: chainCommands(deleteSelection, joinForward),
     Tab: indentBy(1),
     "Shift-Tab": indentBy(-1),

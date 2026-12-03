@@ -1,28 +1,34 @@
 # Fonts
 
 Drusite shows text in your system's own sans-serif font unless you choose another. You can pick a
-font for **body text**, for **headings** and for **code**, and install fonts of your own. Both
-are kept in your account on your Drusite server, so every device you sign in on, and the web app,
-shows the same.
+font for each of three areas, the **interface**, **pages** and **code**, and install fonts of
+your own. Both are kept in your account on your Drusite server, so every device you sign in on,
+and the web app, shows the same.
 
 Choosing fonts needs a Drusite server: open **Settings → Appearance → Fonts** once you're signed
 in.
 
 ## Choosing fonts
 
-Each kind of text has its own list:
+Each area has its own list:
+
+| Area | What it covers |
+|---|---|
+| **Interface** | Everything outside a page's content: the sidebar and page list, settings, menus (the `/` menu included, even opened in a page), dialogs, the journal's calendar. |
+| **Pages** | Everything in a page: its title, headings, text, lists, tables, a database's cells, canvas text, and earlier versions in its history. |
+| **Code** | Inline code and code blocks, everywhere. |
+
+The choices for each:
 
 | Choice | Shows |
 |---|---|
-| **Default** | Body text and headings: your system's sans-serif font (San Francisco on Apple devices, Segoe UI on Windows, Roboto or similar on Android and Linux). Headings follow the body text. Code: your system's monospace font. |
+| **Default** | The interface and pages: your system's sans-serif font (San Francisco on Apple devices, Segoe UI on Windows, Roboto or similar on Android and Linux). Code: your system's monospace font. |
 | **System UI** | The font your operating system draws its own interface in. |
 | **Serif** | Your system's serif font (New York on Apple devices, Cambria or Georgia elsewhere). |
 | **Monospace** | Your system's monospace font. |
 | Fonts you installed | Each family you've installed, by name. |
 
-**Body text** is pages and the rest of the app. **Headings** are page titles and headings in
-pages; left on *Default*, they're in the body text's font. **Code** is code blocks and inline
-code.
+Headings are in the page's font: there's no separate choice for them.
 
 A change shows at once on the device you make it on. Other devices pick it up the next time
 they connect, or when you come back to the app after a minute away.
@@ -60,3 +66,15 @@ goes, text that was shown in it goes back to *Default*.
   font straight away and offline. Signing out removes them from the device.
 - Deleting your account deletes your fonts' records and your account's key with it, so the files
   left in storage can't be opened, as with a deleted workspace's files.
+
+## From 1.3.3
+
+Drusite 1.3.3 chose fonts for body text, headings and code. Since then:
+
+- the body text's font is the font for **Pages**, now the whole page, headings included;
+- the headings' own font is gone: headings follow the page;
+- **Interface** starts at *Default*;
+- **Code** is as it was.
+
+An app of 1.3.3 signed in to a newer server keeps working: what it calls body text is the pages'
+font, and it leaves the interface's alone.

@@ -2409,13 +2409,14 @@ async fn the_server_makes_meeting_notes_sealed_to_the_account() {
         .await;
     assert_eq!(status, 202, "{v}");
 
-    // It runs, and what it made waits, sealed to Ada's account key.
+    // It runs, and what it made waits, sealed to Ada's account key. Waits for the job to end,
+    // not only for its result: the readable copy goes before then.
     let mut job = Value::Null;
     for _ in 0..150 {
         let list = mac
             .ok("GET", &format!("api/v1/workspaces/{ws}/meetings"), None)
             .await;
-        if list[0]["result"].is_string() || list[0]["state"] == "failed" {
+        if list[0]["state"] == "done" || list[0]["state"] == "failed" {
             job = list[0].clone();
             break;
         }
