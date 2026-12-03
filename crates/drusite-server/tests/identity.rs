@@ -390,6 +390,12 @@ async fn bad_authorization_requests_never_redirect_to_unchecked_places() {
         let response = browser.get(&url).await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{url}");
         assert!(response.headers().get(LOCATION).is_none());
+        // The sign-in pages' headers: it's a page too.
+        let csp = response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap();
+        assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
     }
     // Known client and redirect, bad request: sent back with an error.
     for (url, error) in [
@@ -430,6 +436,20 @@ async fn password_logins_are_limited_and_can_require_totp() {
         return;
     };
     let mut browser = Browser::new(&server.url);
+
+    // Text PostgreSQL can't keep is the caller's mistake, not a server error.
+    for path in [
+        "/api/v1/auth/password/login",
+        "/api/v1/auth/password/signup",
+    ] {
+        let (status, error) = browser
+            .post(
+                path,
+                json!({ "email": "a\u{0}@example.com", "password": "correct horse battery" }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {error}");
+    }
 
     // Sign-up wants an authenticator before it completes.
     let (status, setup) = browser

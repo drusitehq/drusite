@@ -34,7 +34,7 @@ pub(super) fn routes() -> Router<AppState> {
         )
 }
 
-pub(super) fn security_headers() -> [(HeaderName, HeaderValue); 5] {
+pub(crate) fn security_headers() -> [(HeaderName, HeaderValue); 5] {
     [
         (
             header::CONTENT_SECURITY_POLICY,

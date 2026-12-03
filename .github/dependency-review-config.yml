@@ -1,0 +1,34 @@
+# What actions/dependency-review-action allows in a pull request (security.yml, the
+# `dependency-review` job): the dependencies it adds or changes, in Cargo.lock, ui/package-lock.json
+# and the workflows, as GitHub's dependency graph sees them.
+
+# Known vulnerabilities: a high or critical one fails, in what ships (runtime dependencies).
+fail-on-severity: high
+fail-on-scopes:
+  - runtime
+
+# Licences that combine with AGPL-3.0-or-later: the same list as deny.toml's [licenses] allow,
+# which cargo deny checks for the Rust workspace. Change both together.
+allow-licenses:
+  - AGPL-3.0-or-later
+  - Apache-2.0
+  - Apache-2.0 WITH LLVM-exception
+  - BSD-2-Clause
+  - BSD-3-Clause
+  - BSL-1.0
+  - CC0-1.0
+  - ISC
+  - MIT
+  - MPL-2.0
+  - Unicode-3.0
+  - Zlib
+
+# deny.toml's exceptions: allowed for these crates only, for the reasons given there.
+allow-dependencies-licenses:
+  - pkg:cargo/sqlcipher-src
+  - pkg:cargo/webpki-roots
+  - pkg:cargo/webpki-root-certs
+  - pkg:cargo/quoted_printable
+  # Actions run in CI and are never part of what Drusite ships, so their licences don't combine
+  # with its code. Each one outside the list above is named here with its licence.
+  - pkg:githubactions/Swatinem/rust-cache # LGPL-3.0

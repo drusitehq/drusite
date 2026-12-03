@@ -38,6 +38,14 @@ What `docs/security/e2ee.md` lists as not defended against, said there plainly:
 Also out of scope: denial of service by volume, findings that need a modified client on your own
 account only, and reports from automated scanners without a demonstrated problem.
 
+## Automated scanning
+
+Every pull request is checked by CodeQL, zizmor, gitleaks and dependency review, beside CI's
+supply-chain checks; the published image, a running server (OWASP ZAP) and the repository's
+practices (OpenSSF Scorecard) are checked weekly.
+[`docs/security/scanning.md`](docs/security/scanning.md) says what each looks at and where its
+results are.
+
 ## Supported versions
 
 The latest release. Before 1.0, only the newest alpha gets fixes.

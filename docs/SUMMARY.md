@@ -66,6 +66,7 @@
 - [Security model](reference/security.md)
   - [End-to-end encryption design](security/e2ee.md)
   - [For the independent review](security/review.md)
+  - [Security scanning](security/scanning.md)
 
 # Project
 
