@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Running the bridge on its own: a round whenever the folder or a page changes, and every
-//! half minute in case a change went unnoticed.
+//! half minute in case a change went unnoticed. A round leaves alone the files changed too
+//! lately to be finished ([`Core::bridge_sync_settled`]), and another follows for them.
 
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -71,15 +72,20 @@ pub fn watch(
             // Kept alive as long as the thread runs.
             let _debouncer = debouncer;
             loop {
-                match worker.lock() {
+                // The first round, and one on the half-minute, can come in the middle of a
+                // program writing a file; the round leaves that file for the next.
+                let waiting = match worker.lock() {
                     Ok(mut core) => {
-                        let result = core.bridge_sync();
+                        let result = core.bridge_sync_settled(SETTLE);
                         report(&result);
+                        let waiting = result.as_ref().is_ok_and(|r| r.waiting > 0);
                         core.bridge_record(result);
+                        waiting
                     }
                     Err(_) => return,
-                }
-                match signals.recv_timeout(AT_LEAST_EVERY) {
+                };
+                let next = if waiting { SETTLE } else { AT_LEAST_EVERY };
+                match signals.recv_timeout(next) {
                     Ok(Signal::Stop) | Err(RecvTimeoutError::Disconnected) => return,
                     Ok(Signal::Changed) | Err(RecvTimeoutError::Timeout) => {}
                 }
