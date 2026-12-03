@@ -175,6 +175,23 @@ test("Markdown and brackets close themselves, and typing the closer steps over i
   ]);
 });
 
+test("text typed between an auto-closed pair is formatted as it's typed", async ({ page }) => {
+  const editor = page.locator(".editor");
+  // `**` first, then the word in between: bold from its first letter, no closing needed.
+  await page.keyboard.type("**");
+  await expectBlocks(page, [{ kind: paragraph, text: "****" }]);
+  await page.keyboard.type("Bold");
+  await expect(editor.locator("strong")).toHaveText("Bold");
+  await expectBlocks(page, [{ kind: paragraph, text: "Bold" }]);
+  // Its closer ends it; then `*` and a word in between, italic as it's typed.
+  await page.keyboard.type("** *");
+  await page.keyboard.type("Test");
+  await expect(editor.locator("em")).toHaveText("Test");
+  await page.keyboard.type("* and `code` end");
+  await expectBlocks(page, [{ kind: paragraph, text: "Bold Test and code end" }]);
+  await expect(editor.locator("code")).toHaveText("code");
+});
+
 test("auto-closing pairs can be switched off in Settings → Editor", async ({ page }) => {
   await fromAccountMenu(page, "Settings");
   const sheet = page.getByRole("dialog", { name: "Settings" });
