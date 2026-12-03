@@ -1137,6 +1137,9 @@ pub fn spawn_worker(state: AppState) -> tokio::task::JoinHandle<()> {
             match claim(&state).await {
                 Ok(Some(job)) => {
                     let outcome = run(&state, &job).await;
+                    // The readable copy goes before the job says it's over, so nobody sees a
+                    // finished job whose readable recording or notes are still kept.
+                    forget_readable(&state, &job).await;
                     match outcome {
                         Ok(()) => finish_job(&state, job.id, "done", None).await,
                         Err(e) if e == "stopped" => {}
@@ -1145,7 +1148,6 @@ pub fn spawn_worker(state: AppState) -> tokio::task::JoinHandle<()> {
                             finish_job(&state, job.id, "failed", Some(&e)).await;
                         }
                     }
-                    forget_readable(&state, &job).await;
                 }
                 Ok(None) => tokio::time::sleep(Duration::from_secs(2)).await,
                 Err(error) => {
