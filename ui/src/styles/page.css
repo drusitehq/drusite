@@ -2,7 +2,10 @@
 
 /* The page: its column, title, properties, and a journal entry's date and mood. DESIGN.md §7.3. */
 
+/* A page's content, all of it, is in the account's font for pages; menus and dialogs opened from
+   it are on <body>, in the interface's. */
 .page {
+  font-family: var(--font-page);
   width: 100%;
   max-width: calc(var(--page-width) + 2 * var(--page-pad));
   min-height: 100%;
@@ -26,7 +29,7 @@
   outline: none;
   background: none;
   color: var(--text);
-  font: var(--weight-bold) var(--text-title) / 1.2 var(--font-heading);
+  font: var(--weight-bold) var(--text-title) / 1.2 var(--font-page);
   letter-spacing: -0.01em;
   margin: 0 0 var(--space-2);
   padding: var(--space-1) 0;
@@ -230,7 +233,7 @@
   overflow: hidden;
   background: none;
   color: var(--text-2);
-  font: var(--text-base) / var(--leading-ui) var(--font);
+  font: var(--text-base) / var(--leading-ui) var(--font-page);
 }
 
 .page-description::placeholder {

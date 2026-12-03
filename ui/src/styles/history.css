@@ -249,7 +249,9 @@
   margin-top: var(--space-2);
 }
 
+/* An earlier version of a page: in the pages' font, as the page is. */
 .version-page {
+  font-family: var(--font-page);
   flex: 1;
   overflow-y: auto;
   padding: var(--space-10) var(--space-12) var(--space-24);

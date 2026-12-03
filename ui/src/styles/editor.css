@@ -3,6 +3,7 @@
 /* The editor's blocks. DESIGN.md §7.4. */
 
 .editor {
+  font-family: var(--font-page);
   outline: none;
   white-space: pre-wrap;
   word-wrap: break-word;
@@ -33,7 +34,6 @@
 .editor h1,
 .editor h2,
 .editor h3 {
-  font-family: var(--font-heading);
   line-height: var(--leading-tight);
   font-weight: var(--weight-semibold);
   margin-bottom: 1px;

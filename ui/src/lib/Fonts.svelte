@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  Settings → Appearance → Fonts: the font body text, headings and code show in, and fonts the
+  Settings → Appearance → Fonts: the font the interface, pages and code show in, and fonts the
   person installs. Both are kept in the account on the server (core/fonts.ts), so every device
   signed in to it shows the same; this needs a server to be signed in to.
 -->
@@ -125,8 +125,8 @@
   }
 
   const KINDS: { kind: keyof FontChoices; label: string; desc: string; sample: string }[] = [
-    { kind: "body", label: "Body text", desc: "Pages, and the rest of the app.", sample: "The quick brown fox jumps over the lazy dog." },
-    { kind: "heading", label: "Headings", desc: "Page titles and headings. Default is the body text's font.", sample: "A heading" },
+    { kind: "interface", label: "Interface", desc: "The sidebar and page list, settings, menus and dialogs.", sample: "Settings · Journal · New page" },
+    { kind: "pages", label: "Pages", desc: "Everything in a page: its title, headings, text, tables and canvases.", sample: "The quick brown fox jumps over the lazy dog." },
     { kind: "code", label: "Code", desc: "Code blocks and inline code. Default is a monospace font.", sample: "let answer = 42;" },
   ];
 </script>
@@ -145,7 +145,7 @@
         <div class="set-row-text">
           <label class="set-label" for="font-{k.kind}">{k.label}</label>
           <span class="set-desc">{k.desc}</span>
-          <span class="font-sample" style:font-family={choice === "default" && k.kind === "heading" ? stack(overview.choices.body, "body") : stack(choice, k.kind)}>{k.sample}</span>
+          <span class="font-sample" style:font-family={stack(choice, k.kind)}>{k.sample}</span>
         </div>
         <Select id="font-{k.kind}" value={choice} {options} onchange={(v) => choose(k.kind, v)} />
       </div>

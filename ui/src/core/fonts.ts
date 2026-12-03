@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Fonts: which font body text, headings and code show in, and fonts a person installs. Both are
+// Fonts: which font each area shows in (the interface, pages, code), and fonts a person installs. Both are
 // the account's, kept on the server (`/api/v1/fonts`), so every device signed in to it shows the
 // same. This device keeps what it last fetched (the choices in localStorage, font files in
 // IndexedDB by their hash) so text draws in the right font before the server answers, and
@@ -11,7 +11,25 @@ import type { CoreClient as Client } from "./client";
 /** A font built into Drusite, or `font:<family>` for one installed. */
 export type FontChoice = string;
 
-export type FontChoices = { body: FontChoice; heading: FontChoice; code: FontChoice };
+/**
+ * Which font each area shows in. The interface is everything outside a page's content (the
+ * sidebar, settings, menus, dialogs); pages are everything in one (its title, headings, text,
+ * tables, a database's cells, canvas text) but code; code is inline code and code blocks.
+ */
+export type FontChoices = { interface: FontChoice; pages: FontChoice; code: FontChoice };
+
+/** The choices as the server sends them: by area, and (from 1.3.3, or for its apps) `body`. */
+type WireChoices = Partial<FontChoices> & { body?: FontChoice; heading?: FontChoice };
+
+/** Choices from the server or this device's memory, whichever version wrote them. */
+export function fromWire(c: WireChoices | null | undefined): FontChoices {
+  return {
+    interface: c?.interface ?? "default",
+    // 1.3.3 kept body text's font: now the whole page's. Its headings' font has gone.
+    pages: c?.pages ?? c?.body ?? "default",
+    code: c?.code ?? "default",
+  };
+}
 
 export type InstalledFont = {
   id: string;
@@ -45,7 +63,7 @@ export const BUILT_IN: { value: FontChoice; label: string }[] = [
   { value: "mono", label: "Monospace" },
 ];
 
-export const DEFAULT_CHOICES: FontChoices = { body: "default", heading: "default", code: "default" };
+export const DEFAULT_CHOICES: FontChoices = { interface: "default", pages: "default", code: "default" };
 
 const INSTALLED = "font:";
 
@@ -80,18 +98,16 @@ export function stack(choice: FontChoice, kind: keyof FontChoices): string {
   }
 }
 
-/** Puts the choices on <html>: `--font`, `--font-heading` and `--font-mono` (tokens.css). */
+/** Puts the choices on <html>: `--font`, `--font-page` and `--font-mono` (tokens.css). */
 export function applyChoices(choices: FontChoices) {
   const root = document.documentElement.style;
   const set = (name: string, kind: keyof FontChoices) => {
     if (choices[kind] === "default") root.removeProperty(name);
     else root.setProperty(name, stack(choices[kind], kind));
   };
-  set("--font", "body");
+  set("--font", "interface");
+  set("--font-page", "pages");
   set("--font-mono", "code");
-  // Headings follow the body text unless they have a font of their own.
-  if (choices.heading === "default") root.removeProperty("--font-heading");
-  else root.setProperty("--font-heading", stack(choices.heading, "heading"));
 }
 
 // ---- What this device keeps ----
@@ -100,8 +116,8 @@ const KEY = "drusite.fonts";
 
 function remembered(): FontsOverview | null {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as FontsOverview | null;
-    return v && v.choices && Array.isArray(v.fonts) ? v : null;
+    const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as (Omit<FontsOverview, "choices"> & { choices: WireChoices }) | null;
+    return v && v.choices && Array.isArray(v.fonts) ? { ...v, choices: fromWire(v.choices) } : null;
   } catch {
     return null;
   }
@@ -204,7 +220,7 @@ function unload(keepHashes: Set<string>) {
 /** Loads the installed files the choices use; a file that can't be loaded falls back. */
 async function loadChosen(v: FontsOverview, client: Client | null) {
   const families = new Set(
-    [v.choices.body, v.choices.heading, v.choices.code].map(installedFamily).filter((f): f is string => f !== null),
+    [v.choices.interface, v.choices.pages, v.choices.code].map(installedFamily).filter((f): f is string => f !== null),
   );
   await Promise.all(
     v.fonts
@@ -238,7 +254,8 @@ export async function use(v: FontsOverview, client: Client | null) {
 
 /** The account's fonts from the server, put to use. */
 export async function refresh(client: Client): Promise<FontsOverview> {
-  const v = await client.api<FontsOverview>("GET", "api/v1/fonts");
+  const wire = await client.api<Omit<FontsOverview, "choices"> & { choices: WireChoices }>("GET", "api/v1/fonts");
+  const v = { ...wire, choices: fromWire(wire.choices) };
   await use(v, client);
   return v;
 }
@@ -253,8 +270,13 @@ export function forget() {
   void prune(new Set());
 }
 
+/**
+ * Saves the choices. `body` and `heading` go too, for a server of 1.3.3, which knows only those
+ * (and ignores the rest): there, the pages' font is the body text's.
+ */
 export async function setChoices(client: Client, choices: FontChoices): Promise<FontChoices> {
-  return client.api<FontChoices>("PUT", "api/v1/fonts/choices", choices);
+  const sent = { ...choices, body: choices.pages, heading: "default" };
+  return fromWire(await client.api<WireChoices>("PUT", "api/v1/fonts/choices", sent));
 }
 
 /** The file's content in base64, for the server. */

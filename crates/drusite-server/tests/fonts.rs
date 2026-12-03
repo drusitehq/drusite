@@ -120,7 +120,7 @@ async fn fonts_install_sync_and_go() {
     let start = laptop.ok("GET", "api/v1/fonts", None).await;
     assert_eq!(
         start["choices"],
-        json!({ "body": "default", "heading": "default", "code": "default" })
+        json!({ "interface": "default", "pages": "default", "code": "default", "body": "default", "heading": "default" })
     );
     assert_eq!(start["fonts"], json!([]));
     assert!(start["limits"]["maxBytes"].as_u64().unwrap() >= 1024 * 1024);
@@ -183,14 +183,16 @@ async fn fonts_install_sync_and_go() {
     );
 
     // Choosing: built in, or an installed family; anything else is refused.
-    let chosen = json!({ "body": "font:Ada Serif", "heading": "serif", "code": "mono" });
+    let chosen = json!({ "interface": "serif", "pages": "font:Ada Serif", "code": "mono" });
+    let chosen_view = json!({ "interface": "serif", "pages": "font:Ada Serif", "code": "mono", "body": "font:Ada Serif", "heading": "default" });
     laptop
         .ok("PUT", "api/v1/fonts/choices", Some(chosen.clone()))
         .await;
     for bad in [
-        json!({ "body": "font:Comic Sans", "heading": "default", "code": "default" }),
-        json!({ "body": "Ada Serif", "heading": "default", "code": "default" }),
-        json!({ "body": "default", "heading": "default", "code": "font:ada serif" }),
+        json!({ "interface": "default", "pages": "font:Comic Sans", "code": "default" }),
+        json!({ "interface": "Ada Serif", "pages": "default", "code": "default" }),
+        json!({ "interface": "default", "pages": "default", "code": "font:ada serif" }),
+        json!({ "interface": "default", "code": "default" }),
     ] {
         let (status, _) = laptop.api("PUT", "api/v1/fonts/choices", Some(bad)).await;
         assert_eq!(status, 400);
@@ -198,7 +200,7 @@ async fn fonts_install_sync_and_go() {
 
     // The phone sees what the laptop chose and installed, and fetches the same bytes.
     let seen = phone.ok("GET", "api/v1/fonts", None).await;
-    assert_eq!(seen["choices"], chosen);
+    assert_eq!(seen["choices"], chosen_view);
     assert_eq!(seen["fonts"].as_array().unwrap().len(), 2);
     let file = phone
         .ok("GET", &format!("api/v1/fonts/{id}/file"), None)
@@ -226,7 +228,7 @@ async fn fonts_install_sync_and_go() {
     // Another account sees none of it and can't reach it.
     let theirs = other.ok("GET", "api/v1/fonts", None).await;
     assert_eq!(theirs["fonts"], json!([]));
-    assert_eq!(theirs["choices"]["body"], "default");
+    assert_eq!(theirs["choices"]["pages"], "default");
     let (status, _) = other
         .api("GET", &format!("api/v1/fonts/{id}/file"), None)
         .await;
@@ -256,7 +258,7 @@ async fn fonts_install_sync_and_go() {
         .ok("DELETE", &format!("api/v1/fonts/{id}"), None)
         .await;
     let after = phone.ok("GET", "api/v1/fonts", None).await;
-    assert_eq!(after["choices"]["body"], "font:Ada Serif");
+    assert_eq!(after["choices"]["pages"], "font:Ada Serif");
     let (status, _) = phone
         .api("GET", &format!("api/v1/fonts/{id}/file"), None)
         .await;
@@ -268,7 +270,7 @@ async fn fonts_install_sync_and_go() {
     let after = laptop.ok("GET", "api/v1/fonts", None).await;
     assert_eq!(
         after["choices"],
-        json!({ "body": "default", "heading": "serif", "code": "mono" })
+        json!({ "interface": "serif", "pages": "default", "code": "mono", "body": "default", "heading": "default" })
     );
     assert_eq!(after["fonts"], json!([]));
     let (status, _) = laptop
@@ -291,4 +293,76 @@ async fn an_account_keeps_a_bounded_number_of_fonts() {
     }
     let (status, body) = app.install("f.ttf", &tiny_ttf("One more")).await;
     assert_eq!(status, 429, "{body}");
+}
+
+/// An app of 1.3.3 knows body text, headings and code: it still reads and sets its choices, its
+/// body text is the page's font, and it leaves the interface's font alone.
+#[tokio::test]
+async fn an_app_of_1_3_3_still_chooses_fonts() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let ada = account(&server.state, "ada@example.com").await;
+    let new = App::new(&server, ada, "read write").await;
+    let old = App::new(&server, ada, "read write").await;
+
+    new.ok(
+        "PUT",
+        "api/v1/fonts/choices",
+        Some(json!({ "interface": "system", "pages": "serif", "code": "default" })),
+    )
+    .await;
+    // The old app reads body, heading and code.
+    let seen = old.ok("GET", "api/v1/fonts", None).await;
+    assert_eq!(seen["choices"]["body"], "serif");
+    assert_eq!(seen["choices"]["heading"], "default");
+    assert_eq!(seen["choices"]["code"], "default");
+
+    // It sets them as it always did; its heading is ignored and the interface kept.
+    let back = old
+        .ok(
+            "PUT",
+            "api/v1/fonts/choices",
+            Some(json!({ "body": "mono", "heading": "serif", "code": "system" })),
+        )
+        .await;
+    assert_eq!(back["body"], "mono");
+    let now = new.ok("GET", "api/v1/fonts", None).await;
+    assert_eq!(
+        now["choices"],
+        json!({ "interface": "system", "pages": "mono", "code": "system", "body": "mono", "heading": "default" })
+    );
+}
+
+/// Choices saved before fonts were by area: the body text's font becomes the page's, headings
+/// follow it, and the interface starts at the default.
+#[tokio::test]
+async fn choices_from_1_3_3_move_to_areas() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let ada = account(&server.state, "ada@example.com").await;
+    let app = App::new(&server, ada, "read write").await;
+    // As 0030 left a row; the migration under test is 0031.
+    let admin = server.db.admin.pool();
+    sqlx::query("ALTER TABLE account_font_choices DROP COLUMN interface")
+        .execute(admin)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO account_font_choices (user_id, body, heading, code) VALUES ($1, 'serif', 'mono', 'system')",
+    )
+    .bind(ada.as_uuid())
+    .execute(admin)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!("../migrations/0031_fonts_by_area.sql"))
+        .execute(admin)
+        .await
+        .unwrap();
+    let seen = app.ok("GET", "api/v1/fonts", None).await;
+    assert_eq!(
+        seen["choices"],
+        json!({ "interface": "default", "pages": "serif", "code": "system", "body": "serif", "heading": "default" })
+    );
 }

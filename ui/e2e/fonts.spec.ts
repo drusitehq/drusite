@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Fonts on the in-memory core's stand-in server: signed out there's nothing to choose; signed
-// in, a built-in serif for headings and an installed font for body text show in the page, a
-// file that isn't a font is refused, and removing the font sends body text back to the default.
+// Fonts by area on the in-memory core's stand-in server: signed out there's nothing to choose.
+// Signed in, a serif for the interface changes the sidebar and the slash menu but not a page; an
+// installed font for pages changes its title and text but not the sidebar; a file that isn't a
+// font is refused; removing the font sends pages back to the default; signing out forgets them.
 
 import { type FileChooser, type Page, expect, test } from "@playwright/test";
 
@@ -20,12 +21,12 @@ async function signIn(page: Page) {
   );
 }
 
-/** The CSS font-family the page title and the body text are drawn in. */
+/** The CSS font-family each area is drawn in: the interface (the sidebar) and a page's title and text. */
 async function fonts(page: Page) {
-  return page.evaluate(() => ({
-    title: getComputedStyle(document.querySelector(".page-title")!).fontFamily,
-    body: getComputedStyle(document.querySelector(".editor")!).fontFamily,
-  }));
+  return page.evaluate(() => {
+    const f = (sel: string) => getComputedStyle(document.querySelector(sel)!).fontFamily;
+    return { sidebar: f('[aria-label="Sidebar"]'), title: f(".page-title"), body: f(".editor") };
+  });
 }
 
 /** What Playwright takes as a file's bytes (a Node Buffer; the UI's types don't include Node's). */
@@ -49,37 +50,53 @@ test("fonts are chosen and installed in the account, and fall back when removed"
   await expect(group).toContainText("Kept in your account");
   await expect(group).toContainText("None yet");
 
-  // A built-in serif for headings.
-  await group.locator("#font-heading").click();
+  // Rows by area: the interface, pages and code.
+  await expect(group.locator("#font-interface")).toBeVisible();
+  await expect(group.locator("#font-heading")).toHaveCount(0);
+
+  // A built-in serif for the interface: the sidebar changes, a page doesn't.
+  await group.locator("#font-interface").click();
   await page.getByRole("option", { name: "Serif" }).click();
-  await expect.poll(async () => (await fonts(page)).title).toContain("ui-serif");
-  expect((await fonts(page)).body).toContain("ui-sans-serif");
+  await expect.poll(async () => (await fonts(page)).sidebar).toContain("ui-serif");
+  expect((await fonts(page)).title).toMatch(/^ui-sans-serif/);
+  expect((await fonts(page)).body).toMatch(/^ui-sans-serif/);
 
   // A file that isn't a font is refused, and says why.
   await group.locator("input[type=file]").setInputFiles({ name: "notes.ttf", mimeType: "font/ttf", buffer: NodeBuffer.from("not a font at all") });
   await expect(group.getByRole("status")).toContainText("notes.ttf: This isn't a font file");
   await expect(group.getByTestId("installed-font")).toHaveCount(0);
 
-  // An installed font, chosen for body text.
+  // An installed font for pages: the title and the text change, the interface doesn't.
   await group.locator("input[type=file]").setInputFiles({ name: "Ada Sans.woff2", mimeType: "font/woff2", buffer: WOFF2 });
   await expect(group.getByRole("status")).toContainText("Installed Ada Sans.");
   await expect(group.getByTestId("installed-font")).toHaveCount(1);
-  await group.locator("#font-body").click();
+  await group.locator("#font-pages").click();
   await page.getByRole("option", { name: "Ada Sans" }).click();
   await expect.poll(async () => (await fonts(page)).body).toMatch(/^"?Drusite Ada Sans"?, ui-sans-serif/);
-  // Headings keep their own choice.
-  expect((await fonts(page)).title).toContain("ui-serif");
+  expect((await fonts(page)).title).toMatch(/^"?Drusite Ada Sans"?, ui-sans-serif/);
+  expect((await fonts(page)).sidebar).toContain("ui-serif");
 
-  // Removing it: body text goes back to the default.
+  // The slash menu, opened in a page, is the interface's.
+  await page.keyboard.press("Escape");
+  await page.locator(".editor").click();
+  await page.keyboard.type("/");
+  const slash = page.locator(".slash-menu");
+  await expect(slash).toBeVisible();
+  expect(await slash.evaluate((el) => getComputedStyle(el).fontFamily)).toContain("ui-serif");
+  await page.keyboard.press("Escape");
+
+  // Removing the font: pages go back to the default, the interface keeps its own.
+  sheet = await openSettings(page, "Appearance");
   await group.getByTestId("installed-font").getByRole("button", { name: "Remove" }).click();
   await expect(group.getByRole("status")).toContainText("Text that used it is back to the default");
   await expect.poll(async () => (await fonts(page)).body).toMatch(/^ui-sans-serif/);
-  await expect(group.locator("#font-body")).toContainText("Default");
+  await expect(group.locator("#font-pages")).toContainText("Default");
+  expect((await fonts(page)).sidebar).toContain("ui-serif");
 
   // Signing out forgets the account's fonts on this device.
   await page.keyboard.press("Escape");
   await page.evaluate(() =>
     window.drusiteMemoryCore!.setAccount({ server: null, email: null, phase: "signedOut", message: null, serverVersion: null }),
   );
-  await expect.poll(async () => (await fonts(page)).title).toMatch(/^ui-sans-serif/);
+  await expect.poll(async () => (await fonts(page)).sidebar).toMatch(/^ui-sans-serif/);
 });

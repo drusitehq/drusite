@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Fonts of a person's own (docs/using/fonts.md): the font files they install, and which font the
-//! apps show body text, headings and code in. Both belong to the account, so they follow it to
-//! every device.
+//! apps show each area in: the interface (sidebar, settings, menus), pages (everything in a page
+//! but code) and code. Both belong to the account, so they follow it to every device.
 //!
 //! - `GET /api/v1/fonts`: the choices, the installed fonts and the limits.
-//! - `PUT /api/v1/fonts/choices`: `{"body", "heading", "code"}`, each `default`, `system`,
+//! - `PUT /api/v1/fonts/choices`: `{"interface", "pages", "code"}`, each `default`, `system`,
 //!   `serif`, `mono` or `font:<family>` (an installed family).
+//!
+//! Apps of 1.3.3 knew body text, headings and code instead. The choices still carry `body` (the
+//! same as `pages`) and `heading` (always `default`: headings follow the page), and a `PUT` of
+//! `{"body", "heading", "code"}` sets pages and code and leaves the interface as it was.
 //! - `POST /api/v1/fonts`: `{"fileName", "data"}` (base64) installs a font. It is checked first
 //!   ([`check`]): its first bytes, its size, and that it unpacks and its tables parse.
 //! - `GET /api/v1/fonts/{id}/file`: `{"hash", "data"}`, for a device to load and cache.
@@ -67,22 +71,57 @@ pub fn upload_routes() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(MAX_REQUEST))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// Which font each area shows in.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choices {
-    pub body: String,
-    pub heading: String,
+    pub interface: String,
+    pub pages: String,
     pub code: String,
 }
 
 impl Default for Choices {
     fn default() -> Self {
         Self {
-            body: "default".to_owned(),
-            heading: "default".to_owned(),
+            interface: "default".to_owned(),
+            pages: "default".to_owned(),
             code: "default".to_owned(),
         }
     }
+}
+
+/// [`Choices`] as apps read them: by area, and as 1.3.3's apps read them, by kind of text.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChoicesView {
+    interface: String,
+    pages: String,
+    code: String,
+    /// For 1.3.3's apps: their body text is the page's.
+    body: String,
+    /// For 1.3.3's apps: headings follow the page.
+    heading: &'static str,
+}
+
+impl From<Choices> for ChoicesView {
+    fn from(c: Choices) -> Self {
+        Self {
+            body: c.pages.clone(),
+            heading: "default",
+            interface: c.interface,
+            pages: c.pages,
+            code: c.code,
+        }
+    }
+}
+
+/// A change of choices: by area, or as a 1.3.3 app sends it (`body`, `heading`, `code`).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChoicesChange {
+    interface: Option<String>,
+    pages: Option<String>,
+    body: Option<String>,
+    code: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -147,21 +186,21 @@ struct Limits {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Overview {
-    choices: Choices,
+    choices: ChoicesView,
     fonts: Vec<FontView>,
     limits: Limits,
 }
 
 async fn choices(conn: &mut sqlx::PgConnection, user: Uuid) -> Result<Choices, sqlx::Error> {
     let row: Option<(String, String, String)> =
-        sqlx::query_as("SELECT body, heading, code FROM account_font_choices WHERE user_id = $1")
+        sqlx::query_as("SELECT interface, body, code FROM account_font_choices WHERE user_id = $1")
             .bind(user)
             .fetch_optional(&mut *conn)
             .await?;
     Ok(
-        row.map_or_else(Choices::default, |(body, heading, code)| Choices {
-            body,
-            heading,
+        row.map_or_else(Choices::default, |(interface, pages, code)| Choices {
+            interface,
+            pages,
             code,
         }),
     )
@@ -185,7 +224,7 @@ async fn overview(
     .await?;
     tx.commit().await?;
     Ok(Json(serde_json::to_value(Overview {
-        choices,
+        choices: choices.into(),
         fonts: fonts.into_iter().map(view).collect(),
         limits: Limits {
             max_bytes: MAX_BYTES,
@@ -206,8 +245,8 @@ fn valid_choice(choice: &str, families: &[String]) -> bool {
 async fn set_choices(
     State(state): State<AppState>,
     auth: Authenticated,
-    Json(want): Json<Choices>,
-) -> Result<Json<Choices>, AskError> {
+    Json(change): Json<ChoicesChange>,
+) -> Result<Json<ChoicesView>, AskError> {
     if !auth.can_write() {
         return Err(AskError::Forbidden);
     }
@@ -218,7 +257,17 @@ async fn set_choices(
             .bind(user)
             .fetch_all(&mut *tx)
             .await?;
-    for c in [&want.body, &want.heading, &want.code] {
+    let before = choices(&mut tx, user).await?;
+    let want = Choices {
+        // A 1.3.3 app doesn't know the interface has a font of its own: it stays as it was.
+        interface: change.interface.unwrap_or(before.interface),
+        pages: change
+            .pages
+            .or(change.body)
+            .ok_or_else(|| AskError::Invalid("missing the font for pages".to_owned()))?,
+        code: change.code,
+    };
+    for c in [&want.interface, &want.pages, &want.code] {
         if !valid_choice(c, &families) {
             return Err(AskError::Invalid(format!(
                 "{c:?} isn't a built-in font or one you've installed"
@@ -226,19 +275,20 @@ async fn set_choices(
         }
     }
     sqlx::query(
-        "INSERT INTO account_font_choices (user_id, body, heading, code) VALUES ($1, $2, $3, $4)
+        "INSERT INTO account_font_choices (user_id, interface, body, heading, code)
+         VALUES ($1, $2, $3, 'default', $4)
          ON CONFLICT (user_id) DO UPDATE
-         SET body = excluded.body, heading = excluded.heading, code = excluded.code,
-             updated_at = now()",
+         SET interface = excluded.interface, body = excluded.body, heading = 'default',
+             code = excluded.code, updated_at = now()",
     )
     .bind(user)
-    .bind(&want.body)
-    .bind(&want.heading)
+    .bind(&want.interface)
+    .bind(&want.pages)
     .bind(&want.code)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(Json(want))
+    Ok(Json(want.into()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -458,11 +508,11 @@ async fn remove(
         let choice = format!("{INSTALLED}{family}");
         sqlx::query(
             "UPDATE account_font_choices SET
+                 interface = CASE WHEN interface = $2 THEN 'default' ELSE interface END,
                  body = CASE WHEN body = $2 THEN 'default' ELSE body END,
-                 heading = CASE WHEN heading = $2 THEN 'default' ELSE heading END,
                  code = CASE WHEN code = $2 THEN 'default' ELSE code END,
                  updated_at = now()
-             WHERE user_id = $1 AND $2 IN (body, heading, code)",
+             WHERE user_id = $1 AND $2 IN (interface, body, code)",
         )
         .bind(user)
         .bind(&choice)
