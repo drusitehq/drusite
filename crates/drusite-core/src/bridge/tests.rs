@@ -442,6 +442,83 @@ fn the_watcher_keeps_both_sides_in_step() {
     drop(watch);
 }
 
+/// Sets a file's modification time to two minutes ago: long since settled.
+fn settled(file: &Path) {
+    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+    std::fs::File::options()
+        .write(true)
+        .open(file)
+        .unwrap()
+        .set_modified(then)
+        .unwrap();
+}
+
+/// A program saving a file in place empties it, then writes it. A round in between must neither
+/// read the empty file nor write the page over it: the program's text would go into a file no
+/// longer in the folder. The file waits for a later round, and then both edits land.
+#[test]
+fn a_file_being_saved_in_place_waits_for_the_next_round() {
+    use std::io::Write as _;
+    // Anything the test changes counts as just changed.
+    let settle = std::time::Duration::from_secs(60);
+    let mut f = fixture();
+    let page = f.page(None, "Live", "first");
+    let root = f.root().to_path_buf();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    let file = root.join("Live.md");
+    let text = std::fs::read_to_string(&file)
+        .unwrap()
+        .replace("first", "Disk: first");
+    // Edited in the app too, so the round has the page to write.
+    f.type_into(page, " and the app");
+
+    let mut saving = std::fs::File::options()
+        .write(true)
+        .truncate(true)
+        .open(&file)
+        .unwrap();
+    let report = f.core.bridge_sync_settled(settle).unwrap();
+    assert_eq!((report.waiting, report.merged, report.written), (1, 0, 0));
+    saving.write_all(text.as_bytes()).unwrap();
+    drop(saving);
+    assert_eq!(f.core.bridge_sync_settled(settle).unwrap().waiting, 1);
+
+    settled(&file);
+    let report = f.core.bridge_sync_settled(settle).unwrap();
+    assert_eq!((report.waiting, report.merged, report.written), (0, 1, 1));
+    assert_eq!(f.texts(page), ["Disk: first and the app"]);
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("Disk: first and the app")
+    );
+}
+
+/// While a file waits, a page whose file is missing isn't taken for deleted: the waiting file
+/// may be it, moved.
+#[test]
+fn nothing_is_trashed_while_a_file_waits() {
+    let settle = std::time::Duration::from_secs(60);
+    let mut f = fixture();
+    let page = f.page(None, "Live", "first");
+    let root = f.root().to_path_buf();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    // Saved under a new name, the old one removed.
+    let text = std::fs::read_to_string(root.join("Live.md")).unwrap();
+    std::fs::write(root.join("Moved.md"), text).unwrap();
+    std::fs::remove_file(root.join("Live.md")).unwrap();
+
+    let report = f.core.bridge_sync_settled(settle).unwrap();
+    assert_eq!((report.waiting, report.trashed), (1, 0));
+    assert_eq!(f.titles(), [("Live".into(), None)]);
+
+    settled(&root.join("Moved.md"));
+    let report = f.core.bridge_sync_settled(settle).unwrap();
+    assert_eq!((report.waiting, report.trashed), (0, 0));
+    assert_eq!(f.titles(), [("Moved".into(), None)]);
+    assert_eq!(f.texts(page), ["first"]);
+}
+
 #[test]
 fn a_database_is_a_folder_of_rows_whose_values_are_their_frontmatter() {
     use drusite_model::database::Value;

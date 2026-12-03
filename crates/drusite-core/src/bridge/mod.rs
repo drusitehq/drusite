@@ -53,6 +53,9 @@ pub struct Report {
     pub written: usize,
     /// What went wrong with single files; the round carried on past them.
     pub problems: Vec<String>,
+    /// Files changed so lately that whoever changed them may still be writing them: left
+    /// alone, neither read nor written over, for a later round.
+    pub waiting: usize,
 }
 
 fn err(e: impl std::fmt::Display) -> ApiError {
@@ -64,6 +67,10 @@ fn hash(bytes: &[u8]) -> String {
 }
 
 /// A file's modification time (Unix nanoseconds) and size.
+///
+/// Every stamp the bridge compares comes from [`std::fs::symlink_metadata`] (or, for a file it
+/// wrote, its temporary file's metadata), never a directory listing's: on Windows those are
+/// copies that can lag behind the file.
 fn stamp(meta: &std::fs::Metadata) -> (i64, i64) {
     let mtime = meta
         .modified()
@@ -90,7 +97,7 @@ fn scan(root: &Path) -> std::io::Result<Vec<(String, std::fs::Metadata)>> {
             } else {
                 format!("{rel}/{name}")
             };
-            let meta = entry.metadata()?;
+            let meta = std::fs::symlink_metadata(entry.path())?;
             if meta.is_dir() {
                 dirs.push((entry.path(), path));
             } else if meta.is_file() && name.to_lowercase().ends_with(".md") {
@@ -102,8 +109,15 @@ fn scan(root: &Path) -> std::io::Result<Vec<(String, std::fs::Metadata)>> {
     Ok(out)
 }
 
+/// The stamp of the file at `path` now, or `None` if there's none.
+fn stamp_now(path: &Path) -> Option<(i64, i64)> {
+    std::fs::symlink_metadata(path).ok().map(|m| stamp(&m))
+}
+
 /// Writes a file by renaming a finished temporary one over it, so nobody reads half a file.
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Returns the stamp of what it wrote, taken before the rename (which keeps it): a stamp taken
+/// after could be of someone else's write in between, and that write would never be read.
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<(i64, i64)> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -112,7 +126,9 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     let tmp = path.with_file_name(format!(".{name}.drusite-tmp"));
     std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path)
+    let written = stamp(&std::fs::symlink_metadata(&tmp)?);
+    std::fs::rename(&tmp, path)?;
+    Ok(written)
 }
 
 fn percent_decode(s: &str) -> String {
@@ -397,6 +413,17 @@ impl Core {
 
     /// One round of the bridge (see the module docs). Does nothing while it's off.
     pub fn bridge_sync(&mut self) -> Result<Report, ApiError> {
+        self.bridge_sync_settled(std::time::Duration::ZERO)
+    }
+
+    /// One round, leaving alone each file someone changed less than `settle` ago
+    /// ([`Report::waiting`]).
+    ///
+    /// A program that saves a file in place empties it, then writes it. A round in between would
+    /// read the empty file, then rename the page's file over it, and the program's text would go
+    /// into the file it had open, which is no longer in the folder: the edit lost. The watcher
+    /// passes how long a burst of changes takes to settle, and comes back for the files left.
+    pub fn bridge_sync_settled(&mut self, settle: std::time::Duration) -> Result<Report, ApiError> {
         let Some(root) = self.bridge_folder()? else {
             return Ok(Report::default());
         };
@@ -431,6 +458,7 @@ impl Core {
         let mut seen: HashSet<PageId> = HashSet::new();
         let mut workspace_changed = false;
         let on_disk: HashSet<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
+        let now = std::time::SystemTime::now();
 
         // Files: what changed comes in.
         for (path, meta) in &files {
@@ -441,6 +469,19 @@ impl Core {
                 && r.size == size
             {
                 if let Ok(id) = r.page.parse() {
+                    seen.insert(id);
+                }
+                continue;
+            }
+            // Changed just now: maybe still being written. (A time ahead of the clock isn't.)
+            if meta
+                .modified()
+                .ok()
+                .and_then(|m| now.duration_since(m).ok())
+                .is_some_and(|age| age < settle)
+            {
+                report.waiting += 1;
+                if let Some(id) = record.and_then(|r| r.page.parse().ok()) {
                     seen.insert(id);
                 }
                 continue;
@@ -497,8 +538,9 @@ impl Core {
             }
         }
 
-        // Pages whose files are gone were deleted there: to the trash.
-        for r in records.values() {
+        // Pages whose files are gone were deleted there: to the trash. Not while a file is
+        // still being written: it may be one of them, moved.
+        for r in records.values().filter(|_| report.waiting == 0) {
             let Ok(id) = r.page.parse::<PageId>() else {
                 continue;
             };
@@ -789,7 +831,10 @@ impl Core {
         let live: HashSet<String> = nodes.iter().map(|n| n.id.to_string()).collect();
         for r in records.values() {
             if !live.contains(&r.page) {
-                let _ = std::fs::remove_file(root.join(&r.path));
+                // Unless it changed since: then it stays, to bring its page back.
+                if stamp_now(&root.join(&r.path)) == Some((r.mtime, r.size)) {
+                    let _ = std::fs::remove_file(root.join(&r.path));
+                }
                 self.store.delete_bridge_file(&r.page)?;
             }
         }
@@ -816,6 +861,15 @@ impl Core {
             if fresh {
                 continue;
             }
+            // A file that isn't as this round last saw it (changed, deleted, or not read yet
+            // because it's still being written) isn't written over: it comes in first, on the
+            // next round.
+            if let Some(r) = record
+                && stamp_now(&root.join(&r.path)) != Some((r.mtime, r.size))
+            {
+                self.bridge_dirty.insert(node.id);
+                continue;
+            }
             let (blocks, version) = self.bridge_page(node.id)?;
             if let Some(r) = record
                 && r.meta == meta
@@ -838,7 +892,9 @@ impl Core {
                 ));
                 if !file.exists() {
                     match self.store.blob(&blob)? {
-                        Some(bytes) => write_atomic(&file, &bytes).map_err(err)?,
+                        Some(bytes) => {
+                            write_atomic(&file, &bytes).map_err(err)?;
+                        }
                         // Not here yet: fetched, and written on a later round.
                         None => {
                             self.wanted_blobs.insert(blob);
@@ -860,13 +916,12 @@ impl Core {
                     .push(format!("{path}: already there; reading it before writing"));
                 continue;
             }
-            write_atomic(&full, text.as_bytes()).map_err(err)?;
+            let (mtime, size) = write_atomic(&full, text.as_bytes()).map_err(err)?;
             if let Some(r) = record
                 && r.path != *path
             {
                 let _ = std::fs::remove_file(root.join(&r.path));
             }
-            let (mtime, size) = std::fs::metadata(&full).map(|m| stamp(&m)).map_err(err)?;
             self.store.put_bridge_file(&BridgeFile {
                 page: node.id.to_string(),
                 path: path.clone(),
