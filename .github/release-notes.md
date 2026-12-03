@@ -1,24 +1,27 @@
-## 1.3.3
+## 1.3.4
 
-**Type Markdown and it formats as you go.** `*italic*`, `**bold**`, `***both***`, `` `code` ``,
-`~~strikethrough~~`, `[text](url)` links, and web addresses that link themselves. At the start of
-a line: `>` for a quote, any `N.` for a numbered list, `- [ ]` for a to-do, ```` ```lang ```` for
-a code block in that language, `***` for a divider. Backspace right after one undoes it. Pasting
-plain-text Markdown gives formatted blocks. The full list is under "Typing in Markdown" in the
-guide's [Pages](https://docs.drusite.dev/using/pages.html) section.
+**Fonts by area.** Settings → Appearance → Fonts now chooses a font for three areas: the
+**interface** (the sidebar and page list, settings, menus and dialogs), **pages** (everything in
+a page: title, headings, text, tables, database cells, canvas text) and **code**. Your 1.3.3
+choices carry over: the body text's font becomes the pages' font, headings now follow the page
+(their separate font is gone), and the interface starts at Default. 1.3.3 apps keep working with
+a 1.3.4 server, and the other way round.
 
-Two shortcuts change: `> ` now makes a quote, as in Markdown (a toggle is `/toggle`), and
-```` ``` ```` becomes a code block after a space or Enter, so the language can be typed first.
+**Markdown and brackets close themselves, as in Obsidian.** Typing `*`, `_`, `` ` ``, `~`, `=`,
+`"`, `(` or `[` adds its closing partner, with the cursor between. Text typed between `*`, `**`,
+`***`, `` ` `` or `~~` is formatted as you type; typing the closer at the end stops it, and
+Backspace straight after puts the Markdown back. With text selected, typing one wraps it.
+Backspace in an empty pair deletes both. Block shortcuts (`* `, `" `, `[] `, ```` ```js ````)
+still work, and `2*3` or `snake_case` stay as typed. Switch it off in **Settings → Editor**.
 
-**Fonts.** Settings → Appearance → Fonts chooses the font for body text, headings and code, and
-installs your own (`.woff2`, `.woff`, `.ttf`, `.otf`). Both are kept in your account on the
-server, so every signed-in device shows the same. The server checks each file before keeping it.
-Installed fonts are sealed with your account's key, but aren't end-to-end encrypted: the server
-has to read a font to check it.
+**Fixes:**
+- The web app keeps what you're typing when the tab holding your notes closes.
+- The Markdown folder no longer loses a file saved in place while a round runs.
+- A meeting transcribed on the server in an encrypted workspace drops its readable copy before
+  it shows as done.
 
-**Settings:** the AI provider list no longer touches the Add a provider button.
-
-**Servers:** a database migration adds the fonts tables; it runs on start, as usual.
+**Servers:** a database migration adds the interface's font to each account's choices; it runs
+on start, as usual.
 
 | | |
 |---|---|
