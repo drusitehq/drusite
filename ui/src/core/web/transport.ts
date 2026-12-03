@@ -8,7 +8,12 @@ import type { ApiError, Command, Event, Response } from "../types";
 
 /** From a tab to its worker. The command goes as JSON: the UI builds some from Svelte's
  *  reactive state, whose proxies can't be cloned into a message. */
-export type FromTab = { kind: "call"; id: number; command: string } | { kind: "wake" } | { kind: "memory"; id: number };
+export type FromTab =
+  | { kind: "call"; id: number; command: string }
+  | { kind: "wake" }
+  | { kind: "memory"; id: number }
+  /** The tab is going (closed, or navigated away): its worker, if it owns the store, steps down. */
+  | { kind: "closing" };
 
 /** From a worker to its tab. */
 export type ToTab =
@@ -75,6 +80,10 @@ export function webCore(): WebCore {
   addEventListener("online", () => post({ kind: "wake" }));
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") post({ kind: "wake" });
+  });
+  // The worker can outlive its tab for a moment; it mustn't take commands it won't answer.
+  addEventListener("pagehide", (e) => {
+    if (!e.persisted) post({ kind: "closing" });
   });
 
   const transport: Transport = {
