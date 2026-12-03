@@ -17,12 +17,22 @@ CI runs these on macOS, Linux and Windows; run them before you push:
 ```bash
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
-cargo xtask budgets
+cargo nextest run --workspace --locked    # or cargo test --workspace --locked
 cargo xtask bindings --check
 cargo xtask docs --check
 (cd ui && npm ci && npm run build && npm run check && npm test)
 ```
+
+On a pull request, rustfmt and the UI's type check come first, and each system lints before it
+tests, so most mistakes show within a few minutes. The UI's and the web app's browser tests run in Chromium, WebKit and
+Firefox (`npm run test:browser`, and `npm run test:web` after `npm run wasm`). A pull request that
+changes only the docs skips the builds and the browsers, but still checks the docs against the
+code; one that changes only `ui/` skips the server's, the self-hosted AI's and the simulation's
+jobs. The branch protection requires one check, `CI passed`, which fails if any job failed.
+
+The performance budgets (`cargo xtask budgets`, below) don't run on pull requests: they run on
+every push to `main`, weekly, and when started by hand, on all three systems. Run them yourself
+before a change that could make the app slower or bigger.
 
 `cargo xtask docs` writes the generated reference pages (configuration and command lines) after
 you change a setting or a command, and checks every page against the code; see
