@@ -31,11 +31,7 @@ env:
 
 # The toolchain comes from rust-toolchain.toml; rustup on the runners installs it on first use.
 # Third-party actions are pinned to a full commit SHA, and images to a digest.
-#
-# The Rust caches leave out rust-cache's environment hash: it covers every toolchain installed,
-# the runner image's own stable among them, so each image update (rolled out runner by runner)
-# changed the key and a pull request found no cache. rust-toolchain.toml and Cargo.lock are in
-# the key, and the environment is the same on main and on pull requests.
+# Every job that caches Rust first uninstalls the image's own toolchains (pinned-rust.sh says why).
 #
 # The branch protection requires one check, `CI passed`, at the end: it fails if any job failed
 # and accepts a skipped one, so a pull request skips what its changes can't break (see
@@ -166,10 +162,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe" >> "$GITHUB_ENV"
+      - name: Only the pinned Rust
+        shell: bash
+        run: .github/scripts/pinned-rust.sh
       # Linux's cache is also the server's and the self-hosted AI's, which build the same crates.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          add-rust-environment-hash-key: false
           shared-key: check
           workspaces: ${{ runner.os == 'Windows' && '. -> ../dev/target' || '.' }}
           save-if: true
@@ -250,10 +248,12 @@ jobs:
       - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
         with:
           tool: cargo-nextest@0.9.152
+      - name: Only the pinned Rust
+        shell: bash
+        run: .github/scripts/pinned-rust.sh
       # Linux's clippy-and-tests cache: the same crates, so only the server's own are compiled.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          add-rust-environment-hash-key: false
           shared-key: check
           save-if: false
       - name: Start the S3 store and the KMS
@@ -289,10 +289,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Only the pinned Rust
+        shell: bash
+        run: .github/scripts/pinned-rust.sh
       # As in the server job: Linux's clippy-and-tests cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          add-rust-environment-hash-key: false
           shared-key: check
           save-if: false
       - name: Start the models
@@ -328,9 +330,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Only the pinned Rust
+        shell: bash
+        run: .github/scripts/pinned-rust.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          add-rust-environment-hash-key: false
           save-if: true
       - run: cargo test --package drusite-core --test simulation --release --locked -- --ignored --nocapture
 
@@ -395,9 +399,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Only the pinned Rust
+        shell: bash
+        run: .github/scripts/pinned-rust.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          add-rust-environment-hash-key: false
           save-if: true
       # SQLCipher is C: clang compiles it for wasm32, and llvm-ar archives it so the linker can
       # find its symbols (the system ar can't index wasm objects).
@@ -425,9 +431,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Only the pinned Rust
+        shell: bash
+        run: .github/scripts/pinned-rust.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          add-rust-environment-hash-key: false
           save-if: true
       - name: Install wasm-bindgen and llvm-ar
         run: |
