@@ -81,11 +81,17 @@ test("two tabs share the notes, and the second carries on when the first closes"
 
   // A page made in one tab shows in the other's sidebar.
   await page.getByRole("button", { name: "New page" }).first().click();
+  // The new page is open once its empty title has the cursor; typed sooner, the title would be
+  // the page before's.
+  await expect(page.getByLabel("Page title")).toBeFocused();
+  await expect(page.getByLabel("Page title")).toHaveValue("");
   await title(page, "Made in the first");
   await expect(second.locator(".tree-row .tree-title", { hasText: "Made in the first" })).toBeVisible();
 
-  // The first tab closes: the second takes the store over and goes on saving. (A command in
-  // flight to the closed tab is refused, and the editor shows what was saved.)
+  // The first tab closes: the second takes the store over and goes on saving. (The closing tab
+  // steps down first where the browser lets its worker hear of it, so a command sent meanwhile
+  // waits for the second; where it can't, a command in flight to it is refused, and the editor
+  // shows what was saved.)
   await page.close();
   await expect
     .poll(
