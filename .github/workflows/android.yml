@@ -104,6 +104,9 @@ jobs:
           ./android.sh build --apk --aab --target aarch64 --ci \
             --config "{\"bundle\":{\"android\":{\"versionCode\":$code}}}"
       - name: Name the APK and the bundle
+        # Through the environment, not expanded into the script.
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           out=crates/drusite-app/gen/android/app/build/outputs/apk/universal/release
           apk=$(ls "$out"/*.apk)
@@ -122,8 +125,8 @@ jobs:
             rm -f "$DRUSITE_ANDROID_KEYSTORE"
           fi
           mkdir dist
-          cp "$apk" "dist/drusite-${{ steps.version.outputs.version }}-arm64.apk"
-          cp "$aab" "dist/drusite-${{ steps.version.outputs.version }}.aab"
+          cp "$apk" "dist/drusite-$VERSION-arm64.apk"
+          cp "$aab" "dist/drusite-$VERSION.aab"
           sha256sum dist/*.apk dist/*.aab | tee dist/SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

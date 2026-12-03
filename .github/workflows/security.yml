@@ -94,6 +94,8 @@ jobs:
           build-mode: none
           # The default queries plus the security ones of lower precision.
           queries: security-extended
+          # Tests aren't analysed: .github/codeql/codeql-config.yml says why.
+          config-file: ./.github/codeql/codeql-config.yml
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
