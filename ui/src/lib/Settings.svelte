@@ -13,6 +13,7 @@
     | "workspace"
     | "members"
     | "journal"
+    | "editor"
     | "markdown"
     | "import"
     | "ai"
@@ -41,6 +42,7 @@
       group: "Notes",
       desc: "Where entries go and what they start from. These sync, so every device you sign in on has them.",
     },
+    { id: "editor", label: "Editor", icon: "square-pen", group: "Notes", desc: "How typing in a page behaves on this device." },
     { id: "markdown", label: "Markdown folder", icon: "folder-sync", group: "Notes", desc: "Your pages as Markdown files on this computer." },
     { id: "import", label: "Import", icon: "folder-input", group: "Notes", desc: "Bring in notes from Notion, or a folder of Markdown notes." },
     { id: "ai", label: "AI", icon: "sparkles", group: "Connections", desc: "Models that answer questions about your notes." },
@@ -69,6 +71,7 @@
   import Select from "./ui/Select.svelte";
   import Switch from "./ui/Switch.svelte";
   import { outline, setOutlineEnabled } from "./outline-state.svelte";
+  import { autoPairOn, setAutoPair } from "../editor/pairs";
 
   let {
     client,
@@ -158,6 +161,11 @@
   const page = (v: string): PageId | null => (v === "" ? null : (v as PageId));
 
   let theme = $state<ThemeChoice>(themeChoice());
+  let autoPair = $state(autoPairOn());
+  function pickAutoPair(on: boolean) {
+    autoPair = on;
+    setAutoPair(on);
+  }
   function pickTheme(t: ThemeChoice) {
     theme = t;
     setThemeChoice(t);
@@ -290,6 +298,19 @@
           </div>
         </div>
         {#await import("./Fonts.svelte") then { default: Fonts }}<Fonts {client} {account} {onerror} />{/await}
+      {:else if current === "editor"}
+        <div class="set-group">
+          <div class="set-row">
+            <div class="set-row-text">
+              <label class="set-label" for="auto-pair">Auto-close Markdown and brackets</label>
+              <span class="set-desc">
+                Typing <code>*</code>, <code>_</code>, <code>`</code>, <code>~</code>, <code>=</code>, <code>"</code>, <code>(</code> or
+                <code>[</code> adds its closing partner, and typing the closer steps over it.
+              </span>
+            </div>
+            <Switch id="auto-pair" checked={autoPair} onchange={pickAutoPair} />
+          </div>
+        </div>
       {:else if current === "journal"}
         <div class="set-group">
           <div class="set-row">

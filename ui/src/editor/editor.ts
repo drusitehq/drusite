@@ -17,6 +17,7 @@ import { docNode } from "./convert";
 import { clipboardParser } from "./schema";
 import { linkPlugin, openWebLink } from "./links";
 import { pasteMarkdown } from "./markdown";
+import { autoPairs } from "./pairs";
 import { slashMenu } from "./slash";
 import { type Materialize, PageSync, idPlugin } from "./sync";
 
@@ -48,7 +49,8 @@ export function createEditor(
   });
   const state = EditorState.create({
     doc: docNode(page.blocks),
-    plugins: [slashMenu(), links, markdownShortcuts(), lastShortcut, editorKeymap(), baseKeys(), history(), idPlugin, displayPlugin],
+    // Auto-closing pairs goes before the Markdown shortcuts: stepping over a closer must still fire them.
+    plugins: [slashMenu(), links, autoPairs(), markdownShortcuts(), lastShortcut, editorKeymap(), baseKeys(), history(), idPlugin, displayPlugin],
   });
   const view = new EditorView(mount, {
     state,
