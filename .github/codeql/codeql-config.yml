@@ -1,0 +1,8 @@
+# CodeQL looks at what ships. Tests hold fixed keys (the RFC 6238 vectors), print secrets they
+# made up, and build hostile strings on purpose: as findings they're noise that hides real ones.
+paths-ignore:
+  - "**/tests/**"
+  - "**/tests.rs"
+  - "**/*.test.ts"
+  - "ui/e2e/**"
+  - "spikes/**"
