@@ -783,7 +783,8 @@ struct TokenAnswer {
 fn page(status: StatusCode, title: &str, message: &str) -> Response {
     (
         status,
-        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        // The sign-in pages' headers, Cache-Control: no-store among them.
+        crate::auth::pages::security_headers(),
         Html(crate::auth::pages::message_page(title, message)),
     )
         .into_response()
