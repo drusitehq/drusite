@@ -45,11 +45,23 @@ macro_rules! internal_from {
     )*};
 }
 internal_from!(
-    sqlx::Error,
     crate::db::DbError,
     crate::crypto::CryptoError,
     serde_json::Error
 );
+
+impl From<sqlx::Error> for AuthError {
+    fn from(e: sqlx::Error) -> Self {
+        // PostgreSQL can't keep a NUL character in text ("character not in repertoire"): a
+        // request with one (`\u0000` in JSON) is the caller's mistake, not the server's.
+        if let sqlx::Error::Database(db) = &e
+            && db.code().as_deref() == Some("22021")
+        {
+            return Self::bad("bad_text", "text can't contain a NUL character");
+        }
+        Self::Internal(e.into())
+    }
+}
 
 impl IntoResponse for AuthError {
     fn into_response(self) -> Response {

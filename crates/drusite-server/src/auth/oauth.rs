@@ -126,6 +126,7 @@ struct ConsentRequest {
 fn error_page(message: &str) -> Response {
     (
         StatusCode::BAD_REQUEST,
+        super::pages::security_headers(),
         Html(super::pages::message_page("Can't sign in", message)),
     )
         .into_response()

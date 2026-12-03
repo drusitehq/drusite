@@ -1,0 +1,278 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What OWASP ZAP's API scan sends requests to (security.yml, the `dast` job). drusite-server has
+# no OpenAPI document of its own: its API is the apps', described in docs/reference/api.md. This
+# lists the routes a request can reach without signing in, with the shapes of their bodies so
+# ZAP can attack each field, plus a few signed-in routes, to check that they refuse a request
+# without a token. Add a route here when it is open to anyone.
+#
+# The scan signs in as nobody: everything behind DPoP tokens is only checked for refusing.
+openapi: 3.0.3
+info:
+  title: drusite-server (the routes open to anyone)
+  version: "1"
+  license:
+    name: AGPL-3.0-or-later
+servers:
+  - url: http://localhost:8080
+paths:
+  # Health, version, discovery.
+  /healthz:
+    get:
+      responses: { "200": { description: Alive } }
+  /readyz:
+    get:
+      responses: { "200": { description: Ready }, "503": { description: Not ready } }
+  /robots.txt:
+    get:
+      responses: { "200": { description: For crawlers } }
+  /api/v1/version:
+    get:
+      responses: { "200": { description: The version and the sync protocol } }
+  /api/v1/auth/methods:
+    get:
+      responses: { "200": { description: The sign-in methods that are on } }
+  /.well-known/oauth-authorization-server:
+    get:
+      responses: { "200": { description: OAuth metadata (RFC 8414) } }
+  /.well-known/oauth-protected-resource:
+    get:
+      responses: { "200": { description: MCP's protected-resource metadata (RFC 9728) } }
+
+  # The sign-in pages, in the browser.
+  /login:
+    get:
+      parameters:
+        - { name: request, in: query, schema: { type: string, format: uuid, example: 0b9e4a3c-5f1d-4c2e-9a7b-3d6f8e1c2a40 } }
+      responses: { "200": { description: The sign-in page } }
+  /account:
+    get:
+      responses: { "200": { description: The account page } }
+  /auth/magic:
+    get:
+      responses: { "200": { description: A magic link's landing page } }
+  /auth/recover:
+    get:
+      responses: { "200": { description: A recovery link's landing page } }
+  /join/{token}:
+    get:
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string, example: abcdefghijklmnop } }
+      responses: { "200": { description: An invitation's landing page } }
+  /assets/signin.js:
+    get:
+      responses: { "200": { description: The sign-in pages' script } }
+  /assets/signin.css:
+    get:
+      responses: { "200": { description: The sign-in pages' styles } }
+
+  # Signing in: the methods the scan's server turns on (passwords with self sign-up, passkeys).
+  /api/v1/auth/request/{id}:
+    get:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid, example: 0b9e4a3c-5f1d-4c2e-9a7b-3d6f8e1c2a40 } }
+      responses: { "200": { description: Which app is asking }, "400": { description: Expired } }
+  /api/v1/auth/password/login:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, example: zap@example.com }
+                password: { type: string, example: correct horse battery staple }
+                request: { type: string, format: uuid, example: 0b9e4a3c-5f1d-4c2e-9a7b-3d6f8e1c2a40 }
+      responses: { "200": { description: Signed in, or a second step }, "401": { description: Refused } }
+  /api/v1/auth/password/signup:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, example: zap@example.com }
+                password: { type: string, example: correct horse battery staple }
+                name: { type: string, example: Zap }
+                request: { type: string, format: uuid, example: 0b9e4a3c-5f1d-4c2e-9a7b-3d6f8e1c2a40 }
+      responses: { "200": { description: Signed up }, "400": { description: Refused } }
+  /api/v1/auth/password/totp:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge, code]
+              properties:
+                challenge: { type: string, format: uuid, example: 0b9e4a3c-5f1d-4c2e-9a7b-3d6f8e1c2a40 }
+                code: { type: string, example: "123456" }
+      responses: { "200": { description: Signed in }, "401": { description: Refused } }
+  /api/v1/auth/password/totp-setup:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge, code]
+              properties:
+                challenge: { type: string, format: uuid, example: 0b9e4a3c-5f1d-4c2e-9a7b-3d6f8e1c2a40 }
+                code: { type: string, example: "123456" }
+      responses: { "200": { description: Signed in }, "401": { description: Refused } }
+  /api/v1/auth/passkeys/login/start:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                request: { type: string, format: uuid, example: 0b9e4a3c-5f1d-4c2e-9a7b-3d6f8e1c2a40 }
+      responses: { "200": { description: A WebAuthn challenge } }
+  /api/v1/auth/passkeys/signup/start:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: { type: string, example: zap@example.com }
+                name: { type: string, example: Zap }
+                request: { type: string, format: uuid, example: 0b9e4a3c-5f1d-4c2e-9a7b-3d6f8e1c2a40 }
+      responses: { "200": { description: A WebAuthn challenge } }
+  /api/v1/auth/recover:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, example: abcdefghijklmnop }
+      responses: { "200": { description: Signed in }, "400": { description: Refused } }
+  /api/v1/auth/recover/peek:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, example: abcdefghijklmnop }
+      responses: { "200": { description: Whose link it is }, "400": { description: Refused } }
+
+  # OAuth 2.1 for the apps and agents.
+  /oauth/authorize:
+    get:
+      parameters:
+        - { name: response_type, in: query, schema: { type: string, example: code } }
+        - { name: client_id, in: query, schema: { type: string, example: app.drusite } }
+        - { name: redirect_uri, in: query, schema: { type: string, example: "app.drusite:/oauth/callback" } }
+        - { name: code_challenge, in: query, schema: { type: string, example: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM } }
+        - { name: code_challenge_method, in: query, schema: { type: string, example: S256 } }
+        - { name: state, in: query, schema: { type: string, example: xyz } }
+        - { name: scope, in: query, schema: { type: string, example: sync } }
+        - { name: resource, in: query, schema: { type: string, example: "http://localhost:8080" } }
+        - { name: dpop_jkt, in: query, schema: { type: string } }
+        - { name: prompt, in: query, schema: { type: string } }
+      responses: { "303": { description: To the sign-in page }, "400": { description: Refused } }
+  /oauth/token:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type]
+              properties:
+                grant_type: { type: string, example: authorization_code }
+                code: { type: string, example: abcdefghijklmnop }
+                redirect_uri: { type: string, example: "app.drusite:/oauth/callback" }
+                code_verifier: { type: string, example: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk }
+                client_id: { type: string, example: app.drusite }
+                refresh_token: { type: string }
+      responses: { "200": { description: Tokens }, "400": { description: Refused } }
+  /oauth/revoke:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, example: abcdefghijklmnop }
+      responses: { "200": { description: Revoked, or never existed } }
+  /oauth/consent:
+    get:
+      responses: { "200": { description: The consent page }, "303": { description: To sign in } }
+
+  # Published pages, when they have no host of their own.
+  /p/{token}:
+    get:
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string, example: abcdefghijklmnop } }
+      responses: { "200": { description: A published page }, "404": { description: None } }
+  /p/{token}/{page}:
+    get:
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string, example: abcdefghijklmnop } }
+        - { name: page, in: path, required: true, schema: { type: string, format: uuid, example: 0b9e4a3c-5f1d-4c2e-9a7b-3d6f8e1c2a40 } }
+      responses: { "200": { description: A page under it }, "404": { description: None } }
+
+  # Signed in only: each must refuse a request without a token.
+  /api/v1/me:
+    get:
+      responses: { "401": { description: Not signed in } }
+  /api/v1/account:
+    get:
+      responses: { "401": { description: Not signed in } }
+  /api/v1/account/devices:
+    get:
+      responses: { "401": { description: Not signed in } }
+  /api/v1/workspaces:
+    get:
+      responses: { "401": { description: Not signed in } }
+  /api/v1/workspaces/{ws}/members:
+    get:
+      parameters:
+        - { name: ws, in: path, required: true, schema: { type: string, format: uuid, example: 0b9e4a3c-5f1d-4c2e-9a7b-3d6f8e1c2a40 } }
+      responses: { "401": { description: Not signed in } }
+  /api/v1/search:
+    get:
+      parameters:
+        - { name: q, in: query, schema: { type: string, example: notes } }
+      responses: { "401": { description: Not signed in } }
+  /api/v1/agent-tokens:
+    get:
+      responses: { "401": { description: Not signed in } }
+  /api/v1/fonts:
+    get:
+      responses: { "401": { description: Not signed in } }
+  /mcp:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                jsonrpc: { type: string, example: "2.0" }
+                id: { type: integer, example: 1 }
+                method: { type: string, example: tools/list }
+      responses: { "401": { description: Not signed in } }

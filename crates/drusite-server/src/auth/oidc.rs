@@ -529,7 +529,12 @@ fn failure_page(error: &AuthError) -> Response {
             )
         }
     };
-    (status, Html(message_page("Can't sign in", &text))).into_response()
+    (
+        status,
+        super::pages::security_headers(),
+        Html(message_page("Can't sign in", &text)),
+    )
+        .into_response()
 }
 
 #[cfg(test)]

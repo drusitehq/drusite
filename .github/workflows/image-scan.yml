@@ -1,0 +1,95 @@
+name: Image scan
+
+# Trivy on drusite-server's container image: the operating system's packages in it (distroless
+# Debian), and secrets or misconfiguration baked into it. The Rust and npm dependencies are
+# checked from their lock files instead, in CI (cargo deny, cargo audit, npm audit).
+#
+# Called two ways:
+# - by security.yml, weekly, on the published image (`latest`), its results going to code
+#   scanning;
+# - by release.yml, before the image is published, with no image: it builds the image from the
+#   release's commit (amd64, reading image.yml's build cache) and scans that.
+#
+# Either way it fails on a high or critical vulnerability that has a fixed package: rebuilding
+# picks the fix up. Ones Debian hasn't fixed yet are left out, since nothing here can act on
+# them. It needs only `contents: read`, so a caller grants nothing more; the SARIF file is kept
+# as an artifact (trivy-sarif) for the caller to upload.
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: An image to pull and scan. Empty builds drusite-server's image from this commit and scans that.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    name: Trivy (server image)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      IMAGE: ${{ inputs.image || 'drusite-server:scan' }}
+      # Trivy's release, checked against the SHA-256 its release lists.
+      TRIVY_VERSION: 0.76.2
+      TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.image == ''
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: inputs.image == ''
+      # As image.yml builds it, reading (never writing) its amd64 cache.
+      - name: Build the image
+        if: inputs.image == ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          build-args: DRUSITE_COMMIT=${{ github.sha }}
+          load: true
+          tags: drusite-server:scan
+          cache-from: type=gha,scope=image-server-amd64
+      - name: Install Trivy
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "$TRIVY_SHA256  trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" | sha256sum -c -
+          tar -xzf "trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" trivy
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Scan for code scanning (SARIF)
+        run: |
+          trivy image --quiet --scanners vuln,secret,misconfig --ignore-unfixed \
+            --format sarif --output trivy.sarif "$IMAGE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-sarif
+          path: trivy.sarif
+          retention-days: 7
+          if-no-files-found: error
+      - name: High or critical, with a fix
+        run: |
+          set +e
+          trivy image --quiet --scanners vuln,secret --ignore-unfixed --severity HIGH,CRITICAL \
+            --exit-code 1 --format table --output table.txt "$IMAGE"
+          status=$?
+          set -e
+          cat table.txt
+          {
+            echo "### Trivy: \`$IMAGE\`"
+            if [ "$status" = 0 ]; then
+              echo "No high or critical vulnerability with a fix, and no secrets."
+            else
+              echo '```'
+              cat table.txt
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
