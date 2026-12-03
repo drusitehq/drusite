@@ -29,3 +29,6 @@ allow-dependencies-licenses:
   - pkg:cargo/webpki-roots
   - pkg:cargo/webpki-root-certs
   - pkg:cargo/quoted_printable
+  # Actions run in CI and are never part of what Drusite ships, so their licences don't combine
+  # with its code. Each one outside the list above is named here with its licence.
+  - pkg:githubactions/Swatinem/rust-cache # LGPL-3.0

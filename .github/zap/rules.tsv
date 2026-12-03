@@ -5,6 +5,7 @@
 #
 # False positives
 100001	IGNORE	Unexpected Content-Type: the sign-in pages, published pages and their assets are HTML, CSS and JavaScript by design; the API scan expects JSON everywhere.
+10106	IGNORE	HTTP Only Site: the scan reaches the server over plain http://localhost on the runner. A real server is behind a reverse proxy with TLS, and refuses a public_url that isn't https except for localhost.
 #
 # Known and accepted for now (hardening headers, low risk; see docs/security/scanning.md)
 10021	INFO	X-Content-Type-Options missing on JSON API responses (health, version, OAuth metadata). Every HTML, script and style response sets nosniff; JSON is served as application/json.
