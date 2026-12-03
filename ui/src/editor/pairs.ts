@@ -17,10 +17,9 @@
 // - A space straight after a Markdown delimiter's opening takes its closing away, since it can't
 //   be emphasis then: `a = b`, `2 * 3` and `a ** b` stay as typed.
 //
-// It stays out of the way where a pair would get in it: `"`, `(` and `[` at the start of a line
-// (where `" ` and `[] ` make blocks), after or before a letter or digit (`2*3`, `snake_case`), and
-// in code, where only the backtick steps over (to finish inline code). Markdown's delimiters do
-// close at the start of a line; `* ` and ```` ``` ```` still make blocks (see `unpair` and Enter).
+// It stays out of the way where a pair would get in it: after or before a letter or digit (`2*3`,
+// `snake_case`), and in code, where only the backtick steps over (to finish inline code). At the
+// start of a line block shortcuts still work: `* `, `" `, `[] `, ```` ```js ```` and `***`.
 
 import { type Command, type EditorState, Plugin, PluginKey, TextSelection } from "prosemirror-state";
 import type { Mark, MarkType, ResolvedPos } from "prosemirror-model";
@@ -168,14 +167,15 @@ export function pairAction(
   if (/^\s$/.test(c)) {
     if (lineStartClosers(state, " ") > 0) return "unfence";
     const open = before.slice(-1);
-    return NEST.has(open) && inEmptyPair(before, after, open) ? "unpair" : null;
+    // After a Markdown delimiter's opening, and after a `"` that starts the line (`" ` is a quote).
+    const quote = open === '"' && before === '"';
+    return (NEST.has(open) || quote) && inEmptyPair(before, after, open) ? "unpair" : null;
   }
   if (next === c && CLOSERS.has(c) && !(NEST.has(c) && inEmptyPair(before, after, c))) return "step";
   if (!PAIRS[c]) return null;
-  // At the start of a line only Markdown's delimiters close: `" `, `[] ` and `(` make blocks or
-  // start ordinary text there. A space after `*` takes its closer away again, so `* ` is still
-  // a list; Enter after ```` ```js ```` or `***` does the same (see `handleKeyDown`).
-  if (!NEST.has(c) && before.trim() === "") return null;
+  // At the start of a line everything closes. Block shortcuts still work: a space after `*` or
+  // `"` takes its closer away (`* ` is a list, `" ` a quote), `]` steps over to make `[] ` a
+  // to-do, and Enter after ```` ```js ```` or `***` takes the closers away (see `handleKeyDown`).
   // After a letter or digit, or a run of this character that follows one (`snake__`).
   const lead = before.replace(new RegExp(`[${escape(c)}]+$`), "");
   if (WORD.test(lead.slice(-1))) return null;

@@ -62,11 +62,11 @@ Also:
 - with text selected, typing one of them wraps the text;
 - **Backspace** in an empty pair deletes both.
 
+At the start of a line block shortcuts still work: `* ` and `" ` (the space takes the closer
+away), `[] ` and `[ ] ` (typing `]` steps over), and `` ```js `` or `***` then Enter.
+
 It doesn't close anything:
 
-- `"`, `(` or `[` at the start of a line, so `" ` and `[] ` still make blocks (`*`, `` ` `` and
-  the other marks do close there, and `* ` still makes a list: the space takes the closer away,
-  as Enter does after `` ```js `` or `***`);
 - after or before a letter or digit, so `2*3` and `snake_case` stay as typed;
 - in a code block or inline code (except that a backtick steps over the one closing inline code);
 - when a space follows an opening `*`, `_`, `~`, `=` or `` ` ``, which can't start formatting:

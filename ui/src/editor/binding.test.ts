@@ -781,10 +781,6 @@ describe("Auto-closing pairs", () => {
   });
 
   it.each([
-    // The start of a line, where `" ` and `[] ` make blocks.
-    ['"', '"|'],
-    ["[", "[|"],
-    ["(", "(|"],
     // After a letter or digit.
     ["2*3", "2*3|"],
     ["snake_case", "snake_case|"],
@@ -810,7 +806,12 @@ describe("Auto-closing pairs", () => {
     ["**", "**|**"],
     ["`", "`|`"],
     ["```", "```|```"],
-  ])("closes Markdown's delimiters at the start of a line too: %s", async (typed, expected) => {
+    ['"', '"|"'],
+    ['""', '""|'],
+    ["[", "[|]"],
+    ["[]", "[]|"],
+    ["(", "(|)"],
+  ])("closes at the start of a line too: %s", async (typed, expected) => {
     const t = await setup([""]);
     cursorAt(t.editor, 0, 0);
     typeEach(t.editor, typed);
@@ -847,19 +848,20 @@ describe("Auto-closing pairs", () => {
   });
 
   it("still makes blocks at the start of a line", async () => {
-    const t = await setup(["", "", ""]);
-    cursorAt(t.editor, 0, 0);
-    typeEach(t.editor, "* x");
-    expect(withCursor(t)).toBe("x|");
-    cursorAt(t.editor, 1, 0);
-    typeEach(t.editor, '" y');
-    cursorAt(t.editor, 2, 0);
-    typeEach(t.editor, "[] z");
+    const lines = ["* x", '" y', "[ ] z", "[] w", "[x] v", "- [ ] u"];
+    const t = await setup(lines.map(() => ""));
+    for (const [i, line] of lines.entries()) {
+      cursorAt(t.editor, i, 0);
+      typeEach(t.editor, line);
+    }
     await agree(t);
-    expect(norm(shown(t.editor)).map((b) => [b.kind.type, b.text])).toEqual([
-      ["bulleted", "x"],
-      ["quote", "y"],
-      ["todo", "z"],
+    expect(norm(shown(t.editor)).map((b) => [b.kind, b.text])).toEqual([
+      [{ type: "bulleted" }, "x"],
+      [{ type: "quote" }, "y"],
+      [{ type: "todo", checked: false }, "z"],
+      [{ type: "todo", checked: false }, "w"],
+      [{ type: "todo", checked: true }, "v"],
+      [{ type: "todo", checked: false }, "u"],
     ]);
   });
 
