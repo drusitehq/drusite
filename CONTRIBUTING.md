@@ -23,8 +23,8 @@ cargo xtask docs --check
 (cd ui && npm ci && npm run build && npm run check && npm test)
 ```
 
-On a pull request, rustfmt, clippy on Linux and the UI's type check come first, so most mistakes
-show within a few minutes. The UI's and the web app's browser tests run in Chromium, WebKit and
+On a pull request, rustfmt and the UI's type check come first, and each system lints before it
+tests, so most mistakes show within a few minutes. The UI's and the web app's browser tests run in Chromium, WebKit and
 Firefox (`npm run test:browser`, and `npm run test:web` after `npm run wasm`). A pull request that
 changes only the docs skips the builds and the browsers, but still checks the docs against the
 code; one that changes only `ui/` skips the server's, the self-hosted AI's and the simulation's
