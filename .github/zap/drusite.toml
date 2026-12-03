@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The server OWASP ZAP scans (security.yml, the `dast` job): PostgreSQL and the S3 store as in
+# CI's server tests, with every sign-in method that needs nothing outside it turned on, so
+# their routes exist to be scanned. The database URL and the master key come from the
+# environment (DRUSITE__DATABASE__URL, DRUSITE_MASTER_KEY); both are throwaway, made for the run.
+
+public_url = "http://localhost:8080"
+
+[server]
+listen = "127.0.0.1:8080"
+
+[storage]
+endpoint = "http://localhost:7070"
+bucket = "drusite"
+access_key_id = "testkey"
+secret_access_key = "testsecret"
+
+[keys]
+source = "env"
+
+[auth]
+self_signup = true
+
+[auth.passkeys]
+enabled = true
+
+[auth.password]
+enabled = true
+
+[telemetry]
+log_format = "json"

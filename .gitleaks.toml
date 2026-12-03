@@ -1,0 +1,19 @@
+# gitleaks: secrets in the history. Every rule gitleaks ships with applies (security.yml, the
+# `secrets` job). An exception is one file, for the one rule it trips, with the reason: a real
+# secret found here is revoked and removed, never added to this list.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = """The end-to-end encryption format's golden vectors, made by \
+crates/drusite-e2ee/tests/vectors.rs from fixed test seeds so every platform can check it \
+produces the same bytes. Their hex keys look like API keys; none protects anything."""
+targetRules = ["generic-api-key"]
+paths = ['''^crates/drusite-e2ee/vectors/v1\.txt$''']
+
+[[allowlists]]
+description = """A throwaway TLS key for pages.localhost, for the publish tests' built-in TLS \
+(crates/drusite-server/tests/fixtures/README.md). Its CA's key was discarded; it's valid nowhere."""
+targetRules = ["private-key"]
+paths = ['''^crates/drusite-server/tests/fixtures/test-tls-key\.pem$''']

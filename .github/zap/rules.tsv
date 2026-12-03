@@ -1,0 +1,12 @@
+# OWASP ZAP rule configuration for security.yml's `dast` job: <rule id><TAB><level><TAB><why>.
+# A rule not listed is WARN, and any WARN or FAIL fails the scan, so a new finding is seen.
+# IGNORE is only for false positives; INFO keeps a known, accepted finding in the report
+# without failing it. Each line says why. Remove a line when its finding is fixed.
+#
+# False positives
+100001	IGNORE	Unexpected Content-Type: the sign-in pages, published pages and their assets are HTML, CSS and JavaScript by design; the API scan expects JSON everywhere.
+#
+# Known and accepted for now (hardening headers, low risk; see docs/security/scanning.md)
+10021	INFO	X-Content-Type-Options missing on JSON API responses (health, version, OAuth metadata). Every HTML, script and style response sets nosniff; JSON is served as application/json.
+10063	INFO	Permissions-Policy not set on the sign-in pages. They use no browser features; their CSP already limits what can run.
+90004	INFO	Cross-Origin-Embedder/Opener/Resource-Policy not set on the sign-in pages and JSON API. The pages deny framing (CSP frame-ancestors, X-Frame-Options); the API needs a token.

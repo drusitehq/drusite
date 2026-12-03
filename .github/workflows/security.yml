@@ -1,0 +1,318 @@
+name: Security
+
+# Security analysis, beside CI's supply-chain checks (cargo deny, cargo vet, cargo audit, npm
+# audit, in ci.yml). What runs when, and where the results go, is in docs/security/scanning.md.
+#
+# Every pull request, and every push to main:
+# - CodeQL (static analysis) of the Rust, the TypeScript and JavaScript, and the workflows;
+# - zizmor on the workflows;
+# - on pull requests only: gitleaks on the pull request's commits, and dependency review.
+# Weekly, and when started by hand (and on a pull request that changes them):
+# - an OWASP ZAP scan of a running server (DAST);
+# - Trivy on the published server image;
+# - OpenSSF Scorecard;
+# - and gitleaks on the whole history.
+#
+# Results that GitHub can show go to the Security tab's code scanning (SARIF). Actions are
+# pinned to a full commit SHA, images to a digest, downloaded tools to a SHA-256. Nothing here
+# needs a secret beyond the GITHUB_TOKEN. (No top-level env or write permissions: Scorecard
+# refuses to publish results from a workflow with either.)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    # Mondays, 04:23 UTC.
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Whether this run includes the weekly scans: always on a schedule or by hand; on a pull
+  # request only when it changes them, so a change to a scan is tried before it merges.
+  scope:
+    name: which scans
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      weekly: ${{ steps.scope.outputs.weekly }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          case "$EVENT" in
+            schedule|workflow_dispatch) weekly=true ;;
+            pull_request)
+              git diff --name-only "$BASE...$HEAD" > "$RUNNER_TEMP/changed"
+              if grep -qE '^(\.github/workflows/(security|image-scan)\.yml|\.github/zap/)' "$RUNNER_TEMP/changed"; then
+                weekly=true
+              else
+                weekly=false
+              fi ;;
+            *) weekly=false ;;
+          esac
+          echo "weekly=$weekly" >> "$GITHUB_OUTPUT"
+          echo "Weekly scans: $weekly" >> "$GITHUB_STEP_SUMMARY"
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # CodeQL reads all three from source, without building them: Rust's only mode is
+        # `none` (it expands macros itself), and JavaScript and Actions need no build.
+        language: [rust, javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          # The default queries plus the security ones of lower precision.
+          queries: security-extended
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+
+  zizmor:
+    name: zizmor (workflows)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Uploads its SARIF to code scanning itself.
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.33.1
+
+  secrets:
+    name: gitleaks (secrets)
+    needs: scope
+    # A pull request's own commits; the whole history weekly. (Pushes to main come through pull
+    # requests, already scanned.)
+    if: github.event_name == 'pull_request' || needs.scope.outputs.weekly == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "$GITLEAKS_SHA256  gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | sha256sum -c -
+          tar -xzf "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # The allowlist is main's (the base branch's), so a pull request can't allow its own
+      # finding: a change to .gitleaks.toml applies once it's reviewed and merged. Findings are
+      # redacted: the log shows the file, commit and rule, never the value.
+      - name: Scan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          config="$RUNNER_TEMP/gitleaks.toml"
+          git show "$BASE:.gitleaks.toml" > "$config" 2>/dev/null ||
+            printf '[extend]\nuseDefault = true\n' > "$config"
+          if [ "$EVENT" = pull_request ]; then
+            echo "Scanning the commits in $BASE..$HEAD"
+            gitleaks git --redact --no-banner --verbose --config "$config" \
+              --log-opts="$BASE..$HEAD" .
+          else
+            gitleaks git --redact --no-banner --config "$config" .
+          fi
+
+  dependency-review:
+    name: dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Fails on a high or critical vulnerability, or a licence that doesn't combine with
+      # AGPL-3.0, in a dependency the pull request adds or changes. The rules are in the file.
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          config-file: ./.github/dependency-review-config.yml
+
+  image:
+    name: server image
+    needs: scope
+    if: needs.scope.outputs.weekly == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/image-scan.yml
+    with:
+      image: ghcr.io/${{ github.repository_owner }}/drusite-server:latest
+
+  image-results:
+    name: server image results
+    needs: image
+    # Its results, also when it found something (and so failed).
+    if: ${{ !cancelled() && needs.image.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trivy-sarif
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-server-image
+
+  dast:
+    name: ZAP (DAST)
+    needs: scope
+    if: needs.scope.outputs.weekly == 'true'
+    # A real server, as CI's server tests run one: PostgreSQL 16 with pgvector, an S3 store
+    # (versitygw), its config in .github/zap/drusite.toml. ZAP's API scan sends requests to the
+    # routes in .github/zap/openapi.yaml, passively and actively, as someone not signed in. Any
+    # finding fails the run, except those .github/zap/rules.tsv accepts, each with its reason.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build the server
+        run: cargo build --locked --package drusite-server
+      # An ordinary role: the server refuses one that row-level security doesn't apply to.
+      - name: Start the S3 store, and make the database
+        run: |
+          mkdir -p "$RUNNER_TEMP/s3/drusite"
+          docker run -d --name s3 -p 7070:7070 -v "$RUNNER_TEMP/s3:/data" \
+            versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5 \
+            --access testkey --secret testsecret posix /data
+          psql -v ON_ERROR_STOP=1 postgres://postgres:postgres@localhost:5432/postgres <<'SQL'
+          CREATE ROLE drusite LOGIN PASSWORD 'drusite';
+          CREATE DATABASE drusite OWNER drusite;
+          \connect drusite
+          CREATE EXTENSION vector;
+          SQL
+      - name: Start the server
+        env:
+          DRUSITE_CONFIG: .github/zap/drusite.toml
+          DRUSITE__DATABASE__URL: postgres://drusite:drusite@localhost:5432/drusite
+        run: |
+          # A throwaway master key, made for this run.
+          DRUSITE_MASTER_KEY=$(target/debug/drusite-server keys generate)
+          echo "::add-mask::$DRUSITE_MASTER_KEY"
+          export DRUSITE_MASTER_KEY
+          nohup target/debug/drusite-server serve > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 60); do curl -sf http://localhost:8080/readyz >/dev/null && break; sleep 1; done
+          curl -sf http://localhost:8080/readyz
+      - name: Scan
+        run: |
+          mkdir -p "$RUNNER_TEMP/zap"
+          cp .github/zap/openapi.yaml .github/zap/rules.tsv "$RUNNER_TEMP/zap/"
+          # ZAP runs as its own user, which writes its reports here.
+          chmod -R a+rwX "$RUNNER_TEMP/zap"
+          set +e
+          docker run --rm --network host -v "$RUNNER_TEMP/zap:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
+            zap-api-scan.py -t openapi.yaml -f openapi -c rules.tsv \
+            -r report.html -w report.md -J report.json
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/zap/report.md" >> "$GITHUB_STEP_SUMMARY" || true
+          # 0: nothing; 1: a FAIL; 2: a WARN (a finding not accepted in rules.tsv); 3: ZAP failed.
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: zap-report
+          path: |
+            ${{ runner.temp }}/zap/report.*
+            ${{ runner.temp }}/server.log
+          retention-days: 30
+          if-no-files-found: warn
+
+  scorecard:
+    name: OpenSSF Scorecard
+    needs: scope
+    if: needs.scope.outputs.weekly == 'true'
+    # Scorecard publishes only from main, from a job of nothing but approved actions, with no
+    # env of its own and no services; it rates the repository's practices (pinning, branch
+    # protection, tokens' permissions, and so on). Its results go to code scanning, and to
+    # api.scorecard.dev for the badge.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      # Signs the results it publishes.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: scorecard.sarif
+          results_format: sarif
+          publish_results: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scorecard-sarif
+          path: scorecard.sarif
+          retention-days: 7
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        if: github.event_name != 'pull_request'
+        with:
+          sarif_file: scorecard.sarif
+          category: scorecard
