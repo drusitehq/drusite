@@ -10,7 +10,8 @@
 //! `drusite-server/tests/sync.rs`; a simulated network can't host them.)
 //!
 //! The chaos, all driven by the seed:
-//! - connections broken at random, and partitions between a device and the server;
+//! - connections broken at random (turmoil's link failures, which lose what's in flight), and
+//!   partitions between a device and the server;
 //! - latency that varies per message, so devices' messages interleave in every order;
 //! - duplicated frames, both ways;
 //! - devices crashed and restarted from their stores, and the server crashed and restarted;
@@ -970,8 +971,14 @@ fn run_seed(seed: u64) {
 
     // Heal everything and stop editing; then everyone must agree and have everything.
     *shared.editing.lock().unwrap() = false;
-    for i in partitioned.drain() {
-        sim.repair(names[i].as_str(), "server");
+    // Healing includes turmoil's own random link failures. They break a link on any message and
+    // throw away what's in flight, and its TCP never sends a lost segment again: the connection
+    // just stalls until a device gives up on it. Left on, a device with a long sync to do (every
+    // document to subscribe again, then its edits to push) loses nearly every session to one,
+    // and can still be trying when the settling time runs out.
+    sim.set_fail_rate(0.0);
+    for name in &names {
+        sim.repair(name.as_str(), "server");
     }
     for (i, _) in crashed.drain(..) {
         sim.bounce(names[i].as_str());
