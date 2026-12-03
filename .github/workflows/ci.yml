@@ -1,14 +1,17 @@
 name: CI
 
-# Runs on pull requests into main, the only way changes reach it (main is protected). The push
-# that merges one runs only the Windows builds, to save their Rust cache on main: a pull request's
-# own cache can't be read by any other pull request, but main's can, and on Windows a warm cache
-# turns a 30-minute build into a few minutes.
+# Runs on pull requests into main, the only way changes reach it (main is protected), and again
+# on the push that merges one: that run saves the caches every pull request starts from (a pull
+# request's own cache can't be read by any other pull request, but main's can, so pull requests
+# save none and leave the repository's 10 GB to main's). The performance budgets run only there,
+# weekly, and by hand: they take 15 to 35 minutes and gate nothing a pull request changes alone.
 on:
   pull_request:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    - cron: "23 4 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -22,14 +25,65 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   RUSTFLAGS: -D warnings
+  # Line tables keep a failing test's file and line in its backtrace, at a fraction of the size of
+  # full debugging data: smaller caches, and much quicker links (Windows writes a PDB per binary).
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 # The toolchain comes from rust-toolchain.toml; rustup on the runners installs it on first use.
-# Third-party actions are pinned to a full commit SHA.
+# Third-party actions are pinned to a full commit SHA, and images to a digest.
+#
+# The branch protection requires one check, `CI passed`, at the end: it fails if any job failed
+# and accepts a skipped one, so a pull request skips what its changes can't break (see
+# `changes`) without leaving a required check waiting forever.
 
 jobs:
+  # What a pull request touches. Docs alone skip the builds and the browsers, but not the docs'
+  # own check against the code (the server job runs crates/drusite-server/tests/docs.rs, which
+  # reads every page in docs/), and docs/SUMMARY.md is read by the core's tests. The UI alone
+  # skips the server, the self-hosted AI and the simulation; it runs everything else, since the
+  # desktop app embeds the UI and the UI's types come from the Rust core. Any other change runs
+  # everything, and so does every run that isn't a pull request.
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' || steps.filter.outputs.summary == 'true' }}
+      rust: ${{ github.event_name != 'pull_request' || steps.filter.outputs.rust == 'true' }}
+      docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.docs == 'true' }}
+    steps:
+      - id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          # A file counts only if it matches every pattern: everything, less the exclusions.
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '**'
+              - '!docs/**'
+              - '!docs-site/**'
+              - '!design/**'
+              - '!*.md'
+              - '!LICENSE'
+              - '!DCO'
+            summary:
+              - 'docs/SUMMARY.md'
+            rust:
+              - '**'
+              - '!docs/**'
+              - '!docs-site/**'
+              - '!design/**'
+              - '!*.md'
+              - '!LICENSE'
+              - '!DCO'
+              - '!ui/**'
+            docs:
+              - 'docs/**'
+
   fmt:
     name: rustfmt
-    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,10 +93,35 @@ jobs:
       - name: The versions agree
         run: .github/scripts/version.sh
 
+  # Clippy on Linux on its own, so a lint fails within minutes instead of after the slowest
+  # test run. (macOS and Windows lint with their tests, for their own cfgs.) It needs no built UI:
+  # the app only has to find the folder it embeds, and its contents don't change what clippy sees.
+  clippy:
+    name: clippy (Linux)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install Tauri's Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libasound2-dev
+      - name: A stand-in for the built UI
+        run: mkdir -p ui/dist && echo '<!doctype html><title>Drusite</title>' > ui/dist/index.html
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
   # The UI, built once: the desktop app embeds it, so every job that compiles drusite-app needs
   # it, and it's the same on every OS. They download this instead of each building their own.
   ui-build:
     name: build the UI once
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,15 +145,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # On the push to main, Windows only: see `on:` above.
-        os: ${{ fromJSON(github.event_name == 'push' && '["windows-latest"]' || '["macos-latest","ubuntu-latest","windows-latest"]') }}
+        os: [macos-latest, ubuntu-latest, windows-latest]
         include:
           # The server ships only as a Linux image: it's built and tested on Linux (here and in
           # the server job) and macOS, not on Windows, where its dependencies (aws-lc, sqlx,
           # cedar, webauthn, OpenTelemetry: ~180 crates) were a third of the build.
           - os: windows-latest
             packages: --workspace --exclude drusite-server
-    needs: ui-build
+    needs: [changes, ui-build]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     env:
       PACKAGES: ${{ matrix.packages || '--workspace' }}
@@ -82,17 +161,35 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Windows links a large PDB for every test binary; line tables keep a failing test's file and
-      # line in its backtrace at a fraction of the size, which also keeps the cache small.
-      - name: Smaller debugging data (Windows)
+      # Before the Dev Drive moves CARGO_HOME, so it lands in the cargo bin that's on the PATH.
+      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+        with:
+          tool: cargo-nextest@0.9.152
+      # Windows Defender scans every file a build writes on NTFS; a Dev Drive (ReFS, trusted, so
+      # unfiltered) doesn't, which is most of what made Windows the slowest build. Cargo's home and
+      # the target folder go on it; it's mounted beside the checkout so the cache below can name
+      # the target folder by a relative path. The runner is thrown away after the job.
+      - name: A Dev Drive for the build (Windows)
+        if: runner.os == 'Windows'
+        uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
+        with:
+          drive-size: 20GB
+          mount-path: ../dev
+          trusted-dev-drive: true
+          env-mapping: |
+            CARGO_HOME,{{ DEV_DRIVE }}\cargo
+            CARGO_TARGET_DIR,{{ DEV_DRIVE }}\target
+      # The toolchain's own lld links the many test binaries much faster than MSVC's link.exe.
+      - name: A faster linker (Windows)
         if: runner.os == 'Windows'
         shell: bash
-        run: echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only" >> "$GITHUB_ENV"
-      # Windows saves its cache only from main, which every pull request can restore; a pull
-      # request's own copy (2 GB+) only pushed others out of the repository's 10 GB.
+        run: echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe" >> "$GITHUB_ENV"
+      # Linux's cache is also the server's and the self-hosted AI's, which build the same crates.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ runner.os != 'Windows' || github.ref == 'refs/heads/main' }}
+          shared-key: check
+          workspaces: ${{ runner.os == 'Windows' && '. -> ../dev/target' || '.' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The app embeds the built UI, so it has to exist before anything compiles drusite-app.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -103,8 +200,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libasound2-dev xvfb dbus-x11 gnome-keyring
-      - run: cargo clippy ${{ env.PACKAGES }} --all-targets --locked -- -D warnings
-      - run: cargo test ${{ env.PACKAGES }} --locked
+      # Linux's clippy is its own job, above, so it reports first.
+      - if: runner.os != 'Linux'
+        run: cargo clippy ${{ env.PACKAGES }} --all-targets --locked -- -D warnings
+      # nextest runs every test binary at once rather than one after another, each test in its own
+      # process, and reports every failure rather than stopping at the first failing binary.
+      - run: cargo nextest run ${{ env.PACKAGES }} --locked --no-fail-fast
+      # nextest doesn't run doc tests. They're the same on every OS, so once, on Linux.
+      - name: Doc tests
+        if: runner.os == 'Linux'
+        run: cargo test $PACKAGES --doc --locked
       # The key store, with what the tests above compiled: Windows keeps the key in the Credential
       # Manager; Linux in GNOME Keyring through the Secret Service, in a D-Bus session. Without a
       # keyring, the error says what to install. (macOS's Keychain would prompt on a runner.)
@@ -133,10 +238,12 @@ jobs:
 
   server:
     name: server on PostgreSQL 16
-    if: github.event_name != 'push'
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.docs == 'true'
     # Once, on the oldest PostgreSQL Drusite supports (newer releases keep what it relies on),
     # with pgvector, plus an S3-compatible store (versitygw) and a KMS (OpenBao Transit). Images
-    # are pinned by digest.
+    # are pinned by digest. Its tests include the docs' check against the code, so a pull request
+    # that changes only the docs runs this too.
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -160,7 +267,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+        with:
+          tool: cargo-nextest@0.9.152
+      # Linux's clippy-and-tests cache: the same crates, so only the server's own are compiled.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: check
+          save-if: false
       - name: Start the S3 store and the KMS
         run: |
           mkdir -p "$RUNNER_TEMP/s3/drusite"
@@ -173,11 +287,13 @@ jobs:
           for _ in $(seq 30); do curl -sf http://localhost:8200/v1/sys/health >/dev/null && break; sleep 1; done
           curl -sf -H "X-Vault-Token: dev-root" -X POST -d '{"type":"transit"}' http://localhost:8200/v1/sys/mounts/transit
           curl -sf -H "X-Vault-Token: dev-root" -X POST -d '{"type":"chacha20-poly1305"}' http://localhost:8200/v1/transit/keys/drusite
-      - run: cargo test --package drusite-server --locked
+      # Each test makes its own database, so they run in parallel processes as well as threads.
+      - run: cargo nextest run --package drusite-server --locked --no-fail-fast
 
   self-hosted-ai:
     name: self-hosted AI
-    if: github.event_name != 'push'
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     # The self-hosted path for real: a Whisper server (Speaches, faster-whisper's tiny model)
     # and a chat model (Ollama, a small Qwen), both through the OpenAI-compatible connector. A
     # clip is spoken by espeak-ng here, then listed, checked, transcribed and summarised.
@@ -192,7 +308,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # As in the server job: Linux's clippy-and-tests cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: check
+          save-if: false
       - name: Start the models
         run: |
           docker run -d --name whisper -p 8000:8000 \
@@ -212,7 +332,8 @@ jobs:
 
   simulation:
     name: sync simulation
-    if: github.event_name != 'push'
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     # Real cores through network chaos in turmoil; every edit must survive (see
     # crates/drusite-core/tests/simulation.rs). Too slow for the ordinary test run, so it's
     # ignored there and runs here. The stores go to RAM: each core's SQLCipher store syncs every
@@ -227,15 +348,19 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --package drusite-core --test simulation --release --locked -- --ignored --nocapture
 
   budgets:
     name: performance budgets (${{ matrix.os }})
+    # Not on pull requests (see `on:` above). Its release builds save no cache: three of them
+    # would push the caches pull requests wait on out of the repository's 10 GB.
+    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
-        # On the push to main, Windows only: see `on:` above.
-        os: ${{ fromJSON(github.event_name == 'push' && '["windows-latest"]' || '["macos-latest","ubuntu-latest","windows-latest"]') }}
+        os: [macos-latest, ubuntu-latest, windows-latest]
     needs: ui-build
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -246,10 +371,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # As in the check job: Windows saves its cache only from main.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ runner.os != 'Windows' || github.ref == 'refs/heads/main' }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ui-dist
@@ -284,15 +405,19 @@ jobs:
 
   wasm:
     name: the core as WebAssembly
-    if: github.event_name != 'push'
-    # The browser version: the core and its adapter built for wasm32 (clippy too), and the
-    # JavaScript glue the web app loads it with, for the jobs below.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    # The browser version: the core and its adapter built for wasm32, and the JavaScript glue the
+    # web app loads it with, for the jobs below. Only the build: the web app's whole chain waits
+    # on it, so its lint and tests are a job of their own beside it.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # SQLCipher is C: clang compiles it for wasm32, and llvm-ar archives it so the linker can
       # find its symbols (the system ar can't index wasm objects).
       - name: Install wasm-bindgen and llvm-ar
@@ -300,16 +425,6 @@ jobs:
           rustup component add llvm-tools
           version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/version = |"/, ""); print; exit }' Cargo.lock)
           cargo install wasm-bindgen-cli --version "$version" --locked
-      - name: Clippy for wasm32
-        run: |
-          export AR_wasm32_unknown_unknown="$(find "$(rustc --print sysroot)/lib/rustlib" -name llvm-ar -type f | head -1)"
-          cargo clippy --package drusite-wasm --package drusite-core --package drusite-proto --package drusite-e2ee --target wasm32-unknown-unknown --locked -- -D warnings
-      # The encryption formats' golden vectors, as wasm: the same bytes as on macOS, Linux and
-      # Windows, or the browser and the apps couldn't read each other.
-      - name: Encryption vectors as wasm
-        env:
-          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
-        run: cargo test --package drusite-e2ee --target wasm32-unknown-unknown --locked
       - name: Build
         working-directory: ui
         run: scripts/wasm.sh
@@ -320,16 +435,44 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
-  ui:
-    name: UI types and tests
-    needs: wasm
+  wasm-checks:
+    name: the core's checks as WebAssembly
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # (That the TypeScript types match the Rust Core API is checked with clippy and the tests,
-      # on Linux, where xtask is already built.)
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install wasm-bindgen and llvm-ar
+        run: |
+          rustup component add llvm-tools
+          version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/version = |"/, ""); print; exit }' Cargo.lock)
+          cargo install wasm-bindgen-cli --version "$version" --locked
+          echo "AR_wasm32_unknown_unknown=$(find "$(rustc --print sysroot)/lib/rustlib" -name llvm-ar -type f | head -1)" >> "$GITHUB_ENV"
+      - name: Clippy for wasm32
+        run: cargo clippy --package drusite-wasm --package drusite-core --package drusite-proto --package drusite-e2ee --target wasm32-unknown-unknown --locked -- -D warnings
+      # The encryption formats' golden vectors, as wasm: the same bytes as on macOS, Linux and
+      # Windows, or the browser and the apps couldn't read each other.
+      - name: Encryption vectors as wasm
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
+        run: cargo test --package drusite-e2ee --target wasm32-unknown-unknown --locked
+
+  ui:
+    name: UI types and tests
+    needs: [changes, wasm]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # (That the TypeScript types match the Rust Core API is checked with the tests on Linux,
+      # where xtask is already built.)
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
@@ -344,30 +487,55 @@ jobs:
           npm ci --no-fund
           npm run check
           npm test
-      # The editor in real WebKit (the Mac app's engine) and Chromium, on the in-memory core.
-      - name: Install the test browsers
+      - name: npm audit
         working-directory: ui
-        run: npx playwright install --with-deps chromium webkit
+        run: npm audit --audit-level=low
+
+  # The browser jobs run in Playwright's own image, at the version ui/package-lock.json pins, with
+  # its browsers and their system libraries in place: installing them on the runner took from
+  # half a minute to 25, waiting on the distribution's mirrors. Chromium needs the host's shared
+  # memory; Firefox won't run as root in another user's home, so the runner's user.
+  ui-browser:
+    name: the UI in ${{ matrix.browser }}
+    # The editor in real WebKit (the Mac app's engine) and Chromium, on the in-memory core: the
+    # desktop build, which needs no WebAssembly, so these start at once.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      options: --user 1001 --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
       - name: Browser tests
         working-directory: ui
-        run: npm run test:browser
+        run: |
+          npm ci --no-fund
+          npm run test:browser -- --project ${{ matrix.browser }}
       # A failing test's trace (each step, with the page at that moment), to see where it stopped.
       - name: Keep the failed tests' traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: browser-test-traces
+          name: browser-test-traces-${{ matrix.browser }}
           path: ui/test-results/
           retention-days: 7
-      - name: npm audit
-        working-directory: ui
-        run: npm audit --audit-level=low
 
   web-build:
     name: build the web app once
     # The browser version as served, with its download budget checked, and the same build with
     # the tests' hooks, which every browser below serves instead of building its own.
-    needs: wasm
+    needs: [changes, wasm]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -398,13 +566,18 @@ jobs:
   web:
     name: the web app (${{ matrix.browser }})
     # The UI's specs and the browser version's own, against the real WebAssembly core, in each
-    # engine, on the one test build. Chromium also checks the tab's memory budget.
-    needs: web-build
+    # engine, on the one test build. Chromium also checks the tab's memory budget. In
+    # Playwright's image, as above.
+    needs: [changes, web-build]
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, webkit, firefox]
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      options: --user 1001 --ipc=host
     env:
       DRUSITE_WEB_BUILT: "1"
     steps:
@@ -418,18 +591,16 @@ jobs:
         with:
           name: web-test-build
           path: ui/dist-web/
-      - name: Install the test browser
+      - name: Browser tests on the WebAssembly core
         working-directory: ui
         run: |
           npm ci --no-fund
-          npx playwright install --with-deps ${{ matrix.browser }}
-      - name: Browser tests on the WebAssembly core
-        working-directory: ui
-        run: npm run test:web -- --project ${{ matrix.browser }}
+          npm run test:web -- --project ${{ matrix.browser }}
 
   supply-chain:
     name: supply chain
-    if: github.event_name != 'push'
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -444,3 +615,38 @@ jobs:
         run: cargo vet --locked
       - name: cargo audit
         run: cargo audit
+
+  # The one check the branch protection requires. A job that failed or was cancelled fails it; one
+  # skipped because the pull request's changes can't affect it doesn't.
+  passed:
+    name: CI passed
+    if: always()
+    needs:
+      - changes
+      - fmt
+      - clippy
+      - ui-build
+      - check
+      - server
+      - self-hosted-ai
+      - simulation
+      - budgets
+      - wasm
+      - wasm-checks
+      - ui
+      - ui-browser
+      - web-build
+      - web
+      - supply-chain
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed=$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"' <<<"$NEEDS")
+          if [[ -n "$failed" ]]; then
+            echo "$failed"
+            exit 1
+          fi
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
