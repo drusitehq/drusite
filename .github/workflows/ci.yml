@@ -107,7 +107,7 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true
       - name: Install Tauri's Linux dependencies
         run: |
           sudo apt-get update
@@ -189,7 +189,7 @@ jobs:
         with:
           shared-key: check
           workspaces: ${{ runner.os == 'Windows' && '. -> ../dev/target' || '.' }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true
       # The app embeds the built UI, so it has to exist before anything compiles drusite-app.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -349,7 +349,7 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true
       - run: cargo test --package drusite-core --test simulation --release --locked -- --ignored --nocapture
 
   budgets:
@@ -417,7 +417,7 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true
       # SQLCipher is C: clang compiles it for wasm32, and llvm-ar archives it so the linker can
       # find its symbols (the system ar can't index wasm objects).
       - name: Install wasm-bindgen and llvm-ar
@@ -446,7 +446,7 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true
       - name: Install wasm-bindgen and llvm-ar
         run: |
           rustup component add llvm-tools
