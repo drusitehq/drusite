@@ -179,7 +179,7 @@ jobs:
     if: needs.scope.outputs.weekly == 'true'
     permissions:
       contents: read
-    uses: ./.github/workflows/image-scan.yml
+    uses: $/.github/workflows/image-scan.yml
     with:
       image: ghcr.io/${{ github.repository_owner }}/drusite-server:latest
 
