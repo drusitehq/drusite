@@ -46,7 +46,7 @@ export type InstalledFont = {
 export type FontsOverview = {
   choices: FontChoices;
   fonts: InstalledFont[];
-  limits: { maxBytes: number; maxFonts: number };
+  limits: { maxBytes: number };
 };
 
 const EMOJI = `"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"`;

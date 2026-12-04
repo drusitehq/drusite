@@ -39,7 +39,7 @@ fonts already on your device, so they look a little different on each system.
 ## Installing fonts
 
 Choose **Install a font…** and pick one or more font files: `.woff2`, `.woff`, `.ttf` or `.otf`,
-up to 10 MB each, 40 files in an account. A font's family is the name the font gives itself, so a
+up to 10 MB each, as many as you like. A font's family is the name the font gives itself, so a
 family's regular, bold and italic files show as one choice; install each of them for bold and
 italic text to look right. Without them, the browser draws bold and italic from the regular file.
 

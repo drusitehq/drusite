@@ -100,7 +100,7 @@ export class MemoryServer {
     const b = (body ?? {}) as Record<string, unknown>;
     const view = ({ data: _, ...f }: (typeof this.installedFonts)[number]) => f;
     if (method === "GET" && route === "") {
-      return { choices: this.fontChoicesView(), fonts: this.installedFonts.map(view), limits: { maxBytes: 10 * 1024 * 1024, maxFonts: 40 } };
+      return { choices: this.fontChoicesView(), fonts: this.installedFonts.map(view), limits: { maxBytes: 10 * 1024 * 1024 } };
     }
     if (method === "PUT" && route === "/choices") {
       // By area, or as a 1.3.3 app sends them (`body`, `heading`, `code`), as the server takes them.
