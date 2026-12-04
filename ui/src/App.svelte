@@ -37,6 +37,7 @@
   import { session as recording } from "./lib/meeting/session.svelte";
   import type { NewMeeting } from "./editor/slash";
   import Icon from "./lib/ui/Icon.svelte";
+  import { windowShrunk } from "./lib/ui/keyboard";
   import Menu, { type MenuItem } from "./lib/ui/Menu.svelte";
   import RightPanel from "./lib/ui/RightPanel.svelte";
 
@@ -216,12 +217,10 @@
    */
   let writing = $state(false);
   const touch = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-  let tallest = window.innerHeight;
   function keyboardUp(): boolean {
     const vv = window.visualViewport;
     // iOS shrinks only the visual viewport; Android shrinks the window.
-    tallest = Math.max(tallest, window.innerHeight);
-    return (vv ? window.innerHeight - vv.height > 120 : false) || window.innerHeight < tallest - 120;
+    return (vv ? window.innerHeight - vv.height > 120 : false) || windowShrunk();
   }
   function focusChanged() {
     // After focusout the new focus isn't set yet; look once it is.
@@ -247,8 +246,21 @@
     const vv = window.visualViewport;
     if (!vv) return;
     const cover = () => {
-      const px = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      // The root's client height, as fixed elements are placed in: iOS's innerHeight can be a
+      // little shorter (see PhoneToolbar.svelte).
+      const px = Math.max(0, Math.round(document.documentElement.clientHeight - vv.height - vv.offsetTop));
       document.documentElement.style.setProperty("--keyboard-cover", `${px}px`);
+      // How far iOS has moved what's visible down the window to show a field above its
+      // keyboard: the phone's top bar follows (`--vv-top`, shell.css), so it stays in view
+      // rather than going up under the status bar.
+      document.documentElement.style.setProperty("--vv-top", `${Math.max(0, Math.round(vv.offsetTop))}px`);
+      // Full-screen sheets (Settings, on a phone) take what's visible, so their header stays
+      // under the status bar and the field being typed in stays above the keyboard.
+      document.documentElement.style.setProperty("--vv-height", `${Math.round(vv.height)}px`);
+      const typing = document.activeElement;
+      if (typing instanceof HTMLElement && typing.closest(".modal") && typing.matches("input, textarea, select")) {
+        requestAnimationFrame(() => typing.scrollIntoView({ block: "nearest" }));
+      }
     };
     cover();
     vv.addEventListener("resize", cover);
@@ -257,6 +269,8 @@
       vv.removeEventListener("resize", cover);
       vv.removeEventListener("scroll", cover);
       document.documentElement.style.removeProperty("--keyboard-cover");
+      document.documentElement.style.removeProperty("--vv-top");
+      document.documentElement.style.removeProperty("--vv-height");
     };
   });
 

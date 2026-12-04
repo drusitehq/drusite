@@ -23,10 +23,16 @@
   cursor: text;
 }
 
+/* A textarea, so a long title wraps (ui/autosize.ts keeps it as tall as its lines). */
 .page-title {
+  display: block;
   width: 100%;
+  min-height: 0;
   border: 0;
   outline: none;
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   background: none;
   color: var(--text);
   font: var(--weight-bold) var(--text-title) / 1.2 var(--font-page);
@@ -231,6 +237,7 @@
   outline: none;
   resize: none;
   overflow: hidden;
+  overflow-wrap: anywhere;
   background: none;
   color: var(--text-2);
   font: var(--text-base) / var(--leading-ui) var(--font-page);
@@ -1006,12 +1013,15 @@
 }
 
 .backlink-title {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-weight: var(--weight-medium);
 }
 
 .backlink-text {
-  min-width: 0;
+  flex: 1 1 0;
+  min-width: 4em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

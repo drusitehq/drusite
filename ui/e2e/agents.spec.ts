@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Agents in Settings, on the in-memory core: connecting one on this computer shows its token
-// once, it's listed with what it may do, and it can be disconnected.
+// once, it's listed with what it may do, and it can be disconnected. The form to connect one
+// shows only after its button, as adding an AI provider does.
 
 import { expect, test } from "@playwright/test";
 
@@ -15,7 +16,19 @@ test("an agent on this computer is connected, listed and disconnected", async ({
 
   await sheet.getByLabel("Let agents on this computer connect").check();
   await expect(sheet.getByText("http://127.0.0.1:47321/mcp", { exact: false })).toBeVisible();
-  await sheet.getByLabel("Connect an agent").fill("Claude Code");
+  await expect(sheet.getByText("No agents connected yet.")).toBeVisible();
+  const form = sheet.getByRole("form", { name: "Connect an agent" });
+  await expect(form).toHaveCount(0);
+
+  // Cancel closes the form and connects nothing.
+  await sheet.getByRole("button", { name: "Connect an agent…" }).click();
+  await expect(form).toBeVisible();
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(sheet.getByText("No agents connected yet.")).toBeVisible();
+
+  await sheet.getByRole("button", { name: "Connect an agent…" }).click();
+  await sheet.getByLabel("Name").fill("Claude Code");
   await sheet.getByLabel("Read, add and edit pages").check();
   await sheet.getByLabel("Edit journal entries too").check();
   await sheet.getByRole("button", { name: "Connect", exact: true }).click();
@@ -28,12 +41,15 @@ test("an agent on this computer is connected, listed and disconnected", async ({
   await expect(made.getByTestId("config-value")).toContainText('"type": "streamable-http"');
   await made.getByRole("button", { name: "Done" }).click();
   await expect(made).toHaveCount(0);
+  await expect(form).toHaveCount(0);
+  await expect(sheet.getByRole("button", { name: "Connect an agent…" })).toBeVisible();
 
   const list = sheet.getByRole("list", { name: "Agents on this computer" });
   await expect(list).toContainText("Claude Code");
   await expect(list).toContainText("Read and edit (+ journal)");
   await list.getByRole("button", { name: "Disconnect" }).click();
   await expect(list).toHaveCount(0);
+  await expect(sheet.getByText("No agents connected yet.")).toBeVisible();
 });
 
 test("what an agent does through the server shows while Agents is open", async ({ page }) => {

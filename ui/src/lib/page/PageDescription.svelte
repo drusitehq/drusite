@@ -8,6 +8,7 @@
 
   import type { CoreClient } from "../../core/client";
   import type { PageInfo } from "../../core/types";
+  import { autosize } from "../ui/autosize";
 
   let {
     client,
@@ -39,17 +40,6 @@
     if (saving === undefined && !typing) draft = info.description;
   });
 
-  function fit() {
-    if (!field) return;
-    field.style.height = "auto";
-    field.style.height = `${field.scrollHeight}px`;
-  }
-
-  $effect(() => {
-    void draft;
-    fit();
-  });
-
   function save() {
     clearTimeout(saving);
     saving = setTimeout(flush, 400);
@@ -73,7 +63,6 @@
   }
 
   onMount(() => {
-    fit();
     if (focus) field.focus();
     return () => {
       if (saving !== undefined) void flush();
@@ -83,6 +72,7 @@
 
 <textarea
   bind:this={field}
+  use:autosize={draft}
   class="page-description"
   rows="1"
   placeholder="Add a description"

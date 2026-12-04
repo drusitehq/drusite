@@ -97,3 +97,31 @@ test("a page gets an icon, a cover and a description, and loses them", async ({ 
   await page.locator(".editor").click();
   await expect(page.getByLabel("Page description")).toHaveCount(0);
 });
+
+test("a long title wraps at a narrow width instead of being cut off", async ({ page }) => {
+  await page.setViewportSize({ width: 380, height: 760 });
+  await openApp(page);
+  const title = page.getByLabel("Page title");
+  const long = "A title long enough to need several lines on a phone's narrow screen";
+  await title.fill(long);
+  // It's one line of text, whatever is pasted, and it shows all of it.
+  await expect(title).toHaveValue(long);
+  const fits = (sel: string) =>
+    page.locator(sel).evaluate((el: HTMLTextAreaElement) => ({ lines: el.clientHeight / parseFloat(getComputedStyle(el).lineHeight), cut: el.scrollHeight > el.clientHeight + 1 }));
+  let t = await fits(".page-title");
+  expect(t.lines).toBeGreaterThan(1.5);
+  expect(t.cut).toBe(false);
+
+  // Enter goes on to the page's text rather than breaking the title.
+  await title.press("End");
+  await title.press("Enter");
+  await expect(title).toHaveValue(long);
+
+  // Wider, it takes fewer lines: it fits again when the width changes.
+  await page.setViewportSize({ width: 1200, height: 760 });
+  await expect.poll(async () => (await fits(".page-title")).lines).toBeLessThan(t.lines);
+  await page.setViewportSize({ width: 380, height: 760 });
+  await expect.poll(async () => (await fits(".page-title")).cut).toBe(false);
+  t = await fits(".page-title");
+  expect(t.lines).toBeGreaterThan(1.5);
+});

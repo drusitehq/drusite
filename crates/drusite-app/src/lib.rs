@@ -335,6 +335,54 @@ impl Ready {
         }
     }
 
+    /// On Android 17 and later, a connection to the local network (a home server, the
+    /// emulator's host at 10.0.2.2) is dropped without an error unless the app has the
+    /// local-network permission. Signing in asks for it; so does using an AI provider kept on
+    /// this device whose address is there: saving one (which saves whatever the answer),
+    /// listing its models, testing it, and asking it.
+    #[cfg(target_os = "android")]
+    async fn reach_device_provider(
+        &self,
+        handle: &AppHandle,
+        command: &Command,
+    ) -> Result<(), ApiError> {
+        let (address, needed) = match command {
+            Command::SaveAiProvider {
+                base_url: Some(url),
+                ..
+            } => (Some(url.clone()), false),
+            Command::AiModels { provider } | Command::TestAiProvider { provider, .. } => {
+                (self.device_provider_address(provider), true)
+            }
+            Command::Ask {
+                model: Some(model), ..
+            } => {
+                let provider = model
+                    .strip_prefix("device:")
+                    .and_then(|rest| rest.split_once('/'))
+                    .map(|(provider, _)| provider);
+                (provider.and_then(|p| self.device_provider_address(p)), true)
+            }
+            _ => (None, false),
+        };
+        let Some(address) = address.filter(|a| !a.trim().is_empty()) else {
+            return Ok(());
+        };
+        match handle.drusite().prepare_to_reach(&address).await {
+            Err(e) if needed => Err(account_error(e)),
+            _ => Ok(()),
+        }
+    }
+
+    /// The address of a provider kept on this device, when it has one of its own.
+    #[cfg(target_os = "android")]
+    fn device_provider_address(&self, id: &str) -> Option<String> {
+        match self.core.lock().ok()?.handle(Command::Ai).ok()? {
+            Response::Ai { providers, .. } => providers.into_iter().find(|p| p.id == id)?.base_url,
+            _ => None,
+        }
+    }
+
     async fn sign_in(&self, handle: &AppHandle, server: &str) -> Result<Response, ApiError> {
         self.replace_sign_in(None);
         handle
@@ -378,6 +426,8 @@ fn meetings_running() -> &'static Mutex<
 #[tauri::command]
 async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Response, ApiError> {
     let ready = state.ready().await?;
+    #[cfg(target_os = "android")]
+    ready.reach_device_provider(&state.handle, &command).await?;
     match command {
         Command::AccountStatus => Ok(Response::Account {
             status: ready.supervisor.status(),

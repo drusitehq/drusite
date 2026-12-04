@@ -38,7 +38,7 @@ fonts already on your device, so they look a little different on each system.
 
 ## Installing fonts
 
-Choose **Install a font…** and pick one or more font files: `.woff2`, `.woff`, `.ttf` or `.otf`,
+Choose **Install a font…**, beside the **Installed fonts** heading, and pick one or more font files: `.woff2`, `.woff`, `.ttf` or `.otf`,
 up to 10 MB each, as many as you like. A font's family is the name the font gives itself, so a
 family's regular, bold and italic files show as one choice; install each of them for bold and
 italic text to look right. Without them, the browser draws bold and italic from the regular file.
@@ -50,10 +50,20 @@ reason. Font collections (`.ttc`) can't be installed; install the fonts in them 
 Only install fonts you're allowed to use. Many fonts, such as those under the SIL Open Font
 Licence, can be used anywhere; others are licensed per device or per person.
 
+## Your installed fonts
+
+**Installed fonts** says how many families and files you have, and lists each family once, A to Z.
+A family of one file shows that file: its style, format and size, and its file name. A family of
+several shows how many styles it has and their size together, such as *SF Pro Text · 16 styles ·
+34 MB*; choose it to see its files, lightest first, each with its style, format, size and file
+name. With six families or more, a filter box above the list finds a family by its name or a
+file's.
+
 ## Removing a font
 
-**Remove** beside an installed file deletes it from your account. When the last file of a family
-goes, text that was shown in it goes back to *Default*.
+**Remove** beside a file deletes it from your account. To remove a whole family, open it and
+choose **Remove family…**, then **Remove all *n* files** to confirm. When the last file of a
+family goes, text that was shown in it goes back to *Default*.
 
 ## Where fonts are kept
 

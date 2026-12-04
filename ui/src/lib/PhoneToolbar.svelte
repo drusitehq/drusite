@@ -12,27 +12,31 @@
 
   import { toolbar } from "../editor/commands";
   import Icon from "./ui/Icon.svelte";
+  import { windowShrunk } from "./ui/keyboard";
 
   let { view }: { view: EditorView } = $props();
 
   let keyboard = $state(0);
   /** The keyboard is up: it covers the window (iOS, Android 15+), or it shrank it (older Android). */
   let up = $state(false);
-  let tallest = window.innerHeight;
 
   onMount(() => {
     const vv = window.visualViewport;
     if (!vv) return;
     const place = () => {
-      keyboard = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-      tallest = Math.max(tallest, window.innerHeight);
-      up = keyboard > 120 || window.innerHeight < tallest - 120;
+      // Where the bar sits: above the keyboard, in the terms of the box fixed elements are placed
+      // in. That box is the root's client height: iOS's innerHeight can be a little shorter, and
+      // the bar would then sit partly behind the keyboard.
+      keyboard = Math.max(0, Math.round(document.documentElement.clientHeight - vv.height - vv.offsetTop));
+      // Whether the keyboard is up: what's visible is shorter than the window, wherever iOS has
+      // moved it to, or the keyboard shrank the window (Android).
+      up = window.innerHeight - vv.height > 120 || windowShrunk();
       document.documentElement.style.setProperty("--keyboard", `${keyboard}px`);
       // Where the keyboard covers the window rather than shrinking it (Android 15 and later draw
       // edge to edge), the editor has to keep the cursor above the keyboard and this bar itself.
       const bar = 64;
       view.setProps({ scrollMargin: { top: 64, left: 5, right: 5, bottom: keyboard + bar } });
-      if (keyboard > 0 && view.hasFocus()) {
+      if (up && view.hasFocus()) {
         const caret = view.coordsAtPos(view.state.selection.head);
         const limit = vv.offsetTop + vv.height - bar;
         if (caret.bottom > limit) window.scrollBy({ top: caret.bottom - limit + 8 });
@@ -41,9 +45,14 @@
     place();
     vv.addEventListener("resize", place);
     vv.addEventListener("scroll", place);
+    // Where the keyboard shrinks the window (Android, since the app gives the keyboard's room
+    // back: MainActivity.kt), the visual viewport can report it before the window's own height
+    // changes: look again once it has.
+    window.addEventListener("resize", place);
     return () => {
       vv.removeEventListener("resize", place);
       vv.removeEventListener("scroll", place);
+      window.removeEventListener("resize", place);
       document.documentElement.style.removeProperty("--keyboard");
     };
   });
@@ -73,7 +82,7 @@
   }
 </script>
 
-<div class="phone-toolbar" class:keyboard-up={keyboard > 0} class:away={!up} role="toolbar" aria-label="Formatting">
+<div class="phone-toolbar" class:keyboard-up={up} class:away={!up} role="toolbar" aria-label="Formatting">
   <button aria-label="Add a block" onpointerdown={blocks}><Icon name="plus" size={20} /></button>
   <span class="tb-sep"></span>
   <button aria-label="Heading" onpointerdown={run(toolbar.heading)}><Icon name="heading" size={20} /></button>

@@ -679,10 +679,10 @@
   background: var(--bg-hover);
 }
 
+/* A long title wraps, as the page's own title does, rather than being cut off. */
 .page-block-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-weight: var(--weight-medium);
   text-decoration: underline;
   text-decoration-color: var(--border-strong);

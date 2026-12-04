@@ -15,6 +15,7 @@
   import Outline from "./Outline.svelte";
   import Backlinks from "./page/Backlinks.svelte";
   import PageDescription from "./page/PageDescription.svelte";
+  import { autosize, oneLine } from "./ui/autosize";
   import PageHeader from "./page/PageHeader.svelte";
 
   let {
@@ -105,6 +106,7 @@
   });
 
   function rename() {
+    if (/[\r\n]/.test(draft)) draft = oneLine(draft);
     clearTimeout(renaming);
     renaming = setTimeout(async () => {
       renaming = undefined;
@@ -118,6 +120,8 @@
 
   function titleKey(e: KeyboardEvent) {
     if (e.key !== "Enter" && e.key !== "ArrowDown") return;
+    // A title that wraps: ArrowDown moves down its lines first, and leaves it from the end.
+    if (e.key === "ArrowDown" && titleInput.selectionEnd !== titleInput.value.length) return;
     e.preventDefault();
     if (!editor) return;
     const { view } = editor;
@@ -125,7 +129,7 @@
     view.focus();
   }
 
-  let titleInput: HTMLInputElement;
+  let titleInput: HTMLTextAreaElement;
 
   /** Add description was chosen: its field shows under the title, empty, until it loses the focus. */
   let describing = $state(false);
@@ -278,9 +282,11 @@
 
 <article class="page" class:journal-page={info?.kind === "journal"} class:database-page={isDatabase} class:has-cover={!!info?.cover}>
   <PageHeader {client} {info} {describing} ondescribe={() => (describing = true)} {onerror} />
-  <input
+  <textarea
     bind:this={titleInput}
+    use:autosize={draft}
     class="page-title"
+    rows="1"
     placeholder="Untitled"
     aria-label="Page title"
     bind:value={draft}
@@ -288,7 +294,7 @@
     onkeydown={titleKey}
     onfocus={() => (typing = true)}
     onblur={() => (typing = false)}
-  />
+  ></textarea>
   {#if info && (info.description || describing)}
     <PageDescription {client} {info} focus={describing} ondone={() => (describing = false)} onenter={toBody} {onerror} />
   {/if}

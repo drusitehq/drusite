@@ -36,6 +36,35 @@ export function visibleTop(): number {
     : vv;
 }
 
+/**
+ * A menu for the line being typed on (the `@` picker): below the line, or above it when there's
+ * more room there (the keyboard, the phone's formatting bar, the window's edge). It never covers
+ * the line: when neither side fits the menu, it gets shorter and its list scrolls.
+ */
+export function placeByLine(
+  caret: { top: number; bottom: number; left: number },
+  size: { width: number; height: number },
+  maxHeight: number,
+): Place & { maxHeight: number } {
+  const top = visibleTop() + EDGE;
+  const bottom = visibleBottom() - EDGE;
+  const below = caret.bottom + GAP;
+  const above = caret.top - GAP;
+  const h = Math.min(size.height, maxHeight);
+  const roomBelow = bottom - below;
+  const roomAbove = above - top;
+  if (h <= roomBelow || (h > roomAbove && roomBelow >= roomAbove)) {
+    const fit = Math.min(h, Math.max(96, roomBelow));
+    return { top: below, left: leftOf(caret.left, size.width), maxHeight: fit };
+  }
+  const fit = Math.min(h, roomAbove);
+  return { top: above - fit, left: leftOf(caret.left, size.width), maxHeight: fit };
+}
+
+function leftOf(x: number, width: number): number {
+  return Math.max(EDGE, Math.min(x - 12, window.innerWidth - EDGE - width));
+}
+
 /** Below `anchor` (above if there's no room), left edges lined up, kept on screen. */
 export function placeBelow(anchor: DOMRect, size: { width: number; height: number }, matchWidth = false): Place {
   const vw = window.innerWidth;

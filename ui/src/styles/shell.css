@@ -38,7 +38,7 @@
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
-  padding-top: env(safe-area-inset-top);
+  padding-top: var(--safe-top);
   background: var(--bg-sidebar);
   box-shadow: inset -1px 0 0 var(--divider);
   font-size: var(--text-md);
@@ -452,9 +452,11 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  height: calc(var(--topbar) + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) max(var(--space-3), env(safe-area-inset-right)) 0
-    max(var(--space-3), env(safe-area-inset-left));
+  height: calc(var(--topbar) + var(--safe-top));
+  /* Its buttons keep their margin inside a side safe area too (a landscape iPhone's notch, the
+     iPhone Duo's status bar down its outer screen's side), not just up to it. */
+  padding: var(--safe-top) calc(var(--space-3) + env(safe-area-inset-right)) 0
+    calc(var(--space-3) + env(safe-area-inset-left));
   background: var(--bg);
   font-size: var(--text-md);
 }
@@ -566,10 +568,13 @@ button.crumb:hover {
     display: block;
   }
 
+  /* iOS moves what's visible down the window to keep a field above its keyboard; the bar
+     follows (`--vv-top`, App.svelte) instead of going up under the status bar. */
   .topbar {
+    top: var(--vv-top, 0px);
     height: calc(var(--topbar) + env(safe-area-inset-top));
-    padding: env(safe-area-inset-top) max(var(--space-2), env(safe-area-inset-right)) 0
-      max(var(--space-2), env(safe-area-inset-left));
+    padding: env(safe-area-inset-top) calc(var(--space-2) + env(safe-area-inset-right)) 0
+      calc(var(--space-2) + env(safe-area-inset-left));
     box-shadow: 0 1px 0 var(--divider);
   }
 

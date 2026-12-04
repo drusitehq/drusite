@@ -1,25 +1,19 @@
-## 1.4.0
+## 1.4.1
 
-**Pages in pages, as in Notion.** A page made inside another page now shows in its text, as a
-line with its icon and title that opens it, wherever it was made: the `/` menu, the sidebar's +,
-an agent or another device. So does a full-page database. The line follows the page when it's
-renamed or moved, and pages you already have get theirs the first time you open them. Deleting
-the line moves the page to the trash, and undo brings it back. Journal entries, database rows and
-a canvas's pages don't get lines.
+**Agents on this computer** are listed with a **Connect an agent…** button, as AI providers are;
+the form to connect one opens only from it, and closes once the agent is connected or on Cancel.
 
-**`@` mentions and `[[`.** Type `@` to mention a page, a database, a person in the workspace, or
-today, tomorrow or yesterday; `[[` mentions a page too. A page mention keeps up with the page's
-name and opens it.
+**Installed fonts** are listed one row per family, such as *SF Pro Text · 16 styles · 34 MB*, that
+opens into its files, each with Remove, and **Remove family…**. **Install a font…** sits by the
+heading, and a filter shows once there are six families or more.
 
-**Also new:** each page lists its **backlinks**, the pages that link to it or mention it.
-Hovering a link to a page shows a preview of it. The `/` menu gains **Page**, **Full-page
-database**, **Link to page**, **Linked view of database** and **Turn into page**. Inline
-databases get a search box and **Open as full page**. Markdown, export, Notion import, publishing
-and the MCP tools all know about page lines and mentions.
-
-**Fixed:** on iPad and Android tablets the top bar and sidebar no longer sit under the status bar.
-
-**Update every device.** Older apps show a page line as an empty line and a mention as a blank.
+**Fixed:**
+- On iPhone, the `@` menu keeps the line being typed above the keyboard's bar, and shows page titles whole.
+- Page titles and descriptions wrap at any width instead of being cut off, on narrow tablets and the iPhone Duo too.
+- On Android, Settings and the editor stay below the status bar when the keyboard opens, and the formatting bar shows above the keyboard again.
+- On iPhone, the top bar and Settings stay in view when the keyboard opens near the bottom of the screen.
+- The top bar's "⋯" keeps clear of the status bar's icons on the iPhone Duo, on both screens.
+- On Android 17 and later, an AI provider on your own network (`http://10.0.2.2`, a server at home) works: Drusite asks for the local network permission it needs, instead of timing out.
 
 **Servers:** no migration.
 

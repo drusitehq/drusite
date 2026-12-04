@@ -52,6 +52,34 @@
   /** The installed families, each once, in order. */
   const families = $derived([...new Set((overview?.fonts ?? []).map((f) => f.family))]);
 
+  type Family = { name: string; files: InstalledFont[]; bytes: number };
+
+  /** Installed fonts by family, A to Z, each family's files by weight with upright before italic. */
+  const grouped = $derived.by((): Family[] => {
+    const by = new Map<string, InstalledFont[]>();
+    for (const f of overview?.fonts ?? []) by.set(f.family, [...(by.get(f.family) ?? []), f]);
+    return [...by]
+      .map(([name, files]) => ({
+        name,
+        files: [...files].sort((a, b) => a.weight - b.weight || Number(a.italic) - Number(b.italic) || a.fileName.localeCompare(b.fileName)),
+        bytes: files.reduce((n, f) => n + f.size, 0),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  });
+
+  /** A filter shows once the list is long enough to need one. */
+  const FILTER_FROM = 6;
+  let filter = $state("");
+  const shown = $derived.by(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q || grouped.length < FILTER_FROM) return grouped;
+    return grouped.filter((g) => g.name.toLowerCase().includes(q) || g.files.some((f) => f.fileName.toLowerCase().includes(q)));
+  });
+
+  /** Families shown open, and the one whose "Remove family" waits for a second click. */
+  let open = $state<Record<string, boolean>>({});
+  let confirming = $state<string | null>(null);
+
   const options = $derived([
     ...BUILT_IN,
     ...families.map((f) => ({ value: choiceOf(f), label: f })),
@@ -75,9 +103,17 @@
     return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${Number((bytes / (1024 * 1024)).toFixed(1))} MB`;
   }
 
-  function describe(f: InstalledFont): string {
+  function style(f: InstalledFont): string {
     const weight = f.weight === 400 ? "Regular" : f.weight === 700 ? "Bold" : String(f.weight);
-    return `${weight}${f.italic ? " italic" : ""} · ${f.format.toUpperCase()} · ${size(f.size)}`;
+    return `${weight}${f.italic ? " italic" : ""}`;
+  }
+
+  function describe(f: InstalledFont): string {
+    return `${style(f)} · ${f.format.toUpperCase()} · ${size(f.size)}`;
+  }
+
+  function summary(g: Family): string {
+    return `${g.files.length} styles · ${size(g.bytes)}`;
   }
 
   async function filesChosen() {
@@ -109,19 +145,20 @@
     note = parts.join(" ") || null;
   }
 
-  async function uninstall(f: InstalledFont) {
+  /** Removes files of one family: one of them, or all of them. */
+  async function uninstall(family: string, files: InstalledFont[]) {
     busy = true;
     note = null;
+    confirming = null;
     try {
-      await remove(client, f.id);
-      await load();
-      const fell = overview && !overview.fonts.some((g) => g.family === f.family);
-      if (fell) note = `Removed ${f.family}. Text that used it is back to the default.`;
+      for (const f of files) await remove(client, f.id);
     } catch (e) {
       onerror(e);
-    } finally {
-      busy = false;
     }
+    await load();
+    busy = false;
+    const fell = overview && !overview.fonts.some((g) => g.family === family);
+    if (fell) note = `Removed ${family}. Text that used it is back to the default.`;
   }
 
   const KINDS: { kind: keyof FontChoices; label: string; desc: string; sample: string }[] = [
@@ -151,28 +188,77 @@
       </div>
     {/each}
 
-    <h4 class="set-label fonts-installed">Installed fonts</h4>
-    {#if overview.fonts.length}
-      <ul class="list" aria-label="Installed fonts">
-        {#each overview.fonts as f (f.id)}
-          <li class="list-row" data-testid="installed-font">
-            <Icon name="type" class="list-row-icon" />
-            <div class="list-row-text">
-              <span>{f.family}</span>
-              <small>{describe(f)} · {f.fileName}</small>
-            </div>
-            <button class="btn small ghost danger" disabled={busy} onclick={() => uninstall(f)}>Remove</button>
+    <div class="fonts-head">
+      <h4 class="set-label" id="fonts-installed">Installed fonts</h4>
+      {#if grouped.length}
+        <span class="fonts-count">{grouped.length} {grouped.length === 1 ? "family" : "families"} · {overview.fonts.length}
+          {overview.fonts.length === 1 ? "file" : "files"}</span>
+      {/if}
+      <input bind:this={fileInput} class="file-picker" type="file" accept={ACCEPT} multiple onchange={filesChosen} />
+      <button class="btn small fonts-add" disabled={busy} onclick={() => fileInput?.click()}>
+        {#if busy}<Icon name="loader-circle" size={14} class="spin" />Working…{:else}<Icon name="plus" size={14} />Install a font…{/if}
+      </button>
+    </div>
+    {#if note}<p class="set-desc fonts-note" role="status">{note}</p>{/if}
+    {#if grouped.length >= FILTER_FROM}
+      <div class="fonts-filter">
+        <Icon name="search" size={15} />
+        <input class="input" type="search" bind:value={filter} placeholder="Filter fonts" aria-label="Filter installed fonts" autocomplete="off" spellcheck="false" />
+      </div>
+    {/if}
+    {#if grouped.length}
+      <ul class="font-families" aria-labelledby="fonts-installed">
+        {#each shown as g (g.name)}
+          {@const one = g.files.length === 1 ? g.files[0] : null}
+          <li class="font-family" data-testid="installed-family">
+            {#if one}
+              <div class="font-family-row" data-testid="installed-font">
+                <Icon name="type" size={18} class="font-family-icon" />
+                <div class="font-family-text">
+                  <span class="font-family-name">{g.name}</span>
+                  <small>{describe(one)} · <span class="font-file-name">{one.fileName}</span></small>
+                </div>
+                <button class="btn small ghost danger" disabled={busy} onclick={() => uninstall(g.name, [one])} aria-label="Remove {g.name}">Remove</button>
+              </div>
+            {:else}
+              <button class="font-family-row font-family-toggle" aria-expanded={!!open[g.name]} onclick={() => (open = { ...open, [g.name]: !open[g.name] })}>
+                <Icon name="type" size={18} class="font-family-icon" />
+                <span class="font-family-text">
+                  <span class="font-family-name">{g.name}</span>
+                  <small>{summary(g)}</small>
+                </span>
+                <Icon name="chevron-right" size={16} class="font-family-chevron" />
+              </button>
+              {#if open[g.name]}
+                <ul class="font-files" aria-label="{g.name} files">
+                  {#each g.files as f (f.id)}
+                    <li class="font-file" data-testid="installed-font">
+                      <div class="font-family-text">
+                        <span>{style(f)}</span>
+                        <small>{f.format.toUpperCase()} · {size(f.size)} · <span class="font-file-name">{f.fileName}</span></small>
+                      </div>
+                      <button class="btn small ghost danger" disabled={busy} onclick={() => uninstall(g.name, [f])} aria-label="Remove {g.name} {style(f)}">Remove</button>
+                    </li>
+                  {/each}
+                  <li class="font-family-actions">
+                    {#if confirming === g.name}
+                      <button class="btn small ghost" onclick={() => (confirming = null)}>Cancel</button>
+                      <button class="btn small danger" disabled={busy} onclick={() => uninstall(g.name, g.files)}>Remove all {g.files.length} files</button>
+                    {:else}
+                      <button class="btn small ghost danger" disabled={busy} onclick={() => (confirming = g.name)}>Remove family…</button>
+                    {/if}
+                  </li>
+                </ul>
+              {/if}
+            {/if}
           </li>
+        {:else}
+          <li class="hint font-families-none">No installed font matches “{filter.trim()}”.</li>
         {/each}
       </ul>
     {:else}
       <p class="hint">None yet. Add .woff2, .woff, .ttf or .otf files, up to {size(overview.limits.maxBytes)} each; add a family's bold and italic files too.</p>
     {/if}
-    {#if note}<p class="set-desc" role="status">{note}</p>{/if}
-    <input bind:this={fileInput} class="file-picker" type="file" accept={ACCEPT} multiple onchange={filesChosen} />
-    <button class="btn fonts-add" disabled={busy} onclick={() => fileInput?.click()}>
-      {#if busy}<Icon name="loader-circle" size={15} class="spin" />Installing…{:else}<Icon name="plus" size={15} />Install a font…{/if}
-    </button>
   {:else}
     <p class="hint">Loading your fonts…</p>
   {/if}

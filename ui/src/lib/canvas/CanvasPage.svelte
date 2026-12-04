@@ -6,6 +6,7 @@
   import { CoreError, type CoreClient } from "../../core/client";
   import type { BlockId, PageId, PageInfo, ShapeId } from "../../core/types";
   import PageDescription from "../page/PageDescription.svelte";
+  import { autosize, oneLine } from "../ui/autosize";
   import PageHeader from "../page/PageHeader.svelte";
   import Board from "./Board.svelte";
   import { CanvasDoc } from "./doc.svelte";
@@ -52,6 +53,7 @@
   });
 
   function rename() {
+    if (/[\r\n]/.test(draft)) draft = oneLine(draft);
     clearTimeout(renaming);
     renaming = setTimeout(async () => {
       renaming = undefined;
@@ -109,8 +111,10 @@
 
 <article class="page canvas-page" class:has-cover={!!info?.cover}>
   <PageHeader {client} {info} {readOnly} {describing} ondescribe={() => (describing = true)} {onerror} />
-  <input
+  <textarea
+    use:autosize={draft}
     class="page-title canvas-title"
+    rows="1"
     placeholder="Untitled"
     aria-label="Canvas title"
     bind:value={draft}
@@ -118,7 +122,8 @@
     readonly={readOnly}
     onfocus={() => (typing = true)}
     onblur={() => (typing = false)}
-  />
+    onkeydown={(e) => e.key === "Enter" && (e.preventDefault(), (e.currentTarget as HTMLTextAreaElement).blur())}
+  ></textarea>
   {#if info && (info.description || describing)}
     <PageDescription {client} {info} {readOnly} focus={describing} ondone={() => (describing = false)} {onerror} />
   {/if}
