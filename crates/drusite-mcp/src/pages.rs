@@ -183,7 +183,64 @@ pub(crate) fn typed_value(s: &str) -> PropertyValue {
     PropertyValue::Text(s.to_owned())
 }
 
+/// What [`Tools::subpage_in_parent`] should do in `parent` for `child`, made or moved there
+/// (`add`) or moved away: `None` for nothing (a page whose text doesn't show subpages, a journal
+/// entry), else the block to add (`Some(kind)`) or to take out (`None`).
+pub(crate) fn subpage_edit(
+    ws: &Workspace,
+    parent: PageId,
+    child: PageId,
+    add: bool,
+) -> ToolResult<Option<Option<BlockKind>>> {
+    if !ws.shows_subpages(parent)? {
+        return Ok(None);
+    }
+    if !add {
+        return Ok(Some(None));
+    }
+    Ok(ws.subpage_block(child)?.map(Some))
+}
+
 impl<N: Notes> Tools<'_, N> {
+    /// Adds a block showing `child` at the end of `parent`'s text (`edit` is `Some(kind)`), or
+    /// takes the blocks showing it out (`None`), as the app does when a page is made or moved
+    /// (`drusite_core::children`); the change and its undo go into `change` and `effects`. A
+    /// parent whose text this agent can't load is left as it is: the app adds the block when
+    /// the page is next opened. See [`subpage_edit`] for what to do.
+    pub(crate) async fn subpage_in_parent(
+        &self,
+        ws_id: drusite_model::WorkspaceId,
+        parent: PageId,
+        child: PageId,
+        edit: Option<BlockKind>,
+        change: &mut Change,
+        effects: &mut Vec<Effect>,
+    ) -> ToolResult<()> {
+        let Ok(mut page) = self.notes.page(self.agent, ws_id, parent).await else {
+            return Ok(());
+        };
+        let before = page.version();
+        match edit {
+            Some(k) => {
+                page.show_subpage(k)?;
+            }
+            None => {
+                page.unshow_subpage(child)?;
+            }
+        }
+        let after = page.version();
+        if after == before {
+            return Ok(());
+        }
+        change.pages.push((parent, page.export_updates(&before)?));
+        effects.push(Effect::Page {
+            page: parent,
+            before: before.encode(),
+            after: after.encode(),
+        });
+        Ok(())
+    }
+
     pub(crate) async fn rename_page(&self, a: RenamePage) -> ToolResult<String> {
         let mut at = self.locate(&a.page).await?;
         self.may_write(&at.info, Some(&at.node))?;
@@ -240,6 +297,7 @@ impl<N: Notes> Tools<'_, N> {
         };
         let index = a.index.map_or(siblings, |i| i as usize);
         let before = at.ws.version();
+        let old = at.ws.parent(at.node.id)?;
         at.ws
             .move_page(at.node.id, parent, index)
             .map_err(|e| match e {
@@ -252,14 +310,48 @@ impl<N: Notes> Tools<'_, N> {
             Some(p) => format!("under {}", quote(&at.ws.title(p)?)),
             None => "to the top level".to_owned(),
         };
-        self.commit_workspace(
-            at.info.id,
-            at.ws,
-            &before,
-            "move_page",
-            format!("Moved {} {where_to}", quote(&at.node.title)),
-        )
-        .await
+        let summary = format!("Moved {} {where_to}", quote(&at.node.title));
+        if old == parent {
+            return self
+                .commit_workspace(at.info.id, at.ws, &before, "move_page", summary)
+                .await;
+        }
+        // Its block goes with it, from the old parent's text to the new one's.
+        let after = at.ws.version();
+        let mut change = Change {
+            workspace: Some(at.ws.export_updates(&before)?),
+            ..Change::default()
+        };
+        let mut effects = vec![Effect::Workspace {
+            before: before.encode(),
+            after: after.encode(),
+        }];
+        let mut edits = Vec::new();
+        if let Some(old) = old
+            && let Some(edit) = subpage_edit(&at.ws, old, at.node.id, false)?
+        {
+            edits.push((old, edit));
+        }
+        if let Some(new) = parent
+            && let Some(edit) = subpage_edit(&at.ws, new, at.node.id, true)?
+        {
+            edits.push((new, edit));
+        }
+        let (ws_id, moved) = (at.info.id, at.node.id);
+        drop(at);
+        for (page, edit) in edits {
+            self.subpage_in_parent(ws_id, page, moved, edit, &mut change, &mut effects)
+                .await?;
+        }
+        let activity = Activity {
+            tool: "move_page".to_owned(),
+            summary: summary.clone(),
+            effects,
+        };
+        self.notes
+            .commit(self.agent, ws_id, change, activity)
+            .await?;
+        Ok(format!("{summary}."))
     }
 
     pub(crate) async fn duplicate_page(&self, a: DuplicatePage) -> ToolResult<String> {

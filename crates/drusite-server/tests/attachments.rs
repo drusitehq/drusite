@@ -161,6 +161,7 @@ async fn a_file_goes_up_sealed_and_comes_down_on_another_device() {
         .handle(Command::CreatePage {
             parent: None,
             title: "Plans".into(),
+            placed: false,
         })
         .unwrap()
     else {

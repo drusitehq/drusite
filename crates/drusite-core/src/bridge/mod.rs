@@ -160,6 +160,8 @@ struct Links<'a> {
     paths: &'a HashMap<PageId, String>,
     by_path: HashMap<String, PageId>,
     by_title: HashMap<String, PageId>,
+    /// Every page's title, for links to pages shown as blocks and mentions.
+    titles: &'a HashMap<PageId, String>,
     store: &'a crate::store::Store,
     /// Attachments the file names, to write beside it.
     out: RefCell<Vec<(String, String)>>,
@@ -172,7 +174,7 @@ impl<'a> Links<'a> {
         root: &'a Path,
         from: &'a str,
         paths: &'a HashMap<PageId, String>,
-        titles: &HashMap<PageId, String>,
+        titles: &'a HashMap<PageId, String>,
         store: &'a crate::store::Store,
     ) -> Self {
         let by_path = paths
@@ -189,6 +191,7 @@ impl<'a> Links<'a> {
             paths,
             by_path,
             by_title,
+            titles,
             store,
             out: RefCell::new(Vec::new()),
             new_files: RefCell::new(Vec::new()),
@@ -214,6 +217,10 @@ impl<'a> Links<'a> {
 }
 
 impl Resolver for Links<'_> {
+    fn page_title(&self, page: PageId) -> Option<String> {
+        self.titles.get(&page).cloned()
+    }
+
     fn link_out(&self, href: &str) -> String {
         if let Some(id) = href
             .strip_prefix(PAGE_LINK)

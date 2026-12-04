@@ -18,6 +18,9 @@
 //!   CommonMark's rules won't close. Ordinary prose needs none of them.
 //! - **Callouts and toggles** are Obsidian callouts: `> [!tip] text`, `> [!toggle]- text`.
 //!   **Filter blocks** are fenced as `drusite-query`. **Attachments** are images, `![caption](file)`.
+//! - **A block showing another page** (a subpage, or a link to a page) is an embed of that page,
+//!   `![Title](page)`, as Obsidian embeds a note. **A mention** of a page is a link titled
+//!   `mention`, `[Title](page "mention")`: it reads back as the mention, whatever the text says.
 //! - **Page facts** go in YAML frontmatter: the page's properties by name, and `drusite-id`,
 //!   `drusite-kind` and `drusite-title` (when the file name can't carry the title).
 //!
@@ -30,7 +33,7 @@ mod ids;
 mod read;
 mod write;
 
-use drusite_model::{BlockId, BlockKind, Span};
+use drusite_model::{BlockId, BlockKind, PageId, Span};
 
 pub use front::{Frontmatter, split_frontmatter};
 pub use ids::{decode_block_id, encode_block_id};
@@ -101,6 +104,13 @@ pub trait Resolver {
     /// blocks. An export that's never read back leaves them out.
     fn block_ids(&self) -> bool {
         true
+    }
+
+    /// A page's title, for a block showing the page or a mention of it; `None` when it isn't
+    /// known here (written as "Untitled").
+    fn page_title(&self, page: PageId) -> Option<String> {
+        let _ = page;
+        None
     }
 }
 

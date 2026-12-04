@@ -43,6 +43,7 @@ impl Fixture {
             .handle(Command::CreatePage {
                 parent,
                 title: title.into(),
+                placed: false,
             })
             .unwrap()
         else {
@@ -530,6 +531,7 @@ fn a_database_is_a_folder_of_rows_whose_values_are_their_frontmatter() {
             title: "Tasks".into(),
             inline: false,
             template: crate::database::Template::Tasks,
+            placed: false,
         })
         .unwrap()
     else {
@@ -650,6 +652,7 @@ fn a_canvas_is_written_as_its_text_and_never_read_back() {
         .handle(Command::CreateCanvas {
             parent: None,
             title: "Board".into(),
+            placed: false,
         })
         .unwrap()
     else {

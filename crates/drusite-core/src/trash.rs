@@ -100,6 +100,7 @@ mod tests {
             .handle(Command::CreatePage {
                 parent,
                 title: title.into(),
+                placed: false,
             })
             .unwrap()
         else {

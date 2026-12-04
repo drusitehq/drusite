@@ -542,6 +542,7 @@ fn random_database_edit(core: &mut Core, rng: &mut fastrand::Rng, token: &str) -
                 title: token.to_owned(),
                 inline: false,
                 template: drusite_core::database::Template::Tasks,
+                placed: false,
             }),
             Ok(Response::DatabaseCreated { .. })
         )
@@ -637,7 +638,8 @@ fn random_edit(core: &mut Core, rng: &mut fastrand::Rng, token: &str) -> Option<
         return matches!(
             core.handle(Command::CreatePage {
                 parent: None,
-                title
+                title,
+                placed: false,
             }),
             Ok(Response::PageCreated { .. })
         )

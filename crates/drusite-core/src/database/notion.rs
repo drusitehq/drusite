@@ -1242,30 +1242,35 @@ impl Core {
                 }
             }
             report.unmapped.extend(links.missing.take());
+            // Notion writes a subpage into its parent as a line linking to it: that line is
+            // where the subpage sits (`crate::children`).
+            let subpages = self.workspace.children(page).unwrap_or_default();
             let wanted: Vec<Wanted> = md
                 .blocks
                 .iter()
                 .map(|b| {
-                    // A paragraph that only links to a database is that database, shown inline.
-                    let kind = match only_link(&b.spans) {
-                        Some(href) => match href
-                            .strip_prefix(PAGE_LINK)
-                            .and_then(|i| i.parse::<PageId>().ok())
-                            .filter(|i| links.databases.contains(i))
-                        {
-                            Some(database) => BlockKind::Database {
+                    // A paragraph that only links to a database is that database, shown inline;
+                    // one that only links to a subpage is where the subpage sits.
+                    let linked =
+                        only_link(&b.spans).and_then(|href| drusite_model::linked_page(&href));
+                    let kind = match linked {
+                        Some(database) if links.databases.contains(&database) => {
+                            BlockKind::Database {
                                 database,
                                 view: None,
-                            },
-                            None => b.kind.clone(),
-                        },
-                        None => b.kind.clone(),
+                            }
+                        }
+                        Some(sub) if b.kind == BlockKind::Paragraph && subpages.contains(&sub) => {
+                            BlockKind::Page { page: sub }
+                        }
+                        _ => b.kind.clone(),
                     };
-                    let spans = if matches!(kind, BlockKind::Database { .. }) {
-                        Vec::new()
-                    } else {
-                        b.spans.clone()
-                    };
+                    let spans =
+                        if matches!(kind, BlockKind::Database { .. } | BlockKind::Page { .. }) {
+                            Vec::new()
+                        } else {
+                            b.spans.clone()
+                        };
                     Wanted {
                         id: None,
                         kind,

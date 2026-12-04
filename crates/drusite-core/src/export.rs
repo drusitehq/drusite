@@ -58,12 +58,18 @@ struct Links<'a> {
     /// Where this page's files go.
     folder: String,
     files: &'a HashMap<PageId, String>,
+    /// Every page's title, for links to pages shown as blocks and mentions.
+    titles: &'a HashMap<PageId, String>,
     /// Attachments it names: blob → path in the zip.
     out: RefCell<Vec<(String, String)>>,
     taken: RefCell<HashSet<String>>,
 }
 
 impl Resolver for Links<'_> {
+    fn page_title(&self, page: PageId) -> Option<String> {
+        self.titles.get(&page).cloned()
+    }
+
     fn link_out(&self, target: &str) -> String {
         if let Some(id) = target
             .strip_prefix(PAGE_LINK)
@@ -119,6 +125,8 @@ impl Core {
     /// The open workspace as a zip in Notion's Markdown & CSV layout, made on this device.
     pub fn export_zip(&mut self) -> Result<(Vec<u8>, ExportReport), ApiError> {
         let nodes = self.workspace.pages()?;
+        let titles: HashMap<PageId, String> =
+            nodes.iter().map(|n| (n.id, n.title.clone())).collect();
         // Folders as the Markdown bridge names them (deduplicated among siblings, no IDs).
         let dirs = layout(&nodes);
         let folder_of = |id: PageId| children_dir(&dirs[&id]).to_owned();
@@ -191,6 +199,7 @@ impl Core {
                 from: path,
                 folder: folder_of(n.id),
                 files: &files,
+                titles: &titles,
                 out: RefCell::new(Vec::new()),
                 taken: RefCell::new(std::mem::take(&mut taken)),
             };

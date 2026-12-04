@@ -19,6 +19,15 @@ impl Resolver for Files {
         format!("files/{blob}/{name}")
     }
 
+    /// Titles built to trip Markdown up too: a mention's text must not matter.
+    fn page_title(&self, page: drusite_model::PageId) -> Option<String> {
+        match page.as_uuid().as_u128() % 3 {
+            0 => None,
+            1 => Some("Plans [draft] *v2* ^x".to_owned()),
+            _ => Some("Home Lab".to_owned()),
+        }
+    }
+
     fn attachment_in(&self, dest: &str, _wiki: bool) -> Option<BlockKind> {
         let rest = dest.strip_prefix("files/")?;
         let (blob, name) = rest.split_once('/')?;
@@ -110,10 +119,34 @@ fn marks() -> impl Strategy<Value = Marks> {
         )
 }
 
+/// A mention of a page: one character, linked to the page, maybe bold or italic.
+fn mention() -> impl Strategy<Value = Span> {
+    (any::<u128>(), any::<bool>(), any::<bool>()).prop_map(|(page, bold, italic)| Span {
+        text: drusite_model::MENTION_STR.to_owned(),
+        marks: Marks {
+            bold,
+            italic,
+            link: Some(format!(
+                "{}{}",
+                drusite_model::PAGE_LINK,
+                Uuid::from_u128(page)
+            )),
+            ..Marks::default()
+        },
+    })
+}
+
 fn spans() -> impl Strategy<Value = Vec<Span>> {
-    prop::collection::vec((text(true), marks()), 0..4).prop_map(|v| {
+    let piece = prop_oneof![
+        6 => (text(true), marks()).prop_map(|(t, m)| (t, m, None)),
+        1 => mention().prop_map(|m| (String::new(), Marks::default(), Some(m))),
+    ];
+    prop::collection::vec(piece, 0..4).prop_map(|v| {
         v.into_iter()
-            .map(|(text, mut marks)| {
+            .map(|(text, mut marks, mention)| {
+                if let Some(m) = mention {
+                    return m;
+                }
                 // A code span can't hold a line break, and an empty one isn't there.
                 let text = if marks.code {
                     text.replace('\n', " ")
@@ -168,6 +201,9 @@ fn kind() -> impl Strategy<Value = BlockKind> {
                 height,
             }
         }),
+        1 => any::<u128>().prop_map(|p| BlockKind::Page {
+            page: drusite_model::PageId::from_uuid(uuid::Uuid::from_u128(p)),
+        }),
         1 => ("[0-9a-f]{64}", "[a-zA-Z0-9 ._-]{1,12}\\.png").prop_map(|(blob, name)| {
             BlockKind::Attachment { blob, name, mime: String::new(), size: 0, sealed: None }
         }),
@@ -191,6 +227,7 @@ fn block() -> impl Strategy<Value = Block> {
                 | BlockKind::Query { .. }
                 | BlockKind::Database { .. }
                 | BlockKind::Canvas { .. }
+                | BlockKind::Page { .. }
                 | BlockKind::MeetingSection { .. } => Vec::new(),
                 BlockKind::Attachment { .. } => {
                     let caption: String = spans.iter().map(|s| s.text.as_str()).collect();
@@ -392,4 +429,62 @@ fn hand_written_obsidian_reads() {
     assert!(b[8].text().starts_with("| a | b |"));
     assert_eq!(b[9].id, None);
     assert_eq!(b[9].text(), "Text ending in an escaped ^ref1");
+}
+
+#[test]
+fn subpages_are_embeds_and_mentions_are_titled_links() {
+    let id = |n: u128| BlockId::from_uuid(Uuid::from_u128(n));
+    let lab = drusite_model::PageId::from_uuid(Uuid::from_u128(2));
+    let blocks = vec![
+        Block {
+            id: id(1),
+            kind: BlockKind::Paragraph,
+            indent: 0,
+            spans: vec![
+                Span::plain("This is in the page "),
+                Span {
+                    text: drusite_model::MENTION_STR.to_owned(),
+                    marks: Marks {
+                        link: Some(format!("drusite:page/{lab}")),
+                        ..Marks::default()
+                    },
+                },
+                Span::plain("."),
+            ],
+        },
+        Block {
+            id: id(3),
+            kind: BlockKind::Page { page: lab },
+            indent: 0,
+            spans: Vec::new(),
+        },
+    ];
+    let md = write(&Frontmatter::default(), &blocks, &Files);
+    let enc = |n: u128| drusite_markdown::encode_block_id(id(n));
+    assert_eq!(
+        md,
+        format!(
+            "This is in the page [Home Lab](<drusite:page/{lab}> \"mention\"). ^{}\n\n![Home Lab](<drusite:page/{lab}>) ^{}\n",
+            enc(1),
+            enc(3)
+        )
+    );
+    let back = read(&md, &Files);
+    assert_eq!(back.blocks[0].spans, blocks[0].spans);
+    assert_eq!(back.blocks[1].kind, BlockKind::Page { page: lab });
+    assert!(back.blocks[1].spans.is_empty());
+
+    // A mention's text is whatever it says in the file: it's the page's title when shown.
+    let typed = read(
+        &format!("See [anything at all](drusite:page/{lab} \"mention\") here\n"),
+        &Files,
+    );
+    assert_eq!(typed.blocks[0].spans[1].text, drusite_model::MENTION_STR);
+    // An embedded page on a line of its own is a block showing it; elsewhere it's a link.
+    let embeds = read(
+        &format!("![Lab](drusite:page/{lab})\n\nText ![Lab](drusite:page/{lab}) more\n"),
+        &Files,
+    );
+    assert_eq!(embeds.blocks[0].kind, BlockKind::Page { page: lab });
+    assert_eq!(embeds.blocks[1].kind, BlockKind::Paragraph);
 }

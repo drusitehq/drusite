@@ -7,6 +7,7 @@
 import { type DOMOutputSpec, DOMParser, type Mark, type Node, type ParseRule, Schema, type TagParseRule } from "prosemirror-model";
 
 import type { BlockKind } from "../core/types";
+import { nameOf } from "./names";
 
 export interface BlockAttrs {
   /** The core's ID for the block, a temporary `tmp-…` one until the core has made it, or null. */
@@ -16,6 +17,9 @@ export interface BlockAttrs {
 }
 
 export const MAX_INDENT = 8;
+
+/** A mention of a page, as the core holds it: this one character, linked to the page. */
+export const MENTION = "\ufffc";
 
 function kindFromDom(el: HTMLElement): BlockKind | null {
   const raw = el.getAttribute("data-kind");
@@ -77,7 +81,7 @@ export const schema = new Schema({
   nodes: {
     doc: { content: "block+" },
     block: {
-      content: "text*",
+      content: "inline*",
       marks: "_",
       attrs: {
         id: { default: null },
@@ -108,7 +112,23 @@ export const schema = new Schema({
         { tag: "p", getAttrs: blockAttrs({ type: "paragraph" }) },
       ],
     },
-    text: {},
+    text: { group: "inline" },
+    // A mention of a page (`@Page`): one character to the core, shown as the page's current
+    // title, so it follows renames. It takes formatting, but never a link of its own.
+    mention: {
+      group: "inline",
+      inline: true,
+      atom: true,
+      selectable: true,
+      marks: "bold italic underline strikethrough",
+      attrs: { page: {} },
+      leafText: () => MENTION,
+      toDOM: (n: Node) => {
+        const page = String(n.attrs.page);
+        return ["a", { class: "mention", href: `drusite:page/${page}`, "data-mention": page, contenteditable: "false" }, nameOf(page)];
+      },
+      parseDOM: [{ tag: "a[data-mention]", priority: 60, getAttrs: (el: HTMLElement) => ({ page: el.getAttribute("data-mention") }) }],
+    },
   },
   // `inclusive` matches how the core's marks grow: typing at the end of bold text continues
   // it; code and links don't grow.

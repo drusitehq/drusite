@@ -136,7 +136,7 @@ impl Core {
                 if matches!(b.kind, BlockKind::Divider | BlockKind::Query { .. }) {
                     continue;
                 }
-                let text = b.text();
+                let text = b.text_with(|p| self.mention_title(p));
                 if !text.trim().is_empty() {
                     texts.push((Some(b.id), cut(&text)));
                 }

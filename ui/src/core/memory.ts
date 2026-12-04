@@ -23,6 +23,7 @@ import type {
   AskMessage,
   AskSource,
   AskUpdate,
+  Backlink,
   Block,
   BlockId,
   BlockKind,
@@ -435,6 +436,146 @@ export class MemoryCore {
     this.emit({ type: "trashChanged", pages: this.trash() });
   }
 
+  // ---- Subpages in their parents' text, as the core (`drusite_core::children`) ----
+
+  /** The page a block shows: a link to a page, an inline database, a canvas. */
+  private shownPage(kind: BlockKind): PageId | null {
+    if (kind.type === "page") return kind.page;
+    if (kind.type === "database") return kind.database;
+    if (kind.type === "canvas") return kind.canvas;
+    return null;
+  }
+
+  /** Whether a page's text shows its subpages: a page or an entry, not the journal's or meetings' parent. */
+  private showsSubpages(id: PageId): boolean {
+    const p = this.page(id);
+    if (p.kind !== "page" && p.kind !== "journal") return false;
+    const s = this.currentSettings();
+    return s.journalParent !== id && s.meetingsParent !== id;
+  }
+
+  /** The block showing `child` in its parent: the database itself when inline, else a link. */
+  private subpageBlock(child: PageId): BlockKind | null {
+    const c = this.page(child);
+    if (c.kind === "journal") return null;
+    if (c.kind === "database" && this.dbs.isDatabase(child) && this.dbs.schema(child).inline) return { type: "database", database: child, view: null };
+    return { type: "page", page: child };
+  }
+
+  /** An editor showing `page` reads it again. */
+  private pageChanged(page: PageId): void {
+    if (this.open.has(page)) this.emit({ type: "pageChanged", page, patch: { upserted: [], removed: [], order: null, shapes: [], shapesRemoved: [] } });
+  }
+
+  /** Adds `kind` at the end of `parent`'s text (before a last empty line), unless a block shows that page. */
+  private showSubpage(parent: PageId, kind: BlockKind): boolean {
+    const p = this.page(parent);
+    const target = this.shownPage(kind);
+    if (p.blocks.some((b) => this.shownPage(b.kind) === target)) return false;
+    const last = p.blocks[p.blocks.length - 1];
+    const at = last && last.kind.type === "paragraph" && last.indent === 0 && last.text === "" ? p.blocks.length - 1 : p.blocks.length;
+    p.blocks.splice(at, 0, { id: newId(), kind, indent: 0, text: "", marks: [] });
+    return true;
+  }
+
+  private placeSubpage(parent: PageId | null, child: PageId): void {
+    if (parent === null || !this.showsSubpages(parent)) return;
+    const kind = this.subpageBlock(child);
+    if (kind && this.showSubpage(parent, kind)) this.pageChanged(parent);
+  }
+
+  private unplaceSubpage(parent: PageId, child: PageId): void {
+    if (!this.showsSubpages(parent)) return;
+    const p = this.page(parent);
+    const before = p.blocks.length;
+    p.blocks = p.blocks.filter((b) => this.shownPage(b.kind) !== child);
+    if (p.blocks.length === 0) p.blocks.push({ id: newId(), kind: { type: "paragraph" }, indent: 0, text: "", marks: [] });
+    if (p.blocks.length !== before) this.pageChanged(parent);
+  }
+
+  /** On opening: a block for every subpage without one. */
+  private placeSubpages(page: PageId): void {
+    if (!this.showsSubpages(page)) return;
+    let added = false;
+    for (const c of this.page(page).children.filter((c) => !this.trashed(c))) {
+      const kind = this.subpageBlock(c);
+      if (kind && this.showSubpage(page, kind)) added = true;
+    }
+    if (added && this.open.has(page)) this.pageChanged(page);
+  }
+
+  /** A block's text with each mention as its page's title. */
+  private textWith(b: MemBlock): string {
+    let out = "";
+    for (let i = 0; i < b.text.length; i++) {
+      const link = b.marks[i]?.link;
+      const page = typeof link === "string" && link.startsWith("drusite:page/") ? link.slice("drusite:page/".length) : null;
+      if (b.text[i] === "\uFFFC" && page !== null) out += this.pages.find((p) => p.id === page)?.title || "Untitled";
+      else out += b.text[i];
+    }
+    return out;
+  }
+
+  /** The pages a block links to, by its text or by showing them. */
+  private linksOf(b: MemBlock): PageId[] {
+    const out = new Set<PageId>();
+    const shown = this.shownPage(b.kind);
+    if (shown) out.add(shown);
+    for (const m of b.marks) if (typeof m.link === "string" && m.link.startsWith("drusite:page/")) out.add(m.link.slice("drusite:page/".length) as PageId);
+    return [...out];
+  }
+
+  private backlinks(target: PageId): Backlink[] {
+    this.page(target);
+    const parent = this.page(target).parent;
+    const out: Backlink[] = [];
+    for (const info of this.info()) {
+      if (info.id === target) continue;
+      const p = this.page(info.id);
+      const hit = p.blocks.find(
+        (b) =>
+          this.linksOf(b).includes(target) &&
+          !(p.id === parent && this.shownPage(b.kind) === target && !b.marks.some((m) => m.link === `drusite:page/${target}`)),
+      );
+      if (!hit) continue;
+      const full = this.shownPage(hit.kind) === target ? "" : this.textWith(hit).replace(/[\r\n]/g, " ");
+      out.push({ page: p.id, block: hit.id, text: full.length > 160 ? `${full.slice(0, 160)}…` : full });
+    }
+    return out;
+  }
+
+  private turnIntoPage(pageId: PageId, block: BlockId): PageInfo {
+    if (!this.open.has(pageId)) fail("pageNotOpen", `page ${pageId} isn't open`);
+    const p = this.page(pageId);
+    const shown = this.shownIndents(p);
+    const at = p.blocks.findIndex((b) => b.id === block);
+    if (at < 0) fail("invalid", "that block isn't on the page");
+    const head = p.blocks[at]!;
+    if (["divider", "query", "database", "canvas", "meetingSection", "page", "attachment", "canvasText"].includes(head.kind.type))
+      fail("invalid", "Only a block of text can become a page.");
+    let end = at + 1;
+    while (end < p.blocks.length && shown[end]! > shown[at]!) end++;
+    const nested = p.blocks.slice(at + 1, end);
+    const made = this.addPage(pageId, this.textWith(head).replace(/[\r\n]/g, " ").trim(), "page", []);
+    if (nested.length) made.blocks = nested.map((b, i) => ({ ...b, id: newId(), indent: shown[at + 1 + i]! - shown[at]! - 1, marks: [...b.marks] }));
+    for (const b of nested) {
+      const sub = this.shownPage(b.kind);
+      if (sub && p.children.includes(sub)) {
+        p.children = p.children.filter((c) => c !== sub);
+        this.page(sub).parent = made.id;
+        made.children.push(sub);
+      }
+    }
+    p.blocks.splice(at + 1, nested.length);
+    head.kind = { type: "page", page: made.id };
+    head.text = "";
+    head.marks = [];
+    this.snapshot(made.id);
+    this.workspaceChanged();
+    this.pageChanged(pageId);
+    return this.info().find((x) => x.id === made.id)!;
+  }
+
   private addPage(parent: PageId | null, title: string, kind: PageKind, properties: Property[]): MemPage {
     const page: MemPage = {
       id: newId(),
@@ -587,8 +728,8 @@ export class MemoryCore {
     };
     const hits: SearchHit[] = [];
     for (const p of this.info()) {
-      const block = this.page(p.id).blocks.find((b) => matches(b.text));
-      if (block) hits.push({ page: p.id, title: p.title, block: block.id, snippet: [{ text: block.text, highlight: false }] });
+      const block = this.page(p.id).blocks.find((b) => matches(this.textWith(b)));
+      if (block) hits.push({ page: p.id, title: p.title, block: block.id, snippet: [{ text: this.textWith(block), highlight: false }] });
       else if (matches(p.title)) hits.push({ page: p.id, title: p.title, block: null, snippet: [{ text: p.title, highlight: false }] });
       if (hits.length === limit) break;
     }
@@ -744,6 +885,7 @@ export class MemoryCore {
         if (command.parent !== null) this.page(command.parent).children.push(id);
         this.pages.push(page);
         this.emit({ type: "pagesChanged", pages: this.info() });
+        if (!command.placed) this.placeSubpage(command.parent, id);
         return { type: "pageCreated", page: this.info().find((p) => p.id === id)! };
       }
       case "setPageIcon": {
@@ -775,6 +917,7 @@ export class MemoryCore {
         return { type: "done" };
       case "movePage": {
         const p = this.page(command.page);
+        const old = p.parent;
         for (let a: PageId | null = command.parent; a !== null; a = this.page(a).parent) {
           if (a === p.id) fail("cycle", "a page can't move under itself");
         }
@@ -794,6 +937,10 @@ export class MemoryCore {
           this.pages = others;
         }
         this.emit({ type: "pagesChanged", pages: this.info() });
+        if (old !== command.parent) {
+          if (old !== null) this.unplaceSubpage(old, p.id);
+          this.placeSubpage(command.parent, p.id);
+        }
         return { type: "done" };
       }
       case "deletePage": {
@@ -1046,6 +1193,7 @@ export class MemoryCore {
         return { type: "done" };
       case "openPage": {
         const p = this.page(command.page);
+        this.placeSubpages(p.id);
         this.open.set(p.id, (this.open.get(p.id) ?? 0) + 1);
         return { type: "opened", view: { id: p.id, title: p.title, blocks: this.blocks(p.id), shapes: this.shapes(p.id) } };
       }
@@ -1113,6 +1261,20 @@ export class MemoryCore {
       }
       case "search":
         return { type: "searchResults", hits: this.search(command.query, command.limit) };
+      case "peekPage":
+        return {
+          type: "pagePeek",
+          blocks: this.blocks(command.page)
+            .slice(0, 12)
+            .map((b, i) => {
+              const text = this.textWith(this.page(command.page).blocks[i]!);
+              return { ...b, spans: text ? [{ text, marks: toMarks({}) }] : [] };
+            }),
+        };
+      case "backlinks":
+        return { type: "backlinks", links: this.backlinks(command.page) };
+      case "turnIntoPage":
+        return { type: "pageCreated", page: this.turnIntoPage(command.page, command.block) };
       case "askStatus":
         return {
           type: "askStatus",
@@ -1209,6 +1371,7 @@ export class MemoryCore {
         const page = this.addPage(command.parent, command.title, "database", []);
         this.dbs.create(page.id, command.inline, command.template);
         this.workspaceChanged();
+        if (!command.placed) this.placeSubpage(command.parent, page.id);
         return { type: "databaseCreated", page: this.info().find((p) => p.id === page.id)!, schema: this.dbs.schema(page.id) };
       }
       case "database":
@@ -1292,6 +1455,7 @@ export class MemoryCore {
         const page = this.addPage(command.parent, command.title, "canvas", []);
         page.shapes = new Map();
         this.emit({ type: "pagesChanged", pages: this.info() });
+        if (!command.placed) this.placeSubpage(command.parent, page.id);
         return { type: "pageCreated", page: this.info().find((p) => p.id === page.id)! };
       }
       case "editCanvas": {

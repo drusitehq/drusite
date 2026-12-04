@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Pages in pages, as in Notion: a subpage or a full-page database made inside a page shows in
+// its text as a block that opens it, wherever it was made from; deleting that block trashes it
+// and undo brings it back; inline databases have the toolbar and open as a full page; `@` and
+// `[[` mention pages, and the mention follows renames, opens the page and shows a preview; a
+// page lists its backlinks; and a block turns into a page.
+
+import { type Page, expect, test } from "@playwright/test";
+
+import { expectTree, leaf, lineKey, makePage, openApp } from "./helpers";
+
+/** The sidebar row of the page titled `title`. */
+const row = (page: Page, title: string) =>
+  page.locator(".tree-row").filter({ has: page.locator(".tree-title", { hasText: new RegExp(`^${title}$`) }) });
+
+/** The page blocks the open page shows, by their titles. */
+const pageBlocks = (page: Page) => page.locator(".editor .page-block-link .page-block-title");
+
+async function titled(page: Page, title: string): Promise<void> {
+  const input = page.getByLabel("Page title");
+  await input.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type(title);
+  await expect(input).toHaveValue(title);
+}
+
+async function slash(page: Page, query: string, choice: string): Promise<void> {
+  await page.keyboard.type(`/${query}`);
+  const menu = page.getByRole("listbox", { name: "Blocks" });
+  await menu.getByRole("option", { name: choice, exact: true }).click();
+  await expect(menu).toBeHidden();
+}
+
+test.beforeEach(async ({ page }) => {
+  await openApp(page);
+  await titled(page, "AI OS");
+  await page.locator(".editor").click();
+});
+
+test("a subpage made from the slash menu or the sidebar is a block in its parent", async ({ page }) => {
+  await slash(page, "page", "Page");
+  // The new page opens, ready for its title, under its parent.
+  await expect(page.getByLabel("Page title")).toHaveValue("");
+  await page.getByLabel("Page title").click();
+  await page.keyboard.type("Testing 2");
+  await row(page, "AI OS").locator(".tree-title").click();
+  await expect(pageBlocks(page)).toHaveText(["Testing 2"]);
+
+  // From the sidebar: at the end of the text.
+  await row(page, "AI OS").hover();
+  await makePage(page, row(page, "AI OS").getByRole("button", { name: "Add a page inside" }));
+  await page.keyboard.type("New page");
+  await expectTree(page, [{ title: "AI OS", children: [leaf("Testing 2"), leaf("New page")] }]);
+  await row(page, "AI OS").locator(".tree-title").click();
+  await expect(pageBlocks(page)).toHaveText(["Testing 2", "New page"]);
+
+  // Renamed, the block says so; clicked, it opens the page.
+  await row(page, "New page").locator(".tree-title").click();
+  await titled(page, "Renamed");
+  await row(page, "AI OS").locator(".tree-title").click();
+  await expect(pageBlocks(page)).toHaveText(["Testing 2", "Renamed"]);
+  await page.locator(".page-block-link", { hasText: "Testing 2" }).click();
+  await expect(page.getByLabel("Page title")).toHaveValue("Testing 2");
+});
+
+test("deleting a subpage's block trashes the subpage, and undo brings it back", async ({ page }) => {
+  await page.keyboard.type("Notes");
+  await row(page, "AI OS").hover();
+  await makePage(page, row(page, "AI OS").getByRole("button", { name: "Add a page inside" }));
+  await page.keyboard.type("Child");
+  await row(page, "AI OS").locator(".tree-title").click();
+  await expect(pageBlocks(page)).toHaveText(["Child"]);
+
+  // On a line after it, Backspace selects it rather than deleting it at once.
+  await page.locator(".page-tail").click();
+  await page.keyboard.type("x");
+  await lineKey(page, "start");
+  await page.keyboard.press("Backspace");
+  await expect(page.locator(".editor .block-page.ProseMirror-selectednode")).toBeVisible();
+  await expectTree(page, [{ title: "AI OS", children: [leaf("Child")] }]);
+  // A second press deletes it, and the subpage goes to the trash.
+  await page.keyboard.press("Backspace");
+  await expect(pageBlocks(page)).toHaveCount(0);
+  await expectTree(page, [leaf("AI OS")]);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(pageBlocks(page)).toHaveText(["Child"]);
+  await expectTree(page, [{ title: "AI OS", children: [leaf("Child")] }]);
+});
+
+test("inline and full-page databases, and a link to a page", async ({ page }) => {
+  await slash(page, "database", "Database");
+  const inline = page.locator(".block-database");
+  await expect(inline.locator(".db-inline-title")).toHaveText("Database");
+  // Its own toolbar: search, filter, sort, settings, open as a full page, New.
+  for (const name of ["Search", "Filter", "Sort", "View settings", "Open as full page"]) {
+    await expect(inline.getByRole("button", { name, exact: true })).toBeVisible();
+  }
+  // New opens the row, as a page.
+  await inline.locator(".db-new").click();
+  await expect(page.getByLabel("Page title")).toBeFocused();
+  await page.keyboard.type("Water the plants");
+  await row(page, "AI OS").locator(".tree-title").click();
+  await expect(inline.getByText("Water the plants")).toBeVisible();
+  await inline.getByRole("button", { name: "Search", exact: true }).click();
+  await page.keyboard.type("zzz");
+  await expect(inline.getByText("Water the plants")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(inline.getByText("Water the plants")).toBeVisible();
+
+  // A full-page database is a block linking to it.
+  await page.locator(".page-tail").click();
+  await slash(page, "full", "Full-page database");
+  await expect(page.getByLabel("Page title")).toHaveValue("");
+  await titled(page, "Test");
+  await row(page, "AI OS").locator(".tree-title").click();
+  await expect(pageBlocks(page)).toHaveText(["Test"]);
+  // Both are AI OS's subpages in the sidebar (a database's rows are in its views, not there).
+  await expect(page.locator("nav.tree li li > .tree-row .tree-title")).toHaveText(["Database", "Test"]);
+
+  // The inline database opens as a full page too.
+  await page.locator(".block-database").getByRole("button", { name: "Open as full page" }).click();
+  await expect(page.getByLabel("Page title")).toHaveValue("Database");
+
+  // Link to page: any page, by name.
+  await row(page, "AI OS").locator(".tree-title").click();
+  await page.locator(".page-tail").click();
+  await page.keyboard.press("Enter");
+  await slash(page, "link", "Link to page");
+  await page.keyboard.type("tes");
+  await page.getByRole("listbox", { name: "Mention" }).getByRole("option", { name: /Test/ }).click();
+  await expect(pageBlocks(page)).toHaveText(["Test", "Test"]);
+});
+
+test("@ and [[ mention a page that follows renames, opens it, previews it and backlinks to it", async ({ page }) => {
+  await makePage(page, page.getByRole("button", { name: "New page", exact: true }));
+  await page.keyboard.type("Home Lab");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Rack and cables.");
+  await row(page, "AI OS").locator(".tree-title").click();
+  await page.locator(".editor").click();
+  await page.keyboard.type("This is in the page @home");
+  const menu = page.getByRole("listbox", { name: "Mention" });
+  await expect(menu.getByRole("option").first()).toContainText("Home Lab");
+  await page.keyboard.press("Enter");
+  const mention = page.locator(".editor a.mention");
+  await expect(mention).toHaveText("Home Lab");
+  // `[[` makes the same, and the brackets go.
+  await page.keyboard.type("and [[home");
+  await page.keyboard.press("Enter");
+  await expect(mention).toHaveCount(2);
+  await expect(page.locator(".editor .block").first()).toHaveText("This is in the page Home Lab and Home Lab ");
+
+  // Hovering shows the page's first lines.
+  await mention.first().hover();
+  const preview = page.locator(".page-preview");
+  await expect(preview).toBeVisible();
+  await expect(preview).toContainText("Home Lab");
+  await expect(preview).toContainText("Rack and cables.");
+
+  // Renamed: every mention says the new name.
+  await row(page, "Home Lab").locator(".tree-title").click();
+  // The page knows who links to it.
+  await page.getByRole("button", { name: "1 backlink" }).click();
+  await expect(page.getByRole("list", { name: "Pages that link here" })).toContainText("AI OS");
+  await titled(page, "The Lab");
+  await page.getByRole("list", { name: "Pages that link here" }).getByRole("button", { name: /AI OS/ }).click();
+  await expect(page.getByLabel("Page title")).toHaveValue("AI OS");
+  await expect(mention).toHaveText(["The Lab", "The Lab"]);
+
+  // A click opens the page.
+  await mention.first().click();
+  await expect(page.getByLabel("Page title")).toHaveValue("The Lab");
+});
+
+test("a block turns into a page holding what was nested under it", async ({ page }) => {
+  await page.keyboard.type("Groceries");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("- Milk");
+  await page.keyboard.press("Tab");
+  await lineKey(page, "start");
+  await page.locator(".editor .block").first().click();
+  await lineKey(page, "end");
+  await page.keyboard.type(" /turn");
+  await page.getByRole("listbox", { name: "Blocks" }).getByRole("option", { name: "Turn into page" }).click();
+  await expect(pageBlocks(page)).toHaveText(["Groceries"]);
+  await page.locator(".page-block-link", { hasText: "Groceries" }).click();
+  await expect(page.getByLabel("Page title")).toHaveValue("Groceries");
+  await expectTree(page, [{ title: "AI OS", children: [leaf("Groceries")] }]);
+  await expect(page.locator(".editor .block").first()).toHaveText("Milk");
+});

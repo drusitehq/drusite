@@ -19,6 +19,9 @@ import type {
   AiTask,
   ApiError,
   AskStatus,
+  Backlink,
+  Block,
+  BlockId,
   BlockKind,
   BridgeStatus,
   Command,
@@ -211,10 +214,29 @@ export class CoreClient {
     return (await this.call({ type: "welcome" }, "pages")).pages;
   }
 
-  async createPage(parent: PageId | null, title: string): Promise<PageInfo> {
+  /**
+   * Makes a page. Under `parent`, a block showing it goes at the end of the parent's text, unless
+   * `placed`: the caller puts it in the text itself (the slash menu, on the line it's on).
+   */
+  async createPage(parent: PageId | null, title: string, placed = false): Promise<PageInfo> {
     return (
-      await this.call({ type: "createPage", parent, title }, "pageCreated")
+      await this.call({ type: "createPage", parent, title, placed }, "pageCreated")
     ).page;
+  }
+
+  /** A page's first blocks, for a preview; mentions in them read as the pages' titles. */
+  async peekPage(page: PageId): Promise<Block[]> {
+    return (await this.call({ type: "peekPage", page }, "pagePeek")).blocks;
+  }
+
+  /** The pages that link to `page` (links, mentions, blocks showing it). */
+  async backlinks(page: PageId): Promise<Backlink[]> {
+    return (await this.call({ type: "backlinks", page }, "backlinks")).links;
+  }
+
+  /** Turns a block of an open page into a subpage holding what's nested under it. */
+  async turnIntoPage(page: PageId, block: BlockId): Promise<PageInfo> {
+    return (await this.call({ type: "turnIntoPage", page, block }, "pageCreated")).page;
   }
 
   /** The meeting notes for a calendar event: made the first time, the same page after. */
@@ -649,9 +671,10 @@ export class CoreClient {
     title: string,
     inline: boolean,
     template: Template,
+    placed = false,
   ): Promise<{ page: PageInfo; schema: Schema }> {
     const { page, schema } = await this.call(
-      { type: "createDatabase", parent, title, inline, template },
+      { type: "createDatabase", parent, title, inline, template, placed },
       "databaseCreated",
     );
     return { page, schema };
@@ -794,9 +817,9 @@ export class CoreClient {
     return (await this.call({ type: "edit", page, edits }, "edited")).outcome;
   }
 
-  async createCanvas(parent: PageId | null, title: string): Promise<PageInfo> {
+  async createCanvas(parent: PageId | null, title: string, placed = false): Promise<PageInfo> {
     return (
-      await this.call({ type: "createCanvas", parent, title }, "pageCreated")
+      await this.call({ type: "createCanvas", parent, title, placed }, "pageCreated")
     ).page;
   }
 

@@ -239,7 +239,7 @@ impl Core {
     }
 
     /// Changes a page, open or not, as an edit from elsewhere: an open editor shows it.
-    fn change_page(
+    pub(crate) fn change_page(
         &mut self,
         id: PageId,
         change: impl FnOnce(&mut Page) -> Result<(), ApiError>,

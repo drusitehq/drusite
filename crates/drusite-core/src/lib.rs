@@ -17,11 +17,12 @@ pub mod auth;
 #[cfg(feature = "sqlite")]
 pub mod bridge;
 #[cfg(feature = "sqlite")]
+mod children;
+#[cfg(feature = "sqlite")]
 pub mod conversion;
 #[cfg(feature = "sqlite")]
 pub mod database;
 mod e2ee;
-#[cfg(feature = "sqlite")]
 mod engine;
 pub mod export;
 #[cfg(feature = "sqlite")]

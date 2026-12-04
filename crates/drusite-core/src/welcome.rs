@@ -222,6 +222,7 @@ mod tests {
             .handle(Command::CreatePage {
                 parent: None,
                 title: "Other".into(),
+                placed: false,
             })
             .unwrap();
         let Response::PageCreated { page: other } = child else {
@@ -275,6 +276,7 @@ mod tests {
         core.handle(Command::CreatePage {
             parent: None,
             title: "Mine".into(),
+            placed: false,
         })
         .unwrap();
         assert_eq!(welcome(&mut core).len(), 1);

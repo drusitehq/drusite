@@ -12,6 +12,7 @@ import { iconSvg } from "../lib/icons/icons";
 import { attachmentView } from "./attachments";
 import { canvasView } from "./canvas.svelte";
 import { databaseView } from "./database.svelte";
+import { pageBlockView } from "./pages";
 import { queryView } from "./query";
 
 import { attrsOf } from "./convert";
@@ -277,7 +278,7 @@ function control(tag: string, className: string): HTMLElement {
 }
 
 /** Kinds whose view has more than text. */
-const CUSTOM: ReadonlySet<string> = new Set(["todo", "toggle", "callout", "divider", "query", "attachment", "database", "canvas", "meetingSection"]);
+const CUSTOM: ReadonlySet<string> = new Set(["todo", "toggle", "callout", "divider", "query", "attachment", "database", "canvas", "meetingSection", "page"]);
 
 const TAB_TITLES: Record<MeetingPart, string> = { summary: "Summary", notes: "Notes", transcript: "Transcript" };
 const TAB_ICONS: Record<MeetingPart, Parameters<typeof iconSvg>[0]> = {
@@ -428,6 +429,7 @@ export function blockView(
   if (kind.type === "query") return queryView(node, view, getPos, setAttrs);
   if (kind.type === "database") return databaseView(node, view, getPos);
   if (kind.type === "canvas") return canvasView(node, view, getPos);
+  if (kind.type === "page") return pageBlockView(node);
   if (kind.type === "attachment") return attachmentView(node, setAttrs, dom, contentDOM);
 
   if (kind.type === "toggle") {

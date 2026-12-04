@@ -4,7 +4,11 @@ Drusite's databases work as Notion's do: a database is a page, each row is a pag
 **views** (table, board, calendar, list, gallery) show the rows with their own filter, sorts,
 grouping and visible properties.
 
-- **Database** in a page's `/` menu makes one inside the page.
+- **Database** in a page's `/` menu makes one *inline*: its views right in the page's text, with
+  their own toolbar (search, filter, sort, view settings, **Open as full page**, **New**).
+  **Full-page database** makes one inside the page that's shown there as a line linking to it,
+  and **Linked view of database** shows a database that lives elsewhere. Every database made in
+  a page is that page's subpage in the sidebar (see [Pages inside pages](pages.md#pages-inside-pages)).
 - **New task board** in the sidebar, or **Task board** in the `/` menu, makes a database from the
   tasks template: Status, Due, Priority and Assignee, with a board to work from.
 - Open a row to write in it like any page; its properties sit above its text.

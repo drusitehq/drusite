@@ -145,6 +145,7 @@ impl Device {
         self.handle(Command::CreatePage {
             parent: None,
             title: title.to_owned(),
+            placed: false,
         });
     }
 

@@ -92,7 +92,7 @@ export async function makeDatabase(view: EditorView, page: PageId, template: Tem
   const host = queryHost();
   if (!host) return;
   const title = template === "tasks" ? "Tasks" : "Database";
-  const { page: db } = await host.client.createDatabase(page, title, true, template);
+  const { page: db } = await host.client.createDatabase(page, title, true, template, true);
   const { state } = view;
   const at = state.selection.$from.before(1);
   const node = state.doc.nodeAt(at);

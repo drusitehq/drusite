@@ -28,6 +28,7 @@ fn a_canvas_keeps_its_shapes_across_a_restart() {
             .handle(Command::CreateCanvas {
                 parent: None,
                 title: "Board".into(),
+                placed: false,
             })
             .unwrap()
         else {
@@ -64,6 +65,7 @@ fn a_page_isnt_a_canvas() {
         .handle(Command::CreatePage {
             parent: None,
             title: "Notes".into(),
+            placed: false,
         })
         .unwrap()
     else {
@@ -90,6 +92,7 @@ fn a_canvas_version_marks_its_shapes() {
         .handle(Command::CreateCanvas {
             parent: None,
             title: "Board".into(),
+            placed: false,
         })
         .unwrap()
     else {

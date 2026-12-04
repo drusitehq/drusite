@@ -18,9 +18,13 @@ import type { EditorView } from "prosemirror-view";
 import type { CoreClient } from "../core/client";
 import type { PageId } from "../core/types";
 import { placeBelow } from "../lib/ui/floating";
+import { nameOf, pageState } from "./names";
 
 /** How a link to another page is written: the page's ID after this. */
 export const PAGE_LINK = "drusite:page/";
+
+/** How a person put in with `@` is linked: their user ID after this. Nothing opens it. */
+export const PERSON_LINK = "drusite:person/";
 
 const WEB_SCHEMES = new Set(["http:", "https:", "mailto:"]);
 
@@ -172,12 +176,13 @@ class LinkPopover {
     if (link.href !== this.href) {
       this.href = link.href;
       const page = linkedPage(link.href);
-      const opens = page ? !!this.opener.page : isWebLink(link.href);
-      this.address.textContent = page ? "A page in this workspace" : link.href.trim() || "(no address)";
-      this.address.title = page ? "" : link.href;
+      const person = link.href.startsWith(PERSON_LINK);
+      const opens = page ? !!this.opener.page && pageState(page) === "here" : isWebLink(link.href);
+      this.address.textContent = page ? `Page: ${nameOf(page)}` : person ? "A person in this workspace" : link.href.trim() || "(no address)";
+      this.address.title = page || person ? "" : link.href;
       this.open.hidden = !opens;
-      this.dom.classList.toggle("refused", !opens);
-      if (!opens) this.address.textContent += " · Drusite doesn't open this kind of link";
+      this.dom.classList.toggle("refused", !opens && !page && !person);
+      if (!opens && !page && !person) this.address.textContent += " · Drusite doesn't open this kind of link";
     }
     this.dom.hidden = false;
     const start = view.coordsAtPos(link.from, 1);

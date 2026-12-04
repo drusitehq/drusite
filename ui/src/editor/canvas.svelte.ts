@@ -97,7 +97,7 @@ export async function makeCanvas(view: EditorView, page: PageId): Promise<void> 
   if (!host) return;
   const blocked = canvasBlocked();
   if (blocked) throw new Error(blocked);
-  const canvas = await host.client.createCanvas(page, "Canvas");
+  const canvas = await host.client.createCanvas(page, "Canvas", true);
   const { state } = view;
   const at = state.selection.$from.before(1);
   if (!state.doc.nodeAt(at)) return;

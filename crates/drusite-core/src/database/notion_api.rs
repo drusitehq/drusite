@@ -43,6 +43,9 @@ const MAX_DEPTH: u8 = 8;
 pub enum FetchedKind {
     Block(BlockKind),
     ChildDatabase(String),
+    /// A subpage where it sits, or a link to a page: a block showing that page (by its Notion
+    /// ID until resolved).
+    Page(String),
 }
 
 #[derive(Debug, Clone)]
@@ -246,7 +249,8 @@ fn spans(rich: &J) -> Vec<Span> {
             .as_str()
             .or_else(|| t["mention"]["database"]["id"].as_str());
         marks.link = match mention_page {
-            Some(id) => Some(format!("notion:{}", id.replace('-', ""))),
+            // A mention: shown as the page's title, wherever it's renamed (resolved later).
+            Some(id) => Some(format!("notion-mention:{}", id.replace('-', ""))),
             None => t["href"].as_str().map(|h| match notion_page_in(h) {
                 Some(id) => format!("notion:{id}"),
                 None => h.to_owned(),
@@ -372,8 +376,9 @@ impl Client {
                 ),
                 "divider" => push(block(BlockKind::Divider), Vec::new()),
                 "child_database" => push(FetchedKind::ChildDatabase(id_of(&b)), Vec::new()),
-                // A subpage is imported as a page of its own, under this one.
-                "child_page" => {}
+                // A subpage is imported as a page of its own, under this one; here is where it
+                // sits in this one's text.
+                "child_page" => push(FetchedKind::Page(id_of(&b).replace('-', "")), Vec::new()),
                 "image" | "file" | "pdf" | "video" | "audio" => {
                     let url = body["file"]["url"]
                         .as_str()
@@ -466,6 +471,15 @@ impl Client {
                     );
                 }
                 "column_list" | "column" | "synced_block" | "template" => children_flat = true,
+                "link_to_page"
+                    if body["page_id"].is_string() || body["database_id"].is_string() =>
+                {
+                    let id = body["page_id"]
+                        .as_str()
+                        .or_else(|| body["database_id"].as_str())
+                        .unwrap_or_default();
+                    push(FetchedKind::Page(id.replace('-', "")), Vec::new());
+                }
                 "table_of_contents" | "breadcrumb" | "link_to_page" | "unsupported" => {
                     if let Some(id) = body["page_id"]
                         .as_str()
@@ -1049,6 +1063,10 @@ impl Core {
                             },
                             None => BlockKind::Paragraph,
                         },
+                        FetchedKind::Page(nid) => match ids.get(nid) {
+                            Some(page) => BlockKind::Page { page: *page },
+                            None => BlockKind::Paragraph,
+                        },
                     };
                     let spans = b
                         .spans
@@ -1060,6 +1078,18 @@ impl Core {
                                 && let Some(id) = ids.get(nid)
                             {
                                 s.marks.link = Some(format!("{PAGE_LINK}{id}"));
+                            }
+                            if let Some(l) = s.marks.link.clone()
+                                && let Some(nid) = l.strip_prefix("notion-mention:")
+                            {
+                                match ids.get(nid) {
+                                    Some(id) => {
+                                        s.text = drusite_model::MENTION_STR.to_owned();
+                                        s.marks.link = Some(format!("{PAGE_LINK}{id}"));
+                                    }
+                                    // A page that wasn't imported: its title, as Notion showed it.
+                                    None => s.marks.link = Some(format!("notion:{nid}")),
+                                }
                             }
                             s
                         })

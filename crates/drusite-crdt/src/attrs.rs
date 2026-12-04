@@ -110,6 +110,7 @@ pub(crate) fn write_kind(map: &LoroMap, kind: &BlockKind) -> LoroResult<()> {
             map.insert("height", i64::from(*height))
         }
         BlockKind::CanvasText { shape } => map.insert("shape", shape.to_string()),
+        BlockKind::Page { page } => map.insert("page", page.to_string()),
         BlockKind::Paragraph
         | BlockKind::Bulleted
         | BlockKind::Numbered
@@ -179,6 +180,10 @@ pub(crate) fn read_kind(map: Option<&LoroMap>) -> BlockKind {
         },
         Some("canvasText") => match get_str(map, "shape").and_then(|s| s.parse().ok()) {
             Some(shape) => BlockKind::CanvasText { shape },
+            None => BlockKind::Paragraph,
+        },
+        Some("page") => match get_str(map, "page").and_then(|p| p.parse().ok()) {
+            Some(page) => BlockKind::Page { page },
             None => BlockKind::Paragraph,
         },
         _ => BlockKind::Paragraph,

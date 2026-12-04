@@ -1394,12 +1394,14 @@ mod tests {
         mac.handle(Command::CreatePage {
             parent: None,
             title: "one".into(),
+            placed: false,
         })
         .unwrap();
         let first = push_ids(&mac.sync_outgoing().unwrap());
         mac.handle(Command::CreatePage {
             parent: None,
             title: "two".into(),
+            placed: false,
         })
         .unwrap();
         let second = push_ids(&mac.sync_outgoing().unwrap());
@@ -1453,6 +1455,7 @@ mod tests {
             .handle(Command::CreatePage {
                 parent: None,
                 title: "p".into(),
+                placed: false,
             })
             .unwrap()
         else {
@@ -1518,6 +1521,7 @@ mod tests {
         mac.handle(Command::CreatePage {
             parent: None,
             title: "Mine".into(),
+            placed: false,
         })
         .unwrap();
         assert!(!mac.is_blank().unwrap());
@@ -1549,6 +1553,7 @@ mod tests {
             .handle(Command::CreatePage {
                 parent: None,
                 title: String::new(),
+                placed: false,
             })
             .unwrap()
         else {

@@ -84,6 +84,7 @@ fn database(core: &mut Core, title: &str, template: Template) -> PageId {
             title: title.into(),
             inline: false,
             template,
+            placed: false,
         })
         .unwrap()
     {

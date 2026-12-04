@@ -1585,3 +1585,81 @@ async fn canvases_are_made_drawn_on_and_read() {
     .unwrap_err();
     assert!(matches!(e, ToolError::Forbidden(_)), "{e}");
 }
+
+#[tokio::test]
+async fn a_page_an_agent_makes_or_moves_shows_in_its_parent() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let home = notes.add(None, "AI OS", &["What it does"]);
+    let other = notes.add(None, "Archive", &["Old things"]);
+    let said = run(
+        &notes,
+        &a,
+        "create_page",
+        json!({ "title": "Skills", "parent": home.to_string() }),
+    )
+    .await
+    .unwrap();
+    let skills = id_in(&said);
+    let shown = |page: PageId| -> Vec<BlockKind> {
+        notes.pages.lock().unwrap()[&page]
+            .blocks()
+            .unwrap()
+            .into_iter()
+            .filter(|b| b.kind.shown_page().is_some())
+            .map(|b| b.kind)
+            .collect()
+    };
+    assert_eq!(shown(home), [BlockKind::Page { page: skills }]);
+
+    // Agents read it as an embed of the page, titled.
+    let md = run(&notes, &a, "read_page", json!({ "page": home.to_string() }))
+        .await
+        .unwrap();
+    assert!(
+        md.contains(&format!("![Skills](<drusite:page/{skills}>) ^")),
+        "{md}"
+    );
+
+    // Moved, the block goes with it; undone, it comes back.
+    run(
+        &notes,
+        &a,
+        "move_page",
+        json!({ "page": skills.to_string(), "parent": other.to_string() }),
+    )
+    .await
+    .unwrap();
+    assert!(shown(home).is_empty());
+    assert_eq!(shown(other), [BlockKind::Page { page: skills }]);
+    notes.undo_last();
+    assert_eq!(shown(home), [BlockKind::Page { page: skills }]);
+    assert!(shown(other).is_empty());
+
+    // An agent links to a page by writing an embed of it on a line of its own, and mentions one
+    // with a link titled "mention".
+    run(
+        &notes,
+        &a,
+        "append_to_page",
+        json!({
+            "page": other.to_string(),
+            "markdown": format!("![x](drusite:page/{home})\n\nSee [AI OS](drusite:page/{home} \"mention\")."),
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(shown(other), [BlockKind::Page { page: home }]);
+    let md = run(
+        &notes,
+        &a,
+        "read_page",
+        json!({ "page": other.to_string() }),
+    )
+    .await
+    .unwrap();
+    assert!(
+        md.contains(&format!("See [AI OS](<drusite:page/{home}> \"mention\")")),
+        "{md}"
+    );
+}

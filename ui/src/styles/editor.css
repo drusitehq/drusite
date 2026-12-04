@@ -627,3 +627,132 @@
 .editor .meeting-body code {
   cursor: pointer;
 }
+
+/* ---- Other pages in a page (editor/pages.ts) ---- */
+
+/* A page's icon where another page names it: a mention, a page block, a preview, the @ menu. */
+.page-ref-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--size, 18px);
+  height: var(--size, 18px);
+  color: var(--text-2);
+  line-height: 1;
+  vertical-align: -0.15em;
+}
+
+.page-ref-icon.emoji {
+  font-size: calc(var(--size, 18px) * 0.9);
+}
+
+.page-ref-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: var(--radius-xs);
+}
+
+/* A block showing a subpage, or a link to a page: its icon and title, underlined as Notion's. */
+.editor .block-page {
+  margin: var(--space-0) 0;
+}
+
+.page-block-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  padding: var(--space-0) var(--space-1);
+  margin-left: calc(-1 * var(--space-1));
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast);
+}
+
+.page-block-link:hover {
+  background: var(--bg-hover);
+}
+
+.page-block-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--weight-medium);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.page-block-link.missing {
+  cursor: default;
+  color: var(--text-3);
+}
+
+.page-block-link.missing .page-block-title {
+  text-decoration: line-through;
+}
+
+.page-block-note {
+  font-size: var(--text-xs);
+  color: var(--text-3);
+}
+
+/* A mention: the page's icon and current title, as a chip in the text. */
+.editor a.mention {
+  display: inline;
+  padding: 0 var(--space-0);
+  border-radius: var(--radius-xs);
+  color: var(--text);
+  text-decoration: none;
+  cursor: pointer;
+  white-space: normal;
+}
+
+.editor a.mention .page-ref-icon {
+  margin-right: var(--space-0);
+}
+
+.editor a.mention .mention-title {
+  font-weight: var(--weight-medium);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+}
+
+.editor a.mention:hover {
+  background: var(--bg-hover);
+}
+
+.editor a.mention.ProseMirror-selectednode {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.editor a.mention.missing {
+  color: var(--text-3);
+}
+
+/* A person put in with @: their name, tinted, as Notion's. */
+.editor a[href^="drusite:person/"] {
+  color: var(--accent-text);
+  text-decoration: none;
+  font-weight: var(--weight-medium);
+}
+
+/* A block showing a page, database or canvas, selected (a press of Backspace beside it) or with
+   the cursor in it: the next Backspace deletes it. */
+.editor .block-page.ProseMirror-selectednode,
+.editor .block-page.page-block-current,
+.editor .block-database.ProseMirror-selectednode,
+.editor [data-kind*='"database"'].ProseMirror-selectednode,
+.editor [data-kind*='"canvas"'].ProseMirror-selectednode {
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  outline: none;
+}

@@ -106,6 +106,7 @@ impl Device {
         let Response::PageCreated { page } = self.handle(Command::CreatePage {
             parent,
             title: title.into(),
+            placed: false,
         }) else {
             panic!()
         };

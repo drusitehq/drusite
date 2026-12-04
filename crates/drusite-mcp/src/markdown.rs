@@ -14,6 +14,8 @@ const FILE: &str = "drusite:file/";
 /// Knows the attachments a page has, so the ones an agent's Markdown keeps stay files.
 pub(crate) struct AgentResolver {
     files: HashMap<String, BlockKind>,
+    /// The titles of the pages the page shows or mentions.
+    titles: HashMap<PageId, String>,
 }
 
 impl AgentResolver {
@@ -25,7 +27,10 @@ impl AgentResolver {
                 _ => None,
             })
             .collect();
-        Self { files }
+        Self {
+            files,
+            titles: HashMap::new(),
+        }
     }
 }
 
@@ -38,9 +43,14 @@ impl Resolver for AgentResolver {
         // Only files the page already has: an agent can't attach one by naming it.
         self.files.get(dest.strip_prefix(FILE)?).cloned()
     }
+
+    fn page_title(&self, page: PageId) -> Option<String> {
+        self.titles.get(&page).cloned()
+    }
 }
 
-/// A page as Markdown, with its title, kind and properties in the frontmatter.
+/// A page as Markdown, with its title, kind and properties in the frontmatter. `titles` names
+/// the pages its blocks show or mention.
 pub(crate) fn page_to_markdown(
     id: PageId,
     title: &str,
@@ -48,6 +58,7 @@ pub(crate) fn page_to_markdown(
     properties: &[Property],
     extra: &str,
     blocks: &[Block],
+    titles: HashMap<PageId, String>,
 ) -> String {
     let front = Frontmatter {
         id: Some(id),
@@ -56,7 +67,9 @@ pub(crate) fn page_to_markdown(
         properties: properties.to_vec(),
         extra: extra.to_owned(),
     };
-    drusite_markdown::write(&front, blocks, &AgentResolver::new(blocks))
+    let mut resolver = AgentResolver::new(blocks);
+    resolver.titles = titles;
+    drusite_markdown::write(&front, blocks, &resolver)
 }
 
 /// Reads an agent's Markdown for a page that has `blocks` now.

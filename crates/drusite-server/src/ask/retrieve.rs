@@ -223,7 +223,7 @@ pub async fn find(
             let mut text = scope.values.get(&page).cloned().unwrap_or_default();
             let mut first = None;
             for b in doc.blocks().unwrap_or_default() {
-                let t = b.text();
+                let t = b.text().replace(drusite_model::MENTION, "");
                 if t.trim().is_empty() || !taken.insert((page, *b.id.as_uuid())) {
                     continue;
                 }
@@ -255,7 +255,7 @@ pub async fn find(
         }
         let id = BlockId::from_uuid(block);
         let Ok(b) = doc.block(id) else { continue };
-        let text = b.text();
+        let text = b.text().replace(drusite_model::MENTION, "");
         if text.trim().is_empty() || !taken.insert((page, block)) {
             continue;
         }

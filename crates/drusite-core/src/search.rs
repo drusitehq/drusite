@@ -51,6 +51,9 @@ struct Built {
     index: Index,
     /// The titles indexed, to see which changed.
     titles: HashMap<PageId, String>,
+    /// The blocks of each page that link to other pages (for backlinks), with the pages each
+    /// links to.
+    links: HashMap<PageId, Vec<(drusite_model::Block, Vec<PageId>)>>,
 }
 
 impl Search {
@@ -111,6 +114,7 @@ impl Core {
                     Built {
                         index: Index::new()?,
                         titles: HashMap::new(),
+                        links: HashMap::new(),
                     },
                     titles.keys().copied().collect(),
                 )
@@ -121,9 +125,17 @@ impl Core {
             return Ok(());
         }
         let mut retry = HashSet::new();
+        let shown_title = |id: PageId| {
+            titles.get(&id).map(|t| {
+                t.split_once('\u{1}')
+                    .map_or(t.as_str(), |(t, _)| t)
+                    .to_owned()
+            })
+        };
         for page in todo.drain() {
             built.index.remove_page(page);
             built.titles.remove(&page);
+            built.links.remove(&page);
             let Some(title) = titles.get(&page) else {
                 continue; // deleted
             };
@@ -145,14 +157,23 @@ impl Core {
                     Err(e) => return Err(e.into()),
                 },
             }?;
+            let mut links = Vec::new();
             for block in blocks {
+                let to = block.links();
                 if matches!(block.kind, BlockKind::Divider | BlockKind::Query { .. }) {
                     continue;
                 }
-                let text = block.text();
+                // A mention is found by its page's title.
+                let text = block.text_with(shown_title);
                 if !text.trim().is_empty() {
                     built.index.add_block(page, block.id, &text)?;
                 }
+                if !to.is_empty() {
+                    links.push((block, to));
+                }
+            }
+            if !links.is_empty() {
+                built.links.insert(page, links);
             }
         }
         built.index.commit()?;
@@ -209,6 +230,57 @@ impl Core {
             .filter(|f| !excluded.contains(&f.page))
             .take(depth)
             .collect())
+    }
+
+    /// The pages linking to `target`, in page-tree order: by a link or a mention, or by showing
+    /// it as a block, except where the block is just where the page sits as a subpage.
+    pub(crate) fn backlinks(
+        &mut self,
+        target: PageId,
+    ) -> Result<Vec<crate::api::Backlink>, ApiError> {
+        self.workspace.title(target)?;
+        self.refresh_index()?;
+        let parent = self.workspace.parent(target)?;
+        let order = self.workspace.pages()?;
+        let built = self
+            .search
+            .built
+            .as_ref()
+            .ok_or_else(|| search_error("not built"))?;
+        let mut out = Vec::new();
+        for source in order.iter().map(|p| p.id).filter(|&p| p != target) {
+            let Some(blocks) = built.links.get(&source) else {
+                continue;
+            };
+            let hit = blocks.iter().find(|(block, to)| {
+                to.contains(&target)
+                    && !(Some(source) == parent
+                        && block.kind.shown_page() == Some(target)
+                        && !block.spans.iter().any(|s| {
+                            s.marks.link.as_deref().and_then(drusite_model::linked_page)
+                                == Some(target)
+                        }))
+            });
+            if let Some((block, _)) = hit {
+                let text = if block.kind.shown_page() == Some(target) {
+                    String::new()
+                } else {
+                    let full = block.text_with(|p| self.mention_title(p));
+                    let full = full.replace(['\n', '\r'], " ");
+                    let mut cut: String = full.chars().take(160).collect();
+                    if cut.len() < full.len() {
+                        cut.push('…');
+                    }
+                    cut
+                };
+                out.push(crate::api::Backlink {
+                    page: source,
+                    block: Some(block.id),
+                    text,
+                });
+            }
+        }
+        Ok(out)
     }
 
     /// Each database row's values as one line of text.
@@ -321,6 +393,7 @@ mod tests {
             .handle(Command::CreatePage {
                 parent: None,
                 title: title.into(),
+                placed: false,
             })
             .unwrap()
         else {

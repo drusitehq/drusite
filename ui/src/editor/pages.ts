@@ -1,0 +1,472 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Other pages, shown in a page as Notion shows them:
+//
+// - A **page block** (`{ type: "page" }`): a line with the page's icon and current title that
+//   opens it. A subpage sits in its parent's text as one (the core puts it there when the
+//   subpage is made or moved; `drusite_core::children`), and "Link to page" makes one for any
+//   page. A full-page database shows as one too, with the table icon.
+// - A **mention** (`@Page`): an inline chip with the page's icon and current title.
+// - Hovering either, or a link to a page, shows a preview card: the page's path, title,
+//   description and first lines.
+// - Deleting the block of a subpage moves the subpage to the trash, as in Notion; undoing the
+//   delete brings it back.
+
+import type { Node } from "prosemirror-model";
+import { type EditorState, NodeSelection, Plugin, PluginKey, TextSelection, type Transaction } from "prosemirror-state";
+import { Decoration, DecorationSet, type EditorView, type NodeView } from "prosemirror-view";
+
+import type { CoreClient } from "../core/client";
+import type { BlockKind, PageId, PageInfo } from "../core/types";
+import { type IconName, iconSvg } from "../lib/icons/icons";
+import { placeBelow } from "../lib/ui/floating";
+import { attachmentUrl } from "./attachments";
+import { attrsOf } from "./convert";
+import { nameOf, pageInfo, pageState, pathOf, watchPages } from "./names";
+import { blockDom, blockType, schema } from "./schema";
+import { queryHost } from "./query";
+import { FROM_CORE } from "./sync";
+
+const KIND_ICON: Record<PageInfo["kind"], IconName> = {
+  page: "file-text",
+  journal: "calendar-days",
+  database: "table-properties",
+  canvas: "presentation",
+};
+
+/** A page's icon as an element: its emoji, its picture, or its kind's icon. */
+export function pageIconEl(id: string, size = 18): HTMLElement {
+  const info = pageInfo(id);
+  const span = document.createElement("span");
+  span.className = "page-ref-icon";
+  span.setAttribute("aria-hidden", "true");
+  span.style.setProperty("--size", `${size}px`);
+  const icon = info?.icon;
+  if (icon?.type === "emoji") {
+    span.classList.add("emoji");
+    span.textContent = icon.emoji;
+  } else if (icon?.type === "image") {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.draggable = false;
+    span.append(img);
+    attachmentUrl(icon.file.blob, icon.file.mime).then(
+      (u) => (img.src = u),
+      () => {},
+    );
+  } else {
+    span.innerHTML = iconSvg(info ? KIND_ICON[info.kind] : "file-text", size);
+  }
+  return span;
+}
+
+/** The page a block shows: a link to a page, an inline database, a canvas. */
+export function shownPage(kind: BlockKind): PageId | null {
+  if (kind.type === "page") return kind.page;
+  if (kind.type === "database") return kind.database;
+  if (kind.type === "canvas") return kind.canvas;
+  return null;
+}
+
+/** What the app does for links to pages here. */
+export interface PageHost {
+  client: CoreClient;
+  open?: (id: PageId) => void;
+  /** The page being edited, once it exists (a journal day's draft doesn't yet). */
+  page: () => PageId | null;
+}
+
+// ---- The page block ----
+
+/** A block showing another page: its icon and title, opening it on a click. */
+export function pageBlockView(node: Node): NodeView {
+  const open = queryHost()?.open;
+  const dom = document.createElement("div");
+  const setAttrs = (n: Node) => {
+    const spec = blockDom(n) as [string, Record<string, string>];
+    for (const [k, v] of Object.entries(spec[1])) dom.setAttribute(k, v);
+  };
+  const contentDOM = document.createElement("div");
+  contentDOM.hidden = true;
+  const link = document.createElement("button");
+  link.type = "button";
+  link.className = "page-block-link";
+  link.contentEditable = "false";
+  dom.append(link, contentDOM);
+  setAttrs(node);
+
+  let page = attrsOf(node).kind.type === "page" ? (attrsOf(node).kind as { page: PageId }).page : ("" as PageId);
+  const render = () => {
+    const state = pageState(page);
+    const title = document.createElement("span");
+    title.className = "page-block-title";
+    title.textContent = nameOf(page);
+    link.replaceChildren(pageIconEl(page), title);
+    link.dataset.pageLink = page;
+    link.classList.toggle("missing", state !== "here");
+    if (state === "trash") {
+      const note = document.createElement("span");
+      note.className = "page-block-note";
+      note.textContent = "In the Trash";
+      link.append(note);
+    }
+    const info = pageInfo(page);
+    link.setAttribute("aria-label", state === "here" ? `Open ${nameOf(page)}${info?.kind === "database" ? " (database)" : ""}` : nameOf(page));
+  };
+  render();
+  const stop = watchPages(render);
+  link.addEventListener("mousedown", (e) => e.preventDefault());
+  link.addEventListener("click", () => {
+    if (pageState(page) === "here") open?.(page);
+  });
+  return {
+    dom,
+    contentDOM,
+    update(next) {
+      const k = attrsOf(next).kind;
+      if (k.type !== "page") return false;
+      setAttrs(next);
+      if (k.page !== page) {
+        page = k.page;
+        render();
+      }
+      return true;
+    },
+    stopEvent: (e) => link.contains(e.target as globalThis.Node),
+    ignoreMutation: (m) => link.contains(m.target as globalThis.Node),
+    destroy: stop,
+  };
+}
+
+// ---- Mentions ----
+
+/** A mention: the page's icon and current title, redrawn as it changes. */
+export function mentionView(node: Node): NodeView {
+  const dom = document.createElement("a");
+  dom.className = "mention";
+  dom.contentEditable = "false";
+  let page = String(node.attrs.page);
+  const render = () => {
+    dom.dataset.mention = page;
+    dom.dataset.pageLink = page;
+    dom.href = `drusite:page/${page}`;
+    const title = document.createElement("span");
+    title.className = "mention-title";
+    title.textContent = nameOf(page);
+    dom.replaceChildren(pageIconEl(page, 15), title);
+    dom.classList.toggle("missing", pageState(page) !== "here");
+  };
+  render();
+  const stop = watchPages(render);
+  return {
+    dom,
+    update(next) {
+      if (next.type !== node.type) return false;
+      if (String(next.attrs.page) !== page) {
+        page = String(next.attrs.page);
+        render();
+      }
+      return true;
+    },
+    ignoreMutation: () => true,
+    destroy: stop,
+  };
+}
+
+/** Puts a mention of `page` in place of `from`–`to`, with a space after it, as Notion does. */
+export function insertMention(view: EditorView, from: number, to: number, page: PageId): void {
+  const mention = schema.nodes.mention!.create({ page });
+  const tr = view.state.tr.replaceWith(from, to, [mention, schema.text(" ")]);
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, from + 2)).scrollIntoView());
+  view.focus();
+}
+
+// ---- Previews ----
+
+/** How long the pointer rests on a link before its preview shows, as in Notion. */
+const PREVIEW_DELAY = 450;
+
+class Preview {
+  private dom: HTMLDivElement;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private shown: { page: string; anchor: Element } | null = null;
+  private over = false;
+  private onOver: (e: MouseEvent) => void;
+  private onOut: (e: MouseEvent) => void;
+  private onScroll: () => void;
+
+  constructor(
+    private readonly view: EditorView,
+    private readonly host: PageHost,
+  ) {
+    this.dom = document.createElement("div");
+    this.dom.className = "popover page-preview";
+    this.dom.setAttribute("role", "tooltip");
+    this.dom.hidden = true;
+    this.dom.addEventListener("mouseenter", () => (this.over = true));
+    this.dom.addEventListener("mouseleave", () => {
+      this.over = false;
+      this.later(() => this.hide());
+    });
+    document.body.append(this.dom);
+    this.onOver = (e) => {
+      const anchor = (e.target as Element | null)?.closest?.("[data-page-link], a[href^='drusite:page/']");
+      if (!anchor || !view.dom.contains(anchor)) return;
+      const page = anchor.getAttribute("data-page-link") ?? anchor.getAttribute("href")!.slice("drusite:page/".length);
+      if (this.shown?.page === page && this.shown.anchor === anchor) {
+        clearTimeout(this.timer);
+        return;
+      }
+      this.later(() => void this.show(page, anchor));
+    };
+    this.onOut = (e) => {
+      const from = (e.target as Element | null)?.closest?.("[data-page-link], a[href^='drusite:page/']");
+      if (!from) return;
+      const to = e.relatedTarget as globalThis.Node | null;
+      if (to && (from.contains(to) || this.dom.contains(to))) return;
+      this.later(() => {
+        if (!this.over) this.hide();
+      });
+    };
+    this.onScroll = () => this.hide();
+    // Only with a pointer that hovers: on a touch screen a tap opens the page instead.
+    if (window.matchMedia?.("(hover: hover)").matches ?? true) {
+      view.dom.addEventListener("mouseover", this.onOver);
+      view.dom.addEventListener("mouseout", this.onOut);
+      window.addEventListener("scroll", this.onScroll, true);
+    }
+  }
+
+  private later(fn: () => void) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(fn, PREVIEW_DELAY);
+  }
+
+  private hide() {
+    clearTimeout(this.timer);
+    this.dom.hidden = true;
+    this.shown = null;
+  }
+
+  private async show(page: string, anchor: Element) {
+    if (!anchor.isConnected) return;
+    const info = pageInfo(page);
+    this.shown = { page, anchor };
+    const head = document.createElement("div");
+    head.className = "page-preview-head";
+    const path = pathOf(page);
+    if (path.length) {
+      const crumbs = document.createElement("div");
+      crumbs.className = "page-preview-path";
+      crumbs.textContent = path.join(" / ");
+      head.append(crumbs);
+    }
+    const title = document.createElement("div");
+    title.className = "page-preview-title";
+    title.append(pageIconEl(page, 20), nameOf(page));
+    head.append(title);
+    const body = document.createElement("div");
+    body.className = "page-preview-body";
+    if (info?.description) {
+      const d = document.createElement("p");
+      d.className = "page-preview-description";
+      d.textContent = info.description;
+      body.append(d);
+    }
+    this.dom.replaceChildren(head, body);
+    if (!info) {
+      const note = document.createElement("p");
+      note.className = "page-preview-empty";
+      note.textContent = pageState(page) === "trash" ? "This page is in the Trash." : "This page was deleted.";
+      body.append(note);
+    }
+    this.place(anchor);
+    this.dom.hidden = false;
+    if (!info || info.kind === "database" || info.kind === "canvas") return;
+    try {
+      const blocks = await this.host.client.peekPage(page as PageId);
+      if (this.shown?.page !== page) return;
+      const lines = blocks.map((b) => b.spans.map((s) => s.text).join("")).filter((t) => t.trim() !== "");
+      for (const line of lines.slice(0, 5)) {
+        const p = document.createElement("p");
+        p.textContent = line.length > 140 ? `${line.slice(0, 140)}…` : line;
+        body.append(p);
+      }
+      if (lines.length === 0 && !info.description) {
+        const p = document.createElement("p");
+        p.className = "page-preview-empty";
+        p.textContent = "Nothing written yet.";
+        body.append(p);
+      }
+      this.place(anchor);
+    } catch {
+      // A page still on its way from the server: the title is preview enough.
+    }
+  }
+
+  private place(anchor: Element) {
+    const rect = anchor.getBoundingClientRect();
+    const { top, left } = placeBelow(rect, { width: this.dom.offsetWidth, height: this.dom.offsetHeight });
+    this.dom.style.top = `${top}px`;
+    this.dom.style.left = `${left}px`;
+  }
+
+  destroy() {
+    clearTimeout(this.timer);
+    this.view.dom.removeEventListener("mouseover", this.onOver);
+    this.view.dom.removeEventListener("mouseout", this.onOut);
+    window.removeEventListener("scroll", this.onScroll, true);
+    this.dom.remove();
+  }
+}
+
+// ---- Making subpages ----
+
+/** Set on a transaction to make a subpage ("page") or full-page database in the block the cursor is in. */
+export const MAKE_SUBPAGE = "drusite.makeSubpage";
+/** Set on a transaction to turn the block the cursor is in into a subpage. */
+export const TURN_INTO_PAGE = "drusite.turnIntoPage";
+
+/**
+ * Makes a subpage of `page` (or a full-page database in it), shown by the block the cursor is
+ * in, and opens it, as Notion's `/page` does.
+ */
+export async function makeSubpage(view: EditorView, client: CoreClient, page: PageId, what: "page" | "database", open?: (id: PageId) => void): Promise<void> {
+  const made =
+    what === "page" ? await client.createPage(page, "", true) : (await client.createDatabase(page, "", false, "empty", true)).page;
+  const at = view.state.selection.$from.before(1);
+  const node = view.state.doc.nodeAt(at);
+  if (!node) return;
+  view.dispatch(view.state.tr.setNodeAttribute(at, "kind", { type: "page", page: made.id }));
+  open?.(made.id);
+}
+
+/** Turns the block the cursor is in into a subpage, once the core has every edit before it. */
+export async function turnIntoPage(view: EditorView, client: CoreClient, page: PageId, flush: () => Promise<void>): Promise<void> {
+  await flush();
+  const at = view.state.selection.$from.before(1);
+  const id = attrsOf(view.state.doc.nodeAt(at)!).id;
+  if (!id || id.startsWith("tmp-")) return;
+  // The core changes the page; the editor hears of it and shows the block as a link to the page.
+  await client.turnIntoPage(page, id);
+}
+
+// ---- Keeping them from going by accident ----
+
+/** Whether a top-level block shows another page (and has no text you can see). */
+function showsPage(node: Node | null | undefined): boolean {
+  return !!node && node.type === blockType && shownPage(attrsOf(node).kind) !== null;
+}
+
+/**
+ * Backspace at the start of a line just after a page block, or Delete at the end of one just
+ * before it, selects the block rather than deleting it (an empty line goes, as in Notion); a
+ * second press deletes the selected block. ProseMirror would otherwise treat the block, which
+ * shows no text, as an empty line and delete it at once, and a subpage with it.
+ */
+function guardKey(state: EditorState, dispatch: (tr: Transaction) => void, key: "Backspace" | "Delete"): boolean {
+  const { selection } = state;
+  if (!(selection instanceof TextSelection) || !selection.empty || selection.$from.depth !== 1) return false;
+  const $pos = selection.$from;
+  const block = $pos.parent;
+  const index = $pos.index(0);
+  if (key === "Backspace") {
+    if ($pos.parentOffset !== 0 || index === 0) return false;
+    const prev = state.doc.child(index - 1);
+    if (!showsPage(prev) || showsPage(block)) return false;
+    const start = $pos.before(1);
+    const prevPos = start - prev.nodeSize;
+    let tr = state.tr;
+    // An empty line goes; one with text stays where it is.
+    if (block.content.size === 0 && attrsOf(block).kind.type === "paragraph") tr = tr.delete(start, start + block.nodeSize);
+    dispatch(tr.setSelection(NodeSelection.create(tr.doc, prevPos)).scrollIntoView());
+    return true;
+  }
+  if ($pos.parentOffset !== block.content.size || index + 1 >= state.doc.childCount) return false;
+  const next = state.doc.child(index + 1);
+  if (!showsPage(next) || showsPage(block)) return false;
+  const nextPos = $pos.after(1);
+  dispatch(state.tr.setSelection(NodeSelection.create(state.doc, nextPos)).scrollIntoView());
+  return true;
+}
+
+// ---- The plugin ----
+
+/** The pages the top-level blocks show. */
+function shownIn(doc: Node): Set<PageId> {
+  const out = new Set<PageId>();
+  doc.forEach((n) => {
+    const p = shownPage(attrsOf(n).kind);
+    if (p) out.add(p);
+  });
+  return out;
+}
+
+/**
+ * Pages in the text: a click on a mention opens it, typing on a page block carries on below
+ * it, previews on hover, and a subpage whose block is deleted goes to the trash (and comes back
+ * when the block does).
+ */
+export function pagesPlugin(host: PageHost): Plugin {
+  return new Plugin({
+    key: new PluginKey("drusite-pages"),
+    view: (view) => new Preview(view, host),
+    appendTransaction(trs, oldState, newState) {
+      // Only what this person did here: never the core's own changes (another device's, a reload).
+      const local = trs.filter((t: Transaction) => t.docChanged && !t.getMeta(FROM_CORE));
+      if (local.length === 0) return null;
+      const page = host.page();
+      if (!page) return null;
+      const before = shownIn(oldState.doc);
+      const after = shownIn(newState.doc);
+      for (const gone of before) {
+        if (after.has(gone)) continue;
+        // A subpage of this page loses its place: it goes to the trash, as in Notion.
+        if (pageInfo(gone)?.parent === page) void host.client.deletePage(gone).catch(() => {});
+      }
+      for (const back of after) {
+        if (before.has(back)) continue;
+        // Its block came back (undo, a paste): so does the page, where it was.
+        if (pageState(back) === "trash") void host.client.restorePage(back).catch(() => {});
+      }
+      return null;
+    },
+    props: {
+      handleClickOn(_view, _pos, node, _nodePos, event) {
+        if (node.type.name !== "mention" || event.button !== 0) return false;
+        const page = String(node.attrs.page) as PageId;
+        if (pageState(page) !== "here" || !host.open) return false;
+        host.open(page);
+        return true;
+      },
+      // A page block shows no text: typing on it, or Enter, starts a new line below it.
+      handleTextInput(view, from, to, text) {
+        const $from = view.state.doc.resolve(from);
+        if ($from.depth !== 1 || attrsOf($from.parent).kind.type !== "page" || to !== from) return false;
+        const after = $from.after(1);
+        const para = blockType.create({ id: null, kind: { type: "paragraph" }, indent: attrsOf($from.parent).indent }, schema.text(text));
+        const tr = view.state.tr.insert(after, para);
+        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, after + 1 + text.length)).scrollIntoView());
+        return true;
+      },
+      // A page block with the cursor in it (the arrow keys can put it there) shows it's selected.
+      decorations(state) {
+        const { $from } = state.selection;
+        if ($from.depth < 1 || !showsPage($from.node(1)) || state.selection instanceof NodeSelection) return null;
+        const pos = $from.before(1);
+        return DecorationSet.create(state.doc, [Decoration.node(pos, pos + $from.node(1).nodeSize, { class: "page-block-current" })]);
+      },
+      handleKeyDown(view, event) {
+        if ((event.key === "Backspace" || event.key === "Delete") && !event.metaKey && !event.ctrlKey && !event.altKey)
+          return guardKey(view.state, view.dispatch, event.key);
+        if (event.key !== "Enter" || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
+        const { $from, empty } = view.state.selection;
+        if (!empty || $from.depth !== 1 || attrsOf($from.parent).kind.type !== "page") return false;
+        const after = $from.after(1);
+        const tr = view.state.tr.insert(after, blockType.create({ id: null, kind: { type: "paragraph" }, indent: attrsOf($from.parent).indent }));
+        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView());
+        return true;
+      },
+    },
+  });
+}
