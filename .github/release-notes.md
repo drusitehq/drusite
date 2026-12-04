@@ -1,4 +1,4 @@
-## 1.3.7
+## 1.4.0
 
 **Pages in pages, as in Notion.** A page made inside another page now shows in its text, as a
 line with its icon and title that opens it, wherever it was made: the `/` menu, the sidebar's +,
