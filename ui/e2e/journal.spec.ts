@@ -25,6 +25,15 @@ async function entries(page: Page): Promise<{ title: string; text: string }[]> {
   });
 }
 
+/** The titles of the pages the core holds. */
+async function titles(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+    const r = await core.handle({ type: "listPages" });
+    return r.type === "pages" ? r.pages.map((p) => p.title) : [];
+  });
+}
+
 test("Today opens ready to write, and the first keystroke makes its one entry", async ({ page }) => {
   await openApp(page);
   await page.getByLabel("Page title").fill("Notes");
@@ -267,4 +276,93 @@ test("the Journal is a database: entries are its rows, listed in the tree, with 
   // Journals still reads the mood.
   await sidebar.getByRole("button", { name: "Journals", exact: true }).click();
   await expect(page.getByRole("region", { name: "Journals" }).getByRole("button", { name: /has an entry, Good/ })).toBeVisible();
+});
+
+test("the sidebar shows the journal by year, then month, newest first", async ({ page }) => {
+  // It's 30 November 2026 here, whatever day the tests run.
+  await page.clock.setFixedTime(new Date(2026, 10, 30, 12));
+  // A page, and entries made in no particular order, as an import might.
+  const start = async () => {
+    await page.getByLabel("Page title").fill("Notes");
+    await expect.poll(() => titles(page)).toContain("Notes");
+    await page.evaluate(async () => {
+      const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+      for (const date of ["2025-07-04", "2026-11-02", "2026-10-20", "2026-11-30", "2025-12-24"]) {
+        await core.handle({ type: "openJournalDay", date });
+      }
+    });
+  };
+  await openApp(page);
+  await start();
+  const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+  const journal = page.locator(".tree-row").filter({ has: page.locator(".tree-title", { hasText: /^Journal$/ }) });
+  await journal.getByRole("button", { name: "Expand" }).click();
+
+  /** The journal's rows as the sidebar shows them, groups with whether they're open. */
+  const shown = () =>
+    page.evaluate(() => {
+      const journal = [...document.querySelectorAll(".tree li")].find(
+        (li) => li.querySelector(":scope > .tree-row .tree-title")?.textContent === "Journal",
+      );
+      return [...(journal?.querySelectorAll(".tree-row") ?? [])].slice(1).map((row) => {
+        const group = row.getAttribute("data-group");
+        const title = row.querySelector(".tree-title")!.textContent!.trim();
+        return group ? `${title} ${row.getAttribute("aria-expanded") === "true" ? "▾" : "▸"}` : title;
+      });
+    });
+  // This year and this month open; the rest folded. Counts, not empty months.
+  await expect.poll(shown).toEqual([
+    "2026 · 3 ▾",
+    "November · 2 ▾",
+    dayTitle("2026-11-30"),
+    dayTitle("2026-11-02"),
+    "October · 1 ▸",
+    "2025 · 2 ▸",
+  ]);
+
+  // What's opened and folded stays so.
+  await sidebar.getByRole("treeitem", { name: "2025, 2 entries" }).click();
+  await sidebar.getByRole("treeitem", { name: "December 2025, 1 entry" }).click();
+  await sidebar.getByRole("treeitem", { name: "November 2026, 2 entries" }).click();
+  const folded = ["2026 · 3 ▾", "November · 2 ▸", "October · 1 ▸", "2025 · 2 ▾", "December · 1 ▾", dayTitle("2025-12-24"), "July · 1 ▸"];
+  await expect.poll(shown).toEqual(folded);
+  // (The in-memory core starts afresh on each load: the same days again. The browser's keeps them.)
+  await page.reload();
+  await expect(page.locator(".editor")).toBeVisible();
+  if ((await entries(page)).length === 0) await start();
+  await expect(journal).toBeVisible();
+  const caret = journal.locator(".tree-caret");
+  if ((await caret.getAttribute("aria-expanded")) !== "true") await caret.click();
+  await expect.poll(shown).toEqual(folded);
+
+  // Nothing lands on a group, and an entry stays in its month.
+  const held = () =>
+    page.evaluate(async () => {
+      const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+      const r = await core.handle({ type: "listPages" });
+      return r.type === "pages" ? r.pages.map((p) => [p.title, p.parent, p.children, p.day]) : [];
+    });
+  const before = await held();
+  const row = (title: string) => page.locator(".tree-row").filter({ has: page.locator(".tree-title", { hasText: new RegExp(`^${title}$`) }) });
+  await row("Notes").dragTo(sidebar.getByRole("treeitem", { name: "2025, 2 entries" }));
+  await row(dayTitle("2025-12-24")).dragTo(sidebar.getByRole("treeitem", { name: "October 2026, 1 entry" }));
+  await row(dayTitle("2025-12-24")).dragTo(row("Journal"));
+  expect(await held()).toEqual(before);
+
+  // Opening an entry opens its year and month, and lights it there.
+  await sidebar.getByRole("button", { name: "Journals", exact: true }).click();
+  await page
+    .getByRole("region", { name: "Journals" })
+    .getByRole("button", { name: /(November 2, 2026|2 November 2026), has an entry/ })
+    .click();
+  await expect(page.getByLabel("Page title")).toHaveValue(dayTitle("2026-11-02"));
+  await expect.poll(shown).toContain("November · 2 ▾");
+  await expect(page.locator(".tree-row.current .tree-title")).toHaveText(dayTitle("2026-11-02"));
+  // Today too, though Today is what's lit then.
+  await sidebar.getByRole("treeitem", { name: "2026, 3 entries" }).click();
+  await expect.poll(shown).toEqual(["2026 · 3 ▸", "2025 · 2 ▾", "December · 1 ▾", dayTitle("2025-12-24"), "July · 1 ▸"]);
+  await sidebar.getByRole("button", { name: "Today", exact: true }).click();
+  await expect(page.getByLabel("Page title")).toHaveValue(dayTitle("2026-11-30"));
+  await expect.poll(shown).toContain(dayTitle("2026-11-30"));
+  await expect(sidebar.getByRole("button", { name: "Today", exact: true })).toHaveClass(/current/);
 });

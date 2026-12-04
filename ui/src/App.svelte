@@ -708,6 +708,7 @@
           icon: null,
           cover: null,
           description: "",
+          day: day.date,
         }
       : null,
   );

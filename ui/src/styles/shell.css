@@ -272,6 +272,16 @@
   white-space: nowrap;
 }
 
+/* The journal's year and month groups: a chevron in place of a page's icon, and a count. */
+.tree-group .tree-caret .tree-chevron {
+  opacity: 1;
+}
+
+.tree-count {
+  color: var(--text-3);
+  font-weight: var(--weight-regular);
+}
+
 .tree-action {
   width: 22px;
   height: 22px;
@@ -827,7 +837,7 @@ button.crumb:hover {
 
 .upcoming-when {
   font-size: var(--text-xs);
-  font-weight: var(--weight-regular, 400);
+  font-weight: var(--weight-regular);
   color: var(--text-3);
   white-space: nowrap;
 }

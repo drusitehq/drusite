@@ -220,18 +220,22 @@ export class MemoryCore {
     const out: PageInfo[] = [];
     const shown = (id: PageId) => this.page(id).trashedAt === undefined;
     const walk = (p: MemPage) => {
+      const properties = this.propertiesOf(p).sort((a, b) => (a.name < b.name ? -1 : 1));
+      // As the core: an entry's day is its Date.
+      const date = p.kind === "journal" ? properties.find((x) => x.name === DATE)?.value : undefined;
       out.push({
         id: p.id,
         parent: p.parent,
         title: p.title,
         children: p.children.filter(shown),
         kind: p.kind,
-        properties: this.propertiesOf(p).sort((a, b) => (a.name < b.name ? -1 : 1)),
+        properties,
         published: this.shares.has(p.id),
         section: this.sectionOf(p),
         icon: p.icon ?? null,
         cover: p.cover ?? null,
         description: p.description ?? "",
+        day: date?.type === "date" ? date.value : null,
       });
       for (const c of p.children.filter(shown)) walk(this.page(c));
     };

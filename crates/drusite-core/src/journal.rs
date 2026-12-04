@@ -453,6 +453,39 @@ mod tests {
         assert_ne!(next.id, entry.id);
     }
 
+    fn listed(core: &mut Core, page: PageId) -> PageInfo {
+        let Response::Pages { pages } = core.handle(Command::ListPages).unwrap() else {
+            panic!()
+        };
+        pages.into_iter().find(|p| p.id == page).unwrap()
+    }
+
+    #[test]
+    fn an_entry_lists_its_day_from_its_date_not_its_title() {
+        let mut f = fixture();
+        let (entry, _) = open_day(&mut f.core, "2026-11-26");
+        assert_eq!(entry.day, Some(day("2026-11-26")));
+        let parent = settings(&mut f.core).journal_parent.unwrap();
+        assert_eq!(listed(&mut f.core, parent).day, None);
+
+        // A new title leaves the day; a new Date moves it.
+        f.core
+            .handle(Command::RenamePage {
+                page: entry.id,
+                title: "Rain".into(),
+            })
+            .unwrap();
+        assert_eq!(listed(&mut f.core, entry.id).day, Some(day("2026-11-26")));
+        f.core
+            .handle(Command::SetProperty {
+                page: entry.id,
+                name: journal::DATE.into(),
+                value: Some(PropertyValue::Date(day("2025-02-03"))),
+            })
+            .unwrap();
+        assert_eq!(listed(&mut f.core, entry.id).day, Some(day("2025-02-03")));
+    }
+
     #[test]
     fn the_journal_is_a_database_and_entries_are_its_rows() {
         let mut f = fixture();

@@ -13,6 +13,22 @@ The journal is a database with one entry per day.
 A workspace has a journal once you first write in it. In a workspace shared with others, a new
 journal starts in **Private**, so only you see it; move it like any page if you want to share it.
 
+## In the sidebar
+
+Under **Journal** in the sidebar, entries are grouped by year, then by month, newest first: "2026",
+then "November · 12" with its entries inside, the latest day at the top. Each group shows how many
+entries it holds, and years or months without entries aren't shown.
+
+- This year and this month start open; older ones start folded. Open or fold any group and the
+  sidebar remembers it on this device, as it does for pages.
+- Opening an entry, from Today, Journals, search or a link, opens its year and month in the
+  sidebar.
+- An entry's group comes from its **Date**, not its title: rename an entry and it stays put;
+  change its Date and it moves to that month.
+- Years and months aren't pages. You can't drop a page onto one, and you can't drag an entry
+  to another month or into another entry; change its Date instead.
+- Entries without a Date are listed after the years.
+
 ## Settings → Journal
 
 These sync, so every device you sign in on has them:

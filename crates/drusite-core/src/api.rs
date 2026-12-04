@@ -1581,6 +1581,9 @@ pub struct PageInfo {
     pub cover: Option<drusite_model::PageCover>,
     /// A line or two under its title; empty for none.
     pub description: String,
+    /// A journal entry's day, as Today and Journals find it: its Date. `None` for other pages,
+    /// and for an entry without one. Read-only: change the day with [`Command::SetProperty`].
+    pub day: Option<Day>,
 }
 
 /// A journal entry that isn't stored yet: what [`Command::OpenJournalDay`] would make.
