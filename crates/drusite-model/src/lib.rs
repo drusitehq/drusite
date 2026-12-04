@@ -317,6 +317,13 @@ pub enum BlockKind {
     CanvasText {
         shape: ShapeId,
     },
+    /// Another page of the workspace, shown as a line with its icon and current title that
+    /// opens it. When `page` is a subpage of this one, this is where the subpage sits in the
+    /// text (Notion's sub-page and full-page database blocks); otherwise it's a link to it
+    /// (Notion's "Link to page"). No text of its own.
+    Page {
+        page: PageId,
+    },
 }
 
 /// The tabs of a meeting's notes.
@@ -372,9 +379,51 @@ impl BlockKind {
             Self::MeetingSection { .. } => "meetingSection",
             Self::Canvas { .. } => "canvas",
             Self::CanvasText { .. } => "canvasText",
+            Self::Page { .. } => "page",
         }
     }
+
+    /// The page this block shows in the text, if it shows one: a link to a page, an inline
+    /// database or a canvas. Such a block is where that page sits when it's a subpage.
+    pub const fn shown_page(&self) -> Option<PageId> {
+        match self {
+            Self::Page { page } => Some(*page),
+            Self::Database { database, .. } => Some(*database),
+            Self::Canvas { canvas, .. } => Some(*canvas),
+            _ => None,
+        }
+    }
+
+    /// Whether the block has no text of its own to show (whatever text it holds is kept but
+    /// not shown).
+    pub const fn is_textless(&self) -> bool {
+        matches!(
+            self,
+            Self::Divider
+                | Self::Query { .. }
+                | Self::Database { .. }
+                | Self::Canvas { .. }
+                | Self::MeetingSection { .. }
+                | Self::Page { .. }
+        )
+    }
 }
+
+/// How a link to a page is written: the page's ID after this.
+pub const PAGE_LINK: &str = "drusite:page/";
+
+/// The page a link goes to, if it's a link to a page.
+pub fn linked_page(href: &str) -> Option<PageId> {
+    href.strip_prefix(PAGE_LINK)?.parse().ok()
+}
+
+/// A mention of a page (Notion's `@Page`): this one character, linked to the page. The apps
+/// show it as the page's current title, so it follows renames; Markdown writes it as a link
+/// titled `mention` (see `drusite-markdown`).
+pub const MENTION: char = '\u{FFFC}';
+
+/// The same, as a string.
+pub const MENTION_STR: &str = "\u{FFFC}";
 
 /// Inline formatting on a run of text.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
@@ -450,6 +499,37 @@ impl Block {
     /// The block's text without formatting.
     pub fn text(&self) -> String {
         self.spans.iter().map(|s| s.text.as_str()).collect()
+    }
+
+    /// The block's text, with each mention as its page's title (`title`; "Untitled" when it
+    /// gives none): what a reader sees.
+    pub fn text_with(&self, title: impl Fn(PageId) -> Option<String>) -> String {
+        let mut out = String::new();
+        for s in &self.spans {
+            match s.marks.link.as_deref().and_then(linked_page) {
+                Some(page) if s.text.contains(MENTION) => {
+                    let name = title(page).filter(|t| !t.is_empty());
+                    let name = name.as_deref().unwrap_or("Untitled");
+                    out.push_str(&s.text.replace(MENTION, name));
+                }
+                _ => out.push_str(&s.text),
+            }
+        }
+        out
+    }
+
+    /// The pages this block links to: by a link or a mention in its text, or by showing the page
+    /// (a link to a page, an inline database, a canvas). Each once, in order.
+    pub fn links(&self) -> Vec<PageId> {
+        let mut out: Vec<PageId> = self.kind.shown_page().into_iter().collect();
+        for s in &self.spans {
+            if let Some(page) = s.marks.link.as_deref().and_then(linked_page)
+                && !out.contains(&page)
+            {
+                out.push(page);
+            }
+        }
+        out
     }
 }
 

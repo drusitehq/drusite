@@ -18,6 +18,8 @@ import { clipboardParser } from "./schema";
 import { linkPlugin, openWebLink } from "./links";
 import { pasteMarkdown } from "./markdown";
 import { autoPairs } from "./pairs";
+import { mentionPicker } from "./mention";
+import { MAKE_SUBPAGE, TURN_INTO_PAGE, makeSubpage, mentionView, pagesPlugin, turnIntoPage } from "./pages";
 import { slashMenu } from "./slash";
 import { type Materialize, PageSync, idPlugin } from "./sync";
 
@@ -50,11 +52,24 @@ export function createEditor(
   const state = EditorState.create({
     doc: docNode(page.blocks),
     // Auto-closing pairs goes before the Markdown shortcuts: stepping over a closer must still fire them.
-    plugins: [slashMenu(), links, autoPairs(), markdownShortcuts(), lastShortcut, editorKeymap(), baseKeys(), history(), idPlugin, displayPlugin],
+    plugins: [
+      slashMenu(),
+      mentionPicker({ client, page: () => (sync.page || null) as PageId | null }),
+      links,
+      pagesPlugin({ client, open: openPage, page: () => (sync.page || null) as PageId | null }),
+      autoPairs(),
+      markdownShortcuts(),
+      lastShortcut,
+      editorKeymap(),
+      baseKeys(),
+      history(),
+      idPlugin,
+      displayPlugin,
+    ],
   });
   const view = new EditorView(mount, {
     state,
-    nodeViews: { block: blockView },
+    nodeViews: { block: blockView, mention: mentionView },
     clipboardParser,
     // Plain text pasted from elsewhere is read as Markdown.
     clipboardTextParser: (text, $context, plain) => pasteMarkdown(text, $context, plain),
@@ -68,6 +83,17 @@ export function createEditor(
         sync
           .ready()
           .then((id) => makeDatabase(view, id as PageId, template))
+          .catch((e: unknown) => onError?.(e));
+      const subpage = tr.getMeta(MAKE_SUBPAGE) as "page" | "database" | undefined;
+      if (subpage)
+        sync
+          .ready()
+          .then((id) => makeSubpage(view, client, id as PageId, subpage, openPage))
+          .catch((e: unknown) => onError?.(e));
+      if (tr.getMeta(TURN_INTO_PAGE))
+        sync
+          .ready()
+          .then((id) => turnIntoPage(view, client, id as PageId, () => sync.flush()))
           .catch((e: unknown) => onError?.(e));
       if (tr.getMeta(MAKE_CANVAS))
         sync

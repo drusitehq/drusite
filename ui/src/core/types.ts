@@ -239,6 +239,18 @@ export type Author = {
 	agent: string | null,
 };
 
+/**  A page that links to another, and where. */
+export type Backlink = {
+	page: PageId,
+	/**  The first block that links, if a block does. */
+	block: BlockId | null,
+	/**
+	 *  That block's text, with mentions as the pages' titles, cut short; empty when a block
+	 *  shows the page rather than naming it in its text.
+	 */
+	text: string,
+};
+
 /**  A block as the editor sees it. */
 export type Block = {
 	id: BlockId,
@@ -309,7 +321,14 @@ sealed?: SealedFile | null } |
  *  The text of one shape on a canvas: a note's, a label. Only canvases have these, and the
  *  canvas shows them in their shapes, not as blocks.
  */
-{ type: "canvasText"; shape: ShapeId };
+{ type: "canvasText"; shape: ShapeId } | 
+/**
+ *  Another page of the workspace, shown as a line with its icon and current title that
+ *  opens it. When `page` is a subpage of this one, this is where the subpage sits in the
+ *  text (Notion's sub-page and full-page database blocks); otherwise it's a link to it
+ *  (Notion's "Link to page"). No text of its own.
+ */
+{ type: "page"; page: PageId };
 
 /**  How a block differs from the version before. */
 export type BlockStatus = "same" | "added" | "removed" | "changed" | "moved";
@@ -388,8 +407,12 @@ export type Color = "default" | "gray" | "brown" | "orange" | "yellow" | "green"
 export type Command = 
 /**  The page tree. Answered with [`Response::Pages`]. */
 { type: "listPages" } | 
-/**  Answered with [`Response::PageCreated`]. */
-{ type: "createPage"; parent: PageId | null; title: string } | { type: "renamePage"; page: PageId; title: string } | 
+/**
+ *  Answered with [`Response::PageCreated`]. A block showing the new page goes at the end of
+ *  `parent`'s text (see [`crate::children`]), unless `placed`: the caller puts one there
+ *  itself (the slash menu turns the line it's on into it).
+ */
+{ type: "createPage"; parent: PageId | null; title: string; placed?: boolean } | { type: "renamePage"; page: PageId; title: string } | 
 /**  Moves a page to position `index` among `parent`'s children (or the top-level pages). */
 { type: "movePage"; page: PageId; parent: PageId | null; index: number } | 
 /**  Moves a page, with its subpages, to the trash. Answered with [`Response::Done`]. */
@@ -635,9 +658,14 @@ encrypted?: boolean } |
 { type: "edit"; page: PageId; edits: Edit[] } | 
 /**
  *  Makes a canvas under `parent`. Answered with [`Response::PageCreated`]. To show it inside
- *  its parent, insert a [`BlockKind::Canvas`] block there.
+ *  its parent as a canvas, insert a [`BlockKind::Canvas`] block there and pass `placed`.
  */
-{ type: "createCanvas"; parent: PageId | null; title: string } | 
+{ type: "createCanvas"; parent: PageId | null; title: string; 
+/**
+ *  The caller shows it in `parent`'s text itself; otherwise a link to it goes at the end
+ *  of the parent's text, as for [`Command::CreatePage`].
+ */
+placed?: boolean } | 
 /**
  *  Changes an open canvas's shapes, in order, as one change, and saves them. Answered with
  *  [`Response::Edited`], whose patch lists the shapes as they are now.
@@ -705,6 +733,22 @@ encrypted?: boolean } |
  *  the first change. Answered with [`Response::JournalPeek`].
  */
 { type: "peekJournalDay"; date: string } | 
+/**
+ *  The first blocks of a page, for a preview of it (hovering a link to it). Answered with
+ *  [`Response::PagePeek`].
+ */
+{ type: "peekPage"; page: PageId } | 
+/**
+ *  The pages that link to a page: by a link or a mention in their text, or by showing it as
+ *  a block. Answered with [`Response::Backlinks`].
+ */
+{ type: "backlinks"; page: PageId } | 
+/**
+ *  Turns a block of an open page into a subpage (Notion's "Turn into page"): the new page,
+ *  under `page`, is titled with the block's text and holds the blocks nested under it, and
+ *  the block becomes a link to it. Answered with [`Response::PageCreated`].
+ */
+{ type: "turnIntoPage"; page: PageId; block: BlockId } | 
 /**  The pages a query matches. Answered with [`Response::Pages`]. */
 { type: "queryPages"; query: PageQuery } | 
 /**  The settings that sync with the account. Answered with [`Response::Settings`]. */
@@ -861,9 +905,11 @@ model?: string | null } |
 { type: "regenerateShareLink"; page: PageId } | 
 /**
  *  Makes a database under `parent` (inside it, shown as a block, when `inline`). Answered
- *  with [`Response::DatabaseCreated`].
+ *  with [`Response::DatabaseCreated`]. Its block (the database when `inline`, a link to it
+ *  otherwise) goes at the end of `parent`'s text, unless `placed`, as for
+ *  [`Command::CreatePage`].
  */
-{ type: "createDatabase"; parent: PageId | null; title: string; inline: boolean; template: Template } | 
+{ type: "createDatabase"; parent: PageId | null; title: string; inline: boolean; template: Template; placed?: boolean } | 
 /**  A database's schema and views. Answered with [`Response::Database`]. */
 { type: "database"; database: PageId } | 
 /**
@@ -1516,7 +1562,11 @@ export type Response = { type: "pages"; pages: PageInfo[] } | { type: "pageCreat
 /**  The journal entry for a day; `created` when it was made just now. */
 { type: "journalDay"; page: PageInfo; created: boolean } | 
 /**  A day's entry (`page`), or, when it has none yet, the entry it would start as (`draft`). */
-{ type: "journalPeek"; page: PageInfo | null; draft: JournalDraft | null } | { type: "settings"; settings: Settings } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "history"; history: History } | { type: "workspaces"; workspaces: WorkspaceInfo[] } | { type: "views"; views: PendingView[] } | 
+{ type: "journalPeek"; page: PageInfo | null; draft: JournalDraft | null } | 
+/**  A page's first blocks, with mentions in their text as the pages' titles. */
+{ type: "pagePeek"; blocks: Block[] } | 
+/**  The pages linking to a page, in page-tree order. */
+{ type: "backlinks"; links: Backlink[] } | { type: "settings"; settings: Settings } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "history"; history: History } | { type: "workspaces"; workspaces: WorkspaceInfo[] } | { type: "views"; views: PendingView[] } | 
 /**  What this device holds of the account's encryption keys. */
 { type: "e2ee"; status: E2eeStatus; 
 /**  This person's safety code, once this device holds the keys. */

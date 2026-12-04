@@ -28,10 +28,14 @@ use specta::Type;
 pub enum Command {
     /// The page tree. Answered with [`Response::Pages`].
     ListPages,
-    /// Answered with [`Response::PageCreated`].
+    /// Answered with [`Response::PageCreated`]. A block showing the new page goes at the end of
+    /// `parent`'s text (see [`crate::children`]), unless `placed`: the caller puts one there
+    /// itself (the slash menu turns the line it's on into it).
     CreatePage {
         parent: Option<PageId>,
         title: String,
+        #[serde(default)]
+        placed: bool,
     },
     RenamePage {
         page: PageId,
@@ -303,10 +307,14 @@ pub enum Command {
         edits: Vec<Edit>,
     },
     /// Makes a canvas under `parent`. Answered with [`Response::PageCreated`]. To show it inside
-    /// its parent, insert a [`BlockKind::Canvas`] block there.
+    /// its parent as a canvas, insert a [`BlockKind::Canvas`] block there and pass `placed`.
     CreateCanvas {
         parent: Option<PageId>,
         title: String,
+        /// The caller shows it in `parent`'s text itself; otherwise a link to it goes at the end
+        /// of the parent's text, as for [`Command::CreatePage`].
+        #[serde(default)]
+        placed: bool,
     },
     /// Changes an open canvas's shapes, in order, as one change, and saves them. Answered with
     /// [`Response::Edited`], whose patch lists the shapes as they are now.
@@ -385,6 +393,23 @@ pub enum Command {
     /// the first change. Answered with [`Response::JournalPeek`].
     PeekJournalDay {
         date: Day,
+    },
+    /// The first blocks of a page, for a preview of it (hovering a link to it). Answered with
+    /// [`Response::PagePeek`].
+    PeekPage {
+        page: PageId,
+    },
+    /// The pages that link to a page: by a link or a mention in their text, or by showing it as
+    /// a block. Answered with [`Response::Backlinks`].
+    Backlinks {
+        page: PageId,
+    },
+    /// Turns a block of an open page into a subpage (Notion's "Turn into page"): the new page,
+    /// under `page`, is titled with the block's text and holds the blocks nested under it, and
+    /// the block becomes a link to it. Answered with [`Response::PageCreated`].
+    TurnIntoPage {
+        page: PageId,
+        block: BlockId,
     },
     /// The pages a query matches. Answered with [`Response::Pages`].
     QueryPages {
@@ -614,12 +639,16 @@ pub enum Command {
         page: PageId,
     },
     /// Makes a database under `parent` (inside it, shown as a block, when `inline`). Answered
-    /// with [`Response::DatabaseCreated`].
+    /// with [`Response::DatabaseCreated`]. Its block (the database when `inline`, a link to it
+    /// otherwise) goes at the end of `parent`'s text, unless `placed`, as for
+    /// [`Command::CreatePage`].
     CreateDatabase {
         parent: Option<PageId>,
         title: String,
         inline: bool,
         template: crate::database::Template,
+        #[serde(default)]
+        placed: bool,
     },
     /// A database's schema and views. Answered with [`Response::Database`].
     Database {
@@ -1324,6 +1353,14 @@ pub enum Response {
         page: Option<PageInfo>,
         draft: Option<JournalDraft>,
     },
+    /// A page's first blocks, with mentions in their text as the pages' titles.
+    PagePeek {
+        blocks: Vec<Block>,
+    },
+    /// The pages linking to a page, in page-tree order.
+    Backlinks {
+        links: Vec<Backlink>,
+    },
     Settings {
         settings: Settings,
     },
@@ -1584,6 +1621,18 @@ pub struct PageInfo {
     /// A journal entry's day, as Today and Journals find it: its Date. `None` for other pages,
     /// and for an entry without one. Read-only: change the day with [`Command::SetProperty`].
     pub day: Option<Day>,
+}
+
+/// A page that links to another, and where.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Backlink {
+    pub page: PageId,
+    /// The first block that links, if a block does.
+    pub block: Option<BlockId>,
+    /// That block's text, with mentions as the pages' titles, cut short; empty when a block
+    /// shows the page rather than naming it in its text.
+    pub text: String,
 }
 
 /// A journal entry that isn't stored yet: what [`Command::OpenJournalDay`] would make.

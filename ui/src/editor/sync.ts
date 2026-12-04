@@ -263,7 +263,8 @@ export class PageSync {
   /** Puts the core's IDs on blocks that had temporary ones, and the core's indents where they differ. */
   private adopt(created: string[], patch: PagePatch): void {
     const view = this.view;
-    if (!view) return;
+    // Closed meanwhile (the slash menu's new subpage opened in its place).
+    if (!view || view.isDestroyed) return;
     const tr = view.state.tr;
     for (const tmp of created) {
       const real = this.alias.get(tmp);
@@ -319,7 +320,7 @@ export class PageSync {
 
   replace(blocks: Block[]): void {
     const view = this.view;
-    if (!view) return;
+    if (!view || view.isDestroyed) return;
     const doc = docNode(blocks);
     const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content);
     tr.setMeta(FROM_CORE, true).setMeta("addToHistory", false);

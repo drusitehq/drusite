@@ -21,6 +21,11 @@ impl Links for TestLinks {
     fn file(&self, blob: &str) -> Option<String> {
         self.files.get(blob).cloned()
     }
+    fn title(&self, page: PageId) -> Option<String> {
+        self.pages
+            .contains_key(&page)
+            .then(|| "Home <Lab>".to_owned())
+    }
 }
 
 fn none() -> TestLinks {
@@ -638,4 +643,53 @@ proptest! {
         let wrapped = format!("<!doctype html>\n<code>{html}</code>");
         check(&wrapped);
     }
+}
+
+#[test]
+fn subpages_and_mentions_show_only_what_is_shared() {
+    let published = PageId::new();
+    let private = PageId::new();
+    let mention = |page: PageId| Span {
+        text: drusite_model::MENTION_STR.to_owned(),
+        marks: Marks {
+            link: Some(format!("drusite:page/{page}")),
+            ..Marks::default()
+        },
+    };
+    let blocks = vec![
+        Block {
+            id: BlockId::new(),
+            kind: BlockKind::Paragraph,
+            indent: 0,
+            spans: vec![
+                Span::plain("See "),
+                mention(published),
+                Span::plain(" and "),
+                mention(private),
+            ],
+        },
+        block(BlockKind::Page { page: published }, 0, ""),
+        block(BlockKind::Page { page: private }, 0, ""),
+    ];
+    let links = TestLinks {
+        pages: HashMap::from([(published, "/p/tok/abc".to_owned())]),
+        files: HashMap::new(),
+    };
+    let html = page(&doc("t", &blocks, &[]), &links);
+    check(&html);
+    assert!(
+        html.contains(
+            "See <a href=\"/p/tok/abc\" class=\"page-link\">Home &lt;Lab&gt;</a> and Private page"
+        ),
+        "{html}"
+    );
+    assert!(
+        html.contains(
+            "<p class=\"page-block\"><a class=\"page-link\" href=\"/p/tok/abc\">Home &lt;Lab&gt;</a></p>"
+        ),
+        "{html}"
+    );
+    // The private page's block shows nothing, and no mention character leaks.
+    assert_eq!(html.matches("page-block").count(), 1, "{html}");
+    assert!(!html.contains(drusite_model::MENTION) && !html.contains(&private.to_string()));
 }

@@ -12,7 +12,8 @@ Drusite, **Settings → Import → Notion**, and pick the `.zip` (or its `Part-N
 it unzips to. This works offline, in every app and the web app.
 
 Pages keep their tree, links and images; databases come from their CSVs, each row matched to its
-page. The export has no property types, views, formulas or rollups, so:
+page. A line that only links to a subpage (how Notion writes one into its parent) becomes the
+subpage's line, as in Notion, and one that only links to a database becomes the database, inline. The export has no property types, views, formulas or rollups, so:
 
 - types are read off the values and names: a `Status` column is a status, with groups guessed
   from the option names; `Yes`/`No` is a checkbox; `$1,200.50` is a dollar number; `PREFIX-12` is
@@ -27,7 +28,8 @@ page. The export has no property types, views, formulas or rollups, so:
 ([make one at Notion](https://www.notion.so/my-integrations), then share the pages you want with
 it). This brings every page shared with the integration and keeps much more: every property's
 type and options, status groups, formulas, rollups, two-way relations, unique IDs, and who made
-and edited each row and when. Notion's API doesn't give views, so these get a table and a board
+and edited each row and when. Subpages and **Link to page** blocks become lines linking to the
+pages, and mentions of pages stay mentions. Notion's API doesn't give views, so these get a table and a board
 too.
 
 The token is kept in the device's key store (the Keychain on Apple devices), sent only to Notion,

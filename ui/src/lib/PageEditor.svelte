@@ -13,6 +13,7 @@
   import Database from "./database/Database.svelte";
   import RowProperties from "./database/RowProperties.svelte";
   import Outline from "./Outline.svelte";
+  import Backlinks from "./page/Backlinks.svelte";
   import PageDescription from "./page/PageDescription.svelte";
   import PageHeader from "./page/PageHeader.svelte";
 
@@ -290,6 +291,9 @@
   />
   {#if info && (info.description || describing)}
     <PageDescription {client} {info} focus={describing} ondone={() => (describing = false)} onenter={toBody} {onerror} />
+  {/if}
+  {#if id !== null}
+    <Backlinks {client} page={id} {pages} {onselect} />
   {/if}
   {#if isRow}
     {#if info?.kind === "journal"}

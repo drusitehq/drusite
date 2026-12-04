@@ -65,7 +65,7 @@ pub(crate) struct OpenPage {
     pub(crate) at: SavePoint,
     /// How many views have it open. A view that closes after another opened the same page (a
     /// quick switch away and back) mustn't close it under the newer one.
-    views: u32,
+    pub(crate) views: u32,
 }
 
 impl std::fmt::Debug for Core {
@@ -168,10 +168,17 @@ impl Core {
             Command::ListPages => Ok(Response::Pages {
                 pages: self.pages()?,
             }),
-            Command::CreatePage { parent, title } => {
+            Command::CreatePage {
+                parent,
+                title,
+                placed,
+            } => {
                 let page = self.workspace.create_page(parent, &title)?;
                 self.store.create_page(&page)?;
                 self.save_workspace()?;
+                if !placed {
+                    self.place_subpage(parent, page.id())?;
+                }
                 let info = self
                     .pages()?
                     .into_iter()
@@ -196,8 +203,10 @@ impl Core {
                 parent,
                 index,
             } => {
+                let old = self.workspace.parent(page)?;
                 self.workspace.move_page(page, parent, index as usize)?;
                 self.save_workspace()?;
+                self.subpage_moved(page, old, parent)?;
                 Ok(Response::Done)
             }
             Command::DeletePage { page } => {
@@ -430,7 +439,11 @@ impl Core {
                 Ok(Response::Done)
             }
             Command::OpenPage { page } => {
-                let view = self.open_page(page)?;
+                self.open_page(page)?;
+                // Subpages without a block get one now (`crate::children`). Opening never fails
+                // over it: the page shows as it is, and the next open tries again.
+                let _ = self.place_subpages(page);
+                let view = self.view(page)?;
                 if let Some(open) = self.open.get_mut(&page) {
                     open.views += 1;
                 }
@@ -448,7 +461,11 @@ impl Core {
             Command::Edit { page, edits } => Ok(Response::Edited {
                 outcome: self.edit(page, edits)?,
             }),
-            Command::CreateCanvas { parent, title } => {
+            Command::CreateCanvas {
+                parent,
+                title,
+                placed,
+            } => {
                 let page = self.workspace.create_page_of(
                     parent,
                     &title,
@@ -458,6 +475,9 @@ impl Core {
                 let id = page.id();
                 self.store.create_page(&page)?;
                 self.save_workspace()?;
+                if !placed {
+                    self.place_subpage(parent, id)?;
+                }
                 let info = self
                     .pages()?
                     .into_iter()
@@ -516,6 +536,15 @@ impl Core {
                 };
                 Ok(Response::JournalPeek { page, draft })
             }
+            Command::PeekPage { page } => Ok(Response::PagePeek {
+                blocks: self.peek_page(page)?,
+            }),
+            Command::Backlinks { page } => Ok(Response::Backlinks {
+                links: self.backlinks(page)?,
+            }),
+            Command::TurnIntoPage { page, block } => Ok(Response::PageCreated {
+                page: self.turn_into_page(page, block)?,
+            }),
             Command::QueryPages { query } => Ok(Response::Pages {
                 pages: self.query_pages(&query)?,
             }),
@@ -726,8 +755,12 @@ impl Core {
                 title,
                 inline,
                 template,
+                placed,
             } => {
                 let (page, schema) = self.create_database(parent, &title, inline, template)?;
+                if !placed {
+                    self.place_subpage(parent, page.id)?;
+                }
                 Ok(Response::DatabaseCreated { page, schema })
             }
             Command::Database { database } => Ok(Response::Database {

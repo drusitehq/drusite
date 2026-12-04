@@ -6,7 +6,7 @@
   on another device.
 -->
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
 
   import type { CoreClient } from "../../core/client";
   import type { PageId, PageInfo, Person, PropertyDef, RowGroup, RowView, Schema, Value, View, ViewResult } from "../../core/types";
@@ -116,12 +116,26 @@
     return list.length ? list : schema.properties.filter((p) => p.id === "title");
   });
   const extra = $derived(shown.filter((p) => p.id !== "title"));
-  const groups = $derived((result?.groups ?? []).filter((g) => !g.hidden));
+  /** The toolbar's search: rows whose title has it, as Notion's search in a database. */
+  let searching = $state(false);
+  let search = $state("");
+  let searchField = $state<HTMLInputElement | null>(null);
+  /** Opens the search field with the cursor in it (WebKit ignores `autofocus` in a page's text). */
+  async function startSearch() {
+    searching = true;
+    await tick();
+    searchField?.focus();
+  }
+  const found = (r: RowView) => {
+    const q = search.trim().toLowerCase();
+    return q === "" || r.title.toLowerCase().includes(q);
+  };
+  const groups = $derived((result?.groups ?? []).filter((g) => !g.hidden).map((g) => (search.trim() ? { ...g, rows: g.rows.filter(found) } : g)));
   const grouped = $derived(!!view && (view.layout === "board" || !!view.group));
   const allRows = $derived.by(() => {
     const seen = new Set<PageId>();
     const out: RowView[] = [];
-    for (const g of result?.groups ?? []) for (const r of g.rows) if (!seen.has(r.id)) (seen.add(r.id), out.push(r));
+    for (const g of result?.groups ?? []) for (const r of g.rows) if (!seen.has(r.id) && found(r)) (seen.add(r.id), out.push(r));
     return out;
   });
   const people = $derived.by((): Person[] => {
@@ -348,6 +362,20 @@
       <button class="icon-btn db-add-view" aria-label="Add a view" aria-expanded={addingView} onclick={() => (addingView = !addingView)}><Icon name="plus" size={14} /></button>
     </div>
     <div class="db-tools">
+      {#if searching}
+        <input
+          bind:this={searchField}
+          class="db-search"
+          type="search"
+          placeholder="Search…"
+          aria-label="Search this database"
+          bind:value={search}
+          onkeydown={(e) => e.key === "Escape" && ((search = ""), (searching = false))}
+          onblur={() => search.trim() === "" && (searching = false)}
+        />
+      {:else}
+        <button class="icon-btn" aria-label="Search" title="Search" onclick={startSearch}><Icon name="search" size={16} /></button>
+      {/if}
       <button
         class="icon-btn"
         class:active={filterCount > 0}
@@ -365,6 +393,11 @@
       <button class="icon-btn" aria-label="View settings" title="View settings" onclick={(e) => (settings = { anchor: e.currentTarget, section: "view" })}
         ><Icon name="sliders-horizontal" size={16} /></button
       >
+      {#if inline}
+        <button class="icon-btn" aria-label="Open as full page" title="Open as full page" onclick={() => onopen(database)}
+          ><Icon name="maximize-2" size={16} /></button
+        >
+      {/if}
       <button class="btn small primary db-new" onclick={() => newRow()}><Icon name="plus" size={14} />New</button>
     </div>
   </div>

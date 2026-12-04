@@ -495,16 +495,26 @@ impl<N: Notes> Tools<'_, N> {
         if let Some(props) = &a.properties {
             crate::schema::add_properties(&mut ws, id, props)?;
         }
-        let change = Change {
+        let mut change = Change {
             created: vec![(id, page.export_snapshot()?)],
             pages: Vec::new(),
             workspace: Some(ws.export_updates(&before)?),
         };
+        let mut effects = vec![Effect::Created { page: id }];
+        let edit = match parent {
+            Some(parent) => crate::pages::subpage_edit(&ws, parent, id, true)?.map(|e| (parent, e)),
+            None => None,
+        };
+        drop(ws);
+        if let Some((parent, edit)) = edit {
+            self.subpage_in_parent(info.id, parent, id, edit, &mut change, &mut effects)
+                .await?;
+        }
         let name = quote(a.title.trim());
         let activity = Activity {
             tool: "create_database".to_owned(),
             summary: format!("Created the database {name}"),
-            effects: vec![Effect::Created { page: id }],
+            effects,
         };
         self.notes
             .commit(self.agent, info.id, change, activity)

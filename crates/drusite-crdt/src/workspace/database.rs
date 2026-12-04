@@ -91,6 +91,18 @@ fn blake3_short(s: &str) -> String {
 }
 
 impl Workspace {
+    /// Whether a database is shown inside its parent page (an inline database) rather than
+    /// being a page of its own. `false` for a page that isn't a database.
+    pub fn is_inline(&self, db: PageId) -> Result<bool> {
+        self.guard.run(|| {
+            let meta = self.tree_for(db)?.get_meta(self.node(db)?)?;
+            Ok(matches!(
+                meta.get(INLINE),
+                Some(ValueOrContainer::Value(LoroValue::Bool(true)))
+            ))
+        })
+    }
+
     /// Makes a database: a page of kind database with just a title property and one table view.
     /// `inline` marks one shown inside its parent page rather than as a page of its own.
     pub fn create_database(

@@ -845,13 +845,20 @@ impl<N: Notes> Tools<'_, N> {
                 })
                 .await;
         }
+        let blocks = page.blocks()?;
+        let titles = blocks
+            .iter()
+            .flat_map(drusite_model::Block::links)
+            .filter_map(|p| Some((p, doc.title(p).ok()?)))
+            .collect();
         Ok(page_to_markdown(
             node.id,
             &node.title,
             node.kind,
             &properties,
             &crate::pages::look_yaml(&doc, node.id),
-            &page.blocks()?,
+            &blocks,
+            titles,
         ))
     }
 
@@ -981,16 +988,26 @@ impl<N: Notes> Tools<'_, N> {
         if let Some(d) = &a.description {
             ws.set_description(id, d)?;
         }
-        let change = Change {
+        let mut change = Change {
             created: vec![(id, page.export_snapshot()?)],
             pages: Vec::new(),
             workspace: Some(ws.export_updates(&ws_before)?),
         };
+        let mut effects = vec![Effect::Created { page: id }];
+        let edit = match parent {
+            Some(parent) => crate::pages::subpage_edit(&ws, parent, id, true)?.map(|e| (parent, e)),
+            None => None,
+        };
         let title = ws.title(id)?;
+        drop(ws);
+        if let Some((parent, edit)) = edit {
+            self.subpage_in_parent(info.id, parent, id, edit, &mut change, &mut effects)
+                .await?;
+        }
         let activity = Activity {
             tool: "create_page".to_owned(),
             summary: format!("Created {}", quote(&title)),
-            effects: vec![Effect::Created { page: id }],
+            effects,
         };
         self.notes
             .commit(self.agent, info.id, change, activity)

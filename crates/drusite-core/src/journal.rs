@@ -12,7 +12,7 @@ use crate::api::{ApiError, ErrorCode, JournalDraft, PageInfo, Setting, Settings}
 use crate::database::Template;
 use crate::engine::Core;
 
-const JOURNAL_PARENT: &str = "journal.parent";
+const JOURNAL_PARENT: &str = journal::JOURNAL_PARENT_SETTING;
 /// As the server reads it (`drusite_server::meetings::SUMMARY_INSTRUCTIONS_SETTING`).
 const MEETING_INSTRUCTIONS: &str = "meetings.instructions";
 const JOURNAL_TEMPLATE: &str = "journal.template";
@@ -610,6 +610,7 @@ mod tests {
             .handle(Command::CreatePage {
                 parent: None,
                 title: "Daily template".into(),
+                placed: false,
             })
             .unwrap()
         else {
@@ -901,6 +902,7 @@ mod tests {
             .handle(Command::CreatePage {
                 parent: None,
                 title: "t".into(),
+                placed: false,
             })
             .unwrap()
         else {

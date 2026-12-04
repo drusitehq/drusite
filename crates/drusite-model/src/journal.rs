@@ -23,6 +23,8 @@ pub const MOOD_COLUMN: &str = "mood";
 /// The workspace setting that lets Ask your notes read journal entries. Off unless set: a
 /// journal is more private than the rest of the notes.
 pub const ASK_JOURNAL_SETTING: &str = "ask.journal";
+/// The workspace setting naming the page journal entries go under.
+pub const JOURNAL_PARENT_SETTING: &str = "journal.parent";
 
 /// What a page is for.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]

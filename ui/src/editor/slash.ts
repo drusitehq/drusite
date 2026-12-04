@@ -15,6 +15,8 @@ import { PICK_FILES } from "./attachments";
 import { attrsOf } from "./convert";
 import { MAKE_CANVAS } from "./canvas.svelte";
 import { MAKE_DATABASE } from "./database.svelte";
+import { PICK_FOR_BLOCK } from "./mention";
+import { MAKE_SUBPAGE, TURN_INTO_PAGE } from "./pages";
 import { defaultQueryJson } from "./query";
 import { blockType } from "./schema";
 
@@ -25,7 +27,20 @@ interface Item {
   hint?: string;
   keywords: string;
   /** The block's new kind, or what else picking it does. */
-  kind: BlockKind | "divider" | "filter" | "file" | "database" | "tasks" | "meeting" | "canvas";
+  kind:
+    | BlockKind
+    | "divider"
+    | "filter"
+    | "file"
+    | "database"
+    | "tasks"
+    | "meeting"
+    | "canvas"
+    | "subpage"
+    | "fullDatabase"
+    | "linkPage"
+    | "linkedDatabase"
+    | "turnIntoPage";
 }
 
 export const SLASH_ITEMS: Item[] = [
@@ -41,8 +56,13 @@ export const SLASH_ITEMS: Item[] = [
   { label: "Callout", icon: "message-square-text", hint: "!", keywords: "note tip info aside", kind: { type: "callout", icon: "💡" } },
   { label: "Code", icon: "code", hint: "```", keywords: "snippet pre monospace", kind: { type: "code", language: "" } },
   { label: "Divider", icon: "minus", hint: "---", keywords: "rule line hr separator", kind: "divider" },
+  { label: "Page", icon: "file-text", keywords: "subpage sub-page new page child", kind: "subpage" },
+  { label: "Link to page", icon: "arrow-up-right", keywords: "link page reference mention", kind: "linkPage" },
+  { label: "Turn into page", icon: "file-text", keywords: "convert subpage move into page", kind: "turnIntoPage" },
   { label: "Filter", icon: "list-filter", keywords: "query journal view", kind: "filter" },
   { label: "Database", icon: "table", keywords: "table inline database view rows", kind: "database" },
+  { label: "Full-page database", icon: "table-properties", keywords: "table database full page rows", kind: "fullDatabase" },
+  { label: "Linked view of database", icon: "table-properties", keywords: "linked view database existing embed", kind: "linkedDatabase" },
   { label: "Canvas", icon: "presentation", keywords: "canvas whiteboard board edgeless draw sticky notes diagram", kind: "canvas" },
   { label: "Task board", icon: "square-kanban", keywords: "tasks kanban board status", kind: "tasks" },
   { label: "File or image", icon: "paperclip", keywords: "attachment upload image picture photo", kind: "file" },
@@ -74,7 +94,7 @@ function trigger(state: EditorState): { from: number; query: string } | null {
   const { $from, empty } = state.selection;
   if (!empty || $from.parent.type !== blockType) return null;
   const kind = attrsOf($from.parent).kind.type;
-  if (kind === "code" || kind === "divider" || kind === "query" || kind === "attachment") return null;
+  if (kind === "code" || kind === "divider" || kind === "query" || kind === "attachment" || kind === "page") return null;
   const before = $from.parent.textBetween(Math.max(0, $from.parentOffset - 22), $from.parentOffset, undefined, "\ufffc");
   const m = /\/([^\s/]{0,20})$/.exec(before);
   if (!m) return null;
@@ -86,7 +106,7 @@ function trigger(state: EditorState): { from: number; query: string } | null {
 }
 
 /** Blocks that hold no typing, so never get the "Press / for blocks" hint. */
-const UNTYPED: ReadonlySet<BlockKind["type"]> = new Set(["meetingSection", "divider", "attachment", "database", "query", "canvas", "canvasText"]);
+const UNTYPED: ReadonlySet<BlockKind["type"]> = new Set(["meetingSection", "divider", "attachment", "database", "query", "canvas", "canvasText", "page"]);
 
 export function matches(query: string): Item[] {
   const q = query.toLowerCase();
@@ -105,6 +125,13 @@ function apply(view: EditorView, from: number, item: Item) {
   let pos = $at.before(1);
   const block = tr.doc.nodeAt(pos)!;
   const indent = attrsOf(block).indent;
+  if (item.kind === "turnIntoPage") {
+    // The block itself becomes the page, its text the title.
+    tr.setSelection(TextSelection.create(tr.doc, Math.min(from, pos + 1 + block.content.size)));
+    view.dispatch(tr.setMeta(TURN_INTO_PAGE, true).scrollIntoView());
+    view.focus();
+    return;
+  }
   if (block.content.size > 0) {
     // The block has text: the new kind goes in a new block below it.
     const below = pos + block.nodeSize;
@@ -140,6 +167,12 @@ function apply(view: EditorView, from: number, item: Item) {
     tr.setMeta(MAKE_CANVAS, true);
     paragraphAfter();
     tr.setSelection(TextSelection.create(tr.doc, pos + 1));
+  } else if (item.kind === "subpage" || item.kind === "fullDatabase") {
+    tr.setMeta(MAKE_SUBPAGE, item.kind === "subpage" ? "page" : "database");
+    paragraphAfter();
+    tr.setSelection(TextSelection.create(tr.doc, pos + 1));
+  } else if (item.kind === "linkPage" || item.kind === "linkedDatabase") {
+    tr.setMeta(PICK_FOR_BLOCK, item.kind === "linkPage" ? "link" : "database");
   } else if (item.kind === "database" || item.kind === "tasks") {
     tr.setMeta(MAKE_DATABASE, item.kind === "tasks" ? "tasks" : "empty");
     paragraphAfter();

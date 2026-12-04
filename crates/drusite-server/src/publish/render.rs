@@ -23,6 +23,12 @@ pub trait Links {
     fn page(&self, page: PageId) -> Option<String>;
     /// The address of one of this page's files (by its blob), if it may be served.
     fn file(&self, blob: &str) -> Option<String>;
+    /// A page's title, if it's part of what's shared with this page (only those are named: a
+    /// mention of a page that isn't shared doesn't give its title away).
+    fn title(&self, page: PageId) -> Option<String> {
+        let _ = page;
+        None
+    }
 }
 
 /// The prefix of links to other pages in the notes.
@@ -113,6 +119,32 @@ fn inline(out: &mut String, spans: &[Span], links: &dyn Links) {
         if span.text.is_empty() {
             continue;
         }
+        // A mention: the page's title, when it's shared too.
+        let mentioned = span
+            .marks
+            .link
+            .as_deref()
+            .and_then(drusite_model::linked_page)
+            .filter(|_| span.text.contains(drusite_model::MENTION));
+        let span = &match mentioned {
+            Some(page) => {
+                let name = links
+                    .title(page)
+                    .filter(|t| !t.trim().is_empty())
+                    .unwrap_or_else(|| {
+                        if links.page(page).is_some() {
+                            "Untitled".to_owned()
+                        } else {
+                            "Private page".to_owned()
+                        }
+                    });
+                Span {
+                    text: span.text.replace(drusite_model::MENTION, &name),
+                    marks: span.marks.clone(),
+                }
+            }
+            None => span.clone(),
+        };
         let Marks {
             bold,
             italic,
@@ -343,6 +375,18 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
         // A filter block lists pages from the whole workspace; published pages never show it.
         // An inline database isn't shown on the web yet either. List items are drawn by
         // `nodes`, never here.
+        // Another page: a link to it, if it's shared too; nothing otherwise.
+        BlockKind::Page { page } => {
+            if let Some(href) = links.page(*page) {
+                out.push_str("<p class=\"page-block\"><a class=\"page-link\" href=\"");
+                escape_into(out, &href);
+                out.push_str("\">");
+                let title = links.title(*page).filter(|t| !t.trim().is_empty());
+                escape_into(out, title.as_deref().unwrap_or("Untitled"));
+                out.push_str("</a></p>");
+            }
+            nested(out, &n.children, links, depth);
+        }
         BlockKind::Query { .. }
         | BlockKind::Database { .. }
         | BlockKind::Canvas { .. }
@@ -540,7 +584,7 @@ fn description(blocks: &[Block]) -> String {
         ) {
             continue;
         }
-        let t = b.text();
+        let t = b.text().replace(drusite_model::MENTION, "");
         let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
         if t.is_empty() {
             continue;

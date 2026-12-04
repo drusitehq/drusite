@@ -8,7 +8,8 @@ workspace:
 - files beside the pages that hold them;
 
 laid out as Notion's own *Markdown & CSV* export, so Notion, Drusite and many other tools import
-it. It works the same for an [encrypted workspace](encryption.md), since your device makes it.
+it. A subpage's line is a link to its file, as Notion writes one, and a mention is a link with
+the page's title. It works the same for an [encrypted workspace](encryption.md), since your device makes it.
 
 What isn't exported: version history, and a database's views (Notion's CSV layout has no place
 for them either).

@@ -8,6 +8,7 @@
   import { setAttachmentClient } from "./editor/attachments";
   import { forget as forgetFonts, refresh as refreshFonts } from "./core/fonts";
   import { setQueryHost } from "./editor/query";
+  import { setPages, setTrashed } from "./editor/names";
   import { today } from "./journal/dates";
   import { dateOfEntry } from "./journal/mood";
   import { phaseLabel } from "./lib/Account.svelte";
@@ -352,8 +353,10 @@
       }
       if (event.type === "workspaceLost") lost = { name: event.name, reason: event.reason };
       if (event.type === "settingsChanged") settings = event.settings;
+      if (event.type === "trashChanged") setTrashed(event.pages);
     });
     setQueryHost({ client, open: (id) => select(id), pages: () => pages });
+    void client.trash().then(setTrashed, () => {});
     setAttachmentClient(client);
     // The daily check for a newer Drusite, a little after launch so it never slows opening.
     const later = setTimeout(() => {
@@ -693,6 +696,8 @@
   }
 
   const byId = $derived(new Map(pages.map((p) => [p.id, p])));
+  // Mentions and page blocks name pages by their current titles.
+  $effect(() => setPages(pages));
   /** The open day before its entry is made: as the entry will be listed. */
   const dayInfo = $derived<PageInfo | null>(
     day && day.page === null

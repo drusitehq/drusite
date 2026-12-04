@@ -20,8 +20,10 @@ const BUDGET = {
    *  from 197 000 for typing and pasting Markdown (editor/markdown.ts), about 3 kB; Settings →
    *  Fonts loads on its own. Raised from 199 000 for auto-closing Markdown and brackets, and
    *  formatting as it's typed between them (editor/pairs.ts) with its Settings → Editor switch,
-   *  about 3 kB: it's the editor's, so it loads with it. */
-  js: 203_000,
+   *  about 3 kB: it's the editor's, so it loads with it. Raised from 203 000 for pages in pages
+   *  (editor/pages.ts, mention.ts, names.ts: page blocks, @ mentions, previews) and backlinks
+   *  (lib/page/Backlinks.svelte), about 3.5 kB: what a page shows, so it loads with the editor. */
+  js: 208_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */

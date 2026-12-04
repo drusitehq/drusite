@@ -6,7 +6,10 @@
 import type { Mark as PmMark, Node } from "prosemirror-model";
 
 import type { Block, BlockKind, Mark, Marks, Span } from "../core/types";
-import { type BlockAttrs, MARK_KEYS, type MarkKey, blockType, schema } from "./schema";
+import { type BlockAttrs, MARK_KEYS, MENTION, type MarkKey, blockType, schema } from "./schema";
+
+/** The prefix of a link to a page. */
+const PAGE = "drusite:page/";
 
 /** Formatting as a map from mark key to value (`true`, or the link's href). */
 export type MarkSet = ReadonlyMap<MarkKey, string | true>;
@@ -63,6 +66,13 @@ export function unitsOfNode(node: Node): Units {
   let text = "";
   const marks: MarkSet[] = [];
   node.forEach((child) => {
+    if (child.type.name === "mention") {
+      const set = new Map(marksFromPm(child.marks));
+      set.set("link", `${PAGE}${String(child.attrs.page)}`);
+      text += MENTION;
+      marks.push(set);
+      return;
+    }
     const t = child.text ?? "";
     const set = marksFromPm(child.marks);
     text += t;
@@ -82,10 +92,24 @@ export function unitsOfSpans(spans: Span[]): Units {
   return { text, marks };
 }
 
+/** A run of text as nodes: its text, with each mention (a page link's ￼) a mention node. */
+export function inlineNodes(text: string, set: MarkSet): Node[] {
+  const link = set.get("link");
+  if (typeof link !== "string" || !link.startsWith(PAGE) || !text.includes(MENTION)) return [schema.text(text, pmMarks(set))];
+  const page = link.slice(PAGE.length);
+  const rest = new Map(set);
+  rest.delete("link");
+  rest.delete("code");
+  const out: Node[] = [];
+  for (const [i, part] of text.split(MENTION).entries()) {
+    if (i > 0) out.push(schema.nodes.mention!.create({ page }, null, pmMarks(rest)));
+    if (part) out.push(schema.text(part, pmMarks(set)));
+  }
+  return out;
+}
+
 export function blockNode(block: Block): Node {
-  const content = block.spans
-    .filter((s) => s.text.length > 0)
-    .map((s) => schema.text(s.text, pmMarks(marksFromCore(s.marks))));
+  const content = block.spans.filter((s) => s.text.length > 0).flatMap((s) => inlineNodes(s.text, marksFromCore(s.marks)));
   const attrs: BlockAttrs = { id: block.id, kind: block.kind, indent: block.indent };
   return blockType.create(attrs, content);
 }

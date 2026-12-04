@@ -469,6 +469,7 @@ impl Device {
         let Response::PageCreated { page } = self.handle(Command::CreatePage {
             parent: None,
             title: title.into(),
+            placed: false,
         }) else {
             panic!()
         };
@@ -1287,6 +1288,7 @@ async fn a_question_from_a_page_keeps_to_it_and_the_pages_inside() {
     let Response::PageCreated { page: shed } = device.handle(Command::CreatePage {
         parent: Some(house),
         title: "Shed".into(),
+        placed: false,
     }) else {
         panic!()
     };

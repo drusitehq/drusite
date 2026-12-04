@@ -258,6 +258,23 @@ button.chip {
   flex: none;
 }
 
+.db-search {
+  width: 160px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.db-search:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
 .db-tools .icon-btn.active {
   color: var(--accent-text);
 }

@@ -44,6 +44,7 @@ mod layout;
 pub mod meeting;
 pub mod merge;
 mod page;
+mod subpages;
 mod workspace;
 
 pub use error::{Error, Result};

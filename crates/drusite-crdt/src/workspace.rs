@@ -826,6 +826,23 @@ impl Workspace {
         Ok(out)
     }
 
+    /// The pages shown under a page, in order, leaving out those in the trash.
+    pub fn children(&self, id: PageId) -> Result<Vec<PageId>> {
+        self.guard.run(|| self.shown_children(id))
+    }
+
+    /// The page a page shows under: its parent in its tree, or, for the top page of a restricted
+    /// tree, the page of the workspace it shows under. `None` at the top level.
+    pub fn parent(&self, id: PageId) -> Result<Option<PageId>> {
+        self.guard.run(|| {
+            let slot = self.slot(id)?;
+            match self.tree_at(slot).parent(self.node(id)?) {
+                Some(TreeParentId::Node(n)) => Ok(self.page_of(slot, n)),
+                _ => Ok(self.under(id)),
+            }
+        })
+    }
+
     /// Every page in the tree, parents before children, siblings in order.
     pub fn pages(&self) -> Result<Vec<PageNode>> {
         self.guard.run(|| {

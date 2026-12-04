@@ -230,7 +230,8 @@ pub(crate) async fn run(
             let text = match store::load(state, &mut tx, page).await {
                 Ok(Some(doc)) => Page::load_all(&doc.parts())
                     .ok()
-                    .and_then(|p| p.block(BlockId::from_uuid(block)).ok().map(|b| b.text())),
+                    .and_then(|p| p.block(BlockId::from_uuid(block)).ok())
+                    .map(|b| b.text().replace(drusite_model::MENTION, "")),
                 _ => None,
             };
             let Some(text) = text else { continue };

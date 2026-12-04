@@ -123,6 +123,7 @@ impl Device {
         match self.handle(Command::CreatePage {
             parent: None,
             title: title.to_owned(),
+            placed: false,
         }) {
             Response::PageCreated { page } => page.id,
             other => panic!("{other:?}"),

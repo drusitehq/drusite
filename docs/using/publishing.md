@@ -15,7 +15,8 @@ once, and **Make a new link** replaces the address, so the old one stops working
 work looks the same as one that never existed.
 
 What readers see is plain HTML, in light and dark, with no scripts. Links to pages that aren't
-published become plain text. Your server may serve published pages from a host of their own,
+published become plain text: a subpage's line shows only when the subpage is published too, and a
+mention of a page that isn't reads "Private page", so its title isn't given away. Your server may serve published pages from a host of their own,
 such as `pages.example.com`, so the app itself can stay private.
 
 Viewers and guests can't publish. An agent can publish only if you allowed it when you connected

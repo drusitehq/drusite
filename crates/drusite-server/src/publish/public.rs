@@ -473,6 +473,11 @@ impl Links for SiteLinks<'_> {
         self.site.href(self.token, *page.as_uuid())
     }
 
+    fn title(&self, page: PageId) -> Option<String> {
+        self.page(page)?;
+        self.site.nodes.get(page.as_uuid()).map(|n| n.title.clone())
+    }
+
     fn file(&self, blob: &str) -> Option<String> {
         let key = self.site.keys.get(&self.page)?;
         Some(format!(

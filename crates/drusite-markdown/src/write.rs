@@ -2,7 +2,7 @@
 
 //! Page → Markdown.
 
-use drusite_model::{Block, BlockKind, Marks, Span};
+use drusite_model::{Block, BlockKind, MENTION, MENTION_STR, Marks, PAGE_LINK, Span, linked_page};
 
 use crate::front::Frontmatter;
 use crate::ids::encode_block_id;
@@ -187,6 +187,18 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
         BlockKind::CanvasText { .. } if text.is_empty() => (vec![format!("<!-- ^{id} -->")], None),
         BlockKind::CanvasText { .. } => (vec![with_id("")], None),
         BlockKind::Divider => (id_line(vec!["---".to_owned()]), None),
+        // Another page: an embed of it, as Obsidian embeds a note (a plain link where IDs are
+        // left out, for a file that's only read).
+        BlockKind::Page { page } => {
+            let title = page_title(r, *page);
+            let dest = destination(&r.link_out(&format!("{PAGE_LINK}{page}")));
+            let title = escape_text(&title, false);
+            if ids {
+                (vec![format!("![{title}]({dest}) ^{id}")], None)
+            } else {
+                (vec![format!("[{title}]({dest})")], None)
+            }
+        }
         BlockKind::Attachment { blob, name, .. } => {
             let caption: String = b
                 .spans
@@ -202,6 +214,19 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
             )
         }
     }
+}
+
+/// A page's title as written: "Untitled" for none.
+fn page_title(r: &dyn Resolver, page: drusite_model::PageId) -> String {
+    r.page_title(page)
+        .map(|t| t.replace(['\n', '\r'], " ").trim().to_owned())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| "Untitled".to_owned())
+}
+
+/// Whether a span is one mention of a page.
+fn is_mention(s: &Span) -> bool {
+    s.text == MENTION_STR && s.marks.link.as_deref().and_then(linked_page).is_some()
 }
 
 /// A fenced code block, with a fence the code can't close.
@@ -327,10 +352,23 @@ fn inline_md(spans: &[Span], r: &dyn Resolver, d: &Delims) -> String {
     let mut out = String::new();
     let mut i = 0;
     while i < spans.len() {
+        // A mention: its page's title, in a link titled `mention`.
+        if is_mention(&spans[i]) {
+            let s = &spans[i];
+            let href = s.marks.link.clone().unwrap_or_default();
+            let page = linked_page(&href)
+                .map(|p| page_title(r, p))
+                .unwrap_or_default();
+            let text = wrap(escape_text(&page, false), &s.marks, d);
+            let dest = r.link_out(&href);
+            out.push_str(&format!("[{text}]({} \"mention\")", destination(&dest)));
+            i += 1;
+            continue;
+        }
         // Consecutive spans with the same link are one link.
         let link = spans[i].marks.link.clone();
         let mut j = i;
-        while j < spans.len() && spans[j].marks.link == link {
+        while j < spans.len() && spans[j].marks.link == link && !is_mention(&spans[j]) {
             j += 1;
         }
         let mut inner = String::new();
@@ -370,12 +408,19 @@ fn inline_md(spans: &[Span], r: &dyn Resolver, d: &Delims) -> String {
 /// A block's text as inline Markdown, checked by reading it back; emphasis falls back to HTML
 /// tags for a block whose `**`/`*` wouldn't read back the same.
 pub(crate) fn block_text(spans: &[Span], r: &dyn Resolver) -> String {
-    // Runs with the same marks are one run: `*a**b*` wouldn't read back.
+    // Runs with the same marks are one run: `*a**b*` wouldn't read back. Each mention is a run
+    // of its own.
     let mut merged: Vec<Span> = Vec::with_capacity(spans.len());
     for s in spans.iter().filter(|s| !s.text.is_empty()) {
-        match merged.last_mut() {
-            Some(last) if last.marks == s.marks => last.text.push_str(&s.text),
-            _ => merged.push(s.clone()),
+        for piece in mention_pieces(s) {
+            match merged.last_mut() {
+                Some(last)
+                    if last.marks == piece.marks && !is_mention(last) && !is_mention(&piece) =>
+                {
+                    last.text.push_str(&piece.text);
+                }
+                _ => merged.push(piece),
+            }
         }
     }
     let spans = merged.as_slice();
@@ -404,6 +449,38 @@ pub(crate) fn block_text(spans: &[Span], r: &dyn Resolver) -> String {
     } else {
         edge_spaces(&inline_md(spans, r, &HTML))
     }
+}
+
+/// A span split so that each mention in it (a page link's [`MENTION`]) is a span of its own.
+fn mention_pieces(s: &Span) -> Vec<Span> {
+    if !s.text.contains(MENTION) || s.marks.link.as_deref().and_then(linked_page).is_none() {
+        return vec![s.clone()];
+    }
+    let mut out = Vec::new();
+    let mut rest = String::new();
+    for ch in s.text.chars() {
+        if ch == MENTION {
+            if !rest.is_empty() {
+                out.push(Span {
+                    text: std::mem::take(&mut rest),
+                    marks: s.marks.clone(),
+                });
+            }
+            out.push(Span {
+                text: MENTION_STR.to_owned(),
+                marks: s.marks.clone(),
+            });
+        } else {
+            rest.push(ch);
+        }
+    }
+    if !rest.is_empty() {
+        out.push(Span {
+            text: rest,
+            marks: s.marks.clone(),
+        });
+    }
+    out
 }
 
 /// Markdown strips spaces at a block's start and end; those are written as `&#32;`.

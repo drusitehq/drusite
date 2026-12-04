@@ -131,7 +131,7 @@ an agent allowed to edit; the journal, the trash and publishing each need your l
 | `list_workspaces`, `list_pages` | See your workspaces and their page tree (with icons, and which pages are databases or canvases) |
 | `read_page`, `read_journal` | Read a page, or a day's journal entry, as Markdown: its properties, icon, cover and description in the frontmatter, each block with its reference |
 | `search` | Search by words (and by meaning, where there's an embedding model) |
-| `create_page` | Make a page or a canvas, with an icon and a description |
+| `create_page` | Make a page or a canvas, with an icon and a description; under a page, it shows in that page's text as in the app |
 | `append_to_page`, `insert_blocks` | Add to the end of a page, or at a place in it |
 | `replace_blocks`, `replace_section`, `delete_blocks` | Change part of a page: some blocks, or what's under a heading |
 | `update_page` | Send a whole page back, edited |
@@ -146,6 +146,16 @@ an agent allowed to edit; the journal, the trash and publishing each need your l
 | `write_journal` | Write in a day's journal entry, made from your template if the day has none: only if you allowed the journal |
 | `read_canvas`, `add_canvas_shapes`, `update_canvas_shape`, `delete_canvas_shapes` | Read a canvas, and draw notes, shapes, connectors, frames and page cards on it |
 | `publish_page` | Publish a page, only if you allowed it |
+
+Pages reach agents in the [Markdown folder's dialect](markdown-folder.md): a subpage's line, or a
+link to a page, is an embed of the page, and a mention is a link titled `mention`. An agent writes
+either the same way. Moving a page with `move_page` moves its line too.
+
+```markdown
+![Garden](drusite:page/<id>)
+
+Water the [Garden](drusite:page/<id> "mention") at dusk.
+```
 
 Every tool works the same in an end-to-end encrypted workspace, through a token that carries its
 key. Nothing an agent does deletes anything for good: pages and rows go to the trash, and a

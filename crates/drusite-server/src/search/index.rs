@@ -190,7 +190,14 @@ fn rows_of(doc: &store::OpenedDoc, id: Uuid) -> anyhow::Result<Vec<(Uuid, Uuid, 
             .blocks()?
             .into_iter()
             .filter(|b| !matches!(b.kind, BlockKind::Divider | BlockKind::Query { .. }))
-            .map(|b| (id, *b.id.as_uuid(), b.text()))
+            // A mention is one placeholder character here: the page's title isn't at hand.
+            .map(|b| {
+                (
+                    id,
+                    *b.id.as_uuid(),
+                    b.text().replace(drusite_model::MENTION, ""),
+                )
+            })
             .filter(|(_, _, t)| !t.trim().is_empty())
             .collect(),
     })

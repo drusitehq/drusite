@@ -134,6 +134,7 @@ impl Device {
         let Response::PageCreated { page } = self.handle(Command::CreatePage {
             parent: None,
             title: title.into(),
+            placed: false,
         }) else {
             panic!()
         };
@@ -373,6 +374,7 @@ async fn database_rows_are_found_by_their_values() {
         title: "Tasks".into(),
         inline: false,
         template: drusite_core::database::Template::Tasks,
+        placed: false,
     }) else {
         panic!()
     };

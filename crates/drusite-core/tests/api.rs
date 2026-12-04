@@ -30,6 +30,7 @@ fn create(core: &mut Core, title: &str) -> PageId {
         .handle(Command::CreatePage {
             parent: None,
             title: title.into(),
+            placed: false,
         })
         .unwrap()
     {
@@ -221,6 +222,7 @@ fn edits_need_an_open_page_and_a_page_in_the_tree() {
         .handle(Command::CreatePage {
             parent: Some(page),
             title: "child".into(),
+            placed: false,
         })
         .unwrap()
     {

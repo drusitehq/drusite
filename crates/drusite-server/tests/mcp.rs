@@ -115,6 +115,7 @@ impl Device {
         let Response::PageCreated { page } = self.handle(Command::CreatePage {
             parent: None,
             title: title.into(),
+            placed: false,
         }) else {
             panic!()
         };
@@ -139,6 +140,14 @@ impl Device {
         };
         self.handle(Command::ClosePage { page });
         view.blocks.iter().map(drusite_model::Block::text).collect()
+    }
+
+    fn kinds(&self, page: PageId) -> Vec<drusite_model::BlockKind> {
+        let Response::Opened { view } = self.handle(Command::OpenPage { page }) else {
+            panic!()
+        };
+        self.handle(Command::ClosePage { page });
+        view.blocks.into_iter().map(|b| b.kind).collect()
     }
 
     fn workspace(&self) -> uuid::Uuid {
@@ -605,6 +614,36 @@ async fn an_agent_connects_reads_writes_and_the_person_undoes_it() {
         .await;
     assert_eq!(list[0]["summary"], "Took a page off the web", "{list}");
     assert_eq!(list[1]["summary"], "Published a page to the web", "{list}");
+
+    // A subpage the agent makes shows in its parent's text, on the Mac and to agents, as one
+    // made in the app does.
+    let (said, err) = writer
+        .tool(
+            "create_page",
+            json!({ "title": "Shopping list", "parent": page.to_string() }),
+        )
+        .await;
+    assert!(!err, "{said}");
+    let sub: PageId = said
+        .rsplit("page ")
+        .next()
+        .unwrap()
+        .trim_end_matches(").")
+        .parse()
+        .unwrap();
+    until("the Mac getting the subpage's block", || {
+        mac.kinds(page)
+            .contains(&drusite_model::BlockKind::Page { page: sub })
+    })
+    .await;
+    let (md, err) = writer
+        .tool("read_page", json!({ "page": page.to_string() }))
+        .await;
+    assert!(!err, "{md}");
+    assert!(
+        md.contains(&format!("![Shopping list](<drusite:page/{sub}>) ^")),
+        "{md}"
+    );
 
     // Tokens stay where they belong: the agent's can't use the app's API, and the app's can't
     // use MCP.

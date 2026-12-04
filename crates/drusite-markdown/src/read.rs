@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use drusite_model::{BlockKind, HeadingLevel, MAX_INDENT, Marks, Span};
+use drusite_model::{BlockKind, HeadingLevel, MAX_INDENT, MENTION_STR, Marks, Span, linked_page};
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 
 use crate::front::{Frontmatter, split_frontmatter};
@@ -74,6 +74,9 @@ struct Reader<'a> {
     /// An image being read: where it points, whether it's a wikilink, its alt text so far.
     image: Option<(String, bool, bool, String)>,
     html: Option<String>,
+    /// A mention being read (a link titled `mention`): its block, if there was one yet, and
+    /// how many spans that block had before it.
+    mention: Option<(Option<usize>, usize)>,
 }
 
 pub(crate) fn read_body(md: &str, r: &dyn Resolver) -> Vec<MdBlock> {
@@ -97,6 +100,7 @@ pub(crate) fn read_body(md: &str, r: &dyn Resolver) -> Vec<MdBlock> {
         in_table: false,
         image: None,
         html: None,
+        mention: None,
     };
     for (event, range) in Parser::new_ext(md, opts).into_offset_iter() {
         reader.event(event, range);
@@ -160,6 +164,30 @@ impl Reader<'_> {
 
     fn current_marks(&self) -> Marks {
         self.marks.last().cloned().unwrap_or_default()
+    }
+
+    /// A mention's text, whatever it was, becomes the one mention character ([`drusite_model::MENTION`]), with the
+    /// link's marks (those of its first span).
+    fn end_mention(&mut self, block: Option<usize>, before: usize) {
+        let marks = self.current_marks();
+        let (at, before) = match (block, self.target) {
+            (Some(b), Some(t)) if b == t => (t, before),
+            (None, Some(t)) => (t, 0),
+            (_, Some(t)) => (t, self.out[t].spans.len()),
+            (_, None) => {
+                let at = self.push(BlockKind::Paragraph);
+                self.target = Some(at);
+                (at, 0)
+            }
+        };
+        let spans = &mut self.out[at].spans;
+        let before = before.min(spans.len());
+        let marks = spans.get(before).map_or(marks, |s| s.marks.clone());
+        spans.truncate(before);
+        spans.push(Span {
+            text: MENTION_STR.to_owned(),
+            marks,
+        });
     }
 
     fn push_marks(&mut self, f: impl FnOnce(&mut Marks)) {
@@ -328,15 +356,26 @@ impl Reader<'_> {
             Event::Start(Tag::Link {
                 link_type,
                 dest_url,
+                title,
                 ..
             }) => {
                 let wiki = matches!(link_type, LinkType::WikiLink { .. });
                 let href = self.r.link_in(&dest_url, wiki);
+                if &*title == "mention" && self.image.is_none() {
+                    let before = self.target.map_or(0, |at| self.out[at].spans.len());
+                    self.mention = Some((self.target, before));
+                }
                 self.push_marks(|m| m.link = Some(href));
             }
-            Event::End(
-                TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough | TagEnd::Link,
-            ) => self.pop_marks(),
+            Event::End(TagEnd::Link) => {
+                if let Some((block, before)) = self.mention.take() {
+                    self.end_mention(block, before);
+                }
+                self.pop_marks();
+            }
+            Event::End(TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough) => {
+                self.pop_marks();
+            }
             Event::Start(Tag::Image {
                 link_type,
                 dest_url,
@@ -354,6 +393,9 @@ impl Reader<'_> {
                     let alt = if wiki && !piped { String::new() } else { alt };
                     let embed = self.r.attachment_in(&dest, wiki);
                     let href = self.r.link_in(&dest, wiki);
+                    // An embedded page is a block showing it.
+                    let embed =
+                        embed.or_else(|| linked_page(&href).map(|page| BlockKind::Page { page }));
                     let shown = if alt.is_empty() {
                         dest.clone()
                     } else {
@@ -586,6 +628,7 @@ impl Reader<'_> {
                     | BlockKind::Query { .. }
                     | BlockKind::Database { .. }
                     | BlockKind::Canvas { .. }
+                    | BlockKind::Page { .. }
                     | BlockKind::Divider
             );
             if holds_text {
@@ -622,8 +665,9 @@ impl Reader<'_> {
                     .get(span)
                     .map(|s| s.text.clone())
                     .unwrap_or_default();
+                let page = matches!(kind, BlockKind::Page { .. });
                 b.kind = kind;
-                b.spans = if caption.is_empty() {
+                b.spans = if caption.is_empty() || page {
                     Vec::new()
                 } else {
                     vec![Span::plain(caption)]

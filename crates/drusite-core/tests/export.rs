@@ -19,6 +19,7 @@ fn page(core: &mut Core, parent: Option<PageId>, title: &str, text: &str) -> Pag
         .handle(Command::CreatePage {
             parent,
             title: title.into(),
+            placed: false,
         })
         .unwrap()
     else {
@@ -65,6 +66,7 @@ fn an_export_imports_back_as_the_same_pages_and_rows() {
             title: "Chores".into(),
             inline: false,
             template: Template::Empty,
+            placed: false,
         })
         .unwrap()
     else {

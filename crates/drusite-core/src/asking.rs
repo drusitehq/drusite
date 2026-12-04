@@ -175,7 +175,7 @@ impl Core {
                     let mut text = values.get(&page).cloned().unwrap_or_default();
                     let mut first = None;
                     for b in blocks {
-                        let t = b.text();
+                        let t = b.text_with(|p| self.mention_title(p));
                         if t.trim().is_empty() || !taken.insert((page, Hit::Block(b.id))) {
                             continue;
                         }
@@ -207,7 +207,7 @@ impl Core {
                     let Some(b) = blocks.iter().find(|b| b.id == id) else {
                         continue;
                     };
-                    let text = b.text();
+                    let text = b.text_with(|p| self.mention_title(p));
                     if text.trim().is_empty() || !taken.insert((page, hit)) {
                         continue;
                     }

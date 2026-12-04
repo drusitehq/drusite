@@ -21,6 +21,7 @@ fn create(core: &mut Core, title: &str) -> PageId {
         .handle(Command::CreatePage {
             parent: None,
             title: title.into(),
+            placed: false,
         })
         .unwrap()
     {
