@@ -45,15 +45,28 @@ pub(crate) struct Search {
     titles_changed: bool,
     /// Pages whose vectors were found up to date, with the title then (`crate::meaning`).
     pub(crate) vectors_checked: HashMap<PageId, String>,
+    /// What pages link to, for backlinks, once read.
+    links: Option<Links>,
+    /// Pages whose links may have changed since.
+    links_dirty: HashSet<PageId>,
+}
+
+/// What each page links to, for backlinks: read from every page the first time a page's
+/// backlinks are asked for, then only from the pages that change. It's kept apart from the
+/// search index so that opening a page, which asks for its backlinks, doesn't build the index:
+/// only searching needs that, and it holds every page's text.
+#[derive(Default)]
+struct Links {
+    /// The pages read.
+    read: HashSet<PageId>,
+    /// The blocks of each page that link to other pages, with the pages each links to.
+    by_page: HashMap<PageId, Vec<(drusite_model::Block, Vec<PageId>)>>,
 }
 
 struct Built {
     index: Index,
     /// The titles indexed, to see which changed.
     titles: HashMap<PageId, String>,
-    /// The blocks of each page that link to other pages (for backlinks), with the pages each
-    /// links to.
-    links: HashMap<PageId, Vec<(drusite_model::Block, Vec<PageId>)>>,
 }
 
 impl Search {
@@ -62,6 +75,9 @@ impl Search {
         self.vectors_checked.remove(&page);
         if self.built.is_some() {
             self.dirty.insert(page);
+        }
+        if self.links.is_some() {
+            self.links_dirty.insert(page);
         }
     }
 
@@ -114,7 +130,6 @@ impl Core {
                     Built {
                         index: Index::new()?,
                         titles: HashMap::new(),
-                        links: HashMap::new(),
                     },
                     titles.keys().copied().collect(),
                 )
@@ -135,7 +150,6 @@ impl Core {
         for page in todo.drain() {
             built.index.remove_page(page);
             built.titles.remove(&page);
-            built.links.remove(&page);
             let Some(title) = titles.get(&page) else {
                 continue; // deleted
             };
@@ -157,9 +171,7 @@ impl Core {
                     Err(e) => return Err(e.into()),
                 },
             }?;
-            let mut links = Vec::new();
             for block in blocks {
-                let to = block.links();
                 if matches!(block.kind, BlockKind::Divider | BlockKind::Query { .. }) {
                     continue;
                 }
@@ -168,12 +180,6 @@ impl Core {
                 if !text.trim().is_empty() {
                     built.index.add_block(page, block.id, &text)?;
                 }
-                if !to.is_empty() {
-                    links.push((block, to));
-                }
-            }
-            if !links.is_empty() {
-                built.links.insert(page, links);
             }
         }
         built.index.commit()?;
@@ -232,6 +238,51 @@ impl Core {
             .collect())
     }
 
+    /// Brings what pages link to up to date (`Links`): pages not read yet, or changed since. If
+    /// reading fails, it's all read again next time.
+    fn refresh_links(&mut self, pages: &[PageId]) -> Result<(), ApiError> {
+        let mut links = self.search.links.take().unwrap_or_default();
+        let dirty = std::mem::take(&mut self.search.links_dirty);
+        let live: HashSet<PageId> = pages.iter().copied().collect();
+        links.read.retain(|p| live.contains(p));
+        links.by_page.retain(|p, _| live.contains(p));
+        let mut retry = HashSet::new();
+        let todo: Vec<PageId> = pages
+            .iter()
+            .copied()
+            .filter(|p| dirty.contains(p) || !links.read.contains(p))
+            .collect();
+        for page in todo {
+            links.by_page.remove(&page);
+            let blocks = match self.open.get(&page) {
+                Some(open) => open.page.blocks()?,
+                None => match self.store.load_page(page) {
+                    Ok((p, _)) => p.blocks()?,
+                    // Not here yet (still coming from the server): read it next time.
+                    Err(crate::Error::UnknownDoc(_)) => {
+                        retry.insert(page);
+                        continue;
+                    }
+                    Err(e) => return Err(e.into()),
+                },
+            };
+            links.read.insert(page);
+            let linking: Vec<_> = blocks
+                .into_iter()
+                .filter_map(|block| {
+                    let to = block.links();
+                    (!to.is_empty()).then_some((block, to))
+                })
+                .collect();
+            if !linking.is_empty() {
+                links.by_page.insert(page, linking);
+            }
+        }
+        self.search.links_dirty.extend(retry);
+        self.search.links = Some(links);
+        Ok(())
+    }
+
     /// The pages linking to `target`, in page-tree order: by a link or a mention, or by showing
     /// it as a block, except where the block is just where the page sits as a subpage.
     pub(crate) fn backlinks(
@@ -239,17 +290,17 @@ impl Core {
         target: PageId,
     ) -> Result<Vec<crate::api::Backlink>, ApiError> {
         self.workspace.title(target)?;
-        self.refresh_index()?;
+        let order: Vec<PageId> = self.workspace.pages()?.iter().map(|p| p.id).collect();
+        self.refresh_links(&order)?;
         let parent = self.workspace.parent(target)?;
-        let order = self.workspace.pages()?;
-        let built = self
+        let links = self
             .search
-            .built
+            .links
             .as_ref()
-            .ok_or_else(|| search_error("not built"))?;
+            .ok_or_else(|| search_error("links not read"))?;
         let mut out = Vec::new();
-        for source in order.iter().map(|p| p.id).filter(|&p| p != target) {
-            let Some(blocks) = built.links.get(&source) else {
+        for &source in order.iter().filter(|&&p| p != target) {
+            let Some(blocks) = links.by_page.get(&source) else {
                 continue;
             };
             let hit = blocks.iter().find(|(block, to)| {
@@ -430,6 +481,60 @@ mod tests {
         }
         core.handle(Command::ClosePage { page: page.id }).unwrap();
         (page.id, ids)
+    }
+
+    fn link(core: &mut Core, from: PageId, block: BlockId, to: PageId) {
+        core.handle(Command::Edit {
+            page: from,
+            edits: vec![Edit::Format {
+                block,
+                start: 0,
+                end: 4,
+                mark: drusite_model::Mark::Link {
+                    href: format!("{}{to}", drusite_model::PAGE_LINK),
+                },
+                on: true,
+            }],
+        })
+        .unwrap();
+    }
+
+    fn backlinks(core: &mut Core, page: PageId) -> Vec<PageId> {
+        match core.handle(Command::Backlinks { page }).unwrap() {
+            Response::Backlinks { links } => links.into_iter().map(|l| l.page).collect(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Every page asks for its backlinks when it opens, so they mustn't build the search index,
+    /// which holds every page's text: they read what pages link to once, then what changes.
+    #[test]
+    fn backlinks_read_links_without_building_the_index() {
+        let (mut core, _dir) = core();
+        let (target, _) = page(&mut core, "Target", &[]);
+        let (a, a_blocks) = page(&mut core, "A", &["See this"]);
+        let (b, b_blocks) = page(&mut core, "B", &["Also this"]);
+        core.handle(Command::OpenPage { page: a }).unwrap();
+        link(&mut core, a, a_blocks[0], target);
+        assert_eq!(backlinks(&mut core, target), vec![a]);
+        assert!(
+            core.search.built.is_none(),
+            "backlinks built the search index"
+        );
+
+        // A page that links later, open or not, counts; a page that's gone doesn't.
+        core.handle(Command::OpenPage { page: b }).unwrap();
+        link(&mut core, b, b_blocks[0], target);
+        core.handle(Command::ClosePage { page: b }).unwrap();
+        assert_eq!(backlinks(&mut core, target), vec![a, b]);
+        core.handle(Command::DeletePage { page: a }).unwrap();
+        assert_eq!(backlinks(&mut core, target), vec![b]);
+        assert!(core.search.built.is_none());
+
+        // Searching builds the index, and backlinks still work beside it.
+        assert!(!search(&mut core, "also").is_empty());
+        assert!(core.search.built.is_some());
+        assert_eq!(backlinks(&mut core, target), vec![b]);
     }
 
     fn search(core: &mut Core, q: &str) -> Vec<SearchHit> {
