@@ -17,6 +17,8 @@ database**, **Link to page**, **Linked view of database** and **Turn into page**
 databases get a search box and **Open as full page**. Markdown, export, Notion import, publishing
 and the MCP tools all know about page lines and mentions.
 
+**Fixed:** on iPad and Android tablets the top bar and sidebar no longer sit under the status bar.
+
 **Update every device.** Older apps show a page line as an empty line and a mention as a blank.
 
 **Servers:** no migration.
