@@ -170,7 +170,7 @@
     {/if}
     {#if note}<p class="set-desc" role="status">{note}</p>{/if}
     <input bind:this={fileInput} class="file-picker" type="file" accept={ACCEPT} multiple onchange={filesChosen} />
-    <button class="btn fonts-add" disabled={busy || overview.fonts.length >= overview.limits.maxFonts} onclick={() => fileInput?.click()}>
+    <button class="btn fonts-add" disabled={busy} onclick={() => fileInput?.click()}>
       {#if busy}<Icon name="loader-circle" size={15} class="spin" />Installing…{:else}<Icon name="plus" size={15} />Install a font…{/if}
     </button>
   {:else}

@@ -279,22 +279,6 @@ async fn fonts_install_sync_and_go() {
     assert_eq!(status, 404);
 }
 
-#[tokio::test]
-async fn an_account_keeps_a_bounded_number_of_fonts() {
-    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
-        return;
-    };
-    let ada = account(&server.state, "ada@example.com").await;
-    let app = App::new(&server, ada, "read write").await;
-    let most = usize::try_from(drusite_server::fonts::MAX_FONTS).unwrap();
-    for i in 0..most {
-        let (status, body) = app.install("f.ttf", &tiny_ttf(&format!("Font {i}"))).await;
-        assert_eq!(status, 201, "{body}");
-    }
-    let (status, body) = app.install("f.ttf", &tiny_ttf("One more")).await;
-    assert_eq!(status, 429, "{body}");
-}
-
 /// An app of 1.3.3 knows body text, headings and code: it still reads and sets its choices, its
 /// body text is the page's font, and it leaves the interface's font alone.
 #[tokio::test]

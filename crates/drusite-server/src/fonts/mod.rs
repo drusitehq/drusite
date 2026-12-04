@@ -44,8 +44,6 @@ use check::FontError;
 
 /// The largest font file, in bytes. Most are well under 1 MB; a large CJK font in WOFF2 is a few.
 pub const MAX_BYTES: usize = 10 * 1024 * 1024;
-/// The most font files one account keeps (a family is often four: regular, italic, bold, both).
-pub const MAX_FONTS: i64 = 40;
 /// The request that carries the largest file, in base64 inside JSON.
 const MAX_REQUEST: usize = MAX_BYTES / 3 * 4 + 64 * 1024;
 
@@ -180,7 +178,6 @@ macro_rules! font_columns {
 #[serde(rename_all = "camelCase")]
 struct Limits {
     max_bytes: usize,
-    max_fonts: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -228,7 +225,6 @@ async fn overview(
         fonts: fonts.into_iter().map(view).collect(),
         limits: Limits {
             max_bytes: MAX_BYTES,
-            max_fonts: MAX_FONTS,
         },
     })?))
 }
@@ -378,15 +374,6 @@ async fn install(
     if let Some(row) = existing {
         tx.commit().await?;
         return Ok((StatusCode::OK, Json(serde_json::to_value(view(row))?)));
-    }
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM account_fonts WHERE user_id = $1")
-        .bind(user)
-        .fetch_one(&mut *tx)
-        .await?;
-    if count >= MAX_FONTS {
-        return Err(AskError::Limited(format!(
-            "You can install up to {MAX_FONTS} font files. Remove one to add another."
-        )));
     }
     let key = state
         .ai()
