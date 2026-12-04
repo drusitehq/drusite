@@ -45,10 +45,10 @@ with `SHA256SUMS`.
 
 | Platform | Download |
 |---|---|
-| macOS (Apple silicon and Intel) | [Drusite-1.3.6-macos-universal.dmg](https://github.com/drusitehq/drusite/releases/download/v1.3.6/Drusite-1.3.6-macos-universal.dmg) |
-| Windows (x64) | [Drusite-1.3.6-windows-x64-setup.exe](https://github.com/drusitehq/drusite/releases/download/v1.3.6/Drusite-1.3.6-windows-x64-setup.exe) |
-| Linux (x86_64) | [AppImage](https://github.com/drusitehq/drusite/releases/download/v1.3.6/Drusite-1.3.6-linux-x86_64.AppImage) · [.deb](https://github.com/drusitehq/drusite/releases/download/v1.3.6/drusite_1.3.6_amd64.deb) · [.rpm](https://github.com/drusitehq/drusite/releases/download/v1.3.6/drusite-1.3.6.x86_64.rpm) · [Arch](https://github.com/drusitehq/drusite/releases/download/v1.3.6/drusite-1.3.6-x86_64.pkg.tar.zst) |
-| Android (arm64) | [drusite-1.3.6-arm64.apk](https://github.com/drusitehq/drusite/releases/download/v1.3.6/drusite-1.3.6-arm64.apk) |
+| macOS (Apple silicon and Intel) | [Drusite-1.3.7-macos-universal.dmg](https://github.com/drusitehq/drusite/releases/download/v1.3.7/Drusite-1.3.7-macos-universal.dmg) |
+| Windows (x64) | [Drusite-1.3.7-windows-x64-setup.exe](https://github.com/drusitehq/drusite/releases/download/v1.3.7/Drusite-1.3.7-windows-x64-setup.exe) |
+| Linux (x86_64) | [AppImage](https://github.com/drusitehq/drusite/releases/download/v1.3.7/Drusite-1.3.7-linux-x86_64.AppImage) · [.deb](https://github.com/drusitehq/drusite/releases/download/v1.3.7/drusite_1.3.7_amd64.deb) · [.rpm](https://github.com/drusitehq/drusite/releases/download/v1.3.7/drusite-1.3.7.x86_64.rpm) · [Arch](https://github.com/drusitehq/drusite/releases/download/v1.3.7/drusite-1.3.7-x86_64.pkg.tar.zst) |
+| Android (arm64) | [drusite-1.3.7-arm64.apk](https://github.com/drusitehq/drusite/releases/download/v1.3.7/drusite-1.3.7-arm64.apk) |
 | iPhone and iPad | TestFlight |
 | Browser | Your server's address |
 | Server | `ghcr.io/drusitehq/drusite-server:1` and the Helm chart `oci://ghcr.io/drusitehq/charts/drusite` |

@@ -1,12 +1,23 @@
-## 1.3.6
+## 1.3.7
 
-**The journal by year and month in the sidebar.** Under **Journal**, entries are now grouped by
-year, then by month, newest first, each group with its count ("November · 12"), instead of one
-long list. This year and this month start open and older ones folded; the sidebar remembers
-what you open and fold. Opening an entry, from Today, Journals or anywhere else, opens its year
-and month. The groups come from each entry's Date, not its title, and they're only how the
-sidebar shows the journal: entries are stored, synced and found as before, and the journal is
-still one database.
+**Pages in pages, as in Notion.** A page made inside another page now shows in its text, as a
+line with its icon and title that opens it, wherever it was made: the `/` menu, the sidebar's +,
+an agent or another device. So does a full-page database. The line follows the page when it's
+renamed or moved, and pages you already have get theirs the first time you open them. Deleting
+the line moves the page to the trash, and undo brings it back. Journal entries, database rows and
+a canvas's pages don't get lines.
+
+**`@` mentions and `[[`.** Type `@` to mention a page, a database, a person in the workspace, or
+today, tomorrow or yesterday; `[[` mentions a page too. A page mention keeps up with the page's
+name and opens it.
+
+**Also new:** each page lists its **backlinks**, the pages that link to it or mention it.
+Hovering a link to a page shows a preview of it. The `/` menu gains **Page**, **Full-page
+database**, **Link to page**, **Linked view of database** and **Turn into page**. Inline
+databases get a search box and **Open as full page**. Markdown, export, Notion import, publishing
+and the MCP tools all know about page lines and mentions.
+
+**Update every device.** Older apps show a page line as an empty line and a mention as a blank.
 
 **Servers:** no migration.
 
