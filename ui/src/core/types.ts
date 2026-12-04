@@ -1365,6 +1365,11 @@ export type PageInfo = {
 	cover: PageCover | null,
 	/**  A line or two under its title; empty for none. */
 	description: string,
+	/**
+	 *  A journal entry's day, as Today and Journals find it: its Date. `None` for other pages,
+	 *  and for an entry without one. Read-only: change the day with [`Command::SetProperty`].
+	 */
+	day: string | null,
 };
 
 /**  What a page is for. */

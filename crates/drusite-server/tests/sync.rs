@@ -838,8 +838,13 @@ async fn two_devices_writing_a_new_day_make_one_entry() {
     let (entry, created) = mac.write_day(date);
     assert!(created);
     mac.type_text(entry, "Rain all morning.");
-    eventually("the phone has the entry", || {
-        phone.peek_day(date) == Some(entry) && phone.text(entry).is_some()
+    // The entry and the writing in it go out as separate pushes, and on a busy machine the
+    // phone can have the (empty) entry first. Wait for the writing too: typed into the empty
+    // entry, the phone's words would be beside the Mac's at the same place, and which comes
+    // first is down to the two devices' peer ids.
+    eventually("the phone has the entry and the Mac's writing", || {
+        phone.peek_day(date) == Some(entry)
+            && phone.text(entry).as_deref() == Some("Rain all morning.")
     })
     .await;
 

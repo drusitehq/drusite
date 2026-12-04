@@ -1,12 +1,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { SvelteSet } from "svelte/reactivity";
+  import { untrack } from "svelte";
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
   import type { PageId, PageInfo, Section } from "../core/types";
   import type { IconName } from "./icons/icons";
   import Icon from "./ui/Icon.svelte";
   import PageIcon from "./page/PageIcon.svelte";
   import Menu, { type MenuItem } from "./ui/Menu.svelte";
+  import { today } from "../journal/dates";
+  import { groupJournal, groupsOf, type JournalGroups } from "../journal/groups";
 
   let {
     pages,
@@ -67,6 +70,46 @@
     for (const id of expanded) if (!byId.has(id)) expanded.delete(id);
     localStorage.setItem(EXPANDED, JSON.stringify([...expanded]));
   });
+
+  // The journal's entries show by year, then month, from each entry's day (journal/groups.ts).
+  // The groups aren't pages: a group is open if you opened it, or, until you fold it, if it's
+  // this year or this month. What you open and fold is remembered as pages' folding is.
+  const journalGroups: JournalGroups | null = $derived.by(() => {
+    const journal = journalParent ? byId.get(journalParent) : undefined;
+    return journal ? groupJournal(kids(journal), byId) : null;
+  });
+  const GROUPS = "drusite.journal-groups";
+  const groupOpen = new SvelteMap<string, boolean>(readGroups());
+  function readGroups(): [string, boolean][] {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(GROUPS) ?? "{}");
+      if (!saved || typeof saved !== "object" || Array.isArray(saved)) return [];
+      return Object.entries(saved).filter((e): e is [string, boolean] => typeof e[1] === "boolean");
+    } catch {
+      return [];
+    }
+  }
+  const thisMonth = groupsOf(today());
+  function isOpen(key: string): boolean {
+    return groupOpen.get(key) ?? thisMonth?.includes(key) ?? false;
+  }
+  function toggleGroup(key: string) {
+    groupOpen.set(key, !isOpen(key));
+  }
+  $effect(() => {
+    // The open entry's year and month open, as the open page's ancestors do.
+    const page = current ? byId.get(current) : undefined;
+    if (!page || page.kind !== "journal" || page.parent !== journalParent || !page.day) return;
+    const keys = groupsOf(page.day);
+    untrack(() => {
+      for (const key of keys ?? []) if (!isOpen(key)) groupOpen.set(key, true);
+    });
+  });
+  $effect(() => {
+    // Kept even while a group has no entries (they may not have arrived yet): it's a line a month.
+    localStorage.setItem(GROUPS, JSON.stringify(Object.fromEntries(groupOpen)));
+  });
+
   /** The row whose menu is open, and the button it opened from. */
   let menu = $state<{ id: PageId; anchor: HTMLElement } | null>(null);
 
@@ -105,6 +148,12 @@
   type Zone = "before" | "inside" | "after";
   let dropTarget = $state<{ id: PageId; zone: Zone } | "root" | null>(null);
 
+  /** Whether `id` is listed in one of the journal's month groups. */
+  function grouped(id: PageId): boolean {
+    const page = byId.get(id);
+    return !!journalGroups && page?.parent === journalParent && page.kind === "journal" && !!page.day && groupsOf(page.day) !== null;
+  }
+
   /** Whether `id` is `ancestor` or inside it, so dropping `ancestor` there would make a loop. */
   function within(id: PageId | null, ancestor: PageId): boolean {
     for (let p: PageId | null = id; p; p = byId.get(p)?.parent ?? null) if (p === ancestor) return true;
@@ -119,6 +168,14 @@
 
   /** The parent and index a drop on `target` means, or null when it isn't allowed. */
   function placement(id: PageId, target: { id: PageId; zone: Zone } | "root"): [PageId | null, number] | null {
+    const place = where(id, target);
+    // An entry's month comes from its day, so it has nowhere else to go in the journal: not to
+    // another month, nor into another entry.
+    if (place && grouped(id) && journalParent && within(place[0], journalParent)) return null;
+    return place;
+  }
+
+  function where(id: PageId, target: { id: PageId; zone: Zone } | "root"): [PageId | null, number] | null {
     const siblingsOf = (parent: PageId | null) =>
       (parent === null ? roots : (byId.get(parent)?.children ?? [])).filter((s) => s !== id);
     if (target === "root") return [null, siblingsOf(null).length];
@@ -127,6 +184,8 @@
       return [target.id, siblingsOf(target.id).length];
     }
     if (target.id === id) return null;
+    // The journal's entries go by their day: there's no before or after one to drop at.
+    if (grouped(target.id)) return null;
     const parent = byId.get(target.id)?.parent ?? null;
     if (within(parent, id)) return null;
     const at = siblingsOf(parent).indexOf(target.id);
@@ -230,13 +289,69 @@
       </div>
       {#if kids(page).length > 0 && expanded.has(id)}
         <ul role="group">
-          {#each kids(page) as child (child)}
-            {@render node(child, depth + 1)}
-          {/each}
+          {#if id === journalParent && journalGroups}
+            {@render journal(journalGroups, depth + 1)}
+          {:else}
+            {#each kids(page) as child (child)}
+              {@render node(child, depth + 1)}
+            {/each}
+          {/if}
         </ul>
       {/if}
     </li>
   {/if}
+{/snippet}
+
+{#snippet group(key: string, label: string, name: string, count: number, depth: number, inside: import("svelte").Snippet)}
+  {@const open = isOpen(key)}
+  <li>
+    <!-- Not a page: nothing to open, drag or drop on, only to fold. -->
+    <div
+      class="tree-row tree-group"
+      style:--depth={depth}
+      role="treeitem"
+      aria-label="{name}, {count} {count === 1 ? 'entry' : 'entries'}"
+      aria-expanded={open}
+      aria-selected="false"
+      tabindex="0"
+      data-group={key}
+      ondragover={() => (dropTarget = null)}
+      onclick={() => toggleGroup(key)}
+      onkeydown={(e) => {
+        if (e.key === "Enter" || e.key === " " || (e.key === "ArrowRight" && !open) || (e.key === "ArrowLeft" && open)) {
+          e.preventDefault();
+          toggleGroup(key);
+        }
+      }}
+    >
+      <span class="tree-caret" aria-hidden="true" aria-expanded={open}><Icon name="chevron-right" class="tree-chevron" /></span>
+      <span class="tree-title">{label} <span class="tree-count">· {count}</span></span>
+    </div>
+    {#if open}
+      <ul role="group">
+        {@render inside()}
+      </ul>
+    {/if}
+  </li>
+{/snippet}
+
+{#snippet journal(groups: JournalGroups, depth: number)}
+  {#each groups.years as year (year.key)}
+    {#snippet months()}
+      {#each year.months as month (month.key)}
+        {#snippet entries()}
+          {#each month.entries as entry (entry)}
+            {@render node(entry, depth + 2)}
+          {/each}
+        {/snippet}
+        {@render group(month.key, month.label, `${month.label} ${year.year}`, month.entries.length, depth + 1, entries)}
+      {/each}
+    {/snippet}
+    {@render group(year.key, year.key, year.key, year.count, depth, months)}
+  {/each}
+  {#each groups.rest as child (child)}
+    {@render node(child, depth)}
+  {/each}
 {/snippet}
 
 <nav class="tree" aria-label={label}>

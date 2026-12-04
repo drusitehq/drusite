@@ -1,8 +1,12 @@
-## 1.3.5
+## 1.3.6
 
-**No limit on installed fonts.** An account can install as many font files as it likes; the
-40-file cap is gone, so a large family such as one with every weight and italic installs in
-full. Each file is still checked, and still up to 10 MB.
+**The journal by year and month in the sidebar.** Under **Journal**, entries are now grouped by
+year, then by month, newest first, each group with its count ("November · 12"), instead of one
+long list. This year and this month start open and older ones folded; the sidebar remembers
+what you open and fold. Opening an entry, from Today, Journals or anywhere else, opens its year
+and month. The groups come from each entry's Date, not its title, and they're only how the
+sidebar shows the journal: entries are stored, synced and found as before, and the journal is
+still one database.
 
 **Servers:** no migration.
 

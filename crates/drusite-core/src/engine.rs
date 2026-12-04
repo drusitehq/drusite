@@ -846,9 +846,20 @@ impl Core {
                 icon: n.icon,
                 cover: n.cover,
                 description: n.description,
+                day: None,
             })
             .collect();
         self.entry_properties(&mut pages)?;
+        for page in pages
+            .iter_mut()
+            .filter(|p| p.kind == drusite_model::PageKind::Journal)
+        {
+            page.day = page
+                .properties
+                .iter()
+                .find(|p| p.name == drusite_model::journal::DATE)
+                .and_then(|p| p.value.as_day());
+        }
         Ok(pages)
     }
 
