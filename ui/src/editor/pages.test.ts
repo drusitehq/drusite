@@ -130,9 +130,8 @@ describe("mentions", () => {
     type(t.editor, "@home l");
     key(t.editor, "Enter");
     const pos = 1;
-    const node = t.editor.view.state.doc.nodeAt(pos)!;
-    expect(node.type.name).toBe("mention");
-    t.editor.view.someProp("handleClickOn", (f) => f(t.editor.view, pos, node, pos, new MouseEvent("click", { button: 0 }), true));
+    expect(t.editor.view.state.doc.nodeAt(pos)!.type.name).toBe("mention");
+    t.editor.view.dom.querySelector<HTMLElement>("a.mention")!.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
     expect(t.opened).toEqual([t.lab]);
   });
 

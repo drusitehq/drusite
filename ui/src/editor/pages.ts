@@ -158,8 +158,17 @@ export function mentionView(node: Node): NodeView {
   };
   render();
   const stop = watchPages(render);
+  // A click or a tap opens the page, as in Notion (a touch never reaches ProseMirror's own
+  // click handling for a node like this).
+  dom.addEventListener("mousedown", (e) => e.preventDefault());
+  dom.addEventListener("click", (e) => {
+    e.preventDefault();
+    const open = queryHost()?.open;
+    if (e.button === 0 && open && pageState(page) === "here") open(page as PageId);
+  });
   return {
     dom,
+    stopEvent: (e) => e.type === "mousedown" || e.type === "click",
     update(next) {
       if (next.type !== node.type) return false;
       if (String(next.attrs.page) !== page) {
@@ -432,13 +441,6 @@ export function pagesPlugin(host: PageHost): Plugin {
       return null;
     },
     props: {
-      handleClickOn(_view, _pos, node, _nodePos, event) {
-        if (node.type.name !== "mention" || event.button !== 0) return false;
-        const page = String(node.attrs.page) as PageId;
-        if (pageState(page) !== "here" || !host.open) return false;
-        host.open(page);
-        return true;
-      },
       // A page block shows no text: typing on it, or Enter, starts a new line below it.
       handleTextInput(view, from, to, text) {
         const $from = view.state.doc.resolve(from);

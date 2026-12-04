@@ -748,7 +748,7 @@
 /* A block showing a page, database or canvas, selected (a press of Backspace beside it) or with
    the cursor in it: the next Backspace deletes it. */
 .editor .block-page.ProseMirror-selectednode,
-.editor .block-page.page-block-current,
+.editor.ProseMirror-focused .block-page.page-block-current,
 .editor .block-database.ProseMirror-selectednode,
 .editor [data-kind*='"database"'].ProseMirror-selectednode,
 .editor [data-kind*='"canvas"'].ProseMirror-selectednode {

@@ -189,3 +189,18 @@ test("a block turns into a page holding what was nested under it", async ({ page
   await expectTree(page, [{ title: "AI OS", children: [leaf("Groceries")] }]);
   await expect(page.locator(".editor .block").first()).toHaveText("Milk");
 });
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 400, height: 800 } });
+
+  test("a tap on a mention opens the page", async ({ page, browserName }) => {
+    // Touch points are Chromium's to send (its DevTools protocol).
+    test.skip(browserName !== "chromium", "touch input comes from Chromium's DevTools protocol");
+    await page.evaluate(() => (window.drusiteMemoryCore ?? window.drusiteWebCore)!.handle({ type: "createPage", parent: null, title: "Target", placed: false }));
+    await page.locator(".editor").tap();
+    await page.keyboard.type("See @tar");
+    await page.getByRole("listbox", { name: "Mention" }).getByRole("option", { name: /Target/ }).tap();
+    await page.locator(".editor a.mention").tap();
+    await expect(page.getByLabel("Page title")).toHaveValue("Target");
+  });
+});
