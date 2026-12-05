@@ -1,4 +1,4 @@
-## Unreleased
+## 1.5.1
 
 **`/Page` leaves a mention.** `/Page` and `/Full-page database` make the page inside this one and
 open it, as in 1.5.0, and now leave an `@` mention of it where you typed the command, so you can
