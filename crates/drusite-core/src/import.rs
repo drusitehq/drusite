@@ -399,6 +399,9 @@ impl Core {
             for p in &md.front.properties {
                 self.workspace.set_property(id, &p.name, Some(&p.value))?;
             }
+            if md.front.template {
+                let _ = self.workspace.set_template(id, true);
+            }
             // The file's own block IDs (Obsidian's) mean nothing here.
             let wanted: Vec<Wanted> = md
                 .blocks

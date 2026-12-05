@@ -85,6 +85,8 @@ interface MemPage {
   icon?: PageIcon | null;
   cover?: PageCover | null;
   description?: string;
+  /** Marked "Use as template"; whether it counts is `isTemplate`'s call. */
+  template?: boolean;
 }
 
 /** How long the trash keeps a page, as in the core. */
@@ -162,6 +164,8 @@ export class MemoryCore {
   private readonly dbs = new MemDatabases({
     title: (id) => this.page(id).title,
     rows: (db) => this.page(db).children.filter((c) => !this.trashed(c)),
+    // As the core: the journal database's views leave its templates out.
+    inViews: (row) => !(this.isTemplate(row) && this.page(row).parent === this.settings.journalParent),
   });
 
   readonly transport: Transport = {
@@ -222,8 +226,9 @@ export class MemoryCore {
     const shown = (id: PageId) => this.page(id).trashedAt === undefined;
     const walk = (p: MemPage) => {
       const properties = this.propertiesOf(p).sort((a, b) => (a.name < b.name ? -1 : 1));
-      // As the core: an entry's day is its Date.
-      const date = p.kind === "journal" ? properties.find((x) => x.name === DATE)?.value : undefined;
+      // As the core: an entry's day is its Date; a template in the journal's database is no entry.
+      const template = this.isTemplate(p.id);
+      const date = p.kind === "journal" && !template ? properties.find((x) => x.name === DATE)?.value : undefined;
       out.push({
         id: p.id,
         parent: p.parent,
@@ -237,6 +242,7 @@ export class MemoryCore {
         cover: p.cover ?? null,
         description: p.description ?? "",
         day: date?.type === "date" ? date.value : null,
+        template,
       });
       for (const c of p.children.filter(shown)) walk(this.page(c));
     };
@@ -412,11 +418,16 @@ export class MemoryCore {
     setTimeout(step, 30);
   }
 
-  /** As the core: an ordinary page, not the journal's own page, an entry, a database or a row. */
-  private canBeTemplate(id: PageId): boolean {
+  /** As the core (`drusite_crdt`'s templates): a page or a database's row, the journal's too; not a database, a canvas, the journal or an entry that isn't a row. */
+  private mayBeTemplate(id: PageId): boolean {
     const p = this.page(id);
-    const parent = p.parent ? this.page(p.parent) : null;
-    return p.kind === "page" && id !== this.settings.journalParent && parent?.kind !== "database";
+    if (id === this.settings.journalParent) return false;
+    if (p.kind === "page") return true;
+    return p.kind === "journal" && p.parent !== null && this.dbs.isDatabase(p.parent);
+  }
+
+  private isTemplate(id: PageId): boolean {
+    return !!this.page(id).template && this.mayBeTemplate(id);
   }
 
   private currentSettings(): Settings {
@@ -425,7 +436,7 @@ export class MemoryCore {
     return {
       ...this.settings,
       journalParent: exists(this.settings.journalParent),
-      journalTemplate: ((id) => (id !== null && this.canBeTemplate(id) ? id : null))(exists(this.settings.journalTemplate)),
+      journalTemplate: ((id) => (id !== null && this.isTemplate(id) ? id : null))(exists(this.settings.journalTemplate)),
       meetingsParent: exists(this.settings.meetingsParent),
     };
   }
@@ -595,7 +606,7 @@ export class MemoryCore {
   private journalEntry(date: string): PageInfo | null {
     return (
       this.info().find(
-        (p) => p.kind === "journal" && p.properties.some((x) => x.name === DATE && x.value.type === "date" && x.value.value === date),
+        (p) => p.kind === "journal" && !p.template && p.properties.some((x) => x.name === DATE && x.value.type === "date" && x.value.value === date),
       ) ?? null
     );
   }
@@ -626,9 +637,16 @@ export class MemoryCore {
       properties: [],
     };
     const shown = this.shownIndents(draft);
+    const template = this.currentSettings().journalTemplate;
+    const look = template === null ? null : this.page(template);
     return {
       page: null,
-      draft: { title: draft.title, blocks: draft.blocks.map((b, i) => ({ id: b.id, kind: b.kind, indent: shown[i]!, spans: spans(b) })) },
+      draft: {
+        title: draft.title,
+        icon: look?.icon ?? null,
+        cover: look?.cover ?? null,
+        blocks: draft.blocks.map((b, i) => ({ id: b.id, kind: b.kind, indent: shown[i]!, spans: spans(b) })),
+      },
     };
   }
 
@@ -642,14 +660,22 @@ export class MemoryCore {
       this.dbs.create(parent, false, "journal");
       this.settings.journalParent = parent;
     }
+    const template = this.currentSettings().journalTemplate;
     let page: MemPage;
     if (this.dbs.isDatabase(parent)) {
       page = this.addPage(parent, dayTitle(date), "journal", []);
+      // As the core: a template that's a row of the journal's database gives its values, not its day.
+      if (template !== null && this.page(template).parent === parent)
+        for (const [prop, value] of this.dbs.rowValues(template)) if (prop !== "date") this.dbs.setCell(page.id, prop, value);
       this.dbs.setCell(page.id, "date", { type: "date", value: { start: date, end: null } });
     } else {
       page = this.addPage(parent, dayTitle(date), "journal", [{ name: DATE, value: { type: "date", value: date } }]);
     }
     page.blocks = this.entryBlocks(date);
+    if (template !== null) {
+      page.icon = this.page(template).icon ?? null;
+      page.cover = this.page(template).cover ?? null;
+    }
     this.workspaceChanged();
     return { page: this.info().find((p) => p.id === page.id)!, created: true };
   }
@@ -901,6 +927,15 @@ export class MemoryCore {
         const cover = command.cover;
         if (cover?.image.type === "image" && !cover.image.file.mime.startsWith("image/")) fail("invalid", "an icon or a cover must be an image");
         this.page(command.page).cover = cover && { ...cover, position: Math.min(100, Math.max(0, Math.round(cover.position))) };
+        this.workspaceChanged();
+        return { type: "done" };
+      }
+      case "setPageTemplate": {
+        const p = this.page(command.page);
+        if (command.template && !this.mayBeTemplate(p.id))
+          fail("invalid", "a template is a page or a database's row: not a database, a canvas, the journal or a journal entry");
+        p.template = command.template;
+        if (!command.template && this.settings.journalTemplate === p.id) this.settings.journalTemplate = null;
         this.workspaceChanged();
         return { type: "done" };
       }
@@ -1252,8 +1287,8 @@ export class MemoryCore {
           const id = s.value ?? null;
           if (id !== null) this.page(id);
           if (s.type === "journalParent") this.settings.journalParent = id;
-          else if (id !== null && !this.canBeTemplate(id))
-            fail("invalid", "a journal template is an ordinary page: not the journal, an entry or a database");
+          else if (id !== null && !this.isTemplate(id))
+            fail("invalid", "the journal's template is a page marked as a template (⋯ → Use as template)");
           else this.settings.journalTemplate = id;
         }
         this.workspaceChanged();

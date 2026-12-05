@@ -176,9 +176,10 @@ impl Workspace {
     }
 
     /// The day a journal entry is for: its `Date` property, or, for a row of a database (the
-    /// journal's), its Date column.
+    /// journal's), its Date column. `None` for a page that isn't an entry: a template in the
+    /// journal's database isn't one (see `templates`).
     pub fn entry_day(&self, node: &super::PageNode) -> Option<drusite_model::Day> {
-        if node.kind != PageKind::Journal {
+        if node.kind != PageKind::Journal || self.node_is_template(node) {
             return None;
         }
         if let Some(day) = node

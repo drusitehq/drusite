@@ -376,6 +376,14 @@ pub enum Command {
         page: PageId,
         description: String,
     },
+    /// Marks a page as a template ("Use as template"), or takes the mark away. Only a page or a
+    /// database's row can be one: not a database, a canvas, the journal or a journal entry.
+    /// Taking the mark off the journal's template leaves the journal without one. Answered with
+    /// [`Response::Done`].
+    SetPageTemplate {
+        page: PageId,
+        template: bool,
+    },
     /// Sets a page's property, or removes it (`value` none).
     SetProperty {
         page: PageId,
@@ -1619,8 +1627,12 @@ pub struct PageInfo {
     /// A line or two under its title; empty for none.
     pub description: String,
     /// A journal entry's day, as Today and Journals find it: its Date. `None` for other pages,
-    /// and for an entry without one. Read-only: change the day with [`Command::SetProperty`].
+    /// for an entry without one, and for a template in the journal's database (which isn't an
+    /// entry). Read-only: change the day with [`Command::SetProperty`].
     pub day: Option<Day>,
+    /// It's a template: new journal entries can start from it. Set with
+    /// [`Command::SetPageTemplate`].
+    pub template: bool,
 }
 
 /// A page that links to another, and where.
@@ -1640,6 +1652,9 @@ pub struct Backlink {
 #[serde(rename_all = "camelCase")]
 pub struct JournalDraft {
     pub title: String,
+    /// The template's icon and cover, which the entry gets too.
+    pub icon: Option<drusite_model::PageIcon>,
+    pub cover: Option<drusite_model::PageCover>,
     /// The template's blocks, filled in for the day; one empty paragraph without a template.
     /// Their IDs are the draft's own: the entry made from it has the same blocks, in the same
     /// order, under new IDs.

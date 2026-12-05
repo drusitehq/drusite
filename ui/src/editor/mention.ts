@@ -165,7 +165,7 @@ function apply(view: EditorView, s: PickState, item: Item): void {
     href = `drusite:person/${item.person.user}`;
   } else {
     text = item.label;
-    const entry = allPages().find((p) => p.kind === "journal" && p.day === item.day);
+    const entry = allPages().find((p) => p.kind === "journal" && !p.template && p.day === item.day);
     if (entry) href = `drusite:page/${entry.id}`;
   }
   const marks = href ? [schema.marks.link!.create({ href })] : [];

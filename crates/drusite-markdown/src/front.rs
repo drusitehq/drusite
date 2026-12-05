@@ -14,6 +14,8 @@ pub struct Frontmatter {
     pub kind: PageKind,
     /// `drusite-title`: written only when the file's name can't carry the title.
     pub title: Option<String>,
+    /// `drusite-template: true`: the page is a template, which journal entries can start from.
+    pub template: bool,
     /// Everything else, by name. Lists (Obsidian's `tags`, `aliases`) read as text joined with
     /// `, `, since a property has no list type yet.
     pub properties: Vec<Property>,
@@ -25,6 +27,7 @@ pub struct Frontmatter {
 const ID: &str = "drusite-id";
 const KIND: &str = "drusite-kind";
 const TITLE: &str = "drusite-title";
+const TEMPLATE: &str = "drusite-template";
 
 /// Splits a file into its frontmatter's YAML (between `---` lines at the very start) and the
 /// rest. No frontmatter: none, and the whole file.
@@ -70,6 +73,7 @@ impl Frontmatter {
                         scalar_text(&value).map_or(PageKind::Page, |k| PageKind::from_name(&k));
                 }
                 TITLE => out.title = scalar_text(&value),
+                TEMPLATE => out.template = scalar_text(&value).is_some_and(|v| v == "true"),
                 // Written for reading only (see `extra`).
                 k if k.starts_with("drusite-") => {}
                 _ => {
@@ -98,6 +102,9 @@ impl Frontmatter {
         }
         if let Some(title) = &self.title {
             out.push_str(&format!("{TITLE}: {}\n", quote(title)));
+        }
+        if self.template {
+            out.push_str(&format!("{TEMPLATE}: true\n"));
         }
         let mut props: Vec<&Property> = self.properties.iter().collect();
         props.sort_by(|a, b| a.name.cmp(&b.name));
@@ -221,6 +228,7 @@ mod tests {
             id: Some(id),
             kind: PageKind::Journal,
             title: Some("a/b: c".into()),
+            template: true,
             properties: vec![
                 Property {
                     name: "mood".into(),

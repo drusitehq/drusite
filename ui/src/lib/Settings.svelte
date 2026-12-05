@@ -107,11 +107,11 @@
   ];
 
   /**
-   * What new journal entries can start from: an empty page, or any ordinary page (named with the
-   * pages it's inside, so two "Daily" pages can be told apart). Never the page entries go under,
-   * an entry, a database or a database's row; the core refuses those too.
+   * What new journal entries can start from: an empty page, or a page marked as a template (⋯ →
+   * Use as template), named with the pages it's inside ("Templates / Daily"), so two "Daily" pages
+   * can be told apart. The core accepts only templates too.
    */
-  const templateOptions = $derived.by(() => {
+  const templates = $derived.by(() => {
     const byId = new Map(pages.map((p) => [p.id, p]));
     const path = (p: PageInfo) => {
       const names = [p.title || "Untitled"];
@@ -119,12 +119,12 @@
         names.unshift(at.title || "Untitled");
       return names.join(" / ");
     };
-    const usable = pages
-      .filter((p) => p.kind === "page" && p.id !== settings.journalParent && byId.get(p.parent!)?.kind !== "database")
+    return pages
+      .filter((p) => p.template)
       .map((p) => ({ value: p.id as string, label: path(p) }))
       .sort((a, b) => a.label.localeCompare(b.label));
-    return [{ value: "", label: "Empty page" }, ...usable];
   });
+  const templateOptions = $derived([{ value: "", label: "Empty page" }, ...templates]);
 
   // The Markdown folder and import: desktops only, and only on this device.
   let bridge = $state<BridgeStatus | null>(null);
@@ -329,8 +329,11 @@
             <div class="set-row-text">
               <label class="set-label" for="journal-template">New entries start from</label>
               <span class="set-desc">
-                A copy of a page you pick, with its <code>{"{{date}}"}</code>, <code>{"{{title}}"}</code> and
+                A copy of a template, with its <code>{"{{date}}"}</code>, <code>{"{{title}}"}</code> and
                 <code>{"{{weekday}}"}</code> filled in.
+                {#if templates.length === 0}
+                  <span class="set-hint">To make one, open a page or a database's row and choose ⋯ → Use as template.</span>
+                {/if}
               </span>
             </div>
             <Select

@@ -491,11 +491,16 @@ impl<'a> Db<'a> {
     /// What `view` of `db` shows, on `today`.
     pub fn query(&self, db: PageId, view: &View, today: Day) -> Option<ViewResult> {
         let l = self.load(db)?;
-        let total = l.rows.len();
-        let mut rows: Vec<PageId> = l
+        // A template in the journal's database is no entry: its views leave it out.
+        let rows: Vec<PageId> = l
             .rows
             .iter()
             .copied()
+            .filter(|r| !self.ws.is_journal_template(*r))
+            .collect();
+        let total = rows.len();
+        let mut rows: Vec<PageId> = rows
+            .into_iter()
             .filter(|r| {
                 view.filter
                     .as_ref()

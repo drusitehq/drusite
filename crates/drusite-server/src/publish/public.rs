@@ -416,6 +416,7 @@ impl Site {
                             icon: None,
                             cover: None,
                             description: String::new(),
+                            template: false,
                         },
                     )
                 })

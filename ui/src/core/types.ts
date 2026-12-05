@@ -719,6 +719,13 @@ placed?: boolean } |
 { type: "setPageCover"; page: PageId; cover: PageCover | null } | 
 /**  Sets a page's description; empty takes it away. Answered with [`Response::Done`]. */
 { type: "setPageDescription"; page: PageId; description: string } | 
+/**
+ *  Marks a page as a template ("Use as template"), or takes the mark away. Only a page or a
+ *  database's row can be one: not a database, a canvas, the journal or a journal entry.
+ *  Taking the mark off the journal's template leaves the journal without one. Answered with
+ *  [`Response::Done`].
+ */
+{ type: "setPageTemplate"; page: PageId; template: boolean } | 
 /**  Sets a page's property, or removes it (`value` none). */
 { type: "setProperty"; page: PageId; name: string; value: PropertyValue | null } | 
 /**
@@ -1280,6 +1287,9 @@ export type ImportReport = {
 /**  A journal entry that isn't stored yet: what [`Command::OpenJournalDay`] would make. */
 export type JournalDraft = {
 	title: string,
+	/**  The template's icon and cover, which the entry gets too. */
+	icon: PageIcon | null,
+	cover: PageCover | null,
 	/**
 	 *  The template's blocks, filled in for the day; one empty paragraph without a template.
 	 *  Their IDs are the draft's own: the entry made from it has the same blocks, in the same
@@ -1413,9 +1423,15 @@ export type PageInfo = {
 	description: string,
 	/**
 	 *  A journal entry's day, as Today and Journals find it: its Date. `None` for other pages,
-	 *  and for an entry without one. Read-only: change the day with [`Command::SetProperty`].
+	 *  for an entry without one, and for a template in the journal's database (which isn't an
+	 *  entry). Read-only: change the day with [`Command::SetProperty`].
 	 */
 	day: string | null,
+	/**
+	 *  It's a template: new journal entries can start from it. Set with
+	 *  [`Command::SetPageTemplate`].
+	 */
+	template: boolean,
 };
 
 /**  What a page is for. */

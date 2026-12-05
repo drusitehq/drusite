@@ -91,7 +91,7 @@ impl Core {
     /// Whether this device may change the open workspace's pages on its own: always in a
     /// workspace only here, and as its owner or an editor on a server (not as a viewer, whose
     /// changes the server refuses, nor as a guest).
-    fn may_edit(&self) -> Result<bool, ApiError> {
+    pub(crate) fn may_edit(&self) -> Result<bool, ApiError> {
         let id = self.workspace.id().to_string();
         let role = self
             .store

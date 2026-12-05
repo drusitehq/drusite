@@ -19,6 +19,7 @@ function page(id: string, day: string | null, kind: PageKind = "journal"): PageI
     cover: null,
     description: "",
     day,
+    template: false,
   };
 }
 

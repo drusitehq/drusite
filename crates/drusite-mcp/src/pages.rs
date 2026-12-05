@@ -96,6 +96,14 @@ pub(crate) struct SetPageDescription {
     pub(crate) description: String,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct SetPageTemplate {
+    /// The page's ID: a page or a database's row.
+    pub(crate) page: String,
+    /// true marks it as a template, false takes the mark away.
+    pub(crate) template: bool,
+}
+
 /// A field that's there as null reads as `Some(None)`, apart from one left out (`None`).
 fn some<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
     Option::<String>::deserialize(d).map(Some)
@@ -160,6 +168,9 @@ pub(crate) fn look_yaml(ws: &Workspace, page: PageId) -> String {
     let d = ws.description(page).unwrap_or_default();
     if !d.is_empty() {
         out.push_str(&format!("drusite-description: {}\n", json(&d)));
+    }
+    if ws.is_template(page).unwrap_or(false) {
+        out.push_str("drusite-template: true\n");
     }
     out
 }
@@ -667,6 +678,20 @@ impl<N: Notes> Tools<'_, N> {
             (None, _) => format!("Took the cover off {}", quote(&at.node.title)),
         };
         self.commit_workspace(at.info.id, at.ws, &before, "set_page_cover", summary)
+            .await
+    }
+
+    pub(crate) async fn set_page_template(&self, a: SetPageTemplate) -> ToolResult<String> {
+        let mut at = self.locate(&a.page).await?;
+        self.may_write(&at.info, Some(&at.node))?;
+        let before = at.ws.version();
+        at.ws.set_template(at.node.id, a.template)?;
+        let summary = if a.template {
+            format!("Made {} a template", quote(&at.node.title))
+        } else {
+            format!("{} is no longer a template", quote(&at.node.title))
+        };
+        self.commit_workspace(at.info.id, at.ws, &before, "set_page_template", summary)
             .await
     }
 

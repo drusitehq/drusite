@@ -3518,6 +3518,8 @@ async fn an_agent_token_uses_every_kind_of_tool_in_an_encrypted_workspace() {
         json!({ "page": p, "description": "Where everything grows-d41e" }),
     )
     .await;
+    mcp.ok("set_page_template", json!({ "page": p, "template": true }))
+        .await;
     mcp.ok(
         "set_page_property",
         json!({ "page": p, "name": "Season", "value": "spring-0b77" }),
@@ -3534,6 +3536,7 @@ async fn an_agent_token_uses_every_kind_of_tool_in_an_encrypted_workspace() {
         "drusite-cover: \"moss\"",
         "grows-d41e",
         "Season: spring-0b77",
+        "drusite-template: true",
     ] {
         assert!(read.contains(want), "{want}: {read}");
     }

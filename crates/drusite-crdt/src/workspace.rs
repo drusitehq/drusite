@@ -22,6 +22,7 @@ use crate::page::Page;
 use crate::{Error, MARKER, Result, attrs};
 
 mod database;
+mod templates;
 pub use database::RowData;
 
 /// A page's place in the tree.
@@ -40,12 +41,18 @@ pub struct PageNode {
     pub cover: Option<PageCover>,
     /// A line or two under its title; empty for none.
     pub description: String,
+    /// Marked as a template ("Use as template"), as stored. Whether it counts as one depends on
+    /// what the page is: see [`Workspace::is_template`].
+    pub template: bool,
 }
 
 /// The tree entry keys of a page's icon and cover (each as JSON), and its description.
 const ICON: &str = "icon";
 const COVER: &str = "cover";
 const DESCRIPTION: &str = "desc";
+/// The tree entry key marking a page as a template: `true`, or absent. An app from before
+/// templates ignores it.
+const TEMPLATE: &str = "template";
 
 /// A page in the trash.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -670,6 +677,32 @@ impl Workspace {
         })
     }
 
+    /// Whether a page is marked as a template, as stored (see [`Workspace::is_template`]).
+    pub fn template_mark(&self, id: PageId) -> Result<bool> {
+        self.guard.run(|| {
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
+            Ok(attrs::get_bool(&meta, TEMPLATE))
+        })
+    }
+
+    /// Marks a page as a template, or takes the mark away; nothing changes when it's so already.
+    /// Last writer wins. [`Workspace::set_template`] checks the page can be one first.
+    fn set_template_mark(&mut self, id: PageId, on: bool) -> Result<()> {
+        self.guard.run(|| {
+            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
+            if attrs::get_bool(&meta, TEMPLATE) == on {
+                return Ok(());
+            }
+            if on {
+                meta.insert(TEMPLATE, true)?;
+            } else {
+                meta.delete(TEMPLATE)?;
+            }
+            self.commit_all();
+            Ok(())
+        })
+    }
+
     /// Writes `value` as JSON at `key` of a page's entry, or deletes the key (`None`); nothing
     /// changes when it's there already.
     fn set_json<T: serde::Serialize>(
@@ -869,6 +902,7 @@ impl Workspace {
                     icon: read_json(&meta, ICON),
                     cover: read_json(&meta, COVER),
                     description: attrs::get_str(&meta, DESCRIPTION).unwrap_or_default(),
+                    template: attrs::get_bool(&meta, TEMPLATE),
                 });
             }
             Ok(out)

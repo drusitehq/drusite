@@ -64,6 +64,8 @@ pub(crate) fn page_to_markdown(
         id: Some(id),
         kind,
         title: Some(title.to_owned()),
+        // In `extra`, with the page's icon and cover (`pages::look_yaml`).
+        template: false,
         properties: properties.to_vec(),
         extra: extra.to_owned(),
     };

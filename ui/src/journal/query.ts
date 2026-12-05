@@ -74,7 +74,11 @@ const prop = (p: PageInfo, name: string) => p.properties.find((x) => x.name === 
 
 export function runQuery(pages: PageInfo[], query: PageQuery): PageInfo[] {
   let out = pages.filter(
-    (p) => (query.kind == null || p.kind === query.kind) && query.conditions.every((c) => conditionMatches(c, prop(p, c.property))),
+    (p) =>
+      (query.kind == null || p.kind === query.kind) &&
+      // As the core: a template in the journal's database isn't a journal entry.
+      !(query.kind === "journal" && p.template) &&
+      query.conditions.every((c) => conditionMatches(c, prop(p, c.property))),
   );
   const sort = query.sort;
   if (sort) {

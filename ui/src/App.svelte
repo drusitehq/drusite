@@ -690,6 +690,7 @@
       { label: "Add a task board inside", icon: "square-kanban", run: () => createDatabase(id, "tasks") },
       { label: "Add a canvas inside", icon: "presentation", run: () => void createCanvas(id) },
       { label: "Record a meeting", icon: "mic", run: () => (newMeeting = { link: null }) },
+      ...templateAction(id),
       // Viewers don't get history: it shows text that was deleted, which they never saw.
       ...(currentWorkspace?.role === "viewer" ? [] : [{ label: "Version history", icon: "file-clock", run: () => (showHistory = id) } as MenuItem]),
       { label: "Updates & analytics", icon: "activity", run: () => ((showUpdates = true), setAsk(null)) },
@@ -700,6 +701,27 @@
         : []),
       { label: "Search", icon: "search", hint: "⌘K", run: () => (showSearch = true) },
       { label: "Move to Trash", icon: "trash-2", danger: true, run: () => deletePage(id) },
+    ];
+  }
+
+  /**
+   * "Use as template", or its undo: on a page or a database's row (the journal's too), as the core
+   * allows, for anyone who can edit.
+   */
+  function templateAction(id: PageId): MenuItem[] {
+    const page = byId.get(id);
+    if (!page || currentWorkspace?.role === "viewer") return [];
+    const parent = page.parent ? byId.get(page.parent) : undefined;
+    const may =
+      id !== settings.journalParent && (page.kind === "page" || (page.kind === "journal" && parent?.kind === "database"));
+    if (!may) return [];
+    const on = !page.template;
+    return [
+      {
+        label: on ? "Use as template" : "Stop using as template",
+        icon: "copy",
+        run: () => void client.setPageTemplate(id, on).catch(show),
+      },
     ];
   }
 
@@ -724,10 +746,11 @@
           properties: [{ name: "Date", value: { type: "date", value: day.date } }],
           published: false,
           section: "workspace",
-          icon: null,
-          cover: null,
+          icon: day.draft.icon,
+          cover: day.draft.cover,
           description: "",
           day: day.date,
+          template: false,
         }
       : null,
   );
@@ -966,6 +989,9 @@
           <span class="crumb current topbar-title" aria-current="page"
             ><PageIcon icon={info?.icon} fallback={null} size={14} class="crumb-icon" />{title || "Untitled"}</span
           >
+          {#if info?.template}
+            <span class="badge topbar-template" title="New journal entries can start from this page (Settings → Journal)">Template</span>
+          {/if}
         </nav>
       {:else}
         <span class="breadcrumb"></span>
