@@ -188,8 +188,10 @@
 }
 
 /* ---- Code blocks (editor/codeblock.ts): a toolbar at the top right, and highlighting ---- */
+/* Room at the top for the toolbar, so it never covers the first line. */
 .editor pre.block-code {
   position: relative;
+  padding-top: var(--space-8);
   white-space: pre;
 }
 
@@ -205,7 +207,7 @@
 
 .code-toolbar {
   position: absolute;
-  top: var(--space-1);
+  top: 2px;
   right: var(--space-1);
   display: flex;
   align-items: center;
@@ -264,6 +266,10 @@
 }
 
 @media (pointer: coarse) {
+  .editor pre.block-code {
+    padding-top: var(--space-12);
+  }
+
   .code-lang,
   .code-tool {
     height: 36px;
