@@ -12,3 +12,7 @@ link form's page results do the same, so the row you see highlighted is always t
 The code block's buttons, the formatting toolbar and the link popover show a hint when you rest
 the pointer on them (with the shortcut, where there is one), and Copy says Copied. The language
 and ⋯ buttons stay pressed while their menu is open.
+
+**Tab icon.** The web app, the sign-in page and published pages show Drusite's icon in the
+browser tab instead of a blank square, and adding the web app to an iPhone or iPad home screen
+uses it too.

@@ -140,3 +140,14 @@ test("a menu opens with nothing lit, and the arrow keys light its items", async 
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
 });
+
+test("the browser tab has Drusite's icon", async ({ page, request }) => {
+  const icons = page.locator('head link[rel="icon"]');
+  await expect(icons).toHaveCount(2);
+  for (const href of await icons.evaluateAll((links) => links.map((l) => (l as HTMLLinkElement).href))) {
+    const res = await request.get(href);
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-type"]).toContain("image/png");
+  }
+  await expect(page.locator('head link[rel="apple-touch-icon"]')).toHaveCount(1);
+});

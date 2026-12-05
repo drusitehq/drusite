@@ -49,6 +49,34 @@ fn page_headers(cache: &'static str) -> [(HeaderName, HeaderValue); 6] {
     ]
 }
 
+/// Drusite's icon, for browsers' tabs. The web app names its own (from its build); this is
+/// for the pages the server makes itself, sign-in and published pages, which browsers ask
+/// `/favicon.ico` for. A PNG under that name is fine by every browser.
+const FAVICON: &[u8] = include_bytes!("../assets/favicon.png");
+
+/// `/favicon.ico`, whether or not this server has the web app.
+pub fn favicon_routes() -> Router<AppState> {
+    Router::new().route(
+        "/favicon.ico",
+        get(|| async {
+            (
+                [
+                    (header::CONTENT_TYPE, HeaderValue::from_static("image/png")),
+                    (
+                        header::CACHE_CONTROL,
+                        HeaderValue::from_static("public, max-age=86400"),
+                    ),
+                    (
+                        header::X_CONTENT_TYPE_OPTIONS,
+                        HeaderValue::from_static("nosniff"),
+                    ),
+                ],
+                FAVICON,
+            )
+        }),
+    )
+}
+
 /// Whether `dir` holds a built web app.
 pub fn is_built(dir: &Path) -> bool {
     dir.join("index.html").is_file() && dir.join("app").is_dir()
@@ -116,6 +144,13 @@ async fn service_worker(State(state): State<AppState>) -> Response {
 
 #[cfg(test)]
 mod tests {
+    /// The tab icon is a PNG of Drusite's icon, small enough for a tab.
+    #[test]
+    fn the_favicon_is_a_small_png() {
+        assert!(super::FAVICON.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(super::FAVICON.len() < 16 * 1024);
+    }
+
     /// Attachments (a meeting's recording, an image) are shown from `blob:` URLs.
     #[test]
     fn the_csp_lets_attachments_play_and_show() {
