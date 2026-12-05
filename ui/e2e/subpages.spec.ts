@@ -76,12 +76,12 @@ test("a line linking to a page is a link: deleting it leaves the page, and undo 
   await row(page, "AI OS").locator(".tree-title").click();
   await expect(pageBlocks(page)).toHaveText(["Renamed"]);
 
-  // On a line after it, Backspace selects it rather than deleting it at once.
+  // On a line after it, Backspace marks it rather than deleting it at once.
   await page.locator(".page-tail").click();
   await page.keyboard.type("x");
   await lineKey(page, "start");
   await page.keyboard.press("Backspace");
-  await expect(page.locator(".editor .block-page.ProseMirror-selectednode")).toBeVisible();
+  await expect(page.locator(".editor .block-page.page-block-armed")).toBeVisible();
   // A second press deletes the line, and only the line: the page stays where it is.
   await page.keyboard.press("Backspace");
   await expect(pageBlocks(page)).toHaveCount(0);

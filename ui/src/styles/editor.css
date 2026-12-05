@@ -964,8 +964,9 @@
   font-weight: var(--weight-medium);
 }
 
-/* A block showing a page, database or canvas, selected (a press of Backspace beside it) or with
-   the cursor in it: the next Backspace deletes it. */
+/* A block showing a page, database or canvas, marked or selected (a press of Backspace beside it)
+   or with the cursor in it: the next Backspace deletes it. */
+.editor .page-block-armed,
 .editor .block-page.ProseMirror-selectednode,
 .editor.ProseMirror-focused .block-page.page-block-current,
 .editor .block-database.ProseMirror-selectednode,

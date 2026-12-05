@@ -362,11 +362,18 @@ function showsPage(node: Node | null | undefined): boolean {
   return !!node && node.type === blockType && shownPage(attrsOf(node).kind) !== null;
 }
 
+/** The block one press of Backspace or Delete has marked for the next press to delete. */
+const armedKey = new PluginKey<number | null>("page-line-armed");
+
 /**
- * Backspace at the start of a line just after a page block, or Delete at the end of one just
- * before it, selects the block rather than deleting it (an empty line goes, as in Notion); a
- * second press deletes the selected block. ProseMirror would otherwise treat the block, which
- * shows no text, as an empty line and delete it at once, unseen (an inline database with it).
+ * Backspace at the start of a line just after a block showing a page (a line linking to one, an
+ * inline database, a canvas), or Delete at the end of one just before it, marks that block (it's
+ * highlighted) rather than deleting it; a second press deletes it. ProseMirror would otherwise
+ * treat the block, which shows no text, as an empty line and delete it at once, unseen.
+ *
+ * The cursor stays where it is meanwhile. Selecting the block instead (a node selection, as
+ * before) left the keyboard nowhere in the Mac app's WebKit: the next Backspace never reached the
+ * page, and WebKit took it as Back.
  */
 function guardKey(state: EditorState, dispatch: (tr: Transaction) => void, key: "Backspace" | "Delete"): boolean {
   const { selection } = state;
@@ -374,23 +381,24 @@ function guardKey(state: EditorState, dispatch: (tr: Transaction) => void, key: 
   const $pos = selection.$from;
   const block = $pos.parent;
   const index = $pos.index(0);
+  let target: number;
   if (key === "Backspace") {
     if ($pos.parentOffset !== 0 || index === 0) return false;
     const prev = state.doc.child(index - 1);
     if (!showsPage(prev) || showsPage(block)) return false;
-    const start = $pos.before(1);
-    const prevPos = start - prev.nodeSize;
-    let tr = state.tr;
-    // An empty line goes; one with text stays where it is.
-    if (block.content.size === 0 && attrsOf(block).kind.type === "paragraph") tr = tr.delete(start, start + block.nodeSize);
-    dispatch(tr.setSelection(NodeSelection.create(tr.doc, prevPos)).scrollIntoView());
+    target = $pos.before(1) - prev.nodeSize;
+  } else {
+    if ($pos.parentOffset !== block.content.size || index + 1 >= state.doc.childCount) return false;
+    const next = state.doc.child(index + 1);
+    if (!showsPage(next) || showsPage(block)) return false;
+    target = $pos.after(1);
+  }
+  if (armedKey.getState(state) !== target) {
+    dispatch(state.tr.setMeta(armedKey, target).scrollIntoView());
     return true;
   }
-  if ($pos.parentOffset !== block.content.size || index + 1 >= state.doc.childCount) return false;
-  const next = state.doc.child(index + 1);
-  if (!showsPage(next) || showsPage(block)) return false;
-  const nextPos = $pos.after(1);
-  dispatch(state.tr.setSelection(NodeSelection.create(state.doc, nextPos)).scrollIntoView());
+  const node = state.doc.nodeAt(target)!;
+  dispatch(state.tr.delete(target, target + node.nodeSize).scrollIntoView());
   return true;
 }
 
@@ -413,8 +421,17 @@ function embeddedIn(doc: Node): Set<PageId> {
  * deletes only the link.
  */
 export function pagesPlugin(host: PageHost): Plugin {
-  return new Plugin({
-    key: new PluginKey("drusite-pages"),
+  return new Plugin<number | null>({
+    key: armedKey,
+    // The block marked by a first Backspace or Delete, until anything else happens.
+    state: {
+      init: (): number | null => null,
+      apply: (tr, prev): number | null => {
+        const meta = tr.getMeta(armedKey) as number | undefined;
+        if (meta !== undefined) return meta;
+        return tr.docChanged || tr.selectionSet ? null : prev;
+      },
+    },
     view: (view) => new Preview(view, host),
     appendTransaction(trs, oldState, newState) {
       // Only what this person did here: never the core's own changes (another device's, a reload).
@@ -449,10 +466,16 @@ export function pagesPlugin(host: PageHost): Plugin {
       },
       // A page block with the cursor in it (the arrow keys can put it there) shows it's selected.
       decorations(state) {
+        const decos: Decoration[] = [];
+        const armed = armedKey.getState(state);
+        const node = armed !== null && armed !== undefined ? state.doc.nodeAt(armed) : null;
+        if (node) decos.push(Decoration.node(armed!, armed! + node.nodeSize, { class: "page-block-armed" }));
         const { $from } = state.selection;
-        if ($from.depth < 1 || !showsPage($from.node(1)) || state.selection instanceof NodeSelection) return null;
-        const pos = $from.before(1);
-        return DecorationSet.create(state.doc, [Decoration.node(pos, pos + $from.node(1).nodeSize, { class: "page-block-current" })]);
+        if ($from.depth >= 1 && showsPage($from.node(1)) && !(state.selection instanceof NodeSelection)) {
+          const pos = $from.before(1);
+          decos.push(Decoration.node(pos, pos + $from.node(1).nodeSize, { class: "page-block-current" }));
+        }
+        return decos.length ? DecorationSet.create(state.doc, decos) : null;
       },
       handleKeyDown(view, event) {
         if ((event.key === "Backspace" || event.key === "Delete") && !event.metaKey && !event.ctrlKey && !event.altKey)

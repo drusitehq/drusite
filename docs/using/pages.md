@@ -141,7 +141,7 @@ for a line of its own.
   it by name): its icon and title, kept up as the page is renamed, opening it on a click.
   **Linked view of database** shows the views of a database that lives elsewhere, in this page.
 - **Deleting a line** deletes only the link: the page stays where it is. **Backspace** next to a
-  line selects it; Backspace again (or Delete) takes it out, and **⌘Z** (Ctrl+Z) puts it back. A
+  line highlights it; Backspace again (or Delete) takes it out, and **⌘Z** (Ctrl+Z) puts it back. A
   line to a page in the trash says *In the Trash*.
 - **Inline databases and canvases** are different: their block is where they are, so deleting the
   block moves them to the trash, and ⌘Z brings them back.

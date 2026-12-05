@@ -165,11 +165,12 @@ describe("page lines", () => {
     expect(kinds(t.editor)).toEqual(["page", "paragraph"]);
     expect(t.editor.view.dom.querySelector(".page-block-link")!.textContent).toBe("Child");
 
-    // Backspace on the line after it selects it; a second one deletes it, and only it.
+    // Backspace on the line after it marks it, the cursor staying put; a second one deletes it, and only it.
     endOf(t.editor, 1);
     key(t.editor, "Backspace");
-    expect(t.editor.view.state.selection).toBeInstanceOf(NodeSelection);
-    t.editor.view.dispatch(t.editor.view.state.tr.deleteSelection());
+    expect(kinds(t.editor)).toEqual(["page", "paragraph"]);
+    expect(t.editor.view.dom.querySelector(".page-block-armed")).not.toBeNull();
+    key(t.editor, "Backspace");
     await tick();
     await t.editor.sync.flush();
     expect(kinds(t.editor)).toEqual(["paragraph"]);
