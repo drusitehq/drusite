@@ -491,7 +491,8 @@
 
   function globalKey(e: KeyboardEvent) {
     const mod = (e.metaKey || e.ctrlKey) && !e.altKey;
-    if (mod && !e.shiftKey && e.key.toLowerCase() === "k") {
+    // ⌘K in the page with text selected, or in a link, is the editor's: it makes or edits a link.
+    if (mod && !e.shiftKey && e.key.toLowerCase() === "k" && !e.defaultPrevented) {
       e.preventDefault();
       showSearch = true;
     } else if (mod && !e.shiftKey && e.key === ",") {

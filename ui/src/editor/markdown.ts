@@ -82,6 +82,21 @@ const autolinkRule = new InputRule(
   { inCodeMark: false },
 );
 
+/** The web address just before the cursor, not linked yet: linked, for Enter after it. */
+export function autolinkBefore(state: import("prosemirror-state").EditorState): import("prosemirror-state").Transaction | null {
+  const { $cursor } = state.selection as import("prosemirror-state").TextSelection;
+  if (!$cursor || inCodeBlock($cursor) || marks.code!.isInSet($cursor.marks())) return null;
+  const before = $cursor.parent.textBetween(Math.max(0, $cursor.parentOffset - 500), $cursor.parentOffset, undefined, "\ufffc");
+  const m = /(?<![\w/:.@-])(https?:\/\/[^\s<>]+)$/.exec(before);
+  if (!m) return null;
+  const url = m[1]!.replace(URL_TAIL, "");
+  if (url.length <= "https://".length) return null;
+  const from = $cursor.pos - m[1]!.length;
+  const to = from + url.length;
+  if (state.doc.rangeHasMark(from, to, marks.link!)) return null;
+  return state.tr.addMark(from, to, marks.link!.create({ href: url }));
+}
+
 // The opening delimiter can't follow a letter, digit or another of itself, nor a path's or an
 // address's punctuation (`/ \ . : =`), and the text can't start or end with a space: so
 // `snake_case_word`, `2*3*4`, `a ** b`, `/usr/_local_/bin` and `https://x.com/_a_` stay as they are.

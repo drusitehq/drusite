@@ -15,7 +15,8 @@ import { MAKE_DATABASE, makeDatabase } from "./database.svelte";
 import { baseKeys, editorKeymap, keepTyping, lastShortcut, markdownShortcuts } from "./commands";
 import { docNode } from "./convert";
 import { clipboardParser } from "./schema";
-import { linkPlugin, openWebLink } from "./links";
+import { destroyLinkEditor, normalizeHref, setLink } from "./linkedit";
+import { isWebLink, linkPlugin, linkedPage, openWebLink } from "./links";
 import { pasteMarkdown } from "./markdown";
 import { autoPairs } from "./pairs";
 import { mentionPicker } from "./mention";
@@ -102,10 +103,20 @@ export function createEditor(
           .then((id) => makeCanvas(view, id as PageId))
           .catch((e: unknown) => onError?.(e));
     },
-    // Files pasted or dropped become attachments.
+    // Files pasted or dropped become attachments. A web address pasted over selected text links it.
     handlePaste: (v, event) => {
       const files = [...(event.clipboardData?.files ?? [])];
-      if (files.length === 0) return false;
+      if (files.length === 0) {
+        const text = event.clipboardData?.getData("text/plain").trim() ?? "";
+        const { from, to, $from, $to, empty } = v.state.selection;
+        if (empty || !text || /\s/.test(text) || !$from.sameParent($to) || !$from.parent.isTextblock) return false;
+        if ($from.parent.attrs.kind?.type === "code") return false;
+        if (!isWebLink(text) && !linkedPage(text)) return false;
+        const got = normalizeHref(text);
+        if ("error" in got) return false;
+        setLink(v, from, to, got.href);
+        return true;
+      }
       insertFiles(v, files).catch((e: unknown) => onError?.(e));
       return true;
     },
@@ -129,6 +140,7 @@ export function createEditor(
     async close() {
       listeners.clear();
       await sync.flush();
+      destroyLinkEditor(view);
       view.destroy();
     },
   };

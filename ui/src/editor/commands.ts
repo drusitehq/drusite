@@ -24,7 +24,8 @@ import type { BlockKind } from "../core/types";
 import { childrenEnd, isFolded } from "./blocks";
 import { attrsOf } from "./convert";
 import { PICK_FILES } from "./attachments";
-import { inCodeBlock, inlineRules, reservedLanguage } from "./markdown";
+import { editLink } from "./linkedit";
+import { autolinkBefore, inCodeBlock, inlineRules, reservedLanguage } from "./markdown";
 import { deletePair } from "./pairs";
 import { defaultQueryJson } from "./query";
 import { FROM_CORE } from "./sync";
@@ -51,8 +52,18 @@ function setAttrs(tr: Transaction, pos: number, attrs: Partial<BlockAttrs>): Tra
   return tr;
 }
 
-/** Enter. An empty list item stops the list (or outdents); otherwise the block splits. */
-const enter: PmCommand = (state, dispatch) => {
+/** Enter. A web address just typed becomes a link first (as a space after it does). */
+const enter: PmCommand = (state, dispatch, view) => {
+  const linked = autolinkBefore(state);
+  if (linked && view) {
+    view.dispatch(linked);
+    return splitOrStop(view.state, view.dispatch);
+  }
+  return splitOrStop(state, dispatch);
+};
+
+/** An empty list item stops the list (or outdents); otherwise the block splits. */
+const splitOrStop: PmCommand = (state, dispatch) => {
   const block = currentBlock(state);
   if (!block) return false;
   const { kind, indent } = block.attrs;
@@ -340,6 +351,7 @@ export function editorKeymap(): Plugin {
     "Mod-u": toggleMark(marks.underline!),
     "Mod-Shift-x": toggleMark(marks.strikethrough!),
     "Mod-e": toggleClosedMark(marks.code!),
+    "Mod-k": editLink,
     ArrowRight: edgeStep(1),
     ArrowLeft: edgeStep(-1),
     Escape: plainFromHere,
