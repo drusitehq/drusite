@@ -465,12 +465,11 @@ export class MemoryCore {
     return s.journalParent !== id && s.meetingsParent !== id;
   }
 
-  /** The block showing `child` in its parent: the database itself when inline, else a link. */
+  /** The block of `child` in its parent's text: an inline database's. Anything else gets no line. */
   private subpageBlock(child: PageId): BlockKind | null {
     const c = this.page(child);
-    if (c.kind === "journal") return null;
     if (c.kind === "database" && this.dbs.isDatabase(child) && this.dbs.schema(child).inline) return { type: "database", database: child, view: null };
-    return { type: "page", page: child };
+    return null;
   }
 
   /** An editor showing `page` reads it again. */
@@ -499,20 +498,10 @@ export class MemoryCore {
     if (!this.showsSubpages(parent)) return;
     const p = this.page(parent);
     const before = p.blocks.length;
-    p.blocks = p.blocks.filter((b) => this.shownPage(b.kind) !== child);
+    // Only an inline database's block goes; lines linking to the page stay.
+    p.blocks = p.blocks.filter((b) => !(b.kind.type === "database" && b.kind.database === child));
     if (p.blocks.length === 0) p.blocks.push({ id: newId(), kind: { type: "paragraph" }, indent: 0, text: "", marks: [] });
     if (p.blocks.length !== before) this.pageChanged(parent);
-  }
-
-  /** On opening: a block for every subpage without one. */
-  private placeSubpages(page: PageId): void {
-    if (!this.showsSubpages(page)) return;
-    let added = false;
-    for (const c of this.page(page).children.filter((c) => !this.trashed(c))) {
-      const kind = this.subpageBlock(c);
-      if (kind && this.showSubpage(page, kind)) added = true;
-    }
-    if (added && this.open.has(page)) this.pageChanged(page);
   }
 
   /** A block's text with each mention as its page's title. */
@@ -578,9 +567,10 @@ export class MemoryCore {
       }
     }
     p.blocks.splice(at + 1, nested.length);
-    head.kind = { type: "page", page: made.id };
-    head.text = "";
-    head.marks = [];
+    // What's left is a mention of the new page; a code block shows none, so it becomes text.
+    if (head.kind.type === "code") head.kind = { type: "paragraph" };
+    head.text = "\ufffc";
+    head.marks = [{ link: `drusite:page/${made.id}` }];
     this.snapshot(made.id);
     this.workspaceChanged();
     this.pageChanged(pageId);
@@ -1228,7 +1218,6 @@ export class MemoryCore {
         return { type: "done" };
       case "openPage": {
         const p = this.page(command.page);
-        this.placeSubpages(p.id);
         this.open.set(p.id, (this.open.get(p.id) ?? 0) + 1);
         return { type: "opened", view: { id: p.id, title: p.title, blocks: this.blocks(p.id), shapes: this.shapes(p.id) } };
       }

@@ -195,8 +195,9 @@ pub(crate) fn typed_value(s: &str) -> PropertyValue {
 }
 
 /// What [`Tools::subpage_in_parent`] should do in `parent` for `child`, made or moved there
-/// (`add`) or moved away: `None` for nothing (a page whose text doesn't show subpages, a journal
-/// entry), else the block to add (`Some(kind)`) or to take out (`None`).
+/// (`add`) or moved away: `None` for nothing (anything but an inline database, whose block is
+/// part of its parent's text; a page whose text doesn't hold them), else the block to add
+/// (`Some(kind)`) or to take out (`None`).
 pub(crate) fn subpage_edit(
     ws: &Workspace,
     parent: PageId,
@@ -213,11 +214,10 @@ pub(crate) fn subpage_edit(
 }
 
 impl<N: Notes> Tools<'_, N> {
-    /// Adds a block showing `child` at the end of `parent`'s text (`edit` is `Some(kind)`), or
-    /// takes the blocks showing it out (`None`), as the app does when a page is made or moved
+    /// Adds inline database `child`'s block at the end of `parent`'s text (`edit` is
+    /// `Some(kind)`), or takes it out (`None`), as the app does when one is made or moved
     /// (`drusite_core::children`); the change and its undo go into `change` and `effects`. A
-    /// parent whose text this agent can't load is left as it is: the app adds the block when
-    /// the page is next opened. See [`subpage_edit`] for what to do.
+    /// parent whose text this agent can't load is left as it is. See [`subpage_edit`] for what to do.
     pub(crate) async fn subpage_in_parent(
         &self,
         ws_id: drusite_model::WorkspaceId,

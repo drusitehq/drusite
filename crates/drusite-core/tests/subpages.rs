@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Subpages in their parents' text, as in Notion (`drusite_core::children`): made, moved,
-//! opened and trashed; turning a block into a page; mentions; backlinks; previews.
+//! Subpages and their parents' text (`drusite_core::children`): no line is added for one made,
+//! moved or opened; inline databases' blocks; turning a block into a page; mentions;
+//! backlinks; previews.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -84,15 +85,13 @@ fn backlinks(core: &mut Core, page: PageId) -> Vec<Backlink> {
 }
 
 #[test]
-fn a_subpage_made_anywhere_shows_in_its_parent() {
+fn no_line_is_added_for_a_subpage_made_anywhere() {
     let dir = tempfile::tempdir().unwrap();
     let (mut core, _) = core(dir.path());
     let home = page(&mut core, None, "AI OS", false);
     let a = page(&mut core, Some(home), "New page", false);
-    let b = page(&mut core, Some(home), "Testing 2", false);
-    // The slash menu places its own block: none is added for it.
-    let placed = page(&mut core, Some(home), "Placed", true);
-    let Response::DatabaseCreated { page: test, .. } = core
+    page(&mut core, Some(home), "Placed", true);
+    let Response::DatabaseCreated { page: full, .. } = core
         .handle(Command::CreateDatabase {
             parent: Some(home),
             title: "Test".into(),
@@ -104,6 +103,17 @@ fn a_subpage_made_anywhere_shows_in_its_parent() {
     else {
         panic!()
     };
+    let Response::PageCreated { page: canvas } = core
+        .handle(Command::CreateCanvas {
+            parent: Some(home),
+            title: "Board".into(),
+            placed: false,
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    // An inline database is part of the text: made without its block, it gets one.
     let Response::DatabaseCreated { page: skills, .. } = core
         .handle(Command::CreateDatabase {
             parent: Some(home),
@@ -118,107 +128,68 @@ fn a_subpage_made_anywhere_shows_in_its_parent() {
     };
 
     let blocks = blocks(&mut core, home);
-    // In the order they were made; the one made as placed gets its block when the page is
-    // opened, since nothing placed it in this test.
     assert_eq!(
         shown(&blocks),
-        [
-            BlockKind::Page { page: a },
-            BlockKind::Page { page: b },
-            BlockKind::Page { page: test.id },
-            BlockKind::Database {
-                database: skills.id,
-                view: None
-            },
-            BlockKind::Page { page: placed },
-        ]
+        [BlockKind::Database {
+            database: skills.id,
+            view: None
+        }]
     );
+    // They're all in the sidebar under it.
+    let Response::Pages { pages } = core.handle(Command::ListPages).unwrap() else {
+        panic!()
+    };
+    for child in [a, full.id, canvas.id] {
+        assert_eq!(
+            pages.iter().find(|p| p.id == child).unwrap().parent,
+            Some(home)
+        );
+    }
     // The empty line the page started with stays last, to type on.
     let last = blocks.last().unwrap();
     assert_eq!(last.kind, BlockKind::Paragraph);
     assert!(last.text().is_empty());
-    // Opening again adds nothing.
-    assert_eq!(shown(&self::blocks(&mut core, home)).len(), 5);
 }
 
 #[test]
-fn an_open_parent_hears_of_its_new_subpage() {
+fn opening_a_page_adds_nothing_and_old_lines_stay_as_links() {
     let dir = tempfile::tempdir().unwrap();
     let (mut core, events) = core(dir.path());
     let home = page(&mut core, None, "Home", false);
-    open(&mut core, home);
-    events.lock().unwrap().clear();
+    let other = page(&mut core, None, "Other", false);
     let child = page(&mut core, Some(home), "Child", false);
-    let got = events.lock().unwrap();
-    let patch = got
-        .iter()
-        .find_map(|e| match e {
-            Event::PageChanged { page, patch } if *page == home => Some(patch),
-            _ => None,
-        })
-        .expect("the editor showing the parent hears of it");
-    assert!(
-        patch
-            .upserted
-            .iter()
-            .any(|p| p.block.kind == BlockKind::Page { page: child })
-    );
-}
-
-#[test]
-fn moving_a_subpage_moves_its_block() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut core, _) = core(dir.path());
-    let a = page(&mut core, None, "A", false);
-    let b = page(&mut core, None, "B", false);
-    let child = page(&mut core, Some(a), "Child", false);
-    let sibling = page(&mut core, Some(a), "Sibling", false);
-    // Among its siblings: the text stays as it is.
-    core.handle(Command::MovePage {
-        page: sibling,
-        parent: Some(a),
-        index: 0,
+    page(&mut core, Some(home), "Sibling", false);
+    // A line an earlier version added.
+    let first = open(&mut core, home)[0].id;
+    core.handle(Command::Edit {
+        page: home,
+        edits: vec![Edit::SetKind {
+            block: first,
+            kind: BlockKind::Page { page: child },
+        }],
     })
     .unwrap();
+    close(&mut core, home);
+    events.lock().unwrap().clear();
+    // Opened again: only that line, nothing added for the sibling.
     assert_eq!(
-        shown(&blocks(&mut core, a)),
-        [
-            BlockKind::Page { page: child },
-            BlockKind::Page { page: sibling }
-        ]
-    );
-    core.handle(Command::MovePage {
-        page: child,
-        parent: Some(b),
-        index: 0,
-    })
-    .unwrap();
-    assert_eq!(
-        shown(&blocks(&mut core, a)),
-        [BlockKind::Page { page: sibling }]
-    );
-    assert_eq!(
-        shown(&blocks(&mut core, b)),
+        shown(&blocks(&mut core, home)),
         [BlockKind::Page { page: child }]
     );
-    // To the top level: out of B, into nothing.
+    // Moved away, the page keeps its line: it's a link, and still opens it.
     core.handle(Command::MovePage {
         page: child,
-        parent: None,
+        parent: Some(other),
         index: 0,
     })
     .unwrap();
-    assert!(shown(&blocks(&mut core, b)).is_empty());
-}
-
-#[test]
-fn trashing_keeps_the_block_and_restoring_needs_none_new() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut core, _) = core(dir.path());
-    let home = page(&mut core, None, "Home", false);
-    let child = page(&mut core, Some(home), "Child", false);
+    assert_eq!(
+        shown(&blocks(&mut core, home)),
+        [BlockKind::Page { page: child }]
+    );
+    assert!(shown(&blocks(&mut core, other)).is_empty());
+    // Trashed and restored, the line stays (the app shows it as in the trash meanwhile).
     core.handle(Command::DeletePage { page: child }).unwrap();
-    // The block stays (the app shows it as in the trash).
     assert_eq!(
         shown(&blocks(&mut core, home)),
         [BlockKind::Page { page: child }]
@@ -228,6 +199,39 @@ fn trashing_keeps_the_block_and_restoring_needs_none_new() {
         shown(&blocks(&mut core, home)),
         [BlockKind::Page { page: child }]
     );
+}
+
+#[test]
+fn an_inline_database_block_moves_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut core, _) = core(dir.path());
+    let a = page(&mut core, None, "A", false);
+    let b = page(&mut core, None, "B", false);
+    let Response::DatabaseCreated { page: db, .. } = core
+        .handle(Command::CreateDatabase {
+            parent: Some(a),
+            title: "Inline".into(),
+            inline: true,
+            template: Template::Empty,
+            placed: false,
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    let block = BlockKind::Database {
+        database: db.id,
+        view: None,
+    };
+    assert_eq!(shown(&blocks(&mut core, a)), [block.clone()]);
+    core.handle(Command::MovePage {
+        page: db.id,
+        parent: Some(b),
+        index: 0,
+    })
+    .unwrap();
+    assert!(shown(&blocks(&mut core, a)).is_empty());
+    assert_eq!(shown(&blocks(&mut core, b)), [block]);
 }
 
 #[test]
@@ -313,25 +317,22 @@ fn a_block_turns_into_a_page_with_what_is_nested_under_it() {
             .iter()
             .any(|e| matches!(e, Event::PageChanged { page, .. } if *page == home))
     );
+    // The block stays, as a mention of the new page.
     let home_blocks = open(&mut core, home);
     assert_eq!(home_blocks.len(), 1, "{home_blocks:?}");
     assert_eq!(home_blocks[0].id, first);
-    assert_eq!(home_blocks[0].kind, BlockKind::Page { page: made.id });
-    assert!(home_blocks[0].text().is_empty());
+    assert_eq!(home_blocks[0].kind, BlockKind::Paragraph);
+    assert_eq!(home_blocks[0].text(), MENTION_STR);
+    assert_eq!(
+        home_blocks[0].spans[0].marks.link.as_deref(),
+        Some(format!("{PAGE_LINK}{}", made.id).as_str())
+    );
     let inside = blocks(&mut core, made.id);
     assert_eq!(inside.len(), 1);
     assert_eq!(inside[0].kind, BlockKind::Bulleted);
     assert_eq!(inside[0].indent, 0);
     assert_eq!(inside[0].text(), "Milk");
 
-    // A block without text of its own can't.
-    let err = core
-        .handle(Command::TurnIntoPage {
-            page: home,
-            block: first,
-        })
-        .unwrap_err();
-    assert_eq!(err.code, drusite_core::api::ErrorCode::Invalid);
 }
 
 #[test]

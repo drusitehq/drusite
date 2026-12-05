@@ -3,14 +3,14 @@
 // Other pages, shown in a page as Notion shows them:
 //
 // - A **page block** (`{ type: "page" }`): a line with the page's icon and current title that
-//   opens it. A subpage sits in its parent's text as one (the core puts it there when the
-//   subpage is made or moved; `drusite_core::children`), and "Link to page" makes one for any
-//   page. A full-page database shows as one too, with the table icon.
+//   opens it, made with "Link to page" (or by an import, or added by Drusite before 1.4.3). It's
+//   a link: deleting it never touches the page. Subpages show in the sidebar, not here
+//   (`drusite_core::children`).
 // - A **mention** (`@Page`): an inline chip with the page's icon and current title.
 // - Hovering either, or a link to a page, shows a preview card: the page's path, title,
 //   description and first lines.
-// - Deleting the block of a subpage moves the subpage to the trash, as in Notion; undoing the
-//   delete brings it back.
+// - An inline database or canvas is different: its block is where it lives, so deleting the
+//   block moves it to the trash, and undoing the delete brings it back.
 
 import type { Node } from "prosemirror-model";
 import { type EditorState, NodeSelection, Plugin, PluginKey, TextSelection, type Transaction } from "prosemirror-state";
@@ -337,16 +337,11 @@ export const MAKE_SUBPAGE = "drusite.makeSubpage";
 export const TURN_INTO_PAGE = "drusite.turnIntoPage";
 
 /**
- * Makes a subpage of `page` (or a full-page database in it), shown by the block the cursor is
- * in, and opens it, as Notion's `/page` does.
+ * Makes a subpage of `page` (or a full-page database in it) and opens it. As when it's made from
+ * the sidebar, no line for it goes in this page: it's in the sidebar, and `@` links to it.
  */
-export async function makeSubpage(view: EditorView, client: CoreClient, page: PageId, what: "page" | "database", open?: (id: PageId) => void): Promise<void> {
-  const made =
-    what === "page" ? await client.createPage(page, "", true) : (await client.createDatabase(page, "", false, "empty", true)).page;
-  const at = view.state.selection.$from.before(1);
-  const node = view.state.doc.nodeAt(at);
-  if (!node) return;
-  view.dispatch(view.state.tr.setNodeAttribute(at, "kind", { type: "page", page: made.id }));
+export async function makeSubpage(client: CoreClient, page: PageId, what: "page" | "database", open?: (id: PageId) => void): Promise<void> {
+  const made = what === "page" ? await client.createPage(page, "") : (await client.createDatabase(page, "", false, "empty")).page;
   open?.(made.id);
 }
 
@@ -371,7 +366,7 @@ function showsPage(node: Node | null | undefined): boolean {
  * Backspace at the start of a line just after a page block, or Delete at the end of one just
  * before it, selects the block rather than deleting it (an empty line goes, as in Notion); a
  * second press deletes the selected block. ProseMirror would otherwise treat the block, which
- * shows no text, as an empty line and delete it at once, and a subpage with it.
+ * shows no text, as an empty line and delete it at once, unseen (an inline database with it).
  */
 function guardKey(state: EditorState, dispatch: (tr: Transaction) => void, key: "Backspace" | "Delete"): boolean {
   const { selection } = state;
@@ -401,20 +396,21 @@ function guardKey(state: EditorState, dispatch: (tr: Transaction) => void, key: 
 
 // ---- The plugin ----
 
-/** The pages the top-level blocks show. */
-function shownIn(doc: Node): Set<PageId> {
+/** The inline databases and canvases the top-level blocks are: lines linking to pages don't count. */
+function embeddedIn(doc: Node): Set<PageId> {
   const out = new Set<PageId>();
   doc.forEach((n) => {
-    const p = shownPage(attrsOf(n).kind);
-    if (p) out.add(p);
+    const k = attrsOf(n).kind;
+    if (k.type === "database" || k.type === "canvas") out.add(shownPage(k)!);
   });
   return out;
 }
 
 /**
  * Pages in the text: a click on a mention opens it, typing on a page block carries on below
- * it, previews on hover, and a subpage whose block is deleted goes to the trash (and comes back
- * when the block does).
+ * it, previews on hover, and an inline database or canvas of this page whose block is deleted
+ * goes to the trash (and comes back when the block does). Deleting a line linking to a page
+ * deletes only the link.
  */
 export function pagesPlugin(host: PageHost): Plugin {
   return new Plugin({
@@ -426,11 +422,11 @@ export function pagesPlugin(host: PageHost): Plugin {
       if (local.length === 0) return null;
       const page = host.page();
       if (!page) return null;
-      const before = shownIn(oldState.doc);
-      const after = shownIn(newState.doc);
+      const before = embeddedIn(oldState.doc);
+      const after = embeddedIn(newState.doc);
       for (const gone of before) {
         if (after.has(gone)) continue;
-        // A subpage of this page loses its place: it goes to the trash, as in Notion.
+        // An inline database or canvas of this page loses its place: it goes to the trash.
         if (pageInfo(gone)?.parent === page) void host.client.deletePage(gone).catch(() => {});
       }
       for (const back of after) {

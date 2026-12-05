@@ -88,7 +88,7 @@ export function createEditor(
       if (subpage)
         sync
           .ready()
-          .then((id) => makeSubpage(view, client, id as PageId, subpage, openPage))
+          .then((id) => makeSubpage(client, id as PageId, subpage, openPage))
           .catch((e: unknown) => onError?.(e));
       if (tr.getMeta(TURN_INTO_PAGE))
         sync

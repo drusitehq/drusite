@@ -28,12 +28,12 @@ use specta::Type;
 pub enum Command {
     /// The page tree. Answered with [`Response::Pages`].
     ListPages,
-    /// Answered with [`Response::PageCreated`]. A block showing the new page goes at the end of
-    /// `parent`'s text (see [`crate::children`]), unless `placed`: the caller puts one there
-    /// itself (the slash menu turns the line it's on into it).
+    /// Answered with [`Response::PageCreated`]. The new page shows in the sidebar under
+    /// `parent`; nothing is added to `parent`'s text (see [`crate::children`]).
     CreatePage {
         parent: Option<PageId>,
         title: String,
+        /// Kept for older callers; a page never gets a line of its own.
         #[serde(default)]
         placed: bool,
     },
@@ -311,8 +311,7 @@ pub enum Command {
     CreateCanvas {
         parent: Option<PageId>,
         title: String,
-        /// The caller shows it in `parent`'s text itself; otherwise a link to it goes at the end
-        /// of the parent's text, as for [`Command::CreatePage`].
+        /// Kept for older callers; a canvas never gets a line of its own.
         #[serde(default)]
         placed: bool,
     },
@@ -647,9 +646,9 @@ pub enum Command {
         page: PageId,
     },
     /// Makes a database under `parent` (inside it, shown as a block, when `inline`). Answered
-    /// with [`Response::DatabaseCreated`]. Its block (the database when `inline`, a link to it
-    /// otherwise) goes at the end of `parent`'s text, unless `placed`, as for
-    /// [`Command::CreatePage`].
+    /// with [`Response::DatabaseCreated`]. An inline database's block goes at the end of
+    /// `parent`'s text, unless `placed` (the caller puts it there itself). A full-page database
+    /// gets no line, as for [`Command::CreatePage`].
     CreateDatabase {
         parent: Option<PageId>,
         title: String,

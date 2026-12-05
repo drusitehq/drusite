@@ -88,7 +88,9 @@ pub const TOOLS: &[ToolSpec] = &[
         name: "create_page",
         title: "Create a page",
         description: "Creates a page with a title and, optionally, Markdown content, at the \
-                      top level or under `parent`. Returns its page ID.",
+                      top level or under `parent`. Returns its page ID. It shows in the sidebar \
+                      under its parent; nothing is added to the parent's text. To link to it \
+                      there, add a line `![Title](drusite:page/<id>)` or a mention.",
         read_only: false,
         destructive: false,
         schema: schema::<CreatePage>,

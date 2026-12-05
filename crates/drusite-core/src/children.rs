@@ -1,26 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Where a subpage sits in its parent's text, as in Notion.
+//! Pages inside pages, and the lines that show them.
 //!
-//! A page made inside another (from the sidebar, the slash menu, an agent) shows in its parent's
-//! text as a block: a line with its icon and title that opens it ([`BlockKind::Page`]), or, for
-//! an inline database, the database itself ([`BlockKind::Database`]). Its place in the sidebar
-//! and its block go together:
+//! A subpage lives in the sidebar under its parent. Nothing puts a line for it in the parent's
+//! text: not making it (from the sidebar, the slash menu, an agent, another device), not moving
+//! it, not opening the parent. A line showing a page ([`BlockKind::Page`]) is a link someone put
+//! there (Link to page, an import that had one, or an earlier version), and deleting it deletes
+//! only the link. Until 1.4.3, Drusite added such lines by itself; they stay as ordinary links.
 //!
-//! - **Making** a subpage puts its block at the end of the parent's text, unless whoever made
-//!   it places the block itself (the slash menu turns the line it's on into it).
-//! - **Moving** a subpage to another page takes its block out of the old parent and puts one at
-//!   the end of the new parent. Moving it among its siblings changes nothing in the text.
-//! - **Opening** a page adds a block for any subpage without one: subpages made before blocks
-//!   existed, by an older version, or whose block an agent's edit left out. So a page and its
-//!   sidebar entry agree from the first time it's opened, with nothing to migrate.
-//! - **Trashing** a subpage leaves its block, which shows the page is in the trash; restoring the
-//!   page brings it back where it was. Deleting the block in the editor trashes the subpage
-//!   (the UI does that, so undo restores it), as in Notion.
-//!
-//! Journal entries never get blocks: the journal lists them. Nor do the pages under the journal's
-//! or the meetings' parent page, which the sidebar groups, nor a database's rows (its views show
-//! them) or a canvas's pages (it shows them as shapes).
+//! An inline database is different: its block ([`BlockKind::Database`]) is where it shows, so
+//! it's part of the parent's text. Made without its block, it gets one at the end of the
+//! parent; moved to another page, its block goes with it.
 
 use drusite_model::{BlockId, BlockKind, PageId};
 
@@ -28,7 +18,8 @@ use crate::api::{ApiError, ErrorCode, Event};
 use crate::engine::Core;
 
 impl Core {
-    /// Puts a block for `child` at the end of `parent`'s text, unless it has one or shouldn't.
+    /// Puts the block of `child`, an inline database, at the end of `parent`'s text, unless it
+    /// has one. Anything else gets no block.
     pub(crate) fn place_subpage(
         &mut self,
         parent: Option<PageId>,
@@ -47,14 +38,15 @@ impl Core {
             page.show_subpage(kind)?;
             Ok(())
         }) {
-            // The parent's text hasn't come from the server yet: it gets the block when it's
-            // first opened here.
+            // The parent's text hasn't come from the server yet: the device that made the
+            // database placed it.
             Err(e) if e.code == ErrorCode::UnknownPage => Ok(()),
             other => other,
         }
     }
 
-    /// Takes the blocks showing `child` out of `parent`'s text (it moved elsewhere).
+    /// Takes the block of `child`, an inline database, out of `parent`'s text (it moved
+    /// elsewhere). Lines linking to a page stay: they're links, and still open it.
     pub(crate) fn unplace_subpage(
         &mut self,
         parent: PageId,
@@ -72,7 +64,7 @@ impl Core {
         }
     }
 
-    /// A page was moved from `old` to `new`: its block goes with it.
+    /// A page was moved from `old` to `new`: an inline database's block goes with it.
     pub(crate) fn subpage_moved(
         &mut self,
         page: PageId,
@@ -100,45 +92,6 @@ impl Core {
             .find(|(w, _, _)| *w == id)
             .map(|(_, _, role)| role);
         Ok(matches!(role.as_deref(), None | Some("owner" | "editor")))
-    }
-
-    /// Adds blocks for the subpages of an open page that have none, at the end of its text. An
-    /// editor showing the page already hears of them.
-    pub(crate) fn place_subpages(&mut self, page: PageId) -> Result<(), ApiError> {
-        if !self.workspace.shows_subpages(page)? || !self.may_edit()? {
-            return Ok(());
-        }
-        let children = self.workspace.children(page)?;
-        if children.is_empty() {
-            return Ok(());
-        }
-        let Some(open) = self.open.get(&page) else {
-            return Ok(());
-        };
-        let there = open.page.shown_pages()?;
-        let mut missing = Vec::new();
-        for child in children {
-            if !there.contains(&child)
-                && let Some(kind) = self.workspace.subpage_block(child)?
-            {
-                missing.push(kind);
-            }
-        }
-        if missing.is_empty() {
-            return Ok(());
-        }
-        let open = self.open.get_mut(&page).expect("checked above");
-        let mut touched = Vec::new();
-        for kind in missing {
-            touched.extend(open.page.show_subpage(kind)?);
-        }
-        self.store.save_page(&open.page, &mut open.at)?;
-        let patch = crate::engine::patch_for(&open.page, &touched, &[])?;
-        if open.views > 0 && !patch.is_empty() {
-            (self.events)(Event::PageChanged { page, patch });
-        }
-        self.changed(*page.as_uuid());
-        Ok(())
     }
 }
 
@@ -241,11 +194,29 @@ impl Core {
         if len > 0 {
             touched.extend(open.page.delete_text(block, 0, len)?.updated);
         }
+        // What's left is a mention of the new page, so the text doesn't vanish without a trace.
+        // A code block shows no mentions: that one becomes a paragraph.
         touched.extend(
             open.page
-                .set_kind(block, &BlockKind::Page { page: id })?
+                .insert_text(block, 0, drusite_model::MENTION_STR)?
                 .updated,
         );
+        touched.extend(
+            open.page
+                .format(
+                    block,
+                    0,
+                    1,
+                    &drusite_model::Mark::Link {
+                        href: format!("{}{id}", drusite_model::PAGE_LINK),
+                    },
+                    true,
+                )?
+                .updated,
+        );
+        if matches!(head.kind, BlockKind::Code { .. }) {
+            touched.extend(open.page.set_kind(block, &BlockKind::Paragraph)?.updated);
+        }
         self.store.save_page(&open.page, &mut open.at)?;
         let patch = crate::engine::patch_for(&open.page, &touched, &removed)?;
         if !patch.is_empty() {

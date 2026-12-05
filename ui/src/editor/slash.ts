@@ -105,8 +105,8 @@ function trigger(state: EditorState): { from: number; query: string } | null {
   return { from: $from.pos - query.length - 1, query };
 }
 
-/** Blocks that hold no typing, so never get the "Press / for blocks" hint. */
-const UNTYPED: ReadonlySet<BlockKind["type"]> = new Set(["meetingSection", "divider", "attachment", "database", "query", "canvas", "canvasText", "page"]);
+/** Blocks that hold no typing, or where `/` opens nothing (code), so never get the "Press / for blocks" hint. */
+const UNTYPED: ReadonlySet<BlockKind["type"]> = new Set(["meetingSection", "divider", "attachment", "database", "query", "canvas", "canvasText", "page", "code"]);
 
 export function matches(query: string): Item[] {
   const q = query.toLowerCase();
@@ -129,6 +129,13 @@ function apply(view: EditorView, from: number, item: Item) {
     // The block itself becomes the page, its text the title.
     tr.setSelection(TextSelection.create(tr.doc, Math.min(from, pos + 1 + block.content.size)));
     view.dispatch(tr.setMeta(TURN_INTO_PAGE, true).scrollIntoView());
+    view.focus();
+    return;
+  }
+  if (item.kind === "subpage" || item.kind === "fullDatabase") {
+    // A page or full-page database under this one, opened at once. Like one made from the
+    // sidebar, it adds no line here: it's in the sidebar, and `@` links to it.
+    view.dispatch(tr.setMeta(MAKE_SUBPAGE, item.kind === "subpage" ? "page" : "database").scrollIntoView());
     view.focus();
     return;
   }
@@ -165,10 +172,6 @@ function apply(view: EditorView, from: number, item: Item) {
     queueMicrotask(() => window.dispatchEvent(new CustomEvent<NewMeeting>("drusite:new-meeting", { detail })));
   } else if (item.kind === "canvas") {
     tr.setMeta(MAKE_CANVAS, true);
-    paragraphAfter();
-    tr.setSelection(TextSelection.create(tr.doc, pos + 1));
-  } else if (item.kind === "subpage" || item.kind === "fullDatabase") {
-    tr.setMeta(MAKE_SUBPAGE, item.kind === "subpage" ? "page" : "database");
     paragraphAfter();
     tr.setSelection(TextSelection.create(tr.doc, pos + 1));
   } else if (item.kind === "linkPage" || item.kind === "linkedDatabase") {
