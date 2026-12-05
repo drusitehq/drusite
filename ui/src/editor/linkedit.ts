@@ -204,7 +204,9 @@ class LinkEditor {
     this.dom.hidden = true;
     this.address = input("Paste a link or search pages", "Link address or page");
     this.address.spellcheck = false;
+    // An address isn't a word: no capital, no correction (iOS's would change `kub` to `kin`).
     this.address.setAttribute("autocapitalize", "off");
+    this.address.setAttribute("autocorrect", "off");
     this.text = input("Link text", "Link text");
     this.results = div("link-editor-results");
     this.results.setAttribute("role", "listbox");

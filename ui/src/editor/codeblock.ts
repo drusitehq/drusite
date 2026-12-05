@@ -305,6 +305,8 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
         search.placeholder = "Search for a language";
         search.setAttribute("aria-label", "Search for a language");
         search.autocomplete = "off";
+        search.setAttribute("autocapitalize", "off");
+        search.setAttribute("autocorrect", "off");
         const list = document.createElement("div");
         list.className = "code-lang-list";
         list.setAttribute("role", "listbox");
