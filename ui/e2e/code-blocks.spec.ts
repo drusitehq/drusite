@@ -89,3 +89,95 @@ test("Alt+F10 in a code block goes to its toolbar; the arrows move along it, Esc
   await page.keyboard.press("Escape");
   await expect(page.locator(".editor")).toBeFocused();
 });
+
+test("a code block nests in a list item, lined up with its text, and Tab indents the code itself", async ({ page }) => {
+  // Out of the code block, to a list.
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await page.keyboard.type("1. Test 1");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Test 2");
+  await page.keyboard.press("Enter");
+  // In a list item, ``` makes a code block at the item's level; Tab, while it's empty, nests it.
+  await page.keyboard.type("``` ");
+  const code = page.locator(".editor pre.block-code").nth(1);
+  await expect(code).toHaveAttribute("data-indent", "1");
+  await page.keyboard.press("Tab");
+  await expect(code).toHaveAttribute("data-indent", "2");
+  const item = page.locator(".editor .block-numbered", { hasText: "Test 2" });
+  // A nested numbered list is lettered, as in Notion.
+  await expect(item).toHaveAttribute("data-number", "a.");
+  const textLeft = await item.evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
+  const codeLeft = await code.evaluate((el) => el.getBoundingClientRect().left);
+  expect(Math.abs(codeLeft - textLeft)).toBeLessThan(2);
+  // Now Tab indents the code, not the block.
+  await page.keyboard.type("if a:");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("b()");
+  await expect(code).toHaveAttribute("data-indent", "2");
+  await expect(code.locator("code")).toHaveText("if a:\n  b()");
+});
+
+test("the menus highlight the row under the mouse, the same row the arrow keys move and Enter picks", async ({ page }) => {
+  await page.keyboard.type("let a = 1;");
+  const block = page.locator(".editor pre.block-code");
+  await block.hover();
+  await block.locator(".code-lang").click();
+  const menu = page.locator(".code-lang-menu");
+  const active = menu.locator(".menu-item.active");
+  // The current language (Auto-detect) to start with.
+  await expect(active).toHaveCount(1);
+  await expect(active).toContainText("Auto-detect");
+  await menu.getByRole("option", { name: "Go", exact: true }).hover();
+  await expect(active).toHaveCount(1);
+  await expect(active).toHaveText("Go");
+  // The arrows go on from the row the mouse left highlighted; the search keeps the focus.
+  await page.keyboard.press("ArrowDown");
+  await expect(active).toHaveCount(1);
+  const next = (await active.textContent())!;
+  expect(next).not.toBe("Go");
+  await expect(menu.getByRole("textbox")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(block.locator(".code-lang")).toHaveText(next);
+
+  // ⋯ and Turn into, the same.
+  await block.hover();
+  await block.getByRole("button", { name: "More actions" }).click();
+  const more = page.locator(".code-more-menu");
+  await more.getByRole("menuitem", { name: "Delete" }).hover();
+  await expect(more.locator(".menu-item.active")).toHaveText("Delete");
+  await more.getByRole("menuitem", { name: "Turn into" }).hover();
+  await expect(more.locator(".menu-item.active")).toHaveCount(1);
+  await expect(more.locator(".menu-item.active")).toHaveText("Turn into");
+  await more.getByRole("menuitem", { name: "Turn into" }).click();
+  const turn = page.getByRole("menu", { name: "Turn into" });
+  await turn.getByRole("menuitemradio", { name: "Quote" }).hover();
+  await expect(turn.locator(".menu-item.active")).toHaveCount(1);
+  await expect(turn.locator(".menu-item.active")).toHaveText("Quote");
+  await page.keyboard.press("ArrowDown");
+  await expect(turn.locator(".menu-item.active")).toHaveCount(1);
+  await expect(turn.locator(".menu-item.active")).not.toHaveText("Quote");
+});
+
+test("the toolbar's buttons have hints on hover, and Copy says Copied", async ({ page, context, browserName }) => {
+  if (browserName === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.keyboard.type("echo hi");
+  const block = page.locator(".editor pre.block-code");
+  await block.hover();
+  const hint = page.getByRole("tooltip");
+  await block.getByRole("button", { name: "Copy code" }).hover();
+  await expect(hint).toHaveText("Copy code");
+  // Straight on to the next button: its hint at once.
+  await block.getByRole("button", { name: "Wrap lines" }).hover();
+  await expect(hint).toHaveText("Wrap lines");
+  await block.getByRole("button", { name: "More actions" }).hover();
+  await expect(hint).toHaveText("More actions");
+  await block.getByRole("button", { name: "Copy code" }).hover();
+  await block.getByRole("button", { name: "Copy code" }).click();
+  await expect(hint).toHaveText("Copied");
+  // No browser tooltip on top of it.
+  await expect(block.locator("button[title]")).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await expect(hint).toBeHidden();
+});

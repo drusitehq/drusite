@@ -665,8 +665,11 @@
   font: inherit;
 }
 
-.turn-into-menu .menu-item:focus-visible {
+.turn-into-menu .menu-item.active {
   background: var(--bg-hover);
+}
+
+.turn-into-menu .menu-item:focus-visible {
   outline: none;
 }
 
@@ -832,4 +835,53 @@
 
 .page-preview-empty {
   color: var(--text-3);
+}
+
+/* Hints on icon buttons (lib/ui/hint.ts): a small dark label, and its shortcut, as in Notion. */
+.button-hint {
+  position: fixed;
+  z-index: var(--z-toast);
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  max-width: 260px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--hint-bg, #1f1f1f);
+  color: #fff;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.18), inset 0 0 0 1px var(--hint-edge, transparent);
+  font: var(--weight-medium) var(--text-xs) / 1.35 var(--font-default);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: fade-in var(--dur-fast) var(--ease-out);
+}
+
+.button-hint-keys {
+  color: rgb(255 255 255 / 0.55);
+}
+
+.menu-empty {
+  padding: var(--space-2);
+  color: var(--text-2);
+}
+
+/* Menus with one highlighted row that follows the mouse and the arrow keys: a resting mouse
+   doesn't tint a second row once the keys move the highlight away from it. */
+.slash-menu .menu-item:hover:not(.active),
+.mention-menu .menu-item:hover:not(.active),
+.link-editor-results .menu-item:hover:not(.active) {
+  background: none;
+}
+
+/* On a dark page a near-black hint would vanish: lighter, with an edge, as Notion's dark theme. */
+:root[data-theme="dark"] {
+  --hint-bg: #3b3a41;
+  --hint-edge: rgb(255 255 255 / 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --hint-bg: #3b3a41;
+    --hint-edge: rgb(255 255 255 / 0.08);
+  }
 }

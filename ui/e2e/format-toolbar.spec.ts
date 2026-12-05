@@ -31,6 +31,10 @@ test.describe("with a mouse and a keyboard", () => {
     await expect(toolbar).toBeVisible();
     const bold = toolbar.getByRole("button", { name: "Bold" });
     await expect(bold).toHaveAttribute("aria-pressed", "false");
+    // A hint with its shortcut, as in Notion, and no browser tooltip.
+    await bold.hover();
+    await expect(page.getByRole("tooltip")).toHaveText(/^Bold(⌘|Ctrl\+)B$/);
+    await expect(toolbar.locator("button[title]")).toHaveCount(0);
     await bold.click();
     await expect(bold).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator(".editor strong")).not.toHaveCount(0);

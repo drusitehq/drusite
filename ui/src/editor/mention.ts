@@ -211,6 +211,20 @@ class PickerView {
       const row = (e.target as Element).closest<HTMLElement>("[data-index]");
       if (row) pick(this.view, Number(row.dataset.index), this.people(), this.current());
     });
+    // The highlight follows the mouse, as in the `/` menu: the row under it is the one Enter picks.
+    // Not when the rows scroll under a still pointer, and not for a finger (a tap picks).
+    let pointer = "";
+    this.dom.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch") return;
+      const at = `${e.clientX},${e.clientY}`;
+      if (at === pointer) return;
+      pointer = at;
+      const row = (e.target as Element).closest<HTMLElement>("[data-index]");
+      const s = key.getState(this.view.state);
+      if (!row || !s || s.from === null) return;
+      const i = Number(row.dataset.index);
+      if (s.index !== i) this.view.dispatch(this.view.state.tr.setMeta(key, { ...s, index: i }));
+    });
     document.body.append(this.dom);
     this.onBlur = () => {
       if (!this.pressed) this.hide();
