@@ -615,8 +615,8 @@ async fn an_agent_connects_reads_writes_and_the_person_undoes_it() {
     assert_eq!(list[0]["summary"], "Took a page off the web", "{list}");
     assert_eq!(list[1]["summary"], "Published a page to the web", "{list}");
 
-    // A subpage the agent makes shows in its parent's text, on the Mac and to agents, as one
-    // made in the app does.
+    // A subpage the agent makes is under its parent, and adds nothing to the parent's text, as
+    // one made in the app does.
     let (said, err) = writer
         .tool(
             "create_page",
@@ -631,18 +631,18 @@ async fn an_agent_connects_reads_writes_and_the_person_undoes_it() {
         .trim_end_matches(").")
         .parse()
         .unwrap();
-    until("the Mac getting the subpage's block", || {
-        mac.kinds(page)
-            .contains(&drusite_model::BlockKind::Page { page: sub })
-    })
-    .await;
+    let (md, err) = writer
+        .tool("read_page", json!({ "page": sub.to_string() }))
+        .await;
+    assert!(!err && md.contains("Shopping list"), "{md}");
     let (md, err) = writer
         .tool("read_page", json!({ "page": page.to_string() }))
         .await;
     assert!(!err, "{md}");
+    assert!(!md.contains(&format!("drusite:page/{sub}")), "{md}");
     assert!(
-        md.contains(&format!("![Shopping list](<drusite:page/{sub}>) ^")),
-        "{md}"
+        !mac.kinds(page)
+            .contains(&drusite_model::BlockKind::Page { page: sub })
     );
 
     // Tokens stay where they belong: the agent's can't use the app's API, and the app's can't

@@ -66,7 +66,7 @@ test("a click opens a web link; hovering shows its address, Copy, Edit and Remov
   await expect(page.locator(".editor")).toBeVisible();
 });
 
-test("the popover's address opens it, Edit changes it in place, and Remove keeps the text", async ({ page }) => {
+test("with the cursor in a link, the popover's address opens it", async ({ page }) => {
   // The cursor in the link, by the keyboard: the popover shows for it too.
   await lineKey(page, "end");
   for (let i = 0; i < 9; i++) await page.keyboard.press("ArrowLeft");
@@ -74,9 +74,16 @@ test("the popover's address opens it, Edit changes it in place, and Remove keeps
   await expect(popover).toBeVisible();
   const popup = page.waitForEvent("popup");
   await popover.getByRole("button", { name: /^Open / }).click();
-  await (await popup).waitForLoadState();
+  const opened = await popup;
+  await opened.waitForLoadState();
+  expect(opened.url()).toBe(DOCS);
   await expect(page.locator(".editor")).toBeFocused();
+});
 
+test("Edit changes a link in place, and Remove keeps the text", async ({ page }) => {
+  await lineKey(page, "end");
+  for (let i = 0; i < 9; i++) await page.keyboard.press("ArrowLeft");
+  const popover = page.getByRole("group", { name: "Link" });
   await popover.getByRole("button", { name: "Edit link" }).click();
   const form = page.getByRole("dialog", { name: "Link" });
   await expect(form.getByLabel("Link address or page")).toBeFocused();
