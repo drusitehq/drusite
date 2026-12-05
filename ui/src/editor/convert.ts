@@ -130,7 +130,7 @@ export function sameKind(a: BlockKind, b: BlockKind): boolean {
     case "todo":
       return b.type === "todo" && a.checked === b.checked;
     case "code":
-      return b.type === "code" && a.language === b.language;
+      return b.type === "code" && a.language === b.language && !!a.wrap === !!b.wrap;
     case "callout":
       return b.type === "callout" && a.icon === b.icon;
     case "query":

@@ -172,7 +172,7 @@ fn kind() -> impl Strategy<Value = BlockKind> {
         2 => any::<bool>().prop_map(|checked| BlockKind::Todo { checked }),
         1 => Just(BlockKind::Quote),
         1 => prop_oneof![Just(""), Just("rust"), Just("js x")]
-            .prop_map(|l| BlockKind::Code { language: l.to_owned() }),
+            .prop_map(|l| BlockKind::Code { language: l.to_owned(), wrap: false }),
         1 => Just(BlockKind::Divider),
         1 => prop_oneof![Just("💡"), Just("⚠️"), Just("🦀"), Just("")]
             .prop_map(|i| BlockKind::Callout { icon: i.to_owned() }),
@@ -423,7 +423,8 @@ fn hand_written_obsidian_reads() {
     assert_eq!(
         b[8].kind,
         BlockKind::Code {
-            language: "table".into()
+            language: "table".into(),
+            wrap: false,
         }
     );
     assert!(b[8].text().starts_with("| a | b |"));

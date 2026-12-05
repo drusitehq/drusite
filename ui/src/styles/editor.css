@@ -187,6 +187,204 @@
   font-size: inherit;
 }
 
+/* ---- Code blocks (editor/codeblock.ts): a toolbar at the top right, and highlighting ---- */
+.editor pre.block-code {
+  position: relative;
+  white-space: pre;
+}
+
+.editor pre.block-code.code-wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.editor pre.block-code > code {
+  display: block;
+  min-height: 1.6em;
+}
+
+.code-toolbar {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / 0.12));
+  font: var(--text-sm) / 1 var(--font-default);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out);
+  user-select: none;
+}
+
+/* On hover, while the cursor is in the block, or with the focus in the toolbar. */
+.editor pre.block-code:hover > .code-toolbar,
+.editor pre.block-code.code-current > .code-toolbar,
+.editor pre.block-code.code-focus > .code-toolbar,
+.code-toolbar:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.code-lang {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-xs, 4px);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.code-tool {
+  width: 26px;
+  height: 26px;
+  color: var(--text-2);
+}
+
+.code-lang:hover,
+.code-lang:focus-visible,
+.code-tool:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.code-tool.on {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+@media (pointer: coarse) {
+  .code-lang,
+  .code-tool {
+    height: 36px;
+  }
+
+  .code-tool {
+    width: 36px;
+  }
+}
+
+.code-lang-menu,
+.code-more-menu {
+  min-width: 200px;
+  animation: fade-in var(--dur-fast) var(--ease-out);
+}
+
+.code-lang-menu .input {
+  width: 100%;
+  margin-bottom: var(--space-1);
+}
+
+@media (pointer: coarse) {
+  .code-lang-menu .input {
+    font-size: 16px;
+  }
+}
+
+.code-lang-list {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.code-lang-menu .menu-item,
+.code-more-menu .menu-item {
+  border: 0;
+  background: none;
+  font: inherit;
+}
+
+.code-lang-menu .menu-item:focus-visible,
+.code-more-menu .menu-item:focus-visible {
+  background: var(--bg-hover);
+  outline: none;
+}
+
+.editor pre .hljs-keyword,
+.editor pre .hljs-selector-tag,
+.editor pre .hljs-built_in,
+.editor pre .hljs-literal,
+.editor pre .hljs-doctag {
+  color: var(--syn-keyword);
+}
+
+.editor pre .hljs-string,
+.editor pre .hljs-regexp,
+.editor pre .hljs-symbol,
+.editor pre .hljs-template-variable,
+.editor pre .hljs-char.escape_ {
+  color: var(--syn-string);
+}
+
+.editor pre .hljs-number,
+.editor pre .hljs-variable,
+.editor pre .hljs-variable.language_,
+.editor pre .hljs-operator,
+.editor pre .hljs-selector-attr,
+.editor pre .hljs-selector-class,
+.editor pre .hljs-selector-id {
+  color: var(--syn-number);
+}
+
+.editor pre .hljs-comment,
+.editor pre .hljs-quote {
+  color: var(--syn-comment);
+  font-style: italic;
+}
+
+.editor pre .hljs-title,
+.editor pre .hljs-title.function_,
+.editor pre .hljs-section {
+  color: var(--syn-title);
+}
+
+.editor pre .hljs-type,
+.editor pre .hljs-title.class_,
+.editor pre .hljs-params,
+.editor pre .hljs-property {
+  color: var(--syn-type);
+}
+
+.editor pre .hljs-attr,
+.editor pre .hljs-attribute,
+.editor pre .hljs-name,
+.editor pre .hljs-tag {
+  color: var(--syn-attr);
+}
+
+.editor pre .hljs-meta,
+.editor pre .hljs-meta .hljs-keyword,
+.editor pre .hljs-link {
+  color: var(--syn-meta);
+}
+
+.editor pre .hljs-deletion {
+  color: var(--syn-deleted);
+  background: var(--syn-deleted-bg);
+}
+
+.editor pre .hljs-addition {
+  color: var(--syn-added);
+  background: var(--syn-added-bg);
+}
+
+.editor pre .hljs-emphasis {
+  font-style: italic;
+}
+
+.editor pre .hljs-strong {
+  font-weight: var(--weight-semibold);
+}
+
 .editor :not(pre) > code {
   background: var(--bg-subtle);
   box-shadow: inset 0 0 0 1px var(--border);

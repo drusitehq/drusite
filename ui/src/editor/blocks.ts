@@ -15,6 +15,7 @@ import { databaseView } from "./database.svelte";
 import { pageBlockView } from "./pages";
 import { queryView } from "./query";
 
+import { codeBlockView } from "./codeblock";
 import { attrsOf } from "./convert";
 import { blockDom, blockType, schema } from "./schema";
 
@@ -363,17 +364,18 @@ export function blockView(
   decorations: readonly Decoration[] = [],
 ): NodeView {
   const kind = attrsOf(node).kind;
+  if (kind.type === "code") return codeBlockView(node, view, getPos, decorations);
   if (!CUSTOM.has(kind.type)) {
     // Plain blocks: just the schema's DOM, with attributes kept up to date.
     const spec = blockDom(node) as [string, Record<string, string>, ...unknown[]];
     const dom = document.createElement(spec[0]);
     for (const [k, v] of Object.entries(spec[1])) dom.setAttribute(k, v);
-    const contentDOM = kind.type === "code" ? dom.appendChild(document.createElement("code")) : dom;
+    const contentDOM = dom;
     return {
       dom,
       contentDOM,
       update(next) {
-        if (next.type !== node.type || CUSTOM.has(attrsOf(next).kind.type)) return false;
+        if (next.type !== node.type || CUSTOM.has(attrsOf(next).kind.type) || attrsOf(next).kind.type === "code") return false;
         // A different element (heading level, code, quote) means a fresh view.
         const fresh = blockDom(next) as [string, Record<string, string>];
         if (fresh[0].toUpperCase() !== dom.tagName) return false;

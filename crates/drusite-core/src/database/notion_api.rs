@@ -365,12 +365,14 @@ impl Client {
                 "code" => push(
                     block(BlockKind::Code {
                         language: body["language"].as_str().unwrap_or_default().to_owned(),
+                        wrap: false,
                     }),
                     vec![Span::plain(plain(&body["rich_text"]))],
                 ),
                 "equation" => push(
                     block(BlockKind::Code {
                         language: "latex".into(),
+                        wrap: false,
                     }),
                     vec![Span::plain(body["expression"].as_str().unwrap_or_default())],
                 ),
@@ -466,6 +468,7 @@ impl Client {
                     push(
                         block(BlockKind::Code {
                             language: "table".into(),
+                            wrap: false,
                         }),
                         vec![Span::plain(md.join("\n"))],
                     );

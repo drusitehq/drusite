@@ -332,7 +332,6 @@ fn a_block_turns_into_a_page_with_what_is_nested_under_it() {
     assert_eq!(inside[0].kind, BlockKind::Bulleted);
     assert_eq!(inside[0].indent, 0);
     assert_eq!(inside[0].text(), "Milk");
-
 }
 
 #[test]

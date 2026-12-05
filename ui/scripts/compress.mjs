@@ -22,8 +22,11 @@ const BUDGET = {
    *  formatting as it's typed between them (editor/pairs.ts) with its Settings → Editor switch,
    *  about 3 kB: it's the editor's, so it loads with it. Raised from 203 000 for pages in pages
    *  (editor/pages.ts, mention.ts, names.ts: page blocks, @ mentions, previews) and backlinks
-   *  (lib/page/Backlinks.svelte), about 3.5 kB: what a page shows, so it loads with the editor. */
-  js: 208_000,
+   *  (lib/page/Backlinks.svelte), about 3.5 kB: what a page shows, so it loads with the editor.
+   *  Raised from 208 000 for the formatting toolbar over a selection, the link form and popover,
+   *  and code blocks' toolbar (editor/selection-toolbar.ts, linkedit.ts, links.ts, codeblock.ts),
+   *  about 6 kB: they're the editor's, so they load with it. */
+  js: 214_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
@@ -36,6 +39,9 @@ const BUDGET = {
   calendars: 8_000,
   /** Settings → Appearance → Fonts (lib/Fonts.svelte), loaded only when Appearance opens. */
   fonts: 4_000,
+  /** Code blocks' highlighting (editor/highlight.ts, highlight.js and its languages), loaded
+   *  when a page first shows a code block. */
+  highlight: 33_000,
 };
 
 /** The chunks that are the canvas's, by the module each is named after. */
@@ -63,7 +69,10 @@ const CALENDARS = /^(calendars|Agenda|Calendars)-[\w-]+\.js$/;
 /** The Fonts settings screen, a chunk of its own. */
 const FONTS = /^Fonts-[\w-]+\.js$/;
 
-const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0, fonts: 0 };
+/** Code blocks' highlighting, a chunk of its own. */
+const HIGHLIGHT = /^highlight-[\w-]+\.js$/;
+
+const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0, fonts: 0, highlight: 0 };
 for (const path of files(root)) {
   if (/\.(br|gz)$/.test(path)) continue;
   if (!/\.(js|css|wasm|html|svg|json)$/.test(path)) continue;
@@ -78,6 +87,7 @@ for (const path of files(root)) {
   else if (PICKERS.test(path.split("/").pop())) sizes.pickers += br.length;
   else if (CALENDARS.test(path.split("/").pop())) sizes.calendars += br.length;
   else if (FONTS.test(path.split("/").pop())) sizes.fonts += br.length;
+  else if (HIGHLIGHT.test(path.split("/").pop())) sizes.highlight += br.length;
   else if (path.endsWith(".js")) sizes.js += br.length;
 }
 

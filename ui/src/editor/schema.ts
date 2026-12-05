@@ -60,7 +60,7 @@ function listItemAttrs(li: HTMLElement): BlockAttrs {
 export function blockDom(node: Node): DOMOutputSpec {
   const { id, kind, indent } = node.attrs as BlockAttrs;
   const attrs: Record<string, string> = {
-    class: `block block-${kind.type}`,
+    class: `block block-${kind.type}${kind.type === "code" && kind.wrap ? " code-wrap" : ""}`,
     "data-kind": JSON.stringify(kind),
     "data-indent": String(indent),
   };

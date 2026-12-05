@@ -320,6 +320,7 @@ async fn world(overrides: &[(&str, &str)]) -> Option<World> {
             (
                 BlockKind::Code {
                     language: "rust".into(),
+                    wrap: false,
                 },
                 0,
                 "fn main() {}",

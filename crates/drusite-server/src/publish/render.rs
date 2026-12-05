@@ -313,7 +313,7 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
             children(out, &n.children, links, depth);
             out.push_str("</blockquote>");
         }
-        BlockKind::Code { language } => {
+        BlockKind::Code { language, .. } => {
             let code = b.text();
             let lang = language.trim();
             out.push_str("<figure class=\"code\">");

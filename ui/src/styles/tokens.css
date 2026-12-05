@@ -133,6 +133,19 @@
   --warning: #c98a12;
 
   --code-text: #c0392b;
+  /* Code blocks' highlighting (editor/codeblock.ts): GitHub's colours, which read well on --bg-subtle. */
+  --syn-keyword: #cf222e;
+  --syn-string: #0a3069;
+  --syn-number: #0550ae;
+  --syn-comment: #6e7781;
+  --syn-title: #8250df;
+  --syn-type: #953800;
+  --syn-attr: #116329;
+  --syn-meta: #0550ae;
+  --syn-deleted: #82071e;
+  --syn-deleted-bg: #ffebe9;
+  --syn-added: #116329;
+  --syn-added-bg: #dafbe1;
   --selection: rgb(109 69 224 / 0.18);
 
   --mood-1: #d9534f;
@@ -205,6 +218,18 @@
   --warning: #d9a23a;
 
   --code-text: #ec7b72;
+  --syn-keyword: #ff7b72;
+  --syn-string: #a5d6ff;
+  --syn-number: #79c0ff;
+  --syn-comment: #8b949e;
+  --syn-title: #d2a8ff;
+  --syn-type: #ffa657;
+  --syn-attr: #7ee787;
+  --syn-meta: #79c0ff;
+  --syn-deleted: #ffdcd7;
+  --syn-deleted-bg: #67060c;
+  --syn-added: #aff5b4;
+  --syn-added-bg: #033a16;
   --selection: rgb(143 108 245 / 0.32);
 
   --mood-1: #c8645f;
@@ -268,6 +293,18 @@
     --success: #49b27c;
     --warning: #d9a23a;
     --code-text: #ec7b72;
+    --syn-keyword: #ff7b72;
+    --syn-string: #a5d6ff;
+    --syn-number: #79c0ff;
+    --syn-comment: #8b949e;
+    --syn-title: #d2a8ff;
+    --syn-type: #ffa657;
+    --syn-attr: #7ee787;
+    --syn-meta: #79c0ff;
+    --syn-deleted: #ffdcd7;
+    --syn-deleted-bg: #67060c;
+    --syn-added: #aff5b4;
+    --syn-added-bg: #033a16;
     --selection: rgb(143 108 245 / 0.32);
     --mood-1: #c8645f;
     --mood-2: #cf8a52;
