@@ -309,6 +309,7 @@ fn front_of(
     id: PageId,
     title: &str,
     kind: PageKind,
+    template: bool,
     props: &[Property],
     path: &str,
 ) -> Frontmatter {
@@ -321,6 +322,7 @@ fn front_of(
         id: Some(id),
         kind,
         title: (stem != title).then(|| title.to_owned()),
+        template,
         properties: props.to_vec(),
         extra: String::new(),
     }
@@ -647,6 +649,10 @@ impl Core {
                     self.workspace.set_property(page.id(), &p.name, None)?;
                 }
             }
+            // A page that can't be a template (a database's file) stays an ordinary one.
+            if md.front.template {
+                let _ = self.workspace.set_template(page.id(), true);
+            }
             self.changed(*page.id().as_uuid());
             return Ok((page.id(), true));
         };
@@ -715,6 +721,14 @@ impl Core {
             {
                 self.workspace.set_property(id, &p.name, None)?;
             }
+        }
+        // Marked or unmarked as a template in the file.
+        let base_template = match &base_front {
+            Some(f) => f.template,
+            None => self.workspace.is_template(id)?,
+        };
+        if md.front.template != base_template {
+            let _ = self.workspace.set_template(id, md.front.template);
         }
 
         // The text. A canvas's file is its text to read, never written back: where a note sits
@@ -851,7 +865,15 @@ impl Core {
         let mut fronts = HashMap::new();
         for node in &nodes {
             let path = &paths[&node.id];
-            let mut front = front_of(node.id, &node.title, node.kind, &node.properties, path);
+            let template = self.workspace.node_is_template(node);
+            let mut front = front_of(
+                node.id,
+                &node.title,
+                node.kind,
+                template,
+                &node.properties,
+                path,
+            );
             // A row's values, and a database's schema (see database::markdown).
             let (values, extra) = self.database_front(node.id, &dbs);
             front.properties.extend(values);

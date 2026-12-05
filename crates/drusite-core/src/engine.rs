@@ -136,6 +136,9 @@ impl Core {
         core.own_peer(&doc, peer);
         core.purge_trash(crate::trash::now_ms())
             .map_err(|e| Error::Corrupt(format!("emptying old trash: {}", e.message)))?;
+        core.mark_journal_template().map_err(|e| {
+            Error::Corrupt(format!("marking the journal's template: {}", e.message))
+        })?;
         Ok(core)
     }
 
@@ -521,6 +524,11 @@ impl Core {
                 self.save_workspace()?;
                 Ok(Response::Done)
             }
+            Command::SetPageTemplate { page, template } => {
+                self.workspace.set_template(page, template)?;
+                self.save_workspace()?;
+                Ok(Response::Done)
+            }
             Command::SetProperty { page, name, value } => {
                 self.set_page_property(page, &name, value.as_ref())?;
                 Ok(Response::Done)
@@ -868,6 +876,7 @@ impl Core {
             .pages()?
             .into_iter()
             .map(|n| PageInfo {
+                template: n.template && self.workspace.node_is_template(&n),
                 section: self.section_of(n.id, &access),
                 published: shared.contains(&n.id),
                 id: n.id,
@@ -885,7 +894,7 @@ impl Core {
         self.entry_properties(&mut pages)?;
         for page in pages
             .iter_mut()
-            .filter(|p| p.kind == drusite_model::PageKind::Journal)
+            .filter(|p| p.kind == drusite_model::PageKind::Journal && !p.template)
         {
             page.day = page
                 .properties

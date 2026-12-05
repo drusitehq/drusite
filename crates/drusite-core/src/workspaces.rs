@@ -220,6 +220,7 @@ impl Core {
             workspace: self.workspace.id(),
         });
         self.announce_workspace()?;
+        self.mark_journal_template()?;
         (self.events)(Event::WorkspacesChanged {
             workspaces: self.list_workspaces()?,
         });

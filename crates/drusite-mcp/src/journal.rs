@@ -6,6 +6,7 @@
 use drusite_crdt::merge::{self, Wanted};
 use drusite_crdt::{SettingValue, Workspace};
 use drusite_model::database::{DateTime, DateValue, Value};
+use drusite_model::journal::JOURNAL_PARENT_SETTING;
 use drusite_model::journal::{DATE, DATE_COLUMN};
 use drusite_model::{BlockKind, Day, PageId, PageKind, Property, PropertyValue};
 use schemars::JsonSchema;
@@ -95,7 +96,7 @@ impl<N: Notes> Tools<'_, N> {
         }
 
         // No entry for the day yet: made as the app makes one.
-        let parent = setting(&ws, "journal.parent")
+        let parent = setting(&ws, JOURNAL_PARENT_SETTING)
             .filter(|p| ws.all_pages().contains(p) && !ws.is_trashed(*p).unwrap_or(true));
         let Some(parent) = parent else {
             return Err(ToolError::Invalid(
@@ -104,8 +105,16 @@ impl<N: Notes> Tools<'_, N> {
             ));
         };
         let ws_before = ws.version();
+        // Only a page marked as a template counts (drusite_crdt's templates).
+        let template = ws.journal_template()?;
         let mut page = if ws.is_database(parent) {
             let page = ws.create_page_of(Some(parent), &day.title(), PageKind::Journal, &[])?;
+            // A template that's a row of the journal's database gives its values too.
+            if let Some(t) = template {
+                for (prop, value) in ws.template_values(t, parent)? {
+                    ws.set_value(page.id(), &prop, Some(&value))?;
+                }
+            }
             ws.set_value(
                 page.id(),
                 DATE_COLUMN,
@@ -127,15 +136,16 @@ impl<N: Notes> Tools<'_, N> {
             )?
         };
         let id = page.id();
-        if let Some(template) =
-            setting(&ws, "journal.template").filter(|t| ws.all_pages().contains(t))
-        {
+        if let Some(template) = template {
             let blocks = self
                 .notes
                 .page(self.agent, info.id, template)
                 .await?
                 .blocks()?;
             page.fill_from(&blocks, |t| fill_in(t, day))?;
+            let (icon, cover) = (ws.icon(template)?, ws.cover(template)?);
+            ws.set_icon(id, icon.as_ref())?;
+            ws.set_cover(id, cover.as_ref())?;
         }
         let blocks = page.blocks()?;
         let read = markdown::read(&a.markdown, &blocks);

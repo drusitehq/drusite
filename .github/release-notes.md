@@ -1,21 +1,21 @@
-## 1.4.1
+## 1.4.2
 
-**Agents on this computer** are listed with a **Connect an agent…** button, as AI providers are;
-the form to connect one opens only from it, and closes once the agent is connected or on Cancel.
+**Templates.** Any page, or a row of any database, can be marked as a template: **Use as template**
+in its "⋯" menu, and a **Template** badge shows by its title. A Templates database whose rows are
+your templates works.
 
-**Installed fonts** are listed one row per family, such as *SF Pro Text · 16 styles · 34 MB*, that
-opens into its files, each with Remove, and **Remove family…**. **Install a font…** sits by the
-heading, and a filter shows once there are six families or more.
+**Settings → Journal → New entries start from** lists only templates, named with where they are,
+such as *Templates / Daily*, and says how to mark one when there are none. A new entry copies the
+template's content, icon and cover. A template that's a row of the Journal database gives the entry
+its values too, and isn't an entry itself: it's not on the calendar, in Journals or in Today. A
+template picked in an earlier version is marked as one when the app first opens, so nothing
+changes.
 
-**Fixed:**
-- On iPhone, the `@` menu keeps the line being typed above the keyboard's bar, and shows page titles whole.
-- Page titles and descriptions wrap at any width instead of being cut off, on narrow tablets and the iPhone Duo too.
-- On Android, Settings and the editor stay below the status bar when the keyboard opens, and the formatting bar shows above the keyboard again.
-- On iPhone, the top bar and Settings stay in view when the keyboard opens near the bottom of the screen.
-- The top bar's "⋯" keeps clear of the status bar's icons on the iPhone Duo, on both screens.
-- On Android 17 and later, an AI provider on your own network (`http://10.0.2.2`, a server at home) works: Drusite asks for the local network permission it needs, instead of timing out.
+Agents can mark templates with `set_page_template`, and `read_page` shows `drusite-template: true`,
+as the Markdown folder's frontmatter does.
 
-**Servers:** no migration.
+**Servers:** no migration. The mark syncs like a page's icon, so an older server carries it; update
+the server for agents to mark templates and to follow these rules.
 
 | | |
 |---|---|

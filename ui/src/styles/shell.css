@@ -501,6 +501,12 @@ button.crumb:hover {
   flex: none;
 }
 
+/* The open page is a template (⋯ → Use as template). */
+.topbar-template {
+  flex: none;
+  margin-left: var(--space-1);
+}
+
 .topbar-sync {
   display: flex;
   align-items: center;

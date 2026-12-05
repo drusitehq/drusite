@@ -253,6 +253,14 @@ pub const TOOLS: &[ToolSpec] = &[
         schema: schema::<crate::pages::SetPageDescription>,
     },
     ToolSpec {
+        name: "set_page_template",
+        title: "Mark a page as a template",
+        description: "Marks a page or a database's row as a template, which new journal entries can start from (the person picks which in Settings → Journal), or takes the mark away (`template: false`). read_page shows `drusite-template: true` on one. A template in the journal's database isn't a journal entry.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::pages::SetPageTemplate>,
+    },
+    ToolSpec {
         name: "insert_blocks",
         title: "Insert blocks into a page",
         description: "Adds Markdown to a page at a place: after a block (by its reference from read_page), at the start, or at the end. Nothing already there changes.",
@@ -522,6 +530,7 @@ pub async fn call<N: Notes>(
         "set_page_icon" => tools.set_page_icon(args(arguments)?).await,
         "set_page_cover" => tools.set_page_cover(args(arguments)?).await,
         "set_page_description" => tools.set_page_description(args(arguments)?).await,
+        "set_page_template" => tools.set_page_template(args(arguments)?).await,
         "insert_blocks" => tools.insert_blocks(args(arguments)?).await,
         "replace_blocks" => tools.replace_blocks(args(arguments)?).await,
         "replace_section" => tools.replace_section(args(arguments)?).await,
@@ -805,6 +814,7 @@ impl<N: Notes> Tools<'_, N> {
             let kind = match n.kind {
                 PageKind::Database => ", database",
                 PageKind::Canvas => ", canvas",
+                _ if ws.node_is_template(n) => ", template",
                 _ => "",
             };
             out.push_str(&format!(

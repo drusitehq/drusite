@@ -69,3 +69,8 @@ read back.
 
 The database's own file carries its schema and views as a `drusite-schema` block, for reading.
 Change the schema in the app or through an agent.
+
+## Templates
+
+A page or row marked as a [template](journal.md#templates) has `drusite-template: true` in its
+frontmatter. Adding that line to a file marks its page, and taking it out takes the mark off.

@@ -190,6 +190,8 @@
   const isDatabase = info?.kind === "database";
   // A day not written in yet is a row too when its entry will be one: the journal is a database,
   // or there's no journal yet (the first entry makes one). Its columns show once it's made.
+  /** A journal entry: a template in the journal's database isn't one. */
+  const entry = $derived(info?.kind === "journal" && !info.template);
   const isRow = $derived(
     id === null
       ? !info?.parent || pages.find((p) => p.id === info?.parent)?.kind === "database"
@@ -280,7 +282,7 @@
   });
 </script>
 
-<article class="page" class:journal-page={info?.kind === "journal"} class:database-page={isDatabase} class:has-cover={!!info?.cover}>
+<article class="page" class:journal-page={entry} class:database-page={isDatabase} class:has-cover={!!info?.cover}>
   <PageHeader {client} {info} {describing} ondescribe={() => (describing = true)} {onerror} />
   <textarea
     bind:this={titleInput}
@@ -302,12 +304,13 @@
     <Backlinks {client} page={id} {pages} {onselect} />
   {/if}
   {#if isRow}
-    {#if info?.kind === "journal"}
+    {#if entry}
       <!-- A journal entry in the journal's database: its date and mood, then the other columns. -->
-      <Properties {client} page={info} {onerror} {ensure} headOnly />
+      <Properties {client} page={info!} {onerror} {ensure} headOnly />
     {/if}
     {#if id !== null}
-      <RowProperties {client} page={id} {pages} onopen={onselect} {onerror} hide={info?.kind === "journal" ? ["date", "mood"] : []} />
+      <!-- A template in the journal's database is no entry: all its columns, as any row's. -->
+      <RowProperties {client} page={id} {pages} onopen={onselect} {onerror} hide={entry ? ["date", "mood"] : []} />
     {/if}
   {:else if info && !isDatabase}
     <Properties {client} page={info} {onerror} {ensure} />

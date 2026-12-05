@@ -2,9 +2,9 @@
 
 // Settings and the journal. A switch's description says what it does and where it applies, never
 // whether it's on (the switch shows that), so it reads the same either way. New journal entries
-// start from an empty page or an ordinary page, named with the pages it's inside, never the
-// journal page or an entry. The sidebar's "Journals" isn't drawn like the "Journal" page in the
-// tree.
+// start from an empty page or a template (a page marked from its ⋯ menu), named with the pages
+// it's inside, never the journal page or an entry. The sidebar's "Journals" isn't drawn like the
+// "Journal" page in the tree.
 
 import { type Locator, type Page, expect, test } from "@playwright/test";
 
@@ -62,10 +62,16 @@ async function templateOptions(page: Page, sheet: Locator): Promise<string[]> {
   return options.map((o) => o.trim());
 }
 
-test("new entries start from an empty page or an ordinary one, never the journal or an entry", async ({ page }) => {
+/** The open page's ⋯ menu item, chosen. */
+async function pageAction(page: Page, name: string) {
+  await page.getByRole("button", { name: "Page actions" }).click();
+  await page.getByRole("menuitem", { name }).click();
+}
+
+test("new entries start from an empty page or a template, marked from the page's menu", async ({ page }) => {
   await openApp(page);
   await page.getByLabel("Page title").fill("Templates");
-  // A page inside it, and a journal entry (which makes the Journal page).
+  // A page inside it, and a journal entry (which makes the Journal).
   await page.getByRole("treeitem", { name: "Templates" }).hover();
   await makePage(page, page.getByRole("treeitem", { name: "Templates" }).getByRole("button", { name: "Add a page inside" }));
   await page.getByLabel("Page title").fill("Daily");
@@ -76,27 +82,62 @@ test("new entries start from an empty page or an ordinary one, never the journal
   await page.getByRole("radio", { name: "Okay" }).click();
   await expect(page.getByRole("radio", { name: "Okay" })).toHaveAttribute("aria-checked", "true");
 
-  const sheet = await openSettings(page, "Journal");
+  // No templates yet: only an empty page, and a hint saying how to make one.
+  let sheet = await openSettings(page, "Journal");
   await expect(sheet.getByLabel("New entries start from")).toHaveText("Empty page");
-  const options = await templateOptions(page, sheet);
-  expect(options).toEqual(["Empty page", "Templates", "Templates / Daily"]);
+  expect(await templateOptions(page, sheet)).toEqual(["Empty page"]);
+  await expect(sheet.getByText("choose ⋯ → Use as template")).toBeVisible();
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toBeHidden();
 
+  // The Journal (a database) has no "Use as template"; a page does, and then shows a Template badge.
+  await page.getByRole("treeitem", { name: "Journal" }).click();
+  await expect(page.getByLabel("Page title")).toHaveValue("Journal");
+  await page.getByRole("button", { name: "Page actions" }).click();
+  await expect(page.getByRole("menuitem", { name: "Add a page inside" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Use as template" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("treeitem", { name: "Daily" }).click();
+  await expect(page.getByLabel("Page title")).toHaveValue("Daily");
+  const badge = page.getByRole("banner").getByText("Template", { exact: true });
+  await expect(badge).toHaveCount(0);
+  await pageAction(page, "Use as template");
+  await expect(badge).toBeVisible();
+
+  sheet = await openSettings(page, "Journal");
+  expect(await templateOptions(page, sheet)).toEqual(["Empty page", "Templates / Daily"]);
+  await expect(sheet.getByText("choose ⋯ → Use as template")).toHaveCount(0);
   await sheet.getByLabel("New entries start from").click();
   await page.getByRole("listbox").getByRole("option", { name: "Templates / Daily", exact: true }).click();
   await expect(sheet.getByLabel("New entries start from")).toHaveText("Templates / Daily");
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toBeHidden();
 
-  // The core holds to the same rule: the journal page itself is refused.
+  // The core holds to the same rule: the journal, and a page that isn't marked, are refused.
   const refused = await page.evaluate(async () => {
     const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
-    const journal = (await core.handle({ type: "settings" })) as { settings: { journalParent: string } };
-    try {
-      await core.handle({ type: "setSetting", setting: { type: "journalTemplate", value: journal.settings.journalParent } });
-      return false;
-    } catch {
-      return true;
+    const { settings } = (await core.handle({ type: "settings" })) as { settings: { journalParent: string } };
+    const { pages } = (await core.handle({ type: "listPages" })) as { pages: { id: string; title: string }[] };
+    const unmarked = pages.find((p) => p.title === "Templates")!.id;
+    const out: boolean[] = [];
+    for (const value of [settings.journalParent, unmarked]) {
+      try {
+        await core.handle({ type: "setSetting", setting: { type: "journalTemplate", value } });
+        out.push(false);
+      } catch {
+        out.push(true);
+      }
     }
+    return out;
   });
-  expect(refused).toBe(true);
+  expect(refused).toEqual([true, true]);
+
+  // Taken off, it's no template, and the journal starts from an empty page again.
+  await pageAction(page, "Stop using as template");
+  await expect(badge).toHaveCount(0);
+  sheet = await openSettings(page, "Journal");
+  await expect(sheet.getByLabel("New entries start from")).toHaveText("Empty page");
+  expect(await templateOptions(page, sheet)).toEqual(["Empty page"]);
 });
 
 test("the sidebar's Journals isn't drawn like the Journal page in the tree", async ({ page }) => {

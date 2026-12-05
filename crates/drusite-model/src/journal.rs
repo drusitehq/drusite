@@ -25,6 +25,12 @@ pub const MOOD_COLUMN: &str = "mood";
 pub const ASK_JOURNAL_SETTING: &str = "ask.journal";
 /// The workspace setting naming the page journal entries go under.
 pub const JOURNAL_PARENT_SETTING: &str = "journal.parent";
+/// The workspace setting naming the page new journal entries start from: a page marked as a
+/// template.
+pub const JOURNAL_TEMPLATE_SETTING: &str = "journal.template";
+/// The workspace setting noting that the journal's template, chosen before pages could be marked
+/// as templates, has been marked as one: done once per workspace, whichever device does it.
+pub const TEMPLATE_MARKED_SETTING: &str = "journal.templateMarked";
 
 /// What a page is for.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]

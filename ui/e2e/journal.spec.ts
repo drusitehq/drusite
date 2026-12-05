@@ -34,6 +34,13 @@ async function titles(page: Page): Promise<string[]> {
   });
 }
 
+/** Marks the open page as a template, from its ⋯ menu: only templates can be the journal's. */
+async function markAsTemplate(page: Page) {
+  await page.getByRole("button", { name: "Page actions" }).click();
+  await page.getByRole("menuitem", { name: "Use as template" }).click();
+  await expect(page.getByRole("banner").getByText("Template", { exact: true }).last()).toBeVisible();
+}
+
 test("Today opens ready to write, and the first keystroke makes its one entry", async ({ page }) => {
   await openApp(page);
   await page.getByLabel("Page title").fill("Notes");
@@ -83,6 +90,7 @@ test("a calendar day opens ready to write, with the template; the mood picker ma
   // A template with a heading, as a person might set one up.
   await page.keyboard.type("How was {{weekday}}?");
   await page.getByLabel("Page title").fill("Template");
+  await markAsTemplate(page);
   const sheet = await openSettings(page, "Journal");
   await choose(page, sheet.getByLabel("New entries start from"), "Template");
   await sheet.getByRole("button", { name: "Close" }).click();
@@ -199,6 +207,7 @@ test("settings: a template fills new entries, and weeks can start on Sunday", as
   await openApp(page);
   await page.keyboard.type("How was {{weekday}}?");
   await page.getByLabel("Page title").fill("Template");
+  await markAsTemplate(page);
   const sheet = await openSettings(page, "Journal");
   await choose(page, sheet.getByLabel("New entries start from"), "Template");
   await choose(page, sheet.getByLabel("Weeks start on"), "Sunday");

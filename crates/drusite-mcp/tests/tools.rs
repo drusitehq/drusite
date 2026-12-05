@@ -809,7 +809,7 @@ async fn every_tool_has_a_unique_name_and_an_object_schema() {
     ] {
         assert!(names.contains(old), "{old} is gone");
     }
-    assert_eq!(names.len(), 40);
+    assert_eq!(names.len(), 41);
 }
 
 #[tokio::test]
@@ -1432,11 +1432,66 @@ async fn the_journal_is_written_only_with_leave_and_from_its_template() {
     assert!(matches!(e, ToolError::Forbidden(_)), "{e}");
 
     let a = agent(true, true);
+    // Only a page marked as a template counts: unmarked, an entry starts empty.
+    let said = run(
+        &notes,
+        &a,
+        "write_journal",
+        json!({ "date": "2026-11-30", "markdown": "Rain." }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(notes.texts(id_in(&said)), ["Rain."]);
+
+    // Marked (with an icon, which the entry gets too), it's the template.
+    let t = template.to_string();
+    run(
+        &notes,
+        &a,
+        "set_page_icon",
+        json!({ "page": t, "icon": "🌅" }),
+    )
+    .await
+    .unwrap();
+    run(
+        &notes,
+        &a,
+        "set_page_template",
+        json!({ "page": t, "template": true }),
+    )
+    .await
+    .unwrap();
+    let read = run(&notes, &a, "read_page", json!({ "page": t }))
+        .await
+        .unwrap();
+    assert!(read.contains("drusite-template: true"), "{read}");
+    let listed = run(&notes, &a, "list_pages", json!({})).await.unwrap();
+    assert!(
+        listed.contains(&format!("(page {t}, template)")),
+        "{listed}"
+    );
+    // The journal itself can't be one.
+    let e = run(
+        &notes,
+        &a,
+        "set_page_template",
+        json!({ "page": journal_page.to_string(), "template": true }),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(e, ToolError::Invalid(_)), "{e}");
+
     let said = run(&notes, &a, "write_journal", day).await.unwrap();
     let entry = id_in(&said);
     assert_eq!(
         notes.texts(entry),
         ["Tuesday: gratitude", "Walked to the lake."]
+    );
+    assert_eq!(
+        node(&notes, entry).icon,
+        Some(drusite_model::PageIcon::Emoji {
+            emoji: "🌅".into()
+        })
     );
     let read = run(&notes, &a, "read_journal", json!({ "date": "2026-12-01" }))
         .await
@@ -1464,6 +1519,21 @@ async fn the_journal_is_written_only_with_leave_and_from_its_template() {
     .await
     .unwrap();
     assert_eq!(notes.texts(entry), ["Only this."]);
+
+    // Unmarked, it's no longer the journal's template.
+    run(
+        &notes,
+        &a,
+        "set_page_template",
+        json!({ "page": t, "template": false }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(notes.ws.lock().unwrap().journal_template().unwrap(), None);
+    let read = run(&notes, &a, "read_page", json!({ "page": t }))
+        .await
+        .unwrap();
+    assert!(!read.contains("drusite-template"), "{read}");
 }
 
 #[tokio::test]

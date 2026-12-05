@@ -176,6 +176,11 @@ export class MemDatabases {
     return this.schema(id);
   }
 
+  /** A row's values, by property. */
+  rowValues(row: PageId): [string, Value][] {
+    return [...(this.values.get(row) ?? new Map<string, Value>())];
+  }
+
   /** A row's value for a property, if it has one. */
   value(row: PageId, prop: string): Value | undefined {
     return this.values.get(row)?.get(prop);

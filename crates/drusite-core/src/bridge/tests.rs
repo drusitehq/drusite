@@ -702,3 +702,43 @@ fn a_canvas_is_written_as_its_text_and_never_read_back() {
             .any(|s| s.text.as_deref() == Some("In the frame"))
     );
 }
+
+#[test]
+fn a_template_says_so_in_its_frontmatter_both_ways() {
+    let mut f = fixture();
+    let daily = f.page(None, "Daily", "What happened");
+    let weekly = f.page(None, "Weekly", "This week");
+    f.core
+        .handle(Command::SetPageTemplate {
+            page: daily,
+            template: true,
+        })
+        .unwrap();
+    let root = f.root().to_path_buf();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    assert!(f.read("Daily.md").contains("drusite-template: true"));
+    assert!(!f.read("Weekly.md").contains("drusite-template"));
+
+    // Marked and unmarked in the files, it changes in the app.
+    let marked = f
+        .read("Weekly.md")
+        .replacen("---\n", "---\ndrusite-template: true\n", 1);
+    f.write("Weekly.md", &marked);
+    let unmarked = f.read("Daily.md").replace("drusite-template: true\n", "");
+    f.write("Daily.md", &unmarked);
+    f.sync();
+    assert!(f.core.workspace.is_template(weekly).unwrap());
+    assert!(!f.core.workspace.is_template(daily).unwrap());
+
+    // A new file can be one too.
+    f.write(
+        "Monthly.md",
+        "---\ndrusite-template: true\n---\n# Monthly\n\nGoals\n",
+    );
+    f.sync();
+    let Response::Pages { pages } = f.core.handle(Command::ListPages).unwrap() else {
+        panic!()
+    };
+    let monthly = pages.iter().find(|p| p.title == "Monthly").unwrap();
+    assert!(monthly.template);
+}

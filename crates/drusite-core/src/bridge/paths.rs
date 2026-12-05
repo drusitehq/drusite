@@ -144,6 +144,7 @@ mod tests {
             icon: None,
             cover: None,
             description: String::new(),
+            template: false,
         }
     }
 

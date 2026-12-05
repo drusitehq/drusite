@@ -15,7 +15,7 @@ use crate::engine::Core;
 const JOURNAL_PARENT: &str = journal::JOURNAL_PARENT_SETTING;
 /// As the server reads it (`drusite_server::meetings::SUMMARY_INSTRUCTIONS_SETTING`).
 const MEETING_INSTRUCTIONS: &str = "meetings.instructions";
-const JOURNAL_TEMPLATE: &str = "journal.template";
+const JOURNAL_TEMPLATE: &str = journal::JOURNAL_TEMPLATE_SETTING;
 const WEEK_START: &str = "weekStart";
 
 /// The title of the page journal entries go under when nobody has picked one.
@@ -31,9 +31,8 @@ impl Core {
                 (JOURNAL_PARENT, SettingValue::Text(id)) => {
                     settings.journal_parent = id.parse().ok().filter(|&id| exists(id));
                 }
-                (JOURNAL_TEMPLATE, SettingValue::Text(id)) => {
-                    settings.journal_template = id.parse().ok().filter(|&id| exists(id));
-                }
+                // Read below: only a template counts.
+                (JOURNAL_TEMPLATE, _) => {}
                 (WEEK_START, SettingValue::Int(day)) => {
                     settings.week_start = u8::try_from(day.clamp(0, 6)).unwrap_or(1);
                 }
@@ -47,34 +46,23 @@ impl Core {
                 _ => {}
             }
         }
-        // Chosen before this rule (the journal page itself, say): reads as none.
-        if let Some(t) = settings.journal_template
-            && !self.can_be_template(t, settings.journal_parent)?
-        {
-            settings.journal_template = None;
-        }
+        // A page that isn't a template (any more) reads as none.
+        settings.journal_template = self.workspace.journal_template()?;
         Ok(settings)
     }
 
-    /// Whether a page can be what new journal entries start from: an ordinary page, not the
-    /// page entries go under, an entry, a database or a database's row.
-    fn can_be_template(
-        &self,
-        id: PageId,
-        journal_parent: Option<PageId>,
-    ) -> Result<bool, ApiError> {
-        if Some(id) == journal_parent {
-            return Ok(false);
+    /// Marks the journal's template, chosen before pages could be marked as templates, as one,
+    /// once per workspace (`drusite_crdt`'s `templates` has the rule), so it stays the journal's
+    /// template. Only where this device may change the workspace; another device does it
+    /// otherwise.
+    pub(crate) fn mark_journal_template(&mut self) -> Result<(), ApiError> {
+        if self.workspace.is_guest() || !self.may_edit()? {
+            return Ok(());
         }
-        let pages = self.workspace.pages()?;
-        let kind = |id: PageId| pages.iter().find(|p| p.id == id).map(|p| p.kind);
-        let Some(page) = pages.iter().find(|p| p.id == id) else {
-            return Ok(false);
-        };
-        Ok(page.kind == PageKind::Page
-            && page
-                .parent
-                .is_none_or(|parent| kind(parent) != Some(PageKind::Database)))
+        if self.workspace.mark_journal_template()? {
+            self.save_workspace()?;
+        }
+        Ok(())
     }
 
     pub(crate) fn set_setting(&mut self, setting: Setting) -> Result<(), ApiError> {
@@ -92,11 +80,11 @@ impl Core {
             Setting::JournalTemplate(id) => {
                 let value = page(id)?;
                 if let Some(id) = id
-                    && !self.can_be_template(id, self.settings()?.journal_parent)?
+                    && !self.workspace.is_template(id)?
                 {
                     return Err(ApiError::new(
                         ErrorCode::Invalid,
-                        "a journal template is an ordinary page: not the journal, an entry or a database",
+                        "the journal's template is a page marked as a template (⋯ → Use as template)",
                     ));
                 }
                 (JOURNAL_TEMPLATE, value)
@@ -134,6 +122,8 @@ impl Core {
             .pages()?
             .into_iter()
             .filter(|p| query.kind.is_none_or(|k| k == p.kind))
+            // A template in the journal's database isn't a journal entry.
+            .filter(|p| query.kind != Some(PageKind::Journal) || !p.template)
             .filter(|p| {
                 query
                     .conditions
@@ -193,7 +183,8 @@ impl Core {
             None => None,
         };
         let mut page = if self.workspace.is_database(parent) {
-            // A row of the journal's database, its day in the Date column.
+            // A row of the journal's database, its day in the Date column. A template that's a
+            // row of this database gives the entry its other values too.
             let day = Value::Date(DateValue {
                 start: DateTime {
                     day: date,
@@ -201,12 +192,12 @@ impl Core {
                 },
                 end: None,
             });
-            self.new_row(
-                parent,
-                &date.title(),
-                vec![(journal::DATE_COLUMN.to_owned(), day)],
-                None,
-            )?
+            let mut values = match settings.journal_template {
+                Some(t) => self.workspace.template_values(t, parent)?,
+                None => Vec::new(),
+            };
+            values.push((journal::DATE_COLUMN.to_owned(), day));
+            self.new_row(parent, &date.title(), values, None)?
         } else {
             self.workspace.create_page_of(
                 Some(parent),
@@ -220,6 +211,9 @@ impl Core {
         };
         if let Some(blocks) = template {
             page.fill_from(&blocks, |text| fill_in(text, date))?;
+        }
+        if let Some(t) = settings.journal_template {
+            self.copy_look(t, page.id())?;
         }
         self.store.create_page(&page)?;
         self.save_workspace()?;
@@ -237,21 +231,35 @@ impl Core {
         Ok(self
             .pages()?
             .into_iter()
-            .filter(|p| p.kind == PageKind::Journal)
+            .filter(|p| p.kind == PageKind::Journal && !p.template)
             .filter(|p| property(&p.properties, journal::DATE) == Some(&wanted))
             .min_by_key(|p| p.id))
+    }
+
+    /// Gives `page` the icon and cover of `template`.
+    fn copy_look(&mut self, template: PageId, page: PageId) -> Result<(), ApiError> {
+        let icon = self.workspace.icon(template)?;
+        let cover = self.workspace.cover(template)?;
+        self.workspace.set_icon(page, icon.as_ref())?;
+        self.workspace.set_cover(page, cover.as_ref())?;
+        Ok(())
     }
 
     /// How a new entry for `date` would start, made as [`Self::journal_day`] makes one but kept
     /// in memory: nothing is stored, not even the journal itself.
     pub(crate) fn journal_draft(&mut self, date: Day) -> Result<JournalDraft, ApiError> {
         let mut page = drusite_crdt::Page::create()?;
+        let (mut icon, mut cover) = (None, None);
         if let Some(template) = self.settings()?.journal_template {
             let blocks = self.page_blocks(template)?;
             page.fill_from(&blocks, |text| fill_in(text, date))?;
+            icon = self.workspace.icon(template)?;
+            cover = self.workspace.cover(template)?;
         }
         Ok(JournalDraft {
             title: date.title(),
+            icon,
+            cover,
             blocks: page.blocks()?,
         })
     }
@@ -647,11 +655,17 @@ mod tests {
         .unwrap();
         core.handle(Command::ClosePage { page: template.id })
             .unwrap();
+        mark(core, template.id, true);
         core.handle(Command::SetSetting {
             setting: Setting::JournalTemplate(Some(template.id)),
         })
         .unwrap();
         template.id
+    }
+
+    fn mark(core: &mut Core, page: PageId, template: bool) {
+        core.handle(Command::SetPageTemplate { page, template })
+            .unwrap();
     }
 
     fn open_view(core: &mut Core, page: PageId) -> crate::api::PageView {
@@ -908,6 +922,15 @@ mod tests {
         else {
             panic!()
         };
+        // Only once it's marked as a template.
+        assert!(
+            f.core
+                .handle(Command::SetSetting {
+                    setting: Setting::JournalTemplate(Some(page.id)),
+                })
+                .is_err()
+        );
+        mark(&mut f.core, page.id, true);
         f.core
             .handle(Command::SetSetting {
                 setting: Setting::JournalTemplate(Some(page.id)),
@@ -1019,5 +1042,236 @@ mod tests {
             "Thursday 2026-11-26 — Thursday, 26 November 2026"
         );
         assert_eq!(fill_in("{{nope}}", d), "{{nope}}");
+    }
+
+    fn create_page(core: &mut Core, parent: Option<PageId>, title: &str) -> PageId {
+        let Response::PageCreated { page } = core
+            .handle(Command::CreatePage {
+                parent,
+                title: title.into(),
+                placed: false,
+            })
+            .unwrap()
+        else {
+            panic!()
+        };
+        page.id
+    }
+
+    fn write(core: &mut Core, page: PageId, text: &str) {
+        let first = open_view(core, page).blocks[0].id;
+        core.handle(Command::Edit {
+            page,
+            edits: vec![Edit::InsertText {
+                block: first,
+                pos: 0,
+                text: text.into(),
+            }],
+        })
+        .unwrap();
+        core.handle(Command::ClosePage { page }).unwrap();
+    }
+
+    fn texts(core: &mut Core, page: PageId) -> Vec<String> {
+        open_view(core, page)
+            .blocks
+            .iter()
+            .map(|b| b.text())
+            .collect()
+    }
+
+    fn use_template(core: &mut Core, page: PageId) {
+        core.handle(Command::SetSetting {
+            setting: Setting::JournalTemplate(Some(page)),
+        })
+        .unwrap();
+    }
+
+    /// The user's own Templates database: its rows are templates, and the journal's can be one.
+    /// An entry made from it has its text, icon and cover, and none of its values.
+    #[test]
+    fn a_row_of_any_database_can_be_the_template() {
+        let mut f = fixture();
+        let (db, _) = f
+            .core
+            .create_database(None, "Templates", false, Template::Empty)
+            .unwrap();
+        let mut kind = f.core.workspace.schema(db.id).unwrap().properties[0].clone();
+        kind.id = "kind".into();
+        kind.name = "Kind".into();
+        kind.kind = drusite_model::database::PropertyKind::Text;
+        f.core.put_property(db.id, kind, None).unwrap();
+        let daily = f.core.create_row(db.id, "Daily", vec![], None).unwrap();
+        f.core
+            .set_cell(daily.id, "kind", Some(Value::Text("day".into())))
+            .unwrap();
+        write(&mut f.core, daily.id, "Grateful for {{weekday}}");
+        let icon = drusite_model::PageIcon::Emoji {
+            emoji: "🌅".into()
+        };
+        f.core
+            .handle(Command::SetPageIcon {
+                page: daily.id,
+                icon: Some(icon.clone()),
+            })
+            .unwrap();
+        let cover = drusite_model::PageCover {
+            image: drusite_model::CoverImage::Gradient { name: "sea".into() },
+            position: 50,
+        };
+        f.core
+            .handle(Command::SetPageCover {
+                page: daily.id,
+                cover: Some(cover.clone()),
+            })
+            .unwrap();
+
+        // Unmarked, it can't be the journal's template; marked, it can, and is listed as one.
+        assert!(
+            f.core
+                .handle(Command::SetSetting {
+                    setting: Setting::JournalTemplate(Some(daily.id)),
+                })
+                .is_err()
+        );
+        assert!(!listed(&mut f.core, daily.id).template);
+        mark(&mut f.core, daily.id, true);
+        assert!(listed(&mut f.core, daily.id).template);
+        use_template(&mut f.core, daily.id);
+        assert_eq!(settings(&mut f.core).journal_template, Some(daily.id));
+        // The database itself can't be one.
+        assert!(
+            f.core
+                .handle(Command::SetPageTemplate {
+                    page: db.id,
+                    template: true
+                })
+                .is_err()
+        );
+
+        let (_, draft) = peek(&mut f.core, "2026-11-26");
+        let draft = draft.unwrap();
+        assert_eq!(draft.icon, Some(icon.clone()));
+        assert_eq!(draft.cover, Some(cover.clone()));
+        let (entry, _) = open_day(&mut f.core, "2026-11-26");
+        assert_eq!(texts(&mut f.core, entry.id), ["Grateful for Thursday"]);
+        assert_eq!(entry.icon, Some(icon));
+        assert_eq!(entry.cover, Some(cover));
+        // The journal's own database has no Kind: nothing of the row's values came along.
+        let journal = settings(&mut f.core).journal_parent.unwrap();
+        let schema = f.core.workspace.schema(journal).unwrap();
+        let values = f.core.workspace.row(entry.id, &schema).unwrap().values;
+        assert_eq!(values.keys().collect::<Vec<_>>(), [journal::DATE_COLUMN]);
+
+        // Taking the mark off leaves the journal without a template.
+        mark(&mut f.core, daily.id, false);
+        assert_eq!(settings(&mut f.core).journal_template, None);
+    }
+
+    /// A template in the journal's own database: no entry (not on any day, not in the journal's
+    /// lists), and an entry made from it gets its values, as Notion's database templates do.
+    #[test]
+    fn a_template_in_the_journal_gives_its_values_and_is_no_entry() {
+        let mut f = fixture();
+        open_day(&mut f.core, "2026-11-25");
+        let db = settings(&mut f.core).journal_parent.unwrap();
+        let mut sleep = f.core.workspace.schema(db).unwrap().properties[0].clone();
+        sleep.id = "sleep".into();
+        sleep.name = "Sleep".into();
+        sleep.kind = drusite_model::database::PropertyKind::Number {
+            format: Default::default(),
+        };
+        f.core.put_property(db, sleep, None).unwrap();
+
+        // A row made in the journal's views, on a day, is an entry until it's marked.
+        let template = f
+            .core
+            .create_row(
+                db,
+                "Daily",
+                vec![(
+                    journal::DATE_COLUMN.into(),
+                    Value::Date(DateValue {
+                        start: DateTime {
+                            day: day("2026-11-26"),
+                            minutes: None,
+                        },
+                        end: None,
+                    }),
+                )],
+                None,
+            )
+            .unwrap();
+        assert_eq!(template.day, Some(day("2026-11-26")));
+        f.core
+            .set_cell(template.id, "sleep", Some(Value::Number(8.0)))
+            .unwrap();
+        write(&mut f.core, template.id, "Slept {{date}}");
+        mark(&mut f.core, template.id, true);
+        let info = listed(&mut f.core, template.id);
+        assert!(info.template);
+        assert_eq!(info.day, None);
+        assert_eq!(f.core.journal_entry(day("2026-11-26")).unwrap(), None);
+        let (page, draft) = peek(&mut f.core, "2026-11-26");
+        assert!(page.is_none() && draft.is_some(), "its day has no entry");
+        let query = PageQuery {
+            kind: Some(PageKind::Journal),
+            conditions: vec![],
+            sort: None,
+            limit: None,
+        };
+        let Response::Pages { pages } = f.core.handle(Command::QueryPages { query }).unwrap()
+        else {
+            panic!()
+        };
+        assert!(pages.iter().all(|p| p.id != template.id));
+
+        // Today on its day makes an entry, from it: its text and its values, the day its own.
+        use_template(&mut f.core, template.id);
+        let (entry, created) = open_day(&mut f.core, "2026-11-26");
+        assert!(created);
+        assert_ne!(entry.id, template.id);
+        assert_eq!(texts(&mut f.core, entry.id), ["Slept 2026-11-26"]);
+        let schema = f.core.workspace.schema(db).unwrap();
+        let values = f.core.workspace.row(entry.id, &schema).unwrap().values;
+        assert_eq!(values.get("sleep"), Some(&Value::Number(8.0)));
+        assert!(
+            matches!(values.get(journal::DATE_COLUMN), Some(Value::Date(d)) if d.start.day == day("2026-11-26"))
+        );
+        assert!(!listed(&mut f.core, entry.id).template);
+        // The template keeps its own day: it was never changed.
+        let values = f.core.workspace.row(template.id, &schema).unwrap().values;
+        assert!(
+            matches!(values.get(journal::DATE_COLUMN), Some(Value::Date(d)) if d.start.day == day("2026-11-26"))
+        );
+    }
+
+    /// A journal template chosen before pages could be marked is marked when the app opens, once.
+    #[test]
+    fn an_existing_template_is_marked_on_upgrade() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = StoreKey::generate().unwrap();
+        let open = || Core::open(dir.path(), &key, Box::new(|_| {})).unwrap();
+        let page = {
+            let mut core = open();
+            let page = create_page(&mut core, None, "Daily");
+            // As an app before templates left it: the setting, no mark.
+            core.workspace
+                .set_setting(JOURNAL_TEMPLATE, Some(SettingValue::Text(page.to_string())))
+                .unwrap();
+            core.save_workspace().unwrap();
+            assert_eq!(settings(&mut core).journal_template, None);
+            page
+        };
+        let mut core = open();
+        assert!(listed(&mut core, page).template);
+        assert_eq!(settings(&mut core).journal_template, Some(page));
+
+        // Once: unmarked, it stays so after another start.
+        mark(&mut core, page, false);
+        drop(core);
+        let mut core = open();
+        assert!(!listed(&mut core, page).template);
+        assert_eq!(settings(&mut core).journal_template, None);
     }
 }

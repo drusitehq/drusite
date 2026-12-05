@@ -34,6 +34,8 @@ export function moodOf(page: PageInfo): MoodLevel | undefined {
 }
 
 export function dateOfEntry(page: PageInfo): string | undefined {
+  // A template in the journal's database is no entry, whatever its Date.
+  if (page.template) return undefined;
   const v = property(page, DATE);
   return v?.type === "date" ? v.value : undefined;
 }

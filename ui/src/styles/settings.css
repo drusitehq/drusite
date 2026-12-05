@@ -164,6 +164,12 @@
   line-height: var(--leading-ui);
 }
 
+/* A line under a description saying how to get what the control lists (Journal → templates). */
+.set-hint {
+  display: block;
+  margin-top: var(--space-1);
+}
+
 p.set-desc {
   margin-bottom: var(--space-3);
 }

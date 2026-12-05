@@ -256,6 +256,11 @@ export class CoreClient {
     await this.call({ type: "setPageDescription", page, description }, "done");
   }
 
+  /** Marks a page as a template ("Use as template"), or takes the mark away. */
+  async setPageTemplate(page: PageId, template: boolean): Promise<void> {
+    await this.call({ type: "setPageTemplate", page, template }, "done");
+  }
+
   async renamePage(page: PageId, title: string): Promise<void> {
     await this.call({ type: "renamePage", page, title }, "done");
   }

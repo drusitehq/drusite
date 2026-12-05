@@ -149,6 +149,14 @@ they're always there). The same goes for databases and canvases.
 They sync with the page, and in an end-to-end encrypted workspace they're encrypted with it,
 pictures included.
 
+## Templates
+
+The page's "…" menu → **Use as template** marks a page, or a database's row, as a template: new
+journal entries can start from it ([The journal](journal.md#templates) has how). A **Template**
+badge shows by its title in the top bar while it's one, and **Stop using as template** takes the
+mark off. Databases, canvases, the journal and its entries can't be templates. The mark syncs with
+the page.
+
 ## Links
 
 A click on a link puts the cursor in it, as anywhere else on the page, so you can edit its text.

@@ -29,7 +29,7 @@
   const byDay = $derived.by(() => {
     const map = new Map<string, PageInfo>();
     for (const p of pages) {
-      if (p.kind !== "journal") continue;
+      if (p.kind !== "journal" || p.template) continue;
       const d = dateOfEntry(p);
       if (!d) continue;
       const have = map.get(d);

@@ -267,6 +267,8 @@ impl Core {
         (self.events)(Event::WorkspaceChanged { workspace: id });
         self.announce_workspace()
             .map_err(|e| Error::Corrupt(e.message))?;
+        self.mark_journal_template()
+            .map_err(|e| Error::Corrupt(e.message))?;
         if let Ok(workspaces) = self.list_workspaces() {
             (self.events)(Event::WorkspacesChanged { workspaces });
         }
@@ -1218,6 +1220,9 @@ impl Core {
             self.store
                 .save_workspace(&self.workspace, &mut self.workspace_at)?;
             self.announce_workspace()
+                .map_err(|e| Error::Corrupt(e.message))?;
+            // A journal template chosen on an app from before templates.
+            self.mark_journal_template()
                 .map_err(|e| Error::Corrupt(e.message))?;
         } else {
             let id = PageId::from_uuid(doc);
