@@ -12,8 +12,8 @@ Drusite, **Settings → Import → Notion**, and pick the `.zip` (or its `Part-N
 it unzips to. This works offline, in every app and the web app.
 
 Pages keep their tree, links and images; databases come from their CSVs, each row matched to its
-page. A line that only links to a subpage (how Notion writes one into its parent) becomes the
-subpage's line, as in Notion, and one that only links to a database becomes the database, inline. The export has no property types, views, formulas or rollups, so:
+page. A line that only links to a subpage (how Notion writes one into its parent) becomes a line
+linking to it, where Notion had it, and one that only links to a database becomes the database, inline. The export has no property types, views, formulas or rollups, so:
 
 - types are read off the values and names: a `Status` column is a status, with groups guessed
   from the option names; `Yes`/`No` is a checkbox; `$1,200.50` is a dollar number; `PREFIX-12` is

@@ -421,6 +421,7 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
       return true;
     },
     stopEvent: (e) => bar.contains(e.target as globalThis.Node),
-    ignoreMutation: (m) => bar.contains(m.target as globalThis.Node) || m.target === bar,
+    // The toolbar, and the block's own classes (code-focus), aren't the text: no edit to read back.
+    ignoreMutation: (m) => (m.type === "attributes" && m.target === dom) || bar.contains(m.target as globalThis.Node) || m.target === bar,
   };
 }

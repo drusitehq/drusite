@@ -88,6 +88,9 @@ export function follow(opener: LinkOpener, href: string): boolean {
   return true;
 }
 
+/** The kind of pointer that last pressed in each editor: a tap edits, a click opens. */
+const lastPointer = new WeakMap<EditorView, string>();
+
 /** Whether the pointer hovers and is precise (a mouse, a trackpad): there, a click opens a link. */
 function finePointer(): boolean {
   return window.matchMedia?.("(hover: hover) and (pointer: fine)").matches ?? true;
@@ -381,12 +384,14 @@ export function linkPlugin(opener: LinkOpener): Plugin {
       },
       handleClick(view, pos, event) {
         const modified = event.metaKey || event.ctrlKey;
-        if (!modified && (event.shiftKey || event.altKey || event.button !== 0 || !finePointer())) return false;
+        const touch = lastPointer.get(view) === "touch" || !finePointer();
+        if (!modified && (event.shiftKey || event.altKey || event.button !== 0 || touch)) return false;
         const href = hrefAt(view, pos, event);
         return href ? follow(opener, href) : false;
       },
       handleDOMEvents: {
-        pointerdown(view) {
+        pointerdown(view, event) {
+          lastPointer.set(view, event.pointerType);
           popovers.get(view)?.undismiss();
           return false;
         },
