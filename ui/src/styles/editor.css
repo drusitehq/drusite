@@ -863,6 +863,7 @@
 
 .page-ref-icon.emoji {
   font-size: calc(var(--size, 18px) * 0.9);
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 }
 
 .page-ref-icon img {
@@ -933,8 +934,23 @@
   white-space: normal;
 }
 
+/* Sized with the text around it, so an emoji (drawn bigger than its font size) fits its box and
+   sits on the line rather than below it. */
 .editor a.mention .page-ref-icon {
-  margin-right: var(--space-0);
+  width: 1.25em;
+  height: 1.25em;
+  margin-right: 0.25em;
+  vertical-align: -0.2em;
+}
+
+.editor a.mention .page-ref-icon.emoji {
+  font-size: 0.95em;
+  line-height: 1.2;
+}
+
+.editor a.mention .page-ref-icon svg {
+  width: 0.95em;
+  height: 0.95em;
 }
 
 .editor a.mention .mention-title {
