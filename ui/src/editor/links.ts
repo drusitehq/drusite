@@ -5,19 +5,23 @@
 // only web pages and email addresses open at all. The core checks the same in the apps
 // (`drusite_core::links`).
 //
-// - ⌘- or Ctrl-click on a link opens it.
-// - With the cursor in a link (a click or a tap puts it there; so do the arrow keys), a small
-//   popover under the line shows the address and an Open button. On a phone, that's how a link
-//   opens: a tap still places the cursor for editing, as anywhere else. Escape closes it until
-//   the next click or the next link.
+// - Hovering a link shows a small popover under it, as in Notion: the address (a click on it
+//   opens it), Copy, Edit and Remove. So does putting the cursor in one (the arrow keys, or a tap
+//   on a touch screen, where a tap still places the cursor for editing and the popover's address
+//   is how a link opens). Escape closes it until the next click or the next link.
+// - A click on a link opens it, as in Notion, with a mouse or a trackpad (the popover has shown
+//   where it goes). ⌘- or Ctrl-click does too. Edit changes the address and the text in place
+//   (`linkedit.ts`).
 // - The address also shows as the link's tooltip.
 
-import { Plugin, PluginKey, type EditorState } from "prosemirror-state";
+import { Plugin, PluginKey } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import type { CoreClient } from "../core/client";
 import type { PageId } from "../core/types";
+import { type IconName, iconSvg } from "../lib/icons/icons";
 import { placeBelow } from "../lib/ui/floating";
+import { type LinkRange, linkAround, linkEditorOpen, openLinkEditor, removeLink } from "./linkedit";
 import { nameOf, pageState } from "./names";
 
 /** How a link to another page is written: the page's ID after this. */
@@ -84,44 +88,67 @@ export function follow(opener: LinkOpener, href: string): boolean {
   return true;
 }
 
-/** The link the cursor is in: its address and where it starts. */
-function linkAtCursor(state: EditorState): { href: string; from: number } | null {
-  const sel = state.selection;
-  if (!sel.empty) return null;
-  const $pos = sel.$from;
-  const mark = $pos.marks().find((m) => m.type.name === "link");
-  if (!mark) return null;
-  // Walk back over the text the link covers, for where to put the popover.
-  const parent = $pos.parent;
-  let from = $pos.pos;
-  let index = $pos.index();
-  let offset = $pos.textOffset;
-  if (offset === 0 && index > 0) {
-    index -= 1;
-    offset = parent.child(index).nodeSize;
+/** The kind of pointer that last pressed in each editor: a tap edits, a click opens. */
+const lastPointer = new WeakMap<EditorView, string>();
+
+/** Whether the pointer hovers and is precise (a mouse, a trackpad): there, a click opens a link. */
+function finePointer(): boolean {
+  return window.matchMedia?.("(hover: hover) and (pointer: fine)").matches ?? true;
+}
+
+/** Copies `text`, by the Clipboard API where there is one, else the old way. */
+export async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return;
+  } catch {
+    // A webview without the permission: the selection way still works on a click.
   }
-  from -= offset;
-  while (index > 0 && mark.isInSet(parent.child(index - 1).marks)) {
-    index -= 1;
-    from -= parent.child(index).nodeSize;
-  }
-  return { href: String(mark.attrs.href), from };
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.append(area);
+  area.select();
+  document.execCommand("copy");
+  area.remove();
 }
 
 const key = new PluginKey("link-popover");
 const popovers = new WeakMap<EditorView, LinkPopover>();
 
+/** How long the pointer rests on a link before its popover shows, and lingers after it leaves. */
+const HOVER_DELAY = 300;
+
+function iconButton(icon: IconName, label: string): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "icon-btn link-action";
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  b.innerHTML = iconSvg(icon, 15);
+  return b;
+}
+
 class LinkPopover {
   private dom: HTMLDivElement;
-  private address: HTMLSpanElement;
   private open: HTMLButtonElement;
-  private href: string | null = null;
+  private address: HTMLSpanElement;
+  private copy: HTMLButtonElement;
+  private edit: HTMLButtonElement;
+  private unlink: HTMLButtonElement;
+  /** The link shown, and what it's shown for: the cursor in it, or the pointer on it. */
+  private shown: (LinkRange & { by: "cursor" | "hover"; anchor: Element | null }) | null = null;
   private pressed = false;
+  private over = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
   /** The link Escape closed the popover on, until the cursor leaves it. */
   private dismissed: string | null = null;
   private onFocus: () => void;
   private onBlur: () => void;
   private onMove: () => void;
+  private onOver: (e: MouseEvent) => void;
+  private onOut: (e: MouseEvent) => void;
 
   constructor(
     private view: EditorView,
@@ -132,65 +159,170 @@ class LinkPopover {
     this.dom.setAttribute("role", "group");
     this.dom.setAttribute("aria-label", "Link");
     this.dom.hidden = true;
-    this.address = document.createElement("span");
-    this.address.className = "link-address";
     this.open = document.createElement("button");
     this.open.type = "button";
-    this.open.className = "btn link-open";
-    this.open.textContent = "Open";
-    this.dom.append(this.address, this.open);
+    this.open.className = "link-open";
+    this.address = document.createElement("span");
+    this.address.className = "link-address";
+    this.copy = iconButton("copy", "Copy link");
+    this.edit = iconButton("pencil", "Edit link");
+    this.unlink = iconButton("unlink", "Remove link");
+    this.dom.append(this.open, this.copy, this.edit, this.unlink);
     // Keep the editor's focus and cursor while the popover is used.
     this.dom.addEventListener("mousedown", (e) => e.preventDefault());
     this.dom.addEventListener("pointerdown", () => (this.pressed = true));
     const release = () => setTimeout(() => (this.pressed = false), 400);
     this.dom.addEventListener("pointerup", release);
     this.dom.addEventListener("pointercancel", release);
+    this.dom.addEventListener("mouseenter", () => {
+      this.over = true;
+      clearTimeout(this.timer);
+    });
+    this.dom.addEventListener("mouseleave", () => {
+      this.over = false;
+      if (this.shown?.by === "hover") this.later(() => this.hide());
+    });
     this.open.addEventListener("click", () => {
       this.pressed = false;
-      if (this.href) follow(this.opener, this.href);
+      if (this.shown) follow(this.opener, this.shown.href);
+    });
+    this.copy.addEventListener("click", () => {
+      const s = this.shown;
+      if (!s) return;
+      const page = linkedPage(s.href);
+      void copyText(page ? nameOf(page) : s.href.trim()).then(() => {
+        this.copy.innerHTML = iconSvg("check", 15);
+        this.copy.setAttribute("aria-label", "Copied");
+        setTimeout(() => {
+          this.copy.innerHTML = iconSvg("copy", 15);
+          this.copy.setAttribute("aria-label", "Copy link");
+        }, 1200);
+      });
+    });
+    this.edit.addEventListener("click", () => {
+      const s = this.current();
+      this.pressed = false;
+      this.hide();
+      if (s) openLinkEditor(this.view, s);
+    });
+    this.unlink.addEventListener("click", () => {
+      const s = this.current();
+      this.pressed = false;
+      this.hide();
+      if (s) removeLink(this.view, s.from, s.to);
+      this.view.focus();
     });
     document.body.append(this.dom);
     this.onFocus = () => this.update(this.view);
     this.onBlur = () => {
-      if (!this.pressed) this.dom.hidden = true;
+      if (!this.pressed && this.shown?.by === "cursor") this.hide();
     };
     this.onMove = () => {
-      if (!this.dom.hidden) this.update(this.view);
+      if (this.dom.hidden) return;
+      if (this.shown?.by === "hover") this.hide();
+      else this.update(this.view);
+    };
+    this.onOver = (e) => {
+      const a = (e.target as Element | null)?.closest?.("a[href]");
+      // A mention, or a link to a page, has the page's preview instead (`pages.ts`).
+      if (!a || !view.dom.contains(a) || a.classList.contains("mention") || a.getAttribute("href")!.startsWith(PAGE_LINK)) return;
+      clearTimeout(this.timer);
+      if (this.shown?.anchor === a) return;
+      this.later(() => this.showHover(a));
+    };
+    this.onOut = (e) => {
+      const a = (e.target as Element | null)?.closest?.("a[href]");
+      if (!a) return;
+      const to = e.relatedTarget as Node | null;
+      if (to && (a.contains(to) || this.dom.contains(to))) return;
+      this.later(() => {
+        if (!this.over && this.shown?.by !== "cursor") this.hide();
+      });
     };
     view.dom.addEventListener("focus", this.onFocus);
     view.dom.addEventListener("blur", this.onBlur);
+    if (finePointer()) {
+      view.dom.addEventListener("mouseover", this.onOver);
+      view.dom.addEventListener("mouseout", this.onOut);
+    }
     window.addEventListener("scroll", this.onMove, true);
     window.addEventListener("resize", this.onMove);
     window.visualViewport?.addEventListener("resize", this.onMove);
   }
 
-  update(view: EditorView) {
-    const link = view.hasFocus() || this.pressed ? linkAtCursor(view.state) : null;
-    const at = link ? `${link.from} ${link.href}` : null;
-    if (at !== this.dismissed) this.dismissed = null;
-    if (!link || this.dismissed) {
-      this.href = null;
-      this.dom.hidden = true;
-      return;
+  private later(fn: () => void) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(fn, HOVER_DELAY);
+  }
+
+  /** The link shown, as it is now in the text (it may have moved since it was shown). */
+  private current(): LinkRange | null {
+    const s = this.shown;
+    if (!s) return null;
+    if (s.anchor?.isConnected) {
+      const pos = this.view.posAtDOM(s.anchor, 0);
+      return linkAround(this.view.state, pos);
     }
-    if (link.href !== this.href) {
-      this.href = link.href;
-      const page = linkedPage(link.href);
-      const person = link.href.startsWith(PERSON_LINK);
-      const opens = page ? !!this.opener.page && pageState(page) === "here" : isWebLink(link.href);
-      this.address.textContent = page ? `Page: ${nameOf(page)}` : person ? "A person in this workspace" : link.href.trim() || "(no address)";
-      this.address.title = page || person ? "" : link.href;
-      this.open.hidden = !opens;
-      this.dom.classList.toggle("refused", !opens && !page && !person);
-      if (!opens && !page && !person) this.address.textContent += " · Drusite doesn't open this kind of link";
-    }
+    return linkAround(this.view.state, Math.min(s.from, this.view.state.doc.content.size));
+  }
+
+  private hide() {
+    clearTimeout(this.timer);
+    this.shown = null;
+    this.dom.hidden = true;
+  }
+
+  private showHover(a: Element) {
+    if (!a.isConnected || linkEditorOpen(this.view)) return;
+    const range = linkAround(this.view.state, this.view.posAtDOM(a, 0));
+    if (!range) return;
+    this.draw({ ...range, by: "hover", anchor: a });
+    const r = a.getBoundingClientRect();
+    this.place(new DOMRect(r.left, r.top, r.width, r.height));
+  }
+
+  private draw(s: NonNullable<LinkPopover["shown"]>) {
+    this.shown = s;
+    const page = linkedPage(s.href);
+    const person = s.href.startsWith(PERSON_LINK);
+    const opens = page ? !!this.opener.page && pageState(page) === "here" : isWebLink(s.href);
+    const label = page ? nameOf(page) : person ? "A person in this workspace" : s.href.trim() || "(no address)";
+    this.address.textContent = label;
+    this.open.replaceChildren();
+    this.open.insertAdjacentHTML("afterbegin", iconSvg(page ? "file-text" : person ? "user" : "globe", 14));
+    this.open.append(this.address);
+    this.open.title = page || person ? "" : s.href;
+    this.open.disabled = !opens;
+    this.open.setAttribute("aria-label", opens ? `Open ${label}` : label);
+    const refused = !opens && !page && !person;
+    this.dom.classList.toggle("refused", refused);
+    if (refused) this.address.textContent += " · Drusite doesn't open this kind of link";
+    this.copy.hidden = person;
     this.dom.hidden = false;
-    const start = view.coordsAtPos(link.from, 1);
-    const caret = view.coordsAtPos(view.state.selection.from);
-    const anchor = new DOMRect(start.left, caret.top, 0, caret.bottom - caret.top);
+  }
+
+  private place(anchor: DOMRect) {
     const { top, left } = placeBelow(anchor, { width: this.dom.offsetWidth, height: this.dom.offsetHeight });
     this.dom.style.top = `${top}px`;
     this.dom.style.left = `${left}px`;
+  }
+
+  update(view: EditorView) {
+    if (this.shown?.by === "hover" && !view.hasFocus()) return;
+    const sel = view.state.selection;
+    const link = (view.hasFocus() || this.pressed) && sel.empty && !linkEditorOpen(view) ? linkAround(view.state, sel.from) : null;
+    // Only inside the link, or at its end: not just before it.
+    const inside = link && sel.from > link.from ? link : null;
+    const at = inside ? `${inside.from} ${inside.href}` : null;
+    if (at !== this.dismissed) this.dismissed = null;
+    if (!inside || this.dismissed) {
+      if (this.shown?.by === "cursor") this.hide();
+      return;
+    }
+    this.draw({ ...inside, by: "cursor", anchor: null });
+    const start = view.coordsAtPos(inside.from, 1);
+    const caret = view.coordsAtPos(sel.from);
+    this.place(new DOMRect(start.left, caret.top, 0, caret.bottom - caret.top));
   }
 
   /** A click or tap in the page shows it again. */
@@ -204,16 +336,19 @@ class LinkPopover {
   /** Escape: closes the popover, if it's open, until the cursor goes to another link. */
   dismiss(): boolean {
     if (this.dom.hidden) return false;
-    const link = linkAtCursor(this.view.state);
-    this.dismissed = link ? `${link.from} ${link.href}` : null;
-    this.dom.hidden = true;
+    const s = this.shown;
+    this.dismissed = s && s.by === "cursor" ? `${s.from} ${s.href}` : null;
+    this.hide();
     return true;
   }
 
   destroy() {
+    clearTimeout(this.timer);
     popovers.delete(this.view);
     this.view.dom.removeEventListener("focus", this.onFocus);
     this.view.dom.removeEventListener("blur", this.onBlur);
+    this.view.dom.removeEventListener("mouseover", this.onOver);
+    this.view.dom.removeEventListener("mouseout", this.onOut);
     window.removeEventListener("scroll", this.onMove, true);
     window.removeEventListener("resize", this.onMove);
     window.visualViewport?.removeEventListener("resize", this.onMove);
@@ -221,9 +356,19 @@ class LinkPopover {
   }
 }
 
+/** The link under a click: its address, from the element clicked or the text at `pos`. */
+function hrefAt(view: EditorView, pos: number, event: MouseEvent): string | undefined {
+  const a = (event.target as Element | null)?.closest?.("a[href]");
+  if (a && view.dom.contains(a)) return a.getAttribute("href") ?? undefined;
+  return view.state.doc
+    .resolve(pos)
+    .marks()
+    .find((m) => m.type.name === "link")?.attrs.href as string | undefined;
+}
+
 /**
- * Following links: ⌘/Ctrl-click, and the popover with the address and Open while the cursor is
- * in a link. A plain click never follows one, so a click still edits the link's text.
+ * Following links: a click with a mouse or a trackpad, ⌘/Ctrl-click anywhere, and the popover's
+ * address. On a touch screen a tap places the cursor, so a link's text can be edited there.
  */
 export function linkPlugin(opener: LinkOpener): Plugin {
   return new Plugin({
@@ -238,19 +383,15 @@ export function linkPlugin(opener: LinkOpener): Plugin {
         return event.key === "Escape" && !!popovers.get(view)?.dismiss();
       },
       handleClick(view, pos, event) {
-        if (!(event.metaKey || event.ctrlKey)) return false;
-        const a = (event.target as Element | null)?.closest?.("a[href]");
-        const href =
-          a && view.dom.contains(a)
-            ? a.getAttribute("href")
-            : (view.state.doc
-                .resolve(pos)
-                .marks()
-                .find((m) => m.type.name === "link")?.attrs.href as string | undefined);
+        const modified = event.metaKey || event.ctrlKey;
+        const touch = lastPointer.get(view) === "touch" || !finePointer();
+        if (!modified && (event.shiftKey || event.altKey || event.button !== 0 || touch)) return false;
+        const href = hrefAt(view, pos, event);
         return href ? follow(opener, href) : false;
       },
       handleDOMEvents: {
-        pointerdown(view) {
+        pointerdown(view, event) {
+          lastPointer.set(view, event.pointerType);
           popovers.get(view)?.undismiss();
           return false;
         },

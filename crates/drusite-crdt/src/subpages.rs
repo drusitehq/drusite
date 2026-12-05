@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Where a subpage sits in its parent's text: which pages show their subpages as blocks, the
-//! block that shows one, and adding or taking out that block. The app's core and the agents'
-//! tools both follow these rules (see `drusite_core::children` for the whole story).
+//! Which subpages are part of their parent's text: only inline databases, whose block is where
+//! they show. A subpage or a full-page database gets no line of its own; a line linking to a
+//! page is something someone put there. The app's core and the agents' tools both follow these
+//! rules (see `drusite_core::children` for the whole story).
 
 use drusite_model::{BlockId, BlockKind, PageId, PageKind, journal, meeting};
 
@@ -10,7 +11,7 @@ use crate::workspace::SettingValue;
 use crate::{Page, Result, Workspace};
 
 impl Workspace {
-    /// Whether `parent`'s text shows its subpages as blocks: a page or a journal entry does,
+    /// Whether `parent`'s text holds its inline databases' blocks: a page or a journal entry does,
     /// unless the journal's or the meetings' pages go under it (the sidebar groups those). A
     /// database's subpages are its rows, and a canvas's are on the canvas.
     pub fn shows_subpages(&self, parent: PageId) -> Result<bool> {
@@ -25,15 +26,14 @@ impl Workspace {
     }
 
     /// The block that shows `child` in its parent's text: the database itself for an inline
-    /// database, a link to it otherwise. `None` for a journal entry, which never gets one.
+    /// database. `None` for anything else, which shows in the sidebar and gets no line.
     pub fn subpage_block(&self, child: PageId) -> Result<Option<BlockKind>> {
         Ok(match self.kind(child)? {
-            PageKind::Journal => None,
             PageKind::Database if self.is_inline(child)? => Some(BlockKind::Database {
                 database: child,
                 view: None,
             }),
-            _ => Some(BlockKind::Page { page: child }),
+            _ => None,
         })
     }
 }
@@ -77,11 +77,12 @@ impl Page {
         Ok(changed)
     }
 
-    /// Takes out every block showing `page`. Returns the blocks it took out.
+    /// Takes out the blocks of inline database `page`. Lines linking to it stay. Returns the
+    /// blocks it took out.
     pub fn unshow_subpage(&mut self, page: PageId) -> Result<Vec<BlockId>> {
         let mut removed = Vec::new();
         for b in self.blocks()? {
-            if b.kind.shown_page() == Some(page) {
+            if matches!(b.kind, BlockKind::Database { database, .. } if database == page) {
                 removed.extend(self.delete_block(b.id)?.removed);
             }
         }

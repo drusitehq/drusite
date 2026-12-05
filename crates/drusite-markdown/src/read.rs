@@ -300,7 +300,10 @@ impl Reader<'_> {
                         query: String::new(),
                     }
                 } else {
-                    BlockKind::Code { language }
+                    BlockKind::Code {
+                        language,
+                        wrap: false,
+                    }
                 };
                 let at = self.push(kind);
                 self.target = Some(at);
@@ -317,12 +320,12 @@ impl Reader<'_> {
                     if let BlockKind::Query { query } = &mut block.kind {
                         *query = code;
                         block.spans.clear();
-                    } else if matches!(&block.kind, BlockKind::Code { language } if language == DATABASE_LANG)
+                    } else if matches!(&block.kind, BlockKind::Code { language, .. } if language == DATABASE_LANG)
                         && let Some(kind) = database_block(&code)
                     {
                         block.kind = kind;
                         block.spans.clear();
-                    } else if matches!(&block.kind, BlockKind::Code { language } if language == CANVAS_LANG)
+                    } else if matches!(&block.kind, BlockKind::Code { language, .. } if language == CANVAS_LANG)
                         && let Some(kind) = canvas_block(&code)
                     {
                         block.kind = kind;
@@ -344,6 +347,7 @@ impl Reader<'_> {
                 let table = self.table_source(range.clone());
                 let at = self.push(BlockKind::Code {
                     language: "table".into(),
+                    wrap: false,
                 });
                 self.out[at].spans = vec![Span::plain(table)];
                 self.target = None;

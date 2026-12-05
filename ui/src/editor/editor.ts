@@ -10,16 +10,19 @@ import type { CoreClient } from "../core/client";
 import type { PageId, PageView, Template } from "../core/types";
 import { PICK_FILES, insertFiles, pickFiles } from "./attachments";
 import { blockView, displayPlugin } from "./blocks";
+import { codeBlocks } from "./codeblock";
 import { MAKE_CANVAS, makeCanvas } from "./canvas.svelte";
 import { MAKE_DATABASE, makeDatabase } from "./database.svelte";
-import { baseKeys, editorKeymap, lastShortcut, markdownShortcuts } from "./commands";
+import { baseKeys, editorKeymap, keepTyping, lastShortcut, markdownShortcuts } from "./commands";
 import { docNode } from "./convert";
 import { clipboardParser } from "./schema";
-import { linkPlugin, openWebLink } from "./links";
+import { destroyLinkEditor, normalizeHref, setLink } from "./linkedit";
+import { isWebLink, linkPlugin, linkedPage, openWebLink } from "./links";
 import { pasteMarkdown } from "./markdown";
 import { autoPairs } from "./pairs";
 import { mentionPicker } from "./mention";
 import { MAKE_SUBPAGE, TURN_INTO_PAGE, makeSubpage, mentionView, pagesPlugin, turnIntoPage } from "./pages";
+import { selectionToolbar } from "./selection-toolbar";
 import { slashMenu } from "./slash";
 import { type Materialize, PageSync, idPlugin } from "./sync";
 
@@ -56,15 +59,18 @@ export function createEditor(
       slashMenu(),
       mentionPicker({ client, page: () => (sync.page || null) as PageId | null }),
       links,
+      selectionToolbar(),
       pagesPlugin({ client, open: openPage, page: () => (sync.page || null) as PageId | null }),
       autoPairs(),
       markdownShortcuts(),
       lastShortcut,
+      keepTyping,
       editorKeymap(),
       baseKeys(),
       history(),
       idPlugin,
       displayPlugin,
+      codeBlocks(),
     ],
   });
   const view = new EditorView(mount, {
@@ -88,7 +94,7 @@ export function createEditor(
       if (subpage)
         sync
           .ready()
-          .then((id) => makeSubpage(view, client, id as PageId, subpage, openPage))
+          .then((id) => makeSubpage(client, id as PageId, subpage, openPage))
           .catch((e: unknown) => onError?.(e));
       if (tr.getMeta(TURN_INTO_PAGE))
         sync
@@ -101,10 +107,20 @@ export function createEditor(
           .then((id) => makeCanvas(view, id as PageId))
           .catch((e: unknown) => onError?.(e));
     },
-    // Files pasted or dropped become attachments.
+    // Files pasted or dropped become attachments. A web address pasted over selected text links it.
     handlePaste: (v, event) => {
       const files = [...(event.clipboardData?.files ?? [])];
-      if (files.length === 0) return false;
+      if (files.length === 0) {
+        const text = event.clipboardData?.getData("text/plain").trim() ?? "";
+        const { from, to, $from, $to, empty } = v.state.selection;
+        if (empty || !text || /\s/.test(text) || !$from.sameParent($to) || !$from.parent.isTextblock) return false;
+        if ($from.parent.attrs.kind?.type === "code") return false;
+        if (!isWebLink(text) && !linkedPage(text)) return false;
+        const got = normalizeHref(text);
+        if ("error" in got) return false;
+        setLink(v, from, to, got.href);
+        return true;
+      }
       insertFiles(v, files).catch((e: unknown) => onError?.(e));
       return true;
     },
@@ -128,6 +144,7 @@ export function createEditor(
     async close() {
       listeners.clear();
       await sync.flush();
+      destroyLinkEditor(view);
       view.destroy();
     },
   };

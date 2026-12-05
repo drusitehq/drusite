@@ -131,21 +131,80 @@ test("Markdown inside text formats it as it's typed, and Backspace puts the Mark
   ]);
 });
 
-test("Markdown and brackets close themselves, and typing the closer steps over it", async ({ page }) => {
+test("Markdown formats when its closing delimiter is typed, and typing goes on plain", async ({ page }) => {
   const editor = page.locator(".editor");
-  // `**` opens bold with its closer after the cursor; typing the closer steps over it and bolds.
-  await page.keyboard.type("a **");
-  await expectBlocks(page, [{ kind: paragraph, text: "a ****" }]);
-  await page.keyboard.type("bold**");
+  // Nothing happens while the italic is open: the star shows, as typed.
+  await page.keyboard.type("Hello *wor");
+  await expectBlocks(page, [{ kind: paragraph, text: "Hello *wor" }]);
+  await expect(editor.locator("em")).toHaveCount(0);
+  await page.keyboard.type("ld* and on");
+  await expect(editor.locator("em")).toHaveText("world");
+  await expectBlocks(page, [{ kind: paragraph, text: "Hello world and on" }]);
+  // A star never closed is just a star.
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("a *star and more");
+  await expectBlocks(page, [
+    { kind: paragraph, text: "Hello world and on" },
+    { kind: paragraph, text: "a *star and more" },
+  ]);
+  await expect(editor.locator("em")).toHaveCount(1);
+});
+
+test("no formatting from paths, names, sums or addresses", async ({ page }) => {
+  const typed = "2*3*4 /usr/_local_/bin snake_case_name a * b * c https://x.com/_a_ ok";
+  await page.keyboard.type(typed);
+  await expectBlocks(page, [{ kind: paragraph, text: typed }]);
+  const editor = page.locator(".editor");
+  await expect(editor.locator("em, strong")).toHaveCount(0);
+});
+
+test("→ at the end of a line's formatting steps out of it, and Escape stops it", async ({ page }) => {
+  const editor = page.locator(".editor");
+  await page.keyboard.type("a ");
+  await page.keyboard.press("ControlOrMeta+b");
+  await page.keyboard.type("bold");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.type(" plain");
   await expect(editor.locator("strong")).toHaveText("bold");
-  await page.keyboard.type(" (x) [y] \"q\" `c` 2*3 snake_case");
-  await expectBlocks(page, [{ kind: paragraph, text: 'a bold (x) [y] "q" c 2*3 snake_case' }]);
-  await expect(editor.locator("code")).toHaveText("c");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ControlOrMeta+i");
+  await page.keyboard.type("it");
+  await page.keyboard.press("Escape");
+  await page.keyboard.type(" plain");
+  await expect(editor.locator("em")).toHaveText("it");
+  await expectBlocks(page, [
+    { kind: paragraph, text: "a bold plain" },
+    { kind: paragraph, text: "it plain" },
+  ]);
+});
+
+test("→ and ← step into and out of inline code", async ({ page }) => {
+  const editor = page.locator(".editor");
+  await page.keyboard.type("run `ls` now");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");
+  // Just after the code: one ← steps in, and typing goes into the code.
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.type(" -la");
+  await expect(editor.locator("code")).toHaveText("ls -la");
+  // → steps out again.
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.type("!");
+  await expect(editor.locator("code")).toHaveText("ls -la");
+  await expectBlocks(page, [{ kind: paragraph, text: "run ls -la! now" }]);
+});
+
+test("brackets and quotes close themselves, and typing the closer steps over it", async ({ page }) => {
+  await page.keyboard.type('a (x) [y] "q" 2*3 snake_case');
+  await expectBlocks(page, [{ kind: paragraph, text: 'a (x) [y] "q" 2*3 snake_case' }]);
+  // Markdown's delimiters aren't paired.
+  await page.keyboard.type(" *");
+  await expectBlocks(page, [{ kind: paragraph, text: 'a (x) [y] "q" 2*3 snake_case *' }]);
+  await page.keyboard.press("Backspace");
 
   // Backspace in an empty pair takes both.
-  await page.keyboard.type(" (");
+  await page.keyboard.type("(");
   await page.keyboard.press("Backspace");
-  await expectBlocks(page, [{ kind: paragraph, text: 'a bold (x) [y] "q" c 2*3 snake_case ' }]);
+  await expectBlocks(page, [{ kind: paragraph, text: 'a (x) [y] "q" 2*3 snake_case ' }]);
 
   // A selection is wrapped.
   await page.keyboard.press("Enter");
@@ -157,11 +216,11 @@ test("Markdown and brackets close themselves, and typing the closer steps over i
   await page.waitForTimeout(100);
   await page.keyboard.type("[");
   await expectBlocks(page, [
-    { kind: paragraph, text: 'a bold (x) [y] "q" c 2*3 snake_case ' },
+    { kind: paragraph, text: 'a (x) [y] "q" 2*3 snake_case ' },
     { kind: paragraph, text: "wrap [me]" },
   ]);
 
-  // At the start of a line nothing closes, so `* ` still makes a list.
+  // At the start of a line `* ` still makes a list.
   // Past the selection and its `]` (End leaves a selection alone in WebKit on a Mac).
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
@@ -169,27 +228,10 @@ test("Markdown and brackets close themselves, and typing the closer steps over i
   await page.keyboard.press("Enter");
   await page.keyboard.type("* item");
   await expectBlocks(page, [
-    { kind: paragraph, text: 'a bold (x) [y] "q" c 2*3 snake_case ' },
+    { kind: paragraph, text: 'a (x) [y] "q" 2*3 snake_case ' },
     { kind: paragraph, text: "wrap [me]" },
     { kind: { type: "bulleted" }, text: "item" },
   ]);
-});
-
-test("text typed between an auto-closed pair is formatted as it's typed", async ({ page }) => {
-  const editor = page.locator(".editor");
-  // `**` first, then the word in between: bold from its first letter, no closing needed.
-  await page.keyboard.type("**");
-  await expectBlocks(page, [{ kind: paragraph, text: "****" }]);
-  await page.keyboard.type("Bold");
-  await expect(editor.locator("strong")).toHaveText("Bold");
-  await expectBlocks(page, [{ kind: paragraph, text: "Bold" }]);
-  // Its closer ends it; then `*` and a word in between, italic as it's typed.
-  await page.keyboard.type("** *");
-  await page.keyboard.type("Test");
-  await expect(editor.locator("em")).toHaveText("Test");
-  await page.keyboard.type("* and `code` end");
-  await expectBlocks(page, [{ kind: paragraph, text: "Bold Test and code end" }]);
-  await expect(editor.locator("code")).toHaveText("code");
 });
 
 test("auto-closing pairs can be switched off in Settings → Editor", async ({ page }) => {

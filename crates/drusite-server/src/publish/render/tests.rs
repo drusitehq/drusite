@@ -245,6 +245,7 @@ fn every_block_type_renders() {
         block(
             BlockKind::Code {
                 language: "rust".into(),
+                wrap: false,
             },
             0,
             "fn x() {}",
@@ -359,6 +360,7 @@ fn content_is_escaped_everywhere() {
         block(
             BlockKind::Code {
                 language: evil.into(),
+                wrap: false,
             },
             0,
             evil,
@@ -542,7 +544,10 @@ fn any_kind() -> impl Strategy<Value = BlockKind> {
             Just("sql".to_owned()),
             any::<String>()
         ]
-        .prop_map(|language| BlockKind::Code { language }),
+        .prop_map(|language| BlockKind::Code {
+            language,
+            wrap: false
+        }),
         Just(BlockKind::Divider),
         any::<String>().prop_map(|icon| BlockKind::Callout { icon }),
         Just(BlockKind::Toggle),

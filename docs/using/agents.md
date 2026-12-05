@@ -155,9 +155,10 @@ an agent allowed to edit; the journal, the trash and publishing each need your l
 | `read_canvas`, `add_canvas_shapes`, `update_canvas_shape`, `delete_canvas_shapes` | Read a canvas, and draw notes, shapes, connectors, frames and page cards on it |
 | `publish_page` | Publish a page, only if you allowed it |
 
-Pages reach agents in the [Markdown folder's dialect](markdown-folder.md): a subpage's line, or a
-link to a page, is an embed of the page, and a mention is a link titled `mention`. An agent writes
-either the same way. Moving a page with `move_page` moves its line too.
+Pages reach agents in the [Markdown folder's dialect](markdown-folder.md): a line linking to a
+page is an embed of the page, and a mention is a link titled `mention`. An agent writes either the
+same way. A page made with `create_page` or `create_database`, or moved with `move_page`, is in the
+sidebar under its parent and adds no line to its text, as in the app.
 
 ```markdown
 ![Garden](drusite:page/<id>)

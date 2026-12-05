@@ -15,7 +15,7 @@ import {
 } from "prosemirror-commands";
 import { redo, undo } from "prosemirror-history";
 import { InputRule, inputRules } from "prosemirror-inputrules";
-import type { MarkType } from "prosemirror-model";
+import { Mark, type MarkType } from "prosemirror-model";
 import { keymap } from "prosemirror-keymap";
 import { Plugin, PluginKey, type Command as PmCommand, type EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import type { StepMap, Transform } from "prosemirror-transform";
@@ -24,7 +24,8 @@ import type { BlockKind } from "../core/types";
 import { childrenEnd, isFolded } from "./blocks";
 import { attrsOf } from "./convert";
 import { PICK_FILES } from "./attachments";
-import { inCodeBlock, inlineRules, reservedLanguage } from "./markdown";
+import { editLink } from "./linkedit";
+import { autolinkBefore, inCodeBlock, inlineRules, reservedLanguage } from "./markdown";
 import { deletePair } from "./pairs";
 import { defaultQueryJson } from "./query";
 import { FROM_CORE } from "./sync";
@@ -51,8 +52,18 @@ function setAttrs(tr: Transaction, pos: number, attrs: Partial<BlockAttrs>): Tra
   return tr;
 }
 
-/** Enter. An empty list item stops the list (or outdents); otherwise the block splits. */
-const enter: PmCommand = (state, dispatch) => {
+/** Enter. A web address just typed becomes a link first (as a space after it does). */
+const enter: PmCommand = (state, dispatch, view) => {
+  const linked = autolinkBefore(state);
+  if (linked && view) {
+    view.dispatch(linked);
+    return splitOrStop(view.state, view.dispatch);
+  }
+  return splitOrStop(state, dispatch);
+};
+
+/** An empty list item stops the list (or outdents); otherwise the block splits. */
+const splitOrStop: PmCommand = (state, dispatch) => {
   const block = currentBlock(state);
   if (!block) return false;
   const { kind, indent } = block.attrs;
@@ -233,6 +244,8 @@ const insertNewline: PmCommand = (state, dispatch) => {
 };
 
 const marks = schema.marks;
+/** Partly formatted text gets the formatting all over, as in Notion, rather than losing it. */
+const ALL = { removeWhenPresent: false };
 
 /**
  * Like toggleMark, for a mark that doesn't grow when you type at its end (inline code). Typing
@@ -250,6 +263,78 @@ function toggleClosedMark(type: MarkType): PmCommand {
   };
 }
 
+/** Marks that typing at the cursor would add, without a link (which never grows). */
+function withoutLink(marks: readonly Mark[]): readonly Mark[] {
+  return marks.filter((m) => m.type !== marks_link);
+}
+const marks_link = schema.marks.link!;
+
+/**
+ * → or ← at the edge of formatting, as Notion does for inline code: the first press only changes
+ * what typing there gives (out of the formatting, or into inline code), the next one moves. For
+ * inline code that's at either edge, since code never grows by itself; for bold, italic,
+ * underline and strikethrough it's → at the end of the block, the one place where moving on
+ * doesn't leave the formatting behind.
+ */
+export function edgeStep(dir: 1 | -1): PmCommand {
+  return (state, dispatch) => {
+    const sel = state.selection;
+    if (!(sel instanceof TextSelection) || !sel.$cursor || !sel.$cursor.parent.isTextblock) return false;
+    const $c = sel.$cursor;
+    const near = dir > 0 ? $c.nodeAfter : $c.nodeBefore;
+    const far = dir > 0 ? $c.nodeBefore : $c.nodeAfter;
+    const typing = withoutLink(state.storedMarks ?? $c.marks());
+    const target = withoutLink(near ? near.marks : []);
+    if (Mark.sameSet(typing, target)) return false;
+    // Inside formatting, away from its edges, the arrow just moves.
+    if (near && far && Mark.sameSet(withoutLink(near.marks), withoutLink(far.marks))) return false;
+    const code = marks.code!;
+    const codeEdge = !!code.isInSet(typing) !== !!code.isInSet(target);
+    if (!codeEdge && !(dir > 0 && !near)) return false;
+    dispatch?.(state.tr.setStoredMarks(target));
+    return true;
+  };
+}
+
+/**
+ * Keeps what typing gives at the cursor while typing goes on:
+ *
+ * - Typing at the end of inline code, once in it (→ or ← stepped in, or ⌘E), carries the code on;
+ *   ProseMirror would go plain after one letter, since code never grows by itself.
+ * - The core's own changes (a new block's ID, another device's edit) leave it as it was; they
+ *   would otherwise forget it, as any change does, and an arrow's step out of formatting with it.
+ */
+export const keepTyping = new Plugin({
+  appendTransaction(trs, oldState, newState) {
+    if (newState.storedMarks || !trs.some((t) => t.docChanged)) return null;
+    const sel = newState.selection;
+    if (!(sel instanceof TextSelection) || !sel.$cursor) return null;
+    const $c = sel.$cursor;
+    const old = oldState.selection;
+    if (trs.every((t) => t.getMeta(FROM_CORE) === true)) {
+      if (!oldState.storedMarks || !(old instanceof TextSelection) || trs.reduce((p, t) => t.mapping.map(p), old.head) !== sel.head) return null;
+      return newState.tr.setStoredMarks(oldState.storedMarks);
+    }
+    const code = marks.code!;
+    const was = oldState.storedMarks ?? (old instanceof TextSelection ? old.$cursor?.marks() : null);
+    if (!was || !code.isInSet(was)) return null;
+    if (!$c.nodeBefore || !code.isInSet($c.nodeBefore.marks)) return null;
+    if ($c.nodeAfter && code.isInSet($c.nodeAfter.marks)) return null;
+    return newState.tr.setStoredMarks(code.create().addToSet($c.marks()));
+  },
+});
+
+/** Escape: what's typed at the cursor from here on is plain (a link still never grows). */
+export const plainFromHere: PmCommand = (state, dispatch) => {
+  const sel = state.selection;
+  if (!(sel instanceof TextSelection) || !sel.$cursor) return false;
+  const typing = state.storedMarks ?? sel.$cursor.marks();
+  const keep = typing.filter((m) => m.type === marks_link);
+  if (Mark.sameSet(typing, keep)) return false;
+  dispatch?.(state.tr.setStoredMarks(keep));
+  return true;
+};
+
 export function editorKeymap(): Plugin {
   return keymap({
     Enter: enter,
@@ -263,11 +348,15 @@ export function editorKeymap(): Plugin {
     "Mod-z": undo,
     "Mod-Shift-z": redo,
     "Mod-y": redo,
-    "Mod-b": toggleMark(marks.bold!),
-    "Mod-i": toggleMark(marks.italic!),
-    "Mod-u": toggleMark(marks.underline!),
-    "Mod-Shift-x": toggleMark(marks.strikethrough!),
+    "Mod-b": toggleMark(marks.bold!, null, ALL),
+    "Mod-i": toggleMark(marks.italic!, null, ALL),
+    "Mod-u": toggleMark(marks.underline!, null, ALL),
+    "Mod-Shift-x": toggleMark(marks.strikethrough!, null, ALL),
     "Mod-e": toggleClosedMark(marks.code!),
+    "Mod-k": editLink,
+    ArrowRight: edgeStep(1),
+    ArrowLeft: edgeStep(-1),
+    Escape: plainFromHere,
     "Mod-Alt-0": setKind({ type: "paragraph" }),
     "Mod-Alt-1": setKind({ type: "heading", level: "h1" }),
     "Mod-Alt-2": setKind({ type: "heading", level: "h2" }),
@@ -279,8 +368,8 @@ export function editorKeymap(): Plugin {
 export const toolbar = {
   indent: indentBy(1),
   outdent: indentBy(-1),
-  bold: toggleMark(marks.bold!),
-  italic: toggleMark(marks.italic!),
+  bold: toggleMark(marks.bold!, null, ALL),
+  italic: toggleMark(marks.italic!, null, ALL),
   undo,
   redo,
   /** Paragraph → H1 → H2 → H3 → paragraph, by the kind of the block the cursor is in. */
@@ -381,9 +470,10 @@ export function baseKeys(): Plugin {
 /**
  * Markdown shortcuts. At the start of a block, as in Notion: `# ` to `### `, `- `, `* `, `+ `,
  * `1. `, `[] ` (also after `- `), `> ` or `" ` (quote), ` ``` ` and a space (or ` ```lang `
- * and Enter), `---`. Inside text: `**bold**`, `*italic*`, `` `code` ``, `~~struck~~`,
- * `[text](url)` and web addresses (see `markdown.ts`). None fires in a code block or inline code.
- * A toggle comes from the `/` menu.
+ * and Enter), `---`, `! ` (callout). Inside text, when the closing delimiter is typed:
+ * `**bold**`, `*italic*`, `` `code` ``, `~~struck~~`, `[text](url)`, and web addresses followed by
+ * a space (see `markdown.ts`). None fires in a code block or inline code. A toggle comes from
+ * the `/` menu.
  */
 export function markdownShortcuts(): Plugin {
   const rule = (pattern: RegExp, kind: (m: RegExpMatchArray) => BlockKind | null) =>

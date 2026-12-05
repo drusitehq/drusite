@@ -524,10 +524,10 @@
 .link-popover {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 2px;
   min-width: 0;
-  max-width: min(420px, calc(100vw - 16px));
-  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+  max-width: min(440px, calc(100vw - 16px));
+  padding: var(--space-1);
   overflow: hidden;
   animation: fade-in var(--dur-fast) var(--ease-out);
 }
@@ -536,11 +536,43 @@
   display: none;
 }
 
+/* The address: a click on it opens the link. */
+.link-open {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.link-open:hover:not(:disabled),
+.link-open:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.link-open:disabled {
+  cursor: default;
+}
+
+.link-open .icon {
+  flex: none;
+  color: var(--text-3);
+}
+
 .link-address {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--text-2);
   font-size: var(--text-sm);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -550,11 +582,157 @@
   white-space: normal;
 }
 
-.link-open {
+.link-action {
   flex: none;
 }
 
-.link-open[hidden] {
+.link-action[hidden] {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .link-open,
+  .link-action {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}
+
+/* The toolbar over selected text (editor/selection-toolbar.ts): Turn into, formatting, link. */
+.selection-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: calc(100vw - 16px);
+  padding: 3px;
+  overflow: visible;
+  animation: fade-in var(--dur-fast) var(--ease-out);
+}
+
+.selection-toolbar[hidden] {
+  display: none;
+}
+
+.st-turn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.st-turn:hover,
+.st-turn:focus-visible,
+.st-btn:focus-visible {
+  background: var(--bg-hover);
+}
+
+.st-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.st-btn.on {
+  color: var(--accent);
+  background: var(--accent-soft, var(--bg-hover));
+}
+
+.st-sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--divider);
+}
+
+.turn-into-menu {
+  min-width: 200px;
+  animation: fade-in var(--dur-fast) var(--ease-out);
+}
+
+.turn-into-menu .menu-item {
+  border: 0;
+  background: none;
+  font: inherit;
+}
+
+.turn-into-menu .menu-item:focus-visible {
+  background: var(--bg-hover);
+  outline: none;
+}
+
+/* The link form (editor/linkedit.ts): an address or a page, and the link's text. */
+.link-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(360px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  padding: var(--space-2);
+  animation: fade-in var(--dur-fast) var(--ease-out);
+}
+
+.link-editor[hidden] {
+  display: none;
+}
+
+.link-editor .input {
+  width: 100%;
+}
+
+@media (pointer: coarse) {
+  /* iOS zooms into a field with smaller text. */
+  .link-editor .input {
+    font-size: 16px;
+  }
+}
+
+.link-editor-results {
+  display: flex;
+  flex-direction: column;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.link-editor-results[hidden] {
+  display: none;
+}
+
+.link-editor-results .menu-item {
+  min-height: 30px;
+  padding: var(--space-1) var(--space-2);
+}
+
+.link-editor-error {
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+.link-editor-error:empty {
+  display: none;
+}
+
+.link-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.link-editor-remove {
+  margin-right: auto;
+  gap: var(--space-1);
+}
+
+.link-editor-remove[hidden] {
   display: none;
 }
 

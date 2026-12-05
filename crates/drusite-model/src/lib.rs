@@ -261,9 +261,14 @@ pub enum BlockKind {
         checked: bool,
     },
     Quote,
-    /// The block's text is the code; inline formatting is ignored.
+    /// The block's text is the code; inline formatting is ignored. `language` is as typed after
+    /// a fence (`sh`, `Rust`); empty means it's detected when shown. `wrap` wraps long lines
+    /// where it's shown, rather than scrolling them sideways; it isn't Markdown, so an export
+    /// leaves it out.
     Code {
         language: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        wrap: bool,
     },
     /// Has no text of its own; any text it gets (from a concurrent edit) is kept, not shown.
     Divider,

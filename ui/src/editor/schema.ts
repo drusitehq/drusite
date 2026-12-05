@@ -60,7 +60,7 @@ function listItemAttrs(li: HTMLElement): BlockAttrs {
 export function blockDom(node: Node): DOMOutputSpec {
   const { id, kind, indent } = node.attrs as BlockAttrs;
   const attrs: Record<string, string> = {
-    class: `block block-${kind.type}`,
+    class: `block block-${kind.type}${kind.type === "code" && kind.wrap ? " code-wrap" : ""}`,
     "data-kind": JSON.stringify(kind),
     "data-indent": String(indent),
   };
@@ -71,7 +71,7 @@ export function blockDom(node: Node): DOMOutputSpec {
     case "quote":
       return ["blockquote", attrs, 0];
     case "code":
-      return ["pre", attrs, ["code", 0]];
+      return ["pre", { ...attrs, spellcheck: "false" }, ["code", 0]];
     default:
       return ["div", attrs, 0];
   }
@@ -164,7 +164,8 @@ export const schema = new Schema({
       inclusive: false,
       // Markdown shortcuts don't fire inside inline code.
       code: true,
-      toDOM: () => ["code", 0],
+      // Code isn't words: no spelling squiggles under it.
+      toDOM: () => ["code", { spellcheck: "false" }, 0],
       parseDOM: [{ tag: "code" }],
     },
   },

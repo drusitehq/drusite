@@ -64,7 +64,14 @@ pub(crate) fn write_kind(map: &LoroMap, kind: &BlockKind) -> LoroResult<()> {
     match kind {
         BlockKind::Heading { level } => map.insert("level", i64::from(level.number())),
         BlockKind::Todo { checked } => map.insert("checked", *checked),
-        BlockKind::Code { language } => map.insert("language", language.as_str()),
+        BlockKind::Code { language, wrap } => {
+            map.insert("language", language.as_str())?;
+            if *wrap {
+                map.insert("wrap", true)
+            } else {
+                map.delete("wrap")
+            }
+        }
         BlockKind::Callout { icon } => map.insert("icon", icon.as_str()),
         BlockKind::Query { query } => map.insert("query", query.as_str()),
         BlockKind::Database { database, view } => {
@@ -138,6 +145,7 @@ pub(crate) fn read_kind(map: Option<&LoroMap>) -> BlockKind {
         Some("quote") => BlockKind::Quote,
         Some("code") => BlockKind::Code {
             language: get_str(map, "language").unwrap_or_default(),
+            wrap: get_bool(map, "wrap"),
         },
         Some("divider") => BlockKind::Divider,
         Some("callout") => BlockKind::Callout {

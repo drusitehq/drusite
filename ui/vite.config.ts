@@ -91,6 +91,8 @@ export default defineConfig(({ mode }) => ({
           // End-to-end encryption's screens, and New workspace (which asks whether it's encrypted):
           // loaded once you're signed in, or when one opens.
           if (id.includes("/src/lib/security/") || id.endsWith("/src/lib/workspaces/NewWorkspace.svelte")) return "security";
+          // Code blocks' highlighting: loaded when a page first shows a code block.
+          if (id.includes("/node_modules/highlight.js/") || id.endsWith("/src/editor/highlight.ts")) return "highlight";
           if (id.includes("/node_modules/") || id.includes("/src/")) return "app";
           return undefined;
         },

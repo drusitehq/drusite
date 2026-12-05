@@ -159,7 +159,7 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
             };
             (vec![with_id(&marker)], Some("> "))
         }
-        BlockKind::Code { language } => {
+        BlockKind::Code { language, .. } => {
             let code: String = b.spans.iter().map(|s| s.text.as_str()).collect();
             (id_line(fenced(language, &code)), None)
         }

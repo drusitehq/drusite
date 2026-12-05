@@ -272,8 +272,13 @@ export type BlockId = string;
  *  a concurrent edit to the block's text survives.
  */
 export type BlockKind = { type: "paragraph" } | { type: "heading"; level: HeadingLevel } | { type: "bulleted" } | { type: "numbered" } | { type: "todo"; checked: boolean } | { type: "quote" } | 
-/**  The block's text is the code; inline formatting is ignored. */
-{ type: "code"; language: string } | 
+/**
+ *  The block's text is the code; inline formatting is ignored. `language` is as typed after
+ *  a fence (`sh`, `Rust`); empty means it's detected when shown. `wrap` wraps long lines
+ *  where it's shown, rather than scrolling them sideways; it isn't Markdown, so an export
+ *  leaves it out.
+ */
+{ type: "code"; language: string; wrap?: boolean } | 
 /**  Has no text of its own; any text it gets (from a concurrent edit) is kept, not shown. */
 { type: "divider" } | { type: "callout"; icon: string } | 
 /**  Its children are the blocks after it with a deeper indent. */
@@ -408,11 +413,12 @@ export type Command =
 /**  The page tree. Answered with [`Response::Pages`]. */
 { type: "listPages" } | 
 /**
- *  Answered with [`Response::PageCreated`]. A block showing the new page goes at the end of
- *  `parent`'s text (see [`crate::children`]), unless `placed`: the caller puts one there
- *  itself (the slash menu turns the line it's on into it).
+ *  Answered with [`Response::PageCreated`]. The new page shows in the sidebar under
+ *  `parent`; nothing is added to `parent`'s text (see [`crate::children`]).
  */
-{ type: "createPage"; parent: PageId | null; title: string; placed?: boolean } | { type: "renamePage"; page: PageId; title: string } | 
+{ type: "createPage"; parent: PageId | null; title: string; 
+/**  Kept for older callers; a page never gets a line of its own. */
+placed?: boolean } | { type: "renamePage"; page: PageId; title: string } | 
 /**  Moves a page to position `index` among `parent`'s children (or the top-level pages). */
 { type: "movePage"; page: PageId; parent: PageId | null; index: number } | 
 /**  Moves a page, with its subpages, to the trash. Answered with [`Response::Done`]. */
@@ -661,10 +667,7 @@ encrypted?: boolean } |
  *  its parent as a canvas, insert a [`BlockKind::Canvas`] block there and pass `placed`.
  */
 { type: "createCanvas"; parent: PageId | null; title: string; 
-/**
- *  The caller shows it in `parent`'s text itself; otherwise a link to it goes at the end
- *  of the parent's text, as for [`Command::CreatePage`].
- */
+/**  Kept for older callers; a canvas never gets a line of its own. */
 placed?: boolean } | 
 /**
  *  Changes an open canvas's shapes, in order, as one change, and saves them. Answered with
@@ -912,9 +915,9 @@ model?: string | null } |
 { type: "regenerateShareLink"; page: PageId } | 
 /**
  *  Makes a database under `parent` (inside it, shown as a block, when `inline`). Answered
- *  with [`Response::DatabaseCreated`]. Its block (the database when `inline`, a link to it
- *  otherwise) goes at the end of `parent`'s text, unless `placed`, as for
- *  [`Command::CreatePage`].
+ *  with [`Response::DatabaseCreated`]. An inline database's block goes at the end of
+ *  `parent`'s text, unless `placed` (the caller puts it there itself). A full-page database
+ *  gets no line, as for [`Command::CreatePage`].
  */
 { type: "createDatabase"; parent: PageId | null; title: string; inline: boolean; template: Template; placed?: boolean } | 
 /**  A database's schema and views. Answered with [`Response::Database`]. */

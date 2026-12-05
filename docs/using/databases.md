@@ -6,9 +6,10 @@ grouping and visible properties.
 
 - **Database** in a page's `/` menu makes one *inline*: its views right in the page's text, with
   their own toolbar (search, filter, sort, view settings, **Open as full page**, **New**).
-  **Full-page database** makes one inside the page that's shown there as a line linking to it,
-  and **Linked view of database** shows a database that lives elsewhere. Every database made in
-  a page is that page's subpage in the sidebar (see [Pages inside pages](pages.md#pages-inside-pages)).
+  **Full-page database** makes one inside the page and opens it; like a page made inside another,
+  it's in the sidebar under the page and adds no line to its text. **Linked view of database**
+  shows a database that lives elsewhere. Every database made in a page is that page's subpage in
+  the sidebar (see [Pages inside pages](pages.md#pages-inside-pages)).
 - **New task board** in the sidebar, or **Task board** in the `/` menu, makes a database from the
   tasks template: Status, Due, Priority and Assignee, with a board to work from.
 - Open a row to write in it like any page; its properties sit above its text.

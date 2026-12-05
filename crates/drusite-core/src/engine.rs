@@ -443,9 +443,6 @@ impl Core {
             }
             Command::OpenPage { page } => {
                 self.open_page(page)?;
-                // Subpages without a block get one now (`crate::children`). Opening never fails
-                // over it: the page shows as it is, and the next open tries again.
-                let _ = self.place_subpages(page);
                 let view = self.view(page)?;
                 if let Some(open) = self.open.get_mut(&page) {
                     open.views += 1;

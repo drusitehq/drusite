@@ -1657,7 +1657,7 @@ async fn canvases_are_made_drawn_on_and_read() {
 }
 
 #[tokio::test]
-async fn a_page_an_agent_makes_or_moves_shows_in_its_parent() {
+async fn a_page_an_agent_makes_or_moves_adds_no_line_to_its_parent() {
     let notes = Memory::new();
     let a = agent(true, false);
     let home = notes.add(None, "AI OS", &["What it does"]);
@@ -1680,8 +1680,28 @@ async fn a_page_an_agent_makes_or_moves_shows_in_its_parent() {
             .map(|b| b.kind)
             .collect()
     };
-    assert_eq!(shown(home), [BlockKind::Page { page: skills }]);
+    // In the sidebar under its parent; nothing in the parent's text.
+    assert!(shown(home).is_empty());
+    run(
+        &notes,
+        &a,
+        "create_database",
+        json!({ "title": "Tasks", "parent": home.to_string() }),
+    )
+    .await
+    .unwrap();
+    assert!(shown(home).is_empty());
 
+    // A line linking to it (Link to page, or an earlier version) stays when it moves.
+    run(
+        &notes,
+        &a,
+        "append_to_page",
+        json!({ "page": home.to_string(), "markdown": format!("![x](drusite:page/{skills})") }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(shown(home), [BlockKind::Page { page: skills }]);
     // Agents read it as an embed of the page, titled.
     let md = run(&notes, &a, "read_page", json!({ "page": home.to_string() }))
         .await
@@ -1690,8 +1710,6 @@ async fn a_page_an_agent_makes_or_moves_shows_in_its_parent() {
         md.contains(&format!("![Skills](<drusite:page/{skills}>) ^")),
         "{md}"
     );
-
-    // Moved, the block goes with it; undone, it comes back.
     run(
         &notes,
         &a,
@@ -1700,9 +1718,6 @@ async fn a_page_an_agent_makes_or_moves_shows_in_its_parent() {
     )
     .await
     .unwrap();
-    assert!(shown(home).is_empty());
-    assert_eq!(shown(other), [BlockKind::Page { page: skills }]);
-    notes.undo_last();
     assert_eq!(shown(home), [BlockKind::Page { page: skills }]);
     assert!(shown(other).is_empty());
 

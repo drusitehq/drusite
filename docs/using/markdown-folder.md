@@ -24,8 +24,8 @@ The page tree becomes folders. A page with subpages is a file, `Parent.md`, besi
 
 History shows edits that came from the folder as "via Markdown folder".
 
-Links between pages are relative links to their files. A subpage's line in its parent, or a **Link
-to page** line, is an embed of the page's file on a line of its own, as Obsidian embeds a note;
+Links between pages are relative links to their files. A line linking to a page (**Link to page**)
+is an embed of the page's file on a line of its own, as Obsidian embeds a note;
 writing one in a file makes that line. A mention (`@Garden`) is a link titled `mention`: it shows
 as a plain link in other editors and stays a mention when read back, whatever its text says.
 

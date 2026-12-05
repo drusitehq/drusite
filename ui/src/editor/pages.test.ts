@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Other pages in a page, through a real ProseMirror view against the in-memory core: mentions
-// (`@` and `[[`), subpage blocks and what deleting one does, and the in-memory core's own rules
-// for where subpages sit (the same as the core's, `drusite_core::children`).
+// (`@` and `[[`), page lines and what deleting one does, and the in-memory core's own rules
+// for lines (the same as the core's, `drusite_core::children`).
 
 import { undo } from "prosemirror-history";
 import { NodeSelection, TextSelection } from "prosemirror-state";
@@ -150,55 +150,102 @@ describe("mentions", () => {
   });
 });
 
-describe("subpage blocks", () => {
-  it("a subpage made anywhere shows in the open parent; deleting its block trashes it, undo brings it back", async () => {
+describe("page lines", () => {
+  it("a subpage made anywhere adds no line; a line that's there is a link, and deleting it leaves the page", async () => {
     const t = await setup();
     const child = await t.client.createPage(t.home, "Child");
     await tick();
     await t.editor.sync.flush();
     await tick();
+    expect(kinds(t.editor)).toEqual(["paragraph"]);
+
+    // A line from Link to page (or an earlier version).
+    t.editor.view.dispatch(t.editor.view.state.tr.setNodeAttribute(0, "kind", { type: "page", page: child.id }).insert(2, t.editor.view.state.schema.nodes.block!.create()).setMeta("addToHistory", false));
+    await t.editor.sync.flush();
     expect(kinds(t.editor)).toEqual(["page", "paragraph"]);
     expect(t.editor.view.dom.querySelector(".page-block-link")!.textContent).toBe("Child");
 
-    // Backspace on the line after it selects it; a second one deletes it.
+    // Backspace on the line after it marks it, the cursor staying put; a second one deletes it, and only it.
     endOf(t.editor, 1);
     key(t.editor, "Backspace");
-    expect(t.editor.view.state.selection).toBeInstanceOf(NodeSelection);
-    expect(kinds(t.editor)).toEqual(["page"]);
-    expect((await t.client.trash()).map((p) => p.id)).toEqual([]);
-    t.editor.view.dispatch(t.editor.view.state.tr.deleteSelection());
+    expect(kinds(t.editor)).toEqual(["page", "paragraph"]);
+    expect(t.editor.view.dom.querySelector(".page-block-armed")).not.toBeNull();
+    key(t.editor, "Backspace");
     await tick();
-    expect((await t.client.trash()).map((p) => p.id)).toEqual([child.id]);
-    await tick();
+    await t.editor.sync.flush();
+    expect(kinds(t.editor)).toEqual(["paragraph"]);
+    expect(await t.client.trash()).toEqual([]);
+    expect((await t.client.listPages()).find((p) => p.id === child.id)?.parent).toBe(t.home);
     undo(t.editor.view.state, t.editor.view.dispatch);
     await tick();
-    expect((await t.client.trash()).map((p) => p.id)).toEqual([]);
-    expect((await t.client.listPages()).find((p) => p.id === child.id)?.parent).toBe(t.home);
+    expect(kinds(t.editor)).toContain("page");
+    expect(await t.client.trash()).toEqual([]);
   });
 
-  it("the in-memory core places, moves, reconciles and links subpages as the core does", async () => {
+  it("/Page and /Full-page database make the page under this one and open it, with no line", async () => {
+    const t = await setup();
+    endOf(t.editor, 0);
+    type(t.editor, "Notes /page");
+    key(t.editor, "Enter");
+    await t.editor.sync.flush();
+    await tick();
+    await tick();
+    expect(kinds(t.editor)).toEqual(["paragraph"]);
+    expect(t.editor.view.state.doc.textContent).toBe("Notes ");
+    const pages = await t.client.listPages();
+    const made = pages.find((p) => p.parent === t.home && p.kind === "page")!;
+    expect(t.opened).toEqual([made.id]);
+
+    type(t.editor, "/full");
+    key(t.editor, "Enter");
+    await t.editor.sync.flush();
+    await tick();
+    await tick();
+    expect(kinds(t.editor)).toEqual(["paragraph"]);
+    const db = (await t.client.listPages()).find((p) => p.parent === t.home && p.kind === "database")!;
+    expect(t.opened).toEqual([made.id, db.id]);
+  });
+
+  it("deleting an inline database's block trashes it, and undo brings it back", async () => {
+    const t = await setup();
+    const { page: db } = await t.client.createDatabase(t.home, "Inline", true, "empty");
+    await tick();
+    await t.editor.sync.reload();
+    expect(kinds(t.editor)).toEqual(["database", "paragraph"]);
+    t.editor.view.dispatch(t.editor.view.state.tr.setSelection(NodeSelection.create(t.editor.view.state.doc, 0)).deleteSelection());
+    await tick();
+    expect((await t.client.trash()).map((p) => p.id)).toEqual([db.id]);
+    undo(t.editor.view.state, t.editor.view.dispatch);
+    await tick();
+    expect(await t.client.trash()).toEqual([]);
+  });
+
+  it("the in-memory core adds lines only for inline databases, and moves those", async () => {
     const memory = new MemoryCore("none");
     const client = new CoreClient(memory.transport);
     const a = await client.createPage(null, "A");
     const b = await client.createPage(null, "B");
     const child = await client.createPage(a.id, "Child");
-    const placed = await client.createPage(a.id, "Placed", true);
-    const shownIn = async (id: PageId) => (await client.openPage(id)).blocks.map((x) => x.kind);
-    expect(memory.blocks(a.id).map((x) => x.kind)).toEqual([{ type: "page", page: child.id }, { type: "paragraph" }]);
-    // Opening adds what's missing.
-    expect(await shownIn(a.id)).toEqual([{ type: "page", page: child.id }, { type: "page", page: placed.id }, { type: "paragraph" }]);
-    await client.movePage(child.id, b.id, 0);
-    expect(memory.blocks(a.id).map((x) => x.kind)).toEqual([{ type: "page", page: placed.id }, { type: "paragraph" }]);
-    expect(memory.blocks(b.id).map((x) => x.kind)).toEqual([{ type: "page", page: child.id }, { type: "paragraph" }]);
-    // Backlinks: B shows Child, but that's where Child sits; A's link to B counts.
-    await client.edit(a.id, [{ type: "insertText", block: memory.blocks(a.id)[1]!.id, pos: 0, text: "￼" }]);
-    await client.edit(a.id, [{ type: "format", block: memory.blocks(a.id)[1]!.id, start: 0, end: 1, mark: { type: "link", href: `drusite:page/${b.id}` }, on: true }]);
+    await client.createPage(a.id, "Placed", true);
+    await client.createDatabase(a.id, "Full", false, "empty");
+    const kindsIn = async (id: PageId) => (await client.openPage(id)).blocks.map((x) => x.kind);
+    expect(await kindsIn(a.id)).toEqual([{ type: "paragraph" }]);
+    const { page: inline } = await client.createDatabase(a.id, "Inline", true, "empty");
+    expect(memory.blocks(a.id).map((x) => x.kind)).toEqual([{ type: "database", database: inline.id, view: null }, { type: "paragraph" }]);
+    await client.movePage(inline.id, b.id, 0);
+    expect(memory.blocks(a.id).map((x) => x.kind)).toEqual([{ type: "paragraph" }]);
+    expect(memory.blocks(b.id).map((x) => x.kind)).toEqual([{ type: "database", database: inline.id, view: null }, { type: "paragraph" }]);
+    // A link to B in A counts as a backlink; Child being under A doesn't.
+    const line = memory.blocks(a.id)[0]!.id;
+    await client.edit(a.id, [{ type: "insertText", block: line, pos: 0, text: "￼" }]);
+    await client.edit(a.id, [{ type: "format", block: line, start: 0, end: 1, mark: { type: "link", href: `drusite:page/${b.id}` }, on: true }]);
     expect(await client.backlinks(child.id)).toEqual([]);
-    expect(await client.backlinks(b.id)).toEqual([{ page: a.id, block: memory.blocks(a.id)[1]!.id, text: "B" }]);
-    // A block becomes a page, titled with its text.
-    const line = memory.blocks(a.id)[1]!.id;
+    expect(await client.backlinks(b.id)).toEqual([{ page: a.id, block: line, text: "B" }]);
+    // A block becomes a page, titled with its text, and stays as a mention of it.
     const made = await client.turnIntoPage(a.id, line);
     expect(made.title).toBe("B");
-    expect(memory.blocks(a.id)[1]!.kind).toEqual({ type: "page", page: made.id });
+    const left = memory.blocks(a.id)[0]!;
+    expect(left.kind).toEqual({ type: "paragraph" });
+    expect(left.spans.map((s) => [s.text, s.marks.link])).toEqual([["￼", `drusite:page/${made.id}`]]);
   });
 });

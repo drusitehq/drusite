@@ -3,14 +3,14 @@
 // Other pages, shown in a page as Notion shows them:
 //
 // - A **page block** (`{ type: "page" }`): a line with the page's icon and current title that
-//   opens it. A subpage sits in its parent's text as one (the core puts it there when the
-//   subpage is made or moved; `drusite_core::children`), and "Link to page" makes one for any
-//   page. A full-page database shows as one too, with the table icon.
+//   opens it, made with "Link to page" (or by an import, or added by Drusite before 1.4.3). It's
+//   a link: deleting it never touches the page. Subpages show in the sidebar, not here
+//   (`drusite_core::children`).
 // - A **mention** (`@Page`): an inline chip with the page's icon and current title.
 // - Hovering either, or a link to a page, shows a preview card: the page's path, title,
 //   description and first lines.
-// - Deleting the block of a subpage moves the subpage to the trash, as in Notion; undoing the
-//   delete brings it back.
+// - An inline database or canvas is different: its block is where it lives, so deleting the
+//   block moves it to the trash, and undoing the delete brings it back.
 
 import type { Node } from "prosemirror-model";
 import { type EditorState, NodeSelection, Plugin, PluginKey, TextSelection, type Transaction } from "prosemirror-state";
@@ -337,16 +337,11 @@ export const MAKE_SUBPAGE = "drusite.makeSubpage";
 export const TURN_INTO_PAGE = "drusite.turnIntoPage";
 
 /**
- * Makes a subpage of `page` (or a full-page database in it), shown by the block the cursor is
- * in, and opens it, as Notion's `/page` does.
+ * Makes a subpage of `page` (or a full-page database in it) and opens it. As when it's made from
+ * the sidebar, no line for it goes in this page: it's in the sidebar, and `@` links to it.
  */
-export async function makeSubpage(view: EditorView, client: CoreClient, page: PageId, what: "page" | "database", open?: (id: PageId) => void): Promise<void> {
-  const made =
-    what === "page" ? await client.createPage(page, "", true) : (await client.createDatabase(page, "", false, "empty", true)).page;
-  const at = view.state.selection.$from.before(1);
-  const node = view.state.doc.nodeAt(at);
-  if (!node) return;
-  view.dispatch(view.state.tr.setNodeAttribute(at, "kind", { type: "page", page: made.id }));
+export async function makeSubpage(client: CoreClient, page: PageId, what: "page" | "database", open?: (id: PageId) => void): Promise<void> {
+  const made = what === "page" ? await client.createPage(page, "") : (await client.createDatabase(page, "", false, "empty")).page;
   open?.(made.id);
 }
 
@@ -367,11 +362,18 @@ function showsPage(node: Node | null | undefined): boolean {
   return !!node && node.type === blockType && shownPage(attrsOf(node).kind) !== null;
 }
 
+/** The block one press of Backspace or Delete has marked for the next press to delete. */
+const armedKey = new PluginKey<number | null>("page-line-armed");
+
 /**
- * Backspace at the start of a line just after a page block, or Delete at the end of one just
- * before it, selects the block rather than deleting it (an empty line goes, as in Notion); a
- * second press deletes the selected block. ProseMirror would otherwise treat the block, which
- * shows no text, as an empty line and delete it at once, and a subpage with it.
+ * Backspace at the start of a line just after a block showing a page (a line linking to one, an
+ * inline database, a canvas), or Delete at the end of one just before it, marks that block (it's
+ * highlighted) rather than deleting it; a second press deletes it. ProseMirror would otherwise
+ * treat the block, which shows no text, as an empty line and delete it at once, unseen.
+ *
+ * The cursor stays where it is meanwhile. Selecting the block instead (a node selection, as
+ * before) left the keyboard nowhere in the Mac app's WebKit: the next Backspace never reached the
+ * page, and WebKit took it as Back.
  */
 function guardKey(state: EditorState, dispatch: (tr: Transaction) => void, key: "Backspace" | "Delete"): boolean {
   const { selection } = state;
@@ -379,46 +381,63 @@ function guardKey(state: EditorState, dispatch: (tr: Transaction) => void, key: 
   const $pos = selection.$from;
   const block = $pos.parent;
   const index = $pos.index(0);
+  let target: number;
   if (key === "Backspace") {
     if ($pos.parentOffset !== 0 || index === 0) return false;
     const prev = state.doc.child(index - 1);
     if (!showsPage(prev) || showsPage(block)) return false;
-    const start = $pos.before(1);
-    const prevPos = start - prev.nodeSize;
-    let tr = state.tr;
-    // An empty line goes; one with text stays where it is.
-    if (block.content.size === 0 && attrsOf(block).kind.type === "paragraph") tr = tr.delete(start, start + block.nodeSize);
-    dispatch(tr.setSelection(NodeSelection.create(tr.doc, prevPos)).scrollIntoView());
+    target = $pos.before(1) - prev.nodeSize;
+  } else {
+    if ($pos.parentOffset !== block.content.size || index + 1 >= state.doc.childCount) return false;
+    const next = state.doc.child(index + 1);
+    if (!showsPage(next) || showsPage(block)) return false;
+    target = $pos.after(1);
+  }
+  if (armedKey.getState(state) !== target) {
+    dispatch(state.tr.setMeta(armedKey, target).scrollIntoView());
     return true;
   }
-  if ($pos.parentOffset !== block.content.size || index + 1 >= state.doc.childCount) return false;
-  const next = state.doc.child(index + 1);
-  if (!showsPage(next) || showsPage(block)) return false;
-  const nextPos = $pos.after(1);
-  dispatch(state.tr.setSelection(NodeSelection.create(state.doc, nextPos)).scrollIntoView());
+  const node = state.doc.nodeAt(target)!;
+  dispatch(state.tr.delete(target, target + node.nodeSize).scrollIntoView());
   return true;
 }
 
 // ---- The plugin ----
 
-/** The pages the top-level blocks show. */
-function shownIn(doc: Node): Set<PageId> {
+/** The inline databases and canvases the top-level blocks are: lines linking to pages don't count. */
+function embeddedIn(doc: Node): Set<PageId> {
   const out = new Set<PageId>();
   doc.forEach((n) => {
-    const p = shownPage(attrsOf(n).kind);
-    if (p) out.add(p);
+    const k = attrsOf(n).kind;
+    if (k.type === "database" || k.type === "canvas") out.add(shownPage(k)!);
   });
   return out;
 }
 
 /**
  * Pages in the text: a click on a mention opens it, typing on a page block carries on below
- * it, previews on hover, and a subpage whose block is deleted goes to the trash (and comes back
- * when the block does).
+ * it, previews on hover, and an inline database or canvas of this page whose block is deleted
+ * goes to the trash (and comes back when the block does). Deleting a line linking to a page
+ * deletes only the link.
  */
 export function pagesPlugin(host: PageHost): Plugin {
-  return new Plugin({
-    key: new PluginKey("drusite-pages"),
+  return new Plugin<number | null>({
+    key: armedKey,
+    // The block marked by a first Backspace or Delete, until anything else happens.
+    state: {
+      init: (): number | null => null,
+      apply: (tr, prev, oldState): number | null => {
+        const meta = tr.getMeta(armedKey) as number | undefined;
+        if (meta !== undefined) return meta;
+        if (prev === null) return null;
+        // WebKit reports the selection again when the highlight is drawn, and the core answers
+        // edits with bookkeeping of its own: only a cursor that moves, or text that does, ends it.
+        let moves = false;
+        for (const step of tr.steps) step.getMap().forEach(() => (moves = true));
+        if (moves || !tr.selection.eq(oldState.selection)) return null;
+        return prev;
+      },
+    },
     view: (view) => new Preview(view, host),
     appendTransaction(trs, oldState, newState) {
       // Only what this person did here: never the core's own changes (another device's, a reload).
@@ -426,11 +445,11 @@ export function pagesPlugin(host: PageHost): Plugin {
       if (local.length === 0) return null;
       const page = host.page();
       if (!page) return null;
-      const before = shownIn(oldState.doc);
-      const after = shownIn(newState.doc);
+      const before = embeddedIn(oldState.doc);
+      const after = embeddedIn(newState.doc);
       for (const gone of before) {
         if (after.has(gone)) continue;
-        // A subpage of this page loses its place: it goes to the trash, as in Notion.
+        // An inline database or canvas of this page loses its place: it goes to the trash.
         if (pageInfo(gone)?.parent === page) void host.client.deletePage(gone).catch(() => {});
       }
       for (const back of after) {
@@ -453,10 +472,16 @@ export function pagesPlugin(host: PageHost): Plugin {
       },
       // A page block with the cursor in it (the arrow keys can put it there) shows it's selected.
       decorations(state) {
+        const decos: Decoration[] = [];
+        const armed = armedKey.getState(state);
+        const node = armed !== null && armed !== undefined ? state.doc.nodeAt(armed) : null;
+        if (node) decos.push(Decoration.node(armed!, armed! + node.nodeSize, { class: "page-block-armed" }));
         const { $from } = state.selection;
-        if ($from.depth < 1 || !showsPage($from.node(1)) || state.selection instanceof NodeSelection) return null;
-        const pos = $from.before(1);
-        return DecorationSet.create(state.doc, [Decoration.node(pos, pos + $from.node(1).nodeSize, { class: "page-block-current" })]);
+        if ($from.depth >= 1 && showsPage($from.node(1)) && !(state.selection instanceof NodeSelection)) {
+          const pos = $from.before(1);
+          decos.push(Decoration.node(pos, pos + $from.node(1).nodeSize, { class: "page-block-current" }));
+        }
+        return decos.length ? DecorationSet.create(state.doc, decos) : null;
       },
       handleKeyDown(view, event) {
         if ((event.key === "Backspace" || event.key === "Delete") && !event.metaKey && !event.ctrlKey && !event.altKey)

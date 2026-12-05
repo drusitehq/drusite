@@ -334,6 +334,7 @@ fn every_block_kind_survives_a_reload() {
         BlockKind::Quote,
         BlockKind::Code {
             language: "rust".into(),
+            wrap: false,
         },
         BlockKind::Divider,
         BlockKind::Callout {

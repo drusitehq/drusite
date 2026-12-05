@@ -11,7 +11,7 @@ pages. Type `/` for the block menu. Pages nest: a page can hold pages, as deep a
 Everything is saved as you type, on the device first, and synced when there's a connection. Two
 people typing in the same paragraph both keep what they typed.
 
-- **Search**: ⌘K (Ctrl+K). See [Search and Ask](search-and-ask.md).
+- **Search**: ⌘K (Ctrl+K), with no text selected. See [Search and Ask](search-and-ask.md).
 - **Trash**: a deleted page goes to the workspace's trash, from the account menu at the foot of
   the sidebar, where it can be restored or deleted forever.
 - **Files**: drop or paste them onto a page. They're synced through your server, up to its size
@@ -19,8 +19,8 @@ people typing in the same paragraph both keep what they typed.
 
 ## Typing in Markdown
 
-Type Markdown and it turns into formatting as you go. **Backspace** straight after it changes
-it back to what you typed, and none of it happens in a code block or in inline code.
+Type Markdown and it turns into formatting, as in Notion and Typora. **Backspace** straight after
+it changes it back to what you typed, and none of it happens in a code block or in inline code.
 
 At the start of a line:
 
@@ -35,7 +35,8 @@ At the start of a line:
 | `` ``` `` then a space | A code block; `` ```js `` then Enter for one in a language |
 | `---` | A divider; `***` or `___` then Enter does the same |
 
-Inside text, when you type the closing mark:
+Inside text, formatting happens when you type the **closing** mark. Until then what you type shows
+as typed, stars and all, and what you type after it is plain:
 
 | Type | For |
 | --- | --- |
@@ -45,35 +46,23 @@ Inside text, when you type the closing mark:
 | `` `text` `` | Inline code |
 | `~~text~~` | ~~Strikethrough~~ |
 | `[text](https://…)` | A link |
-| `https://…` then a space | A link to that address |
+| `https://…` then a space or Enter | A link to that address |
 
-A `*` or `_` inside a word stays as it is, so `snake_case` and `2*3*4` don't turn italic.
+A mark only opens at the start of a line, or after a space or an opening bracket or quote, and
+never right after `/`, `\`, `.`, `:` or `=`. So `snake_case`, `2*3*4`, `a * b`, `/usr/_local_/bin`
+and web addresses stay as typed.
 
-**Closing pairs for you**: as in Obsidian, typing an opening `*`, `_`, `` ` ``, `~`, `=`, `"`,
-`(` or `[` adds its closing partner after the cursor: `*` gives `**` with the cursor in the
-middle, and `**` gives `****`. Type in between and it's formatted as you go, as Obsidian's live
-preview shows it: after `*` it's italic from the first letter, after `**` bold, `***` both,
-`` ` `` inline code, `~~` struck through. Type the closing mark at the end to stop (all of it:
-`**` after bold), and **Backspace** straight after puts the Markdown back. Typing a whole
-`*word*` in one go works the same.
+**Getting out of formatting**: **→** at the end of a line's bold, italic, underline or
+strikethrough steps out of it (the cursor stays; what you type next is plain), and a second → moves
+on. At either edge of inline code, → and ← step into or out of it the same way. **Escape** makes
+what you type next plain, wherever the cursor is.
 
-Also:
-
-- typing a closing `)`, `]` or `"` when it's already next steps over it;
-- with text selected, typing one of them wraps the text;
-- **Backspace** in an empty pair deletes both.
-
-At the start of a line block shortcuts still work: `* ` and `" ` (the space takes the closer
-away), `[] ` and `[ ] ` (typing `]` steps over), and `` ```js `` or `***` then Enter.
-
-It doesn't close anything:
-
-- after or before a letter or digit, so `2*3` and `snake_case` stay as typed;
-- in a code block or inline code (except that a backtick steps over the one closing inline code);
-- when a space follows an opening `*`, `_`, `~`, `=` or `` ` ``, which can't start formatting:
-  `a = b` and `2 * 3` stay as typed.
-
-Switch it off in **Settings → Editor → Auto-close Markdown and brackets**, for this device.
+**Brackets and quotes close themselves**: typing `(`, `[` or `"` adds its closing partner after
+the cursor, typing the closing one when it's already next steps over it, and **Backspace** in an
+empty pair deletes both. With text selected, typing one wraps the text. It stays out of the way
+after or before a letter or digit (`f(x`), and in code. Switch it off in **Settings → Editor →
+Auto-close brackets and quotes**, for this device. Markdown's own marks (`*`, `_`, `` ` ``, `~`)
+are never closed for you.
 
 **Pasting**: plain text pasted from a text editor, a terminal or a chat is read as Markdown,
 headings, lists (nested ones indented), to-dos, quotes, dividers, fenced code and inline
@@ -85,33 +74,85 @@ A toggle has no typed shortcut: type `/toggle`, or pick **Toggle** in the `/` me
 Drusite has no highlight or tables in pages, so `==text==` and `| a | b |` stay as typed. For a
 table, use a database (`/` menu → **Database**).
 
+## Formatting toolbar
+
+Select some text and a toolbar shows above it, as in Notion: **Turn into** (text, headings, lists,
+to-do, toggle, quote, callout, code), **bold**, *italic*, underline, ~~strikethrough~~, `inline
+code` and **Link**. What the selection already has shows pressed; formatting text that's only
+partly bold makes all of it bold.
+
+- With a mouse or a trackpad it shows once the button is up; with the keyboard (Shift and the
+  arrows), once the selection rests. **Alt+F10** moves into it, the arrows move along it, Enter
+  presses a button, and Escape goes back to the text with the selection kept.
+- On a phone or tablet, the system's own menu (Cut, Copy, Paste) sits on the selection, so nothing
+  floats there: the bar above the keyboard shows the same tools while text is selected.
+
+## Code blocks
+
+A code block is highlighted in its language. A new one detects it (**Auto**): a shell command
+such as `sudo lvextend …` is Shell, and a short or unclear snippet stays plain text rather than
+getting a wrong guess. Hover the block, or put the cursor in it, for its toolbar at the top
+right:
+
+- **The language** (it says *Auto · Shell* while it's detected): pick one from the list, search
+  it by name, or go back to **Auto-detect**. `` ```python `` at the start of a line sets it too,
+  and fences' other names work (`sh`, `yml`, `ts`).
+- **Copy** copies the code.
+- **Wrap** wraps long lines rather than scrolling them sideways. It stays with the block and
+  syncs, but it isn't Markdown, so an export or the Markdown folder leaves it out.
+- **⋯**: **Turn into** another kind of block (the text is kept), **Duplicate**, **Delete**.
+
+**Alt+F10** in a code block moves to its toolbar, the arrows move along it, and Escape goes back
+to the code. Enter in a code block is a new line; **⌘Enter** (Ctrl+Enter) leaves it for a new
+line below. Published pages show code unhighlighted for now.
+
+## Keyboard shortcuts
+
+⌘ is Ctrl on Windows and Linux.
+
+| Keys | Does |
+| --- | --- |
+| ⌘B, ⌘I, ⌘U | Bold, italic, underline |
+| ⌘⇧X | Strikethrough |
+| ⌘E | Inline code |
+| ⌘K | With text selected or the cursor in a link: add or edit a link. Elsewhere: search |
+| ⌘⌥0, ⌘⌥1, ⌘⌥2, ⌘⌥3 | Text, heading 1, 2, 3 |
+| ⌘Enter | Tick or untick a to-do; leave a code block |
+| Tab, ⇧Tab | Indent, outdent |
+| → at the end of formatting | Step out of it |
+| Escape | Type plain from here; close a menu or the link box |
+| Alt+F10 | Into the formatting toolbar, or a code block's toolbar |
+| ⌘Z, ⌘⇧Z | Undo, redo |
+| ⌘J | Ask |
+
 ## Pages inside pages
 
-As in Notion, a page made inside another shows in its text, as a line with its icon and title
-that opens it, and under it in the sidebar. However it was made: **Page** in the `/` menu (which
-puts it where you typed and opens it), **Add a page inside** in the sidebar or the page's "…"
-menu, an agent, or another device (those go at the end of the text).
+A page can hold pages, as deep as you like. A page made inside another is in the sidebar under
+it, however it was made: **Page** in the `/` menu (which opens the new page), **Add a page
+inside** in the sidebar or the page's "…" menu, an agent, or another device. Making one adds
+nothing to the parent's text: use `@` to mention it where you want a link, or **Link to page**
+for a line of its own.
 
-- **Full-page database**: `/` menu → **Full-page database** makes a database inside the page,
-  shown as a line with a table icon, the same way. **Database** makes an *inline* one: its views,
-  right in the text, with their own toolbar (search, filter, sort, view settings, **Open as full
-  page**, **New**). Both are the page's subpages in the sidebar. See [Databases](databases.md).
-- **Renaming** a subpage changes its line wherever it shows. **Moving** one to another page (drag
-  it in the sidebar) takes its line out of the old page and puts it at the end of the new one;
-  moving it among its sibling pages leaves the text as it is.
-- **Deleting**: **Backspace** next to a subpage's line selects it; Backspace again (or Delete)
-  takes the line out and moves the subpage to the trash, as in Notion. **⌘Z** (Ctrl+Z) puts both
-  back. A subpage trashed from the sidebar keeps its line, marked *In the Trash*, until it's
-  restored or the line is deleted.
-- **Turn into page**: on a line with text, `/` → **Turn into page** makes it a subpage titled
-  with that text, holding the blocks nested under the line.
-- **Link to page**: `/` → **Link to page** puts a line linking to any page of the workspace
-  (search it by name). **Linked view of database** shows the views of a database that lives
-  elsewhere, in this page.
-- Pages made before this (or by older versions of the apps) get their subpages' lines the first
-  time they're opened. Journal entries never get lines: the journal lists them. Nor do the pages
-  under the journal's or the meetings' page, a database's rows (its views show them), or a
-  canvas's pages.
+- **Full-page database**: `/` menu → **Full-page database** makes a database inside the page and
+  opens it, the same way. **Database** makes an *inline* one: its views, right in the text, with
+  their own toolbar (search, filter, sort, view settings, **Open as full page**, **New**). Both
+  are the page's subpages in the sidebar. See [Databases](databases.md).
+- **Link to page**: `/` → **Link to page** puts a line linking to any page of the workspace (search
+  it by name): its icon and title, kept up as the page is renamed, opening it on a click.
+  **Linked view of database** shows the views of a database that lives elsewhere, in this page.
+- **Deleting a line** deletes only the link: the page stays where it is. **Backspace** next to a
+  line highlights it; Backspace again (or Delete) takes it out, and **⌘Z** (Ctrl+Z) puts it back. A
+  line to a page in the trash says *In the Trash*.
+- **Inline databases and canvases** are different: their block is where they are, so deleting the
+  block moves them to the trash, and ⌘Z brings them back.
+- **Turn into page**: on a line with text, `/` → **Turn into page** makes it a subpage titled with
+  that text, holding the blocks nested under the line. A mention of the new page stays where the
+  line was.
+- **Moving** a page (drag it in the sidebar) leaves lines linking to it where they are; they still
+  open it.
+- Versions 1.4.0 to 1.4.2 added a line to a page for each subpage. Those lines stay, as ordinary
+  links you can delete. A device still on one of those versions keeps adding them when it opens a
+  page, until it's updated.
 
 ### Mentions
 
@@ -124,14 +165,14 @@ page is renamed and opens the page on a click. `[[` (as in Obsidian) does the sa
 - **Dates**: `@today`, `@tomorrow` and `@yesterday` write the day out as the journal titles
   days, linked to that day's journal entry when there is one.
 
-Hovering a mention, a page's line or a link to a page shows a **preview**: where the page is,
-its title, description and first lines.
+Hovering a mention, a line linking to a page or a link to a page shows a **preview**: where the
+page is, its title, description and first lines.
 
 ### Backlinks
 
 A page that other pages link to says so under its title: **2 backlinks**. Click it for the list
 of those pages, with the line that links. Links, mentions and **Link to page** lines all count; a
-subpage's line in its own parent doesn't.
+line to a subpage in its own parent doesn't.
 
 ## Icon, cover and description
 
@@ -159,20 +200,30 @@ the page.
 
 ## Links
 
-A click on a link puts the cursor in it, as anywhere else on the page, so you can edit its text.
-To follow it:
+**Making a link**:
 
-- **⌘-click** (Ctrl-click on Windows and Linux) opens it: a web link in your browser, a link to
-  another page in Drusite. A mention and a subpage's line open on a plain click.
-- With the cursor in a link, a small box under the line shows **where it goes** and an **Open**
-  button. On a phone or tablet, tap the link, then Open. Hovering a web link shows its address
-  too.
+- Select text and press **⌘K** (Ctrl+K), or **Link** in the formatting toolbar: type or paste
+  the address (`example.com` gets `https://`), or a page's name to link to that page, and press
+  Enter. The box has the link's text too, to change it.
+- Paste an address over selected text: the text becomes a link to it.
+- Type `[text](https://…)`, or an address followed by a space or Enter.
+
+**Following one**: a click opens a link, as in Notion: a web link in your browser, a link to
+another page in Drusite. **⌘-click** (Ctrl-click) does too. Hovering a link first shows a small
+box under it with the **address**, **Copy**, **Edit** and **Remove**:
+
+- **Edit** changes the address and the text in place (⌘K with the cursor in the link does too).
+- **Remove** takes the link off and keeps the text.
+- With the cursor in a link (the arrow keys), the same box shows; Escape closes it.
+- On a phone or tablet, a tap puts the cursor in the link, so you can edit its text, and shows the
+  box: tap the address to open it.
 
 Pages can come from imports, shared workspaces and agents, so Drusite opens only web pages
 (`http`, `https`) and email addresses (`mailto`), and only when you click. A link to anything
 else (`file:`, `javascript:`, another app's scheme), or a web address with a user name in front
-of the site, shows its address with a note that Drusite doesn't open it. In the desktop and phone
-apps, links open in the system's browser or mail app; in the browser version, in a new tab.
+of the site, shows its address with a note that Drusite doesn't open it, and the link box won't
+make one. In the desktop and phone apps, links open in the system's browser or mail app; in the
+browser version, in a new tab.
 
 ## The outline
 
