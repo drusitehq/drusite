@@ -43,3 +43,10 @@ Each provider is a vendor's API (Anthropic, OpenAI, Google, Mistral, OpenRouter)
 OpenAI-compatible server (LiteLLM, Ollama, vLLM, LM Studio, llama.cpp, LocalAI). Pick which
 model each feature starts with: chat, meeting transcription and meeting summaries. Your providers
 and their keys are never shared with anyone else in a workspace.
+
+On Android 17 and later, reaching an address on your own network (a server at home, such as
+`http://192.168.1.20:11434/v1`, or `http://10.0.2.2:<port>` for your computer from the Android
+emulator) needs Android's **local network** permission, shown as *nearby devices*. Drusite asks
+for it when you save, test or use a provider kept on the device at such an address. Without it,
+Android drops the connection, and the provider says it needs the permission: allow it in
+**Settings › Apps › Drusite › Permissions**.

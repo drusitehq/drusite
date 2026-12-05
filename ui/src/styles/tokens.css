@@ -66,6 +66,10 @@
   --page-width: 720px;
   --page-pad: var(--space-24);
   --topbar: 44px;
+  /* The room the status bar takes above the wide layout's top bar: its safe-area inset, plus a
+     little air under it when there is one, so the bar's buttons don't touch the status icons
+     (on the iPhone Duo's inner screen they sit right above "⋯"). 0 on desktops and in browsers. */
+  --safe-top: calc(env(safe-area-inset-top) + min(env(safe-area-inset-top), var(--space-3)));
   --tabbar: 56px;
 
   /* ---- Radius ---- */

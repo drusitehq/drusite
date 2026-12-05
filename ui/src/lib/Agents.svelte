@@ -82,7 +82,8 @@
 
   const serverMcp = $derived(server ? `${server.replace(/\/+$/, "")}/mcp` : null);
 
-  // Connecting an agent on this computer.
+  // Connecting an agent on this computer: the form shows only after "Connect an agent…".
+  let adding = $state(false);
   let name = $state("Claude Code");
   let write = $state(false);
   let journal = $state(false);
@@ -108,11 +109,19 @@
       const access: AgentAccess = { write, journal: write && journal };
       const r = await client.createAgentToken(name, access);
       made = { ...r, summary: [name.trim(), "This computer", accessText(access)].join(" · ") };
+      adding = false;
     } catch (e) {
       onerror(e);
     } finally {
       busy = false;
     }
+  }
+
+  function startAdding() {
+    name = "Claude Code";
+    write = false;
+    journal = false;
+    adding = true;
   }
 
   async function copy(text: string) {
@@ -196,28 +205,8 @@
       <Switch id="agents-local" checked={local.enabled} disabled={busy} onchange={setEnabled} />
     </div>
     {#if local.problem}<p class="field-error">{local.problem}</p>{/if}
-    {#if local.enabled}
-      {#if made}
-        <TokenReveal token={made.token} url={made.url} summary={made.summary} onclose={() => (made = null)} />
-      {/if}
-      {#if !made}
-        <form class="form-card agent-form" onsubmit={connect}>
-          <div class="field">
-            <label for="agent-name">Connect an agent</label>
-            <div class="field-inline">
-              <input id="agent-name" class="input" bind:value={name} maxlength="100" required />
-              <button class="btn primary" type="submit" disabled={busy}>Connect</button>
-            </div>
-          </div>
-          <div class="choices" role="radiogroup" aria-label="What it may do">
-            <label class="choice"><input type="radio" name="agent-access" checked={!write} onchange={() => (write = false)} /> Read only</label>
-            <label class="choice"><input type="radio" name="agent-access" checked={write} onchange={() => (write = true)} /> Read, add and edit pages</label>
-            {#if write}
-              <label class="choice choice-nested"><input class="checkbox" type="checkbox" bind:checked={journal} /> Edit journal entries too</label>
-            {/if}
-          </div>
-        </form>
-      {/if}
+    {#if made}
+      <TokenReveal token={made.token} url={made.url} summary={made.summary} onclose={() => (made = null)} />
     {/if}
     {#if tokens.length}
       <ul class="list agent-list" aria-label="Agents on this computer">
@@ -232,6 +221,32 @@
           </li>
         {/each}
       </ul>
+    {:else if local.enabled && !adding}
+      <p class="hint agent-empty">No agents connected yet.</p>
+    {/if}
+    {#if local.enabled}
+      {#if adding}
+        <form class="form-card agent-form" onsubmit={connect} aria-label="Connect an agent">
+          <div class="field">
+            <label for="agent-name">Name</label>
+            <!-- svelte-ignore a11y_autofocus -->
+            <input id="agent-name" class="input" bind:value={name} maxlength="100" required autofocus />
+          </div>
+          <div class="choices" role="radiogroup" aria-label="What it may do">
+            <label class="choice"><input type="radio" name="agent-access" checked={!write} onchange={() => (write = false)} /> Read only</label>
+            <label class="choice"><input type="radio" name="agent-access" checked={write} onchange={() => (write = true)} /> Read, add and edit pages</label>
+            {#if write}
+              <label class="choice choice-nested"><input class="checkbox" type="checkbox" bind:checked={journal} /> Edit journal entries too</label>
+            {/if}
+          </div>
+          <div class="button-row form-actions">
+            <button class="btn ghost" type="button" onclick={() => (adding = false)}>Cancel</button>
+            <button class="btn primary" type="submit" disabled={busy || !name.trim()}>Connect</button>
+          </div>
+        </form>
+      {:else}
+        <button class="btn agent-add" onclick={startAdding}><Icon name="plus" size={15} />Connect an agent…</button>
+      {/if}
     {/if}
   </div>
 {/if}
@@ -287,5 +302,13 @@
   .server-address .btn {
     flex: none;
     white-space: nowrap;
+  }
+
+  .agent-empty {
+    margin-top: var(--space-3);
+  }
+
+  .agent-add {
+    margin-top: var(--space-3);
   }
 </style>

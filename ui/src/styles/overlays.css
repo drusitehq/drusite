@@ -469,12 +469,15 @@
     padding-top: var(--space-5);
   }
 
+  /* What's visible, not the window: iOS moves what's visible down the window to show a field
+     above its keyboard, and the sheet's header would go up under the status bar
+     (`--vv-top`, `--vv-height`: App.svelte). */
   .modal.phone-full,
   .modal.modal-lg {
     position: fixed;
-    inset: 0;
+    inset: var(--vv-top, 0px) 0 auto;
     width: 100%;
-    height: 100%;
+    height: var(--vv-height, 100%);
     max-height: none;
     border-radius: 0;
     padding-top: env(safe-area-inset-top);
@@ -557,7 +560,8 @@
 
 /* The @ menu (editor/mention.ts): pages, people and dates, with where each page is. */
 .mention-menu {
-  width: 320px;
+  width: min(340px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
   max-height: 340px;
   animation: fade-in var(--dur-fast) var(--ease-out);
 }
@@ -568,17 +572,26 @@
 
 .mention-menu .menu-item {
   min-height: 30px;
-  padding: var(--space-0) var(--space-2);
+  padding: var(--space-1) var(--space-2);
 }
 
+/* A page's whole title, on two lines if it needs them; its place (the hint) gives way first. */
 .mention-menu .menu-item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: var(--leading-ui);
 }
 
 .mention-hint {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
+  max-width: 40%;
   min-width: 0;
   margin-left: auto;
   overflow: hidden;

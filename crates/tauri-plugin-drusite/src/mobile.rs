@@ -166,8 +166,9 @@ pub(crate) fn cancel<R: Runtime>(handle: &PluginHandle<R>) {
     let _ = handle.run_mobile_plugin::<serde::de::IgnoredAny>("cancelAuthentication", ());
 }
 
-/// On Android 17 and later, asks for the local-network permission when `server` is on the
-/// local network, since connections there are otherwise dropped without an error.
+/// On Android 17 and later, asks for the local-network permission when `server` (a Drusite
+/// server, or an AI provider's address) is on the local network, since connections there are
+/// otherwise dropped without an error.
 #[cfg(target_os = "android")]
 pub(crate) async fn local_network<R: Runtime>(
     handle: &PluginHandle<R>,
@@ -180,18 +181,26 @@ pub(crate) async fn local_network<R: Runtime>(
     if !crate::on_local_network(server).await {
         return Ok(());
     }
+    // One question at a time: Android answers only one of two requests for the same permission
+    // made at once (an AI provider's models and its test are asked for together), and the
+    // other would wait forever. The next one asks again only if the first wasn't answered.
+    static ASKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let handle = handle.clone();
     // The platform call blocks until the person answers, so it waits off the async threads.
-    let answer: Answer =
-        tokio::task::spawn_blocking(move || handle.run_mobile_plugin("localNetwork", ()))
-            .await
-            .map_err(|e| Error::Platform(e.to_string()))??;
+    let answer: Answer = tokio::task::spawn_blocking(move || {
+        let _one = ASKING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        handle.run_mobile_plugin("localNetwork", ())
+    })
+    .await
+    .map_err(|e| Error::Platform(e.to_string()))??;
     if answer.granted {
         Ok(())
     } else {
         Err(Error::Platform(
-            "Drusite needs the “local network” permission to reach a server on your network. \
-             Allow it in Settings › Apps › Drusite › Permissions, then sign in again."
+            "Drusite needs the “local network” permission to reach an address on your network. \
+             Allow it in Settings › Apps › Drusite › Permissions, then try again."
                 .to_owned(),
         ))
     }

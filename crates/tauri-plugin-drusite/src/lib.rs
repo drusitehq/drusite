@@ -182,8 +182,9 @@ impl<R: Runtime> Drusite<R> {
         }
     }
 
-    /// Asks for what the platform needs before the app can reach `server`: on Android 17 and
-    /// later, the local-network permission when the server is on the local network.
+    /// Asks for what the platform needs before the app can reach `server` (a Drusite server, or
+    /// an AI provider's address): on Android 17 and later, the local-network permission when it's
+    /// on the local network.
     pub async fn prepare_to_reach(&self, server: &str) -> Result<()> {
         #[cfg(target_os = "android")]
         {

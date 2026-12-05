@@ -21,7 +21,7 @@ import type { CoreClient } from "../core/client";
 import type { PageId, PageInfo } from "../core/types";
 import { addDays, dayTitle, today } from "../journal/dates";
 import { iconSvg } from "../lib/icons/icons";
-import { placeBelow } from "../lib/ui/floating";
+import { placeByLine, visibleBottom } from "../lib/ui/floating";
 import { attrsOf } from "./convert";
 import { allPages, nameOf, pathOf } from "./names";
 import { insertMention, pageIconEl } from "./pages";
@@ -174,6 +174,9 @@ function apply(view: EditorView, s: PickState, item: Item): void {
   view.focus();
 }
 
+/** The picker's tallest, when there's room for it. */
+const MAX_HEIGHT = 340;
+
 class PickerView {
   private dom: HTMLDivElement;
   private list: Item[] = [];
@@ -181,7 +184,12 @@ class PickerView {
   private shown: string | null = null;
   private pressed = false;
   private onBlur: () => void;
-  private onMove: () => void;
+  private onMove: (e?: Event) => void;
+  /** The menu's height with all its rows, before `place` fits it to the room there is. */
+  private natural = 0;
+  /** The phone's formatting bar can show after the menu opened (once the keyboard is up). */
+  private barWatch: ResizeObserver | null;
+  private watched: Element | null = null;
 
   constructor(
     private readonly view: EditorView,
@@ -207,12 +215,17 @@ class PickerView {
     this.onBlur = () => {
       if (!this.pressed) this.hide();
     };
-    this.onMove = () => {
+    // Not for the menu's own list scrolling: moving the menu then would fight it.
+    this.onMove = (e?: Event) => {
+      if (e?.target instanceof Node && this.dom.contains(e.target)) return;
       if (!this.dom.hidden) this.place();
     };
     view.dom.addEventListener("blur", this.onBlur);
     window.addEventListener("resize", this.onMove);
     window.addEventListener("scroll", this.onMove, true);
+    // The keyboard resizes the visual viewport, not the window.
+    window.visualViewport?.addEventListener("resize", this.onMove);
+    this.barWatch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => this.onMove());
   }
 
   private hide() {
@@ -224,18 +237,34 @@ class PickerView {
     const s = key.getState(view.state)!;
     if (s.from === null || !view.hasFocus()) return this.hide();
     const sig = `${s.mode} ${s.trigger} ${s.query} ${this.people().length}`;
+    const opening = this.dom.hidden;
     if (sig !== this.shown) {
       this.list = items(s, this.people(), this.current());
       this.render(s);
       this.shown = sig;
+      this.dom.hidden = false;
+      this.dom.style.maxHeight = `${MAX_HEIGHT}px`;
+      // offsetHeight, not the bounding box: the opening animation scales the menu.
+      this.natural = this.dom.offsetHeight;
     }
     this.rows.forEach((r, i) => {
       r.classList.toggle("active", i === s.index);
       r.setAttribute("aria-selected", String(i === s.index));
     });
-    this.rows[s.index]?.scrollIntoView({ block: "nearest" });
     this.dom.hidden = false;
+    if (opening) this.keepLineInView();
     this.place();
+    this.rows[s.index]?.scrollIntoView({ block: "nearest" });
+  }
+
+  /**
+   * The line being typed on stays above the keyboard and the phone's formatting bar, so what's
+   * typed after `@` can be seen while the menu is open.
+   */
+  private keepLineInView() {
+    const caret = this.view.coordsAtPos(this.view.state.selection.from);
+    const limit = visibleBottom() - 8;
+    if (caret.bottom > limit) window.scrollBy({ top: caret.bottom - limit });
   }
 
   private render(s: PickState) {
@@ -282,10 +311,17 @@ class PickerView {
     this.dom.replaceChildren(...parts);
   }
 
+  /** Below the line being typed on, or above it; never over it (`placeByLine`). */
   private place() {
+    const bar = document.querySelector(".phone-toolbar");
+    if (bar && bar !== this.watched && this.barWatch) {
+      this.barWatch.disconnect();
+      this.barWatch.observe(bar);
+      this.watched = bar;
+    }
     const caret = this.view.coordsAtPos(this.view.state.selection.from);
-    const rect = new DOMRect(caret.left, caret.top, 0, caret.bottom - caret.top);
-    const { top, left } = placeBelow(rect, { width: this.dom.offsetWidth, height: this.dom.offsetHeight });
+    const { top, left, maxHeight } = placeByLine(caret, { width: this.dom.offsetWidth, height: this.natural }, MAX_HEIGHT);
+    this.dom.style.maxHeight = `${maxHeight}px`;
     this.dom.style.top = `${top}px`;
     this.dom.style.left = `${left}px`;
   }
@@ -294,6 +330,8 @@ class PickerView {
     this.view.dom.removeEventListener("blur", this.onBlur);
     window.removeEventListener("resize", this.onMove);
     window.removeEventListener("scroll", this.onMove, true);
+    window.visualViewport?.removeEventListener("resize", this.onMove);
+    this.barWatch?.disconnect();
     this.dom.remove();
   }
 }

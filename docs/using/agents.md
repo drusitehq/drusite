@@ -118,8 +118,15 @@ one you no longer trust.
 ### On this computer
 
 Settings → Agents → **On this computer** → **Let agents on this computer connect**. Drusite then
-serves MCP at `http://127.0.0.1:47321/mcp` while it's open, from the app's own data, with a token
-made there and shown once in the same dialog as a server token's. The browser can't do this.
+serves MCP at `http://127.0.0.1:47321/mcp` while it's open, from the app's own data. The browser
+can't do this.
+
+Under the switch are the agents connected here, each with what it may do, when it was last used,
+and **Disconnect**; with none yet, it says so. To connect one, choose **Connect an agent…**, give
+it a name, pick **Read only** or **Read, add and edit pages** (and, for the latter, whether it may
+edit journal entries too), and choose **Connect**. Its token is then shown once, in the same
+dialog as a server token's, and the agent is listed. **Cancel** closes the form and connects
+nothing.
 
 ## What agents can do
 
