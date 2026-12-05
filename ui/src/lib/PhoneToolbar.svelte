@@ -1,6 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  The formatting bar a phone shows above its keyboard, since a phone has no shortcuts. It sits
+  The formatting bar a phone shows above its keyboard, since a phone has no shortcuts. While text
+  is selected it shows what the toolbar over a selection shows with a mouse (Turn into, bold,
+  italic, underline, strikethrough, inline code, link; `editor/selection-toolbar.ts`): the system's
+  own menu sits on the selection here, so nothing floats there. It sits
   on top of the on-screen keyboard: iOS keeps the layout viewport when the keyboard opens and
   shrinks only the visual viewport, so the bar follows `visualViewport`; Android resizes the
   window, and the same sum comes out at zero.
@@ -11,12 +14,48 @@
   import type { EditorView } from "prosemirror-view";
 
   import { toolbar } from "../editor/commands";
+  import { FORMATS, formattable, markActive, openTurnInto, selectedKind, turnInto } from "../editor/selection-toolbar";
   import Icon from "./ui/Icon.svelte";
   import { windowShrunk } from "./ui/keyboard";
 
   let { view }: { view: EditorView } = $props();
 
   let keyboard = $state(0);
+  /** Text is selected: the bar shows formatting for it. */
+  let selecting = $state(false);
+  /** Which formatting the selection has, by name. */
+  let active = $state<Record<string, boolean>>({});
+  let turnLabel = $state("Turn into");
+
+  function readSelection() {
+    const state = view.state;
+    selecting = formattable(state);
+    if (!selecting) return;
+    active = Object.fromEntries(FORMATS.map((f) => [f.name, !!f.mark && markActive(state, f.mark)]));
+    turnLabel = selectedKind(state)?.label ?? "Turn into";
+  }
+
+  onMount(() => {
+    // The selection changes with the system's handles, which ProseMirror reads a moment later.
+    const changed = () => setTimeout(readSelection);
+    document.addEventListener("selectionchange", changed);
+    view.dom.addEventListener("keyup", changed);
+    readSelection();
+    return () => {
+      document.removeEventListener("selectionchange", changed);
+      view.dom.removeEventListener("keyup", changed);
+    };
+  });
+
+  function turnIntoMenu(e: PointerEvent) {
+    e.preventDefault();
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    openTurnInto(r, selectedKind(view.state)?.kind ?? null, (kind) => {
+      turnInto(kind)(view.state, view.dispatch);
+      view.focus();
+      readSelection();
+    });
+  }
   /** The keyboard is up: it covers the window (iOS, Android 15+), or it shrank it (older Android). */
   let up = $state(false);
 
@@ -62,7 +101,9 @@
     return (e: PointerEvent) => {
       e.preventDefault();
       command(view.state, view.dispatch, view);
-      view.focus();
+      // The link form takes the focus for its own field.
+      if (!document.activeElement?.closest(".link-editor")) view.focus();
+      readSelection();
     };
   }
 
@@ -83,6 +124,14 @@
 </script>
 
 <div class="phone-toolbar" class:keyboard-up={up} class:away={!up} role="toolbar" aria-label="Formatting">
+  {#if selecting}
+  <button class="tb-turn" aria-label="Turn into" aria-haspopup="menu" onpointerdown={turnIntoMenu}>{turnLabel}<Icon name="chevron-down" size={16} /></button>
+  <span class="tb-sep"></span>
+  {#each FORMATS as f (f.name)}
+    <button aria-label={f.name} aria-pressed={active[f.name] ?? false} class:on={active[f.name]} onpointerdown={run(f.run)}><Icon name={f.icon} size={20} /></button>
+  {/each}
+  <button aria-label="Hide keyboard" class="hide" onpointerdown={hide}><Icon name="keyboard-off" size={20} /></button>
+  {:else}
   <button aria-label="Add a block" onpointerdown={blocks}><Icon name="plus" size={20} /></button>
   <span class="tb-sep"></span>
   <button aria-label="Heading" onpointerdown={run(toolbar.heading)}><Icon name="heading" size={20} /></button>
@@ -96,4 +145,5 @@
   <button aria-label="Undo" onpointerdown={run(toolbar.undo)}><Icon name="undo-2" size={20} /></button>
   <button aria-label="Redo" onpointerdown={run(toolbar.redo)}><Icon name="redo-2" size={20} /></button>
   <button aria-label="Hide keyboard" class="hide" onpointerdown={hide}><Icon name="keyboard-off" size={20} /></button>
+  {/if}
 </div>

@@ -244,6 +244,8 @@ const insertNewline: PmCommand = (state, dispatch) => {
 };
 
 const marks = schema.marks;
+/** Partly formatted text gets the formatting all over, as in Notion, rather than losing it. */
+const ALL = { removeWhenPresent: false };
 
 /**
  * Like toggleMark, for a mark that doesn't grow when you type at its end (inline code). Typing
@@ -346,10 +348,10 @@ export function editorKeymap(): Plugin {
     "Mod-z": undo,
     "Mod-Shift-z": redo,
     "Mod-y": redo,
-    "Mod-b": toggleMark(marks.bold!),
-    "Mod-i": toggleMark(marks.italic!),
-    "Mod-u": toggleMark(marks.underline!),
-    "Mod-Shift-x": toggleMark(marks.strikethrough!),
+    "Mod-b": toggleMark(marks.bold!, null, ALL),
+    "Mod-i": toggleMark(marks.italic!, null, ALL),
+    "Mod-u": toggleMark(marks.underline!, null, ALL),
+    "Mod-Shift-x": toggleMark(marks.strikethrough!, null, ALL),
     "Mod-e": toggleClosedMark(marks.code!),
     "Mod-k": editLink,
     ArrowRight: edgeStep(1),
@@ -366,8 +368,8 @@ export function editorKeymap(): Plugin {
 export const toolbar = {
   indent: indentBy(1),
   outdent: indentBy(-1),
-  bold: toggleMark(marks.bold!),
-  italic: toggleMark(marks.italic!),
+  bold: toggleMark(marks.bold!, null, ALL),
+  italic: toggleMark(marks.italic!, null, ALL),
   undo,
   redo,
   /** Paragraph → H1 → H2 → H3 → paragraph, by the kind of the block the cursor is in. */

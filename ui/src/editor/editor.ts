@@ -21,6 +21,7 @@ import { pasteMarkdown } from "./markdown";
 import { autoPairs } from "./pairs";
 import { mentionPicker } from "./mention";
 import { MAKE_SUBPAGE, TURN_INTO_PAGE, makeSubpage, mentionView, pagesPlugin, turnIntoPage } from "./pages";
+import { selectionToolbar } from "./selection-toolbar";
 import { slashMenu } from "./slash";
 import { type Materialize, PageSync, idPlugin } from "./sync";
 
@@ -57,6 +58,7 @@ export function createEditor(
       slashMenu(),
       mentionPicker({ client, page: () => (sync.page || null) as PageId | null }),
       links,
+      selectionToolbar(),
       pagesPlugin({ client, open: openPage, page: () => (sync.page || null) as PageId | null }),
       autoPairs(),
       markdownShortcuts(),

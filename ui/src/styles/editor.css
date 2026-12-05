@@ -540,6 +540,21 @@
   .phone-toolbar .hide {
     margin-left: auto;
   }
+
+  .phone-toolbar button.on {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .phone-toolbar button.tb-turn {
+    display: flex;
+    gap: var(--space-1);
+    width: auto;
+    padding: 0 var(--space-2);
+    color: var(--text);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+  }
 }
 
 /* No keyboard, no formatting bar: a field can have the focus with no keyboard up (iOS). */
