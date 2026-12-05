@@ -207,6 +207,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::agent_tokens::routes())
         .merge(crate::conversion::routes())
         .merge(published_here(&state))
+        .merge(crate::web::favicon_routes())
         .merge(crate::web::routes(&state))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,

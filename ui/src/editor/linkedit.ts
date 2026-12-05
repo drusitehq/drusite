@@ -314,6 +314,15 @@ class LinkEditor {
         row.append(pageIconEl(h.id, 16), label, hint);
         row.addEventListener("mousedown", (e) => e.preventDefault());
         row.addEventListener("click", () => this.pick(h));
+        // The highlight follows the mouse: the row under it is the one Enter picks.
+        row.addEventListener("pointermove", (e) => {
+          if (e.pointerType === "touch" || this.index === i) return;
+          this.index = i;
+          [...this.results.children].forEach((r, n) => {
+            r.classList.toggle("active", n === i);
+            r.setAttribute("aria-selected", String(n === i));
+          });
+        });
         return row;
       }),
     );

@@ -3,6 +3,7 @@
 // Code blocks (`codeblock.ts`, `languages.ts`, `highlight.ts`): what language a snippet is,
 // its highlighting, and the toolbar, through a real ProseMirror view against the in-memory core.
 
+import { TextSelection } from "prosemirror-state";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { CoreClient } from "../core/client";
@@ -133,7 +134,7 @@ describe("a code block", () => {
 
   it("duplicates, deletes and turns into another kind from ⋯", async () => {
     const t = await setup({ type: "code", language: "python" }, "print(1)");
-    const more = () => t.mount.querySelector<HTMLButtonElement>('[aria-label="More"]')!;
+    const more = () => t.mount.querySelector<HTMLButtonElement>('[aria-label="More actions"]')!;
     const item = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".code-more-menu .menu-item, .turn-into-menu .menu-item")].find((r) => r.textContent === label)!;
     more().click();
     item("Duplicate").click();
@@ -151,5 +152,51 @@ describe("a code block", () => {
     item("Quote").click();
     expect((await t.kindNow()).type).toBe("quote");
     expect(t.memory.blocks(t.home)[0]!.spans.map((s) => s.text).join("")).toBe("print(1)");
+  });
+});
+
+describe("Tab in a code block", () => {
+  const press = (t: Awaited<ReturnType<typeof setup>>, name: string, shift = false) =>
+    t.editor.view.someProp("handleKeyDown", (f) => f(t.editor.view, new KeyboardEvent("keydown", { key: name, shiftKey: shift })));
+  const select = (t: Awaited<ReturnType<typeof setup>>, from: number, to = from) => {
+    const { view } = t.editor;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1 + from, 1 + to)));
+  };
+  const text = (t: Awaited<ReturnType<typeof setup>>) => t.editor.view.state.doc.child(0).textContent;
+  const indent = (t: Awaited<ReturnType<typeof setup>>) => t.editor.view.state.doc.child(0).attrs.indent as number;
+
+  it("indents the code at the cursor, and Shift-Tab takes it back", async () => {
+    const t = await setup({ type: "code", language: "python" }, "if a:\nb()");
+    select(t, 6);
+    press(t, "Tab");
+    expect(text(t)).toBe("if a:\n  b()");
+    expect(indent(t)).toBe(0);
+    press(t, "Tab", true);
+    expect(text(t)).toBe("if a:\nb()");
+  });
+
+  it("indents and dedents every selected line, and the selection stays on them", async () => {
+    const t = await setup({ type: "code", language: "python" }, "a\nb\nc");
+    select(t, 0, 3);
+    press(t, "Tab");
+    expect(text(t)).toBe("  a\n  b\nc");
+    const { from, to } = t.editor.view.state.selection;
+    expect(t.editor.view.state.doc.textBetween(from, to)).toBe("  a\n  b");
+    press(t, "Tab", true);
+    expect(text(t)).toBe("a\nb\nc");
+  });
+
+  it("nests an empty block, and outdents it when there's nothing to dedent", async () => {
+    const t = await setup({ type: "code", language: "" }, "");
+    // Under a block to nest in, as a code block under a list item.
+    const { view } = t.editor;
+    view.dispatch(view.state.tr.insert(0, view.state.schema.nodes.block!.create({ id: null, kind: { type: "bulleted" }, indent: 0 }, view.state.schema.text("Item"))));
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, view.state.doc.child(0).nodeSize + 1)));
+    press(t, "Tab");
+    expect(view.state.doc.child(1).attrs.indent).toBe(1);
+    view.dispatch(view.state.tr.insertText("x"));
+    press(t, "Tab", true);
+    expect(view.state.doc.child(1).attrs.indent).toBe(0);
+    expect(view.state.doc.child(1).textContent).toBe("x");
   });
 });

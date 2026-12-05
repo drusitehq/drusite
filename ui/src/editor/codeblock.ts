@@ -19,6 +19,8 @@ import { Decoration, DecorationSet, type EditorView, type NodeView } from "prose
 import type { BlockKind } from "../core/types";
 import { type IconName, iconSvg } from "../lib/icons/icons";
 import { visibleBottom, visibleTop } from "../lib/ui/floating";
+import { hideHint, hint, showHint } from "../lib/ui/hint";
+import { menuRows } from "../lib/ui/menu-rows";
 import { attrsOf } from "./convert";
 import { LANGUAGES, type Language, PLAIN, languageOf, quickGuess } from "./languages";
 import { copyText } from "./links";
@@ -160,18 +162,22 @@ function button(icon: IconName, label: string, className = "icon-btn code-tool")
   b.type = "button";
   b.className = className;
   b.innerHTML = iconSvg(icon, 15);
-  b.setAttribute("aria-label", label);
-  b.title = label;
+  hint(b, label);
   b.tabIndex = -1;
   return b;
 }
 
 /** A popover list under `anchor`, kept on screen; closes on a press outside or Escape. */
-function popover(anchor: DOMRect, className: string, build: (close: () => void) => HTMLElement[], focus?: () => void): void {
+function popover(opener: HTMLElement, className: string, build: (close: () => void) => HTMLElement[], focus?: () => void): HTMLDivElement {
+  hideHint();
+  const anchor = opener.getBoundingClientRect();
   const box = document.createElement("div");
   box.className = `popover ${className}`;
+  // The button stays pressed while its menu is open.
+  opener.setAttribute("aria-expanded", "true");
   const close = () => {
     document.removeEventListener("pointerdown", down, true);
+    opener.setAttribute("aria-expanded", "false");
     box.remove();
     focus?.();
   };
@@ -179,7 +185,6 @@ function popover(anchor: DOMRect, className: string, build: (close: () => void) 
     if (!box.contains(e.target as globalThis.Node)) close();
   };
   box.append(...build(close));
-  arrowsMove(box, ".menu-item", ["ArrowUp", "ArrowDown"]);
   box.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       e.preventDefault();
@@ -195,6 +200,7 @@ function popover(anchor: DOMRect, className: string, build: (close: () => void) 
   box.style.left = `${Math.max(8, Math.min(anchor.right - box.offsetWidth, window.innerWidth - 8 - box.offsetWidth))}px`;
   document.addEventListener("pointerdown", down, true);
   (box.querySelector("input, button") as HTMLElement | null)?.focus();
+  return box;
 }
 
 function menuItem(label: string, icon: IconName, run: () => void, extra = ""): HTMLButtonElement {
@@ -248,7 +254,7 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
   lang.setAttribute("aria-haspopup", "listbox");
   const copy = button("copy", "Copy code");
   const wrap = button("wrap-text", "Wrap lines");
-  const more = button("ellipsis", "More");
+  const more = button("ellipsis", "More actions");
   more.setAttribute("aria-haspopup", "menu");
   bar.append(lang, copy, wrap, more);
   const contentDOM = document.createElement("code");
@@ -293,71 +299,75 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
   };
   detected = detectedIn(decorations);
   render();
+  /** Redraws the open language list, if any; gives the current language's row. */
+  let draw = (): number => -1;
 
   lang.addEventListener("click", () => {
-    popover(
-      lang.getBoundingClientRect(),
-      "code-lang-menu",
-      (close) => {
-        const search = document.createElement("input");
-        search.className = "input";
-        search.type = "text";
-        search.placeholder = "Search for a language";
-        search.setAttribute("aria-label", "Search for a language");
-        search.autocomplete = "off";
-        search.setAttribute("autocapitalize", "off");
-        search.setAttribute("autocorrect", "off");
-        const list = document.createElement("div");
-        list.className = "code-lang-list";
-        list.setAttribute("role", "listbox");
-        const choose = (id: string) => {
-          close();
-          setKind({ type: "code", language: id, ...(kind.wrap ? { wrap: true } : {}) });
-          backToText();
-        };
-        const draw = () => {
-          const q = search.value.trim().toLowerCase();
-          const found = detected ? languageOf(detected) : null;
-          const options: { id: string; label: string }[] = [
-            { id: "", label: found && found.id !== PLAIN ? `Auto-detect (${found.label})` : "Auto-detect" },
-            ...LANGUAGES.map((l) => ({ id: l.id, label: l.label })),
-          ].filter((o) => !q || o.label.toLowerCase().includes(q) || languageOf(q)?.id === o.id);
-          const current = languageOf(kind.language)?.id ?? kind.language;
-          list.replaceChildren(
-            ...options.map((o) => {
-              const row = menuItem(o.label, o.id === "" ? "sparkles" : "code", () => choose(o.id));
-              row.setAttribute("role", "option");
-              row.setAttribute("aria-selected", String(o.id === current));
-              if (o.id === current) row.insertAdjacentHTML("beforeend", iconSvg("check", 14));
-              return row;
-            }),
-          );
-        };
-        search.addEventListener("input", draw);
-        search.addEventListener("keydown", (e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            (list.querySelector(".menu-item") as HTMLButtonElement | null)?.click();
-          } else if (e.key === "ArrowDown") {
-            e.preventDefault();
-            (list.querySelector(".menu-item") as HTMLButtonElement | null)?.focus();
-          }
-        });
-        draw();
-        return [search, list];
-      },
-    );
+    const search = document.createElement("input");
+    search.className = "input";
+    search.type = "text";
+    search.placeholder = "Search for a language";
+    search.setAttribute("aria-label", "Search for a language");
+    search.autocomplete = "off";
+    search.setAttribute("autocapitalize", "off");
+    search.setAttribute("autocorrect", "off");
+    search.spellcheck = false;
+    const list = document.createElement("div");
+    list.className = "code-lang-list";
+    list.setAttribute("role", "listbox");
+    list.setAttribute("aria-label", "Languages");
+    const none = document.createElement("div");
+    none.className = "menu-empty";
+    none.textContent = "No language found";
+    const box = popover(lang, "code-lang-menu", (close) => {
+      const choose = (id: string) => {
+        close();
+        setKind({ type: "code", language: id, ...(kind.wrap ? { wrap: true } : {}) });
+        backToText();
+      };
+      draw = () => {
+        const q = search.value.trim().toLowerCase();
+        const found = detected ? languageOf(detected) : null;
+        const options: { id: string; label: string }[] = [
+          { id: "", label: found && found.id !== PLAIN ? `Auto-detect (${found.label})` : "Auto-detect" },
+          ...LANGUAGES.map((l) => ({ id: l.id, label: l.label })),
+        ].filter((o) => !q || o.label.toLowerCase().includes(q) || languageOf(q)?.id === o.id);
+        const current = languageOf(kind.language)?.id ?? kind.language;
+        list.replaceChildren(
+          ...options.map((o) => {
+            const row = menuItem(o.label, o.id === "" ? "sparkles" : "code", () => choose(o.id));
+            row.setAttribute("role", "option");
+            row.tabIndex = -1;
+            row.setAttribute("aria-selected", String(o.id === current));
+            if (o.id === current) row.insertAdjacentHTML("beforeend", iconSvg("check", 14));
+            return row;
+          }),
+        );
+        if (!options.length) list.append(none);
+        return options.findIndex((o) => o.id === current);
+      };
+      draw();
+      return [search, list];
+    });
+    // One row highlighted, under the mouse or moved with ↑ ↓; Enter in the search picks it.
+    const rows = menuRows(box, () => [...list.querySelectorAll<HTMLElement>(".menu-item")], { focusRows: false, keysFrom: search });
+    search.addEventListener("input", () => {
+      draw();
+      rows.set(0);
+    });
+    rows.set(Math.max(0, draw()));
   });
 
+  let copied: ReturnType<typeof setTimeout> | undefined;
   copy.addEventListener("click", () => {
     void copyText(node.textContent).then(() => {
       copy.innerHTML = iconSvg("check", 15);
-      copy.setAttribute("aria-label", "Copied");
-      copy.title = "Copied";
-      setTimeout(() => {
+      hint(copy, "Copied");
+      if (copy.matches(":hover, :focus-visible")) showHint(copy);
+      clearTimeout(copied);
+      copied = setTimeout(() => {
         copy.innerHTML = iconSvg("copy", 15);
-        copy.setAttribute("aria-label", "Copy code");
-        copy.title = "Copy code";
+        hint(copy, "Copy code");
       }, 1500);
     });
   });
@@ -369,7 +379,7 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
 
   more.addEventListener("click", () => {
     const anchor = more.getBoundingClientRect();
-    popover(anchor, "code-more-menu", (close) => {
+    const box = popover(more, "code-more-menu", (close) => {
       const turn = menuItem("Turn into", "repeat-2", () => {
         close();
         openTurnInto(anchor, kind, (next) => setKind(next.type === "todo" ? { type: "todo", checked: false } : next), backToText);
@@ -407,6 +417,8 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
       );
       return [turn, dup, del];
     });
+    const rows = menuRows(box, () => [...box.querySelectorAll<HTMLElement>(".menu-item")], { focusRows: true });
+    rows.set(0);
   });
 
   return {

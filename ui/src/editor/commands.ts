@@ -161,9 +161,63 @@ const backspaceAtStart: PmCommand = (state, dispatch) => {
   return false;
 };
 
+/** What Tab puts in a code block, as the code blocks' own `tab-size` shows a tab. */
+const CODE_INDENT = "  ";
+
+/**
+ * Tab and Shift-Tab in a code block, as in Notion: they indent and dedent the code, the cursor's
+ * line or every selected line, not the block. In an empty block Tab nests the block instead (so a
+ * code block can go inside a list item), and Shift-Tab outdents the block when no line has
+ * indentation to take away. False when the selection isn't inside one code block.
+ */
+function indentCode(delta: number): PmCommand {
+  return (state, dispatch) => {
+    const { $from, $to, from, to, empty } = state.selection;
+    if ($from.depth !== 1 || !$from.sameParent($to) || attrsOf($from.parent).kind.type !== "code") return false;
+    const block = $from.parent;
+    if (block.content.size === 0) return false;
+    const start = $from.start();
+    const text = block.textContent;
+    const lineStart = (at: number) => text.lastIndexOf("\n", at - 1) + 1;
+    if (delta > 0 && empty) {
+      dispatch?.(state.tr.insertText(CODE_INDENT).scrollIntoView());
+      return true;
+    }
+    // Every line the selection touches; one ending at the start of a line leaves that line out.
+    const end = !empty && $to.parentOffset > $from.parentOffset && text[$to.parentOffset - 1] === "\n" ? $to.parentOffset - 1 : $to.parentOffset;
+    const lines: number[] = [];
+    for (let at = lineStart($from.parentOffset); ; ) {
+      lines.push(at);
+      const next = text.indexOf("\n", at);
+      if (next < 0 || next >= end) break;
+      at = next + 1;
+    }
+    const tr = state.tr;
+    let changed = false;
+    for (const at of lines.reverse()) {
+      if (delta > 0) {
+        tr.insertText(CODE_INDENT, start + at);
+        changed = true;
+      } else {
+        const lead = /^ {1,2}|^\t/.exec(text.slice(at))?.[0].length ?? 0;
+        if (lead) {
+          tr.delete(start + at, start + at + lead);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) return false;
+    if (!empty) tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(from, -1), tr.mapping.map(to)));
+    dispatch?.(tr.scrollIntoView());
+    return true;
+  };
+}
+
 /** Tab and Shift-Tab: indent or outdent the selected blocks, never more than one level deeper than the block before. */
 function indentBy(delta: number): PmCommand {
+  const code = indentCode(delta);
   return (state, dispatch) => {
+    if (code(state, dispatch)) return true;
     const { from, to } = state.selection;
     const tr = state.tr;
     let prev = -1;

@@ -22,14 +22,15 @@
   border-radius: var(--radius-xs);
 }
 
-.editor [data-indent="1"] { margin-left: 26px; }
-.editor [data-indent="2"] { margin-left: 52px; }
-.editor [data-indent="3"] { margin-left: 78px; }
-.editor [data-indent="4"] { margin-left: 104px; }
-.editor [data-indent="5"] { margin-left: 130px; }
-.editor [data-indent="6"] { margin-left: 156px; }
-.editor [data-indent="7"] { margin-left: 182px; }
-.editor [data-indent="8"] { margin-left: 208px; }
+/* Every kind of block nests, code blocks, quotes and callouts too: these win over their margins. */
+.editor .block[data-indent="1"] { margin-left: 26px; }
+.editor .block[data-indent="2"] { margin-left: 52px; }
+.editor .block[data-indent="3"] { margin-left: 78px; }
+.editor .block[data-indent="4"] { margin-left: 104px; }
+.editor .block[data-indent="5"] { margin-left: 130px; }
+.editor .block[data-indent="6"] { margin-left: 156px; }
+.editor .block[data-indent="7"] { margin-left: 182px; }
+.editor .block[data-indent="8"] { margin-left: 208px; }
 
 .editor h1,
 .editor h2,
@@ -255,6 +256,7 @@
 
 .code-lang:hover,
 .code-lang:focus-visible,
+.code-lang[aria-expanded="true"],
 .code-tool:focus-visible {
   background: var(--bg-hover);
   color: var(--text);
@@ -309,10 +311,21 @@
   font: inherit;
 }
 
-.code-lang-menu .menu-item:focus-visible,
-.code-more-menu .menu-item:focus-visible {
+/* One row highlighted (lib/ui/menu-rows.ts): under the mouse, or moved to with the arrow keys. */
+.code-lang-menu .menu-item.active,
+.code-more-menu .menu-item.active {
   background: var(--bg-hover);
   outline: none;
+}
+
+.code-lang-menu .menu-item:focus-visible,
+.code-more-menu .menu-item:focus-visible {
+  outline: none;
+}
+
+.code-lang-menu .menu-item.danger.active,
+.code-more-menu .menu-item.danger.active {
+  background: var(--danger-soft, var(--bg-hover));
 }
 
 .editor pre .hljs-keyword,
@@ -997,4 +1010,10 @@
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   outline: none;
+}
+
+/* The toolbar stays while one of its menus is open, wherever the pointer goes. */
+.code-toolbar:has([aria-expanded="true"]) {
+  opacity: 1;
+  pointer-events: auto;
 }

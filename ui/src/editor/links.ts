@@ -21,6 +21,7 @@ import type { CoreClient } from "../core/client";
 import type { PageId } from "../core/types";
 import { type IconName, iconSvg } from "../lib/icons/icons";
 import { placeBelow } from "../lib/ui/floating";
+import { hideHint, hint, showHint } from "../lib/ui/hint";
 import { type LinkRange, linkAround, linkEditorOpen, openLinkEditor, removeLink } from "./linkedit";
 import { nameOf, pageState } from "./names";
 
@@ -124,8 +125,7 @@ function iconButton(icon: IconName, label: string): HTMLButtonElement {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "icon-btn link-action";
-  b.setAttribute("aria-label", label);
-  b.title = label;
+  hint(b, label);
   b.innerHTML = iconSvg(icon, 15);
   return b;
 }
@@ -192,10 +192,11 @@ class LinkPopover {
       const page = linkedPage(s.href);
       void copyText(page ? nameOf(page) : s.href.trim()).then(() => {
         this.copy.innerHTML = iconSvg("check", 15);
-        this.copy.setAttribute("aria-label", "Copied");
+        hint(this.copy, "Copied");
+        if (this.copy.matches(":hover, :focus-visible")) showHint(this.copy);
         setTimeout(() => {
           this.copy.innerHTML = iconSvg("copy", 15);
-          this.copy.setAttribute("aria-label", "Copy link");
+          hint(this.copy, "Copy link");
         }, 1200);
       });
     });
@@ -270,6 +271,7 @@ class LinkPopover {
     clearTimeout(this.timer);
     this.shown = null;
     this.dom.hidden = true;
+    hideHint(this.dom);
   }
 
   private showHover(a: Element) {

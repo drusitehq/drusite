@@ -108,7 +108,7 @@ function decorate(doc: Node, folded: ReadonlySet<string>, tabs: ReadonlyMap<stri
     if (kind.type === "numbered") {
       const n = (counters[indent] ?? 0) + 1;
       counters[indent] = n;
-      attrs = { "data-number": `${n}.` };
+      attrs = { "data-number": `${listMarker(n, indent)}.` };
     } else {
       counters[indent] = 0;
     }
@@ -498,4 +498,29 @@ export function blockView(
       return true;
     },
   };
+}
+
+/** Letters, as a list nested one level shows its numbers: a … z, then aa, ab … */
+function letters(n: number): string {
+  let out = "";
+  for (let k = n; k > 0; k = Math.floor((k - 1) / 26)) out = String.fromCharCode(97 + ((k - 1) % 26)) + out;
+  return out;
+}
+
+/** Lowercase Roman numerals, as a list nested two levels shows its numbers. */
+function roman(n: number): string {
+  const parts: [number, string][] = [
+    [1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"],
+    [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"],
+  ];
+  let out = "";
+  let k = n;
+  for (const [v, r] of parts) for (; k >= v; k -= v) out += r;
+  return out;
+}
+
+/** The marker of the `n`th item of a numbered list at `indent`: 1, 2 …, then a, b …, then i, ii …, as in Notion. */
+export function listMarker(n: number, indent: number): string {
+  const style = indent % 3;
+  return style === 0 ? String(n) : style === 1 ? letters(n) : roman(n);
 }

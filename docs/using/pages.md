@@ -102,9 +102,20 @@ right:
   syncs, but it isn't Markdown, so an export or the Markdown folder leaves it out.
 - **⋯**: **Turn into** another kind of block (the text is kept), **Duplicate**, **Delete**.
 
+Each button has a hint when you rest the pointer on it. In the language list and the **⋯** menu,
+the row under the pointer is highlighted, and the arrow keys move the same highlight: Enter picks
+it.
+
 **Alt+F10** in a code block moves to its toolbar, the arrows move along it, and Escape goes back
 to the code. Enter in a code block is a new line; **⌘Enter** (Ctrl+Enter) leaves it for a new
-line below. Published pages show code unhighlighted for now.
+line below. **Tab** and **⇧Tab** indent and dedent the code itself: the line the cursor is on, or
+every selected line, by two spaces. Published pages show code unhighlighted for now.
+
+**In a list.** A code block nests in a list item like any other block, lined up with the item's
+text. Make it in the item below (`` ``` `` or **Code** in the `/` menu), then press **Tab** while
+it's still empty to nest it; **⇧Tab** in a block with no indented line takes it back out. A
+numbered list numbers its items 1, 2, 3, a list nested in it a, b, c, and one nested deeper i,
+ii, iii, as in Notion.
 
 ## Keyboard shortcuts
 
@@ -118,7 +129,7 @@ line below. Published pages show code unhighlighted for now.
 | ⌘K | With text selected or the cursor in a link: add or edit a link. Elsewhere: search |
 | ⌘⌥0, ⌘⌥1, ⌘⌥2, ⌘⌥3 | Text, heading 1, 2, 3 |
 | ⌘Enter | Tick or untick a to-do; leave a code block |
-| Tab, ⇧Tab | Indent, outdent |
+| Tab, ⇧Tab | Indent, outdent (in a code block: the code's lines) |
 | → at the end of formatting | Step out of it |
 | Escape | Type plain from here; close a menu or the link box |
 | Alt+F10 | Into the formatting toolbar, or a code block's toolbar |

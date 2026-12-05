@@ -17,6 +17,8 @@ import type { EditorView } from "prosemirror-view";
 import type { BlockKind } from "../core/types";
 import { type IconName, iconSvg } from "../lib/icons/icons";
 import { visibleBottom, visibleTop } from "../lib/ui/floating";
+import { hideHint, hint } from "../lib/ui/hint";
+import { menuRows } from "../lib/ui/menu-rows";
 import { setKind } from "./commands";
 import { attrsOf } from "./convert";
 import { editLink, linkEditorOpen } from "./linkedit";
@@ -140,18 +142,15 @@ export function openTurnInto(
   menu.style.top = `${Math.max(visibleTop() + 8, top)}px`;
   menu.style.left = `${Math.max(8, Math.min(anchor.left, window.innerWidth - 8 - menu.offsetWidth))}px`;
   menu.style.maxHeight = `${Math.min(360, visibleBottom() - 8 - Math.max(visibleTop() + 8, top))}px`;
-  let index = Math.max(0, rows.findIndex((r) => r.getAttribute("aria-checked") === "true"));
+  const index = Math.max(0, rows.findIndex((r) => r.getAttribute("aria-checked") === "true"));
   if (focus) rows[index]?.focus();
-  else rows[index]?.scrollIntoView({ block: "nearest" });
+  // One row highlighted, under the mouse or moved with ↑ ↓ (which also move the focus).
+  menuRows(menu, () => rows, { focusRows: true }).set(index);
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
       close();
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      index = (index + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
-      rows[index]!.focus();
     }
   };
   const onDown = (e: PointerEvent) => {
@@ -220,6 +219,7 @@ class SelectionToolbar {
     this.turn.className = "st-turn";
     this.turn.setAttribute("aria-haspopup", "menu");
     this.turn.tabIndex = 0;
+    hint(this.turn, "Turn into");
     this.turn.addEventListener("click", (e) => this.openTurnInto(e.detail === 0));
     const sep = () => {
       const s = document.createElement("span");
@@ -232,8 +232,7 @@ class SelectionToolbar {
       el.className = "icon-btn st-btn";
       el.tabIndex = -1;
       el.innerHTML = iconSvg(format.icon, 16);
-      el.setAttribute("aria-label", format.name);
-      el.title = `${format.name}  ${format.shortcut}`;
+      hint(el, format.name, format.shortcut);
       el.addEventListener("click", () => {
         format.run(this.view.state, this.view.dispatch, this.view);
         if (format.icon !== "link") this.view.focus();
@@ -315,6 +314,7 @@ class SelectionToolbar {
   private hide() {
     clearTimeout(this.timer);
     this.dom.hidden = true;
+    hideHint(this.dom);
   }
 
   update(view: EditorView) {
@@ -343,7 +343,6 @@ class SelectionToolbar {
     this.turn.append(label);
     this.turn.insertAdjacentHTML("beforeend", iconSvg("chevron-down", 14));
     this.turn.setAttribute("aria-label", `Turn into (now ${kind?.label ?? "mixed"})`);
-    this.turn.title = "Turn into";
     for (const { format, el } of this.buttons) {
       const on = !!format.mark && markActive(state, format.mark);
       el.classList.toggle("on", on);
