@@ -29,6 +29,8 @@ export function shortId(): string {
 export interface DbHost {
   title(id: PageId): string;
   rows(db: PageId): PageId[];
+  /** Whether a view lists the row: a template in the journal's database is no entry. */
+  inViews(row: PageId): boolean;
 }
 
 interface MemDb {
@@ -282,7 +284,10 @@ export class MemDatabases {
   query(db: PageId, viewId: string | null): ViewResult {
     const schema = this.schema(db);
     const v = schema.views.find((x) => x.id === viewId) ?? schema.views[0]!;
-    const all = this.host.rows(db).map((r) => this.row(db, r));
+    const all = this.host
+      .rows(db)
+      .filter((r) => this.host.inViews(r))
+      .map((r) => this.row(db, r));
     let rows = v.filter ? all.filter((r) => this.passes(v.filter!, r)) : all;
     if (v.sorts.length) {
       rows = [...rows].sort((a, b) => {

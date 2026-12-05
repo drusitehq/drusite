@@ -84,6 +84,9 @@ describe("templates", () => {
     expect(runQuery(pages, { kind: "journal", conditions: [], sort: null, limit: null }).map((p) => p.id)).not.toContain(template.id);
     const peek = await client.peekJournalDay("2026-11-26");
     expect(peek.page).toBeNull();
+    // The journal database's own views leave it out too.
+    const view = await client.queryView(journal, null);
+    expect(view.groups.flatMap((g) => g.rows.map((r) => r.id))).not.toContain(template.id);
 
     await useTemplate(client, template.id);
     const { page: entry, created } = await client.openJournalDay("2026-11-26");

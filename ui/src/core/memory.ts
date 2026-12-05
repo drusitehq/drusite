@@ -164,6 +164,8 @@ export class MemoryCore {
   private readonly dbs = new MemDatabases({
     title: (id) => this.page(id).title,
     rows: (db) => this.page(db).children.filter((c) => !this.trashed(c)),
+    // As the core: the journal database's views leave its templates out.
+    inViews: (row) => !(this.isTemplate(row) && this.page(row).parent === this.settings.journalParent),
   });
 
   readonly transport: Transport = {

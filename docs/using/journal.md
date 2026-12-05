@@ -39,9 +39,10 @@ A template that's a row of the journal's database gives the entry its values too
 Weather column, say), as a database template does in Notion; the entry's Date is always its own
 day. A row of any other database gives its content, icon and cover only.
 
-A template in the journal's database isn't an entry, whatever its Date: it's not on the calendar,
-in Journals or in the sidebar's years, and Today never opens it. Taking the mark off makes it an
-entry again.
+A template in the journal's database isn't an entry, whatever its Date: it's not in Journals, in
+the database's own views (its calendar and All entries) or in the sidebar's years, and Today never
+opens it. Find it in the sidebar under **Journal**, after the years. Taking the mark off makes it
+an entry again.
 
 Taking the mark off the template the journal uses leaves the journal starting from an empty page.
 If you picked a template before templates were marked (Drusite 1.4.1 and earlier), Drusite marks

@@ -11,7 +11,7 @@
 //!   included. A database, a canvas, the page journal entries go under and an entry under a page
 //!   (not a row) can't.
 //! - A row of the journal's database marked as a template isn't a journal entry: no day, so it's
-//!   on no calendar and in no list of entries.
+//!   on no calendar and in no list of entries, the journal database's own views included.
 //! - The journal's template (the `journal.template` setting) is a template or nothing: a page
 //!   that stops being one stops being the journal's template too.
 
@@ -56,6 +56,14 @@ impl Workspace {
     /// says, without reading its mark again.
     pub fn node_is_template(&self, node: &super::PageNode) -> bool {
         node.template && self.may_be_template(node.id).unwrap_or(false)
+    }
+
+    /// Whether `row` is a template in the journal's database: no entry, so the journal's views
+    /// (its calendar and its list of entries) leave it out. It's still in the page tree.
+    pub fn is_journal_template(&self, row: PageId) -> bool {
+        self.database_of(row)
+            .is_some_and(|db| self.page_setting(JOURNAL_PARENT_SETTING).ok().flatten() == Some(db))
+            && self.is_template(row).unwrap_or(false)
     }
 
     /// Marks `page` as a template, or takes the mark away. A page that can't be one is refused.

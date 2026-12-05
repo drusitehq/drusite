@@ -1225,6 +1225,18 @@ mod tests {
             panic!()
         };
         assert!(pages.iter().all(|p| p.id != template.id));
+        // Nor do the journal database's own views list it (its calendar, All entries).
+        let view = f
+            .core
+            .query_view(db, None, crate::database::Clock::utc())
+            .unwrap();
+        let listed_rows: Vec<PageId> = view
+            .groups
+            .iter()
+            .flat_map(|g| g.rows.iter().map(|r| r.id))
+            .collect();
+        assert!(!listed_rows.contains(&template.id));
+        assert!(!listed_rows.is_empty());
 
         // Today on its day makes an entry, from it: its text and its values, the day its own.
         use_template(&mut f.core, template.id);
