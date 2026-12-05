@@ -657,97 +657,70 @@ function withCursor(t: { editor: Editor }, block = 0): string {
   return a === b ? `${text.slice(0, a)}|${text.slice(a)}` : `${text.slice(0, a)}[${text.slice(a, b)}]${text.slice(b)}`;
 }
 
-describe("Auto-closing pairs", () => {
-  it.each([
-    ["a *", "a *|*"],
-    ["a **", "a **|**"],
-    ["a ***", "a ***|***"],
-    ["a _", "a _|_"],
-    ["a `", "a `|`"],
-    ["a ~~", "a ~~|~~"],
-    ["a ==", "a ==|=="],
-    ['a "', 'a "|"'],
-    ["a (", "a (|)"],
-    ["a [", "a [|]"],
-    ["a [(", "a [(|)]"],
-  ])("typing %s closes it: %s", async (typed, expected) => {
-    const t = await setup([""]);
-    cursorAt(t.editor, 0, 0);
-    typeEach(t.editor, typed);
-    expect(withCursor(t)).toBe(expected);
-  });
-
+describe("Markdown typed inside text", () => {
   it.each([
     ["a *it*", "a it|", ["italic"]],
+    ["a _it_", "a it|", ["italic"]],
     ["a **it**", "a it|", ["bold"]],
+    ["a __it__", "a it|", ["bold"]],
     ["a ***it***", "a it|", ["bold", "italic"]],
     ["a `it`", "a it|", ["code"]],
     ["a ~~it~~", "a it|", ["strikethrough"]],
-    ['a "it"', 'a "it"|', []],
-    ["a (it)", "a (it)|", []],
-  ])("typing the closer over the one there steps over it, and the shortcut still fires: %s", async (typed, expected, marks) => {
+  ])("converts on the closing delimiter, with the stars showing until then: %s", async (typed, expected, marks) => {
+    const t = await setup([""]);
+    cursorAt(t.editor, 0, 0);
+    typeEach(t.editor, typed.slice(0, -1));
+    // Nothing happens before the closer: what's typed shows as typed.
+    expect(withCursor(t)).toBe(`${typed.slice(0, -1)}|`);
+    typeEach(t.editor, typed.slice(-1));
+    await agree(t);
+    expect(withCursor(t)).toBe(expected);
+    expect(spansOf(t)).toEqual([["a ", []], ["it", marks]]);
+  });
+
+  it("goes on plain after the conversion", async () => {
+    const t = await setup([""]);
+    cursorAt(t.editor, 0, 0);
+    typeEach(t.editor, "Hello *world* and **more** on");
+    await agree(t);
+    expect(spansOf(t)).toEqual([
+      ["Hello ", []],
+      ["world", ["italic"]],
+      [" and ", []],
+      ["more", ["bold"]],
+      [" on", []],
+    ]);
+  });
+
+  it("leaves a lone delimiter as it is: nothing formats until it's closed", async () => {
+    const t = await setup([""]);
+    cursorAt(t.editor, 0, 0);
+    typeEach(t.editor, "Hello *world and on");
+    await agree(t);
+    expect(spansOf(t)).toEqual([["Hello *world and on", []]]);
+  });
+
+  it.each([
+    "2*3*4",
+    "snake_case_name",
+    "a * b * c",
+    "**/*.ts",
+    "/usr/_local_/bin",
+    "https://x.com/_a_ ",
+    "C:\\a_b_c",
+    "~/a ~/b",
+    "x ~ y ~",
+    "a = b",
+  ])("doesn't format %s", async (typed) => {
     const t = await setup([""]);
     cursorAt(t.editor, 0, 0);
     typeEach(t.editor, typed);
     await agree(t);
-    expect(withCursor(t)).toBe(expected);
-    if (marks.length) expect(spansOf(t)).toEqual([["a ", []], ["it", marks]]);
+    expect(t.memory.blocks(t.page)[0]!.spans.filter((s) => s.marks.bold || s.marks.italic || s.marks.code || s.marks.strikethrough)).toEqual([]);
+    expect(withCursor(t)).toBe(`${typed}|`);
   });
 
-  it.each([
-    ["*", ["italic"]],
-    ["**", ["bold"]],
-    ["***", ["bold", "italic"]],
-    ["_", ["italic"]],
-    ["__", ["bold"]],
-    ["`", ["code"]],
-    ["~~", ["strikethrough"]],
-  ])("formats as it's typed between %s and its closer", async (delim, marks) => {
-    const t = await setup([""]);
-    cursorAt(t.editor, 0, 0);
-    typeEach(t.editor, `a ${delim}`);
-    expect(withCursor(t)).toBe(`a ${delim}|${delim}`);
-    // The delimiters go with the first letter, which is already formatted.
-    type(t.editor, "T");
-    expect(withCursor(t)).toBe("a T|");
-    await agree(t);
-    expect(spansOf(t)).toEqual([["a ", []], ["T", marks]]);
-    typeEach(t.editor, "est it");
-    await agree(t);
-    expect(spansOf(t)).toEqual([["a ", []], ["Test it", marks]]);
-  });
-
-  it("formats at the start of a line too, and Enter or moving away ends it", async () => {
-    const t = await setup(["", ""]);
-    cursorAt(t.editor, 0, 0);
-    typeEach(t.editor, "*Test");
-    expect(withCursor(t)).toBe("Test|");
-    await agree(t);
-    expect(spansOf(t, 0)).toEqual([["Test", ["italic"]]]);
-    // Clicking elsewhere and back: typing the delimiter then is just the character.
-    cursorAt(t.editor, 1, 0);
-    cursorAt(t.editor, 0, 4);
-    type(t.editor, "*");
-    expect(withCursor(t)).toBe("Test*|");
-  });
-
-  it("ends the formatting with its delimiter, taking all of it, and goes on plain", async () => {
-    const t = await setup([""]);
-    cursorAt(t.editor, 0, 0);
-    typeEach(t.editor, "a **bold** and *it* or `c` x");
-    await agree(t);
-    expect(spansOf(t)).toEqual([
-      ["a ", []],
-      ["bold", ["bold"]],
-      [" and ", []],
-      ["it", ["italic"]],
-      [" or ", []],
-      ["c", ["code"]],
-      [" x", []],
-    ]);
-  });
-
-  it("puts the Markdown back on Backspace straight after formatting typed live", async () => {
+  it("puts the Markdown back on Backspace straight after a conversion", async () => {
     const t = await setup([""]);
     cursorAt(t.editor, 0, 0);
     typeEach(t.editor, "a **bold**");
@@ -757,18 +730,7 @@ describe("Auto-closing pairs", () => {
     expect(spansOf(t)).toEqual([["a **bold**", []]]);
   });
 
-  it("keeps formatting what's typed after a Backspace inside it", async () => {
-    const t = await setup([""]);
-    cursorAt(t.editor, 0, 0);
-    typeEach(t.editor, "a `ab");
-    const { view } = t.editor;
-    view.dispatch(view.state.tr.delete(view.state.selection.from - 1, view.state.selection.from));
-    typeEach(t.editor, "cd`");
-    await agree(t);
-    expect(spansOf(t)).toEqual([["a ", []], ["acd", ["code"]]]);
-  });
-
-  it("makes a link from [text](url) typed with its brackets closed for it", async () => {
+  it("makes a link from [text](url), with its brackets closed for it", async () => {
     const t = await setup([""]);
     cursorAt(t.editor, 0, 0);
     typeEach(t.editor, "see [docs](https://drusite.dev) ok");
@@ -780,14 +742,91 @@ describe("Auto-closing pairs", () => {
     ]);
   });
 
+  it("→ at the end of a block's formatting steps out of it, then moves", async () => {
+    const t = await setup(["", "next"]);
+    cursorAt(t.editor, 0, 0);
+    // Bold from the shortcut: typing at its end carries it on, as at the end of any bold text.
+    typeEach(t.editor, "a ");
+    toggleMark(schema.marks.bold!)(t.editor.view.state, t.editor.view.dispatch);
+    typeEach(t.editor, "bold");
+    key(t.editor, "ArrowRight");
+    typeEach(t.editor, " plain");
+    await agree(t);
+    expect(spansOf(t)).toEqual([["a ", []], ["bold", ["bold"]], [" plain", []]]);
+    // A second → isn't taken: the cursor moves on as usual.
+    expect(() => key(t.editor, "ArrowRight")).toThrow("no handler");
+  });
+
+  it("→ and ← step into and out of inline code at its edges", async () => {
+    const t = await setup([""]);
+    cursorAt(t.editor, 0, 0);
+    typeEach(t.editor, "a `code` b");
+    // Just after the code: ← steps in, and typing goes into the code.
+    cursorAt(t.editor, 0, 6);
+    key(t.editor, "ArrowLeft");
+    type(t.editor, "s");
+    // → steps out again, and typing is plain.
+    key(t.editor, "ArrowRight");
+    type(t.editor, "!");
+    await agree(t);
+    expect(spansOf(t)).toEqual([["a ", []], ["codes", ["code"]], ["! b", []]]);
+    // Just before it: → steps in.
+    cursorAt(t.editor, 0, 2);
+    key(t.editor, "ArrowRight");
+    type(t.editor, "x");
+    await agree(t);
+    expect(spansOf(t)).toEqual([["a ", []], ["xcodes", ["code"]], ["! b", []]]);
+  });
+
+  it("Escape makes what's typed next plain", async () => {
+    const t = await setup(["", "next"]);
+    cursorAt(t.editor, 0, 0);
+    toggleMark(schema.marks.italic!)(t.editor.view.state, t.editor.view.dispatch);
+    typeEach(t.editor, "it");
+    key(t.editor, "Escape");
+    typeEach(t.editor, " plain");
+    await agree(t);
+    expect(spansOf(t, 0)).toEqual([["it", ["italic"]], [" plain", []]]);
+    // With nothing to stop, Escape isn't taken.
+    expect(() => key(t.editor, "Escape")).toThrow("no handler");
+  });
+});
+
+describe("Auto-closing brackets and quotes", () => {
   it.each([
-    // After a letter or digit.
-    ["2*3", "2*3|"],
-    ["snake_case", "snake_case|"],
-    ["file__", "file__|"],
+    ['a "', 'a "|"'],
+    ["a (", "a (|)"],
+    ["a [", "a [|]"],
+    ["a [(", "a [(|)]"],
+    // Markdown's delimiters are never paired.
+    ["a *", "a *|"],
+    ["a _", "a _|"],
+    ["a `", "a `|"],
+    ["a ~", "a ~|"],
+    ["a =", "a =|"],
+  ])("typing %s gives %s", async (typed, expected) => {
+    const t = await setup([""]);
+    cursorAt(t.editor, 0, 0);
+    typeEach(t.editor, typed);
+    expect(withCursor(t)).toBe(expected);
+  });
+
+  it.each([
+    ['a "it"', 'a "it"|'],
+    ["a (it)", "a (it)|"],
+    ["a [it]", "a [it]|"],
+  ])("typing the closer steps over the one there: %s", async (typed, expected) => {
+    const t = await setup([""]);
+    cursorAt(t.editor, 0, 0);
+    typeEach(t.editor, typed);
+    await agree(t);
+    expect(withCursor(t)).toBe(expected);
+  });
+
+  it.each([
     ["f(", "f(|"],
-    // Before one.
-  ])("doesn't close %s", async (typed, expected) => {
+    ["say[", "say[|"],
+  ])("doesn't close after a letter or digit: %s", async (typed, expected) => {
     const t = await setup([""]);
     cursorAt(t.editor, 0, 0);
     typeEach(t.editor, typed);
@@ -801,54 +840,8 @@ describe("Auto-closing pairs", () => {
     expect(withCursor(t)).toBe("a (|word");
   });
 
-  it.each([
-    ["*", "*|*"],
-    ["**", "**|**"],
-    ["`", "`|`"],
-    ["```", "```|```"],
-    ['"', '"|"'],
-    ['""', '""|'],
-    ["[", "[|]"],
-    ["[]", "[]|"],
-    ["(", "(|)"],
-  ])("closes at the start of a line too: %s", async (typed, expected) => {
-    const t = await setup([""]);
-    cursorAt(t.editor, 0, 0);
-    typeEach(t.editor, typed);
-    expect(withCursor(t)).toBe(expected);
-  });
-
-  it("makes a code block from ```lang typed with its closers, on space or on Enter", async () => {
-    const t = await setup(["", ""]);
-    cursorAt(t.editor, 0, 0);
-    typeEach(t.editor, "```ts ");
-    cursorAt(t.editor, 1, 0);
-    typeEach(t.editor, "```sh");
-    expect(withCursor(t, 1)).toBe("```sh|```");
-    key(t.editor, "Enter");
-    await agree(t);
-    expect(norm(shown(t.editor)).map((b) => [b.kind, b.text])).toEqual([
-      [{ type: "code", language: "ts" }, ""],
-      [{ type: "code", language: "sh" }, ""],
-    ]);
-  });
-
-  it("makes a divider from *** and Enter, and keeps **bold** at the start of a line", async () => {
-    const t = await setup(["", ""]);
-    cursorAt(t.editor, 0, 0);
-    typeEach(t.editor, "***");
-    key(t.editor, "Enter");
-    await agree(t);
-    expect(norm(shown(t.editor)).map((b) => b.kind.type)).toContain("divider");
-    const u = await setup([""]);
-    cursorAt(u.editor, 0, 0);
-    typeEach(u.editor, "**two words**");
-    await agree(u);
-    expect(spansOf(u)).toEqual([["two words", ["bold"]]]);
-  });
-
-  it("still makes blocks at the start of a line", async () => {
-    const lines = ["* x", '" y', "[ ] z", "[] w", "[x] v", "- [ ] u"];
+  it("makes blocks from what's typed at the start of a line", async () => {
+    const lines = ["* x", '" y', "[ ] z", "[] w", "[x] v", "- [ ] u", "```sh x", "**bold** x"];
     const t = await setup(lines.map(() => ""));
     for (const [i, line] of lines.entries()) {
       cursorAt(t.editor, i, 0);
@@ -862,37 +855,39 @@ describe("Auto-closing pairs", () => {
       [{ type: "todo", checked: false }, "w"],
       [{ type: "todo", checked: true }, "v"],
       [{ type: "todo", checked: false }, "u"],
+      [{ type: "code", language: "sh" }, "x"],
+      [{ type: "paragraph" }, "bold x"],
     ]);
   });
 
-  it.each(["a = b", "2 * 3", "a ** b", "x ~ y"])("a space after a delimiter takes its closer away: %s", async (typed) => {
-    const t = await setup([""]);
+  it("makes a code block from ```lang and Enter, and a divider from *** and Enter", async () => {
+    const t = await setup(["", ""]);
     cursorAt(t.editor, 0, 0);
-    typeEach(t.editor, typed);
+    typeEach(t.editor, "```sh");
+    expect(withCursor(t, 0)).toBe("```sh|");
+    key(t.editor, "Enter");
+    cursorAt(t.editor, 1, 0);
+    typeEach(t.editor, "***");
+    key(t.editor, "Enter");
     await agree(t);
-    expect(withCursor(t)).toBe(`${typed}|`);
+    expect(norm(shown(t.editor)).map((b) => b.kind.type)).toEqual(["code", "divider", "paragraph"]);
   });
 
-  it("wraps the selection", async () => {
+  it("wraps the selection in brackets or quotes; a star replaces it", async () => {
     const t = await setup(["a word here"]);
     const { view } = t.editor;
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3, 7)));
-    type(t.editor, "*");
-    expect(withCursor(t)).toBe("a *[word]* here");
     type(t.editor, "[");
-    expect(withCursor(t)).toBe("a *[[word]]* here");
+    expect(withCursor(t)).toBe("a [[word]] here");
+    type(t.editor, '"');
+    expect(withCursor(t)).toBe('a ["[word]"] here');
   });
 
   it("deletes both of an empty pair on Backspace, and leaves anything else to the browser", async () => {
     const t = await setup([""]);
     cursorAt(t.editor, 0, 0);
-    typeEach(t.editor, "a **");
-    expect(withCursor(t)).toBe("a **|**");
-    key(t.editor, "Backspace");
-    expect(withCursor(t)).toBe("a *|*");
-    key(t.editor, "Backspace");
-    expect(withCursor(t)).toBe("a |");
-    type(t.editor, "(");
+    typeEach(t.editor, "a (");
+    expect(withCursor(t)).toBe("a (|)");
     key(t.editor, "Backspace");
     expect(withCursor(t)).toBe("a |");
     // Not an empty pair: one character, as ever, which the browser deletes.
@@ -901,19 +896,13 @@ describe("Auto-closing pairs", () => {
     expect(withCursor(t)).toBe("a (x|)");
   });
 
-  it("does nothing in a code block, and in inline code only steps over the backtick", async () => {
-    const t = await setup(["", ""]);
+  it("does nothing in a code block", async () => {
+    const t = await setup([""]);
     const { view } = t.editor;
     view.dispatch(view.state.tr.setNodeAttribute(0, "kind", { type: "code", language: "" }));
     cursorAt(t.editor, 0, 0);
-    typeEach(t.editor, "f(a, [b]) * \"x\"");
+    typeEach(t.editor, 'f(a, [b]) * "x"');
     expect(withCursor(t)).toBe('f(a, [b]) * "x"|');
-    cursorAt(t.editor, 1, 0);
-    view.dispatch(view.state.tr.insert(view.state.selection.from, schema.text("x (", [schema.marks.code!.create()])));
-    view.dispatch(view.state.tr.insert(view.state.selection.from, schema.text("`")));
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, view.state.selection.from - 1)));
-    type(t.editor, "`");
-    expect(withCursor(t, 1)).toBe("x (`|");
   });
 
   it("is off when switched off", async () => {
@@ -921,8 +910,8 @@ describe("Auto-closing pairs", () => {
     try {
       const t = await setup(["a ()"]);
       cursorAt(t.editor, 0, 2);
-      typeEach(t.editor, "*[");
-      expect(withCursor(t)).toBe("a *[|()");
+      typeEach(t.editor, "[");
+      expect(withCursor(t)).toBe("a [|()");
       cursorAt(t.editor, 0, 5);
       expect(() => key(t.editor, "Backspace")).toThrow("no handler");
     } finally {

@@ -82,24 +82,30 @@ const autolinkRule = new InputRule(
   { inCodeMark: false },
 );
 
-// The opening delimiter can't follow a letter, digit or another of itself, and the text can't
-// start or end with a space: so `snake_case_word`, `2*3*4` and `a ** b` stay as they are.
+// The opening delimiter can't follow a letter, digit or another of itself, nor a path's or an
+// address's punctuation (`/ \ . : =`), and the text can't start or end with a space: so
+// `snake_case_word`, `2*3*4`, `a ** b`, `/usr/_local_/bin` and `https://x.com/_a_` stay as they are.
 const TEXT = (d: string) => `([^${d}\\s](?:[^${d}\\n]*[^${d}\\s])?)`;
+const NOT_AFTER = (d: string) => `(?<![\\w${d}/\\\\.:=])`;
 
-/** The inline shortcuts, most specific first. */
+/**
+ * The inline shortcuts, most specific first. Each fires when its closing delimiter is typed, as
+ * in Notion and Typora, and what's typed after it is plain.
+ */
 export function inlineRules(): InputRule[] {
   const b = marks.bold!;
   const i = marks.italic!;
   return [
-    // Inline code: anything between single backticks, not ``` (that's a code block).
+    // Inline code: anything between single backticks, not ``` (that's a code block), after
+    // anything but a letter or digit.
     markRule(/(?<![`\w])`([^`\n]+)`$/, [marks.code!]),
-    markRule(new RegExp(`(?<![\\w*])\\*\\*\\*${TEXT("*")}\\*\\*\\*$`), [b, i]),
-    markRule(new RegExp(`(?<![\\w_])___${TEXT("_")}___$`), [b, i]),
-    markRule(new RegExp(`(?<![\\w*])\\*\\*${TEXT("*")}\\*\\*$`), [b]),
-    markRule(new RegExp(`(?<![\\w_])__${TEXT("_")}__$`), [b]),
-    markRule(new RegExp(`(?<![\\w*])\\*${TEXT("*")}\\*$`), [i]),
-    markRule(new RegExp(`(?<![\\w_])_${TEXT("_")}_$`), [i]),
-    markRule(new RegExp(`(?<![\\w~])~~${TEXT("~")}~~$`), [marks.strikethrough!]),
+    markRule(new RegExp(`${NOT_AFTER("*")}\\*\\*\\*${TEXT("*")}\\*\\*\\*$`), [b, i]),
+    markRule(new RegExp(`${NOT_AFTER("_")}___${TEXT("_")}___$`), [b, i]),
+    markRule(new RegExp(`${NOT_AFTER("*")}\\*\\*${TEXT("*")}\\*\\*$`), [b]),
+    markRule(new RegExp(`${NOT_AFTER("_")}__${TEXT("_")}__$`), [b]),
+    markRule(new RegExp(`${NOT_AFTER("*")}\\*${TEXT("*")}\\*$`), [i]),
+    markRule(new RegExp(`${NOT_AFTER("_")}_${TEXT("_")}_$`), [i]),
+    markRule(new RegExp(`${NOT_AFTER("~")}~~${TEXT("~")}~~$`), [marks.strikethrough!]),
     linkRule,
     autolinkRule,
   ];

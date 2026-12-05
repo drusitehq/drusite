@@ -302,10 +302,10 @@
         <div class="set-group">
           <div class="set-row">
             <div class="set-row-text">
-              <label class="set-label" for="auto-pair">Auto-close Markdown and brackets</label>
+              <label class="set-label" for="auto-pair">Auto-close brackets and quotes</label>
               <span class="set-desc">
-                Typing <code>*</code>, <code>_</code>, <code>`</code>, <code>~</code>, <code>=</code>, <code>"</code>, <code>(</code> or
-                <code>[</code> adds its closing partner, and typing the closer steps over it.
+                Typing <code>(</code>, <code>[</code> or <code>"</code> adds its closing partner, and typing the closer steps over
+                it. Markdown like <code>*italic*</code> formats when you type its closing star, either way.
               </span>
             </div>
             <Switch id="auto-pair" checked={autoPair} onchange={pickAutoPair} />
