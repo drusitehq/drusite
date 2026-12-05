@@ -133,8 +133,8 @@ function apply(view: EditorView, from: number, item: Item) {
     return;
   }
   if (item.kind === "subpage" || item.kind === "fullDatabase") {
-    // A page or full-page database under this one, opened at once. Like one made from the
-    // sidebar, it adds no line here: it's in the sidebar, and `@` links to it.
+    // A page or full-page database under this one, opened at once; an `@` mention of it goes
+    // where "/page" was typed.
     view.dispatch(tr.setMeta(MAKE_SUBPAGE, item.kind === "subpage" ? "page" : "database").scrollIntoView());
     view.focus();
     return;

@@ -182,19 +182,30 @@ describe("page lines", () => {
     expect(await t.client.trash()).toEqual([]);
   });
 
-  it("/Page and /Full-page database make the page under this one and open it, with no line", async () => {
+  it("/Page and /Full-page database make the page under this one, leave a mention of it and open it", async () => {
     const t = await setup();
+    const mentions = () => {
+      const found: string[] = [];
+      t.editor.view.state.doc.descendants((n) => {
+        if (n.type.name === "mention") found.push(n.attrs.page as string);
+      });
+      return found;
+    };
     endOf(t.editor, 0);
     type(t.editor, "Notes /page");
     key(t.editor, "Enter");
     await t.editor.sync.flush();
     await tick();
     await tick();
+    // No page line: a mention where "/page" was, then a space.
     expect(kinds(t.editor)).toEqual(["paragraph"]);
-    expect(t.editor.view.state.doc.textContent).toBe("Notes ");
+    expect(t.editor.view.state.doc.textContent).toBe("Notes \ufffc ");
     const pages = await t.client.listPages();
     const made = pages.find((p) => p.parent === t.home && p.kind === "page")!;
+    expect(mentions()).toEqual([made.id]);
     expect(t.opened).toEqual([made.id]);
+    // The mention reached the core before the page opened.
+    expect(JSON.stringify((await t.client.openPage(t.home)).blocks)).toContain(made.id);
 
     type(t.editor, "/full");
     key(t.editor, "Enter");
@@ -203,6 +214,7 @@ describe("page lines", () => {
     await tick();
     expect(kinds(t.editor)).toEqual(["paragraph"]);
     const db = (await t.client.listPages()).find((p) => p.parent === t.home && p.kind === "database")!;
+    expect(mentions()).toEqual([made.id, db.id]);
     expect(t.opened).toEqual([made.id, db.id]);
   });
 
