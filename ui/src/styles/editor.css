@@ -934,8 +934,7 @@
   white-space: normal;
 }
 
-/* Sized with the text around it, so an emoji (drawn bigger than its font size) fits its box and
-   sits on the line rather than below it. */
+/* The page's icon, sized with the text around it. */
 .editor a.mention .page-ref-icon {
   width: 1.25em;
   height: 1.25em;
@@ -943,14 +942,21 @@
   vertical-align: -0.2em;
 }
 
-.editor a.mention .page-ref-icon.emoji {
-  font-size: 0.95em;
-  line-height: 1.2;
-}
-
 .editor a.mention .page-ref-icon svg {
   width: 0.95em;
   height: 0.95em;
+}
+
+/* An emoji is set as text, not in a box: its glyph is wider and taller than its font size
+   (Apple's is 1.3em wide, reaching 0.25em below the baseline), so a box pushed it below the line
+   and let it run into the title. As text, it sits centred on the capitals by itself. */
+.editor a.mention .page-ref-icon.emoji {
+  display: inline;
+  width: auto;
+  height: auto;
+  font-size: 0.9em;
+  line-height: inherit;
+  vertical-align: baseline;
 }
 
 .editor a.mention .mention-title {
