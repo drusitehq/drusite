@@ -25,8 +25,10 @@ const BUDGET = {
    *  (lib/page/Backlinks.svelte), about 3.5 kB: what a page shows, so it loads with the editor.
    *  Raised from 208 000 for the formatting toolbar over a selection, the link form and popover,
    *  and code blocks' toolbar (editor/selection-toolbar.ts, linkedit.ts, links.ts, codeblock.ts),
-   *  about 6 kB: they're the editor's, so they load with it. */
-  js: 214_000,
+   *  about 6 kB: they're the editor's, so they load with it. Raised from 214 000 for buttons'
+   *  hints and menus' one highlighted row (lib/ui/hint.ts, lib/ui/menu-rows.ts) and code's Tab,
+   *  about 1.5 kB, with room for about 2 kB more. */
+  js: 217_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
