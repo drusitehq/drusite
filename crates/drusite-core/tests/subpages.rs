@@ -223,7 +223,7 @@ fn an_inline_database_block_moves_with_it() {
         database: db.id,
         view: None,
     };
-    assert_eq!(shown(&blocks(&mut core, a)), [block.clone()]);
+    assert_eq!(shown(&blocks(&mut core, a)), std::slice::from_ref(&block));
     core.handle(Command::MovePage {
         page: db.id,
         parent: Some(b),
