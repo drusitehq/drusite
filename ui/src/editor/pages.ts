@@ -426,10 +426,16 @@ export function pagesPlugin(host: PageHost): Plugin {
     // The block marked by a first Backspace or Delete, until anything else happens.
     state: {
       init: (): number | null => null,
-      apply: (tr, prev): number | null => {
+      apply: (tr, prev, oldState): number | null => {
         const meta = tr.getMeta(armedKey) as number | undefined;
         if (meta !== undefined) return meta;
-        return tr.docChanged || tr.selectionSet ? null : prev;
+        if (prev === null) return null;
+        // WebKit reports the selection again when the highlight is drawn, and the core answers
+        // edits with bookkeeping of its own: only a cursor that moves, or text that does, ends it.
+        let moves = false;
+        for (const step of tr.steps) step.getMap().forEach(() => (moves = true));
+        if (moves || !tr.selection.eq(oldState.selection)) return null;
+        return prev;
       },
     },
     view: (view) => new Preview(view, host),
