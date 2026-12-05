@@ -3,7 +3,7 @@
 // Other pages, shown in a page as Notion shows them:
 //
 // - A **page block** (`{ type: "page" }`): a line with the page's icon and current title that
-//   opens it, made with "Link to page" (or by an import, or added by Drusite before 1.4.3). It's
+//   opens it, made with "Link to page" (or by an import, or added by Drusite before 1.5.0). It's
 //   a link: deleting it never touches the page. Subpages show in the sidebar, not here
 //   (`drusite_core::children`).
 // - A **mention** (`@Page`): an inline chip with the page's icon and current title.

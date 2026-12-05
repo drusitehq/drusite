@@ -1,4 +1,4 @@
-## Unreleased
+## 1.5.0
 
 **Pages inside pages add no line.** A page or full-page database made inside another, from the
 sidebar, the `/` menu, an agent or another device, is in the sidebar under it and adds nothing to
@@ -7,7 +7,8 @@ its text, as before 1.4.0. `/Page` and `/Full-page database` make the page and o
 never the page, and opening a page no longer adds lines. Lines added by 1.4.0 to 1.4.2 stay as
 ordinary links. A device still on one of those versions keeps adding them, so update every device,
 and the server for agents. **Turn into page** leaves a mention of the new page. Inline databases
-and canvases are unchanged.
+and canvases are unchanged. An `@` mention's emoji icon now sits on the line, with room before
+the title.
 
 **Markdown formats when you close it.** Typing `*` no longer starts italics at once and hides the
 star: `*text*`, `_text_`, `**text**`, `~~text~~` and `` `code` `` format when the closing mark is
@@ -31,25 +32,6 @@ the block) and turns, duplicates or deletes the block. Empty code blocks no long
 for blocks".
 
 **Servers:** no migration. Update the server for agents to stop adding lines to parent pages.
-
-## 1.4.2
-
-**Templates.** Any page, or a row of any database, can be marked as a template: **Use as template**
-in its "⋯" menu, and a **Template** badge shows by its title. A Templates database whose rows are
-your templates works.
-
-**Settings → Journal → New entries start from** lists only templates, named with where they are,
-such as *Templates / Daily*, and says how to mark one when there are none. A new entry copies the
-template's content, icon and cover. A template that's a row of the Journal database gives the entry
-its values too, and isn't an entry itself: it's not on the calendar, in Journals or in Today. A
-template picked in an earlier version is marked as one when the app first opens, so nothing
-changes.
-
-Agents can mark templates with `set_page_template`, and `read_page` shows `drusite-template: true`,
-as the Markdown folder's frontmatter does.
-
-**Servers:** no migration. The mark syncs like a page's icon, so an older server carries it; update
-the server for agents to mark templates and to follow these rules.
 
 | | |
 |---|---|

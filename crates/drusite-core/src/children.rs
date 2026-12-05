@@ -6,7 +6,7 @@
 //! text: not making it (from the sidebar, the slash menu, an agent, another device), not moving
 //! it, not opening the parent. A line showing a page ([`BlockKind::Page`]) is a link someone put
 //! there (Link to page, an import that had one, or an earlier version), and deleting it deletes
-//! only the link. Until 1.4.3, Drusite added such lines by itself; they stay as ordinary links.
+//! only the link. Before 1.5.0, Drusite added such lines by itself; they stay as ordinary links.
 //!
 //! An inline database is different: its block ([`BlockKind::Database`]) is where it shows, so
 //! it's part of the parent's text. Made without its block, it gets one at the end of the
