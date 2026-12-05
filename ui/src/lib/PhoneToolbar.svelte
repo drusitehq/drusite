@@ -50,11 +50,17 @@
   function turnIntoMenu(e: PointerEvent) {
     e.preventDefault();
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    openTurnInto(r, selectedKind(view.state)?.kind ?? null, (kind) => {
-      turnInto(kind)(view.state, view.dispatch);
-      view.focus();
-      readSelection();
-    });
+    openTurnInto(
+      r,
+      selectedKind(view.state)?.kind ?? null,
+      (kind) => {
+        turnInto(kind)(view.state, view.dispatch);
+        view.focus();
+        readSelection();
+      },
+      undefined,
+      false,
+    );
   }
   /** The keyboard is up: it covers the window (iOS, Android 15+), or it shrank it (older Android). */
   let up = $state(false);

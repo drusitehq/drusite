@@ -93,6 +93,15 @@ test.describe("on a touch screen", () => {
     await bar.getByRole("button", { name: "Strikethrough" }).tap();
     await expect(page.locator(".editor s")).toHaveText("here");
     await expect(bar.getByRole("button", { name: "Strikethrough" })).toHaveAttribute("aria-pressed", "true");
+    // Turn into opens its menu and leaves the focus in the page, so the keyboard stays up.
+    await bar.getByRole("button", { name: "Turn into" }).tap();
+    const menu = page.getByRole("menu", { name: "Turn into" });
+    await expect(menu).toBeVisible();
+    await expect(page.locator(".editor")).toBeFocused();
+    await menu.getByRole("menuitemradio", { name: "Heading 2" }).tap();
+    await expect(menu).toBeHidden();
+    await expect(page.locator(".editor h2")).toHaveText("tap here");
+    await expect(page.locator(".editor")).toBeFocused();
     // The selection gone, the bar is back to its usual buttons.
     await lineKey(page, "end");
     await page.keyboard.press("ArrowLeft");

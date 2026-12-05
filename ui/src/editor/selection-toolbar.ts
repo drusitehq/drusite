@@ -97,9 +97,17 @@ export function turnInto(kind: BlockKind): Command {
 
 /**
  * The Turn into menu, under (or over) `anchor`: picking one runs `pick` with its kind. Closes on a
- * pick, Escape, or a press outside it; `onclose` hears of it.
+ * pick, Escape, or a press outside it; `onclose` hears of it. `focus` puts the focus in it, for a
+ * menu opened from the keyboard; opened by a touch, it leaves the focus in the page, so a phone's
+ * keyboard stays up.
  */
-export function openTurnInto(anchor: DOMRect, current: BlockKind | null, pick: (kind: BlockKind) => void, onclose?: () => void): HTMLElement {
+export function openTurnInto(
+  anchor: DOMRect,
+  current: BlockKind | null,
+  pick: (kind: BlockKind) => void,
+  onclose?: () => void,
+  focus = true,
+): HTMLElement {
   const menu = document.createElement("div");
   menu.className = "popover turn-into-menu";
   menu.setAttribute("role", "menu");
@@ -133,7 +141,8 @@ export function openTurnInto(anchor: DOMRect, current: BlockKind | null, pick: (
   menu.style.left = `${Math.max(8, Math.min(anchor.left, window.innerWidth - 8 - menu.offsetWidth))}px`;
   menu.style.maxHeight = `${Math.min(360, visibleBottom() - 8 - Math.max(visibleTop() + 8, top))}px`;
   let index = Math.max(0, rows.findIndex((r) => r.getAttribute("aria-checked") === "true"));
-  rows[index]?.focus();
+  if (focus) rows[index]?.focus();
+  else rows[index]?.scrollIntoView({ block: "nearest" });
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
       e.preventDefault();
@@ -211,7 +220,7 @@ class SelectionToolbar {
     this.turn.className = "st-turn";
     this.turn.setAttribute("aria-haspopup", "menu");
     this.turn.tabIndex = 0;
-    this.turn.addEventListener("click", () => this.openTurnInto());
+    this.turn.addEventListener("click", (e) => this.openTurnInto(e.detail === 0));
     const sep = () => {
       const s = document.createElement("span");
       s.className = "st-sep";
@@ -285,7 +294,7 @@ class SelectionToolbar {
     }
   }
 
-  private openTurnInto() {
+  private openTurnInto(fromKeyboard: boolean) {
     if (this.menu) return;
     const r = this.turn.getBoundingClientRect();
     const current = selectedKind(this.view.state);
@@ -299,6 +308,7 @@ class SelectionToolbar {
       () => {
         this.menu = null;
       },
+      fromKeyboard,
     );
   }
 
