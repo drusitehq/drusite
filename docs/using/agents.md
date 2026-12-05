@@ -158,7 +158,7 @@ an agent allowed to edit; the journal, the trash and publishing each need your l
 Pages reach agents in the [Markdown folder's dialect](markdown-folder.md): a line linking to a
 page is an embed of the page, and a mention is a link titled `mention`. An agent writes either the
 same way. A page made with `create_page` or `create_database`, or moved with `move_page`, is in the
-sidebar under its parent and adds no line to its text, as in the app.
+sidebar under its parent and adds no line to its text, as one made from the app's sidebar.
 
 ```markdown
 ![Garden](drusite:page/<id>)

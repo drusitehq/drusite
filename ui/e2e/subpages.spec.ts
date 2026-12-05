@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Pages in pages: a subpage or a full-page database made inside a page is in the sidebar under
-// it and adds no line to its text, wherever it was made from (the slash menu included); a line
+// it; made from the slash menu it leaves an `@` mention of itself where "/page" was typed, and
+// made from the sidebar it adds nothing to the parent's text; a line
 // linking to a page (Link to page) is a link, and deleting it leaves the page; inline databases
 // have the toolbar and open as a full page; `@` and `[[` mention pages, and the mention follows
 // renames, opens the page and shows a preview; a page lists its backlinks; and a block turns
@@ -39,7 +40,7 @@ test.beforeEach(async ({ page }) => {
   await page.locator(".editor").click();
 });
 
-test("a subpage made from the slash menu or the sidebar adds no line to its parent", async ({ page }) => {
+test("a subpage made from the slash menu leaves a mention; from the sidebar, nothing", async ({ page }) => {
   await page.keyboard.type("Notes ");
   await slash(page, "page", "Page");
   // The new page opens, ready for its title, under its parent.
@@ -47,16 +48,23 @@ test("a subpage made from the slash menu or the sidebar adds no line to its pare
   await page.getByLabel("Page title").click();
   await page.keyboard.type("Testing 2");
   await row(page, "AI OS").locator(".tree-title").click();
+  // Where "/page" was typed, a mention of it, which follows its title; no page line.
   await expect(pageBlocks(page)).toHaveCount(0);
-  await expect(page.locator(".editor .block").first()).toHaveText("Notes ");
+  const mention = page.locator(".editor a.mention");
+  await expect(mention).toHaveText("Testing 2");
+  await expect(page.locator(".editor .block").first()).toHaveText(/^Notes Testing 2\s*$/);
+  await mention.click();
+  await expect(page.getByLabel("Page title")).toHaveValue("Testing 2");
+  await row(page, "AI OS").locator(".tree-title").click();
 
-  // From the sidebar: the same.
+  // From the sidebar: in the sidebar, and nothing in the text.
   await row(page, "AI OS").hover();
   await makePage(page, row(page, "AI OS").getByRole("button", { name: "Add a page inside" }));
   await page.keyboard.type("New page");
   await expectTree(page, [{ title: "AI OS", children: [leaf("Testing 2"), leaf("New page")] }]);
   await row(page, "AI OS").locator(".tree-title").click();
   await expect(pageBlocks(page)).toHaveCount(0);
+  await expect(mention).toHaveCount(1);
 });
 
 test("a line linking to a page is a link: deleting it leaves the page, and undo brings it back", async ({ page }) => {
@@ -112,13 +120,14 @@ test("inline and full-page databases, and a link to a page", async ({ page }) =>
   await page.keyboard.press("Escape");
   await expect(inline.getByText("Water the plants")).toBeVisible();
 
-  // A full-page database is in the sidebar, with no line here.
+  // A full-page database is in the sidebar, with a mention of it here.
   await page.locator(".page-tail").click();
   await slash(page, "full", "Full-page database");
   await expect(page.getByLabel("Page title")).toHaveValue("");
   await titled(page, "Test");
   await row(page, "AI OS").locator(".tree-title").click();
   await expect(pageBlocks(page)).toHaveCount(0);
+  await expect(page.locator(".editor a.mention")).toHaveText("Test");
   // Both are AI OS's subpages in the sidebar (a database's rows are in its views, not there).
   await expect(page.locator("nav.tree li li > .tree-row .tree-title")).toHaveText(["Database", "Test"]);
 

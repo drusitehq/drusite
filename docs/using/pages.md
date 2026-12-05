@@ -128,15 +128,16 @@ line below. Published pages show code unhighlighted for now.
 ## Pages inside pages
 
 A page can hold pages, as deep as you like. A page made inside another is in the sidebar under
-it, however it was made: **Page** in the `/` menu (which opens the new page), **Add a page
-inside** in the sidebar or the page's "…" menu, an agent, or another device. Making one adds
-nothing to the parent's text: use `@` to mention it where you want a link, or **Link to page**
-for a line of its own.
+it, however it was made: **Page** in the `/` menu, **Add a page inside** in the sidebar or the
+page's "…" menu, an agent, or another device. **Page** in the `/` menu leaves an `@` mention of
+the new page where you typed it, and opens the page. Made any other way, a page adds nothing to
+its parent's text: use `@` to mention it where you want a link, or **Link to page** for a line of
+its own. Deleting a mention or a line leaves the page.
 
-- **Full-page database**: `/` menu → **Full-page database** makes a database inside the page and
-  opens it, the same way. **Database** makes an *inline* one: its views, right in the text, with
-  their own toolbar (search, filter, sort, view settings, **Open as full page**, **New**). Both
-  are the page's subpages in the sidebar. See [Databases](databases.md).
+- **Full-page database**: `/` menu → **Full-page database** makes a database inside the page,
+  leaves a mention of it and opens it, the same way. **Database** makes an *inline* one: its
+  views, right in the text, with their own toolbar (search, filter, sort, view settings, **Open
+  as full page**, **New**). Both are the page's subpages in the sidebar. See [Databases](databases.md).
 - **Link to page**: `/` → **Link to page** puts a line linking to any page of the workspace (search
   it by name): its icon and title, kept up as the page is renamed, opening it on a click.
   **Linked view of database** shows the views of a database that lives elsewhere, in this page.

@@ -337,11 +337,24 @@ export const MAKE_SUBPAGE = "drusite.makeSubpage";
 export const TURN_INTO_PAGE = "drusite.turnIntoPage";
 
 /**
- * Makes a subpage of `page` (or a full-page database in it) and opens it. As when it's made from
- * the sidebar, no line for it goes in this page: it's in the sidebar, and `@` links to it.
+ * Makes a subpage of `page` (or a full-page database in it), leaves an `@` mention of it where the
+ * cursor is, as Notion's `/page` leaves a line for it, and opens it once the mention is saved.
+ * Made from the sidebar, a page adds nothing to its parent's text.
  */
-export async function makeSubpage(client: CoreClient, page: PageId, what: "page" | "database", open?: (id: PageId) => void): Promise<void> {
+export async function makeSubpage(
+  view: EditorView,
+  client: CoreClient,
+  page: PageId,
+  what: "page" | "database",
+  flush: () => Promise<void>,
+  open?: (id: PageId) => void,
+): Promise<void> {
   const made = what === "page" ? await client.createPage(page, "") : (await client.createDatabase(page, "", false, "empty")).page;
+  if (!view.isDestroyed) {
+    const { from, to } = view.state.selection;
+    insertMention(view, from, to, made.id);
+    await flush();
+  }
   open?.(made.id);
 }
 
