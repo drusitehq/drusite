@@ -60,7 +60,8 @@ pub const TOOLS: &[ToolSpec] = &[
         description: "Reads a page as Markdown. The frontmatter holds its title and \
                       properties. Every block ends with its ID as a block reference \
                       (` ^01J…`): cite a block by it, and keep the references when you send the \
-                      page back to update_page, so the blocks keep their identity.",
+                      page back to update_page, so the blocks keep their identity. A table is \
+                      a GFM pipe table, its reference on a line of its own after it.",
         read_only: true,
         destructive: false,
         schema: schema::<ReadPage>,
@@ -458,7 +459,7 @@ pub(crate) struct Search {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(crate) struct CreatePage {
     pub(crate) title: String,
-    /// The content, as Markdown (not for a canvas).
+    /// The content, as Markdown (not for a canvas). A GFM pipe table makes a table block.
     pub(crate) markdown: Option<String>,
     /// "page" (if left out) or "canvas" (a whiteboard; draw on it with add_canvas_shapes).
     pub(crate) kind: Option<String>,
@@ -476,7 +477,7 @@ pub(crate) struct CreatePage {
 pub(crate) struct AppendToPage {
     /// The page's ID.
     pub(crate) page: String,
-    /// What to add, as Markdown.
+    /// What to add, as Markdown. A GFM pipe table makes a table block.
     pub(crate) markdown: String,
 }
 
@@ -484,7 +485,8 @@ pub(crate) struct AppendToPage {
 pub(crate) struct UpdatePage {
     /// The page's ID.
     pub(crate) page: String,
-    /// The whole new content, as Markdown (start from read_page's).
+    /// The whole new content, as Markdown (start from read_page's). A GFM pipe table makes a
+    /// table block.
     pub(crate) markdown: Option<String>,
     /// A new title.
     pub(crate) title: Option<String>,

@@ -69,11 +69,15 @@ function shownBlocks(page: Page): Promise<(ShownBlock & { id: string | null; hid
       // A code block's text is in its `<code>`; elsewhere a `<code>` is inline code, part of the text.
       const text = el.querySelector<HTMLElement>(el.tagName === "PRE" ? ":scope > code" : ":scope > .block-text") ?? el;
       const box = el.querySelector<HTMLInputElement>(":scope > input.todo-box");
+      // A table's text is its cells, as the core holds them: separated, row by row.
+      const cells = el.classList.contains("block-table")
+        ? [...el.querySelectorAll("tbody > tr")].map((tr) => [...tr.children].map((td) => td.textContent ?? "").join("\u001f")).join("\u001e")
+        : null;
       return {
         id: el.getAttribute("data-block-id"),
         kind: JSON.parse(el.getAttribute("data-kind")!) as BlockKind,
         indent: Number(el.getAttribute("data-indent")),
-        text: text.textContent ?? "",
+        text: cells ?? text.textContent ?? "",
         box: box ? box.checked : null,
         struck: getComputedStyle(text).textDecorationLine.includes("line-through"),
         hidden: !el.checkVisibility(),

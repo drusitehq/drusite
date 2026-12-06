@@ -18,7 +18,7 @@ use crate::{Activity, Change, Effect, Notes, ToolError, ToolResult};
 pub(crate) struct InsertBlocks {
     /// The page's ID.
     pub(crate) page: String,
-    /// What to add, as Markdown.
+    /// What to add, as Markdown. A GFM pipe table makes a table block.
     pub(crate) markdown: String,
     /// The block to add it after, by its reference from read_page (`^01J…`, with or without the
     /// `^`), or "start" for the top of the page. Leave it out to add at the end.
@@ -34,7 +34,7 @@ pub(crate) struct ReplaceBlocks {
     /// The last block to replace (the same as `from`, or after it); just `from` if left out.
     pub(crate) to: Option<String>,
     /// What goes in their place, as Markdown. Blocks in it that keep a reference (` ^01J…`) keep
-    /// their identity; empty takes the blocks out.
+    /// their identity; empty takes the blocks out. A GFM pipe table makes a table block.
     pub(crate) markdown: String,
 }
 
@@ -45,7 +45,7 @@ pub(crate) struct ReplaceSection {
     /// The section's heading: its reference from read_page, or its text ("Next steps").
     pub(crate) heading: String,
     /// The section's new content, as Markdown: everything under the heading, up to the next
-    /// heading of the same or a higher level.
+    /// heading of the same or a higher level. A GFM pipe table makes a table block.
     pub(crate) markdown: String,
     /// Replace the heading too (the Markdown then starts with the new heading); false if left
     /// out.

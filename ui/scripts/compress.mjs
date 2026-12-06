@@ -27,8 +27,11 @@ const BUDGET = {
    *  and code blocks' toolbar (editor/selection-toolbar.ts, linkedit.ts, links.ts, codeblock.ts),
    *  about 6 kB: they're the editor's, so they load with it. Raised from 214 000 for buttons'
    *  hints and menus' one highlighted row (lib/ui/hint.ts, lib/ui/menu-rows.ts) and code's Tab,
-   *  about 1.5 kB, with room for about 2 kB more. */
-  js: 217_000,
+   *  about 1.5 kB, with room for about 2 kB more. Raised from 217 000 for tables (editor/table.ts:
+   *  the block, its keys, handles, menus and pasting; Markdown and HTML tables in paste) and
+   *  pasting into a block that keeps it (editor/paste.ts), about 4.2 kB: what a page shows, so
+   *  they load with the editor; with room for about 2.5 kB more. */
+  js: 224_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */

@@ -19,6 +19,7 @@ import { PICK_FOR_BLOCK } from "./mention";
 import { MAKE_SUBPAGE, TURN_INTO_PAGE } from "./pages";
 import { defaultQueryJson } from "./query";
 import { blockType } from "./schema";
+import { emptyTable } from "./table";
 
 interface Item {
   label: string;
@@ -30,6 +31,7 @@ interface Item {
   kind:
     | BlockKind
     | "divider"
+    | "table"
     | "filter"
     | "file"
     | "database"
@@ -56,6 +58,7 @@ export const SLASH_ITEMS: Item[] = [
   { label: "Callout", icon: "message-square-text", hint: "!", keywords: "note tip info aside", kind: { type: "callout", icon: "💡" } },
   { label: "Code", icon: "code", hint: "```", keywords: "snippet pre monospace", kind: { type: "code", language: "" } },
   { label: "Divider", icon: "minus", hint: "---", keywords: "rule line hr separator", kind: "divider" },
+  { label: "Table", icon: "grid-3x3", keywords: "table grid cells rows columns simple", kind: "table" },
   { label: "Page", icon: "file-text", keywords: "subpage sub-page new page child", kind: "subpage" },
   { label: "Link to page", icon: "arrow-up-right", keywords: "link page reference mention", kind: "linkPage" },
   { label: "Turn into page", icon: "file-text", keywords: "convert subpage move into page", kind: "turnIntoPage" },
@@ -154,6 +157,14 @@ function apply(view: EditorView, from: number, item: Item) {
   if (item.kind === "divider") {
     tr.setNodeAttribute(pos, "kind", { type: "divider" });
     paragraphAfter();
+  } else if (item.kind === "table") {
+    // The empty block becomes the table (it keeps its ID), with a line after it to carry on in.
+    const here = tr.doc.nodeAt(pos)!;
+    tr.replaceWith(pos, pos + here.nodeSize, emptyTable({ id: attrsOf(here).id, indent }));
+    const after = pos + tr.doc.nodeAt(pos)!.nodeSize;
+    const next = tr.doc.nodeAt(after);
+    if (!next) tr.insert(after, blockType.create({ id: null, kind: { type: "paragraph" }, indent }));
+    tr.setSelection(TextSelection.create(tr.doc, pos + 3));
   } else if (item.kind === "filter") {
     tr.setNodeAttribute(pos, "kind", { type: "query", query: defaultQueryJson() });
     paragraphAfter();

@@ -14,7 +14,8 @@ The published page is live: readers always see it as it is now. **Unpublish** ta
 once, and **Make a new link** replaces the address, so the old one stops working. A link that doesn't
 work looks the same as one that never existed.
 
-What readers see is plain HTML, in light and dark, with no scripts. Links to pages that aren't
+What readers see is plain HTML, in light and dark, with no scripts; a table wider than the
+reader's screen scrolls sideways. Links to pages that aren't
 published become plain text: a line linking to a page shows only when that page is published too, and a
 mention of a page that isn't reads "Private page", so its title isn't given away. Your server may serve published pages from a host of their own,
 such as `pages.example.com`, so the app itself can stay private.

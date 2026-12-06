@@ -722,7 +722,7 @@ pub(crate) fn diff_blocks(old: &[Block], new: &[Block], compared: bool) -> Vec<V
         status: BlockStatus::Same,
         was_kind: None,
         spans: vec![DiffSpan {
-            text: b.text(),
+            text: shown(b),
             op: "same".to_owned(),
         }],
     };
@@ -775,7 +775,7 @@ pub(crate) fn diff_blocks(old: &[Block], new: &[Block], compared: bool) -> Vec<V
                 status: BlockStatus::Removed,
                 was_kind: None,
                 spans: vec![DiffSpan {
-                    text: b.text(),
+                    text: shown(b),
                     op: "del".to_owned(),
                 }],
             });
@@ -791,12 +791,12 @@ pub(crate) fn diff_blocks(old: &[Block], new: &[Block], compared: bool) -> Vec<V
                 status: BlockStatus::Added,
                 was_kind: None,
                 spans: vec![DiffSpan {
-                    text: b.text(),
+                    text: shown(b),
                     op: "ins".to_owned(),
                 }],
             }),
             Some(o) => {
-                let spans = diff_text(&o.text(), &b.text());
+                let spans = diff_text(&shown(o), &shown(b));
                 let text_changed = spans.iter().any(|s| s.op != "same");
                 let kind_changed = o.kind != b.kind;
                 let status = if text_changed || kind_changed || o.indent != b.indent {
@@ -825,6 +825,14 @@ pub(crate) fn diff_blocks(old: &[Block], new: &[Block], compared: bool) -> Vec<V
 
 /// A block's text, old against new, as runs kept, inserted and deleted (by word where it can,
 /// so a changed word reads as one).
+/// A block's text as the history shows it: a table's cells separated by ` | `, a row a line.
+fn shown(b: &Block) -> String {
+    match b.kind {
+        BlockKind::Table { .. } => drusite_model::table::readable(&b.text()),
+        _ => b.text(),
+    }
+}
+
 fn diff_text(old: &str, new: &str) -> Vec<DiffSpan> {
     if old == new {
         return vec![DiffSpan {

@@ -1748,3 +1748,71 @@ async fn a_page_an_agent_makes_or_moves_adds_no_line_to_its_parent() {
         "{md}"
     );
 }
+
+#[tokio::test]
+async fn agents_write_and_read_tables_as_pipe_tables() {
+    let notes = Memory::new();
+    let page = notes.add(None, "Config", &["Keys:"]);
+    let a = agent(true, false);
+    let said = run(
+        &notes,
+        &a,
+        "append_to_page",
+        json!({
+            "page": page.to_string(),
+            "markdown": "| Key | For |\n|---|---|\n| `ALPHA_TOKEN` | database URL |\n| `BETA_TOKEN` | **search** |\n",
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(said, "Added a block to “Config”.");
+    let table = {
+        let pages = notes.pages.lock().unwrap();
+        let blocks = pages[&page].blocks().unwrap();
+        assert_eq!(
+            blocks[1].kind,
+            BlockKind::Table {
+                header_row: true,
+                header_column: false
+            }
+        );
+        let rows = drusite_model::table::rows(&blocks[1].spans);
+        assert_eq!(rows.len(), 3);
+        assert!(rows[1][0][0].marks.code);
+        assert!(rows[2][1][0].marks.bold);
+        blocks[1].id
+    };
+
+    // read_page gives it back as a pipe table, its reference on a line after it.
+    let md = run(&notes, &a, "read_page", json!({ "page": page.to_string() }))
+        .await
+        .unwrap();
+    let id = encode_block_id(table);
+    assert!(
+        md.contains(&format!(
+            "| Key | For |\n| --- | --- |\n| `ALPHA_TOKEN` | database URL |\n| `BETA_TOKEN` | **search** |\n\n^{id}"
+        )),
+        "{md}"
+    );
+
+    // replace_blocks rewrites a cell; the table keeps its identity.
+    run(
+        &notes,
+        &a,
+        "replace_blocks",
+        json!({
+            "page": page.to_string(),
+            "from": id,
+            "markdown": format!("| Key | For |\n|---|---|\n| `ALPHA_TOKEN` | database URL |\n| `BETA_TOKEN` | search and Ask |\n\n^{id}\n"),
+        }),
+    )
+    .await
+    .unwrap();
+    let texts = notes.texts(page);
+    assert_eq!(
+        drusite_model::table::readable(&texts[1]),
+        "Key | For\nALPHA_TOKEN | database URL\nBETA_TOKEN | search and Ask"
+    );
+    let pages = notes.pages.lock().unwrap();
+    assert_eq!(pages[&page].blocks().unwrap()[1].id, table);
+}

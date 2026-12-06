@@ -44,5 +44,5 @@ places).
 ## Markdown
 
 **Settings → Import → Import a folder** brings in a folder of Markdown notes, keeping its folders
-as pages. On desktops, the [Markdown folder](markdown-folder.md) keeps a folder and a workspace in
+as pages. Pipe tables become tables (and Notion's simple tables, through its API, too). On desktops, the [Markdown folder](markdown-folder.md) keeps a folder and a workspace in
 step both ways.

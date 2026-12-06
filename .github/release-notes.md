@@ -1,18 +1,18 @@
-## 1.5.2
+## 1.6.0
 
-**Code blocks in lists.** A code block nests in a list item, lined up with the item's text, as in
-Notion. Before, an indented code block (and an indented quote or callout) was drawn flush left.
-Make the code block in the item below, then press Tab while it's empty. In a code block with code
-in it, Tab and Shift+Tab now indent and dedent the code's lines instead of moving the block.
-Numbered lists nested in another are lettered (a, b, c), and one level deeper use i, ii, iii.
+**Tables.** A page can hold a table, as Notion's simple table: rows of cells holding text with
+bold, italic, code, links and `@` mentions. Type `/table`, or paste one: a Markdown pipe table
+(from Obsidian, a README, a chat) or a table from a web page or a spreadsheet. Tab and Shift+Tab
+go from cell to cell, Tab in the last cell adds a row, Enter goes down a row, and the arrows cross
+cells. Hover a cell (or, on a phone, put the cursor in it) for handles on its row and column:
+insert, move, duplicate, clear and delete, and a header row or column. A wide table scrolls
+sideways on a phone rather than squeezing its columns. Search, Ask, agents, export, the Markdown
+folder and published pages all read tables, and agents write them as pipe tables. A code block
+holding a pipe table (as earlier versions imported one) has **Turn into table**.
 
-**Menus and hints.** In the code block's language list and ⋯ menu, and in Turn into, the row
-under the pointer is highlighted, and the arrow keys and Enter go on from it. The `@` menu and the
-link form's page results do the same, so the row you see highlighted is always the one Enter picks.
-The code block's buttons, the formatting toolbar and the link popover show a hint when you rest
-the pointer on them (with the shortcut, where there is one), and Copy says Copied. The language
-and ⋯ buttons stay pressed while their menu is open.
+**Pasting into a block keeps it.** Pasting into an empty bullet, to-do, quote, callout or heading
+used to replace it with a plain paragraph. Now what's pasted goes into the block, which stays what
+it was; lines pasted into a list carry the list on, and anything pasted into a code block is code.
 
-**Tab icon.** The web app, the sign-in page and published pages show Drusite's icon in the
-browser tab instead of a blank square, and adding the web app to an iPhone or iPad home screen
-uses it too.
+**Upgrading.** Update every device: an earlier version shows a table as one line of text, its
+cells run together. Nothing changes on the server.

@@ -25,7 +25,7 @@ import { placeByLine, visibleBottom } from "../lib/ui/floating";
 import { attrsOf } from "./convert";
 import { allPages, nameOf, pathOf } from "./names";
 import { insertMention, pageIconEl } from "./pages";
-import { blockType, schema } from "./schema";
+import { blockType, cellType, schema } from "./schema";
 
 /** What the list is picking for. */
 export type PickMode = "mention" | "link" | "database";
@@ -67,8 +67,9 @@ export interface Item {
 /** The `@` or `[[` before the cursor, and what's typed after it. */
 function trigger(state: EditorState): { from: number; query: string; trigger: "@" | "[[" } | null {
   const { $from, empty } = state.selection;
-  if (!empty || $from.parent.type !== blockType) return null;
-  const kind = attrsOf($from.parent).kind.type;
+  // In a block's text, or a table's cell.
+  if (!empty || ($from.parent.type !== blockType && $from.parent.type !== cellType)) return null;
+  const kind = attrsOf($from.node(1)).kind.type;
   if (kind === "code" || kind === "page" || kind === "divider" || kind === "query" || kind === "attachment") return null;
   if ($from.marks().some((m) => m.type.name === "code")) return null;
   const before = $from.parent.textBetween(Math.max(0, $from.parentOffset - 60), $from.parentOffset, undefined, "￼");

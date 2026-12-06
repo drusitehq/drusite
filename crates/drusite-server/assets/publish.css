@@ -553,6 +553,34 @@ pre code {
 .tok-n { color: var(--tok-number); }
 .tok-c { color: var(--tok-comment); font-style: italic; }
 
+div.table {
+  margin: 8px 0;
+  overflow-x: auto;
+}
+
+div.table table {
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+div.table th,
+div.table td {
+  min-width: 120px;
+  max-width: 420px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong);
+  text-align: left;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+div.table th {
+  background: var(--bg-subtle);
+  font-weight: 600;
+}
+
 figure.image {
   margin: 8px 0;
 }

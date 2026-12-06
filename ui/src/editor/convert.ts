@@ -6,7 +6,11 @@
 import type { Mark as PmMark, Node } from "prosemirror-model";
 
 import type { Block, BlockKind, Mark, Marks, Span } from "../core/types";
-import { type BlockAttrs, MARK_KEYS, MENTION, type MarkKey, blockType, schema } from "./schema";
+import { type BlockAttrs, MARK_KEYS, MENTION, type MarkKey, blockType, cellType, rowType, schema, tableType } from "./schema";
+
+/** A table's separators in the core's text (`drusite_model::table`): before each cell after a row's first, and each row after the first. */
+export const CELL = "\u001f";
+export const ROW = "\u001e";
 
 /** The prefix of a link to a page. */
 const PAGE = "drusite:page/";
@@ -63,6 +67,7 @@ export interface Units {
 }
 
 export function unitsOfNode(node: Node): Units {
+  if (node.type === tableType) return unitsOfTable(node);
   let text = "";
   const marks: MarkSet[] = [];
   node.forEach((child) => {
@@ -79,6 +84,67 @@ export function unitsOfNode(node: Node): Units {
     for (let i = 0; i < t.length; i++) marks.push(set);
   });
   return { text, marks };
+}
+
+/** A table's cells as the core's text: separators between them, with no formatting. */
+function unitsOfTable(table: Node): Units {
+  let text = "";
+  let marks: MarkSet[] = [];
+  table.forEach((row, _, r) => {
+    if (r > 0) {
+      text += ROW;
+      marks.push(NO_MARKS);
+    }
+    row.forEach((cell, _, c) => {
+      if (c > 0) {
+        text += CELL;
+        marks.push(NO_MARKS);
+      }
+      const u = unitsOfNode(cell);
+      text += u.text;
+      marks = marks.concat(u.marks);
+    });
+  });
+  return { text, marks };
+}
+
+/** A table's cells by row from the core's spans: every row as long as the longest (`drusite_model::table::rows`). */
+export function tableCells(spans: Span[]): Span[][][] {
+  const rows: Span[][][] = [[[]]];
+  for (const span of spans) {
+    let run = "";
+    const flush = () => {
+      if (!run) return;
+      const cell = rows[rows.length - 1]![rows[rows.length - 1]!.length - 1]!;
+      cell.push({ text: run, marks: span.marks });
+      run = "";
+    };
+    for (const ch of span.text) {
+      if (ch === CELL) {
+        flush();
+        rows[rows.length - 1]!.push([]);
+      } else if (ch === ROW) {
+        flush();
+        rows.push([[]]);
+      } else run += ch;
+    }
+    flush();
+  }
+  const width = Math.max(...rows.map((r) => r.length));
+  for (const r of rows) while (r.length < width) r.push([]);
+  return rows;
+}
+
+/** A table node from cells of inline content, by row: rows padded to the same length. */
+export function tableNode(attrs: BlockAttrs, rows: readonly (readonly (readonly Node[])[])[]): Node {
+  const width = Math.max(1, ...rows.map((r) => r.length));
+  const body = (rows.length ? rows : [[]]).map((r) =>
+    rowType.create(
+      null,
+      Array.from({ length: width }, (_, c) => cellType.create(null, r[c] ?? [])),
+    ),
+  );
+  return tableType.create(attrs, body);
 }
 
 export function unitsOfSpans(spans: Span[]): Units {
@@ -109,6 +175,12 @@ export function inlineNodes(text: string, set: MarkSet): Node[] {
 }
 
 export function blockNode(block: Block): Node {
+  if (block.kind.type === "table") {
+    const cells = tableCells(block.spans).map((row) =>
+      row.map((cell) => cell.filter((s) => s.text.length > 0).flatMap((s) => inlineNodes(s.text, marksFromCore(s.marks)))),
+    );
+    return tableNode({ id: block.id, kind: block.kind, indent: block.indent }, cells);
+  }
   const content = block.spans.filter((s) => s.text.length > 0).flatMap((s) => inlineNodes(s.text, marksFromCore(s.marks)));
   const attrs: BlockAttrs = { id: block.id, kind: block.kind, indent: block.indent };
   return blockType.create(attrs, content);
@@ -119,8 +191,11 @@ export function docNode(blocks: Block[]): Node {
   return schema.node("doc", null, nodes);
 }
 
+/** What a table's row or cell reads as, where a block's attributes are asked of it: text. */
+const IN_TABLE: BlockAttrs = { id: null, kind: { type: "paragraph" }, indent: 0 };
+
 export function attrsOf(node: Node): BlockAttrs {
-  return node.attrs as BlockAttrs;
+  return node.type === blockType || node.type === tableType ? (node.attrs as BlockAttrs) : IN_TABLE;
 }
 
 export function sameKind(a: BlockKind, b: BlockKind): boolean {
@@ -145,6 +220,8 @@ export function sameKind(a: BlockKind, b: BlockKind): boolean {
       return b.type === "canvas" && a.canvas === b.canvas && a.frame === b.frame && a.height === b.height;
     case "canvasText":
       return b.type === "canvasText" && a.shape === b.shape;
+    case "table":
+      return b.type === "table" && a.headerRow === b.headerRow && a.headerColumn === b.headerColumn;
     default:
       return a.type === b.type;
   }

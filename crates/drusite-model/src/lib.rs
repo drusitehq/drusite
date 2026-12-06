@@ -20,6 +20,7 @@ pub mod journal;
 pub mod meeting;
 pub mod published;
 pub mod search;
+pub mod table;
 pub use canvas::CANVAS_SCHEMA;
 pub use journal::{
     Comparison, Condition, Day, DayError, Mood, PageKind, PageQuery, Property, PropertyValue, Sort,
@@ -329,6 +330,15 @@ pub enum BlockKind {
     Page {
         page: PageId,
     },
+    /// A table of text, as Notion's simple table (not a database): rows of cells, each holding
+    /// formatted text. The block's text is the cells, separated as [`table`] describes.
+    /// `headerRow` shows the first row as the column headings, `headerColumn` the first
+    /// column as the row headings.
+    #[serde(rename_all = "camelCase")]
+    Table {
+        header_row: bool,
+        header_column: bool,
+    },
 }
 
 /// The tabs of a meeting's notes.
@@ -385,6 +395,7 @@ impl BlockKind {
             Self::Canvas { .. } => "canvas",
             Self::CanvasText { .. } => "canvasText",
             Self::Page { .. } => "page",
+            Self::Table { .. } => "table",
         }
     }
 
@@ -501,13 +512,23 @@ pub struct Block {
 }
 
 impl Block {
-    /// The block's text without formatting.
+    /// The block's text without formatting, as stored (a table's with its separators).
     pub fn text(&self) -> String {
         self.spans.iter().map(|s| s.text.as_str()).collect()
     }
 
+    /// The block's text as words to find it by: a table's cells separated by ` | `, a row a
+    /// line; mentions left out (their titles aren't at hand).
+    pub fn plain_text(&self) -> String {
+        let text = self.text().replace(MENTION, "");
+        match self.kind {
+            BlockKind::Table { .. } => table::readable(&text),
+            _ => text,
+        }
+    }
+
     /// The block's text, with each mention as its page's title (`title`; "Untitled" when it
-    /// gives none): what a reader sees.
+    /// gives none), and a table's cells separated by ` | `, a row a line: what a reader sees.
     pub fn text_with(&self, title: impl Fn(PageId) -> Option<String>) -> String {
         let mut out = String::new();
         for s in &self.spans {
@@ -520,7 +541,10 @@ impl Block {
                 _ => out.push_str(&s.text),
             }
         }
-        out
+        match self.kind {
+            BlockKind::Table { .. } => table::readable(&out),
+            _ => out,
+        }
     }
 
     /// The pages this block links to: by a link or a mention in its text, or by showing the page

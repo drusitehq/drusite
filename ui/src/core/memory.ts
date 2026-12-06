@@ -551,7 +551,7 @@ export class MemoryCore {
     const at = p.blocks.findIndex((b) => b.id === block);
     if (at < 0) fail("invalid", "that block isn't on the page");
     const head = p.blocks[at]!;
-    if (["divider", "query", "database", "canvas", "meetingSection", "page", "attachment", "canvasText"].includes(head.kind.type))
+    if (["divider", "query", "database", "canvas", "meetingSection", "page", "attachment", "canvasText", "table"].includes(head.kind.type))
       fail("invalid", "Only a block of text can become a page.");
     let end = at + 1;
     while (end < p.blocks.length && shown[end]! > shown[at]!) end++;

@@ -333,7 +333,14 @@ sealed?: SealedFile | null } |
  *  text (Notion's sub-page and full-page database blocks); otherwise it's a link to it
  *  (Notion's "Link to page"). No text of its own.
  */
-{ type: "page"; page: PageId };
+{ type: "page"; page: PageId } | 
+/**
+ *  A table of text, as Notion's simple table (not a database): rows of cells, each holding
+ *  formatted text. The block's text is the cells, separated as [`table`] describes.
+ *  `headerRow` shows the first row as the column headings, `headerColumn` the first
+ *  column as the row headings.
+ */
+{ type: "table"; headerRow: boolean; headerColumn: boolean };
 
 /**  How a block differs from the version before. */
 export type BlockStatus = "same" | "added" | "removed" | "changed" | "moved";

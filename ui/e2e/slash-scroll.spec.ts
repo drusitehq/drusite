@@ -87,7 +87,7 @@ test("arrow keys keep the slash menu's highlight in view", async ({ page }) => {
       const a = m.querySelector('[aria-selected="true"]')!.getBoundingClientRect();
       return a.top >= l.top - 1 && a.bottom <= l.bottom + 1;
     });
-  for (let i = 0; i < 22; i++) {
+  for (let i = 0; i < 23; i++) {
     await page.keyboard.press("ArrowDown");
     expect(await inView(), `after ${i + 1} down`).toBe(true);
   }

@@ -3,8 +3,8 @@
 ## Pages and blocks
 
 A page is a title, optional properties, and blocks: text, three levels of heading, bulleted and
-numbered lists, to-dos, toggles, quotes, callouts, code, dividers, files and images, inline
-databases and task boards, canvases, filters over a database, meeting notes, and links to other
+numbered lists, to-dos, toggles, quotes, callouts, code, dividers, [tables](#tables), files and
+images, inline databases and task boards, canvases, filters over a database, meeting notes, and links to other
 pages. Type `/` for the block menu. Pages nest: a page can hold pages, as deep as you like (see
 [Pages inside pages](#pages-inside-pages)).
 
@@ -65,14 +65,18 @@ Auto-close brackets and quotes**, for this device. Markdown's own marks (`*`, `_
 are never closed for you.
 
 **Pasting**: plain text pasted from a text editor, a terminal or a chat is read as Markdown,
-headings, lists (nested ones indented), to-dos, quotes, dividers, fenced code and inline
-formatting included. Paste with Shift held
+headings, lists (nested ones indented), to-dos, quotes, dividers, fenced code, pipe tables and
+inline formatting included. Paste with Shift held
 (⌘⇧V, Ctrl+Shift+V) to keep the text as it is.
+
+What you paste goes into the block the cursor is in, as in Notion: pasted into an empty (or any)
+bullet, to-do, quote, callout or heading, the first pasted paragraph becomes its text and the
+block stays what it was. Lines pasted into a list item carry the list on, an item each. Anything
+pasted into a code block is code.
 
 A toggle has no typed shortcut: type `/toggle`, or pick **Toggle** in the `/` menu.
 
-Drusite has no highlight or tables in pages, so `==text==` and `| a | b |` stay as typed. For a
-table, use a database (`/` menu → **Database**).
+Drusite has no highlight, so `==text==` stays as typed.
 
 ## Formatting toolbar
 
@@ -117,6 +121,34 @@ it's still empty to nest it; **⇧Tab** in a block with no indented line takes i
 numbered list numbers its items 1, 2, 3, a list nested in it a, b, c, and one nested deeper i,
 ii, iii, as in Notion.
 
+## Tables
+
+A table is rows of cells holding text, as Notion's simple table: type `/table`, or paste one. It
+isn't a database: no properties or views (for those, `/` menu → **Database**). Cells take bold,
+italic, inline code, links and `@` mentions, and Markdown typed in them turns into formatting as
+anywhere.
+
+- **Moving around**: **Tab** goes to the next cell and **⇧Tab** to the one before; **Tab** in the
+  last cell adds a row. **Enter** goes down a row (on the last row, out of the table), **⇧Enter**
+  starts a new line in the cell, and **⌘Enter** leaves the table for the line after it. The arrows
+  cross from cell to cell at their edges. **⌘A** selects the cell's text (again, the whole page's).
+  **Backspace** never merges two cells, and deleting a selection across cells empties them.
+- **Rows and columns**: hover a cell for a handle on its row (left of the table) and on its column
+  (above it). Each opens a menu: insert above or below (left or right), move, duplicate, clear,
+  delete, and **Header row** or **Header column**, which shows the first row or column as
+  headings. The bars below and to the right of the table add a row or a column. On a phone or
+  tablet the handles and bars show around the cell the cursor is in. **Alt+F10** in a cell moves to
+  its row's handle, → to its column's, and Escape back to the text.
+- **Pasting**: a Markdown pipe table (from Obsidian, a README, a chat) or a table from a web page
+  or a spreadsheet becomes a table, its formatting kept. Pasted into a cell, its cells fill the
+  table from there, which grows to hold them, as in a spreadsheet.
+- **A table kept as code**: a code block holding a pipe table (as older versions imported one)
+  has **Turn into table** in its **⋯** menu, and in its toolbar when its language is `table`.
+- **Narrow screens**: columns keep their width (at least 120 px) and the table scrolls sideways.
+
+Search, Ask, agents, export, the Markdown folder and published pages read a table's cells too;
+Markdown writes it as a GFM pipe table.
+
 ## Keyboard shortcuts
 
 ⌘ is Ctrl on Windows and Linux.
@@ -128,11 +160,11 @@ ii, iii, as in Notion.
 | ⌘E | Inline code |
 | ⌘K | With text selected or the cursor in a link: add or edit a link. Elsewhere: search |
 | ⌘⌥0, ⌘⌥1, ⌘⌥2, ⌘⌥3 | Text, heading 1, 2, 3 |
-| ⌘Enter | Tick or untick a to-do; leave a code block |
-| Tab, ⇧Tab | Indent, outdent (in a code block: the code's lines) |
+| ⌘Enter | Tick or untick a to-do; leave a code block or a table |
+| Tab, ⇧Tab | Indent, outdent (in a code block: the code's lines; in a table: the next or previous cell) |
 | → at the end of formatting | Step out of it |
 | Escape | Type plain from here; close a menu or the link box |
-| Alt+F10 | Into the formatting toolbar, or a code block's toolbar |
+| Alt+F10 | Into the formatting toolbar, a code block's toolbar, or a table row's handle |
 | ⌘Z, ⌘⇧Z | Undo, redo |
 | ⌘J | Ask |
 

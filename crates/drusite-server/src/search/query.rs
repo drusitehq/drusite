@@ -231,7 +231,7 @@ pub(crate) async fn run(
                 Ok(Some(doc)) => Page::load_all(&doc.parts())
                     .ok()
                     .and_then(|p| p.block(BlockId::from_uuid(block)).ok())
-                    .map(|b| b.text().replace(drusite_model::MENTION, "")),
+                    .map(|b| b.plain_text()),
                 _ => None,
             };
             let Some(text) = text else { continue };

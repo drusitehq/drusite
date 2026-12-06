@@ -35,6 +35,10 @@ as a plain link in other editors and stays a mention when read back, whatever it
 Water the [Garden](Projects/Garden.md "mention") at dusk.
 ```
 
+A table is a GFM pipe table, its first row the header, and a pipe table written in a file becomes
+a table. A table without a header row, or with a header column, has a comment before it saying so
+(`<!-- table no-header-row header-column -->`); a column's alignment (`:---:`) is dropped.
+
 ## Databases
 
 A database is a folder of rows:

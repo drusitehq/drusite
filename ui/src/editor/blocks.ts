@@ -132,7 +132,8 @@ function onlyText(tr: Transaction): boolean {
     const { from, to, slice } = step as unknown as { from: number; to: number; slice: { openStart: number; content: { firstChild: Node | null } } };
     const $from = tr.before.resolve(from);
     const $to = tr.before.resolve(to);
-    return $from.depth === 1 && $to.depth === 1 && $from.index(0) === $to.index(0) && (slice.content.firstChild?.isText ?? true);
+    // In a block's text, or in one cell of a table.
+    return $from.depth >= 1 && $from.sameParent($to) && $from.parent.isTextblock && (slice.content.firstChild?.isText ?? true);
   });
 }
 

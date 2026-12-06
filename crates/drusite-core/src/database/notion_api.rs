@@ -448,29 +448,26 @@ impl Client {
                     );
                 }
                 "table" => {
-                    // A table has no block of its own here: its Markdown, as the Markdown
-                    // reader keeps tables.
+                    // Notion's simple table: a table block, its cells' formatting and links kept.
                     let rows =
                         self.all("GET", &format!("/blocks/{}/children", id_of(&b)), J::Null)?;
-                    let mut md = Vec::new();
-                    for (i, r) in rows.iter().enumerate() {
-                        let cells: Vec<String> = r["table_row"]["cells"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .map(|c| plain(c).replace('|', "\\|"))
-                            .collect();
-                        md.push(format!("| {} |", cells.join(" | ")));
-                        if i == 0 {
-                            md.push(format!("|{}", " --- |".repeat(cells.len())));
-                        }
-                    }
+                    let cells: Vec<Vec<Vec<Span>>> = rows
+                        .iter()
+                        .map(|r| {
+                            r["table_row"]["cells"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .map(spans)
+                                .collect()
+                        })
+                        .collect();
                     push(
-                        block(BlockKind::Code {
-                            language: "table".into(),
-                            wrap: false,
+                        block(BlockKind::Table {
+                            header_row: body["has_column_header"].as_bool().unwrap_or(false),
+                            header_column: body["has_row_header"].as_bool().unwrap_or(false),
                         }),
-                        vec![Span::plain(md.join("\n"))],
+                        drusite_model::table::spans(&cells),
                     );
                 }
                 "column_list" | "column" | "synced_block" | "template" => children_flat = true,

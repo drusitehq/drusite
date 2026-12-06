@@ -166,6 +166,20 @@ sidebar under its parent and adds no line to its text, as one made from the app'
 Water the [Garden](drusite:page/<id> "mention") at dusk.
 ```
 
+A table is a GFM pipe table, its reference on a line of its own after it, and any tool that takes
+Markdown (`append_to_page`, `insert_blocks`, `replace_blocks`, `replace_section`, `update_page`,
+`write_journal`, `create_page`) makes a table block from one. Its cells hold inline Markdown:
+formatting, links and mentions.
+
+```markdown
+| Key | For |
+| --- | --- |
+| `ALPHA_TOKEN` | the database |
+| `BETA_TOKEN` | search, through [Gateway](drusite:page/<id> "mention") |
+
+^<block id>
+```
+
 Every tool works the same in an end-to-end encrypted workspace, through a token that carries its
 key. Nothing an agent does deletes anything for good: pages and rows go to the trash, and a
 property or blocks taken out come back with Undo.
