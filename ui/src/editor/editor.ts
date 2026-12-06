@@ -10,6 +10,7 @@ import type { CoreClient } from "../core/client";
 import type { PageId, PageView, Template } from "../core/types";
 import { PICK_FILES, insertFiles, pickFiles } from "./attachments";
 import { blockView, displayPlugin } from "./blocks";
+import { drawnCaret } from "./caret";
 import { codeBlocks } from "./codeblock";
 import { MAKE_CANVAS, makeCanvas } from "./canvas.svelte";
 import { MAKE_DATABASE, makeDatabase } from "./database.svelte";
@@ -74,6 +75,7 @@ export function createEditor(
       idPlugin,
       displayPlugin,
       codeBlocks(),
+      drawnCaret(),
     ],
   });
   const view = new EditorView(mount, {

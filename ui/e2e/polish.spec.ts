@@ -377,3 +377,55 @@ test("text lines up as in Notion: title, body, lists, nested blocks, boxes and p
   expect(lefts.nested).toHaveLength(3);
   for (const [i, x] of [lefts.todo, lefts.toggle, lefts.bullet].entries()) expect(Math.abs(x - lefts.nested[i]!)).toBeLessThan(1.5);
 });
+
+test("the caret is the text's height on every line of a block, as in Notion", async ({ page, browserName }) => {
+  await openApp(page);
+  await page.keyboard.type("1. First line");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("second line");
+  await page.keyboard.press("ArrowLeft");
+  const caret = page.locator(".drawn-caret");
+  // Chromium draws it the text's height on every line itself.
+  if (browserName !== "webkit") return expect(caret).toHaveCount(0);
+
+  // WebKit would draw it on a later line from the line above's text, a third too tall: the editor
+  // draws it instead, the text's height, and WebKit's own is hidden while it shows.
+  const text = () =>
+    page.evaluate(() => {
+      const r = getSelection()!.getRangeAt(0).getBoundingClientRect();
+      return { left: r.left, top: r.top, height: r.height };
+    });
+  const expectOn = async (at: { left: number; top: number; height: number }) => {
+    await expect(caret).toBeVisible();
+    const box = (await caret.boundingBox())!;
+    expect(Math.abs(box.x - at.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.y - at.top)).toBeLessThanOrEqual(1);
+    expect(box.height).toBe(Math.floor(at.height));
+    expect(await page.locator(".editor").evaluate((e) => getComputedStyle(e).caretColor)).toBe("rgba(0, 0, 0, 0)");
+  };
+  const second = await text();
+  await expectOn(second);
+  await page.keyboard.press("ArrowUp");
+  const first = await text();
+  await expectOn(first);
+  expect(second.top - first.top).toBeGreaterThan(20);
+  // Right after the break, it's on the new line.
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowRight");
+  await expectOn({ ...(await text()), top: second.top });
+
+  // At a wrapped line's edge only WebKit knows which line the caret is on: its own shows there.
+  await page.keyboard.press("Meta+ArrowDown");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("word ".repeat(40));
+  await page.keyboard.press("Meta+ArrowLeft");
+  await expect(caret).toBeHidden();
+  expect(await page.locator(".editor").evaluate((e) => getComputedStyle(e).caretColor)).not.toBe("rgba(0, 0, 0, 0)");
+  await page.keyboard.press("ArrowRight");
+  await expect(caret).toBeVisible();
+
+  // Out of the editor, it goes.
+  await page.locator(".page-title").click();
+  await expect(caret).toBeHidden();
+});

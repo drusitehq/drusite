@@ -32,6 +32,9 @@ editor, the page header and the sidebar.
   core's internal errors (the store, an edit that lost its place, a page deleted elsewhere) each
   have a sentence of their own.
 - **Fixed**: "Turn into" showed in the formatting toolbar inside table cells, where it does nothing.
+- **Fixed**: on the Mac (and in Safari and on Linux), the caret on any line of a block after its
+  first (after a line break, or on a wrapped line) was a third taller than the text and reached up
+  into the gap above it. It's now the text's height on every line, as on Windows and in Notion.
 - **Fixed**: on a journal day not written in yet, Add icon, Add cover and a description failed with
   that internal message. Each now makes the day's entry, as typing or a mood does.
 
