@@ -8,6 +8,7 @@
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../core/client";
+  import { reportError } from "../core/errors";
   import {
     ACCEPT,
     BUILT_IN,
@@ -41,7 +42,7 @@
       overview = await refresh(client);
       problem = null;
     } catch (e) {
-      problem = e instanceof Error ? e.message : String(e);
+      problem = reportError(e);
     }
   }
 
@@ -134,7 +135,7 @@
         const font = await install(client, file);
         added.push(font.family);
       } catch (e) {
-        refused.push(`${file.name}: ${e instanceof Error ? e.message : String(e)}`);
+        refused.push(`${file.name}: ${reportError(e)}`);
       }
     }
     await load();

@@ -9,15 +9,20 @@
 // - Keys: Tab and Shift-Tab go from cell to cell (Tab in the last one adds a row), Enter goes down
 //   a row, Shift-Enter breaks the line in the cell, the arrows cross cells' edges, ⌘Enter leaves
 //   the table, ⌘A selects the cell's text (again, the page's). Backspace never joins two cells.
+// - Cells are selected as cells: drag across them, Shift-click, Shift and an arrow at a cell's
+//   edge, or a row's or column's handle. The selection is a rectangle, outlined and tinted; typing
+//   or Backspace clears it, copying copies it as a table (`CellSelection`).
 // - On hover (or, on a touch screen, around the cell the cursor is in): a handle on the row and
 //   one on the column, each with a menu (insert, move, duplicate, clear, delete, header), and a
 //   bar to add a row below and a column to the right. Alt+F10 moves the focus to the row's handle.
 // - Pasting a table (Markdown, or HTML from a web page or a sheet) makes one; pasted into a cell,
 //   its cells fill the table from there, as in a spreadsheet, growing it as needed.
-// - A narrow screen scrolls the table sideways: columns keep their width.
+// - A narrow screen scrolls the table sideways: columns keep their width, unless the table is set
+//   to fit the page's width. The table's own ⋯ handle has the header switches and that one.
 
 import { Fragment, type Node, type ResolvedPos, Slice } from "prosemirror-model";
-import { type EditorState, Plugin, PluginKey, Selection, TextSelection, type Transaction } from "prosemirror-state";
+import { type EditorState, Plugin, PluginKey, Selection, SelectionRange, TextSelection, type Transaction } from "prosemirror-state";
+import type { Mappable } from "prosemirror-transform";
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "prosemirror-view";
 
 import type { BlockKind } from "../core/types";
@@ -196,10 +201,276 @@ export const ops = {
     const table = state.doc.nodeAt(pos);
     if (!table || table.type !== tableType) return null;
     const kind = (table.attrs as BlockAttrs).kind as TableKind;
-    return state.tr.setNodeAttribute(pos, "kind", { ...kind, [which]: !kind[which] });
+    return ops.setKind(state, pos, { [which]: !kind[which] });
+  },
+  /** Changes the table's switches: its header row and column, and whether it fits the page's width. */
+  setKind: (state: EditorState, pos: number, change: Partial<Omit<TableKind, "type">>) => {
+    const table = state.doc.nodeAt(pos);
+    if (!table || table.type !== tableType) return null;
+    const kind = { ...((table.attrs as BlockAttrs).kind as TableKind), ...change };
+    // Off is left out, as the core writes it.
+    if (!kind.fitWidth) delete kind.fitWidth;
+    return state.tr.setNodeAttribute(pos, "kind", kind);
+  },
+  /** A copy of the table, right after it, with the cursor in its first cell. */
+  duplicateTable: (state: EditorState, pos: number) => {
+    const table = state.doc.nodeAt(pos);
+    if (!table || table.type !== tableType) return null;
+    const at = pos + table.nodeSize;
+    const tr = state.tr.insert(at, tableType.create({ ...table.attrs, id: null }, table.content));
+    return selectCell(tr, at, 0, 0, "start");
   },
   deleteTable: (state: EditorState, pos: number) => rebuild(state, pos, () => ({ grid: [], row: 0, col: 0 })),
 };
+
+// ---- Selecting cells ----
+
+/** A rectangle of a table's cells, both ends included. */
+export interface Rect {
+  top: number;
+  left: number;
+  bottom: number;
+  right: number;
+}
+
+/** The table two cells (given by where they start) are in, and the rectangle they span. */
+function spanOf(doc: Node, anchor: number, head: number): { pos: number; table: Node; rect: Rect; head: CellAt } | null {
+  if (anchor < 0 || head < 0 || anchor >= doc.content.size || head >= doc.content.size) return null;
+  if (doc.nodeAt(anchor)?.type !== cellType || doc.nodeAt(head)?.type !== cellType) return null;
+  const a = cellAt(doc.resolve(anchor + 1));
+  const h = cellAt(doc.resolve(head + 1));
+  if (!a || !h || a.pos !== h.pos) return null;
+  return {
+    pos: a.pos,
+    table: a.table,
+    head: h,
+    rect: { top: Math.min(a.row, h.row), bottom: Math.max(a.row, h.row), left: Math.min(a.col, h.col), right: Math.max(a.col, h.col) },
+  };
+}
+
+/** Where each cell of `rect` starts, row by row. */
+function cellsIn(table: Node, pos: number, rect: Rect): number[] {
+  const out: number[] = [];
+  for (let r = rect.top; r <= rect.bottom; r++) for (let c = rect.left; c <= rect.right; c++) out.push(cellPos(table, pos, r, c));
+  return out;
+}
+
+/**
+ * Cells selected as cells, as in Notion: a rectangle from the cell the selection started in (the
+ * anchor) to the one it reaches (the head). Each cell's text is one of its ranges, so deleting it
+ * empties the cells and keeps them. The browser's own highlight is hidden: the table draws the
+ * rectangle (`tableView`).
+ */
+export class CellSelection extends Selection {
+  /** Where the anchor and head cells start. */
+  readonly anchorCell: number;
+  readonly headCell: number;
+
+  constructor(doc: Node, anchorCell: number, headCell = anchorCell) {
+    const span = spanOf(doc, anchorCell, headCell);
+    if (!span) throw new RangeError("a cell selection needs two cells of one table");
+    const ranges = cellsIn(span.table, span.pos, span.rect).map((p) => {
+      const size = doc.nodeAt(p)!.content.size;
+      return new SelectionRange(doc.resolve(p + 1), doc.resolve(p + 1 + size));
+    });
+    super(ranges[0]!.$from, ranges[0]!.$to, ranges);
+    this.anchorCell = anchorCell;
+    this.headCell = headCell;
+  }
+
+  /** A selection of these cells, or null if they aren't two cells of one table. */
+  static of(doc: Node, anchorCell: number, headCell = anchorCell): CellSelection | null {
+    return spanOf(doc, anchorCell, headCell) ? new CellSelection(doc, anchorCell, headCell) : null;
+  }
+
+  /** The table, and the rectangle selected. */
+  span(): { pos: number; table: Node; rect: Rect; head: CellAt } {
+    return spanOf(this.$anchor.doc, this.anchorCell, this.headCell)!;
+  }
+
+  override map(doc: Node, mapping: Mappable): Selection {
+    const a = mapping.mapResult(this.anchorCell, 1);
+    const h = mapping.mapResult(this.headCell, 1);
+    const kept = !a.deleted && !h.deleted ? CellSelection.of(doc, a.pos, h.pos) : null;
+    return kept ?? Selection.near(doc.resolve(Math.min(mapping.map(this.headCell), doc.content.size)));
+  }
+
+  override eq(other: Selection): boolean {
+    return other instanceof CellSelection && other.anchorCell === this.anchorCell && other.headCell === this.headCell;
+  }
+
+  /** The cells as a table of their own: pasted in a cell it fills the cells, elsewhere it's a table. */
+  override content(): Slice {
+    const { table, rect } = this.span();
+    const kind = (table.attrs as BlockAttrs).kind as TableKind;
+    const rows: Node[] = [];
+    for (let r = rect.top; r <= rect.bottom; r++) {
+      const cells: Node[] = [];
+      for (let c = rect.left; c <= rect.right; c++) cells.push(table.child(r).child(c));
+      rows.push(rowType.create(null, cells));
+    }
+    const copied = tableType.create(
+      { ...table.attrs, id: null, kind: { ...kind, headerRow: kind.headerRow && rect.top === 0, headerColumn: kind.headerColumn && rect.left === 0 } },
+      rows,
+    );
+    return new Slice(Fragment.from(copied), 0, 0);
+  }
+
+  override toJSON(): { type: string; anchor: number; head: number } {
+    return { type: "cell", anchor: this.anchorCell, head: this.headCell };
+  }
+
+  static override fromJSON(doc: Node, json: { anchor: number; head: number }): Selection {
+    return new CellSelection(doc, json.anchor, json.head);
+  }
+}
+(CellSelection.prototype as { visible: boolean }).visible = false;
+Selection.jsonID("cell", CellSelection);
+
+/** The cell a selection started in: a cell selection's anchor, or the cell a text selection's anchor is in. */
+function anchorCellOf(state: EditorState): CellAt | null {
+  const sel = state.selection;
+  if (sel instanceof CellSelection) return cellAt(state.doc.resolve(sel.anchorCell + 1));
+  return cellAt(sel.$anchor);
+}
+
+/** Selects every cell of row `index` (or column) of the table at `pos`. */
+export function selectLine(state: EditorState, pos: number, axis: "row" | "col", index: number): Transaction | null {
+  const table = state.doc.nodeAt(pos);
+  if (!table || table.type !== tableType) return null;
+  const last = axis === "row" ? table.child(0).childCount - 1 : table.childCount - 1;
+  const from = axis === "row" ? cellPos(table, pos, index, 0) : cellPos(table, pos, 0, index);
+  const to = axis === "row" ? cellPos(table, pos, index, last) : cellPos(table, pos, last, index);
+  const sel = CellSelection.of(state.doc, from, to);
+  return sel ? state.tr.setSelection(sel) : null;
+}
+
+/** Empties the selected cells' text, keeping the cells selected. */
+function clearCells(state: EditorState): Transaction {
+  const sel = state.selection as CellSelection;
+  const tr = state.tr;
+  for (const r of [...sel.ranges].reverse()) if (r.$to.pos > r.$from.pos) tr.delete(r.$from.pos, r.$to.pos);
+  const kept = CellSelection.of(tr.doc, tr.mapping.map(sel.anchorCell, 1), tr.mapping.map(sel.headCell, 1));
+  return kept ? tr.setSelection(kept) : tr;
+}
+
+/** Keys while cells are selected. */
+function cellKeys(view: EditorView, e: KeyboardEvent, sel: CellSelection): boolean {
+  const { state } = view;
+  const { pos, table, head } = sel.span();
+  const rows = table.childCount;
+  const cols = table.child(0).childCount;
+  const mod = e.metaKey || e.ctrlKey;
+  const go = (row: number, col: number, extend: boolean) => {
+    const r = Math.max(0, Math.min(row, rows - 1));
+    const c = Math.max(0, Math.min(col, cols - 1));
+    const to = cellPos(table, pos, r, c);
+    const next = CellSelection.of(state.doc, extend ? sel.anchorCell : to, to);
+    if (next) view.dispatch(state.tr.setSelection(next).scrollIntoView());
+    return true;
+  };
+  switch (e.key) {
+    case "Backspace":
+    case "Delete":
+      view.dispatch(clearCells(state).scrollIntoView());
+      return true;
+    case "ArrowUp":
+      return go(head.row - 1, head.col, e.shiftKey);
+    case "ArrowDown":
+      return go(head.row + 1, head.col, e.shiftKey);
+    case "ArrowLeft":
+      return go(head.row, head.col - 1, e.shiftKey);
+    case "ArrowRight":
+      return go(head.row, head.col + 1, e.shiftKey);
+    case "Enter":
+    case "Escape":
+      // Back to typing, at the end of the cell the selection reached.
+      view.dispatch(selectCell(state.tr, pos, head.row, head.col).scrollIntoView());
+      return true;
+    case "Tab": {
+      const next = step(head, e.shiftKey ? -1 : 1) ?? head;
+      view.dispatch(selectCell(state.tr, pos, next.row, next.col).scrollIntoView());
+      return true;
+    }
+    case "a":
+      if (!mod || e.shiftKey || e.altKey) return false;
+      // ⌘A: the whole table, then (again) the page.
+      if (sel.span().rect.top === 0 && sel.span().rect.left === 0 && sel.span().rect.bottom === rows - 1 && sel.span().rect.right === cols - 1) return false;
+      view.dispatch(state.tr.setSelection(new CellSelection(state.doc, cellPos(table, pos, 0, 0), cellPos(table, pos, rows - 1, cols - 1))));
+      return true;
+  }
+  return false;
+}
+
+/** Shift and an arrow at a cell's edge: the selection takes in the next cell, as cells. */
+function extendToCells(view: EditorView, e: KeyboardEvent, at: CellAt): boolean {
+  const { state } = view;
+  const { $head } = state.selection;
+  const size = $head.parent.content.size;
+  let row = at.row;
+  let col = at.col;
+  if (e.key === "ArrowLeft" && $head.parentOffset === 0) col--;
+  else if (e.key === "ArrowRight" && $head.parentOffset === size) col++;
+  else if (e.key === "ArrowUp" && view.endOfTextblock("up")) row--;
+  else if (e.key === "ArrowDown" && view.endOfTextblock("down")) row++;
+  else return false;
+  if (row < 0 || col < 0 || row >= at.table.childCount || col >= at.table.child(0).childCount) return false;
+  const anchor = anchorCellOf(state);
+  if (!anchor || anchor.pos !== at.pos) return false;
+  const sel = CellSelection.of(state.doc, anchor.cell, cellPos(at.table, at.pos, row, col));
+  if (!sel) return false;
+  view.dispatch(state.tr.setSelection(sel).scrollIntoView());
+  return true;
+}
+
+/** Views a pointer is dragging across cells in: what the browser selects meanwhile is ignored. */
+const dragging = new WeakSet<EditorView>();
+
+/** The cell under a pointer event, if it's in a table. */
+function cellUnder(view: EditorView, e: MouseEvent): CellAt | null {
+  const td = (e.target as HTMLElement | null)?.closest?.("td");
+  if (!td || !view.dom.contains(td)) return null;
+  const inside = view.posAtDOM(td, 0);
+  return cellAt(view.state.doc.resolve(inside));
+}
+
+/**
+ * Pressing in a cell: Shift-click selects the cells from the selection's cell to this one; a drag
+ * out of the cell into another selects the cells between, as cells, until the button comes up.
+ */
+function cellMouseDown(view: EditorView, e: MouseEvent): boolean {
+  if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey) return false;
+  const start = cellUnder(view, e);
+  if (!start) return false;
+  if (e.shiftKey) {
+    const anchor = anchorCellOf(view.state);
+    if (!anchor || anchor.pos !== start.pos || (anchor.cell === start.cell && !(view.state.selection instanceof CellSelection))) return false;
+    const sel = CellSelection.of(view.state.doc, anchor.cell, start.cell);
+    if (!sel) return false;
+    e.preventDefault();
+    view.dispatch(view.state.tr.setSelection(sel));
+    if (!view.hasFocus()) view.focus();
+    return true;
+  }
+  const move = (m: MouseEvent) => {
+    const over = cellUnder(view, m);
+    if (!over || over.pos !== start.pos) return;
+    if (over.cell === start.cell && !dragging.has(view)) return;
+    const sel = CellSelection.of(view.state.doc, start.cell, over.cell);
+    if (!sel) return;
+    dragging.add(view);
+    if (!sel.eq(view.state.selection)) view.dispatch(view.state.tr.setSelection(sel));
+  };
+  const stop = () => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", stop);
+    // After ProseMirror's own mouseup has read the browser's selection.
+    setTimeout(() => dragging.delete(view), 0);
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", stop);
+  return false;
+}
 
 // ---- Keys ----
 
@@ -291,6 +562,7 @@ function enter(view: EditorView, at: CellAt, out: boolean): boolean {
 function handleKey(view: EditorView, e: KeyboardEvent): boolean {
   if (e.isComposing || view.composing) return false;
   const { state } = view;
+  if (state.selection instanceof CellSelection) return cellKeys(view, e, state.selection);
   if (e.key === "Backspace" || e.key === "Delete") {
     const cleared = clearSpanned(state);
     if (cleared) {
@@ -319,6 +591,7 @@ function handleKey(view: EditorView, e: KeyboardEvent): boolean {
     return true;
   }
   if (e.key === "Enter" && !e.shiftKey && !e.altKey) return enter(view, at, mod);
+  if (e.shiftKey && !mod && !e.altKey && e.key.startsWith("Arrow")) return extendToCells(view, e, at);
   if (!empty || e.shiftKey || mod || e.altKey) return false;
   const start = $head.parentOffset === 0;
   const end = $head.parentOffset === cell.content.size;
@@ -431,8 +704,8 @@ function handlePaste(view: EditorView, event: ClipboardEvent, pasted: Slice): bo
   const at = cellAt(state.selection.$from);
   if (!at) return false;
   const grid = pastedGrid(slice);
-  // Over a selection across cells, their text goes first (one step to undo with the paste).
-  const base = clearSpanned(state);
+  // Over cells, or a selection across them, their text goes first (one step to undo with the paste).
+  const base = state.selection instanceof CellSelection ? clearCells(state) : clearSpanned(state);
   if (grid && !(grid.length === 1 && grid[0]!.length === 1)) {
     const tr = pasteGrid(base ?? state.tr, at, grid);
     if (!tr) return false;
@@ -449,14 +722,9 @@ function handlePaste(view: EditorView, event: ClipboardEvent, pasted: Slice): bo
   return true;
 }
 
-// ---- The plugin: keys, pasting, keeping tables whole, and the current cell ----
+// ---- The plugin: keys, pasting, keeping tables whole, the current cell and the selected ones ----
 
-interface TableState {
-  /** The row or column whose menu is open, shown selected. */
-  picked: { pos: number; axis: "row" | "col"; index: number } | null;
-}
-
-const key = new PluginKey<TableState>("tables");
+const key = new PluginKey("tables");
 
 /**
  * Every row as long as the longest: what a paste, or a selection deleted across cells, may
@@ -483,38 +751,27 @@ function keepWhole(trs: readonly Transaction[], state: EditorState): Transaction
 
 function decorations(state: EditorState): DecorationSet {
   const decos: Decoration[] = [];
-  const at = cellAt(state.selection.$head);
+  const sel = state.selection;
+  if (sel instanceof CellSelection) {
+    const { pos, table, rect, head } = sel.span();
+    for (const p of cellsIn(table, pos, rect)) decos.push(Decoration.node(p, p + state.doc.nodeAt(p)!.nodeSize, { class: "cell-selected" }));
+    decos.push(
+      Decoration.node(pos, pos + table.nodeSize, { class: "tbl-current tbl-cells" }, { current: { row: head.row, col: head.col }, rect }),
+    );
+    return DecorationSet.create(state.doc, decos);
+  }
+  const at = cellAt(sel.$head);
   if (at) {
     const cell = state.doc.nodeAt(at.cell)!;
     decos.push(Decoration.node(at.cell, at.cell + cell.nodeSize, { class: "cell-current" }));
     decos.push(Decoration.node(at.pos, at.pos + at.table.nodeSize, { class: "tbl-current" }, { current: { row: at.row, col: at.col } }));
   }
-  const picked = key.getState(state)?.picked;
-  const table = picked ? state.doc.nodeAt(picked.pos) : null;
-  if (picked && table?.type === tableType) {
-    table.forEach((row, _, r) =>
-      row.forEach((cell, _o, c) => {
-        if ((picked.axis === "row" ? r : c) !== picked.index) return;
-        const p = cellPos(table, picked.pos, r, c);
-        decos.push(Decoration.node(p, p + cell.nodeSize, { class: "cell-picked" }));
-      }),
-    );
-  }
   return DecorationSet.create(state.doc, decos);
 }
 
-export function tablePlugin(): Plugin<TableState> {
-  return new Plugin<TableState>({
+export function tablePlugin(): Plugin {
+  return new Plugin({
     key,
-    state: {
-      init: () => ({ picked: null }),
-      apply(tr, value) {
-        const meta = tr.getMeta(key) as TableState | undefined;
-        if (meta) return meta;
-        if (!value.picked || !tr.docChanged) return value;
-        return { picked: { ...value.picked, pos: tr.mapping.map(value.picked.pos) } };
-      },
-    },
     appendTransaction: (trs, _old, state) => keepWhole(trs, state),
     props: {
       handleKeyDown: handleKey,
@@ -527,11 +784,30 @@ export function tablePlugin(): Plugin<TableState> {
           e.preventDefault();
           return enter(view, at, false);
         },
+        mousedown: cellMouseDown,
+      },
+      // What the browser selects from one cell into another is the cells between (on a touch
+      // screen too, dragging the selection's handles); during a drag, the cells already chosen.
+      createSelectionBetween(view, $anchor, $head) {
+        if (dragging.has(view)) return view.state.selection;
+        const a = cellAt($anchor);
+        const h = cellAt($head);
+        if (!a || !h || a.pos !== h.pos || a.cell === h.cell) return null;
+        return CellSelection.of(view.state.doc, a.cell, h.cell);
       },
       handlePaste,
-      // Typing over a selection across cells replaces the text in them, not the cells.
+      // Typing over cells, or a selection across them, replaces the text in them, not the cells.
       handleTextInput(view, _from, _to, text) {
-        const cleared = clearSpanned(view.state);
+        const { state } = view;
+        if (state.selection instanceof CellSelection) {
+          const sel = state.selection;
+          const tr = clearCells(state);
+          const first = tr.mapping.map(sel.ranges[0]!.$from.pos);
+          tr.setSelection(TextSelection.create(tr.doc, first)).insertText(text);
+          view.dispatch(tr.scrollIntoView());
+          return true;
+        }
+        const cleared = clearSpanned(state);
         if (!cleared) return false;
         view.dispatch(cleared.insertText(text).scrollIntoView());
         return true;
@@ -539,12 +815,6 @@ export function tablePlugin(): Plugin<TableState> {
       decorations,
     },
   });
-}
-
-/** Shows a row or a column as picked (its menu is open), or none. */
-function pick(view: EditorView, picked: TableState["picked"]): void {
-  if (view.isDestroyed) return;
-  view.dispatch(view.state.tr.setMeta(key, { picked }).setMeta("addToHistory", false));
 }
 
 // ---- Turning text into a table ----
@@ -643,17 +913,25 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
   const colHandle = control("button", "tbl-handle tbl-col-handle", "grip-horizontal", "Column options");
   const addRow = control("button", "tbl-add tbl-add-row", "plus", "Add a row");
   const addCol = control("button", "tbl-add tbl-add-col", "plus", "Add a column");
-  for (const h of [rowHandle, colHandle]) h.setAttribute("aria-haspopup", "menu");
-  scroll.append(table, colHandle, addCol, addRow);
-  dom.append(scroll, rowHandle);
-  const controls = [rowHandle, colHandle, addRow, addCol];
+  // The table's own menu (headers, width), where Notion's block handle is: before its first row.
+  const tableHandle = control("button", "tbl-handle tbl-table-handle", "ellipsis", "Table options");
+  tableHandle.setAttribute("aria-label", "Table options");
+  for (const h of [rowHandle, colHandle, tableHandle]) h.setAttribute("aria-haspopup", "menu");
+  // The selected cells' outline: one rectangle around them, over the cells' own borders.
+  const outline = document.createElement("div");
+  outline.className = "tbl-selection";
+  outline.hidden = true;
+  outline.contentEditable = "false";
+  scroll.append(table, outline, colHandle, addCol, addRow);
+  dom.append(scroll, rowHandle, tableHandle);
+  const controls = [rowHandle, colHandle, addRow, addCol, tableHandle];
 
-  const DECORATED = ["folded-away", "meeting-body", "meeting-tab-hidden", "tbl-current", "tbl-hover"];
+  const DECORATED = ["folded-away", "meeting-body", "meeting-tab-hidden", "tbl-current", "tbl-cells", "tbl-hover"];
   const setAttrs = (n: Node) => {
     const { id, kind, indent } = n.attrs as BlockAttrs;
     const k = kind as TableKind;
     const kept = DECORATED.filter((c) => dom.classList.contains(c));
-    dom.className = `block block-table${k.headerRow ? " header-row" : ""}${k.headerColumn ? " header-column" : ""}`;
+    dom.className = `block block-table${k.headerRow ? " header-row" : ""}${k.headerColumn ? " header-column" : ""}${k.fitWidth ? " fit-width" : ""}`;
     if (kept.length) dom.classList.add(...kept);
     dom.setAttribute("data-kind", JSON.stringify(kind));
     dom.setAttribute("data-indent", String(indent));
@@ -671,6 +949,9 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
       col: number;
     } | null;
   current = currentIn(decorations);
+  const rectIn = (decos: readonly Decoration[]) =>
+    (decos.map((d) => (d as unknown as { spec: { rect?: Rect } }).spec).find((s) => s?.rect)?.rect ?? null) as Rect | null;
+  let selected = rectIn(decorations);
   let menuOpen = false;
 
   const cellEl = (row: number, col: number): HTMLTableCellElement | null =>
@@ -691,6 +972,23 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
     addCol.style.left = `${left + tBox.width + 4}px`;
     addCol.style.top = `${top}px`;
     addCol.style.height = `${tBox.height}px`;
+    // The table's handle: left of the first row, level with the column handles (on a touch screen,
+    // as narrow as the row's handle, to fit the same narrow margin).
+    tableHandle.style.top = `${tBox.top - box.top - tableHandle.offsetHeight - 2}px`;
+    const edgeLeft = sBox.left + (parseFloat(getComputedStyle(scroll).paddingLeft) || 0);
+    tableHandle.style.left = `${Math.max(tBox.left, edgeLeft) - box.left - tableHandle.offsetWidth - 2}px`;
+    // The selected cells' outline, in the scroller's coordinates like the cells.
+    const first = selected ? cellEl(selected.top, selected.left) : null;
+    const last = selected ? cellEl(selected.bottom, selected.right) : null;
+    outline.hidden = !first || !last;
+    if (first && last) {
+      const a = first.getBoundingClientRect();
+      const b = last.getBoundingClientRect();
+      outline.style.left = `${a.left - sBox.left + scroll.scrollLeft}px`;
+      outline.style.top = `${a.top - sBox.top + scroll.scrollTop}px`;
+      outline.style.width = `${b.right - a.left}px`;
+      outline.style.height = `${b.bottom - a.top}px`;
+    }
     const cell = target ? cellEl(target.row, target.col) : null;
     rowHandle.hidden = colHandle.hidden = !cell;
     if (!cell || !target) return;
@@ -757,7 +1055,9 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
     const count = axis === "row" ? node.childCount : node.child(0).childCount;
     const kind = (node.attrs as BlockAttrs).kind as TableKind;
     menuOpen = true;
-    pick(view, { pos: at, axis, index });
+    // The row or column is selected, as in Notion, and stays so once the menu closes.
+    const picked = selectLine(view.state, at, axis, index);
+    if (picked) view.dispatch(picked);
     const touch = lastPointer === "touch" && !fromKeyboard;
     const box = popover(
       opener,
@@ -818,10 +1118,9 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
       },
       () => {
         menuOpen = false;
-        pick(view, null);
         hovered = null;
         place();
-        if (fromKeyboard) view.focus();
+        if (fromKeyboard || lastPointer !== "touch") view.focus();
       },
       !touch,
       // The row's menu opens over the page, beside its handle, not over the sidebar.
@@ -832,17 +1131,90 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
     const rows = menuRows(box, () => [...box.querySelectorAll<HTMLElement>(".menu-item")], { focusRows: !touch });
     rows.set(fromKeyboard ? 0 : -1);
   };
+  /** The table's menu: its headers and width, as switches, and the table as a whole. */
+  const openTableMenu = (fromKeyboard: boolean) => {
+    const touch = lastPointer === "touch" && !fromKeyboard;
+    menuOpen = true;
+    const box = popover(
+      tableHandle,
+      "tbl-menu",
+      (close) => {
+        const kind = () => (node.attrs as BlockAttrs).kind as TableKind;
+        const title = document.createElement("div");
+        title.className = "menu-label";
+        title.textContent = "Table";
+        const toggle = (label: string, icon: IconName, which: "headerRow" | "headerColumn" | "fitWidth") => {
+          const row = menuItem(label, icon, () => {
+            const p = pos();
+            if (p === undefined) return;
+            const tr = ops.setKind(view.state, p, { [which]: !kind()[which] });
+            if (tr) view.dispatch(tr);
+            row.setAttribute("aria-checked", String(!!kind()[which]));
+          });
+          row.setAttribute("role", "menuitemcheckbox");
+          row.setAttribute("aria-checked", String(!!kind()[which]));
+          if (which === "headerColumn") row.querySelector("svg")?.classList.add("rotate-left");
+          // Drawn as a switch, as Notion's: the row is the control.
+          const sw = document.createElement("span");
+          sw.className = "switch menu-switch";
+          sw.setAttribute("aria-hidden", "true");
+          row.append(sw);
+          return row;
+        };
+        const sep = () => {
+          const el = document.createElement("div");
+          el.className = "menu-sep";
+          el.setAttribute("role", "separator");
+          return el;
+        };
+        const act = (label: string, icon: IconName, make: (s: EditorState, p: number) => Transaction | null, extra = "") =>
+          menuItem(
+            label,
+            icon,
+            () => {
+              close();
+              run(make);
+            },
+            extra,
+          );
+        return [
+          title,
+          toggle("Header row", "panel-top", "headerRow"),
+          toggle("Header column", "panel-top", "headerColumn"),
+          toggle("Fit to width", "move-horizontal", "fitWidth"),
+          sep(),
+          act("Duplicate", "copy", (s, p) => ops.duplicateTable(s, p)),
+          act("Delete table", "trash-2", (s, p) => ops.deleteTable(s, p), "danger"),
+        ];
+      },
+      () => {
+        menuOpen = false;
+        hovered = null;
+        place();
+        if (fromKeyboard) view.focus();
+      },
+      !touch,
+      "start",
+    );
+    box.setAttribute("role", "menu");
+    box.setAttribute("aria-label", "Table");
+    const rows = menuRows(box, () => [...box.querySelectorAll<HTMLElement>(".menu-item")], { focusRows: !touch });
+    rows.set(fromKeyboard ? 0 : -1);
+  };
+  tableHandle.addEventListener("click", (e) => openTableMenu(e.detail === 0));
   rowHandle.addEventListener("click", (e) => openMenu("row", rowHandle, e.detail === 0));
   colHandle.addEventListener("click", (e) => openMenu("col", colHandle, e.detail === 0));
-  // From the row's handle (Alt+F10), → goes to the column's, and Escape back to the text.
-  for (const h of [rowHandle, colHandle])
+  // From the row's handle (Alt+F10), → goes to the column's, then the table's; Escape back to the text.
+  const handles = [rowHandle, colHandle, tableHandle];
+  for (const h of handles)
     h.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
         view.focus();
       } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         e.preventDefault();
-        (h === rowHandle ? colHandle : rowHandle).focus();
+        const i = handles.indexOf(h) + (e.key === "ArrowRight" ? 1 : -1);
+        handles[(i + handles.length) % handles.length]!.focus();
       }
     });
 
@@ -850,13 +1222,12 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
     focusRow() {
       place();
       if (rowHandle.hidden) return false;
-      rowHandle.tabIndex = 0;
-      colHandle.tabIndex = 0;
+      for (const h of handles) h.tabIndex = 0;
       rowHandle.focus();
       return true;
     },
   });
-  for (const h of [rowHandle, colHandle]) h.addEventListener("blur", () => (h.tabIndex = -1));
+  for (const h of handles) h.addEventListener("blur", () => (h.tabIndex = -1));
 
   later();
   return {
@@ -867,6 +1238,8 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
       node = next;
       setAttrs(next);
       current = currentIn(decos);
+      selected = rectIn(decos);
+      dom.classList.toggle("tbl-cells", selected !== null);
       later();
       return true;
     },
@@ -875,7 +1248,8 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
       (m.type === "attributes" && (m.target === dom || m.target === scroll)) ||
       controls.some((c) => c === m.target || c.contains(m.target as globalThis.Node)) ||
       m.target === scroll ||
-      m.target === table,
+      m.target === table ||
+      m.target === outline,
     destroy() {
       resized.disconnect();
       cancelAnimationFrame(frame);

@@ -1617,7 +1617,7 @@
       <button type="button" class="canvas-tool small" aria-label="Close" onclick={() => ((picking = false), (tool = "select"))}><Icon name="x" size={14} /></button>
     </div>
     <!-- svelte-ignore a11y_autofocus -->
-    <input class="input" placeholder="Search pages" bind:value={pickQuery} autofocus />
+    <input class="input" placeholder="Search pages" bind:value={pickQuery} autofocus autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
     <button type="button" class="canvas-panel-row" onclick={newPageCard}><Icon name="plus" size={14} /> New page</button>
     {#each pickable as p (p.id)}
       <button

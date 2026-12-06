@@ -1,18 +1,42 @@
-## 1.6.0
+## 1.6.1
 
-**Tables.** A page can hold a table, as Notion's simple table: rows of cells holding text with
-bold, italic, code, links and `@` mentions. Type `/table`, or paste one: a Markdown pipe table
-(from Obsidian, a README, a chat) or a table from a web page or a spreadsheet. Tab and Shift+Tab
-go from cell to cell, Tab in the last cell adds a row, Enter goes down a row, and the arrows cross
-cells. Hover a cell (or, on a phone, put the cursor in it) for handles on its row and column:
-insert, move, duplicate, clear and delete, and a header row or column. A wide table scrolls
-sideways on a phone rather than squeezing its columns. Search, Ask, agents, export, the Markdown
-folder and published pages all read tables, and agents write them as pipe tables. A code block
-holding a pipe table (as earlier versions imported one) has **Turn into table**.
+**Finish, as Notion has it.** The small things that decide how a page feels, set right across the
+editor, the page header and the sidebar.
 
-**Pasting into a block keeps it.** Pasting into an empty bullet, to-do, quote, callout or heading
-used to replace it with a plain paragraph. Now what's pasted goes into the block, which stays what
-it was; lines pasted into a list carry the list on, and anything pasted into a code block is code.
+- **Hints where the text starts.** An empty block's hint sits exactly where typing will start, on
+  the caret's line: after a callout's icon, a bullet, a number, a checkbox or a toggle's arrow,
+  however deeply nested. As in Notion, an empty heading says **Heading 1** (2, 3), a list item
+  **List**, a to-do **To-do**, a toggle **Toggle** and a quote **Empty quote** even without the
+  cursor, and an empty line or callout says **Press / to insert blocks** while you're in it. Code
+  blocks say nothing. A callout's hint used to sit on its padding, over the icon.
+- **Cells selected as cells.** In a table, drag from one cell into another, ⇧-click, or ⇧ and an
+  arrow at a cell's edge: the cells between are selected as a rectangle, outlined and tinted.
+  Backspace empties them, typing replaces them, formatting applies to all of them, and copying
+  copies them as a table. A row's or column's handle selects its row or column.
+- **The table's ⋯ menu**, above its corner: switches for **Header row**, **Header column** and
+  **Fit to width** (the table across the page, its columns sharing the width), then Duplicate and
+  Delete table.
+- **The workspace's icon library.** Upload a picture as an icon and see it on light and dark first;
+  **Add to workspace icon library** saves it under a name for every page and callout in the
+  workspace, on every device (encrypted in an encrypted workspace). Find it by name in any icon
+  picker; rename or remove it in **Settings → Icons**. Pages using a removed icon keep it. Agents
+  set one with `set_page_icon` and `:name:`.
+- **A callout's icon** opens the icon picker when clicked: an emoji, a library icon or a picture.
+- **Lined up.** A list's, to-do's and toggle's text starts where text nested under it starts; the
+  page's text, its properties and **Add a property** line up with its title; boxes (callouts, code,
+  quotes, tables) have their edges on the text's; the sidebar's pages line up with Search, Ask and
+  Today.
+- **Errors in plain words.** When something fails, Drusite says what happened and what to do, never
+  an internal detail: a message from inside the app ("invalid args … UUID parsing failed") now
+  reads "Something went wrong. Try again, and if it keeps happening, restart Drusite.", and the
+  core's internal errors (the store, an edit that lost its place, a page deleted elsewhere) each
+  have a sentence of their own.
+- **Fixed**: "Turn into" showed in the formatting toolbar inside table cells, where it does nothing.
+- **Fixed**: on the Mac (and in Safari and on Linux), the caret on any line of a block after its
+  first (after a line break, or on a wrapped line) was a third taller than the text and reached up
+  into the gap above it. It's now the text's height on every line, as on Windows and in Notion.
+- **Fixed**: on a journal day not written in yet, Add icon, Add cover and a description failed with
+  that internal message. Each now makes the day's entry, as typing or a mood does.
 
-**Upgrading.** Update every device: an earlier version shows a table as one line of text, its
-cells run together. Nothing changes on the server.
+**Upgrading.** Update every device. An earlier version shows a fitted table at its usual width and a
+callout's picture as its emoji; nothing is lost. Nothing changes on the server.

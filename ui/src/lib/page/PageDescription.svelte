@@ -7,7 +7,7 @@
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
-  import type { PageInfo } from "../../core/types";
+  import type { PageId, PageInfo } from "../../core/types";
   import { autosize } from "../ui/autosize";
 
   let {
@@ -17,6 +17,7 @@
     focus = false,
     ondone,
     onenter,
+    ensure,
     onerror,
   }: {
     client: CoreClient;
@@ -28,6 +29,8 @@
     ondone?: () => void;
     /** Enter: go on to the page's text. */
     onenter?: () => void;
+    /** The page's ID, making it first if it isn't stored yet (a journal day not written in). */
+    ensure?: () => Promise<PageId>;
     onerror: (e: unknown) => void;
   } = $props();
 
@@ -48,8 +51,11 @@
   async function flush() {
     clearTimeout(saving);
     saving = undefined;
+    // Taken now: making a journal day's entry first is a wait, in which the field may show the
+    // stored description again.
+    const text = draft;
     try {
-      await client.setPageDescription(info.id, draft);
+      await client.setPageDescription(ensure ? await ensure() : info.id, text);
     } catch (e) {
       onerror(e);
     }

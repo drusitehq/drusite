@@ -1773,7 +1773,8 @@ async fn agents_write_and_read_tables_as_pipe_tables() {
             blocks[1].kind,
             BlockKind::Table {
                 header_row: true,
-                header_column: false
+                header_column: false,
+                fit_width: false
             }
         );
         let rows = drusite_model::table::rows(&blocks[1].spans);

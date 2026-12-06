@@ -30,15 +30,17 @@ const BUDGET = {
    *  about 1.5 kB, with room for about 2 kB more. Raised from 217 000 for tables (editor/table.ts:
    *  the block, its keys, handles, menus and pasting; Markdown and HTML tables in paste) and
    *  pasting into a block that keeps it (editor/paste.ts), about 4.2 kB: what a page shows, so
-   *  they load with the editor; with room for about 2.5 kB more. */
-  js: 224_000,
+   *  they load with the editor; with room for about 2.5 kB more. Raised from 224 000 for errors
+   *  in plain words (core/errors.ts), about 0.6 kB: the banner and every screen that can fail use
+   *  it, so it loads with the app. */
+  js: 225_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
   security: 14_000,
   /** Settings → Agents → Tokens (lib/security/AgentTokens.svelte), loaded only when Agents opens. */
   agents: 4_000,
-  /** The icon and cover pickers with the emoji (lib/page/), loaded when one opens. */
+  /** The icon and cover pickers with the emoji (lib/page/), and Settings → Icons, loaded when one opens. */
   pickers: 26_000,
   /** All upcoming events and Settings → Calendars (lib/calendar/), loaded when one opens. */
   calendars: 8_000,
@@ -65,8 +67,8 @@ const SECURITY = /^(security|Security|Approvals|NewWorkspace|SafetyCodes|ServerA
 /** The agent tokens' screen, a chunk of its own. */
 const AGENTS = /^AgentTokens-[\w-]+\.js$/;
 
-/** The pickers' chunk and the stubs that load each from it. */
-const PICKERS = /^(pickers|IconPicker|CoverPicker|emoji)-[\w-]+\.js$/;
+/** The pickers' chunk and the stubs that load each from it (Settings → Icons too). */
+const PICKERS = /^(pickers|IconPicker|CoverPicker|emoji|Icons)-[\w-]+\.js$/;
 
 /** The calendar screens' chunk and their stubs. */
 const CALENDARS = /^(calendars|Agenda|Calendars)-[\w-]+\.js$/;

@@ -25,6 +25,8 @@
   import Switcher from "./lib/workspaces/Switcher.svelte";
   import UpdatesPanel from "./lib/updates/UpdatesPanel.svelte";
   import { outlineInMenu } from "./lib/outline-state.svelte";
+  import { reportError } from "./core/errors";
+  import { watchLibrary } from "./lib/page/workspace-icons.svelte";
   import PageTree from "./lib/PageTree.svelte";
   import SearchPalette from "./lib/Search.svelte";
   import SettingsSheet, { type Opening } from "./lib/Settings.svelte";
@@ -322,7 +324,7 @@
   let making = 0;
 
   function show(e: unknown) {
-    error = e instanceof Error ? e.message : String(e);
+    error = reportError(e);
   }
 
   onMount(() => {
@@ -372,6 +374,10 @@
     setQueryHost({ client, open: (id) => select(id), pages: () => pages });
     void client.trash().then(setTrashed, () => {});
     setAttachmentClient(client);
+    const stopLibrary = watchLibrary(client);
+    // An icon picker's "Manage" opens Settings › Icons.
+    const toSettings = (e: Event) => (settingsAt = (e as CustomEvent<Opening>).detail);
+    window.addEventListener("drusite:settings", toSettings);
     // The daily check for a newer Drusite, a little after launch so it never slows opening.
     const later = setTimeout(() => {
       void checkOnLaunch(client).then((c) => (updateOut = c?.update?.version ?? null));
@@ -403,6 +409,8 @@
     return () => {
       clearTimeout(later);
       stop();
+      stopLibrary();
+      window.removeEventListener("drusite:settings", toSettings);
       stopHistory?.();
     };
   });

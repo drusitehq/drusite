@@ -15,6 +15,7 @@ use drusite_model::{Block, BlockId, BlockKind, Marks, Span};
 const TABLE: BlockKind = BlockKind::Table {
     header_row: true,
     header_column: false,
+    fit_width: false,
 };
 
 /// A page holding one 2×2 table, and the table's ID.

@@ -2,9 +2,10 @@
 <!-- Updates & analytics, beside the page: what changed (this page's from its history, all
      pages' from the server), and how often it's viewed, by whom, and who made and edited it. -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import { onMount } from "svelte";
 
-  import { CoreError, type CoreClient } from "../../core/client";
+  import type { CoreClient } from "../../core/client";
   import type { AccountStatus, HistoryVersion, PageId, PageInfo, VersionView } from "../../core/types";
   import { authorLine, versionTime } from "../history/words";
   import Icon from "../ui/Icon.svelte";
@@ -69,7 +70,7 @@
 
   const signedIn = $derived(account.phase !== "signedOut" && !!account.server);
   const offline = $derived(account.phase === "offline");
-  const words = (e: unknown) => (e instanceof CoreError ? e.message : String(e));
+  const words = (e: unknown) => (reportError(e));
   const titleOf = (id: string) => pages.find((p) => p.id === id)?.title || "Untitled";
 
   function setTab(t: "updates" | "analytics") {

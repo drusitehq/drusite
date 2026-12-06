@@ -359,6 +359,7 @@ impl Client {
                             .as_str()
                             .unwrap_or_default()
                             .to_owned(),
+                        image: None,
                     }),
                     text,
                 ),
@@ -466,6 +467,7 @@ impl Client {
                         block(BlockKind::Table {
                             header_row: body["has_column_header"].as_bool().unwrap_or(false),
                             header_column: body["has_row_header"].as_bool().unwrap_or(false),
+                            fit_width: false,
                         }),
                         drusite_model::table::spans(&cells),
                     );

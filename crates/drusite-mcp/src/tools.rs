@@ -234,7 +234,7 @@ pub const TOOLS: &[ToolSpec] = &[
     ToolSpec {
         name: "set_page_icon",
         title: "Set a page's icon",
-        description: "Gives a page an icon (one emoji, or a picture already on the page as `drusite:file/<id>`), shown before its title everywhere; null takes it away.",
+        description: "Gives a page an icon (one emoji, an icon of the workspace's library as `:name:`, or a picture already on the page as `drusite:file/<id>`), shown before its title everywhere; null takes it away.",
         read_only: false,
         destructive: false,
         schema: schema::<crate::pages::SetPageIcon>,

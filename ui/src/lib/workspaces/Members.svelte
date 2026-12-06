@@ -3,9 +3,10 @@
      link, pending invitations, and the owners' settings. Everything here is the server's: it
      needs a connection. -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import { onMount } from "svelte";
 
-  import { CoreError, type CoreClient } from "../../core/client";
+  import type { CoreClient } from "../../core/client";
   import type { AccountStatus } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import Select from "../ui/Select.svelte";
@@ -69,7 +70,7 @@
   const owner = $derived(view?.role === "owner");
   const mayInvite = $derived(owner || (view?.role === "editor" && view.editorsCanInvite));
 
-  const words = (e: unknown) => (e instanceof CoreError ? e.message : String(e));
+  const words = (e: unknown) => (reportError(e));
 
   async function load() {
     try {

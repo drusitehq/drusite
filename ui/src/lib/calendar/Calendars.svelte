@@ -5,6 +5,7 @@
   hide. Connections belong to the account, on the server, so every device sees the same.
 -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import { onDestroy, onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
@@ -52,7 +53,7 @@
   }
 
   function said(e: unknown): string {
-    return typeof e === "object" && e && "message" in e ? String((e as { message: unknown }).message) : String(e);
+    return reportError(e);
   }
 
   function open(kind: typeof form) {

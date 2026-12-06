@@ -48,6 +48,7 @@ import type {
   WorkspaceInfo,
   JournalDraft,
   Section,
+  WorkspaceIcon,
 } from "./types";
 import { MemoryHistory } from "./memory-history";
 import { MemoryE2ee } from "./memory-e2ee";
@@ -300,6 +301,10 @@ export class MemoryCore {
     this.workspaceChanged();
   }
 
+  /** The workspace's icon library, by ID (`drusite_crdt::Workspace::icons`). */
+  private icons = new Map<string, WorkspaceIcon>();
+  private iconCount = 0;
+
   private settings: Settings = {
     journalParent: null,
     journalTemplate: null,
@@ -441,9 +446,24 @@ export class MemoryCore {
     };
   }
 
+  private iconList(): WorkspaceIcon[] {
+    return [...this.icons.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  }
+
+  /** A workspace icon's name, tidied as the core does (`drusite_model::icon_name`), if no other icon has it. */
+  private freeIconName(raw: string, except: string | null): string {
+    const name = raw.trim().replace(/^:+|:+$/g, "").replace(/\s/g, "_").toLowerCase();
+    if (name === "") fail("invalid", "an icon needs a name");
+    if ([...name].length > 40) fail("invalid", "an icon's name has at most 40 characters");
+    if (!/^[a-z0-9_-]+$/.test(name)) fail("invalid", "an icon's name has only letters, digits, _ and -");
+    if ([...this.icons.values()].some((i) => i.name === name && i.id !== except)) fail("invalid", `the workspace has an icon called :${name}: already`);
+    return name;
+  }
+
   private workspaceChanged(): void {
     this.emit({ type: "pagesChanged", pages: this.info() });
     this.emit({ type: "settingsChanged", settings: this.currentSettings() });
+    this.emit({ type: "workspaceIconsChanged", icons: this.iconList() });
     this.emit({ type: "trashChanged", pages: this.trash() });
   }
 
@@ -913,6 +933,26 @@ export class MemoryCore {
         this.workspaceChanged();
         return { type: "done" };
       }
+      case "workspaceIcons":
+        return { type: "workspaceIcons", icons: this.iconList() };
+      case "addWorkspaceIcon": {
+        if (!command.file.mime.startsWith("image/")) fail("invalid", "an icon or a cover must be an image");
+        const name = this.freeIconName(command.name, null);
+        const id = `icon-${++this.iconCount}`;
+        this.icons.set(id, { id, name, file: command.file });
+        this.workspaceChanged();
+        return { type: "workspaceIcons", icons: this.iconList() };
+      }
+      case "renameWorkspaceIcon": {
+        const icon = this.icons.get(command.id) ?? fail("invalid", "that icon isn't in the library");
+        this.icons.set(command.id, { ...icon, name: this.freeIconName(command.name, command.id) });
+        this.workspaceChanged();
+        return { type: "workspaceIcons", icons: this.iconList() };
+      }
+      case "removeWorkspaceIcon":
+        this.icons.delete(command.id);
+        this.workspaceChanged();
+        return { type: "workspaceIcons", icons: this.iconList() };
       case "setPageCover": {
         const cover = command.cover;
         if (cover?.image.type === "image" && !cover.image.file.mime.startsWith("image/")) fail("invalid", "an icon or a cover must be an image");

@@ -6,6 +6,7 @@
   bottom sheet on phones. In a phone's browser, a line says recording stops when you switch apps.
 -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
@@ -140,7 +141,7 @@
       onstarted(page, made);
       onclose();
     } catch (e) {
-      problem = e instanceof Error ? e.message : String(e);
+      problem = reportError(e);
     } finally {
       busy = false;
     }
@@ -158,7 +159,7 @@
       // The page shows how it goes from here.
       void process(client, page, file, c).catch(() => {});
     } catch (e) {
-      problem = e instanceof Error ? e.message : String(e);
+      problem = reportError(e);
     } finally {
       busy = false;
     }

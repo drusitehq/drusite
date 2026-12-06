@@ -69,8 +69,9 @@ pub(crate) struct SetPageProperty {
 pub(crate) struct SetPageIcon {
     /// The page's ID.
     pub(crate) page: String,
-    /// One emoji ("🚀"), or a picture already on the page (`drusite:file/<id>`, as read_page shows
-    /// its images). Null takes the icon away.
+    /// One emoji ("🚀"), an icon of the workspace's library by its name (`:rocket_ship:`), or a
+    /// picture already on the page (`drusite:file/<id>`, as read_page shows its images). Null
+    /// takes the icon away.
     pub(crate) icon: Option<String>,
 }
 
@@ -150,9 +151,16 @@ pub(crate) fn look_yaml(ws: &Workspace, page: PageId) -> String {
             out.push_str(&format!("drusite-icon: {}\n", json(&emoji)))
         }
         Some(PageIcon::Image { file }) => {
+            // An icon of the workspace's library by its name, which set_page_icon takes back.
+            let named = ws
+                .icons()
+                .unwrap_or_default()
+                .into_iter()
+                .find(|i| i.file.blob == file.blob)
+                .map(|i| format!(":{}:", i.name));
             out.push_str(&format!(
                 "drusite-icon: {}\n",
-                json(&format!("drusite:file/{}", file.blob))
+                json(&named.unwrap_or_else(|| format!("drusite:file/{}", file.blob)))
             ));
         }
         None => {}
@@ -608,6 +616,17 @@ impl<N: Notes> Tools<'_, N> {
                     file: picture_on(&page, s)?,
                 })
             }
+            // An icon of the workspace's library, by its name.
+            Some(s) if s.len() > 2 && s.starts_with(':') && s.ends_with(':') => {
+                let name = &s[1..s.len() - 1];
+                let icons = at.ws.icons()?;
+                let Some(icon) = icons.into_iter().find(|i| i.name == name) else {
+                    return Err(ToolError::NotFound(format!(
+                        "the workspace has no icon called :{name}:"
+                    )));
+                };
+                Some(PageIcon::Image { file: icon.file })
+            }
             Some(s) => Some(PageIcon::Emoji {
                 emoji: s.to_owned(),
             }),
@@ -618,9 +637,12 @@ impl<N: Notes> Tools<'_, N> {
             Some(PageIcon::Emoji { emoji }) => {
                 format!("Gave {} the icon {emoji}", quote(&at.node.title))
             }
-            Some(PageIcon::Image { .. }) => {
-                format!("Gave {} a picture as its icon", quote(&at.node.title))
-            }
+            Some(PageIcon::Image { .. }) => match a.icon.as_deref().map(str::trim) {
+                Some(n) if n.starts_with(':') => {
+                    format!("Gave {} the workspace icon {n}", quote(&at.node.title))
+                }
+                _ => format!("Gave {} a picture as its icon", quote(&at.node.title)),
+            },
             None => format!("Took the icon off {}", quote(&at.node.title)),
         };
         self.commit_workspace(at.info.id, at.ws, &before, "set_page_icon", summary)

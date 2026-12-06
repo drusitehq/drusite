@@ -375,3 +375,36 @@ test("the sidebar shows the journal by year, then month, newest first", async ({
   await expect.poll(shown).toContain(dayTitle("2026-11-30"));
   await expect(sidebar.getByRole("button", { name: "Today", exact: true })).toHaveClass(/current/);
 });
+
+test("Add icon, Add cover and a description on a day not written in make its entry, and stay on it", async ({ page }) => {
+  await openApp(page);
+  await page.getByLabel("Page title").fill("Notes");
+  const title = dayTitle(today());
+  const todayRow = page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Today", exact: true });
+  const look = () =>
+    page.evaluate(async (t) => {
+      const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+      const r = await core.handle({ type: "listPages" });
+      const p = r.type === "pages" ? r.pages.find((x) => x.title === t) : undefined;
+      return p ? { icon: p.icon?.type ?? null, cover: p.cover?.image.type ?? null, description: p.description } : null;
+    }, title);
+  await todayRow.click();
+  await expect(page.getByLabel("Page title")).toHaveValue(title);
+  expect(await look()).toBeNull();
+
+  // Each was refused once with "UUID parsing failed": the day had no page yet.
+  await page.locator("article.page").hover();
+  await page.getByRole("button", { name: "Add icon" }).click();
+  await expect(page.getByRole("button", { name: "Change icon" })).toBeVisible();
+  await expect.poll(look).toMatchObject({ icon: "emoji" });
+  await page.locator("article.page").hover();
+  await page.getByRole("button", { name: "Add cover" }).click();
+  await expect.poll(look).toMatchObject({ icon: "emoji", cover: "gradient" });
+  await page.locator("article.page").hover();
+  await page.getByRole("button", { name: "Add description" }).click();
+  await page.keyboard.type("A slow Sunday");
+  await expect.poll(look).toMatchObject({ description: "A slow Sunday" });
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  // One entry, the day's.
+  expect(await entries(page)).toHaveLength(1);
+});

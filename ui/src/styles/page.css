@@ -351,6 +351,128 @@
   background: var(--bg-hover);
 }
 
+/* A group's name with an action beside it ("Workspace · Manage"). */
+.emoji-group-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.emoji-group-name {
+  margin: 0;
+  font: inherit;
+}
+
+.emoji-group-action {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs, 4px);
+  color: var(--text-3);
+  font: inherit;
+}
+
+.emoji-group-action:hover,
+.emoji-group-action:focus-visible {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+/* A workspace icon in the grid: its picture, the size an emoji is drawn. */
+.custom-cell .page-icon {
+  display: grid;
+  place-items: center;
+}
+
+/* Uploading an icon (IconPicker): the picture on a light and a dark background, as Notion's. */
+.picker-upload.icon-upload {
+  align-items: stretch;
+  gap: var(--space-3);
+}
+
+.icon-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.icon-preview-label {
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+
+.icon-preview-pair {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.icon-preview-tile {
+  display: grid;
+  place-items: center;
+  width: 80px;
+  height: 80px;
+  border-radius: var(--radius-md);
+}
+
+.icon-preview-tile.light {
+  background: #fff;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
+}
+
+.icon-preview-tile.dark {
+  background: #191919;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+
+.icon-preview-tile img {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+}
+
+.icon-upload-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+
+.icon-upload-name {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.icon-upload-name-label {
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+
+.icon-upload-name-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-3);
+}
+
+.icon-upload-name-field .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.icon-upload .picker-hint,
+.icon-upload .picker-problem {
+  margin: 0;
+}
+
+.icon-upload-actions {
+  display: flex;
+  justify-content: space-between;
+}
+
 .picker-empty,
 .picker-hint {
   margin: var(--space-2) var(--space-1);
@@ -448,7 +570,8 @@
 /* ---- Properties ---- */
 
 .properties {
-  margin: 0 0 var(--space-1);
+  /* Names' icons under the title's first letter, as "Add a property"'s. */
+  margin: 0 0 var(--space-1) calc(-1 * var(--space-1));
   font-size: var(--text-md);
 }
 
@@ -527,6 +650,8 @@
   gap: var(--space-2);
   height: var(--row);
   padding: 0 var(--space-2) 0 var(--space-1);
+  /* Its icon under the title's first letter, its hover background reaching out. */
+  margin-left: calc(-1 * var(--space-1));
   margin-bottom: var(--space-4);
   border-radius: var(--radius-sm);
   color: var(--text-3);

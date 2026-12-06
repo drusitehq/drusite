@@ -222,7 +222,7 @@
       onblur={commitText}
     />
   {:else if kind.type === "select" || kind.type === "multiSelect" || kind.type === "status"}
-    <input class="input cell-input" placeholder="Search for an option…" bind:value={query} onkeydown={optionKey} />
+    <input class="input cell-input" placeholder="Search for an option…" bind:value={query} onkeydown={optionKey} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
     <div class="option-list" role="listbox" aria-label="Options" aria-multiselectable={kind.type === "multiSelect"}>
       {#each shown as o (o.id)}
         <button class="option-row" role="option" aria-selected={picked.includes(o.id)} onclick={() => pick(o)}>
@@ -278,7 +278,7 @@
       {#if personName.trim() && !candidates.length}<button class="option-row create" onclick={newPerson}>Add “{personName.trim()}”</button>{/if}
     </div>
   {:else if kind.type === "relation"}
-    <input class="input cell-input" placeholder="Search for a page…" bind:value={query} />
+    <input class="input cell-input" placeholder="Search for a page…" bind:value={query} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
     <div class="option-list" role="listbox" aria-label="Pages" aria-multiselectable={!kind.single}>
       {#each shownTargets as t (t.id)}
         <div class="option-row" role="option" aria-selected={linked.includes(t.id)}>

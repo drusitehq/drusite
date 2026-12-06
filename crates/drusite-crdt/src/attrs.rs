@@ -72,7 +72,13 @@ pub(crate) fn write_kind(map: &LoroMap, kind: &BlockKind) -> LoroResult<()> {
                 map.delete("wrap")
             }
         }
-        BlockKind::Callout { icon } => map.insert("icon", icon.as_str()),
+        BlockKind::Callout { icon, image } => {
+            map.insert("icon", icon.as_str())?;
+            match image.as_ref().and_then(|f| serde_json::to_string(f).ok()) {
+                Some(json) => map.insert("image", json.as_str()),
+                None => map.delete("image"),
+            }
+        }
         BlockKind::Query { query } => map.insert("query", query.as_str()),
         BlockKind::Database { database, view } => {
             map.insert("database", database.to_string())?;
@@ -121,9 +127,15 @@ pub(crate) fn write_kind(map: &LoroMap, kind: &BlockKind) -> LoroResult<()> {
         BlockKind::Table {
             header_row,
             header_column,
+            fit_width,
         } => {
             map.insert("headerRow", *header_row)?;
-            map.insert("headerColumn", *header_column)
+            map.insert("headerColumn", *header_column)?;
+            if *fit_width {
+                map.insert("fitWidth", true)
+            } else {
+                map.delete("fitWidth")
+            }
         }
         BlockKind::Paragraph
         | BlockKind::Bulleted
@@ -157,6 +169,7 @@ pub(crate) fn read_kind(map: Option<&LoroMap>) -> BlockKind {
         Some("divider") => BlockKind::Divider,
         Some("callout") => BlockKind::Callout {
             icon: get_str(map, "icon").unwrap_or_default(),
+            image: get_str(map, "image").and_then(|j| serde_json::from_str(&j).ok()),
         },
         Some("toggle") => BlockKind::Toggle,
         Some("query") => BlockKind::Query {
@@ -204,6 +217,7 @@ pub(crate) fn read_kind(map: Option<&LoroMap>) -> BlockKind {
         Some("table") => BlockKind::Table {
             header_row: get_bool(map, "headerRow"),
             header_column: get_bool(map, "headerColumn"),
+            fit_width: get_bool(map, "fitWidth"),
         },
         _ => BlockKind::Paragraph,
     }

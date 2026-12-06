@@ -26,6 +26,7 @@ Settings belong to one of four places, and that decides who changes them and whe
 | Agents connected through your server (tokens, and what each may do) | Your account | Settings → Agents |
 | Journal: where entries go, the template, the week's first day, whether Ask reads it | The workspace's journal, synced | Settings → Journal |
 | Name and icon | The workspace | Settings → General |
+| The [icon library](pages.md#the-workspaces-icon-library): icons for every page and callout | The workspace | Settings → Icons |
 | End-to-end encryption, on or off | The workspace | Settings → General |
 | Letting the server's AI read pages when asked (encrypted workspaces) | The workspace | Settings → AI |
 | Analytics | The workspace | Settings → AI |

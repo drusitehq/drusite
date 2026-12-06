@@ -3,8 +3,9 @@
 // The slash menu: `/` at the start of a block, or after a space, lists the kinds of block, and
 // typing narrows the list. Picking one turns an empty block into that kind, or adds a new block
 // of that kind below one with text. It's another way to the same blocks the Markdown shortcuts
-// make. Also here: the "Press / for blocks" hint on the empty block the cursor is in.
+// make. Also here: the hints on empty blocks ("Press / to insert blocks", "Heading 1", "List" …).
 
+import type { Node as PMNode } from "prosemirror-model";
 import { Plugin, PluginKey, type EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 
@@ -108,7 +109,7 @@ function trigger(state: EditorState): { from: number; query: string } | null {
   return { from: $from.pos - query.length - 1, query };
 }
 
-/** Blocks that hold no typing, or where `/` opens nothing (code), so never get the "Press / for blocks" hint. */
+/** Blocks that hold no typing, or where `/` opens nothing (code), so never get a hint. */
 const UNTYPED: ReadonlySet<BlockKind["type"]> = new Set(["meetingSection", "divider", "attachment", "database", "query", "canvas", "canvasText", "page", "code"]);
 
 export function matches(query: string): Item[] {
@@ -480,16 +481,44 @@ export function slashMenu(): Plugin<SlashState> {
           return DecorationSet.create(state.doc, [
             Decoration.widget(s.from + 1, filterHint, { side: 1, key: "slash-hint", ignoreSelection: true }),
           ]);
-        // "Press / for blocks" on the empty block the cursor is in, unless it's the page's only one
-        // (that one has the longer hint), or one that isn't typed in: a meeting's tabs, a divider,
-        // a file, a database. Those draw themselves, and the hint would sit on top.
-        const { $from, empty } = state.selection;
-        if (!empty || $from.depth < 1 || state.doc.childCount === 1) return null;
-        const block = $from.node(1);
-        if (block.content.size !== 0 || UNTYPED.has(attrsOf(block).kind.type)) return null;
-        const pos = $from.before(1);
-        return DecorationSet.create(state.doc, [Decoration.node(pos, pos + block.nodeSize, { class: "is-empty-current" })]);
+        return emptyHints(state);
       },
     },
   });
 }
+
+/**
+ * Blocks whose hint shows whenever they're empty, as Notion's do: what the block is, so an empty
+ * heading or list item doesn't look like a stray line. A paragraph or a callout says what `/` does,
+ * and only while the cursor is in it.
+ */
+const ALWAYS_HINTED: ReadonlySet<BlockKind["type"]> = new Set(["heading", "bulleted", "numbered", "todo", "toggle", "quote"]);
+
+/**
+ * The hints on empty blocks: `is-empty` on every empty block of a kind that names itself, and
+ * `is-empty-current` on the empty block the cursor is in, unless it's the page's only block and an
+ * empty line (that one has the longer hint) or one that isn't typed in. The CSS draws them on the block's text
+ * element, where its text starts (editor.css).
+ */
+export function emptyHints(state: EditorState): DecorationSet | null {
+  const { $from, empty } = state.selection;
+  // A page whose only block is an empty line has the longer hint (blocks.ts `empty-hint`) instead.
+  const onlyLine = state.doc.childCount === 1 && attrsOf(state.doc.firstChild!).kind.type === "paragraph";
+  const current = empty && $from.depth >= 1 && !onlyLine ? $from.before(1) : -1;
+  // Asked on every update, cursor moves included: the same document and block give the same set.
+  const memo = hintMemo.get(state.doc);
+  if (memo && memo.current === current) return memo.set;
+  const decos: Decoration[] = [];
+  state.doc.forEach((block, pos) => {
+    if (block.content.size !== 0 || block.type.name !== "block") return;
+    const kind = attrsOf(block).kind.type;
+    if (UNTYPED.has(kind)) return;
+    const cls = [ALWAYS_HINTED.has(kind) ? "is-empty" : "", pos === current ? "is-empty-current" : ""].filter(Boolean).join(" ");
+    if (cls) decos.push(Decoration.node(pos, pos + block.nodeSize, { class: cls }));
+  });
+  const set = decos.length ? DecorationSet.create(state.doc, decos) : null;
+  hintMemo.set(state.doc, { current, set });
+  return set;
+}
+
+const hintMemo = new WeakMap<PMNode, { current: number; set: DecorationSet | null }>();

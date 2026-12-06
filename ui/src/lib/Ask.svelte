@@ -16,6 +16,7 @@
   import { onMount, tick } from "svelte";
 
   import type { CoreClient } from "../core/client";
+  import { reportError } from "../core/errors";
   import type { AskSource, AskStatus, BlockId, ConversationSummary, PageId, Settings } from "../core/types";
   import { today } from "../journal/dates";
   import { blocks, citedIn, type Inline } from "./ask/render";
@@ -123,7 +124,7 @@
       status = {
         signedIn: false,
         available: false,
-        message: String(e),
+        message: reportError(e),
         reason: "unreachable",
         model: null,
         modelRef: null,
@@ -140,7 +141,7 @@
     try {
       list = await client.conversations();
     } catch (e) {
-      problem = e instanceof Error ? e.message : String(e);
+      problem = reportError(e);
     }
   }
 
@@ -234,7 +235,7 @@
       const last = messages[messages.length - 1];
       if (last) {
         last.streaming = false;
-        last.error = e instanceof Error ? e.message : String(e);
+        last.error = reportError(e);
       }
       request = null;
       phase = null;
@@ -292,7 +293,7 @@
       problem = null;
       void follow(true);
     } catch (e) {
-      problem = e instanceof Error ? e.message : String(e);
+      problem = reportError(e);
     }
   }
 
@@ -310,7 +311,7 @@
       if (conversation === id) title = t;
       await refreshList();
     } catch (e) {
-      problem = e instanceof Error ? e.message : String(e);
+      problem = reportError(e);
     }
   }
 
@@ -322,7 +323,7 @@
       view = "history";
       await refreshList();
     } catch (e) {
-      problem = e instanceof Error ? e.message : String(e);
+      problem = reportError(e);
     }
   }
 
@@ -375,7 +376,7 @@
       await client.setAiChoice("chat", ref);
       await refreshCatalog();
     } catch (e) {
-      problem = e instanceof Error ? e.message : String(e);
+      problem = reportError(e);
     }
   }
 </script>

@@ -187,12 +187,14 @@
   padding: 0;
 }
 
+/* A page's icon on the nav rows' icon column, its title where their labels start (Search, Ask
+   …), as in Notion: the 22px fold button is centred where a 16px icon with 8px padding is. */
 .tree-row {
   display: flex;
   align-items: center;
-  gap: var(--space-0);
+  gap: 5px;
   min-height: var(--row);
-  padding: 0 var(--space-1) 0 calc(var(--space-1) + var(--depth, 0) * 16px);
+  padding: 0 var(--space-1) 0 calc(5px + var(--depth, 0) * 16px);
   border-radius: var(--radius-sm);
   color: var(--text-2);
   font-weight: var(--weight-medium);
@@ -267,7 +269,6 @@
 .tree-title {
   flex: 1;
   min-width: 0;
-  padding-left: var(--space-1);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -738,6 +739,12 @@ button.crumb:hover {
   .tree-caret {
     width: 32px;
     height: 32px;
+  }
+
+  /* The wider button for a finger: still centred on the icon column, the title still level. */
+  .tree-row {
+    gap: 0;
+    padding-left: calc(var(--depth, 0) * 16px);
   }
 
   .tree-caret[aria-expanded] .tree-chevron {

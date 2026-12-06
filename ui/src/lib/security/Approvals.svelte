@@ -6,6 +6,7 @@
   request is open.
 -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import { onDestroy, onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
@@ -66,7 +67,7 @@
     void flow
       .approve(client, r)
       .then(() => close(r.id))
-      .catch((e) => (problem = e instanceof Error ? e.message : String(e)))
+      .catch((e) => (problem = reportError(e)))
       .finally(() => (busy = false));
   }
 
