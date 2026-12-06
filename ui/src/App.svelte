@@ -25,6 +25,7 @@
   import Switcher from "./lib/workspaces/Switcher.svelte";
   import UpdatesPanel from "./lib/updates/UpdatesPanel.svelte";
   import { outlineInMenu } from "./lib/outline-state.svelte";
+  import { reportError } from "./core/errors";
   import { watchLibrary } from "./lib/page/workspace-icons.svelte";
   import PageTree from "./lib/PageTree.svelte";
   import SearchPalette from "./lib/Search.svelte";
@@ -323,7 +324,7 @@
   let making = 0;
 
   function show(e: unknown) {
-    error = e instanceof Error ? e.message : String(e);
+    error = reportError(e);
   }
 
   onMount(() => {

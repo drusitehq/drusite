@@ -6,6 +6,7 @@
   Every change is saved at once.
 -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
@@ -55,7 +56,7 @@
     try {
       listed = place === "account" ? await client.accountAiModels(provider.id) : await client.aiModels(provider.id);
     } catch (e) {
-      listProblem = (e as { message?: string }).message ?? String(e);
+      listProblem = reportError(e);
     } finally {
       listing = false;
     }

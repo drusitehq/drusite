@@ -4,6 +4,7 @@
   then type three of them back. The words are never shown again: the device doesn't keep them.
 -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import Icon from "../ui/Icon.svelte";
 
   let {
@@ -28,7 +29,7 @@
       await navigator.clipboard.writeText(words);
       copied = true;
     } catch (e) {
-      problem = e instanceof Error ? e.message : String(e);
+      problem = reportError(e);
     }
   }
 

@@ -283,7 +283,7 @@
 </script>
 
 <article class="page" class:journal-page={entry} class:database-page={isDatabase} class:has-cover={!!info?.cover}>
-  <PageHeader {client} {info} {describing} ondescribe={() => (describing = true)} {onerror} />
+  <PageHeader {client} {info} {describing} ondescribe={() => (describing = true)} {ensure} {onerror} />
   <textarea
     bind:this={titleInput}
     use:autosize={draft}
@@ -298,7 +298,7 @@
     onblur={() => (typing = false)}
   ></textarea>
   {#if info && (info.description || describing)}
-    <PageDescription {client} {info} focus={describing} ondone={() => (describing = false)} onenter={toBody} {onerror} />
+    <PageDescription {client} {info} focus={describing} ondone={() => (describing = false)} onenter={toBody} {ensure} {onerror} />
   {/if}
   {#if id !== null}
     <Backlinks {client} page={id} {pages} {onselect} />

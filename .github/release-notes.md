@@ -26,7 +26,14 @@ editor, the page header and the sidebar.
   page's text, its properties and **Add a property** line up with its title; boxes (callouts, code,
   quotes, tables) have their edges on the text's; the sidebar's pages line up with Search, Ask and
   Today.
+- **Errors in plain words.** When something fails, Drusite says what happened and what to do, never
+  an internal detail: a message from inside the app ("invalid args … UUID parsing failed") now
+  reads "Something went wrong. Try again, and if it keeps happening, restart Drusite.", and the
+  core's internal errors (the store, an edit that lost its place, a page deleted elsewhere) each
+  have a sentence of their own.
 - **Fixed**: "Turn into" showed in the formatting toolbar inside table cells, where it does nothing.
+- **Fixed**: on a journal day not written in yet, Add icon, Add cover and a description failed with
+  that internal message. Each now makes the day's entry, as typing or a mood does.
 
 **Upgrading.** Update every device. An earlier version shows a fitted table at its usual width and a
 callout's picture as its emoji; nothing is lost. Nothing changes on the server.

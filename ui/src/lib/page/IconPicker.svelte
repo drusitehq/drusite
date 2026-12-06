@@ -9,6 +9,7 @@
   import type { CoreClient } from "../../core/client";
   import type { PageIcon } from "../../core/types";
   import { CoreError } from "../../core/client";
+  import { friendlyError } from "../../core/errors";
   import Icon from "../ui/Icon.svelte";
   import Popover from "../ui/Popover.svelte";
   import { keepPicture } from "./covers";
@@ -148,8 +149,8 @@
       if (toLibrary) setLibrary(await client.addWorkspaceIcon(iconName, file));
       onpick({ type: "image", file });
     } catch (err) {
-      if (err instanceof CoreError && err.code === "invalid") problem = err.message[0]!.toUpperCase() + err.message.slice(1) + ".";
-      else if (err instanceof Error && !("code" in err)) problem = err.message;
+      // A name taken, a file that isn't a picture: said here, by the name field.
+      if ((err instanceof CoreError && err.code === "invalid") || (err instanceof Error && !(err instanceof CoreError))) problem = friendlyError(err);
       else onerror(err);
     } finally {
       busy = false;

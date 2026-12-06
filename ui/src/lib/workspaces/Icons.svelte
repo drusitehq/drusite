@@ -3,6 +3,7 @@
      or callout that uses a removed icon keeps showing it. Icons are added from an icon picker's
      Upload tab, or here. -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import { CoreError, type CoreClient } from "../../core/client";
   import type { WorkspaceIcon } from "../../core/types";
   import { keepPicture } from "../page/covers";
@@ -18,10 +19,7 @@
   let adding = $state(false);
   let fileInput = $state<HTMLInputElement>(null!);
 
-  const words = (e: unknown) => {
-    const m = e instanceof CoreError || e instanceof Error ? e.message : String(e);
-    return m[0]!.toUpperCase() + m.slice(1) + (m.endsWith(".") ? "" : ".");
-  };
+  const words = reportError;
 
   async function rename(icon: WorkspaceIcon) {
     if (!editing || editing.id !== icon.id) return;

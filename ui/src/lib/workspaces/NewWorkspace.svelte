@@ -3,7 +3,8 @@
      It's made on this device and opened at once; it goes to the server the next time the device
      syncs. -->
 <script lang="ts">
-  import { CoreError, type CoreClient } from "../../core/client";
+  import { reportError } from "../../core/errors";
+  import type { CoreClient } from "../../core/client";
   import Modal from "../ui/Modal.svelte";
 
   import { onMount } from "svelte";
@@ -35,7 +36,7 @@
       await client.createWorkspace(name, icon, encrypted);
       onclose();
     } catch (err) {
-      problem = err instanceof CoreError ? err.message : String(err);
+      problem = reportError(err);
     } finally {
       busy = false;
     }

@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
   import type { CoreClient } from "../../core/client";
-  import type { PageCover, PageIcon, PageInfo } from "../../core/types";
+  import type { PageCover, PageIcon, PageId, PageInfo } from "../../core/types";
   import { attachmentUrl } from "../../editor/attachments";
   import Icon from "../ui/Icon.svelte";
   import { GRADIENTS, gradientCss } from "./covers";
@@ -18,6 +18,7 @@
     readOnly = false,
     describing = false,
     ondescribe,
+    ensure,
     onerror,
   }: {
     client: CoreClient;
@@ -27,8 +28,12 @@
     describing?: boolean;
     /** Add description was chosen: show the field under the title. */
     ondescribe?: () => void;
+    /** The page's ID, making it first if it isn't stored yet (a journal day not written in). */
+    ensure?: () => Promise<PageId>;
     onerror: (e: unknown) => void;
   } = $props();
+
+  const pageId = async (i: PageInfo) => (ensure ? await ensure() : i.id);
 
   let iconPicker = $state<HTMLElement | null>(null);
   let coverPicker = $state<HTMLElement | null>(null);
@@ -48,7 +53,7 @@
     iconPicker = null;
     icon = next;
     try {
-      await client.setPageIcon(info.id, next);
+      await client.setPageIcon(await pageId(info), next);
     } catch (e) {
       icon = info.icon;
       onerror(e);
@@ -60,7 +65,7 @@
     coverPicker = null;
     cover = next;
     try {
-      await client.setPageCover(info.id, next);
+      await client.setPageCover(await pageId(info), next);
     } catch (e) {
       cover = info.cover;
       onerror(e);
