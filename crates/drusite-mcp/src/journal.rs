@@ -20,7 +20,7 @@ use crate::{Activity, Change, Effect, Notes, ToolError, ToolResult};
 pub(crate) struct WriteJournal {
     /// The day, as YYYY-MM-DD (the person's own day).
     pub(crate) date: String,
-    /// What to write, as Markdown.
+    /// What to write, as Markdown. A GFM pipe table makes a table block.
     pub(crate) markdown: String,
     /// "append" (if left out) adds to the end of the day's entry; "replace" makes the entry
     /// this, as update_page does (keep read_journal's block references to keep blocks).

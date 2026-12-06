@@ -2,7 +2,9 @@
 
 // The editor's schema: a page is a flat list of blocks, exactly as the core stores it. Every
 // block is the same node type; what kind of block it is (paragraph, heading, to-do, …) is an
-// attribute, as in the core, so changing it never replaces the node.
+// attribute, as in the core, so changing it never replaces the node. The one exception is a
+// table: one block to the core (its text is its cells, `table.ts`), but rows of cells here, each
+// cell holding text, so the cursor moves through them as through any table.
 
 import { type DOMOutputSpec, DOMParser, type Mark, type Node, type ParseRule, Schema, type TagParseRule } from "prosemirror-model";
 
@@ -57,6 +59,18 @@ function listItemAttrs(li: HTMLElement): BlockAttrs {
   return { id: null, kind, indent: Math.max(0, Math.min(depth, MAX_INDENT)) };
 }
 
+/** A table's attributes from HTML: Drusite's own, or a header row when the first row is headings. */
+function tableAttrs(el: HTMLElement): BlockAttrs {
+  const own = kindFromDom(el);
+  if (own?.type === "table") return blockAttrs(own)(el);
+  const rows = [...el.querySelectorAll("tr")].filter((r) => r.closest("table") === el);
+  const first = rows[0];
+  const headerRow = !!first && (first.parentElement?.tagName === "THEAD" || [...first.children].every((c) => c.tagName === "TH"));
+  const body = rows.slice(headerRow ? 1 : 0);
+  const headerColumn = body.length > 0 && body.every((r) => r.firstElementChild?.tagName === "TH");
+  return { id: null, kind: { type: "table", headerRow, headerColumn }, indent: 0 };
+}
+
 export function blockDom(node: Node): DOMOutputSpec {
   const { id, kind, indent } = node.attrs as BlockAttrs;
   const attrs: Record<string, string> = {
@@ -79,7 +93,7 @@ export function blockDom(node: Node): DOMOutputSpec {
 
 export const schema = new Schema({
   nodes: {
-    doc: { content: "block+" },
+    doc: { content: "(block | table)+" },
     block: {
       content: "inline*",
       marks: "_",
@@ -110,6 +124,41 @@ export const schema = new Schema({
         { tag: "li > p", getAttrs: (el: HTMLElement) => listItemAttrs(el.parentElement!) },
         { tag: "hr", getAttrs: blockAttrs({ type: "divider" }) },
         { tag: "p", getAttrs: blockAttrs({ type: "paragraph" }) },
+      ],
+    },
+    // A table block: the same attributes as any block. Its kind holds the header switches.
+    table: {
+      content: "table_row+",
+      attrs: {
+        id: { default: null },
+        kind: { default: { type: "table", headerRow: true, headerColumn: false } },
+        indent: { default: 0 },
+      },
+      isolating: true,
+      toDOM: (node: Node) => {
+        const { id, kind, indent } = node.attrs as BlockAttrs;
+        const attrs: Record<string, string> = { class: "block block-table", "data-kind": JSON.stringify(kind), "data-indent": String(indent) };
+        if (id) attrs["data-block-id"] = id;
+        return ["table", attrs, ["tbody", 0]];
+      },
+      parseDOM: [{ tag: "table", priority: 60, getAttrs: tableAttrs }],
+    },
+    table_row: {
+      content: "table_cell+",
+      toDOM: () => ["tr", 0],
+      parseDOM: [{ tag: "tr" }],
+    },
+    table_cell: {
+      content: "inline*",
+      marks: "_",
+      isolating: true,
+      whitespace: "pre",
+      toDOM: () => ["td", 0],
+      parseDOM: [
+        { tag: "td" },
+        { tag: "th" },
+        // What other apps put inside a cell (paragraphs, lists, a sheet's divs) is the cell's text.
+        { tag: "p, div, h1, h2, h3, h4, h5, h6, li, ul, ol, blockquote, pre, [data-kind]", context: "table_cell/", skip: true, priority: 80 },
       ],
     },
     text: { group: "inline" },
@@ -172,6 +221,9 @@ export const schema = new Schema({
 });
 
 export const blockType = schema.nodes.block!;
+export const tableType = schema.nodes.table!;
+export const rowType = schema.nodes.table_row!;
+export const cellType = schema.nodes.table_cell!;
 
 /**
  * For pasted HTML. Blocks keep their line breaks, but HTML from elsewhere wraps its source lines
@@ -182,6 +234,7 @@ const isTag = (rule: ParseRule): rule is TagParseRule => "tag" in rule && typeof
 export const clipboardParser = new DOMParser(
   schema,
   DOMParser.fromSchema(schema).rules.map((rule): ParseRule => {
+    if (isTag(rule) && rule.node === "table_cell" && !rule.skip) return { ...rule, preserveWhitespace: false };
     if (!isTag(rule) || rule.node !== "block" || rule.tag === "pre") return rule;
     return { ...rule, preserveWhitespace: rule.tag === "[data-kind]" ? ("full" as const) : false };
   }),

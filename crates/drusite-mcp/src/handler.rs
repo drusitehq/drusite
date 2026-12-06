@@ -23,7 +23,10 @@ const INSTRUCTIONS: &str = "Drusite holds the person's notes: pages in a tree, d
     Find pages with search or list_pages, and read them with read_page (Markdown; each block \
     ends with its ID), query_database or read_canvas. To change part of a page, prefer \
     append_to_page, insert_blocks, replace_blocks or replace_section over sending the whole page \
-    back with update_page. A page's title, place, icon, cover, description and properties each \
+    back with update_page. Page content is Markdown: headings, lists, to-dos, quotes, \
+    Obsidian callouts (`> [!tip]`) and toggles (`> [!toggle]-`), fenced code, dividers, and \
+    tables as GFM pipe tables, whose cells hold inline Markdown (bold, italic, code, links, \
+    mentions). A page's title, place, icon, cover, description and properties each \
     have a tool of their own, as do a database's rows, properties and views. Nothing you do \
     deletes a page for good: delete_page and delete_row move pages to the trash, and the person \
     can undo any change you make.";

@@ -207,13 +207,24 @@ fn kind() -> impl Strategy<Value = BlockKind> {
         1 => ("[0-9a-f]{64}", "[a-zA-Z0-9 ._-]{1,12}\\.png").prop_map(|(blob, name)| {
             BlockKind::Attachment { blob, name, mime: String::new(), size: 0, sealed: None }
         }),
+        2 => (any::<bool>(), any::<bool>()).prop_map(|(header_row, header_column)| {
+            BlockKind::Table { header_row, header_column }
+        }),
     ]
 }
 
+/// A table's cells: one to four rows of one to four cells, each any text a block can hold.
+fn table() -> impl Strategy<Value = Vec<Span>> {
+    (1usize..=4, 1usize..=4)
+        .prop_flat_map(|(r, c)| prop::collection::vec(prop::collection::vec(spans(), c), r))
+        .prop_map(|rows| drusite_model::table::spans(&rows))
+}
+
 fn block() -> impl Strategy<Value = Block> {
-    (any::<u128>(), kind(), spans(), 0u8..4, text(true)).prop_map(
-        |(id, kind, spans, indent, code)| {
+    (any::<u128>(), kind(), spans(), 0u8..4, text(true), table()).prop_map(
+        |(id, kind, spans, indent, code, cells)| {
             let spans = match &kind {
+                BlockKind::Table { .. } => cells,
                 // What a page holds for these: code as one plain run, no text at all, or a plain
                 // one-line caption.
                 BlockKind::Code { .. } => {
@@ -397,7 +408,7 @@ fn hand_written_obsidian_reads() {
             "todo",
             "numbered",
             "paragraph",
-            "code",
+            "table",
             "paragraph"
         ]
     );
@@ -420,14 +431,15 @@ fn hand_written_obsidian_reads() {
     assert!(b[5].spans[0].marks.strikethrough);
     // An embed Files doesn't know stays a link.
     assert_eq!(b[7].spans[0].marks.link.as_deref(), Some("diagram.png"));
+    // A table, its alignment row dropped.
     assert_eq!(
         b[8].kind,
-        BlockKind::Code {
-            language: "table".into(),
-            wrap: false,
+        BlockKind::Table {
+            header_row: true,
+            header_column: false,
         }
     );
-    assert!(b[8].text().starts_with("| a | b |"));
+    assert_eq!(drusite_model::table::readable(&b[8].text()), "a | b\n1 | 2");
     assert_eq!(b[9].id, None);
     assert_eq!(b[9].text(), "Text ending in an escaped ^ref1");
 }
@@ -488,4 +500,69 @@ fn subpages_are_embeds_and_mentions_are_titled_links() {
     );
     assert_eq!(embeds.blocks[0].kind, BlockKind::Page { page: lab });
     assert_eq!(embeds.blocks[1].kind, BlockKind::Paragraph);
+}
+
+#[test]
+fn pipe_tables_keep_their_cells_formatting() {
+    let gateway = drusite_model::PageId::from_uuid(Uuid::from_u128(2));
+    let md = format!(
+        "| Key | For |\n|---|---|\n| `ALPHA_TOKEN` | database URL |\n| `BETA_TOKEN` | search, through [Gateway](<drusite:page/{gateway}> \"mention\") |\n| **bold** and *it* | a \\| pipe<br>two lines |\n"
+    );
+    let page = read(&md, &Files);
+    assert_eq!(page.blocks.len(), 1);
+    let t = &page.blocks[0];
+    assert_eq!(
+        t.kind,
+        BlockKind::Table {
+            header_row: true,
+            header_column: false
+        }
+    );
+    let rows = drusite_model::table::rows(&t.spans);
+    assert_eq!(rows.len(), 4);
+    assert!(rows.iter().all(|r| r.len() == 2));
+    assert_eq!(rows[1][0][0].text, "ALPHA_TOKEN");
+    assert!(rows[1][0][0].marks.code);
+    let mention = rows[2][1].last().unwrap();
+    assert_eq!(mention.text, drusite_model::MENTION_STR);
+    assert_eq!(
+        mention.marks.link.as_deref(),
+        Some(format!("drusite:page/{gateway}").as_str())
+    );
+    assert!(rows[3][0][0].marks.bold);
+    let last: String = rows[3][1].iter().map(|s| s.text.as_str()).collect();
+    assert_eq!(last, "a | pipe\ntwo lines");
+
+    // Written back with its ID, and read again the same.
+    let id = BlockId::from_uuid(Uuid::from_u128(7));
+    let block = Block {
+        id,
+        kind: BlockKind::Table {
+            header_row: false,
+            header_column: true,
+        },
+        indent: 1,
+        spans: t.spans.clone(),
+    };
+    let parent = Block {
+        id: BlockId::from_uuid(Uuid::from_u128(8)),
+        kind: BlockKind::Bulleted,
+        indent: 0,
+        spans: vec![Span::plain("Keys")],
+    };
+    let out = write(&Frontmatter::default(), &[parent, block.clone()], &Files);
+    assert!(
+        out.contains("<!-- table no-header-row header-column -->"),
+        "{out}"
+    );
+    assert!(out.contains("  | `ALPHA_TOKEN` | database URL |"), "{out}");
+    let back = read(&out, &Files);
+    assert_eq!(back.blocks.len(), 2, "{out}");
+    assert_eq!(back.blocks[1].id, Some(BlockRef::Block(id)));
+    assert_eq!(back.blocks[1].kind, block.kind);
+    assert_eq!(back.blocks[1].indent, 1);
+    assert_eq!(
+        normalise_spans(&back.blocks[1].spans),
+        normalise_spans(&block.spans)
+    );
 }

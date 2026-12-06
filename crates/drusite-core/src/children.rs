@@ -116,7 +116,13 @@ impl Core {
             .take(PEEK_BLOCKS)
             .map(|b| {
                 let text = b.text_with(|p| self.mention_title(p));
+                // A table's preview is its text, cells and rows apart.
+                let kind = match b.kind {
+                    BlockKind::Table { .. } => BlockKind::Paragraph,
+                    ref k => k.clone(),
+                };
                 drusite_model::Block {
+                    kind,
                     spans: if text.is_empty() {
                         Vec::new()
                     } else {
@@ -147,7 +153,9 @@ impl Core {
         if head.kind.is_textless()
             || matches!(
                 head.kind,
-                BlockKind::Attachment { .. } | BlockKind::CanvasText { .. }
+                BlockKind::Attachment { .. }
+                    | BlockKind::CanvasText { .. }
+                    | BlockKind::Table { .. }
             )
         {
             return Err(ApiError::new(

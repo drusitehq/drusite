@@ -187,6 +187,27 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
         BlockKind::CanvasText { .. } if text.is_empty() => (vec![format!("<!-- ^{id} -->")], None),
         BlockKind::CanvasText { .. } => (vec![with_id("")], None),
         BlockKind::Divider => (id_line(vec!["---".to_owned()]), None),
+        // A table: a GFM pipe table, the first row its header. GFM tables always have one, so a
+        // table without a header row, or with a header column, says so in a comment before it.
+        BlockKind::Table {
+            header_row,
+            header_column,
+        } => {
+            let mut v = Vec::new();
+            if ids && (!*header_row || *header_column) {
+                let mut flags = String::from("<!-- table");
+                if !*header_row {
+                    flags.push_str(" no-header-row");
+                }
+                if *header_column {
+                    flags.push_str(" header-column");
+                }
+                flags.push_str(" -->");
+                v.push(flags);
+            }
+            v.extend(table_lines(&b.spans, r));
+            (id_line(v), None)
+        }
         // Another page: an embed of it, as Obsidian embeds a note (a plain link where IDs are
         // left out, for a file that's only read).
         BlockKind::Page { page } => {
@@ -214,6 +235,27 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
             )
         }
     }
+}
+
+/// A table's rows as GFM: `| a | b |`, with the delimiter row after the first.
+pub(crate) fn table_lines(spans: &[Span], r: &dyn Resolver) -> Vec<String> {
+    let rows = drusite_model::table::rows(spans);
+    let mut out = Vec::with_capacity(rows.len() + 1);
+    for (i, row) in rows.iter().enumerate() {
+        let cells: Vec<String> = row.iter().map(|c| table_cell(c, r)).collect();
+        out.push(format!("| {} |", cells.join(" | ")));
+        if i == 0 {
+            out.push(format!("|{}", " --- |".repeat(row.len())));
+        }
+    }
+    out
+}
+
+/// One cell's text as inline Markdown. A table's rows are split at its pipes before anything
+/// else is read, and a backslash before a pipe is taken off there, wherever it is: in code, in a
+/// link's address, or before a pipe already escaped as text. So every pipe gets one.
+fn table_cell(spans: &[Span], r: &dyn Resolver) -> String {
+    block_text(spans, r).replace('|', "\\|")
 }
 
 /// A page's title as written: "Untitled" for none.

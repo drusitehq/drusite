@@ -118,6 +118,13 @@ pub(crate) fn write_kind(map: &LoroMap, kind: &BlockKind) -> LoroResult<()> {
         }
         BlockKind::CanvasText { shape } => map.insert("shape", shape.to_string()),
         BlockKind::Page { page } => map.insert("page", page.to_string()),
+        BlockKind::Table {
+            header_row,
+            header_column,
+        } => {
+            map.insert("headerRow", *header_row)?;
+            map.insert("headerColumn", *header_column)
+        }
         BlockKind::Paragraph
         | BlockKind::Bulleted
         | BlockKind::Numbered
@@ -193,6 +200,10 @@ pub(crate) fn read_kind(map: Option<&LoroMap>) -> BlockKind {
         Some("page") => match get_str(map, "page").and_then(|p| p.parse().ok()) {
             Some(page) => BlockKind::Page { page },
             None => BlockKind::Paragraph,
+        },
+        Some("table") => BlockKind::Table {
+            header_row: get_bool(map, "headerRow"),
+            header_column: get_bool(map, "headerColumn"),
         },
         _ => BlockKind::Paragraph,
     }

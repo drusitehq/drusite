@@ -3,14 +3,16 @@
 // Markdown in the editor: the inline shortcuts typed as you go (`**bold**`, `` `code` ``,
 // `[text](url)`, …) and plain-text Markdown pasted from elsewhere. Block shortcuts typed at the
 // start of a line (`# `, `- `, …) are in `commands.ts`. Nothing here adds to the schema: what has
-// no mark or block kind (highlight, tables) stays as the text that was typed.
+// no mark or block kind (highlight, footnotes) stays as the text that was typed. A pasted pipe
+// table is a table (`table.ts`).
 
 import { InputRule } from "prosemirror-inputrules";
 import { Fragment, type Mark, type MarkType, type Node, type ResolvedPos, Slice } from "prosemirror-model";
 
 import type { BlockKind } from "../core/types";
-import { attrsOf } from "./convert";
-import { MAX_INDENT, blockType, schema } from "./schema";
+import { attrsOf, tableNode } from "./convert";
+import { type BlockAttrs, MAX_INDENT, MENTION, blockType, schema } from "./schema";
+import { isDelimiterRow, splitRow } from "./table";
 
 const marks = schema.marks;
 
@@ -139,8 +141,14 @@ const INLINE: { re: RegExp; apply: (m: RegExpExecArray, outer: readonly Mark[]) 
   { re: /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/, apply: (m, outer) => [{ text: m[2]!.replace(/^ (.*) $/, "$1"), marks: add(outer, marks.code!) }] },
   { re: /\\([\\`*_{}[\]()#+\-.!~|>])/, apply: (m, outer) => [{ text: m[1]!, marks: outer }] },
   {
-    re: /(?<!!)\[([^\]\n]+)\]\(([^()\s]+)(?:\s+"[^"]*")?\)/,
-    apply: (m, outer) => spans(m[1]!, add(outer, marks.link!.create({ href: m[2]! }))),
+    // `[text](url)`, `[text](<url with spaces>)`, `[text](url "title")`; a link titled
+    // `mention` to a page is a mention of it, as Drusite writes them.
+    re: /(?<!!)\[([^\]\n]+)\]\((<[^>\n]*>|[^()\s]+)(?:\s+"([^"]*)")?\)/,
+    apply: (m, outer) => {
+      const href = m[2]!.replace(/^<(.*)>$/, "$1");
+      if (m[3] === "mention" && /^drusite:page\/[\w-]+$/.test(href)) return [{ text: MENTION, marks: add(outer, marks.link!.create({ href })) }];
+      return spans(m[1]!, add(outer, marks.link!.create({ href })));
+    },
   },
   { re: /<(https?:\/\/[^\s<>]+|mailto:[^\s<>]+)>/, apply: (m, outer) => [{ text: m[1]!.replace(/^mailto:/, ""), marks: add(outer, marks.link!.create({ href: m[1]! })) }] },
   { re: new RegExp(`(?<![\\w*\\\\])\\*\\*\\*${TEXT("*")}\\*\\*\\*(?![\\w*])`), apply: (m, o) => spans(m[1]!, add(add(o, marks.bold!), marks.italic!)) },
@@ -190,7 +198,50 @@ function spans(text: string, outer: readonly Mark[] = []): Span[] {
 function inlineNodes(text: string): Node[] {
   return spans(text)
     .filter((s) => s.text.length > 0)
-    .map((s) => schema.text(s.text, s.marks));
+    .map((s) => {
+      const link = s.marks.find((m) => m.type === marks.link);
+      if (s.text === MENTION && link) {
+        const page = String(link.attrs.href).slice("drusite:page/".length);
+        return schema.nodes.mention!.create({ page }, null, s.marks.filter((m) => m !== link && m.type !== marks.code));
+      }
+      return schema.text(s.text, s.marks);
+    });
+}
+
+/** A pipe table's cell: inline Markdown, `<br>` a line break. */
+function cellNodes(text: string): Node[] {
+  return text
+    .split(/<br\s*\/?>/i)
+    .flatMap((line, i) => (i > 0 ? [schema.text("\n"), ...inlineNodes(line)] : inlineNodes(line)))
+    .filter((n) => !n.isText || n.text !== "");
+}
+
+/** A table from text that's a pipe table and nothing else, as a code block may hold one. */
+export function tableFromMarkdown(text: string, attrs: Partial<BlockAttrs> = {}): Node | null {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n").filter((l) => l.trim() !== "");
+  const found = lines.length ? pipeTableAt(lines, 0) : null;
+  if (!found || found.end !== lines.length - 1) return null;
+  return found.node.type.create({ ...found.node.attrs, ...attrs }, found.node.content);
+}
+
+/** The pipe table starting at line `i` (its header row, then the delimiter row): its node and its last line. */
+function pipeTableAt(lines: string[], i: number): { node: Node; end: number } | null {
+  const head = lines[i]!;
+  if (!head.includes("|") || i + 1 >= lines.length || !isDelimiterRow(lines[i + 1]!)) return null;
+  const first = splitRow(head);
+  if (!first) return null;
+  const rows = [first];
+  let j = i + 2;
+  for (; j < lines.length; j++) {
+    const row = lines[j]!.trim() ? splitRow(lines[j]!) : null;
+    if (!row) break;
+    rows.push(row);
+  }
+  const node = tableNode(
+    { id: null, kind: { type: "table", headerRow: true, headerColumn: false }, indent: 0 },
+    rows.map((r) => r.map(cellNodes)),
+  );
+  return { node, end: j - 1 };
 }
 
 function block(kind: BlockKind, indent: number, content: Node[] | Fragment): Node {
@@ -225,12 +276,24 @@ export function parseMarkdown(text: string): Node[] {
     if (fence) {
       const body: string[] = [];
       let j = i + 1;
-      const close = new RegExp(`^\\s*${fence[1]![0] === "`" ? "`" : "~"}{${fence[1]!.length},}\\s*$`);
-      while (j < lines.length && !close.test(lines[j]!)) body.push(lines[j++]!);
+      // Closed by a line of the same mark, at least as long.
+      const mark = fence[1]![0]!;
+      const closes = (l: string) => {
+        const t = l.trim();
+        return t.length >= fence[1]!.length && [...t].every((c) => c === mark);
+      };
+      while (j < lines.length && !closes(lines[j]!)) body.push(lines[j++]!);
       const lang = reservedLanguage(fence[2]!) ? "" : fence[2]!;
       const code = body.join("\n");
       out.push(block({ type: "code", language: lang }, 0, code ? [schema.text(code)] : []));
       i = j;
+      levels.length = 0;
+      continue;
+    }
+    const table = pipeTableAt(lines, i);
+    if (table) {
+      out.push(table.node);
+      i = table.end;
       levels.length = 0;
       continue;
     }

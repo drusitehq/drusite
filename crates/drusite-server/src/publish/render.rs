@@ -331,6 +331,32 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
             out.push_str("<hr>");
             nested(out, &n.children, links, depth);
         }
+        // A table scrolls sideways on a narrow screen rather than squeezing its columns.
+        BlockKind::Table {
+            header_row,
+            header_column,
+        } => {
+            out.push_str(
+                "<div class=\"table\" role=\"region\" aria-label=\"Table\" tabindex=\"0\"><table>",
+            );
+            for (r, row) in drusite_model::table::rows(&b.spans).iter().enumerate() {
+                let head = r == 0 && *header_row;
+                out.push_str(if head { "<thead><tr>" } else { "<tr>" });
+                for (c, cell) in row.iter().enumerate() {
+                    let th = head || (c == 0 && *header_column);
+                    out.push_str(match (th, head) {
+                        (true, true) => "<th scope=\"col\">",
+                        (true, false) => "<th scope=\"row\">",
+                        _ => "<td>",
+                    });
+                    inline(out, cell, links);
+                    out.push_str(if th { "</th>" } else { "</td>" });
+                }
+                out.push_str(if head { "</tr></thead>" } else { "</tr>" });
+            }
+            out.push_str("</table></div>");
+            nested(out, &n.children, links, depth);
+        }
         BlockKind::Callout { icon } => {
             out.push_str("<aside class=\"callout\" role=\"note\">");
             let icon = icon.trim();
@@ -584,7 +610,7 @@ fn description(blocks: &[Block]) -> String {
         ) {
             continue;
         }
-        let t = b.text().replace(drusite_model::MENTION, "");
+        let t = b.plain_text();
         let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
         if t.is_empty() {
             continue;

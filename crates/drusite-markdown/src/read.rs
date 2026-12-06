@@ -14,8 +14,9 @@ use crate::{BlockRef, MdBlock, MdPage, Resolver};
 
 /// Reads a Markdown file: its frontmatter and its blocks.
 ///
-/// Anything a page can't hold stays as text: tables become a code block of their Markdown
-/// (language `table`), footnotes and `==highlights==` stay as typed, headings below level 3
+/// A GFM pipe table is a table block, its first row the header (`<!-- table no-header-row
+/// header-column -->` before it says otherwise). Anything a page can't hold stays as text:
+/// a table's column alignment is dropped, footnotes and `==highlights==` stay as typed, headings below level 3
 /// read as level 3, a list's start number is dropped, and a callout's fold state is dropped
 /// (except `[!toggle]`, which is a toggle).
 pub fn read(file: &str, r: &dyn Resolver) -> MdPage {
@@ -51,6 +52,12 @@ struct Extra {
     comment_id: Option<BlockRef>,
 }
 
+struct TableRead {
+    block: usize,
+    rows: usize,
+    cells: usize,
+}
+
 struct Reader<'a> {
     src: &'a str,
     r: &'a dyn Resolver,
@@ -69,8 +76,10 @@ struct Reader<'a> {
     skip_until: usize,
     /// Inside a code block (text is taken as it is).
     in_code: bool,
-    /// Inside a table: everything is skipped until it ends.
-    in_table: bool,
+    /// Inside a table: the table block, and how many rows and cells it has so far.
+    table: Option<TableRead>,
+    /// What `<!-- table … -->` said about the next table: header row, header column.
+    pending_table: Option<(bool, bool)>,
     /// An image being read: where it points, whether it's a wikilink, its alt text so far.
     image: Option<(String, bool, bool, String)>,
     html: Option<String>,
@@ -97,7 +106,8 @@ pub(crate) fn read_body(md: &str, r: &dyn Resolver) -> Vec<MdBlock> {
         pending_indent: None,
         skip_until: 0,
         in_code: false,
-        in_table: false,
+        table: None,
+        pending_table: None,
         image: None,
         html: None,
         mention: None,
@@ -204,12 +214,6 @@ impl Reader<'_> {
 
     #[allow(clippy::too_many_lines)]
     fn event(&mut self, event: Event<'_>, range: Range<usize>) {
-        if self.in_table {
-            if matches!(event, Event::End(TagEnd::Table)) {
-                self.in_table = false;
-            }
-            return;
-        }
         if let Some(html) = &mut self.html {
             match event {
                 Event::Html(t) => html.push_str(&t),
@@ -344,14 +348,52 @@ impl Reader<'_> {
                 self.target = None;
             }
             Event::Start(Tag::Table(_)) => {
-                let table = self.table_source(range.clone());
-                let at = self.push(BlockKind::Code {
-                    language: "table".into(),
-                    wrap: false,
+                let (header_row, header_column) =
+                    self.pending_table.take().unwrap_or((true, false));
+                let at = self.push(BlockKind::Table {
+                    header_row,
+                    header_column,
                 });
-                self.out[at].spans = vec![Span::plain(table)];
+                self.target = Some(at);
+                self.table = Some(TableRead {
+                    block: at,
+                    rows: 0,
+                    cells: 0,
+                });
+            }
+            Event::Start(Tag::TableHead | Tag::TableRow) => {
+                if let Some(t) = &mut self.table {
+                    if t.rows > 0 {
+                        let at = t.block;
+                        self.out[at]
+                            .spans
+                            .push(Span::plain(drusite_model::table::ROW.to_string()));
+                    }
+                    t.rows += 1;
+                    t.cells = 0;
+                }
+            }
+            Event::Start(Tag::TableCell) => {
+                self.marks.truncate(1);
+                if let Some(t) = &mut self.table {
+                    if t.cells > 0 {
+                        let at = t.block;
+                        self.out[at]
+                            .spans
+                            .push(Span::plain(drusite_model::table::CELL.to_string()));
+                    }
+                    t.cells += 1;
+                    self.target = Some(t.block);
+                }
+            }
+            Event::End(TagEnd::Table) => {
+                if let Some(t) = self.table.take() {
+                    // Spans merged the way the rest of a page's are.
+                    let spans = std::mem::take(&mut self.out[t.block].spans);
+                    self.out[t.block].spans =
+                        drusite_model::table::spans(&drusite_model::table::rows(&spans));
+                }
                 self.target = None;
-                self.in_table = true;
             }
             Event::Start(Tag::HtmlBlock) => self.html = Some(String::new()),
             Event::Start(Tag::Strong) => self.push_marks(|m| m.bold = true),
@@ -553,27 +595,6 @@ impl Reader<'_> {
         (BlockKind::Callout { icon }, end)
     }
 
-    /// A table's Markdown, without the quote markers or indentation it sits in.
-    fn table_source(&self, range: Range<usize>) -> String {
-        let quotes = self
-            .containers
-            .iter()
-            .filter(|c| c.holder == Holder::Quote)
-            .count();
-        let src = self.src[range].trim_end();
-        src.lines()
-            .map(|line| {
-                let mut l = line;
-                for _ in 0..quotes {
-                    let t = l.trim_start();
-                    l = t.strip_prefix('>').unwrap_or(t);
-                }
-                l.trim()
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
     /// An HTML block: `<!-- ^id -->` is an empty paragraph, `<!-- indent N -->` sets the
     /// next top-level block's indent; anything else is text.
     fn html_block(&mut self, html: &str, range: Range<usize>) {
@@ -585,11 +606,18 @@ impl Reader<'_> {
         {
             let mut id = None;
             let mut indent = None;
+            let mut table = None;
             let mut words = inner.split_whitespace().peekable();
             let mut ours = true;
             while let Some(w) = words.next() {
                 if w == "indent" {
                     indent = words.next().and_then(|n| n.parse::<u8>().ok());
+                } else if w == "table" {
+                    table = Some((true, false));
+                } else if let (Some(t), "no-header-row") = (&mut table, w) {
+                    t.0 = false;
+                } else if let (Some(t), "header-column") = (&mut table, w) {
+                    t.1 = true;
                 } else if let Some(r) = w.strip_prefix('^').and_then(block_ref) {
                     id = Some(r);
                 } else {
@@ -602,7 +630,10 @@ impl Reader<'_> {
                 {
                     self.pending_indent = Some(n.min(MAX_INDENT));
                 }
-                if id.is_some() || indent.is_none() {
+                if table.is_some() {
+                    self.pending_table = table;
+                }
+                if id.is_some() || (indent.is_none() && table.is_none()) {
                     let at = self.push(BlockKind::Paragraph);
                     self.extra[at].comment_id = id;
                 }
@@ -634,6 +665,7 @@ impl Reader<'_> {
                     | BlockKind::Canvas { .. }
                     | BlockKind::Page { .. }
                     | BlockKind::Divider
+                    | BlockKind::Table { .. }
             );
             if holds_text {
                 b.id = take_ref(&mut b.spans, src, extra.tail);
@@ -652,6 +684,7 @@ impl Reader<'_> {
                         | BlockKind::Database { .. }
                         | BlockKind::Canvas { .. }
                         | BlockKind::Divider
+                        | BlockKind::Table { .. }
                 )
             {
                 prev.id = b.id;

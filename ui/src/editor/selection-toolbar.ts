@@ -23,6 +23,7 @@ import { setKind } from "./commands";
 import { attrsOf } from "./convert";
 import { editLink, linkEditorOpen } from "./linkedit";
 import { SLASH_ITEMS } from "./slash";
+import { cellAt } from "./table";
 import { schema } from "./schema";
 
 const marks = schema.marks;
@@ -337,6 +338,10 @@ class SelectionToolbar {
     const state = this.view.state;
     if (!formattable(state)) return this.hide();
     const kind = selectedKind(state);
+    // A table's cells hold text; the table doesn't turn into another kind.
+    const inTable = cellAt(state.selection.$from) !== null;
+    this.turn.hidden = inTable;
+    (this.turn.nextElementSibling as HTMLElement | null)?.toggleAttribute("hidden", inTable);
     this.turn.innerHTML = "";
     const label = document.createElement("span");
     label.textContent = kind?.label ?? "Turn into";

@@ -62,6 +62,11 @@ fn doc<'a>(title: &'a str, blocks: &'a [Block], props: &'a [Property]) -> PageDo
 
 const VOID: &[&str] = &["meta", "link", "br", "hr", "img", "input"];
 const TAGS: &[&str] = &[
+    "table",
+    "thead",
+    "tr",
+    "th",
+    "td",
     "html",
     "head",
     "meta",
@@ -109,6 +114,7 @@ const TAGS: &[&str] = &[
     "button",
 ];
 const ATTRS: &[&str] = &[
+    "scope",
     "lang",
     "charset",
     "name",
@@ -697,4 +703,43 @@ fn subpages_and_mentions_show_only_what_is_shared() {
     // The private page's block shows nothing, and no mention character leaks.
     assert_eq!(html.matches("page-block").count(), 1, "{html}");
     assert!(!html.contains(drusite_model::MENTION) && !html.contains(&private.to_string()));
+}
+
+#[test]
+fn a_table_is_a_table_that_scrolls_with_its_headers() {
+    let text = format!(
+        "Key{c}For{r}ALPHA{c}<db>{r}BETA",
+        c = drusite_model::table::CELL,
+        r = drusite_model::table::ROW
+    );
+    let blocks = vec![
+        block(
+            BlockKind::Table {
+                header_row: true,
+                header_column: true,
+            },
+            0,
+            &text,
+        ),
+        block(
+            BlockKind::Table {
+                header_row: false,
+                header_column: false,
+            },
+            0,
+            "alone",
+        ),
+    ];
+    let html = page(&doc("Keys", &blocks, &[]), &none());
+    check(&html);
+    for want in [
+        "<div class=\"table\" role=\"region\" aria-label=\"Table\" tabindex=\"0\"><table><thead><tr><th scope=\"col\">Key</th><th scope=\"col\">For</th></tr></thead>",
+        "<tr><th scope=\"row\">ALPHA</th><td>&lt;db&gt;</td></tr>",
+        // A row a cell short is padded.
+        "<tr><th scope=\"row\">BETA</th><td></td></tr></table></div>",
+        "<table><tr><td>alone</td></tr></table>",
+    ] {
+        assert!(html.contains(want), "missing {want} in {html}");
+    }
+    assert!(!html.contains('\u{1f}'), "{html}");
 }

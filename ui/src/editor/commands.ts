@@ -535,7 +535,8 @@ export function markdownShortcuts(): Plugin {
       pattern,
       (state, match, start, end) => {
         const $start = state.doc.resolve(start);
-        if ($start.parentOffset !== 0 || inCodeBlock($start)) return null;
+        // A table's cell is text, never a block of its own.
+        if ($start.parentOffset !== 0 || $start.depth !== 1 || inCodeBlock($start)) return null;
         const k = kind(match);
         if (!k) return null;
         const tr = state.tr.delete(start, end);
@@ -559,7 +560,7 @@ export function markdownShortcuts(): Plugin {
         (state, _match, start, end) => {
           // A divider holds no text you can see, so the cursor goes on to a new line below it.
           const $start = state.doc.resolve(start);
-          if ($start.parentOffset !== 0 || inCodeBlock($start)) return null;
+          if ($start.parentOffset !== 0 || $start.depth !== 1 || inCodeBlock($start)) return null;
           return makeDivider(state.tr.delete(start, end), $start.before(1));
         },
         { inCodeMark: false },
@@ -568,7 +569,7 @@ export function markdownShortcuts(): Plugin {
       // `/filter` and a space makes a filter block, with a paragraph after it to carry on in.
       new InputRule(/^\/filter\s$/, (state, _match, start, end) => {
         const $start = state.doc.resolve(start);
-        if ($start.parentOffset !== 0 || $start.parent.content.size !== end - start) return null;
+        if ($start.parentOffset !== 0 || $start.depth !== 1 || $start.parent.content.size !== end - start) return null;
         const pos = $start.before(1);
         const block = state.doc.nodeAt(pos)!;
         const tr = state.tr.delete(start, end);
@@ -581,7 +582,7 @@ export function markdownShortcuts(): Plugin {
       // `/file` and a space opens the file picker; what's chosen goes on the page.
       new InputRule(/^\/file\s$/, (state, _match, start, end) => {
         const $start = state.doc.resolve(start);
-        if ($start.parentOffset !== 0 || $start.parent.content.size !== end - start) return null;
+        if ($start.parentOffset !== 0 || $start.depth !== 1 || $start.parent.content.size !== end - start) return null;
         return state.tr.delete(start, end).setMeta(PICK_FILES, true);
       }, { undoable: false }),
     ],

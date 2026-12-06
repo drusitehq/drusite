@@ -21,12 +21,15 @@
 //! - **A block showing another page** (a subpage, or a link to a page) is an embed of that page,
 //!   `![Title](page)`, as Obsidian embeds a note. **A mention** of a page is a link titled
 //!   `mention`, `[Title](page "mention")`: it reads back as the mention, whatever the text says.
+//! - **A table** is a GFM pipe table, its first row the header; `<!-- table no-header-row
+//!   header-column -->` before it says when that isn't so. Every `|` in a cell is escaped, code
+//!   and link addresses included, as GFM splits rows before reading them.
 //! - **Page facts** go in YAML frontmatter: the page's properties by name, and `drusite-id`,
 //!   `drusite-kind` and `drusite-title` (when the file name can't carry the title).
 //!
 //! Hand-written Markdown is a bigger language than a page. Reading it keeps everything as text
-//! somewhere; what has no block of its own (tables, footnotes, headings below level 3) is
-//! flattened, as listed on [`read`].
+//! somewhere; what has no block of its own (footnotes, headings below level 3, a table's
+//! column alignment) is flattened, as listed on [`read`].
 
 mod front;
 mod ids;

@@ -234,7 +234,8 @@
   pointer-events: auto;
 }
 
-.code-lang {
+.code-lang,
+.code-to-table {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -256,6 +257,8 @@
 
 .code-lang:hover,
 .code-lang:focus-visible,
+.code-to-table:hover,
+.code-to-table:focus-visible,
 .code-lang[aria-expanded="true"],
 .code-tool:focus-visible {
   background: var(--bg-hover);
@@ -273,6 +276,7 @@
   }
 
   .code-lang,
+  .code-to-table,
   .code-tool {
     height: 36px;
   }
@@ -283,7 +287,8 @@
 }
 
 .code-lang-menu,
-.code-more-menu {
+.code-more-menu,
+.tbl-menu {
   min-width: 200px;
   animation: fade-in var(--dur-fast) var(--ease-out);
 }
@@ -305,7 +310,8 @@
 }
 
 .code-lang-menu .menu-item,
-.code-more-menu .menu-item {
+.code-more-menu .menu-item,
+.tbl-menu .menu-item {
   border: 0;
   background: none;
   font: inherit;
@@ -313,18 +319,21 @@
 
 /* One row highlighted (lib/ui/menu-rows.ts): under the mouse, or moved to with the arrow keys. */
 .code-lang-menu .menu-item.active,
-.code-more-menu .menu-item.active {
+.code-more-menu .menu-item.active,
+.tbl-menu .menu-item.active {
   background: var(--bg-hover);
   outline: none;
 }
 
 .code-lang-menu .menu-item:focus-visible,
-.code-more-menu .menu-item:focus-visible {
+.code-more-menu .menu-item:focus-visible,
+.tbl-menu .menu-item:focus-visible {
   outline: none;
 }
 
 .code-lang-menu .menu-item.danger.active,
-.code-more-menu .menu-item.danger.active {
+.code-more-menu .menu-item.danger.active,
+.tbl-menu .menu-item.danger.active {
   background: var(--danger-soft, var(--bg-hover));
 }
 
@@ -1016,4 +1025,181 @@
 .code-toolbar:has([aria-expanded="true"]) {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* ---- Tables (editor/table.ts), as Notion's simple table ---- */
+/* The scroller reaches into the page's margin on the left, for the row's handle, and keeps room
+   above for the column's handle and around for the add bars. A table wider than the page scrolls
+   sideways: columns never squeeze below 120px. */
+.editor .block-table {
+  padding: 0;
+  white-space: normal;
+}
+
+.tbl-scroll {
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin-left: -16px;
+  padding: 18px 28px 24px 16px;
+  overscroll-behavior-x: contain;
+}
+
+.tbl-grid {
+  border-collapse: collapse;
+  font-size: var(--text-md, 16px);
+  line-height: 1.5;
+}
+
+.tbl-grid td {
+  min-width: 120px;
+  max-width: 480px;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  vertical-align: top;
+  white-space: pre-wrap;
+  /* A word breaks only when it's wider than a whole column; columns widen for words first. */
+  overflow-wrap: break-word;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.block-table.header-row tr:first-child > td,
+.block-table.header-column td:first-child {
+  background: var(--bg-subtle);
+  font-weight: var(--weight-semibold);
+}
+
+/* The cell being typed in, and the row or column whose menu is open. */
+.editor:focus td.cell-current {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.tbl-grid td.cell-picked,
+.block-table.header-row tr:first-child > td.cell-picked,
+.block-table.header-column td.cell-picked:first-child {
+  background: var(--accent-soft);
+}
+
+.tbl-handle,
+.tbl-add {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  color: var(--text-3);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tbl-handle {
+  border-radius: var(--radius-xs, 4px);
+  background: var(--bg-elevated);
+  box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-sm, 0 1px 2px rgb(0 0 0 / 0.12));
+}
+
+.tbl-handle[hidden] {
+  display: none;
+}
+
+.tbl-row-handle {
+  top: 0;
+  left: 0;
+  width: 14px;
+  height: 22px;
+}
+
+.tbl-col-handle {
+  top: 0;
+  left: 0;
+  width: 22px;
+  height: 14px;
+}
+
+.tbl-add {
+  border-radius: var(--radius-xs, 4px);
+  background: var(--bg-hover);
+}
+
+.tbl-add-row {
+  height: 18px;
+}
+
+.tbl-add-col {
+  width: 18px;
+}
+
+/* Only where there's hover: a touch screen keeps :hover on what was tapped last. */
+@media (hover: hover) {
+  .tbl-handle:hover,
+  .tbl-add:hover {
+    color: var(--text);
+    background: var(--accent-soft);
+  }
+}
+
+.tbl-handle[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--accent-soft);
+}
+
+/* With a mouse, on hover; with the keyboard, once focused (Alt+F10). */
+.block-table.tbl-hover .tbl-handle,
+.block-table.tbl-hover .tbl-add,
+.tbl-handle:focus-visible,
+.tbl-handle[aria-expanded="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.tbl-handle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.tbl-menu .rotate-left {
+  transform: rotate(-90deg);
+}
+
+/* A touch screen has no hover: the handles and bars are there while the cursor is in the table,
+   and big enough for a finger. */
+@media (hover: none), (pointer: coarse) {
+  .block-table.tbl-current .tbl-handle,
+  .block-table.tbl-current .tbl-add {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .tbl-scroll {
+    padding: 26px 40px 36px 16px;
+  }
+
+  /* In a phone's narrow margin, beside the table. */
+  .tbl-row-handle {
+    width: 14px;
+    height: 40px;
+  }
+
+  .tbl-col-handle {
+    width: 36px;
+    height: 22px;
+  }
+
+  .tbl-add-row {
+    height: 30px;
+  }
+
+  .tbl-add-col {
+    width: 30px;
+  }
+}
+
+.code-to-table[hidden] {
+  display: none;
 }

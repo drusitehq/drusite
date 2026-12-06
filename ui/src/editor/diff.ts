@@ -144,11 +144,27 @@ export function diffBlocks(oldBlocks: readonly Node[], newBlocks: readonly Node[
   return out;
 }
 
-/** One delete and one insert covering what differs between the model's text and the target's. */
+/** A stretch of the old text replaced by some of the new: `[at, at + del)` by `ins`. */
+interface Hunk {
+  at: number;
+  del: number;
+  ins: string;
+}
+
+/**
+ * The edits that turn the model's text into the target's. A table's change can touch many
+ * places at once (a column added is a separator in every row), so its text is compared hunk by
+ * hunk, and the cells in between are left alone; any other block's, as one delete and one insert.
+ */
 function diffText(b: ModelBlock, t: Target, out: LocalEdit[]): void {
   if (b.text === t.text) return;
-  const a = b.text;
-  const c = t.text;
+  const hunks = t.kind.type === "table" ? (tableHunks(b.text, t.text) ?? [oneHunk(b.text, t.text)]) : [oneHunk(b.text, t.text)];
+  // From the last, so the positions of the ones before still hold.
+  for (const h of hunks.reverse()) applyHunk(b, h, out);
+}
+
+/** The one stretch between the common start and the common end. */
+function oneHunk(a: string, c: string): Hunk {
   let pre = 0;
   while (pre < a.length && pre < c.length && a.charCodeAt(pre) === c.charCodeAt(pre)) pre++;
   // Never cut between the halves of a surrogate pair.
@@ -157,13 +173,110 @@ function diffText(b: ModelBlock, t: Target, out: LocalEdit[]): void {
   while (suf < a.length - pre && suf < c.length - pre && a.charCodeAt(a.length - 1 - suf) === c.charCodeAt(c.length - 1 - suf)) suf++;
   if (suf > 0 && suf < a.length - pre && isHigh(a.charCodeAt(a.length - suf - 1))) suf--;
 
-  const del = a.length - pre - suf;
+  return { at: pre, del: a.length - pre - suf, ins: c.slice(pre, c.length - suf) };
+}
+
+/** Past this many differences, a table's change is sent as one stretch. */
+const MAX_HUNKS_COST = 2000;
+
+/**
+ * The hunks between two texts, by a shortest edit script (Myers) over code points, so a
+ * surrogate pair is never cut. Null when they differ too much to be worth it.
+ */
+export function tableHunks(a: string, c: string): Hunk[] | null {
+  const x = [...a];
+  const y = [...c];
+  const n = x.length;
+  const m = y.length;
+  const max = Math.min(n + m, MAX_HUNKS_COST);
+  const off = max + 1;
+  let v = new Int32Array(2 * max + 3);
+  const trace: Int32Array[] = [];
+  let found = false;
+  for (let d = 0; d <= max && !found; d++) {
+    trace.push(v.slice());
+    const next = v.slice();
+    for (let k = -d; k <= d; k += 2) {
+      let i = k === -d || (k !== d && v[off + k - 1]! < v[off + k + 1]!) ? v[off + k + 1]! : v[off + k - 1]! + 1;
+      let j = i - k;
+      while (i < n && j < m && x[i] === y[j]) {
+        i++;
+        j++;
+      }
+      next[off + k] = i;
+      if (i >= n && j >= m) {
+        found = true;
+        break;
+      }
+    }
+    v = next;
+  }
+  if (!found) return null;
+  // Walk back from the end, collecting what's deleted and inserted between matches.
+  const ops: ("=" | "-" | "+")[] = [];
+  let i = n;
+  let j = m;
+  for (let d = trace.length - 1; d > 0; d--) {
+    const pv = trace[d]!;
+    const k = i - j;
+    const prevK = k === -d || (k !== d && pv[off + k - 1]! < pv[off + k + 1]!) ? k + 1 : k - 1;
+    const pi = pv[off + prevK]!;
+    const pj = pi - prevK;
+    while (i > pi && j > pj) {
+      ops.push("=");
+      i--;
+      j--;
+    }
+    if (i === pi) {
+      ops.push("+");
+      j--;
+    } else {
+      ops.push("-");
+      i--;
+    }
+  }
+  while (i > 0 && j > 0) {
+    ops.push("=");
+    i--;
+    j--;
+  }
+  ops.reverse();
+  i = 0;
+  const hunks: Hunk[] = [];
+  let at = 0;
+  let yi = 0;
+  let open: Hunk | null = null;
+  for (const op of ops) {
+    if (op === "=") {
+      if (open) hunks.push(open);
+      open = null;
+      at += x[i]!.length;
+      i++;
+      yi++;
+      continue;
+    }
+    open ??= { at, del: 0, ins: "" };
+    if (op === "-") {
+      open.del += x[i]!.length;
+      at += x[i]!.length;
+      i++;
+    } else {
+      open.ins += y[yi]!;
+      yi++;
+    }
+  }
+  if (open) hunks.push(open);
+  return hunks;
+}
+
+/** One hunk's edits, and what they do to the model. */
+function applyHunk(b: ModelBlock, h: Hunk, out: LocalEdit[]): void {
+  const { at: pre, del, ins } = h;
   if (del > 0) {
     out.push({ edit: { type: "deleteText", block: b.id, pos: pre, len: del } });
-    b.text = a.slice(0, pre) + a.slice(pre + del);
+    b.text = b.text.slice(0, pre) + b.text.slice(pre + del);
     b.marks.splice(pre, del);
   }
-  const ins = c.slice(pre, c.length - suf);
   if (ins.length === 0) return;
   out.push({ edit: { type: "insertText", block: b.id, pos: pre, text: ins } });
 

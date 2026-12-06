@@ -19,11 +19,13 @@ import { clipboardParser } from "./schema";
 import { destroyLinkEditor, normalizeHref, setLink } from "./linkedit";
 import { isWebLink, linkPlugin, linkedPage, openWebLink } from "./links";
 import { pasteMarkdown } from "./markdown";
+import { fitPaste } from "./paste";
 import { autoPairs } from "./pairs";
 import { mentionPicker } from "./mention";
 import { MAKE_SUBPAGE, TURN_INTO_PAGE, makeSubpage, mentionView, pagesPlugin, turnIntoPage } from "./pages";
 import { selectionToolbar } from "./selection-toolbar";
 import { slashMenu } from "./slash";
+import { tablePlugin, tableView } from "./table";
 import { type Materialize, PageSync, idPlugin } from "./sync";
 
 export { PAGE_LINK } from "./links";
@@ -60,6 +62,7 @@ export function createEditor(
       mentionPicker({ client, page: () => (sync.page || null) as PageId | null }),
       links,
       selectionToolbar(),
+      tablePlugin(),
       pagesPlugin({ client, open: openPage, page: () => (sync.page || null) as PageId | null }),
       autoPairs(),
       markdownShortcuts(),
@@ -75,10 +78,12 @@ export function createEditor(
   });
   const view = new EditorView(mount, {
     state,
-    nodeViews: { block: blockView, mention: mentionView },
+    nodeViews: { block: blockView, mention: mentionView, table: tableView },
     clipboardParser,
     // Plain text pasted from elsewhere is read as Markdown.
     clipboardTextParser: (text, $context, plain) => pasteMarkdown(text, $context, plain),
+    // Pasted blocks go into the block where they're pasted, not over it (`paste.ts`).
+    transformPasted: (slice, v) => fitPaste(slice, v.state),
     dispatchTransaction: (tr) => {
       sync.dispatch(tr);
       for (const fn of listeners) fn();

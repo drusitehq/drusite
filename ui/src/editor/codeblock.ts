@@ -26,6 +26,7 @@ import { LANGUAGES, type Language, PLAIN, languageOf, quickGuess } from "./langu
 import { copyText } from "./links";
 import { blockDom, blockType } from "./schema";
 import { openTurnInto } from "./selection-toolbar";
+import { pipeTable, turnIntoTable } from "./table";
 
 type Highlighter = typeof import("./highlight");
 
@@ -145,7 +146,7 @@ export function codeBlocks(): Plugin<CodeState> {
         const { $head } = view.state.selection;
         if ($head.depth < 1 || attrsOf($head.node(1)).kind.type !== "code") return false;
         const dom = view.nodeDOM($head.before(1)) as HTMLElement | null;
-        const first = dom?.querySelector<HTMLButtonElement>(".code-toolbar button");
+        const first = dom?.querySelector<HTMLButtonElement>(".code-toolbar button:not([hidden])");
         if (!first) return false;
         dom!.classList.add("code-focus");
         first.focus();
@@ -167,8 +168,19 @@ function button(icon: IconName, label: string, className = "icon-btn code-tool")
   return b;
 }
 
-/** A popover list under `anchor`, kept on screen; closes on a press outside or Escape. */
-function popover(opener: HTMLElement, className: string, build: (close: () => void) => HTMLElement[], focus?: () => void): HTMLDivElement {
+/**
+ * A popover list under `anchor`, kept on screen; closes on a press outside or Escape. `take`
+ * puts the focus in it; a menu opened by a touch leaves it in the page, so a phone's keyboard
+ * stays up. `align` lines its right edge up with the opener's (end) or its left edge (start).
+ */
+export function popover(
+  opener: HTMLElement,
+  className: string,
+  build: (close: () => void) => HTMLElement[],
+  focus?: () => void,
+  take = true,
+  align: "start" | "end" = "end",
+): HTMLDivElement {
   hideHint();
   const anchor = opener.getBoundingClientRect();
   const box = document.createElement("div");
@@ -197,13 +209,14 @@ function popover(opener: HTMLElement, className: string, build: (close: () => vo
   const below = anchor.bottom + 4;
   const top = below + h > visibleBottom() - 8 && anchor.top - 4 - h > visibleTop() ? anchor.top - 4 - h : below;
   box.style.top = `${Math.max(visibleTop() + 8, Math.min(top, visibleBottom() - 8 - h))}px`;
-  box.style.left = `${Math.max(8, Math.min(anchor.right - box.offsetWidth, window.innerWidth - 8 - box.offsetWidth))}px`;
+  const x = align === "start" ? anchor.left : anchor.right - box.offsetWidth;
+  box.style.left = `${Math.max(8, Math.min(x, window.innerWidth - 8 - box.offsetWidth))}px`;
   document.addEventListener("pointerdown", down, true);
-  (box.querySelector("input, button") as HTMLElement | null)?.focus();
+  if (take) (box.querySelector("input, button") as HTMLElement | null)?.focus();
   return box;
 }
 
-function menuItem(label: string, icon: IconName, run: () => void, extra = ""): HTMLButtonElement {
+export function menuItem(label: string, icon: IconName, run: () => void, extra = ""): HTMLButtonElement {
   const row = document.createElement("button");
   row.type = "button";
   row.className = `menu-item ${extra}`;
@@ -256,7 +269,21 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
   const wrap = button("wrap-text", "Wrap lines");
   const more = button("ellipsis", "More actions");
   more.setAttribute("aria-haspopup", "menu");
-  bar.append(lang, copy, wrap, more);
+  // On a pipe table kept as code (language `table`, as older versions imported one).
+  const toTable = document.createElement("button");
+  toTable.type = "button";
+  toTable.className = "code-to-table";
+  toTable.tabIndex = -1;
+  toTable.innerHTML = iconSvg("grid-3x3", 14);
+  toTable.append("Turn into table");
+  toTable.hidden = true;
+  toTable.addEventListener("click", () => {
+    const pos = getPos();
+    const tr = pos === undefined ? null : turnIntoTable(view.state, pos);
+    if (tr) view.dispatch(tr.scrollIntoView());
+    view.focus();
+  });
+  bar.append(toTable, lang, copy, wrap, more);
   const contentDOM = document.createElement("code");
   dom.append(bar, contentDOM);
   arrowsMove(bar, "button", ["ArrowLeft", "ArrowRight"]);
@@ -294,6 +321,7 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
     lang.replaceChildren(document.createTextNode(label));
     lang.insertAdjacentHTML("beforeend", iconSvg("chevron-down", 13));
     lang.setAttribute("aria-label", `Language: ${label}`);
+    toTable.hidden = kind.language.trim().toLowerCase() !== "table" || !pipeTable(node.textContent);
     wrap.setAttribute("aria-pressed", String(!!kind.wrap));
     wrap.classList.toggle("on", !!kind.wrap);
   };
@@ -380,6 +408,18 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
   more.addEventListener("click", () => {
     const anchor = more.getBoundingClientRect();
     const box = popover(more, "code-more-menu", (close) => {
+      // A pipe table kept as code (as older versions read one): the table it is.
+      const table = pipeTable(node.textContent)
+        ? [
+            menuItem("Turn into table", "grid-3x3", () => {
+              close();
+              const pos = getPos();
+              const tr = pos === undefined ? null : turnIntoTable(view.state, pos);
+              if (tr) view.dispatch(tr.scrollIntoView());
+              view.focus();
+            }),
+          ]
+        : [];
       const turn = menuItem("Turn into", "repeat-2", () => {
         close();
         openTurnInto(anchor, kind, (next) => setKind(next.type === "todo" ? { type: "todo", checked: false } : next), backToText);
@@ -415,7 +455,7 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
         },
         "danger",
       );
-      return [turn, dup, del];
+      return [...table, turn, dup, del];
     });
     const rows = menuRows(box, () => [...box.querySelectorAll<HTMLElement>(".menu-item")], { focusRows: true });
     rows.set(0);
