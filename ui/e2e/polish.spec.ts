@@ -7,7 +7,7 @@
 import { type Locator, type Page, expect, test } from "@playwright/test";
 
 import type { BlockKind } from "../src/core/types";
-import { expectBlocks, makePage, openApp } from "./helpers";
+import { expectBlocks, lineKey, makePage, openApp } from "./helpers";
 
 const C = "\u001f";
 const R = "\u001e";
@@ -410,16 +410,19 @@ test("the caret is the text's height on every line of a block, as in Notion", as
   await expectOn(first);
   expect(second.top - first.top).toBeGreaterThan(20);
   // Right after the break, it's on the new line.
-  await page.keyboard.press("End");
+  await lineKey(page, "end");
   await page.keyboard.press("ArrowRight");
   await expectOn({ ...(await text()), top: second.top });
 
   // At a wrapped line's edge only WebKit knows which line the caret is on: its own shows there.
-  await page.keyboard.press("Meta+ArrowDown");
+  await lineKey(page, "end");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
+  await expect(page.locator(".editor .block").last()).toHaveAttribute("data-kind", '{"type":"paragraph"}');
   await page.keyboard.type("word ".repeat(40));
-  await page.keyboard.press("Meta+ArrowLeft");
+  const lines = await page.locator(".editor .block").last().evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+  expect(lines).toBeGreaterThan(1);
+  await lineKey(page, "start");
   await expect(caret).toBeHidden();
   expect(await page.locator(".editor").evaluate((e) => getComputedStyle(e).caretColor)).not.toBe("rgba(0, 0, 0, 0)");
   await page.keyboard.press("ArrowRight");

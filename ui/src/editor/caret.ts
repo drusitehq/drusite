@@ -36,7 +36,8 @@ export function drawnCaret(): Plugin {
   return new Plugin({
     view(view) {
       const host = view.dom.parentElement;
-      if (!WEBKIT || !host || !matchMedia("(hover: hover) and (pointer: fine)").matches) return {};
+      const pointer = typeof matchMedia === "function" && matchMedia("(hover: hover) and (pointer: fine)").matches;
+      if (!WEBKIT || !host || !pointer || typeof ResizeObserver === "undefined") return {};
       const caret = document.createElement("div");
       caret.className = "drawn-caret";
       caret.setAttribute("aria-hidden", "true");
