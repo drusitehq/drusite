@@ -127,6 +127,9 @@ test("cells are selected as cells: drag, Shift-click, Shift-arrows; cleared, typ
   expect(Math.abs(box.y - from.y)).toBeLessThan(2);
   expect(Math.abs(box.x + box.width - (to.x + to.width))).toBeLessThan(2);
   expect(Math.abs(box.y + box.height - (to.y + to.height))).toBeLessThan(2);
+  // The grid shows through the tint: a selected cell's lines are drawn darker than the table's.
+  const line = (r: number, c: number) => cell(r, c).evaluate((el) => getComputedStyle(el).borderRightColor);
+  expect(await line(0, 0)).not.toBe(await line(2, 2));
 
   // Backspace empties them and keeps them selected; typing replaces them with the text.
   await page.keyboard.press("Backspace");

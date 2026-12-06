@@ -1147,6 +1147,9 @@
 .block-table.header-row tr:first-child > td.cell-selected,
 .block-table.header-column td.cell-selected:first-child {
   background: var(--accent-soft);
+  /* The grid stays readable through the tint: lines a step darker, towards the accent. (With
+     collapsed borders, a line between two selected cells takes this colour.) */
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border-strong));
 }
 
 /* No caret inside selected cells: the editor's own caret colour would win over ProseMirror's. */
