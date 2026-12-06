@@ -338,7 +338,17 @@ fn every_block_kind_survives_a_reload() {
         },
         BlockKind::Divider,
         BlockKind::Callout {
-            icon: "💡".into()
+            icon: "💡".into(),
+            image: None,
+        },
+        // A picture as the icon (from the workspace's icon library).
+        BlockKind::Callout {
+            icon: String::new(),
+            image: Some(drusite_model::PageFile {
+                blob: "ab".repeat(32),
+                mime: "image/png".into(),
+                sealed: None,
+            }),
         },
         BlockKind::Toggle,
     ];

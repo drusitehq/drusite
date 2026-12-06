@@ -14,7 +14,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
-use drusite_model::{BlockKind, PageId, WorkspaceId};
+use drusite_model::{PageId, WorkspaceId};
 use drusite_proto::DocKind as WireKind;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -164,7 +164,7 @@ impl Core {
                 || self.workspace.tree_ids().iter().any(|t| t.as_uuid() == d)
         });
         if entries {
-            for (_, _, file) in crate::attachments::entry_files(&self.workspace) {
+            for (_, file) in crate::attachments::entry_files(&self.workspace) {
                 if file.sealed.is_some() == sealed {
                     out.insert(file.blob);
                 }
@@ -180,12 +180,10 @@ impl Core {
                 },
             };
             for b in blocks {
-                if let BlockKind::Attachment {
-                    blob, sealed: s, ..
-                } = &b.kind
+                if let Some((blob, s)) = crate::attachments::block_file(&b.kind)
                     && s.is_some() == sealed
                 {
-                    out.insert(blob.clone());
+                    out.insert(blob.to_owned());
                 }
             }
         }

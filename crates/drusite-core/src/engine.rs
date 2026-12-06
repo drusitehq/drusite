@@ -511,6 +511,50 @@ impl Core {
                 self.save_workspace()?;
                 Ok(Response::Done)
             }
+            Command::WorkspaceIcons => Ok(Response::WorkspaceIcons {
+                icons: self.workspace.icons()?,
+            }),
+            Command::AddWorkspaceIcon { name, file } => {
+                drusite_model::PageIcon::Image { file: file.clone() }
+                    .check()
+                    .map_err(|e| ApiError::new(ErrorCode::Invalid, e))?;
+                let name = self.free_icon_name(&name, None)?;
+                let id = uuid::Uuid::now_v7().to_string();
+                self.workspace.set_library_icon(
+                    &id,
+                    Some(&drusite_model::WorkspaceIcon {
+                        id: id.clone(),
+                        name,
+                        file,
+                    }),
+                )?;
+                self.save_workspace()?;
+                Ok(Response::WorkspaceIcons {
+                    icons: self.workspace.icons()?,
+                })
+            }
+            Command::RenameWorkspaceIcon { id, name } => {
+                let Some(mut icon) = self.workspace.icons()?.into_iter().find(|i| i.id == id)
+                else {
+                    return Err(ApiError::new(
+                        ErrorCode::Invalid,
+                        "that icon isn't in the library",
+                    ));
+                };
+                icon.name = self.free_icon_name(&name, Some(&id))?;
+                self.workspace.set_library_icon(&id, Some(&icon))?;
+                self.save_workspace()?;
+                Ok(Response::WorkspaceIcons {
+                    icons: self.workspace.icons()?,
+                })
+            }
+            Command::RemoveWorkspaceIcon { id } => {
+                self.workspace.set_library_icon(&id, None)?;
+                self.save_workspace()?;
+                Ok(Response::WorkspaceIcons {
+                    icons: self.workspace.icons()?,
+                })
+            }
             Command::SetPageCover { page, cover } => {
                 self.workspace.set_cover(page, cover.as_ref())?;
                 self.save_workspace()?;
@@ -934,6 +978,25 @@ impl Core {
         })
     }
 
+    /// A workspace icon's name from what someone typed, if no other icon of the library (than
+    /// `except`) has it.
+    fn free_icon_name(&self, raw: &str, except: Option<&str>) -> Result<String, ApiError> {
+        let name =
+            drusite_model::icon_name(raw).map_err(|e| ApiError::new(ErrorCode::Invalid, e))?;
+        if self
+            .workspace
+            .icons()?
+            .iter()
+            .any(|i| i.name == name && Some(i.id.as_str()) != except)
+        {
+            return Err(ApiError::new(
+                ErrorCode::Invalid,
+                format!("the workspace has an icon called :{name}: already"),
+            ));
+        }
+        Ok(name)
+    }
+
     pub(crate) fn save_workspace(&mut self) -> Result<(), ApiError> {
         self.store
             .save_workspace(&self.workspace, &mut self.workspace_at)?;
@@ -952,6 +1015,9 @@ impl Core {
         });
         (self.events)(Event::SettingsChanged {
             settings: self.settings()?,
+        });
+        (self.events)(Event::WorkspaceIconsChanged {
+            icons: self.workspace.icons()?,
         });
         (self.events)(Event::TrashChanged {
             pages: self.trash()?,

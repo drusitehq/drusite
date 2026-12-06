@@ -10,6 +10,7 @@ import { Decoration, DecorationSet, type EditorView, type NodeView } from "prose
 
 import { iconSvg } from "../lib/icons/icons";
 import { attachmentView } from "./attachments";
+import { drawCalloutIcon, pickCalloutIcon, withIcon } from "./callout-icon.svelte";
 import { canvasView } from "./canvas.svelte";
 import { databaseView } from "./database.svelte";
 import { pageBlockView } from "./pages";
@@ -348,7 +349,7 @@ function meetingTabsView(
 }
 
 /** Classes the display plugin puts on blocks, which a view's own attributes mustn't wipe. */
-const DECORATED = ["folded-away", "meeting-body", "meeting-tabs-head", "meeting-tab-hidden", "empty-hint"];
+const DECORATED = ["folded-away", "meeting-body", "meeting-tabs-head", "meeting-tab-hidden", "empty-hint", "is-empty", "is-empty-current"];
 
 /** Sets a block's own attributes, keeping the display plugin's classes. */
 function setBlockAttrs(dom: HTMLElement, attrs: Record<string, string>): void {
@@ -467,8 +468,24 @@ export function blockView(
   }
 
   if (kind.type === "callout") {
-    const icon = control("span", "callout-icon");
-    icon.textContent = kind.icon || "💡";
+    // A button, as Notion's: it opens the icon picker (editor/callout-icon.svelte.ts).
+    const icon = control("button", "callout-icon") as HTMLButtonElement;
+    icon.type = "button";
+    icon.tabIndex = -1;
+    icon.setAttribute("aria-label", "Change callout icon");
+    icon.setAttribute("aria-haspopup", "dialog");
+    drawCalloutIcon(icon, kind);
+    icon.addEventListener("mousedown", (e) => e.preventDefault());
+    icon.addEventListener("click", () => {
+      const k = attrsOf(node).kind;
+      if (!view.editable || k.type !== "callout") return;
+      void pickCalloutIcon(icon, k, (picked) => {
+        const pos = getPos();
+        const now = pos === undefined ? null : attrsOf(view.state.doc.nodeAt(pos)!).kind;
+        if (pos === undefined || now?.type !== "callout") return;
+        view.dispatch(view.state.tr.setNodeAttribute(pos, "kind", withIcon(now, picked)));
+      });
+    });
     dom.append(icon, contentDOM);
     return {
       dom,
@@ -477,10 +494,11 @@ export function blockView(
         const k = attrsOf(next).kind;
         if (k.type !== "callout") return false;
         node = next;
-        icon.textContent = k.icon || "💡";
+        drawCalloutIcon(icon, k);
         setAttrs(next);
         return true;
       },
+      stopEvent: (e) => icon.contains(e.target as globalThis.Node),
       ignoreMutation: (m) => icon.contains(m.target as globalThis.Node),
     };
   }

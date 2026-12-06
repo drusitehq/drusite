@@ -12,6 +12,7 @@
     | "appearance"
     | "workspace"
     | "members"
+    | "icons"
     | "journal"
     | "editor"
     | "markdown"
@@ -35,6 +36,7 @@
     { id: "appearance", label: "Appearance", icon: "palette", group: "Account", desc: "How Drusite looks: the theme on this device, and your fonts on every device." },
     { id: "workspace", label: "General", icon: "building-2", group: "Workspace", desc: "This workspace's name, and the workspaces on this device." },
     { id: "members", label: "Members", icon: "users", group: "Workspace", desc: "Who's in this workspace, and inviting people." },
+    { id: "icons", label: "Icons", icon: "smile", group: "Workspace", desc: "Icons saved for every page and callout in this workspace." },
     {
       id: "journal",
       label: "Journal",
@@ -422,6 +424,8 @@
         {/if}
       {:else if current === "members"}
         <Members {client} {account} name={workspaces.find((w) => w.current)?.name ?? "this workspace"} />
+      {:else if current === "icons"}
+        {#await import("./workspaces/Icons.svelte") then { default: Icons }}<Icons {client} {onerror} />{/await}
       {:else if current === "ai"}
         {#await import("./security/ServerAi.svelte") then { default: ServerAi }}<ServerAi {client} {onerror} />{/await}
         <Ai {client} {onerror} />

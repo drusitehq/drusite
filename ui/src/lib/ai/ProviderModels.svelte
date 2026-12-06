@@ -101,7 +101,7 @@
 <div class="ai-models" role="group" aria-label="Models: {provider.name}">
   <div class="ai-models-bar">
     {#if all.length > 10}
-      <input class="input ai-models-search" type="search" bind:value={query} placeholder="Search {all.length} models" aria-label="Search models" />
+      <input class="input ai-models-search" type="search" bind:value={query} placeholder="Search {all.length} models" aria-label="Search models" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
     {/if}
     <span class="ai-models-gap"></span>
     <button class="btn small ghost" type="button" disabled={listing} onclick={refresh}>

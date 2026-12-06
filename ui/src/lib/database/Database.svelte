@@ -369,6 +369,10 @@
           type="search"
           placeholder="Search…"
           aria-label="Search this database"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          spellcheck="false"
           bind:value={search}
           onkeydown={(e) => e.key === "Escape" && ((search = ""), (searching = false))}
           onblur={() => search.trim() === "" && (searching = false)}

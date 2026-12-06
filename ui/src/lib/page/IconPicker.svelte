@@ -1,15 +1,20 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  Choosing a page's icon: an emoji (searched by name, recent ones first), or a picture of one's own.
-  On a phone it's a sheet from the bottom, as every popover is.
+  Choosing an icon, for a page or a callout: an emoji (searched by name, recent ones first), an
+  icon of the workspace's library, or a picture of one's own. An uploaded picture is shown on a
+  light and a dark background before it's used, and can be saved to the library under a name, as
+  Notion's workspace emoji are. On a phone it's a sheet from the bottom, as every popover is.
 -->
 <script lang="ts">
   import type { CoreClient } from "../../core/client";
   import type { PageIcon } from "../../core/types";
+  import { CoreError } from "../../core/client";
   import Icon from "../ui/Icon.svelte";
   import Popover from "../ui/Popover.svelte";
   import { keepPicture } from "./covers";
   import { EMOJI } from "./emoji";
+  import PageIconView from "./PageIcon.svelte";
+  import { library, nameFromFile, setLibrary } from "./workspace-icons.svelte";
 
   let {
     client,
@@ -18,6 +23,8 @@
     onpick,
     onclose,
     onerror,
+    label = "Page icon",
+    removable = true,
   }: {
     client: CoreClient;
     anchor: HTMLElement;
@@ -25,6 +32,10 @@
     onpick: (icon: PageIcon | null) => void;
     onclose: () => void;
     onerror: (e: unknown) => void;
+    /** What the picker is for, as screen readers hear it. */
+    label?: string;
+    /** Whether the icon can be taken away (a callout always has one). */
+    removable?: boolean;
   } = $props();
 
   const RECENT_KEY = "drusite.recentEmoji";
@@ -54,8 +65,14 @@
   const names = new Map(EMOJI.flatMap((g) => g.emoji));
   const recents = recent().filter((e) => names.has(e));
 
+  /** The library's icons matching the search: by name, colons or not. */
+  const foundIcons = $derived.by(() => {
+    const q = query.trim().toLowerCase().replace(/^:+|:+$/g, "");
+    return q === "" ? library.icons : library.icons.filter((i) => i.name.includes(q.replace(/\s+/g, "_")));
+  });
+
   const found = $derived.by(() => {
-    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const words = query.trim().toLowerCase().replace(/^:+|:+$/g, "").split(/[\s_]+/).filter(Boolean);
     if (words.length === 0) return null;
     const out: [string, string][] = [];
     for (const g of EMOJI)
@@ -81,20 +98,67 @@
     pick(all[Math.floor(Math.random() * all.length)]![0]);
   }
 
-  async function upload(e: Event) {
+  // ---- Uploading: choose a picture, see it, maybe save it to the library, then use it ----
+
+  /** The picture chosen, shown before it's used. */
+  let chosen = $state<{ file: File; url: string } | null>(null);
+  let toLibrary = $state(true);
+  let iconName = $state("");
+  let nameInput = $state<HTMLInputElement | null>(null);
+
+  function choose(e: Event) {
     const file = (e.currentTarget as HTMLInputElement).files?.[0];
     (e.currentTarget as HTMLInputElement).value = "";
     if (!file) return;
+    problem = null;
+    if (!file.type.startsWith("image/")) {
+      problem = "Choose a picture: a PNG, JPEG, GIF, WebP or SVG file.";
+      return;
+    }
+    if (chosen) URL.revokeObjectURL(chosen.url);
+    chosen = { file, url: URL.createObjectURL(file) };
+    iconName = uniqueName(nameFromFile(file.name));
+    if (!touch) setTimeout(() => nameInput?.select(), 0);
+  }
+
+  /** `name`, or `name_2` …, so a suggested name is free. */
+  function uniqueName(name: string): string {
+    let n = name;
+    for (let i = 2; library.named(n); i++) n = `${name.slice(0, 37)}_${i}`;
+    return n;
+  }
+
+  function back() {
+    if (chosen) URL.revokeObjectURL(chosen.url);
+    chosen = null;
+    problem = null;
+  }
+
+  $effect(() => () => {
+    if (chosen) URL.revokeObjectURL(chosen.url);
+  });
+
+  async function save(e: SubmitEvent) {
+    e.preventDefault();
+    if (!chosen || busy) return;
     busy = true;
     problem = null;
     try {
-      onpick({ type: "image", file: await keepPicture(client, file, "icon") });
+      const file = await keepPicture(client, chosen.file, "icon");
+      if (toLibrary) setLibrary(await client.addWorkspaceIcon(iconName, file));
+      onpick({ type: "image", file });
     } catch (err) {
-      if (err instanceof Error && !("code" in err)) problem = err.message;
+      if (err instanceof CoreError && err.code === "invalid") problem = err.message[0]!.toUpperCase() + err.message.slice(1) + ".";
+      else if (err instanceof Error && !("code" in err)) problem = err.message;
       else onerror(err);
     } finally {
       busy = false;
     }
+  }
+
+  function openLibrarySettings() {
+    onclose();
+    window.dispatchEvent(new CustomEvent("drusite:settings", { detail: "icons" }));
   }
 </script>
 
@@ -106,27 +170,40 @@
   </div>
 {/snippet}
 
-<Popover {anchor} label="Page icon" width={372} {onclose}>
+<Popover {anchor} {label} width={372} {onclose}>
   <div class="icon-picker">
     <div class="picker-tabs" role="tablist" aria-label="Kind of icon">
       <button role="tab" class="picker-tab" aria-selected={tab === "emoji"} onclick={() => (tab = "emoji")}>Emoji</button>
       <button role="tab" class="picker-tab" aria-selected={tab === "upload"} onclick={() => (tab = "upload")}>Upload</button>
       <span class="picker-tabs-end">
         {#if tab === "emoji"}<button class="btn small ghost" onclick={random}>Random</button>{/if}
-        {#if icon}<button class="btn small ghost danger" onclick={() => onpick(null)}>Remove</button>{/if}
+        {#if icon && removable}<button class="btn small ghost danger" onclick={() => onpick(null)}>Remove</button>{/if}
       </span>
     </div>
     {#if tab === "emoji"}
       <div class="picker-search">
         <Icon name="search" size={14} />
-        <input bind:this={search} class="picker-search-input" type="search" placeholder="Search emoji" aria-label="Search emoji" bind:value={query} />
+        <input bind:this={search} class="picker-search-input" type="search" placeholder="Search emoji" aria-label="Search emoji" bind:value={query} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
       </div>
       <div class="emoji-scroll">
+        {#if foundIcons.length}
+          <div class="emoji-group emoji-group-row">
+            <h4 class="emoji-group-name">Workspace</h4>
+            {#if !found}<button class="emoji-group-action" onclick={openLibrarySettings}>Manage</button>{/if}
+          </div>
+          <div class="emoji-grid" role="group" aria-label="Workspace icons">
+            {#each foundIcons as i (i.id)}
+              <button class="emoji-cell custom-cell" title=":{i.name}:" aria-label=":{i.name}:" onclick={() => onpick({ type: "image", file: i.file })}>
+                <PageIconView icon={{ type: "image", file: i.file }} size={26} />
+              </button>
+            {/each}
+          </div>
+        {/if}
         {#if found}
           {#if found.length}
             {@render grid(found, "Matching emoji")}
-          {:else}
-            <p class="picker-empty">No emoji called that.</p>
+          {:else if !foundIcons.length}
+            <p class="picker-empty">No emoji or icon called that.</p>
           {/if}
         {:else}
           {#if recents.length}
@@ -139,12 +216,53 @@
           {/each}
         {/if}
       </div>
+    {:else if chosen}
+      <form class="picker-upload icon-upload" onsubmit={save}>
+        <div class="icon-preview" aria-label="Preview">
+          <span class="icon-preview-label">Preview</span>
+          <div class="icon-preview-pair">
+            <span class="icon-preview-tile light"><img src={chosen.url} alt="On a light background" /></span>
+            <span class="icon-preview-tile dark"><img src={chosen.url} alt="On a dark background" /></span>
+          </div>
+        </div>
+        <label class="icon-upload-check">
+          <input type="checkbox" class="checkbox" bind:checked={toLibrary} />
+          Add to workspace icon library
+        </label>
+        {#if toLibrary}
+          <label class="icon-upload-name">
+            <span class="icon-upload-name-label">Icon name</span>
+            <span class="icon-upload-name-field">
+              <span aria-hidden="true">:</span>
+              <input
+                bind:this={nameInput}
+                class="input"
+                bind:value={iconName}
+                maxlength="40"
+                required
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
+                spellcheck="false"
+                aria-describedby="icon-name-hint"
+              />
+              <span aria-hidden="true">:</span>
+            </span>
+            <span id="icon-name-hint" class="picker-hint">Everyone in the workspace can use it, on every page.</span>
+          </label>
+        {/if}
+        {#if problem}<p class="picker-problem" role="alert">{problem}</p>{/if}
+        <div class="icon-upload-actions">
+          <button type="button" class="btn small ghost" onclick={back}>Back</button>
+          <button type="submit" class="btn small primary" disabled={busy || (toLibrary && !iconName.trim())}>
+            {#if busy}<Icon name="loader-circle" size={14} class="spin" />Saving…{:else}Save{/if}
+          </button>
+        </div>
+      </form>
     {:else}
       <div class="picker-upload">
-        <input bind:this={fileInput} type="file" accept="image/*" hidden onchange={upload} />
-        <button class="btn" disabled={busy} onclick={() => fileInput.click()}>
-          {#if busy}<Icon name="loader-circle" size={14} class="spin" />Adding…{:else}<Icon name="upload" size={14} />Upload a picture{/if}
-        </button>
+        <input bind:this={fileInput} type="file" accept="image/*" hidden onchange={choose} />
+        <button class="btn" onclick={() => fileInput.click()}><Icon name="upload" size={14} />Upload a picture</button>
         <p class="picker-hint">A square picture works best; it's shown up to 280 pixels across.</p>
         {#if problem}<p class="picker-problem" role="alert">{problem}</p>{/if}
       </div>

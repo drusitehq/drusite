@@ -95,7 +95,9 @@ test("the row and column handles insert, move and delete, and set the headers", 
   await menu.getByRole("menuitem", { name: "Move left" }).click();
   await cell(1, 0).hover();
   await grid.locator(".tbl-row-handle").click();
-  await expect(cell(1, 0)).toHaveClass(/cell-picked/);
+  // The row is selected, as cells, while its menu is open.
+  await expect(cell(1, 0)).toHaveClass(/cell-selected/);
+  await expect(cell(1, 1)).toHaveClass(/cell-selected/);
   await menu.getByRole("menuitem", { name: "Delete row" }).click();
   await cell(0, 2).hover();
   await colHandle.click();
@@ -213,6 +215,18 @@ test.describe("on a phone", () => {
     await expect(page.locator(".editor .block-table tbody > tr")).toHaveCount(4);
     await page.locator(".editor .tbl-add-row").tap();
     await expect(page.locator(".editor .block-table tbody > tr")).toHaveCount(5);
+    // The table's own handle, above its left edge on a phone (the margin is too narrow), on the
+    // screen and clear of the first column's handle; its menu has the switches.
+    const tableHandle = page.locator(".editor .tbl-table-handle");
+    await expect(tableHandle).toBeVisible();
+    const t = (await tableHandle.boundingBox())!;
+    expect(t.x).toBeGreaterThanOrEqual(0);
+    await page.locator(".editor .block-table td").first().tap();
+    const col = (await page.locator(".editor .tbl-col-handle").boundingBox())!;
+    expect(t.x + t.width).toBeLessThanOrEqual(col.x);
+    await tableHandle.tap();
+    await expect(page.getByRole("menuitemcheckbox", { name: "Fit to width" })).toBeVisible();
+    await page.keyboard.press("Escape");
     // Scrolled sideways, the row's handle stays at the table's visible left edge, on the screen.
     await page.locator(".editor .block-table td").first().tap();
     await scroller.evaluate((el) => (el.scrollLeft = 150));

@@ -169,6 +169,57 @@ pub enum PageIcon {
     Image { file: PageFile },
 }
 
+/// An icon saved to the workspace's library, for any page or callout of the workspace (Notion's
+/// workspace emoji). It lives in the workspace document, so it syncs to every device; its file is
+/// an attachment, sealed with a key of its own in an end-to-end encrypted workspace, as a page's
+/// uploaded icon is. A page or callout using it keeps a copy of the file's reference, so it still
+/// shows after the icon leaves the library.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceIcon {
+    /// Its ID in the library.
+    pub id: String,
+    /// What it's called, unique in the workspace: lowercase letters, digits, `_` and `-`, as
+    /// `:name:` finds it.
+    pub name: String,
+    pub file: PageFile,
+}
+
+/// The longest name a workspace icon has.
+pub const MAX_ICON_NAME: usize = 40;
+
+/// A workspace icon's name from what someone typed: trimmed, lowercase, spaces as `_`, and only
+/// letters, digits, `_` and `-`. An error says what's wrong with it.
+pub fn icon_name(raw: &str) -> Result<String, String> {
+    let name: String = raw
+        .trim()
+        .trim_matches(':')
+        .chars()
+        .map(|c| {
+            if c.is_whitespace() {
+                '_'
+            } else {
+                c.to_ascii_lowercase()
+            }
+        })
+        .collect();
+    if name.is_empty() {
+        return Err("an icon needs a name".to_owned());
+    }
+    if name.chars().count() > MAX_ICON_NAME {
+        return Err(format!(
+            "an icon's name has at most {MAX_ICON_NAME} characters"
+        ));
+    }
+    if !name
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+    {
+        return Err("an icon's name has only letters, digits, _ and -".to_owned());
+    }
+    Ok(name)
+}
+
 /// The most text a page's description keeps.
 pub const MAX_DESCRIPTION: usize = 2000;
 
@@ -273,8 +324,14 @@ pub enum BlockKind {
     },
     /// Has no text of its own; any text it gets (from a concurrent edit) is kept, not shown.
     Divider,
+    /// A note set apart, with an icon before it: an emoji (`icon`), or a picture of one's own
+    /// (`image`, from the workspace's icon library or uploaded), which wins when there is one.
+    /// An app from before pictures shows the emoji, or its default.
     Callout {
         icon: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        image: Option<PageFile>,
     },
     /// Its children are the blocks after it with a deeper indent.
     Toggle,
@@ -333,11 +390,16 @@ pub enum BlockKind {
     /// A table of text, as Notion's simple table (not a database): rows of cells, each holding
     /// formatted text. The block's text is the cells, separated as [`table`] describes.
     /// `headerRow` shows the first row as the column headings, `headerColumn` the first
-    /// column as the row headings.
+    /// column as the row headings. `fitWidth` stretches it across the page, its columns sharing
+    /// the width; off (and left out) by default, so an app from before it reads the table as
+    /// it always did.
     #[serde(rename_all = "camelCase")]
     Table {
         header_row: bool,
         header_column: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[specta(optional)]
+        fit_width: bool,
     },
 }
 

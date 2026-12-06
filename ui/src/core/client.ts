@@ -34,6 +34,7 @@ import type {
   ImportReport,
   Event,
   PageCover,
+  PageFile,
   PageIcon,
   PageId,
   PageInfo,
@@ -51,6 +52,7 @@ import type {
   History,
   VersionView,
   WorkspaceId,
+  WorkspaceIcon,
   WorkspaceInfo,
   PendingView,
   Template,
@@ -246,6 +248,25 @@ export class CoreClient {
 
   async setPageIcon(page: PageId, icon: PageIcon | null): Promise<void> {
     await this.call({ type: "setPageIcon", page, icon }, "done");
+  }
+
+  /** The workspace's icon library, in name order. */
+  async workspaceIcons(): Promise<WorkspaceIcon[]> {
+    return (await this.call({ type: "workspaceIcons" }, "workspaceIcons")).icons;
+  }
+
+  /** Saves a picture to the workspace's icon library as `name`; the library after. */
+  async addWorkspaceIcon(name: string, file: PageFile): Promise<WorkspaceIcon[]> {
+    return (await this.call({ type: "addWorkspaceIcon", name, file }, "workspaceIcons")).icons;
+  }
+
+  async renameWorkspaceIcon(id: string, name: string): Promise<WorkspaceIcon[]> {
+    return (await this.call({ type: "renameWorkspaceIcon", id, name }, "workspaceIcons")).icons;
+  }
+
+  /** Takes an icon out of the library; pages and callouts using it keep it. */
+  async removeWorkspaceIcon(id: string): Promise<WorkspaceIcon[]> {
+    return (await this.call({ type: "removeWorkspaceIcon", id }, "workspaceIcons")).icons;
   }
 
   async setPageCover(page: PageId, cover: PageCover | null): Promise<void> {

@@ -258,7 +258,8 @@ fn every_block_type_renders() {
         ),
         block(
             BlockKind::Callout {
-                icon: "💡".into()
+                icon: "💡".into(),
+                image: None,
             },
             0,
             "note",
@@ -371,7 +372,14 @@ fn content_is_escaped_everywhere() {
             0,
             evil,
         ),
-        block(BlockKind::Callout { icon: evil.into() }, 0, evil),
+        block(
+            BlockKind::Callout {
+                icon: evil.into(),
+                image: None,
+            },
+            0,
+            evil,
+        ),
         block(
             BlockKind::Attachment {
                 blob: "b".repeat(64),
@@ -555,7 +563,7 @@ fn any_kind() -> impl Strategy<Value = BlockKind> {
             wrap: false
         }),
         Just(BlockKind::Divider),
-        any::<String>().prop_map(|icon| BlockKind::Callout { icon }),
+        any::<String>().prop_map(|icon| BlockKind::Callout { icon, image: None }),
         Just(BlockKind::Toggle),
         any::<String>().prop_map(|query| BlockKind::Query { query }),
         (
@@ -717,6 +725,7 @@ fn a_table_is_a_table_that_scrolls_with_its_headers() {
             BlockKind::Table {
                 header_row: true,
                 header_column: true,
+                fit_width: false,
             },
             0,
             &text,
@@ -725,6 +734,7 @@ fn a_table_is_a_table_that_scrolls_with_its_headers() {
             BlockKind::Table {
                 header_row: false,
                 header_column: false,
+                fit_width: true,
             },
             0,
             "alone",
@@ -737,7 +747,8 @@ fn a_table_is_a_table_that_scrolls_with_its_headers() {
         "<tr><th scope=\"row\">ALPHA</th><td>&lt;db&gt;</td></tr>",
         // A row a cell short is padded.
         "<tr><th scope=\"row\">BETA</th><td></td></tr></table></div>",
-        "<table><tr><td>alone</td></tr></table>",
+        // Fit to the page's width.
+        "<table class=\"fit\"><tr><td>alone</td></tr></table>",
     ] {
         assert!(html.contains(want), "missing {want} in {html}");
     }

@@ -17,56 +17,108 @@ pub fn is_blob_id(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// A block's file and its key, if it shows one: an attachment, or a callout's picture.
+pub(crate) fn block_file(kind: &BlockKind) -> Option<(&str, Option<&drusite_model::SealedFile>)> {
+    match kind {
+        BlockKind::Attachment { blob, sealed, .. } => Some((blob.as_str(), sealed.as_ref())),
+        BlockKind::Callout {
+            image: Some(file), ..
+        } => Some((file.blob.as_str(), file.sealed.as_ref())),
+        _ => None,
+    }
+}
+
+/// The block with its file's key `sealed` instead (or none).
+fn with_sealed(kind: &BlockKind, sealed: Option<drusite_model::SealedFile>) -> BlockKind {
+    match kind {
+        BlockKind::Attachment {
+            blob,
+            name,
+            mime,
+            size,
+            ..
+        } => BlockKind::Attachment {
+            blob: blob.clone(),
+            name: name.clone(),
+            mime: mime.clone(),
+            size: *size,
+            sealed,
+        },
+        BlockKind::Callout {
+            icon,
+            image: Some(file),
+        } => BlockKind::Callout {
+            icon: icon.clone(),
+            image: Some(drusite_model::PageFile {
+                sealed,
+                ..file.clone()
+            }),
+        },
+        other => other.clone(),
+    }
+}
+
 /// The sealed form of `blob` in a page's blocks, if one of them carries it.
 fn sealed_in(page: &drusite_crdt::Page, blob: &str) -> Option<drusite_model::SealedFile> {
-    page.blocks().ok()?.into_iter().find_map(|b| match b.kind {
-        BlockKind::Attachment {
-            blob: b2,
-            sealed: Some(s),
-            ..
-        } if b2 == blob => Some(s),
-        _ => None,
-    })
+    page.blocks()
+        .ok()?
+        .into_iter()
+        .find_map(|b| match block_file(&b.kind) {
+            Some((b2, Some(s))) if b2 == blob => Some(s.clone()),
+            _ => None,
+        })
 }
 
-/// Which of a page's own files: its icon or its cover.
-#[derive(Clone, Copy)]
+/// Where a file the workspace document holds is: a page's icon or cover, or an icon of the
+/// workspace's library.
+#[derive(Clone)]
 pub(crate) enum EntryFile {
-    Icon,
-    Cover,
+    Icon(drusite_model::PageId),
+    Cover(drusite_model::PageId),
+    Library(drusite_model::WorkspaceIcon),
 }
 
-/// The files pages show above their titles (uploaded icons and covers), with the page and which.
+/// The files the workspace document holds (uploaded icons and covers, and the icon library's),
+/// with where each is.
 pub(crate) fn entry_files(
     ws: &drusite_crdt::Workspace,
-) -> Vec<(drusite_model::PageId, EntryFile, drusite_model::PageFile)> {
+) -> Vec<(EntryFile, drusite_model::PageFile)> {
     let mut out = Vec::new();
     for n in ws.pages().unwrap_or_default() {
         if let Some(drusite_model::PageIcon::Image { file }) = &n.icon {
-            out.push((n.id, EntryFile::Icon, file.clone()));
+            out.push((EntryFile::Icon(n.id), file.clone()));
         }
         if let Some(drusite_model::CoverImage::Image { file }) = n.cover.as_ref().map(|c| &c.image)
         {
-            out.push((n.id, EntryFile::Cover, file.clone()));
+            out.push((EntryFile::Cover(n.id), file.clone()));
         }
+    }
+    for icon in ws.icons().unwrap_or_default() {
+        let file = icon.file.clone();
+        out.push((EntryFile::Library(icon), file));
     }
     out
 }
 
-/// Gives a page's icon or cover file `file` instead (the same file, with or without its key).
+/// Gives an icon or cover `file` instead (the same file, with or without its key).
 fn set_entry_file(
     ws: &mut drusite_crdt::Workspace,
-    page: drusite_model::PageId,
     which: EntryFile,
     file: drusite_model::PageFile,
 ) -> Result<(), ApiError> {
     match which {
-        EntryFile::Icon => ws.set_icon(page, Some(&drusite_model::PageIcon::Image { file }))?,
-        EntryFile::Cover => {
+        EntryFile::Icon(page) => {
+            ws.set_icon(page, Some(&drusite_model::PageIcon::Image { file }))?
+        }
+        EntryFile::Cover(page) => {
             if let Some(mut cover) = ws.cover(page)? {
                 cover.image = drusite_model::CoverImage::Image { file };
                 ws.set_cover(page, Some(&cover))?;
             }
+        }
+        EntryFile::Library(icon) => {
+            let id = icon.id.clone();
+            ws.set_library_icon(&id, Some(&drusite_model::WorkspaceIcon { file, ..icon }))?
         }
     }
     Ok(())
@@ -269,8 +321,8 @@ impl Core {
         // An uploaded icon or cover carries its key in the page's entry.
         let mut found = entry_files(&self.workspace)
             .into_iter()
-            .find(|(_, _, f)| f.blob == blob)
-            .and_then(|(_, _, f)| f.sealed);
+            .find(|(_, f)| f.blob == blob)
+            .and_then(|(_, f)| f.sealed);
         for open in self.open.values() {
             found = found.or_else(|| sealed_in(&open.page, blob));
         }
@@ -315,27 +367,12 @@ impl Core {
             };
             let mut changed = false;
             for block in page.blocks()? {
-                if let BlockKind::Attachment {
-                    blob,
-                    name,
-                    mime,
-                    size,
-                    sealed: None,
-                } = &block.kind
-                    && blobs.contains(blob)
+                if let Some((blob, None)) = block_file(&block.kind)
+                    && blobs.iter().any(|b| b == blob)
                     && let Some(bytes) = self.store.blob(blob)?
                 {
                     let r = crate::e2ee::seal_new_file(&mut self.store, &ws, blob, &bytes)?;
-                    page.set_kind(
-                        block.id,
-                        &BlockKind::Attachment {
-                            blob: blob.clone(),
-                            name: name.clone(),
-                            mime: mime.clone(),
-                            size: *size,
-                            sealed: Some(r),
-                        },
-                    )?;
+                    page.set_kind(block.id, &with_sealed(&block.kind, Some(r)))?;
                     changed = true;
                 }
             }
@@ -347,9 +384,9 @@ impl Core {
         for doc in changed_pages {
             self.mark_changed(doc);
         }
-        // Icons and covers, in the pages' entries.
+        // Icons and covers, in the pages' entries, and the icon library's.
         let mut entries = false;
-        for (page, which, file) in entry_files(&self.workspace) {
+        for (which, file) in entry_files(&self.workspace) {
             if file.sealed.is_none()
                 && blobs.contains(&file.blob)
                 && let Some(bytes) = self.store.blob(&file.blob)?
@@ -359,7 +396,7 @@ impl Core {
                     sealed: Some(r),
                     ..file
                 };
-                set_entry_file(&mut self.workspace, page, which, sealed)?;
+                set_entry_file(&mut self.workspace, which, sealed)?;
                 entries = true;
             }
         }
@@ -395,25 +432,10 @@ impl Core {
             };
             let mut changed = false;
             for block in page.blocks()? {
-                if let BlockKind::Attachment {
-                    blob,
-                    name,
-                    mime,
-                    size,
-                    sealed: Some(_),
-                } = &block.kind
-                    && blobs.contains(blob)
+                if let Some((blob, Some(_))) = block_file(&block.kind)
+                    && blobs.iter().any(|b| b == blob)
                 {
-                    page.set_kind(
-                        block.id,
-                        &BlockKind::Attachment {
-                            blob: blob.clone(),
-                            name: name.clone(),
-                            mime: mime.clone(),
-                            size: *size,
-                            sealed: None,
-                        },
-                    )?;
+                    page.set_kind(block.id, &with_sealed(&block.kind, None))?;
                     changed = true;
                 }
             }
@@ -426,13 +448,13 @@ impl Core {
             self.mark_changed(doc);
         }
         let mut entries = false;
-        for (page, which, file) in entry_files(&self.workspace) {
+        for (which, file) in entry_files(&self.workspace) {
             if file.sealed.is_some() && blobs.contains(&file.blob) {
                 let open = drusite_model::PageFile {
                     sealed: None,
                     ..file
                 };
-                set_entry_file(&mut self.workspace, page, which, open)?;
+                set_entry_file(&mut self.workspace, which, open)?;
                 entries = true;
             }
         }
@@ -555,6 +577,96 @@ mod tests {
         assert!(
             core.attachments_to_upload().unwrap().is_empty(),
             "came from the server"
+        );
+    }
+
+    #[test]
+    fn the_icon_library_keeps_named_pictures_and_pages_keep_theirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut core =
+            Core::open(dir.path(), &StoreKey::generate().unwrap(), Box::new(|_| {})).unwrap();
+        let Response::Attachment { kind } = core
+            .handle(Command::AddAttachment {
+                name: "rss.png".into(),
+                mime: "image/png".into(),
+                data: STANDARD.encode(b"png bytes"),
+            })
+            .unwrap()
+        else {
+            panic!()
+        };
+        let BlockKind::Attachment {
+            blob, mime, sealed, ..
+        } = kind
+        else {
+            panic!()
+        };
+        let file = drusite_model::PageFile { blob, mime, sealed };
+        let icons = |r: Response| match r {
+            Response::WorkspaceIcons { icons } => icons,
+            other => panic!("{other:?}"),
+        };
+        // Saved under a tidied name; the same name again is refused.
+        let list = icons(
+            core.handle(Command::AddWorkspaceIcon {
+                name: " FreshRSS Logo ".into(),
+                file: file.clone(),
+            })
+            .unwrap(),
+        );
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "freshrss_logo");
+        let err = core
+            .handle(Command::AddWorkspaceIcon {
+                name: "freshrss_logo".into(),
+                file: file.clone(),
+            })
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Invalid);
+        assert!(
+            core.handle(Command::AddWorkspaceIcon {
+                name: "no/slashes".into(),
+                file: file.clone(),
+            })
+            .is_err()
+        );
+        // Its file counts as one the workspace document holds (sealed with the rest).
+        assert!(
+            super::entry_files(&core.workspace)
+                .iter()
+                .any(|(_, f)| f.blob == file.blob)
+        );
+
+        // A page uses it, then it's renamed and removed: the page keeps it.
+        let Response::PageCreated { page } = core
+            .handle(Command::CreatePage {
+                parent: None,
+                title: "Feeds".into(),
+                placed: false,
+            })
+            .unwrap()
+        else {
+            panic!()
+        };
+        let page = page.id;
+        core.handle(Command::SetPageIcon {
+            page,
+            icon: Some(drusite_model::PageIcon::Image { file: file.clone() }),
+        })
+        .unwrap();
+        let id = list[0].id.clone();
+        let list = icons(
+            core.handle(Command::RenameWorkspaceIcon {
+                id: id.clone(),
+                name: "feeds".into(),
+            })
+            .unwrap(),
+        );
+        assert_eq!(list[0].name, "feeds");
+        assert!(icons(core.handle(Command::RemoveWorkspaceIcon { id }).unwrap()).is_empty());
+        assert_eq!(
+            core.workspace.icon(page).unwrap(),
+            Some(drusite_model::PageIcon::Image { file })
         );
     }
 }

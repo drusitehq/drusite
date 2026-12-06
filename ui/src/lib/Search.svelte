@@ -81,6 +81,8 @@
       aria-controls="search-results"
       aria-activedescendant={hits.length ? `search-hit-${active}` : undefined}
       autocomplete="off"
+      autocorrect="off"
+      autocapitalize="off"
       spellcheck="false"
       enterkeyhint="go"
       bind:value={query}

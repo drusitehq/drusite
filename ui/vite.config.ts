@@ -84,8 +84,10 @@ export default defineConfig(({ mode }) => ({
           if (id.endsWith("/src/lib/security/AgentTokens.svelte")) return undefined;
           // Settings → Appearance → Fonts: its own chunk, loaded only when Appearance opens.
           if (id.endsWith("/src/lib/Fonts.svelte")) return undefined;
-          // The icon and cover pickers, with the emoji: their own chunk, loaded when one opens.
+          // The icon and cover pickers, with the emoji, and Settings → Icons (the workspace's icon
+          // library): their own chunk, loaded when one opens.
           if (/\/src\/lib\/page\/(IconPicker\.svelte|CoverPicker\.svelte|emoji\.ts)$/.test(id)) return "pickers";
+          if (/\/src\/lib\/workspaces\/Icons\.svelte$/.test(id)) return "pickers";
           // All upcoming events and Settings → Calendars: loaded when one opens.
           if (/\/src\/lib\/calendar\/(Agenda|Calendars)\.svelte$/.test(id)) return "calendars";
           // End-to-end encryption's screens, and New workspace (which asks whether it's encrypted):

@@ -166,6 +166,8 @@
           aria-controls={uid}
           aria-activedescendant={flat[active] ? `${uid}-${active}` : undefined}
           autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
           spellcheck="false"
         />
       </div>

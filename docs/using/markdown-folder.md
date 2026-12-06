@@ -36,8 +36,10 @@ Water the [Garden](Projects/Garden.md "mention") at dusk.
 ```
 
 A table is a GFM pipe table, its first row the header, and a pipe table written in a file becomes
-a table. A table without a header row, or with a header column, has a comment before it saying so
-(`<!-- table no-header-row header-column -->`); a column's alignment (`:---:`) is dropped.
+a table. A table without a header row, with a header column, or fitted to the page's width has a comment
+before it saying so (`<!-- table no-header-row header-column fit-width -->`); a column's alignment
+(`:---:`) is dropped. A callout whose icon is a picture is written with its emoji (💡 if it has
+none).
 
 ## Databases
 

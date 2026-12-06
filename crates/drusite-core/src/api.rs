@@ -364,6 +364,26 @@ pub enum Command {
         page: PageId,
         icon: Option<drusite_model::PageIcon>,
     },
+    /// The workspace's icon library, in name order. Answered with [`Response::WorkspaceIcons`].
+    WorkspaceIcons,
+    /// Saves a picture (added with [`Command::AddAttachment`], or a page's uploaded icon) to the
+    /// workspace's icon library as `name`, for every page and callout of the workspace. The name
+    /// is tidied (lowercase, spaces as `_`) and must be new to the library. Answered with
+    /// [`Response::WorkspaceIcons`].
+    AddWorkspaceIcon {
+        name: String,
+        file: drusite_model::PageFile,
+    },
+    /// Renames an icon of the library. Answered with [`Response::WorkspaceIcons`].
+    RenameWorkspaceIcon {
+        id: String,
+        name: String,
+    },
+    /// Takes an icon out of the library. Pages and callouts that use it keep showing it.
+    /// Answered with [`Response::WorkspaceIcons`].
+    RemoveWorkspaceIcon {
+        id: String,
+    },
     /// Sets a page's cover, moves it (a new position), or takes it away. Answered with
     /// [`Response::Done`].
     SetPageCover {
@@ -1371,6 +1391,9 @@ pub enum Response {
     Settings {
         settings: Settings,
     },
+    WorkspaceIcons {
+        icons: Vec<drusite_model::WorkspaceIcon>,
+    },
     SearchResults {
         hits: Vec<SearchHit>,
     },
@@ -1569,6 +1592,10 @@ pub enum Event {
     AccountChanged { status: AccountStatus },
     /// The settings changed, here or on another device.
     SettingsChanged { settings: Settings },
+    /// The workspace's icon library changed, here or on another device.
+    WorkspaceIconsChanged {
+        icons: Vec<drusite_model::WorkspaceIcon>,
+    },
     /// More of an answer to [`Command::Ask`].
     Ask { request: String, update: AskUpdate },
     /// How an import from Notion's API is going.

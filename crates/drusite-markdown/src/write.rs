@@ -151,7 +151,7 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
             Some("> "),
         ),
         BlockKind::Quote => (vec![with_id("> ")], Some("> ")),
-        BlockKind::Callout { icon } => {
+        BlockKind::Callout { icon, .. } => {
             let marker = match CALLOUTS.iter().find(|(_, i)| i == icon) {
                 Some((kind, _)) => format!("> [!{kind}] "),
                 None if icon.is_empty() => "> [!note|] ".to_owned(),
@@ -192,15 +192,19 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
         BlockKind::Table {
             header_row,
             header_column,
+            fit_width,
         } => {
             let mut v = Vec::new();
-            if ids && (!*header_row || *header_column) {
+            if ids && (!*header_row || *header_column || *fit_width) {
                 let mut flags = String::from("<!-- table");
                 if !*header_row {
                     flags.push_str(" no-header-row");
                 }
                 if *header_column {
                     flags.push_str(" header-column");
+                }
+                if *fit_width {
+                    flags.push_str(" fit-width");
                 }
                 flags.push_str(" -->");
                 v.push(flags);

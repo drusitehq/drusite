@@ -38,7 +38,7 @@ const BUDGET = {
   security: 14_000,
   /** Settings → Agents → Tokens (lib/security/AgentTokens.svelte), loaded only when Agents opens. */
   agents: 4_000,
-  /** The icon and cover pickers with the emoji (lib/page/), loaded when one opens. */
+  /** The icon and cover pickers with the emoji (lib/page/), and Settings → Icons, loaded when one opens. */
   pickers: 26_000,
   /** All upcoming events and Settings → Calendars (lib/calendar/), loaded when one opens. */
   calendars: 8_000,
@@ -65,8 +65,8 @@ const SECURITY = /^(security|Security|Approvals|NewWorkspace|SafetyCodes|ServerA
 /** The agent tokens' screen, a chunk of its own. */
 const AGENTS = /^AgentTokens-[\w-]+\.js$/;
 
-/** The pickers' chunk and the stubs that load each from it. */
-const PICKERS = /^(pickers|IconPicker|CoverPicker|emoji)-[\w-]+\.js$/;
+/** The pickers' chunk and the stubs that load each from it (Settings → Icons too). */
+const PICKERS = /^(pickers|IconPicker|CoverPicker|emoji|Icons)-[\w-]+\.js$/;
 
 /** The calendar screens' chunk and their stubs. */
 const CALENDARS = /^(calendars|Agenda|Calendars)-[\w-]+\.js$/;

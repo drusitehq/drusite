@@ -581,6 +581,16 @@ div.table th {
   font-weight: 600;
 }
 
+/* "Fit to width": across the page, the columns sharing the width. */
+div.table table.fit {
+  width: 100%;
+}
+
+div.table table.fit th,
+div.table table.fit td {
+  max-width: none;
+}
+
 figure.image {
   margin: 8px 0;
 }
