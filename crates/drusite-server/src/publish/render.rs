@@ -335,10 +335,13 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
         BlockKind::Table {
             header_row,
             header_column,
+            fit_width,
         } => {
-            out.push_str(
-                "<div class=\"table\" role=\"region\" aria-label=\"Table\" tabindex=\"0\"><table>",
-            );
+            out.push_str(if *fit_width {
+                "<div class=\"table\" role=\"region\" aria-label=\"Table\" tabindex=\"0\"><table class=\"fit\">"
+            } else {
+                "<div class=\"table\" role=\"region\" aria-label=\"Table\" tabindex=\"0\"><table>"
+            });
             for (r, row) in drusite_model::table::rows(&b.spans).iter().enumerate() {
                 let head = r == 0 && *header_row;
                 out.push_str(if head { "<thead><tr>" } else { "<tr>" });
@@ -357,7 +360,8 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
             out.push_str("</table></div>");
             nested(out, &n.children, links, depth);
         }
-        BlockKind::Callout { icon } => {
+        // A picture as the icon isn't published: the emoji (or the default) stands in.
+        BlockKind::Callout { icon, .. } => {
             out.push_str("<aside class=\"callout\" role=\"note\">");
             let icon = icon.trim();
             if !icon.is_empty() {

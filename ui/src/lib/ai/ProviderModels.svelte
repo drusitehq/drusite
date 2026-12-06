@@ -6,6 +6,7 @@
   Every change is saved at once.
 -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
@@ -55,7 +56,7 @@
     try {
       listed = place === "account" ? await client.accountAiModels(provider.id) : await client.aiModels(provider.id);
     } catch (e) {
-      listProblem = (e as { message?: string }).message ?? String(e);
+      listProblem = reportError(e);
     } finally {
       listing = false;
     }
@@ -101,7 +102,7 @@
 <div class="ai-models" role="group" aria-label="Models: {provider.name}">
   <div class="ai-models-bar">
     {#if all.length > 10}
-      <input class="input ai-models-search" type="search" bind:value={query} placeholder="Search {all.length} models" aria-label="Search models" />
+      <input class="input ai-models-search" type="search" bind:value={query} placeholder="Search {all.length} models" aria-label="Search models" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
     {/if}
     <span class="ai-models-gap"></span>
     <button class="btn small ghost" type="button" disabled={listing} onclick={refresh}>

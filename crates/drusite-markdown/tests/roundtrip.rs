@@ -175,7 +175,7 @@ fn kind() -> impl Strategy<Value = BlockKind> {
             .prop_map(|l| BlockKind::Code { language: l.to_owned(), wrap: false }),
         1 => Just(BlockKind::Divider),
         1 => prop_oneof![Just("💡"), Just("⚠️"), Just("🦀"), Just("")]
-            .prop_map(|i| BlockKind::Callout { icon: i.to_owned() }),
+            .prop_map(|i| BlockKind::Callout { icon: i.to_owned(), image: None }),
         1 => Just(BlockKind::Toggle),
         1 => prop_oneof![
             Just(drusite_model::MeetingPart::Summary),
@@ -207,8 +207,8 @@ fn kind() -> impl Strategy<Value = BlockKind> {
         1 => ("[0-9a-f]{64}", "[a-zA-Z0-9 ._-]{1,12}\\.png").prop_map(|(blob, name)| {
             BlockKind::Attachment { blob, name, mime: String::new(), size: 0, sealed: None }
         }),
-        2 => (any::<bool>(), any::<bool>()).prop_map(|(header_row, header_column)| {
-            BlockKind::Table { header_row, header_column }
+        2 => (any::<bool>(), any::<bool>(), any::<bool>()).prop_map(|(header_row, header_column, fit_width)| {
+            BlockKind::Table { header_row, header_column, fit_width }
         }),
     ]
 }
@@ -361,7 +361,8 @@ fn ordinary_prose_stays_clean() {
         Block {
             id: id(5),
             kind: BlockKind::Callout {
-                icon: "💡".into()
+                icon: "💡".into(),
+                image: None,
             },
             indent: 0,
             spans: vec![Span::plain("Bring a jacket")],
@@ -418,7 +419,8 @@ fn hand_written_obsidian_reads() {
     assert_eq!(
         b[2].kind,
         BlockKind::Callout {
-            icon: "⚠️".into()
+            icon: "⚠️".into(),
+            image: None
         }
     );
     assert_eq!(b[2].text(), "Careful");
@@ -437,6 +439,7 @@ fn hand_written_obsidian_reads() {
         BlockKind::Table {
             header_row: true,
             header_column: false,
+            fit_width: false,
         }
     );
     assert_eq!(drusite_model::table::readable(&b[8].text()), "a | b\n1 | 2");
@@ -515,7 +518,8 @@ fn pipe_tables_keep_their_cells_formatting() {
         t.kind,
         BlockKind::Table {
             header_row: true,
-            header_column: false
+            header_column: false,
+            fit_width: false
         }
     );
     let rows = drusite_model::table::rows(&t.spans);
@@ -540,6 +544,7 @@ fn pipe_tables_keep_their_cells_formatting() {
         kind: BlockKind::Table {
             header_row: false,
             header_column: true,
+            fit_width: true,
         },
         indent: 1,
         spans: t.spans.clone(),
@@ -552,7 +557,7 @@ fn pipe_tables_keep_their_cells_formatting() {
     };
     let out = write(&Frontmatter::default(), &[parent, block.clone()], &Files);
     assert!(
-        out.contains("<!-- table no-header-row header-column -->"),
+        out.contains("<!-- table no-header-row header-column fit-width -->"),
         "{out}"
     );
     assert!(out.contains("  | `ALPHA_TOKEN` | database URL |"), "{out}");

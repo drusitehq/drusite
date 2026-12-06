@@ -79,7 +79,7 @@ struct Reader<'a> {
     /// Inside a table: the table block, and how many rows and cells it has so far.
     table: Option<TableRead>,
     /// What `<!-- table … -->` said about the next table: header row, header column.
-    pending_table: Option<(bool, bool)>,
+    pending_table: Option<(bool, bool, bool)>,
     /// An image being read: where it points, whether it's a wikilink, its alt text so far.
     image: Option<(String, bool, bool, String)>,
     html: Option<String>,
@@ -348,11 +348,12 @@ impl Reader<'_> {
                 self.target = None;
             }
             Event::Start(Tag::Table(_)) => {
-                let (header_row, header_column) =
-                    self.pending_table.take().unwrap_or((true, false));
+                let (header_row, header_column, fit_width) =
+                    self.pending_table.take().unwrap_or((true, false, false));
                 let at = self.push(BlockKind::Table {
                     header_row,
                     header_column,
+                    fit_width,
                 });
                 self.target = Some(at);
                 self.table = Some(TableRead {
@@ -592,7 +593,7 @@ impl Reader<'_> {
                 .map_or("💡", |(_, i)| i)
                 .to_owned(),
         };
-        (BlockKind::Callout { icon }, end)
+        (BlockKind::Callout { icon, image: None }, end)
     }
 
     /// An HTML block: `<!-- ^id -->` is an empty paragraph, `<!-- indent N -->` sets the
@@ -613,11 +614,13 @@ impl Reader<'_> {
                 if w == "indent" {
                     indent = words.next().and_then(|n| n.parse::<u8>().ok());
                 } else if w == "table" {
-                    table = Some((true, false));
+                    table = Some((true, false, false));
                 } else if let (Some(t), "no-header-row") = (&mut table, w) {
                     t.0 = false;
                 } else if let (Some(t), "header-column") = (&mut table, w) {
                     t.1 = true;
+                } else if let (Some(t), "fit-width") = (&mut table, w) {
+                    t.2 = true;
                 } else if let Some(r) = w.strip_prefix('^').and_then(block_ref) {
                     id = Some(r);
                 } else {

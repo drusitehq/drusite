@@ -3,9 +3,10 @@
      adding someone (a member gets it at once, anyone else becomes a guest with a link); their
      roles; and taking it away. The server keeps all of it, so this needs a connection. -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import { onMount } from "svelte";
 
-  import { CoreError, type CoreClient } from "../../core/client";
+  import type { CoreClient } from "../../core/client";
   import type { PageId } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import Select from "../ui/Select.svelte";
@@ -47,7 +48,7 @@
   let sent = $state<Invited[]>([]);
   let copied = $state<string | null>(null);
 
-  const words = (e: unknown) => (e instanceof CoreError ? e.message : String(e));
+  const words = (e: unknown) => (reportError(e));
 
   async function load() {
     try {

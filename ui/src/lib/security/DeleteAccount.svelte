@@ -4,6 +4,7 @@
   email typed again. Refused while you're the last owner of a workspace others are in.
 -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import type { CoreClient } from "../../core/client";
   import type { WorkspaceInfo } from "../../core/types";
   import Modal from "../ui/Modal.svelte";
@@ -33,7 +34,7 @@
       names = new Map(list.map((w) => [w.id, w.name]));
       plan = p;
     } catch (e) {
-      problem = e instanceof Error ? e.message : String(e);
+      problem = reportError(e);
     }
   }
 
@@ -48,7 +49,7 @@
       // The server forgot this device's sign-in; forget it here too.
       await client.signOut().catch(() => {});
     } catch (e) {
-      problem = e instanceof Error ? e.message : String(e);
+      problem = reportError(e);
     } finally {
       busy = false;
     }

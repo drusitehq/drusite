@@ -9,8 +9,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use drusite_model::{
-    MAX_DESCRIPTION, PageCover, PageIcon, PageId, PageKind, Property, PropertyValue,
-    SCHEMA_VERSION, WorkspaceId,
+    MAX_DESCRIPTION, PageCover, PageFile, PageIcon, PageId, PageKind, Property, PropertyValue,
+    SCHEMA_VERSION, WorkspaceIcon, WorkspaceId,
 };
 use loro::{
     ContainerTrait, ExportMode, LoroDoc, LoroMap, LoroText, LoroTree, LoroValue, TreeID,
@@ -53,6 +53,17 @@ const DESCRIPTION: &str = "desc";
 /// The tree entry key marking a page as a template: `true`, or absent. An app from before
 /// templates ignores it.
 const TEMPLATE: &str = "template";
+
+/// The workspace document's map of its icon library: an icon's ID to its [`IconEntry`] as JSON.
+/// An app from before the library ignores it.
+const ICONS: &str = "icons";
+
+/// An icon in the library, as the workspace document keeps it under its ID.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct IconEntry {
+    name: String,
+    file: PageFile,
+}
 
 /// A page in the trash.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -763,6 +774,58 @@ impl Workspace {
                 Some(SettingValue::Int(i)) => map.insert(key, i)?,
                 Some(SettingValue::Bool(b)) => map.insert(key, b)?,
                 None => map.delete(key)?,
+            }
+            self.commit_all();
+            Ok(())
+        })
+    }
+
+    /// The workspace's icon library: icons saved for any page or callout, by name.
+    fn icons_map(&self) -> LoroMap {
+        self.doc.get_map(ICONS)
+    }
+
+    /// Every icon in the workspace's library, in name order. An entry this build can't read
+    /// (from a newer app) is left out.
+    pub fn icons(&self) -> Result<Vec<WorkspaceIcon>> {
+        self.guard.run(|| {
+            let mut out = Vec::new();
+            self.icons_map().for_each(|id, value| {
+                let ValueOrContainer::Value(LoroValue::String(json)) = value else {
+                    return;
+                };
+                let Ok(entry) = serde_json::from_str::<IconEntry>(&json) else {
+                    return;
+                };
+                out.push(WorkspaceIcon {
+                    id: id.to_owned(),
+                    name: entry.name,
+                    file: entry.file,
+                });
+            });
+            out.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+            Ok(out)
+        })
+    }
+
+    /// Saves an icon to the library under `icon.id` (a new one, or a new name or file for one
+    /// there), or takes the icon with ID `id` out (`None`). Last writer wins, per icon. Names are
+    /// the caller's to check: two devices can each save one by the same name.
+    pub fn set_library_icon(&mut self, id: &str, icon: Option<&WorkspaceIcon>) -> Result<()> {
+        let json = icon
+            .map(|i| {
+                serde_json::to_string(&IconEntry {
+                    name: i.name.clone(),
+                    file: i.file.clone(),
+                })
+            })
+            .transpose()
+            .map_err(|e| Error::Invalid(e.to_string()))?;
+        self.guard.run(|| {
+            let map = self.icons_map();
+            match &json {
+                Some(j) => map.insert(id, j.as_str())?,
+                None => map.delete(id)?,
             }
             self.commit_all();
             Ok(())

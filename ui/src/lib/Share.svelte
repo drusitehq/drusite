@@ -6,6 +6,7 @@
   workspace, so this asks the server when it opens and falls back to what the workspace heard.
 -->
 <script lang="ts">
+  import { reportError } from "../core/errors";
   import { onMount, tick } from "svelte";
 
   import type { CoreClient } from "../core/client";
@@ -88,8 +89,7 @@
   }
 
   function words(e: unknown): string {
-    if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
-    return String(e);
+    return reportError(e);
   }
 
   async function load() {

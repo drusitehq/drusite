@@ -7,7 +7,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import { CoreError, type CoreClient } from "../core/client";
+  import type { CoreClient } from "../core/client";
+  import { reportError } from "../core/errors";
   import type { AccountStatus, UpdateCheck } from "../core/types";
   import { APP_VERSION } from "../version";
   import Icon from "./ui/Icon.svelte";
@@ -57,7 +58,7 @@
       check = await client.checkForUpdates(pre);
     } catch (e) {
       check = null;
-      problem = e instanceof CoreError ? e.message : String(e);
+      problem = reportError(e);
     } finally {
       checking = false;
     }
@@ -71,7 +72,7 @@
     try {
       await client.installUpdate(check.update.version, pre);
     } catch (e) {
-      problem = e instanceof CoreError ? e.message : String(e);
+      problem = reportError(e);
       installing = false;
       progress = null;
     }

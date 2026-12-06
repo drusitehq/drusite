@@ -207,7 +207,7 @@ export function sameKind(a: BlockKind, b: BlockKind): boolean {
     case "code":
       return b.type === "code" && a.language === b.language && !!a.wrap === !!b.wrap;
     case "callout":
-      return b.type === "callout" && a.icon === b.icon;
+      return b.type === "callout" && a.icon === b.icon && (a.image?.blob ?? null) === (b.image?.blob ?? null) && !!a.image?.sealed === !!b.image?.sealed;
     case "query":
       return b.type === "query" && a.query === b.query;
     case "database":
@@ -221,7 +221,7 @@ export function sameKind(a: BlockKind, b: BlockKind): boolean {
     case "canvasText":
       return b.type === "canvasText" && a.shape === b.shape;
     case "table":
-      return b.type === "table" && a.headerRow === b.headerRow && a.headerColumn === b.headerColumn;
+      return b.type === "table" && a.headerRow === b.headerRow && a.headerColumn === b.headerColumn && !!a.fitWidth === !!b.fitWidth;
     default:
       return a.type === b.type;
   }

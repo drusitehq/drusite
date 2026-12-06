@@ -3,6 +3,9 @@
 /* The editor's blocks. DESIGN.md §7.4. */
 
 .editor {
+  /* Blocks have a little padding for their hover and selection backgrounds: the editor reaches
+     out by as much, so their text lines up with the page's title, as in Notion. */
+  margin-inline: calc(-1 * var(--space-0));
   font-family: var(--font-page);
   outline: none;
   white-space: pre-wrap;
@@ -14,6 +17,40 @@
   outline: none;
 }
 
+/* The caret WebKit would draw a third too tall on a block's later lines, drawn the text's height
+   instead (editor/caret.ts). The browser's own is hidden only while this one shows; inputs inside
+   the page keep theirs. */
+.page-body {
+  position: relative;
+}
+.caret-drawn > .editor {
+  caret-color: transparent;
+}
+.caret-drawn > .editor :is(input, textarea) {
+  caret-color: var(--text);
+}
+.drawn-caret {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2px;
+  background: var(--text);
+  pointer-events: none;
+}
+.drawn-caret.blink {
+  animation: caret-blink 1.1s steps(1) 0.5s infinite;
+}
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawn-caret.blink {
+    animation: none;
+  }
+}
+
 .editor .block {
   margin: 1px 0;
   padding: 3px var(--space-0);
@@ -23,14 +60,25 @@
 }
 
 /* Every kind of block nests, code blocks, quotes and callouts too: these win over their margins. */
-.editor .block[data-indent="1"] { margin-left: 26px; }
-.editor .block[data-indent="2"] { margin-left: 52px; }
-.editor .block[data-indent="3"] { margin-left: 78px; }
-.editor .block[data-indent="4"] { margin-left: 104px; }
-.editor .block[data-indent="5"] { margin-left: 130px; }
-.editor .block[data-indent="6"] { margin-left: 156px; }
-.editor .block[data-indent="7"] { margin-left: 182px; }
-.editor .block[data-indent="8"] { margin-left: 208px; }
+.editor .block[data-indent="1"] { --indent: 26px; }
+.editor .block[data-indent="2"] { --indent: 52px; }
+.editor .block[data-indent="3"] { --indent: 78px; }
+.editor .block[data-indent="4"] { --indent: 104px; }
+.editor .block[data-indent="5"] { --indent: 130px; }
+.editor .block[data-indent="6"] { --indent: 156px; }
+.editor .block[data-indent="7"] { --indent: 182px; }
+.editor .block[data-indent="8"] { --indent: 208px; }
+
+.editor .block[data-indent] {
+  margin-left: var(--indent, 0px);
+}
+
+/* A block drawn as a box (a callout, code, a quote's bar, a table) has its edge where text starts,
+   as in Notion: the blocks' own padding is the editor's, so these step in by as much. */
+.editor .block:is(.block-callout, .block-code, .block-quote, .block-table)[data-indent] {
+  margin-left: calc(var(--indent, 0px) + var(--space-0));
+  margin-right: var(--space-0);
+}
 
 .editor h1,
 .editor h2,
@@ -61,15 +109,20 @@
   margin-top: 0;
 }
 
+/*
+ * A list's text starts one indent step (26px) after the block's own text would: where the text of
+ * a block nested under it starts, as in Notion. The bullet, number, checkbox or arrow sits in that
+ * gutter.
+ */
 .editor .block-bulleted,
 .editor .block-numbered {
-  padding-left: 26px;
+  padding-left: calc(26px + var(--space-0));
 }
 
-.editor .block-bulleted::before {
+.editor .block-bulleted::after {
   content: "";
   position: absolute;
-  left: 9px;
+  left: calc(var(--space-0) + 10px);
   top: calc(3px + 0.8em - 3px);
   width: 6px;
   height: 6px;
@@ -78,23 +131,24 @@
 }
 
 /* Nested bullets change shape, as in print. */
-.editor .block-bulleted[data-indent="1"]::before,
-.editor .block-bulleted[data-indent="4"]::before,
-.editor .block-bulleted[data-indent="7"]::before {
+.editor .block-bulleted[data-indent="1"]::after,
+.editor .block-bulleted[data-indent="4"]::after,
+.editor .block-bulleted[data-indent="7"]::after {
   background: none;
   box-shadow: inset 0 0 0 1.25px currentColor;
 }
 
-.editor .block-bulleted[data-indent="2"]::before,
-.editor .block-bulleted[data-indent="5"]::before,
-.editor .block-bulleted[data-indent="8"]::before {
+.editor .block-bulleted[data-indent="2"]::after,
+.editor .block-bulleted[data-indent="5"]::after,
+.editor .block-bulleted[data-indent="8"]::after {
   border-radius: 1px;
 }
 
-.editor .block-numbered::before {
+.editor .block-numbered::after {
   content: attr(data-number);
   position: absolute;
-  left: 0;
+  top: 3px;
+  left: var(--space-0);
   width: 22px;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -113,8 +167,17 @@
   min-width: 0;
 }
 
+/* The checkbox in the middle of the gutter, the text at its end. */
+.editor .block-todo {
+  gap: 5px;
+}
+
 .editor .todo-box {
-  margin: calc(0.8em - 8px) 2px 0 3px;
+  margin: calc(0.8em - 8px) 0 0 5px;
+}
+
+.editor .block-toggle {
+  gap: 4px;
 }
 
 .editor .block-todo:has(.todo-box:checked) .block-text {
@@ -153,13 +216,47 @@
   margin: var(--space-1) 0;
 }
 
+/* A button (it opens the icon picker), centred on the text's first line, as Notion's. */
 .editor .callout-icon {
+  display: grid;
+  place-items: center;
   flex: none;
-  width: 24px;
-  text-align: center;
-  font-size: 1.15em;
-  line-height: 1.4;
+  width: 26px;
+  height: 26px;
+  /* The first line is 1.6em tall: the icon sits in its middle. */
+  margin: calc(0.8em - 13px) 0 0 -1px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
+}
+
+/* The emoji a little larger than the text, as Notion's; sized here so the button's em stays the text's. */
+.editor .callout-emoji {
+  font-size: 1.3em;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", var(--font);
+}
+
+.editor .callout-icon img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+@media (hover: hover) {
+  .editor[contenteditable="true"] .callout-icon:hover {
+    background: var(--bg-hover);
+  }
+}
+
+.editor[contenteditable="false"] .callout-icon {
+  cursor: default;
 }
 
 .editor blockquote.block {
@@ -461,57 +558,60 @@
   font-weight: var(--weight-semibold);
 }
 
-/* An empty page shows a hint. */
+/*
+ * Hints on empty blocks (editor/slash.ts emptyHints), drawn on the element that holds the text, as
+ * a zero-height float before it: they start exactly where typing would, on the caret's line and
+ * baseline, whatever sits before the text (a bullet, a checkbox, a callout's icon) and however
+ * deeply the block is nested. Bullets and numbers use ::after, so ::before is free for this.
+ */
+.editor .empty-hint::before,
+.editor[contenteditable="true"] .is-empty:is(.block-paragraph, .block-heading, .block-quote, .block-bulleted, .block-numbered)::before,
+.editor[contenteditable="true"] .is-empty > .block-text::before,
+.editor.ProseMirror-focused .is-empty-current:is(.block-paragraph, .block-heading, .block-quote, .block-bulleted, .block-numbered)::before,
+.editor.ProseMirror-focused .is-empty-current > .block-text::before {
+  float: left;
+  height: 0;
+  color: var(--text-3);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* The page's only block, while it's empty. */
 .editor .empty-hint::before {
-  content: "Write something, or press / for blocks";
-  position: absolute;
-  color: var(--text-3);
-  pointer-events: none;
+  content: "Write something, or press / to insert blocks";
 }
 
-/* The empty block the cursor is in says what / does, as Notion's does. */
-.editor.ProseMirror-focused .block.is-empty-current::after {
-  content: "Press / for blocks";
-  position: absolute;
-  left: var(--space-0);
-  top: 3px;
-  color: var(--text-3);
-  pointer-events: none;
+.editor.ProseMirror-focused .is-empty-current.block-paragraph::before,
+.editor.ProseMirror-focused .is-empty-current.block-callout > .block-text::before {
+  content: "Press / to insert blocks";
 }
 
-.editor.ProseMirror-focused .block-bulleted.is-empty-current::after,
-.editor.ProseMirror-focused .block-numbered.is-empty-current::after {
-  left: 26px;
+.editor[contenteditable="true"] h1.is-empty::before {
+  content: "Heading 1";
+}
+
+.editor[contenteditable="true"] h2.is-empty::before {
+  content: "Heading 2";
+}
+
+.editor[contenteditable="true"] h3.is-empty::before {
+  content: "Heading 3";
+}
+
+.editor[contenteditable="true"] :is(.block-bulleted, .block-numbered).is-empty::before {
   content: "List";
 }
 
-.editor.ProseMirror-focused .block-todo.is-empty-current::after {
-  left: 30px;
+.editor[contenteditable="true"] .block-todo.is-empty > .block-text::before {
   content: "To-do";
 }
 
-.editor.ProseMirror-focused .block-toggle.is-empty-current::after {
-  left: 30px;
+.editor[contenteditable="true"] .block-toggle.is-empty > .block-text::before {
   content: "Toggle";
 }
 
-.editor.ProseMirror-focused h1.is-empty-current::after,
-.editor.ProseMirror-focused h2.is-empty-current::after,
-.editor.ProseMirror-focused h3.is-empty-current::after {
-  content: "Heading";
-}
-
-.editor.ProseMirror-focused blockquote.is-empty-current::after {
-  left: var(--space-4);
-  content: "Quote";
-}
-
-.editor .block-callout.is-empty-current::after,
-.editor pre.is-empty-current::after,
-.editor .block-divider.is-empty-current::after,
-.editor .block-query.is-empty-current::after,
-.editor .block-attachment.is-empty-current::after {
-  content: none;
+.editor[contenteditable="true"] .block-quote.is-empty::before {
+  content: "Empty quote";
 }
 
 .block.revealed {
@@ -1069,15 +1169,56 @@
   font-weight: var(--weight-semibold);
 }
 
-/* The cell being typed in, and the row or column whose menu is open. */
+/* The cell being typed in. */
 .editor:focus td.cell-current {
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
-.tbl-grid td.cell-picked,
-.block-table.header-row tr:first-child > td.cell-picked,
-.block-table.header-column td.cell-picked:first-child {
+/* Cells selected as cells (editor/table.ts CellSelection), as Notion's: tinted, with one outline
+   around the rectangle (.tbl-selection), drawn on the cells' grid. The text's own highlight is
+   hidden: ProseMirror marks the editor ProseMirror-hideselection. */
+.tbl-grid td.cell-selected,
+.block-table.header-row tr:first-child > td.cell-selected,
+.block-table.header-column td.cell-selected:first-child {
   background: var(--accent-soft);
+  /* The grid stays readable through the tint: lines a step darker, towards the accent. (With
+     collapsed borders, a line between two selected cells takes this colour.) */
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border-strong));
+}
+
+/* No caret inside selected cells: the editor's own caret colour would win over ProseMirror's. */
+.editor.ProseMirror-hideselection {
+  caret-color: transparent;
+}
+
+.tbl-selection {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  /* Over the collapsed borders: half a border outside the cells on every side. */
+  margin: -0.5px 0 0 -0.5px;
+  padding: 0;
+  border: 2px solid var(--accent);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.tbl-selection[hidden] {
+  display: none;
+}
+
+/* "Fit to width": the table spans the page, its columns sharing the width. */
+.block-table.fit-width .tbl-grid {
+  width: 100%;
+}
+
+/* Its right edge on the text's: the add-a-column bar goes in the page's margin. */
+.block-table.fit-width .tbl-scroll {
+  margin-right: -28px;
+}
+
+.block-table.fit-width .tbl-grid td {
+  max-width: none;
 }
 
 .tbl-handle,
@@ -1120,6 +1261,33 @@
   left: 0;
   width: 22px;
   height: 14px;
+}
+
+.tbl-table-handle {
+  top: 0;
+  left: 0;
+  width: 22px;
+  height: 18px;
+}
+
+/* A menu row drawn as a switch (the table's header and width switches), as Notion's. */
+.menu-item > .menu-switch {
+  width: 28px;
+  height: 16px;
+  pointer-events: none;
+}
+
+.menu-item > .menu-switch::after {
+  width: 12px;
+  height: 12px;
+}
+
+.menu-item[aria-checked="true"] > .menu-switch {
+  background: var(--accent);
+}
+
+.menu-item[aria-checked="true"] > .menu-switch::after {
+  transform: translateX(12px);
 }
 
 .tbl-add {
@@ -1178,6 +1346,21 @@
 
   .tbl-scroll {
     padding: 26px 40px 36px 16px;
+  }
+
+  /* A phone's margin is too narrow for the bar: it stays inside, as on any table. */
+  .block-table.fit-width .tbl-scroll {
+    margin-right: 0;
+  }
+
+  /* In the narrow margin with the row's handle, upright. */
+  .tbl-table-handle {
+    width: 14px;
+    height: 28px;
+  }
+
+  .tbl-table-handle svg {
+    transform: rotate(90deg);
   }
 
   /* In a phone's narrow margin, beside the table. */

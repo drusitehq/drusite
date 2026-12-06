@@ -8,6 +8,11 @@ images, inline databases and task boards, canvases, filters over a database, mee
 pages. Type `/` for the block menu. Pages nest: a page can hold pages, as deep as you like (see
 [Pages inside pages](#pages-inside-pages)).
 
+An empty block says what it is, where its text will start, as in Notion: a heading says **Heading
+1**, a list item **List**, a to-do **To-do**, a toggle **Toggle** and a quote **Empty quote**. An
+empty line or callout says **Press / to insert blocks** while the cursor is in it. A code block
+says nothing.
+
 Everything is saved as you type, on the device first, and synced when there's a connection. Two
 people typing in the same paragraph both keep what they typed.
 
@@ -133,18 +138,31 @@ anywhere.
   starts a new line in the cell, and **⌘Enter** leaves the table for the line after it. The arrows
   cross from cell to cell at their edges. **⌘A** selects the cell's text (again, the whole page's).
   **Backspace** never merges two cells, and deleting a selection across cells empties them.
+- **Selecting cells**: drag from one cell into another, **⇧**-click a cell, or press **⇧** and an
+  arrow at the edge of a cell's text, and the cells between are selected as cells: a rectangle,
+  outlined and tinted, as in Notion. The arrows move it, **⇧** and an arrow grow it, **⌘A** takes
+  the whole table, and **Enter** or **Escape** goes back to typing in the cell it reached.
+  **Backspace** empties the cells, typing replaces them with what you type, bold and the other
+  formatting apply to all of them, and copying copies them as a table: pasted into a cell they
+  fill the cells from there, pasted elsewhere they make a new table. A row's or column's handle
+  selects its row or column.
 - **Rows and columns**: hover a cell for a handle on its row (left of the table) and on its column
   (above it). Each opens a menu: insert above or below (left or right), move, duplicate, clear,
   delete, and **Header row** or **Header column**, which shows the first row or column as
   headings. The bars below and to the right of the table add a row or a column. On a phone or
   tablet the handles and bars show around the cell the cursor is in. **Alt+F10** in a cell moves to
-  its row's handle, → to its column's, and Escape back to the text.
+  its row's handle, → to its column's, → again to the table's, and Escape back to the text.
+- **The table's ⋯ handle**, above its top left corner, opens the table's menu: switches for
+  **Header row**, **Header column** (the whole first column tinted, the corner too) and **Fit to
+  width**, which stretches the table across the page with its columns sharing the width, then
+  **Duplicate** and **Delete table**.
 - **Pasting**: a Markdown pipe table (from Obsidian, a README, a chat) or a table from a web page
   or a spreadsheet becomes a table, its formatting kept. Pasted into a cell, its cells fill the
   table from there, which grows to hold them, as in a spreadsheet.
 - **A table kept as code**: a code block holding a pipe table (as older versions imported one)
   has **Turn into table** in its **⋯** menu, and in its toolbar when its language is `table`.
-- **Narrow screens**: columns keep their width (at least 120 px) and the table scrolls sideways.
+- **Narrow screens**: columns keep their width (at least 120 px) and the table scrolls sideways,
+  fitted to the width or not.
 
 Search, Ask, agents, export, the Markdown folder and published pages read a table's cells too;
 Markdown writes it as a GFM pipe table.
@@ -223,9 +241,10 @@ line to a subpage in its own parent doesn't.
 Hover above a page's title for **Add icon**, **Add cover** and **Add description** (on a phone,
 they're always there). The same goes for databases and canvases.
 
-- **Icon**: an emoji (search them by name; your recent ones come first) or a picture of your own.
-  It shows before the page's title in the sidebar, the breadcrumb, search, a database's list and
-  gallery, and on canvas cards. Click it to change or remove it.
+- **Icon**: an emoji (search them by name; your recent ones come first), an icon of the
+  [workspace's library](#the-workspaces-icon-library), or a picture of your own. It shows before
+  the page's title in the sidebar, the breadcrumb, search, a database's list and gallery, and on
+  canvas cards. Click it to change or remove it.
 - **Cover**: a banner across the top of the page, one of Drusite's gradients or a picture of your
   own. **Reposition** moves a picture up or down (drag it, or use the arrow keys), and **Change
   cover** replaces or removes it. In a database's gallery, a row's cover is its card's picture.
@@ -233,6 +252,27 @@ they're always there). The same goes for databases and canvases.
 
 They sync with the page, and in an end-to-end encrypted workspace they're encrypted with it,
 pictures included.
+
+### The workspace's icon library
+
+A picture you upload as an icon can be saved for everyone in the workspace, as Notion's workspace
+emoji are. In the icon picker's **Upload** tab, choose a picture: it's shown on a light and a dark
+background, with **Add to workspace icon library** ticked and a name made from the file's (letters,
+digits, `_` and `-`). **Save** uses it and keeps it in the library; untick the box to use it on
+this page only.
+
+The library's icons are in every icon picker of the workspace, a page's or a
+[callout's](#callouts), under **Workspace** in the **Emoji** tab, and searching finds them by name
+(`:name:` or just the name). They sync to every device, and in an end-to-end encrypted workspace
+they're encrypted as the pages' pictures are. **Settings → Icons** (or **Manage** in the picker)
+lists them: **Upload…** adds one, **Rename** renames one, and **Remove** takes one out of the
+library. A page or callout that uses a removed icon keeps showing it.
+
+## Callouts
+
+A callout is a note set apart, with an icon before it: type `! ` at the start of a line, or `/`
+menu → **Callout**. Click its icon to change it: an emoji, an icon of the workspace's library, or a
+picture of your own, from the same picker a page's icon has.
 
 ## Templates
 

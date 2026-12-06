@@ -2,9 +2,10 @@
 <!-- Version history: a page's versions on the left, the chosen one on the right with its changes
      highlighted, and Restore. A modal on desktops, full screen on phones. -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import { onMount } from "svelte";
 
-  import { CoreError, type CoreClient } from "../../core/client";
+  import type { CoreClient } from "../../core/client";
   import type { HistoryVersion, PageId, VersionView } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import Modal from "../ui/Modal.svelte";
@@ -74,7 +75,7 @@
       versions = (await client.pageHistory(page, Number(window_))).versions;
       if (!selected || !versions.some((v) => v.id === selected)) selected = versions[0]?.id ?? null;
     } catch (e) {
-      problem = e instanceof CoreError ? e.message : String(e);
+      problem = reportError(e);
     } finally {
       loading = false;
     }
@@ -100,7 +101,7 @@
         if (ticket === showing) shown = v;
       })
       .catch((e: unknown) => {
-        if (ticket === showing) problem = e instanceof CoreError ? e.message : String(e);
+        if (ticket === showing) problem = reportError(e);
       });
   });
 
@@ -129,7 +130,7 @@
       onrestored(versionTime(chosen.at), undo);
       onclose();
     } catch (e) {
-      problem = `Couldn't restore that version: ${e instanceof CoreError ? e.message : String(e)}. Nothing was changed.`;
+      problem = `Couldn't restore that version. ${reportError(e)} Nothing was changed.`;
     } finally {
       restoring = false;
       confirming = false;
@@ -147,7 +148,7 @@
       await client.nameVersion(page, v.id, name && name.trim() ? name.trim() : null);
       await load();
     } catch (e) {
-      problem = e instanceof CoreError ? e.message : String(e);
+      problem = reportError(e);
     }
   }
 

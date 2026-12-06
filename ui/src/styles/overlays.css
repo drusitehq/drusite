@@ -610,7 +610,8 @@
   animation: fade-in var(--dur-fast) var(--ease-out);
 }
 
-.selection-toolbar[hidden] {
+.selection-toolbar[hidden],
+.selection-toolbar [hidden] {
   display: none;
 }
 

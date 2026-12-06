@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Settings → Account & sync: signing in to a server, and what this device syncs with. -->
 <script lang="ts">
+  import { reportError } from "../core/errors";
   import type { CoreClient } from "../core/client";
   import type { AccountStatus, SyncPhase } from "../core/types";
   import Icon from "./ui/Icon.svelte";
@@ -19,7 +20,7 @@
     try {
       await f();
     } catch (e) {
-      problem = e instanceof Error ? e.message : String(e);
+      problem = reportError(e);
     } finally {
       busy = false;
     }

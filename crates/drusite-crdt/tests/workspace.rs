@@ -498,3 +498,44 @@ fn icons_covers_and_descriptions_sync_and_merge() {
     assert!(a.set_cover(page, Some(&gradient("../etc"))).is_err());
     a.set_cover(page, Some(&gradient("dusk"))).unwrap();
 }
+
+#[test]
+fn the_icon_library_syncs_renames_and_forgets() {
+    let file = |b: &str| drusite_model::PageFile {
+        blob: b.repeat(64),
+        mime: "image/png".into(),
+        sealed: None,
+    };
+    let icon = |id: &str, name: &str, b: &str| drusite_model::WorkspaceIcon {
+        id: id.into(),
+        name: name.into(),
+        file: file(b),
+    };
+    let mut a = Workspace::create().unwrap();
+    let mut b = fork(&a);
+    // Each device saves one; both have both, in name order.
+    a.set_library_icon("1", Some(&icon("1", "rss", "a")))
+        .unwrap();
+    b.set_library_icon("2", Some(&icon("2", "crab", "b")))
+        .unwrap();
+    sync(&mut a, &mut b);
+    let names = |ws: &Workspace| {
+        ws.icons()
+            .unwrap()
+            .into_iter()
+            .map(|i| i.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&a), ["crab", "rss"]);
+    assert_eq!(names(&b), ["crab", "rss"]);
+    // Renamed on one, removed on the other.
+    a.set_library_icon("1", Some(&icon("1", "feed", "a")))
+        .unwrap();
+    b.set_library_icon("2", None).unwrap();
+    sync(&mut a, &mut b);
+    assert_eq!(names(&a), ["feed"]);
+    assert_eq!(a.icons().unwrap(), b.icons().unwrap());
+    // Kept in the document.
+    let again = Workspace::load(&a.export_snapshot().unwrap()).unwrap();
+    assert_eq!(again.icons().unwrap()[0].file, file("a"));
+}

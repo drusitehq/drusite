@@ -10,6 +10,7 @@
   a new secret for the same entry, the old one refused at once.
 -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
@@ -159,7 +160,7 @@
       dialog = null;
       await load();
     } catch (e) {
-      problem = e instanceof Error ? e.message : ((e as { message?: string }).message ?? String(e));
+      problem = reportError(e);
     } finally {
       busy = false;
     }
@@ -182,7 +183,7 @@
       agents = (agents ?? []).map((x) => (x.id === a.id ? { ...x, access: saved } : x));
       dialog = null;
     } catch (e) {
-      problem = (e as { message?: string }).message ?? String(e);
+      problem = reportError(e);
     } finally {
       busy = false;
     }
@@ -209,7 +210,7 @@
       dialog = null;
       await load();
     } catch (e) {
-      problem = (e as { message?: string }).message ?? String(e);
+      problem = reportError(e);
     } finally {
       busy = false;
     }

@@ -5,6 +5,7 @@
   your keys, and your safety code.
 -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import { onDestroy, onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
@@ -44,7 +45,7 @@
     try {
       await f();
     } catch (e) {
-      problem = e instanceof Error ? e.message : String(e);
+      problem = reportError(e);
     } finally {
       busy = false;
     }

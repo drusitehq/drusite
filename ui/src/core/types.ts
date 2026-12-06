@@ -280,7 +280,13 @@ export type BlockKind = { type: "paragraph" } | { type: "heading"; level: Headin
  */
 { type: "code"; language: string; wrap?: boolean } | 
 /**  Has no text of its own; any text it gets (from a concurrent edit) is kept, not shown. */
-{ type: "divider" } | { type: "callout"; icon: string } | 
+{ type: "divider" } | 
+/**
+ *  A note set apart, with an icon before it: an emoji (`icon`), or a picture of one's own
+ *  (`image`, from the workspace's icon library or uploaded), which wins when there is one.
+ *  An app from before pictures shows the emoji, or its default.
+ */
+{ type: "callout"; icon: string; image?: PageFile | null } | 
 /**  Its children are the blocks after it with a deeper indent. */
 { type: "toggle" } | 
 /**
@@ -338,9 +344,11 @@ sealed?: SealedFile | null } |
  *  A table of text, as Notion's simple table (not a database): rows of cells, each holding
  *  formatted text. The block's text is the cells, separated as [`table`] describes.
  *  `headerRow` shows the first row as the column headings, `headerColumn` the first
- *  column as the row headings.
+ *  column as the row headings. `fitWidth` stretches it across the page, its columns sharing
+ *  the width; off (and left out) by default, so an app from before it reads the table as
+ *  it always did.
  */
-{ type: "table"; headerRow: boolean; headerColumn: boolean };
+{ type: "table"; headerRow: boolean; headerColumn: boolean; fitWidth?: boolean };
 
 /**  How a block differs from the version before. */
 export type BlockStatus = "same" | "added" | "removed" | "changed" | "moved";
@@ -722,6 +730,22 @@ placed?: boolean } |
  *  it away. Answered with [`Response::Done`].
  */
 { type: "setPageIcon"; page: PageId; icon: PageIcon | null } | 
+/**  The workspace's icon library, in name order. Answered with [`Response::WorkspaceIcons`]. */
+{ type: "workspaceIcons" } | 
+/**
+ *  Saves a picture (added with [`Command::AddAttachment`], or a page's uploaded icon) to the
+ *  workspace's icon library as `name`, for every page and callout of the workspace. The name
+ *  is tidied (lowercase, spaces as `_`) and must be new to the library. Answered with
+ *  [`Response::WorkspaceIcons`].
+ */
+{ type: "addWorkspaceIcon"; name: string; file: PageFile } | 
+/**  Renames an icon of the library. Answered with [`Response::WorkspaceIcons`]. */
+{ type: "renameWorkspaceIcon"; id: string; name: string } | 
+/**
+ *  Takes an icon out of the library. Pages and callouts that use it keep showing it.
+ *  Answered with [`Response::WorkspaceIcons`].
+ */
+{ type: "removeWorkspaceIcon"; id: string } | 
 /**
  *  Sets a page's cover, moves it (a new position), or takes it away. Answered with
  *  [`Response::Done`].
@@ -1162,6 +1186,8 @@ export type Event =
 { type: "accountChanged"; status: AccountStatus } | 
 /**  The settings changed, here or on another device. */
 { type: "settingsChanged"; settings: Settings } | 
+/**  The workspace's icon library changed, here or on another device. */
+{ type: "workspaceIconsChanged"; icons: WorkspaceIcon[] } | 
 /**  More of an answer to [`Command::Ask`]. */
 { type: "ask"; request: string; update: AskUpdate } | 
 /**  How an import from Notion's API is going. */
@@ -1592,7 +1618,7 @@ export type Response = { type: "pages"; pages: PageInfo[] } | { type: "pageCreat
 /**  A page's first blocks, with mentions in their text as the pages' titles. */
 { type: "pagePeek"; blocks: Block[] } | 
 /**  The pages linking to a page, in page-tree order. */
-{ type: "backlinks"; links: Backlink[] } | { type: "settings"; settings: Settings } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "history"; history: History } | { type: "workspaces"; workspaces: WorkspaceInfo[] } | { type: "views"; views: PendingView[] } | 
+{ type: "backlinks"; links: Backlink[] } | { type: "settings"; settings: Settings } | { type: "workspaceIcons"; icons: WorkspaceIcon[] } | { type: "searchResults"; hits: SearchHit[] } | { type: "trash"; pages: TrashItem[] } | { type: "history"; history: History } | { type: "workspaces"; workspaces: WorkspaceInfo[] } | { type: "views"; views: PendingView[] } | 
 /**  What this device holds of the account's encryption keys. */
 { type: "e2ee"; status: E2eeStatus; 
 /**  This person's safety code, once this device holds the keys. */
@@ -2044,6 +2070,24 @@ export type ViewResult = {
 export type ViewSort = {
 	property: string,
 	descending: boolean,
+};
+
+/**
+ *  An icon saved to the workspace's library, for any page or callout of the workspace (Notion's
+ *  workspace emoji). It lives in the workspace document, so it syncs to every device; its file is
+ *  an attachment, sealed with a key of its own in an end-to-end encrypted workspace, as a page's
+ *  uploaded icon is. A page or callout using it keeps a copy of the file's reference, so it still
+ *  shows after the icon leaves the library.
+ */
+export type WorkspaceIcon = {
+	/**  Its ID in the library. */
+	id: string,
+	/**
+	 *  What it's called, unique in the workspace: lowercase letters, digits, `_` and `-`, as
+	 *  `:name:` finds it.
+	 */
+	name: string,
+	file: PageFile,
 };
 
 /**

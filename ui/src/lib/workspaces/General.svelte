@@ -2,9 +2,10 @@
 <!-- Settings › General: the open workspace's name and icon, leaving or deleting it, the other
      workspaces this device holds, and deleted workspaces an owner can still restore. -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import { onMount } from "svelte";
 
-  import { CoreError, type CoreClient } from "../../core/client";
+  import type { CoreClient } from "../../core/client";
   import type { AccountStatus, WorkspaceInfo } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import WorkspaceMark from "./WorkspaceMark.svelte";
@@ -57,7 +58,7 @@
     }
   }
 
-  const words = (e: unknown) => (e instanceof CoreError ? e.message : String(e));
+  const words = (e: unknown) => (reportError(e));
 
   async function save(e: Event) {
     e.preventDefault();

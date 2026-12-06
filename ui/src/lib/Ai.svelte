@@ -3,6 +3,7 @@
      providers this person keeps (in their account, keys kept on the server, or on this device
      only), each with its models, Test connection, Edit and Remove. -->
 <script lang="ts">
+  import { reportError } from "../core/errors";
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../core/client";
@@ -161,7 +162,7 @@
       opened = { ...opened, [saved.id]: true };
       void test({ place: e.place, provider: saved });
     } catch (err) {
-      formError = (err as { message?: string }).message ?? String(err);
+      formError = reportError(err);
     } finally {
       busy = false;
     }
