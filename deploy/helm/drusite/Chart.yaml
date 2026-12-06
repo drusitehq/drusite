@@ -2,8 +2,8 @@ apiVersion: v2
 name: drusite
 description: The Drusite sync server. Bring your own PostgreSQL (16+, with pgvector) and S3-compatible store.
 type: application
-version: 1.5.2
-appVersion: "1.5.2"
+version: 1.6.0
+appVersion: "1.6.0"
 home: https://github.com/drusitehq/drusite
 sources:
   - https://github.com/drusitehq/drusite
