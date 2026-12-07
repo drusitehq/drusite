@@ -124,10 +124,14 @@
   }
 
   let wordProblem = $state<string | null>(null);
+  /** The latest check: one that finishes after a newer one started (typing fast) is dropped. */
+  let wordCheck = 0;
   $effect(() => {
     const t = typed;
+    const mine = ++wordCheck;
     void (async () => {
-      wordProblem = t.trim() ? await checkWords() : null;
+      const problem = t.trim() ? await checkWords() : null;
+      if (mine === wordCheck) wordProblem = problem;
     })();
   });
 
@@ -321,18 +325,14 @@
           <li class="list-row">
             <Icon name="key-round" class="list-row-icon" />
             <div class="list-row-text">
-              <span
-                >{d.name || "A device"}{d.thisDevice ? " (this device)" : ""}{isEarlier.has(d.device)
-                  ? " (an earlier sign-in)"
-                  : ""}</span
-              >
-              <small>Since {at(d.createdAt)}, {how[d.how]}</small>
+              <span>{d.name || "A device"}{d.thisDevice ? " (this device)" : ""}</span>
+              <small>{isEarlier.has(d.device) ? "An earlier sign-in. " : ""}Since {at(d.createdAt)}, {how[d.how]}</small>
               {#if earlier.get(d.device)?.length}
                 {@const old = earlier.get(d.device) ?? []}
                 <small data-testid="earlier-sign-ins">
                   {old.length === 1 ? "An earlier sign-in" : `${old.length} earlier sign-ins`} of this device still
                   {old.length === 1 ? "holds" : "hold"} your keys.
-                  <button class="btn small ghost danger" disabled={busy} onclick={() => (removing = old)}>
+                  <button class="btn small danger" disabled={busy} onclick={() => (removing = old)}>
                     Remove {old.length === 1 ? "it" : "them"}
                   </button>
                 </small>

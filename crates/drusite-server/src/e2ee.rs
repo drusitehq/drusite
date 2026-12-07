@@ -687,6 +687,9 @@ async fn earlier_keys(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    // This person's other devices start their connections over, and so look at their keys again:
+    // one approved after a rotation takes the earlier keys now, not at its next restart.
+    crate::members::notify_member(&state, auth.user).await;
     Ok(Json(serde_json::json!({ "status": "ok" })))
 }
 

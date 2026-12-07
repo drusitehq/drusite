@@ -424,9 +424,13 @@ that built on one of them waited for it forever.
   alone wouldn't do: they're signed by the *old* key, so anyone can make keys for v1 and v2 and
   sign a chain from them that ends at the real v3.
 - **Giving them**: every device that holds the keys syncs its account's keys when it comes online,
-  and gives the earlier versions it holds if the server's record lacks some. So an account whose
-  keys were replaced before 1.6.2 gets its record once any of its 1.6.2 devices that lived
-  through the rotations is online.
+  and gives the earlier versions it holds if the server's record lacks some; the server then tells
+  the account's other devices to look again. So an account whose keys were replaced before 1.6.2
+  gets its record once any of its 1.6.2 devices that lived through the rotations is online, and a
+  device approved after them catches up within seconds.
+- **Key work after catching up**: a device that adopts a newer version subscribes to the workspace
+  again, for the key work the server offered while it was behind (the rotation that follows a
+  removal), so a workspace's key is replaced right away rather than at some later reconnect.
 - **Held back, not dropped**: an entry a device can't open yet (no key for its epoch, or its
   device not trusted yet) or that doesn't check out is kept as it came and never applied. It's
   opened again whenever the device learns a key, a certificate, its earlier keys, or accepts

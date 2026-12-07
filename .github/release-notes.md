@@ -22,6 +22,9 @@ change was on the server all along. The device just wouldn't open some of them.
   and removes them together with one key replacement. It still replaces your keys: the server can't
   tell a wiped phone from a lost one.
 
+- **Fixed: typing your recovery key quickly could leave a word marked wrong** ("pe isn't a recovery
+  key word") after it was finished, and **Open** stayed greyed out.
+
 **Upgrading.** Update the server first, then every device. A device that was approved after your
 keys were replaced catches up by itself once it has 1.6.2 and one of your devices that held the
 earlier keys (one that was there before you removed anything, such as your computer) has come online

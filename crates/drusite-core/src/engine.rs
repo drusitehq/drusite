@@ -257,12 +257,20 @@ impl Core {
                 })
             }
             Command::E2eeSync { keys } => {
+                let before = crate::e2ee::local_status(&self.store)?;
                 let synced = crate::e2ee::sync(&mut self.store, &keys)?;
                 if synced.learned_earlier {
                     // Certificates made under the earlier keys check out now: what was held back
                     // for want of them opens, and what a device before 1.6.2 dropped comes again.
                     self.trust_grew(true)
                         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
+                } else if before != synced.status
+                    && matches!(synced.status, crate::api::E2eeStatus::Ready { .. })
+                {
+                    // Keys this device didn't hold before (a version made elsewhere, or its first):
+                    // the key work the server offered while it was behind (a workspace's key to
+                    // replace after a device was removed) it can do now.
+                    self.ask_for_key_work();
                 }
                 self.e2ee_status(synced.status)
             }

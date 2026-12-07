@@ -1040,6 +1040,19 @@ impl Core {
         Ok(())
     }
 
+    /// Subscribes to the open workspace's document again, for the key work the server sends with
+    /// it: work this device couldn't do with the keys it held when it last subscribed.
+    pub(crate) fn ask_for_key_work(&mut self) {
+        let ws = *self.workspace.id().as_uuid();
+        if let Some(session) = self.sync.as_mut()
+            && session.joining.is_none()
+            && session.subscribed.remove(&ws).is_some()
+            && let Some(f) = &self.on_change
+        {
+            f();
+        }
+    }
+
     /// Stores, as they came, the entries `local` doesn't include: updates waiting for another
     /// writer's changes that haven't arrived. Loro holds those in memory only, and saving a
     /// document saves what's applied, so without this a restart (or closing the page) would
