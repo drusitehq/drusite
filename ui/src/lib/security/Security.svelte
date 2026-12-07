@@ -26,7 +26,7 @@
   let request = $state<flow.Approval | null>(null);
   let code = $state<string | null>(null);
   let typed = $state("");
-  let removing = $state<flow.KeyDevice | null>(null);
+  let removing = $state<flow.KeyDevice[] | null>(null);
   let replacing = $state(false);
   const stop = new AbortController();
 
@@ -124,10 +124,14 @@
   }
 
   let wordProblem = $state<string | null>(null);
+  /** The latest check: one that finishes after a newer one started (typing fast) is dropped. */
+  let wordCheck = 0;
   $effect(() => {
     const t = typed;
+    const mine = ++wordCheck;
     void (async () => {
-      wordProblem = t.trim() ? await checkWords() : null;
+      const problem = t.trim() ? await checkWords() : null;
+      if (mine === wordCheck) wordProblem = problem;
     })();
   });
 
@@ -156,16 +160,34 @@
     });
   }
 
-  function remove(d: flow.KeyDevice) {
+  function remove(list: flow.KeyDevice[]) {
     removing = null;
     void act(async () => {
-      await flow.removeDevice(client, d.device);
+      await flow.removeDevices(
+        client,
+        list.map((d) => d.device),
+      );
       await refresh();
     });
   }
 
+  /** Each device's earlier sign-ins (same name, older), by the device in use. */
+  const earlier = $derived(keys ? flow.earlierSignIns(keys.devices) : new Map<string, flow.KeyDevice[]>());
+  const isEarlier = $derived(new Set([...earlier.values()].flat().map((d) => d.device)));
+
   function when(iso: string): string {
     return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  /** With the time too: sign-ins of one device are often minutes apart. */
+  function at(iso: string): string {
+    return new Date(iso).toLocaleString(undefined, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
   }
 
   const how: Record<flow.KeyDevice["how"], string> = {
@@ -304,22 +326,49 @@
             <Icon name="key-round" class="list-row-icon" />
             <div class="list-row-text">
               <span>{d.name || "A device"}{d.thisDevice ? " (this device)" : ""}</span>
-              <small>Since {when(d.createdAt)}, {how[d.how]}</small>
+              <small>{isEarlier.has(d.device) ? "An earlier sign-in. " : ""}Since {at(d.createdAt)}, {how[d.how]}</small>
+              {#if earlier.get(d.device)?.length}
+                {@const old = earlier.get(d.device) ?? []}
+                <small data-testid="earlier-sign-ins">
+                  {old.length === 1 ? "An earlier sign-in" : `${old.length} earlier sign-ins`} of this device still
+                  {old.length === 1 ? "holds" : "hold"} your keys.
+                  <button class="btn small danger" disabled={busy} onclick={() => (removing = old)}>
+                    Remove {old.length === 1 ? "it" : "them"}
+                  </button>
+                </small>
+              {/if}
             </div>
             {#if !d.thisDevice}
-              <button class="btn small danger" disabled={busy} onclick={() => (removing = d)}>Remove</button>
+              <button class="btn small danger" disabled={busy} onclick={() => (removing = [d])}>Remove</button>
             {/if}
           </li>
         {/each}
       </ul>
-      {#if removing}
+      {#if removing && removing.length}
         <div class="form-card" data-testid="remove-device">
-          <p class="set-desc">
-            {removing.name || "This device"} is signed out, and your keys are replaced so it can't read anything written from
-            now on. What it already has stays on it.
-          </p>
+          {#if removing.length === 1}
+            <p class="set-desc">
+              {removing[0]!.name || "This device"} (since {at(removing[0]!.createdAt)}) is signed out, and your keys are
+              replaced so it can't read anything written from now on. What it already has stays on it.
+            </p>
+          {:else}
+            <p class="set-desc">
+              These {removing.length} sign-ins of {removing[0]!.name || "this device"} are signed out, and your keys are
+              replaced once, so none of them can read anything written from now on. What they already have stays on them.
+            </p>
+          {/if}
+          {#if removing.some((d) => !isEarlier.has(d.device) && earlier.get(d.device)?.length)}
+            <p class="set-desc">It has earlier sign-ins too: remove them at the same time, so your keys are replaced once.</p>
+          {/if}
           <div class="button-row form-actions">
             <button class="btn ghost" onclick={() => (removing = null)}>Cancel</button>
+            {#if removing.length === 1 && earlier.get(removing[0]!.device)?.length}
+              <button
+                class="btn danger"
+                onclick={() => removing && remove([...removing, ...(earlier.get(removing[0]!.device) ?? [])])}
+                >Remove all {1 + (earlier.get(removing[0]!.device)?.length ?? 0)}</button
+              >
+            {/if}
             <button class="btn danger" onclick={() => removing && remove(removing)}>Remove</button>
           </div>
         </div>

@@ -101,3 +101,22 @@ it("says the recovery key wasn't checked when it's skipped, until a new one is",
   expect(first).toBe(TEST_WORDS[23]);
   s.close();
 });
+
+it("groups a device's earlier sign-ins under the one in use, so they go with one key replacement", async () => {
+  const { earlierSignIns } = await import("./flow");
+  const d = (device: string, name: string, createdAt: string, thisDevice = false) =>
+    ({ device, name, how: "approval", approvedBy: null, createdAt, thisDevice }) as const;
+  const list = [
+    d("mac", "Mac", "2026-11-30T01:50:00Z", true),
+    d("p1", "Phone", "2026-12-07T01:03:36Z"),
+    d("p2", "Phone", "2026-12-07T01:07:52Z"),
+    d("p3", "Phone", "2026-12-07T01:12:50Z"),
+    d("tab", "Tablet", "2026-12-07T00:54:38Z"),
+  ];
+  const older = earlierSignIns(list);
+  expect([...older.keys()]).toEqual(["p3"]);
+  expect(older.get("p3")!.map((x) => x.device)).toEqual(["p2", "p1"]);
+  // This device is never an earlier sign-in, nor is one newer than it.
+  const here = earlierSignIns([d("a", "Phone", "2026-12-07T01:00:00Z", true), d("b", "Phone", "2026-12-07T02:00:00Z")]);
+  expect(here.size).toBe(0);
+});

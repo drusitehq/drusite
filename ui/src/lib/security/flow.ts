@@ -81,13 +81,32 @@ export interface Standing {
   keys: ServerKeys;
 }
 
-/** Asks the server, and brings this device's keys up to date with what it says. */
+/**
+ * Asks the server, and brings this device's keys up to date with what it says: a newer version
+ * (after a device was removed elsewhere), and the earlier versions' keys, which the core takes
+ * only through the signed steps from the first (hence `since=0`). Then, if this device holds
+ * earlier versions the server's record lacks (keys replaced before 1.6.2), gives them, sealed
+ * for the current version, so a device approved later trusts what was certified under them.
+ */
 export async function standing(client: CoreClient): Promise<Standing> {
-  const here = await local(client);
-  const since = here.status.state === "ready" ? here.status.version : 0;
-  const keys = await client.api<ServerKeys>("GET", `api/v1/account/keys?since=${since}`);
+  const keys = await client.api<ServerKeys>("GET", "api/v1/account/keys?since=0");
   const synced = await sync(client, keys);
+  if (synced.status.state === "ready") {
+    const up = await client.e2ee({ type: "e2eeEarlierKeys", keys: JSON.stringify(keys) }, "e2eeUpload");
+    if (up.body) await client.api("POST", "api/v1/account/keys/earlier", JSON.parse(up.body));
+  }
   return { ...synced, keys };
+}
+
+/**
+ * [`standing`] quietly, for the app to run when sync comes online: a device keeps up with its
+ * account's keys without anyone opening Settings → Security (before 1.6.2 it didn't, so a tablet
+ * kept approving with keys the server no longer took). Only for a device that holds the keys.
+ */
+export async function keepUp(client: CoreClient): Promise<void> {
+  const here = await local(client);
+  if (here.status.state !== "ready") return;
+  await standing(client);
 }
 
 /** Makes the account's first keys. Answers the recovery key's words, to show once. */
@@ -158,8 +177,9 @@ export async function waitingRequests(client: CoreClient): Promise<Approval[]> {
   return client.api<Approval[]>("GET", "api/v1/account/approvals");
 }
 
-/** The approving device takes up a request. */
+/** The approving device takes up a request, once its keys are up to date (it signs with them). */
 export async function answer(client: CoreClient, request: Approval): Promise<Approval> {
+  await standing(client);
   const nonce = await body(client, { type: "e2eeAnswer", approval: JSON.stringify(request) });
   return client.api<Approval>("POST", `api/v1/account/approvals/${request.id}/answer`, nonce);
 }
@@ -171,6 +191,9 @@ export async function approverCode(client: CoreClient, request: Approval): Promi
 
 /** The approving device's yes. Only after the person compared the codes. */
 export async function approve(client: CoreClient, request: Approval): Promise<void> {
+  // Keys replaced on another device since it answered: catch up, so the certificate is signed
+  // with the keys the server takes now.
+  await standing(client);
   const yes = await body(client, { type: "e2eeApprove", approval: JSON.stringify(request) });
   await client.api("POST", `api/v1/account/approvals/${request.id}/approve`, yes);
 }
@@ -187,15 +210,42 @@ export async function newRecoveryKey(client: CoreClient): Promise<string> {
 }
 
 /**
- * Removes a device from the keys (§3.5): new account keys, signed by the current ones, for every
- * other device, then the device is signed out. What it already had stays with it.
+ * Removes devices from the keys (§3.5): new account keys, signed by the current ones, for every
+ * other device, then each is signed out. What they already had stays with them. Several at once
+ * replace the keys once (a reinstalled phone's earlier sign-ins, say), not once each.
  */
-export async function removeDevice(client: CoreClient, device: string): Promise<void> {
-  const keys = await client.api<ServerKeys>("GET", "api/v1/account/keys");
-  const rotation = await body(client, { type: "e2eeRotate", keys: JSON.stringify(keys), remove: [device] });
-  await client.api("POST", "api/v1/account/keys", rotation);
-  await client.api("POST", `api/v1/account/devices/${device}/sign-out`, {});
+export async function removeDevices(client: CoreClient, devices: string[]): Promise<void> {
   await standing(client);
+  const keys = await client.api<ServerKeys>("GET", "api/v1/account/keys?since=0");
+  const rotation = await body(client, { type: "e2eeRotate", keys: JSON.stringify(keys), remove: devices });
+  await client.api("POST", "api/v1/account/keys", rotation);
+  for (const device of devices) await client.api("POST", `api/v1/account/devices/${device}/sign-out`, {});
+  await standing(client);
+}
+
+/**
+ * The devices with your keys, newest first within each name, with each one's earlier sign-ins of
+ * the same name: a phone reinstalled, or signed out and in, leaves its old sign-in in the list
+ * until it's removed, and all of them show the same name.
+ */
+export function earlierSignIns(devices: KeyDevice[]): Map<string, KeyDevice[]> {
+  const byName = new Map<string, KeyDevice[]>();
+  for (const d of devices) {
+    const list = byName.get(d.name) ?? [];
+    list.push(d);
+    byName.set(d.name, list);
+  }
+  const older = new Map<string, KeyDevice[]>();
+  for (const list of byName.values()) {
+    if (list.length < 2) continue;
+    list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    // The newest is the one in use, unless this device is one of them.
+    const keep = list.find((d) => d.thisDevice) ?? list[0]!;
+    // Only older ones: a newer sign-in of the same name is another device, or this one's successor.
+    const rest = list.filter((d) => d !== keep && !d.thisDevice && d.createdAt < keep.createdAt);
+    if (rest.length) older.set(keep.device, rest);
+  }
+  return older;
 }
 
 /** Waits `ms`, or less if `signal` aborts. */

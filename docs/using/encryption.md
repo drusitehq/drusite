@@ -43,11 +43,22 @@ Sign in on the new device as usual. It then shows **Open your encrypted workspac
 Until then, the new device opens your standard workspaces as usual, and shows encrypted ones as
 waiting for your keys. A browser counts as a device, and signing out of one forgets its keys.
 
+A device approved after your keys were replaced reads everything, including what devices you
+signed out of since, and agent tokens, wrote before. It learns your earlier keys from your other
+devices; any of them with Drusite 1.6.2 or later gives them the next time it's online. Until
+then, those changes wait on the new device, and appear by themselves once it has them.
+
 ## Losing a device
 
 In Settings → Security → Devices, **Remove** the lost device. Your other device then replaces
 your keys and the keys of every workspace you're in. The lost device keeps what it already had,
 but can't read anything written afterwards.
+
+A phone you reinstalled, or signed out of and back into, keeps its earlier sign-in in the list
+under the same name until you remove it. Security marks those as **an earlier sign-in** and shows
+when each signed in, and **Remove them** removes all of one device's earlier sign-ins at once, so
+your keys are replaced once rather than once each. Don't remove the sign-in you're using on that
+device: it's the newest one.
 
 Lost every device? Sign in on a new one and use your recovery key. Lost the recovery key too?
 Your private pages, and encrypted workspaces only you were in, are gone for good. Shared

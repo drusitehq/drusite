@@ -122,8 +122,15 @@ pub enum Command {
         reset_from: Option<u32>,
     },
     /// Brings this device up to date with the server's record of its keys (the JSON of
-    /// `GET api/v1/account/keys?since=<version>`). Answered with [`Response::E2ee`].
+    /// `GET api/v1/account/keys?since=0`: earlier versions' keys are taken only through signed
+    /// steps from the first). Answered with [`Response::E2ee`].
     E2eeSync {
+        keys: String,
+    },
+    /// The earlier versions' keys this device holds that the server's record (`keys`, as for
+    /// [`Command::E2eeSync`]) lacks, sealed for the current version. Answered with
+    /// [`Response::E2eeUpload`]: a body for `POST api/v1/account/keys/earlier`, or none.
+    E2eeEarlierKeys {
         keys: String,
     },
     /// This device asks for the keys. Answered with [`Response::E2eeBody`]: the body for
@@ -1423,6 +1430,10 @@ pub enum Response {
     /// A body to send to the server, as JSON text.
     E2eeBody {
         body: String,
+    },
+    /// A body to send to the server if there's anything to send.
+    E2eeUpload {
+        body: Option<String>,
     },
     /// An agent token just made: the token, shown once, and the body to send with the name and
     /// permissions added.

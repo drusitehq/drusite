@@ -1065,6 +1065,8 @@ export class MemoryCore {
         return { type: "e2ee", ...this.e2ee.local() };
       case "e2eeSync":
         return { type: "e2ee", ...this.e2ee.sync() };
+      case "e2eeEarlierKeys":
+        return { type: "e2eeUpload", body: null };
       case "e2eeSetUp":
         return { type: "e2eeSetUp", ...this.e2ee.setUp() };
       case "e2eeNewRecoveryKey":

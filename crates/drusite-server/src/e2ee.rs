@@ -13,6 +13,8 @@
 //! - `POST /api/v1/account/keys`: `setup` (version 1), `rotate` (signed by the previous
 //!   version) or `reset` (starting over, unsigned).
 //! - `POST /api/v1/account/keys/recovery`: a new recovery key for the current version.
+//! - `POST /api/v1/account/keys/earlier`: the earlier versions' keys, sealed by the current
+//!   root key, from a device that holds them (an account rotated before they came with rotations).
 //! - `POST /api/v1/account/devices/keys`: this device, recovered with the recovery key.
 //! - `POST /api/v1/account/devices/{id}/sign-out`: signs out another of this person's devices,
 //!   from an app (after new keys that leave it out, when it was lost).
@@ -42,11 +44,14 @@ const APPROVAL_TTL: Duration = Duration::minutes(10);
 const WRAPPED_KEY_LEN: usize = 2 + ENCAPPED_LEN + 32 + 16;
 /// The most devices one key version can list.
 const MAX_DEVICES: usize = 200;
+/// The most bytes of sealed earlier keys: 100 bytes a version, so a few hundred rotations.
+const MAX_EARLIER_LEN: usize = 64 * 1024;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/account/keys", get(get_keys).post(post_keys))
         .route("/api/v1/account/keys/recovery", post(new_recovery))
+        .route("/api/v1/account/keys/earlier", post(earlier_keys))
         .route("/api/v1/account/devices/keys", post(recovered_device))
         .route(
             "/api/v1/account/devices/{id}/sign-out",
@@ -105,6 +110,19 @@ fn signing(bytes: &[u8]) -> Result<SigningPublic, AuthError> {
     Ok(SigningPublic(arr))
 }
 
+/// Sealed earlier keys: this crate's format, and not more than [`MAX_EARLIER_LEN`]. What's in them
+/// only a holder of the root key can tell.
+fn check_earlier(bytes: &[u8]) -> Result<(), AuthError> {
+    if bytes.len() >= 2 + 24 + 16 && bytes.len() <= MAX_EARLIER_LEN && bytes[..2] == [1, 1] {
+        Ok(())
+    } else {
+        Err(AuthError::bad(
+            "bad_earlier",
+            "those aren't sealed earlier keys",
+        ))
+    }
+}
+
 fn check_wrapped(bytes: &[u8]) -> Result<(), AuthError> {
     if bytes.len() == WRAPPED_KEY_LEN && bytes[..2] == [1, 1] {
         Ok(())
@@ -125,6 +143,7 @@ struct KeysRow {
     root_wrapped_recovery: Vec<u8>,
     recovery_made_at: OffsetDateTime,
     reset: bool,
+    sealed_earlier: Option<Vec<u8>>,
 }
 
 async fn current(
@@ -135,7 +154,7 @@ async fn current(
     macro_rules! select {
         () => {
             "SELECT version, signing_public, encryption_public, sealed_private, recovery_public,
-                    root_wrapped_recovery, recovery_made_at, reset
+                    root_wrapped_recovery, recovery_made_at, reset, sealed_earlier
              FROM e2ee_account_keys WHERE user_id = $1 ORDER BY version DESC LIMIT 1"
         };
     }
@@ -148,6 +167,7 @@ async fn current(
         Vec<u8>,
         OffsetDateTime,
         bool,
+        Option<Vec<u8>>,
     );
     let query = if lock {
         sqlx::query_as::<_, Row>(concat!(select!(), " FOR UPDATE"))
@@ -164,6 +184,7 @@ async fn current(
         root_wrapped_recovery: r.5,
         recovery_made_at: r.6,
         reset: r.7,
+        sealed_earlier: r.8,
     }))
 }
 
@@ -194,6 +215,9 @@ struct KeysView {
     root_wrapped_recovery: B64,
     recovery_made_at: String,
     reset: bool,
+    /// The earlier versions' private keys, sealed by this version's root key, once a device that
+    /// holds them gave them.
+    sealed_earlier: Option<B64>,
     /// The key changes after `since`, oldest first; `null` for a version that was a reset.
     key_changes: Vec<KeyChangeView>,
     /// This device's wrap of the current version's root key, if it holds it.
@@ -303,6 +327,7 @@ async fn get_keys(
         root_wrapped_recovery: B64(row.root_wrapped_recovery),
         recovery_made_at: rfc3339(row.recovery_made_at),
         reset: row.reset,
+        sealed_earlier: row.sealed_earlier.map(B64),
         key_changes,
         device,
         devices: devices
@@ -336,6 +361,9 @@ struct PostKeys {
     recovery_public: B64,
     root_wrapped_recovery: B64,
     key_change: Option<B64>,
+    /// With a rotation: the earlier versions' keys, sealed by the new root key.
+    #[serde(default)]
+    sealed_earlier: Option<B64>,
     devices: Vec<NewDevice>,
 }
 
@@ -380,8 +408,13 @@ fn check_certificate(
     version: i32,
     device: Uuid,
 ) -> Result<DeviceCertificate, AuthError> {
-    let cert = DeviceCertificate::verify(bytes, account)
-        .map_err(|_| AuthError::bad("bad_certificate", "a device certificate doesn't verify"))?;
+    let Ok(cert) = DeviceCertificate::verify(bytes, account) else {
+        return Err(AuthError::bad(
+            "bad_certificate",
+            "a device certificate doesn't verify against your keys now: if they were just replaced, \
+             the approving device catches up and tries again",
+        ));
+    };
     if cert.user != *user.as_bytes()
         || cert.device != *device.as_bytes()
         || i64::from(cert.account_version) != i64::from(version)
@@ -407,6 +440,17 @@ async fn post_keys(
     EncryptionPublic::from_bytes(&body.recovery_public.0)
         .map_err(|_| AuthError::bad("bad_key", "that isn't a recovery key"))?;
     check_wrapped(&body.root_wrapped_recovery.0)?;
+    if let Some(e) = &body.sealed_earlier {
+        // Earlier keys follow a signed rotation only: first keys have none, and keys made from
+        // scratch must not vouch for the ones they replace.
+        if body.kind != Kind::Rotate {
+            return Err(AuthError::bad(
+                "bad_earlier",
+                "only a rotation carries earlier keys",
+            ));
+        }
+        check_earlier(&e.0)?;
+    }
     if body.devices.is_empty() || body.devices.len() > MAX_DEVICES {
         return Err(AuthError::bad(
             "bad_devices",
@@ -483,8 +527,9 @@ async fn post_keys(
     };
     sqlx::query(
         "INSERT INTO e2ee_account_keys (user_id, version, signing_public, encryption_public,
-             sealed_private, recovery_public, root_wrapped_recovery, key_change, reset)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+             sealed_private, recovery_public, root_wrapped_recovery, key_change, reset,
+             sealed_earlier)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(user)
     .bind(body.version)
@@ -500,6 +545,7 @@ async fn post_keys(
             .filter(|_| body.kind == Kind::Rotate),
     )
     .bind(reset)
+    .bind(body.sealed_earlier.as_ref().map(|e| e.0.clone()))
     .execute(&mut *tx)
     .await?;
     for d in &body.devices {
@@ -590,6 +636,60 @@ async fn new_recovery(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    Ok(Json(serde_json::json!({ "status": "ok" })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EarlierKeys {
+    version: i32,
+    sealed_earlier: B64,
+}
+
+/// The earlier versions' keys, sealed by the current root key, from a device that holds them: for
+/// an account whose keys were rotated before rotations carried them (1.6.2). A device gives them
+/// only when it holds more versions than what's here, so this replaces what was.
+async fn earlier_keys(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Json(body): Json<EarlierKeys>,
+) -> Result<Json<serde_json::Value>, AuthError> {
+    check_earlier(&body.sealed_earlier.0)?;
+    let user = *auth.user.as_uuid();
+    let mut tx = state.db().as_user(auth.user).await?;
+    let cur = current(&mut tx, user, true)
+        .await?
+        .ok_or_else(|| AuthError::bad("no_keys", "set up encryption first"))?;
+    if cur.version != body.version {
+        return Err(AuthError::bad(
+            "bad_version",
+            "your keys changed; try again",
+        ));
+    }
+    if cur.reset {
+        return Err(AuthError::bad(
+            "bad_earlier",
+            "keys made from scratch don't vouch for the ones they replaced",
+        ));
+    }
+    if !holds(&mut tx, auth.grant.0, cur.version).await? {
+        return Err(AuthError::Forbidden(
+            "no_keys",
+            "only a device that holds your keys can do this",
+        ));
+    }
+    sqlx::query(
+        "UPDATE e2ee_account_keys SET sealed_earlier = $3 WHERE user_id = $1 AND version = $2",
+    )
+    .bind(user)
+    .bind(cur.version)
+    .bind(&body.sealed_earlier.0)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    // This person's other devices start their connections over, and so look at their keys again:
+    // one approved after a rotation takes the earlier keys now, not at its next restart.
+    crate::members::notify_member(&state, auth.user).await;
     Ok(Json(serde_json::json!({ "status": "ok" })))
 }
 
@@ -693,6 +793,8 @@ struct ApprovalView {
     approver_certificate: Option<B64>,
     /// Whether this request is this device's own.
     mine: bool,
+    /// The account's key version now: the one an approving device must sign with.
+    account_version: Option<i32>,
 }
 
 type ApprovalRow = (
@@ -709,6 +811,7 @@ type ApprovalRow = (
     Option<Vec<u8>>,
     Option<Uuid>,
     Option<Vec<u8>>,
+    Option<i32>,
 );
 
 macro_rules! approval_select {
@@ -717,7 +820,8 @@ macro_rules! approval_select {
         a.expires_at, a.signing_public, a.encryption_public, a.commitment, a.approver_nonce,
         a.new_nonce, a.approver_grant,
         (SELECT d.certificate FROM e2ee_device_keys d WHERE d.grant_id = a.approver_grant
-         ORDER BY d.version DESC LIMIT 1)
+         ORDER BY d.version DESC LIMIT 1),
+        (SELECT max(k.version) FROM e2ee_account_keys k WHERE k.user_id = a.user_id)
      FROM e2ee_device_approvals a JOIN oauth_grants g ON g.id = a.grant_id"
     };
 }
@@ -737,6 +841,7 @@ fn approval_view(r: ApprovalRow, me: Uuid) -> ApprovalView {
         new_nonce: r.10.map(B64),
         approver_certificate: r.12.map(B64),
         mine: r.2 == me,
+        account_version: r.13,
     }
 }
 

@@ -512,9 +512,16 @@ placed?: boolean } | { type: "renamePage"; page: PageId; title: string } |
 resetFrom?: number | null } | 
 /**
  *  Brings this device up to date with the server's record of its keys (the JSON of
- *  `GET api/v1/account/keys?since=<version>`). Answered with [`Response::E2ee`].
+ *  `GET api/v1/account/keys?since=0`: earlier versions' keys are taken only through signed
+ *  steps from the first). Answered with [`Response::E2ee`].
  */
 { type: "e2eeSync"; keys: string } | 
+/**
+ *  The earlier versions' keys this device holds that the server's record (`keys`, as for
+ *  [`Command::E2eeSync`]) lacks, sealed for the current version. Answered with
+ *  [`Response::E2eeUpload`]: a body for `POST api/v1/account/keys/earlier`, or none.
+ */
+{ type: "e2eeEarlierKeys"; keys: string } | 
 /**
  *  This device asks for the keys. Answered with [`Response::E2eeBody`]: the body for
  *  `POST api/v1/account/approvals`.
@@ -1627,6 +1634,8 @@ safetyCode: string | null } |
 { type: "e2eeSetUp"; body: string; words: SecretText } | 
 /**  A body to send to the server, as JSON text. */
 { type: "e2eeBody"; body: string } | 
+/**  A body to send to the server if there's anything to send. */
+{ type: "e2eeUpload"; body: string | null } | 
 /**
  *  An agent token just made: the token, shown once, and the body to send with the name and
  *  permissions added.

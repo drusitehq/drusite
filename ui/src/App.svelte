@@ -116,6 +116,29 @@
   $effect(() => {
     if (account.phase === "online") void sendViews();
   });
+  // The account's encryption keys, kept up without opening Settings → Security: each time sync
+  // comes online (the server ends connections when keys change), a device that holds them takes a
+  // version made elsewhere and the earlier versions' keys, and gives the earlier ones it holds
+  // that the server lacks.
+  let keysCheckedAt = 0;
+  function keepUpWithKeys() {
+    keysCheckedAt = Date.now();
+    void import("./lib/security/flow")
+      .then((flow) => flow.keepUp(client))
+      .catch((e) => console.warn("drusite: keeping up with the account's keys", e));
+  }
+  $effect(() => {
+    if (account.phase === "online") untrack(keepUpWithKeys);
+  });
+  // And when the app comes back after a while (a phone keeps its connection in the background).
+  onMount(() => {
+    const back = () => {
+      if (document.visibilityState === "visible" && account.phase === "online" && Date.now() - keysCheckedAt > 60_000)
+        keepUpWithKeys();
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  });
 
   /**
    * Moves a page into the person's Private, or back to everyone in the workspace: the server does

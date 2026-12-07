@@ -3650,3 +3650,402 @@ async fn an_agent_token_uses_every_kind_of_tool_in_an_encrypted_workspace() {
     }
     mac.disconnect();
 }
+
+// ---- Earlier keys on devices approved after a rotation (1.6.2) ---------------------------------
+
+impl Device {
+    /// This device's ID (its sign-in grant).
+    async fn id(&self) -> String {
+        self.keys().await["thisDevice"].as_str().unwrap().to_owned()
+    }
+
+    /// Signs out and in again on the same install: the keys go (as signing out does), and the
+    /// server sees a new sign-in.
+    async fn sign_in_again(&mut self, server: &common::Server, user: UserId, name: &str) {
+        self.disconnect();
+        self.handle(Command::E2eeForget);
+        let state = &server.state;
+        let mut tx = state.db().pool().begin().await.unwrap();
+        let (_, tokens) = tokens::create_grant(
+            state,
+            &mut tx,
+            &NewGrant {
+                user,
+                client_id: "drusite-app",
+                scope: "read write".to_owned(),
+                dpop_jkt: Some(&self.key.jwk().thumbprint()),
+                method: Method::Password,
+                device_name: name,
+                resource: None,
+                access: None,
+                client_name: "",
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        self.access = tokens.access_token;
+    }
+}
+
+/// Removes `gone` from `from`'s keys: new account keys for every other device, then `gone` is
+/// signed out. `as_before` leaves out the earlier keys, as a rotation before 1.6.2 did.
+async fn remove(from: &Device, gone: &str, as_before: bool) {
+    let keys = from.keys().await.to_string();
+    let mut rotation = from.body(Command::E2eeRotate {
+        keys,
+        remove: vec![gone.to_owned()],
+    });
+    assert!(rotation["sealedEarlier"].is_string());
+    if as_before {
+        rotation.as_object_mut().unwrap().remove("sealedEarlier");
+    }
+    from.ok("POST", "api/v1/account/keys", Some(rotation)).await;
+    from.ok(
+        "POST",
+        &format!("api/v1/account/devices/{gone}/sign-out"),
+        Some(json!({})),
+    )
+    .await;
+    assert!(matches!(from.sync().await.0, E2eeStatus::Ready { .. }));
+}
+
+/// Gives the server the earlier keys `device` holds, if it holds any it lacks. Whether it did.
+async fn upload_earlier(device: &Device) -> bool {
+    let keys = device.keys().await.to_string();
+    let Response::E2eeUpload { body } = device.handle(Command::E2eeEarlierKeys { keys }) else {
+        panic!("no upload");
+    };
+    let Some(body) = body else {
+        return false;
+    };
+    device
+        .ok(
+            "POST",
+            "api/v1/account/keys/earlier",
+            Some(serde_json::from_str(&body).unwrap()),
+        )
+        .await;
+    true
+}
+
+/// The production case of 1.6.2: a device approved after the account's keys were rotated (v1 to
+/// v3) holds only v3. The old phone (signed out, never removed) and the agent token were certified
+/// at v1 only, so before 1.6.2 the new device never trusted them: their entries were dropped, and
+/// every later change that built on them waited forever. Now it trusts v1 once a device that
+/// holds it shares the earlier keys, and what it held back opens by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_approved_after_rotations_reads_what_older_certificates_signed() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let sam = account(&server.state, "sam@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Notes".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let page = mac.create_page("Plans");
+    mac.type_text(page, "first-1d4e");
+    mac.connect(None);
+
+    // The old phone, at v1, writes.
+    let mut old_phone = Device::new(&server, sam, "Old phone").await;
+    approve(&mac, &old_phone).await;
+    assert_eq!(old_phone.sync().await.0, E2eeStatus::Ready { version: 1 });
+    old_phone.connect(Some(ws));
+    eventually("the page on the old phone", || {
+        old_phone
+            .text(page)
+            .is_some_and(|t| t.contains("first-1d4e"))
+    })
+    .await;
+    old_phone.type_text(page, " phone-8b20");
+    eventually("the old phone's edit on the Mac", || {
+        mac.text(page).is_some_and(|t| t.contains("phone-8b20"))
+    })
+    .await;
+
+    // An agent token, certified at v1, writes too.
+    let Response::AgentTokenMade { token, body } = mac.handle(Command::MakeAgentToken {
+        workspaces: vec![ws.to_string()],
+    }) else {
+        panic!("no token");
+    };
+    let token = token.0.clone();
+    let mut body: Value = serde_json::from_str(&body).unwrap();
+    let grant: uuid::Uuid = body["id"].as_str().unwrap().parse().unwrap();
+    body["name"] = json!("Hermes");
+    body["days"] = json!(30);
+    body["write"] = json!(true);
+    body["workspaces"] = json!([ws.to_string()]);
+    mac.ok("POST", "api/v1/agent-tokens", Some(body)).await;
+    let mcp = Mcp {
+        url: server.url.join("mcp").unwrap(),
+        token,
+    };
+    mcp.ok(
+        "append_to_page",
+        json!({ "page": page.to_string(), "markdown": "agent-3c77" }),
+    )
+    .await;
+    eventually("the agent's edit on the Mac", || {
+        mac.text(page).is_some_and(|t| t.contains("agent-3c77"))
+    })
+    .await;
+
+    // The old phone signs out (without being removed): its certificate stays at v1.
+    old_phone.disconnect();
+    let old_id = old_phone.id().await;
+    mac.ok(
+        "POST",
+        &format!("api/v1/account/devices/{old_id}/sign-out"),
+        Some(json!({})),
+    )
+    .await;
+
+    // Two removals rotate the keys to v3, as 1.6.1 did: without the earlier keys.
+    for name in ["Laptop", "Other laptop"] {
+        let extra = Device::new(&server, sam, name).await;
+        approve(&mac, &extra).await;
+        let before = epochs(&pool, ws).await;
+        remove(&mac, &extra.id().await, true).await;
+        // The Mac reconnects and replaces the workspace's key.
+        eventually_db("the workspace's key replaced", || {
+            let pool = pool.clone();
+            async move { epochs(&pool, ws).await > before }
+        })
+        .await;
+    }
+    assert_eq!(mac.sync().await.0, E2eeStatus::Ready { version: 3 });
+    // The agent token got every new key, though its certificate is v1's.
+    let last = epochs(&pool, ws).await;
+    eventually_db("the token's wraps", || {
+        let pool = pool.clone();
+        async move { token_wraps(&pool, grant).await.last() == Some(&last) }
+    })
+    .await;
+
+    // The Mac writes on top of the old phone's and the agent's changes.
+    mac.type_text(page, " after-5e91");
+
+    // A new phone, approved at v3, and no earlier keys on the server yet (as in production).
+    let mut phone = Device::new(&server, sam, "New phone").await;
+    approve(&mac, &phone).await;
+    assert_eq!(phone.sync().await.0, E2eeStatus::Ready { version: 3 });
+    phone.connect(Some(ws));
+    eventually("the page on the new phone", || {
+        phone.text(page).is_some_and(|t| t.contains("first-1d4e"))
+    })
+    .await;
+    // The old phone's and agent's entries are held back: not trusted yet, and nothing after them
+    // applies (Loro keeps the Mac's later change waiting).
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let early = phone.text(page).unwrap();
+    assert!(!early.contains("phone-8b20"), "{early}");
+    assert!(!early.contains("after-5e91"), "{early}");
+
+    // The Mac (1.6.2) shares the earlier keys; the phone takes them, and catches up by itself:
+    // no reinstall, no new approval.
+    assert!(upload_earlier(&mac).await);
+    assert!(!upload_earlier(&mac).await, "nothing more to give");
+    assert_eq!(phone.sync().await.0, E2eeStatus::Ready { version: 3 });
+    eventually("everything on the new phone", || {
+        phone.text(page).is_some_and(|t| {
+            t.contains("phone-8b20") && t.contains("agent-3c77") && t.contains("after-5e91")
+        })
+    })
+    .await;
+
+    // The agent writes after the rotations; the phone reads it.
+    mcp.ok(
+        "append_to_page",
+        json!({ "page": page.to_string(), "markdown": "agent-again-0a6f" }),
+    )
+    .await;
+    eventually("the agent's later edit on the phone", || {
+        phone
+            .text(page)
+            .is_some_and(|t| t.contains("agent-again-0a6f"))
+    })
+    .await;
+
+    // A rotation now carries the earlier keys: a device approved after it reads everything
+    // straight away.
+    let extra = Device::new(&server, sam, "Third laptop").await;
+    approve(&mac, &extra).await;
+    remove(&mac, &extra.id().await, false).await;
+    assert_eq!(phone.sync().await.0, E2eeStatus::Ready { version: 4 });
+    let mut tablet = Device::new(&server, sam, "Tablet").await;
+    approve(&mac, &tablet).await;
+    assert_eq!(tablet.sync().await.0, E2eeStatus::Ready { version: 4 });
+    tablet.connect(Some(ws));
+    eventually("everything on the tablet", || {
+        tablet.text(page).is_some_and(|t| {
+            t.contains("phone-8b20") && t.contains("agent-again-0a6f") && t.contains("after-5e91")
+        })
+    })
+    .await;
+    assert_eq!(
+        phone.quarantined() + tablet.quarantined() + mac.quarantined(),
+        0
+    );
+
+    mac.disconnect();
+    phone.disconnect();
+    tablet.disconnect();
+}
+
+/// Earlier keys never cross a reset: keys made from scratch don't vouch for the ones they replace.
+#[tokio::test(flavor = "multi_thread")]
+async fn earlier_keys_never_cross_a_reset() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let sam = account(&server.state, "sam@example.com").await;
+    let mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    // Started over on a new device: v2, unsigned.
+    let fresh = Device::new(&server, sam, "Fresh").await;
+    let keys = fresh.keys().await;
+    let Response::E2eeSetUp { body, .. } = fresh.handle(Command::E2eeSetUp {
+        user: keys["user"].as_str().unwrap().to_owned(),
+        device: keys["thisDevice"].as_str().unwrap().to_owned(),
+        reset_from: Some(1),
+    }) else {
+        panic!("no reset");
+    };
+    let mut reset: Value = serde_json::from_str(&body).unwrap();
+    // A reset carrying earlier keys is refused.
+    reset["sealedEarlier"] = json!("AQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+    let (status, v) = fresh
+        .api("POST", "api/v1/account/keys", Some(reset.clone()))
+        .await;
+    assert_eq!((status, v["error"].as_str()), (400, Some("bad_earlier")));
+    reset.as_object_mut().unwrap().remove("sealedEarlier");
+    fresh.ok("POST", "api/v1/account/keys", Some(reset)).await;
+    assert_eq!(fresh.sync().await.0, E2eeStatus::Ready { version: 2 });
+    // The fresh device holds no earlier keys to give, and none would be taken for a reset.
+    assert!(!upload_earlier(&fresh).await);
+    let (status, v) = fresh
+        .api(
+            "POST",
+            "api/v1/account/keys/earlier",
+            Some(json!({
+                "version": 2,
+                "sealedEarlier": "AQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            })),
+        )
+        .await;
+    assert_eq!((status, v["error"].as_str()), (400, Some("bad_earlier")));
+    // And the old Mac, which can't follow an unsigned step, doesn't adopt v2.
+    assert_eq!(mac.sync().await.0, E2eeStatus::Removed);
+}
+
+/// Approving from a device that hasn't caught up with a rotation (the tablet, still at v1 while
+/// the account is at v2): it doesn't take the request up, so another device can; once it
+/// catches up it approves. Before 1.6.2 it took the request, then the server refused its v1
+/// certificate (`bad_certificate`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_behind_a_rotation_doesnt_take_up_an_approval() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let sam = account(&server.state, "sam@example.com").await;
+    let mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    let tablet = Device::new(&server, sam, "Tablet").await;
+    approve(&mac, &tablet).await;
+    assert_eq!(tablet.sync().await.0, E2eeStatus::Ready { version: 1 });
+    let extra = Device::new(&server, sam, "Laptop").await;
+    approve(&mac, &extra).await;
+    remove(&mac, &extra.id().await, false).await;
+
+    // A new phone asks; the tablet (still at v1 here) sees the request but won't take it up.
+    let phone = Device::new(&server, sam, "Phone").await;
+    let request = phone.body(Command::E2eeRequestApproval);
+    phone
+        .ok("POST", "api/v1/account/approvals", Some(request))
+        .await;
+    let list = tablet.ok("GET", "api/v1/account/approvals", None).await;
+    assert_eq!(list[0]["accountVersion"], 2);
+    let refused = tablet.core.lock().unwrap().handle(Command::E2eeAnswer {
+        approval: list[0].to_string(),
+    });
+    assert!(refused.is_err(), "{refused:?}");
+
+    // Caught up, it approves, and the phone opens the keys.
+    assert_eq!(tablet.sync().await.0, E2eeStatus::Ready { version: 2 });
+    phone
+        .ok(
+            "POST",
+            &format!(
+                "api/v1/account/approvals/{}/deny",
+                list[0]["id"].as_str().unwrap()
+            ),
+            Some(json!({})),
+        )
+        .await;
+    approve(&tablet, &phone).await;
+    assert_eq!(phone.sync().await.0, E2eeStatus::Ready { version: 2 });
+}
+
+/// Signing out and in again on a phone, then approving it from the Mac (the "damaged key" report):
+/// the phone opens the keys, at any point of a rotation.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_signed_out_and_in_again_is_approved() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let sam = account(&server.state, "sam@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Notes".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let page = mac.create_page("Plans");
+    mac.type_text(page, "hello-77aa");
+    mac.connect(None);
+    let mut phone = Device::new(&server, sam, "Phone").await;
+    approve(&mac, &phone).await;
+    assert_eq!(phone.sync().await.0, E2eeStatus::Ready { version: 1 });
+    phone.connect(Some(ws));
+    eventually("the page on the phone", || {
+        phone.text(page).is_some_and(|t| t.contains("hello-77aa"))
+    })
+    .await;
+
+    // Signed out and in again on the same install: asks, is approved, opens the keys.
+    phone.sign_in_again(&server, sam, "Phone").await;
+    assert_eq!(phone.sync().await.0, E2eeStatus::NeedsDevice);
+    // Asking twice (a second tap) keeps only the second request, and the keys it waits with.
+    let first = phone.body(Command::E2eeRequestApproval);
+    phone
+        .ok("POST", "api/v1/account/approvals", Some(first))
+        .await;
+    approve(&mac, &phone).await;
+    assert_eq!(phone.sync().await.0, E2eeStatus::Ready { version: 1 });
+    phone.connect(Some(ws));
+    mac.type_text(page, " again-41bd");
+    eventually("the Mac's edit on the phone", || {
+        phone.text(page).is_some_and(|t| t.contains("again-41bd"))
+    })
+    .await;
+
+    // Again, with the keys rotated between the approval and the phone's next look.
+    phone.sign_in_again(&server, sam, "Phone").await;
+    approve(&mac, &phone).await;
+    let extra = Device::new(&server, sam, "Laptop").await;
+    approve(&mac, &extra).await;
+    remove(&mac, &extra.id().await, false).await;
+    assert_eq!(phone.sync().await.0, E2eeStatus::Ready { version: 2 });
+    mac.disconnect();
+    phone.disconnect();
+}
