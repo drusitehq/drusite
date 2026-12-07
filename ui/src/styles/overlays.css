@@ -10,21 +10,22 @@
   z-index: var(--z-modal);
   display: grid;
   place-items: center;
-  padding: var(--space-6);
+  padding: calc(var(--space-6) + var(--inset-top)) calc(var(--space-6) + var(--inset-right))
+    calc(var(--space-6) + var(--inset-bottom)) calc(var(--space-6) + var(--inset-left));
   background: var(--bg-backdrop);
   animation: fade-in var(--dur) var(--ease-out);
 }
 
 .modal-backdrop.modal-palette {
   place-items: start center;
-  padding-top: 12vh;
+  padding-top: calc(12vh + var(--inset-top));
 }
 
 .modal {
   display: flex;
   flex-direction: column;
   width: min(480px, 100%);
-  max-height: calc(100dvh - 2 * var(--space-6));
+  max-height: calc(100dvh - 2 * var(--space-6) - var(--inset-top) - var(--inset-bottom));
   overflow: hidden;
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
@@ -49,7 +50,7 @@
 .modal.modal-lg {
   flex-direction: row;
   width: min(1040px, 100%);
-  height: min(760px, calc(100dvh - 2 * var(--space-6)));
+  height: min(760px, calc(100dvh - 2 * var(--space-6) - var(--inset-top) - var(--inset-bottom)));
 }
 
 @keyframes modal-in {
@@ -294,7 +295,7 @@
 .toast {
   position: fixed;
   left: 50%;
-  bottom: var(--space-6);
+  bottom: calc(var(--space-6) + var(--inset-bottom));
   transform: translateX(-50%);
   z-index: var(--z-toast);
   display: flex;
@@ -446,9 +447,9 @@
   .modal.modal-sm,
   .modal.modal-palette {
     width: 100%;
-    max-height: calc(100dvh - var(--keyboard-cover, 0px) - env(safe-area-inset-top) - var(--space-6));
+    max-height: calc(100dvh - var(--keyboard-cover, 0px) - var(--inset-top) - var(--space-6));
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-    padding-bottom: env(safe-area-inset-bottom);
+    padding: 0 var(--inset-right) var(--inset-bottom) var(--inset-left);
     animation: sheet-in var(--dur-slow) var(--ease-out);
   }
 
@@ -480,7 +481,7 @@
     height: var(--vv-height, 100%);
     max-height: none;
     border-radius: 0;
-    padding-top: env(safe-area-inset-top);
+    padding-top: var(--inset-top);
     animation: page-in var(--dur-slow) var(--ease-out);
   }
 
@@ -503,7 +504,7 @@
   }
 
   .toast {
-    bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + var(--space-3));
+    bottom: calc(var(--tabbar) + var(--inset-bottom) + var(--space-3));
   }
 }
 

@@ -666,7 +666,7 @@ kbd,
     max-width: none;
     max-height: 70vh;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: var(--inset-bottom);
     transform-origin: bottom center;
   }
 }

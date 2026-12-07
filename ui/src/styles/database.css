@@ -755,9 +755,9 @@ tr:hover .open-row,
   bottom: var(--keyboard-cover, 0px);
   width: auto;
   max-width: none;
-  max-height: min(80vh, calc(100dvh - var(--keyboard-cover, 0px) - env(safe-area-inset-top) - var(--space-6)));
+  max-height: min(80vh, calc(100dvh - var(--keyboard-cover, 0px) - var(--inset-top) - var(--space-6)));
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
+  padding: var(--space-4) var(--space-4) calc(var(--space-4) + var(--inset-bottom));
   box-shadow: var(--shadow-lg);
   animation: sheet-in var(--dur-slow) var(--ease-out);
 }

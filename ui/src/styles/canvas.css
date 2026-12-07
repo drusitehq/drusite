@@ -193,7 +193,7 @@
 
 .canvas-zoom {
   top: 12px;
-  right: 12px;
+  right: calc(12px + var(--inset-right));
 }
 
 .canvas-zoom-level {
@@ -423,7 +423,7 @@
      around it does. */
   .canvas-area {
     flex: none;
-    height: calc(100dvh - var(--topbar) - var(--tabbar) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    height: calc(100dvh - var(--topbar) - var(--tabbar) - var(--inset-top) - var(--inset-bottom));
     border-top: 0;
   }
 }

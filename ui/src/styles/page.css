@@ -772,8 +772,8 @@
 @media (max-width: 700px) {
   .page {
     padding-top: var(--space-6);
-    padding-left: max(var(--page-pad), env(safe-area-inset-left));
-    padding-right: max(var(--page-pad), env(safe-area-inset-right));
+    padding-left: max(var(--page-pad), var(--inset-left));
+    padding-right: max(var(--page-pad), var(--inset-right));
   }
 
   .page-title {

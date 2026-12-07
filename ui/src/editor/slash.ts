@@ -11,7 +11,7 @@ import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 
 import type { BlockKind } from "../core/types";
 import { type IconName, iconSvg } from "../lib/icons/icons";
-import { visibleBottom, visibleTop } from "../lib/ui/floating";
+import { clampX, visibleBottom, visibleTop } from "../lib/ui/floating";
 import { PICK_FILES } from "./attachments";
 import { attrsOf } from "./convert";
 import { MAKE_CANVAS } from "./canvas.svelte";
@@ -360,7 +360,7 @@ class MenuView {
       y = above - maxHeight;
     }
     const w = this.dom.offsetWidth;
-    const x = Math.max(8, Math.min(caret.left - 12, window.innerWidth - 8 - w));
+    const x = clampX(caret.left - 12, w);
     this.dom.style.maxHeight = `${maxHeight}px`;
     this.dom.style.top = `${y}px`;
     this.dom.style.left = `${x}px`;

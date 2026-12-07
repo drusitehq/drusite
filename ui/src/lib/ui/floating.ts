@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Placing a popover (a menu, a select's list) next to what opened it, inside the window.
+// Placing a popover (a menu, a select's list) next to what opened it, inside the window and
+// clear of the system's bars (the navigation bar, a tablet's taskbar, a cutout: core/insets.ts).
+
+import { safeInsets } from "../../core/insets";
 
 export interface Place {
   top: number;
@@ -14,11 +17,12 @@ const EDGE = 8;
 
 /**
  * The bottom of what's visible: above the on-screen keyboard (which on phones covers the window
- * rather than shrinking it) and above the phone's formatting bar.
+ * rather than shrinking it), the phone's formatting bar, and the navigation bar or taskbar.
  */
 export function visibleBottom(): number {
   const vv = window.visualViewport;
   let bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+  bottom = Math.min(bottom, window.innerHeight - safeInsets().bottom);
   const bar = document.querySelector(".phone-toolbar")?.getBoundingClientRect();
   if (bar && bar.height > 0) bottom = Math.min(bottom, bar.top);
   return bottom;
@@ -29,7 +33,7 @@ export function visibleBottom(): number {
  * area), and below where iOS moves the visual viewport when its keyboard opens.
  */
 export function visibleTop(): number {
-  const vv = window.visualViewport?.offsetTop ?? 0;
+  const vv = Math.max(window.visualViewport?.offsetTop ?? 0, safeInsets().top);
   const bar = document.querySelector(".topbar")?.getBoundingClientRect();
   return bar && bar.height > 0 && getComputedStyle(document.querySelector(".topbar")!).position !== "static"
     ? Math.max(vv, bar.bottom)
@@ -61,19 +65,29 @@ export function placeByLine(
   return { top: above - fit, left: leftOf(caret.left, size.width), maxHeight: fit };
 }
 
+/** The left edge of what's visible: right of a cutout or a side navigation bar. */
+export const visibleLeft = (): number => safeInsets().left;
+
+/** The right edge of what's visible: left of a cutout or a side navigation bar. */
+export const visibleRight = (): number => window.innerWidth - safeInsets().right;
+
+/** `x` for something `width` wide, moved as little as needed to be `EDGE` inside what's visible. */
+export function clampX(x: number, width: number, edge = EDGE): number {
+  return Math.max(visibleLeft() + edge, Math.min(x, visibleRight() - edge - width));
+}
+
 function leftOf(x: number, width: number): number {
-  return Math.max(EDGE, Math.min(x - 12, window.innerWidth - EDGE - width));
+  return clampX(x - 12, width);
 }
 
 /** Below `anchor` (above if there's no room), left edges lined up, kept on screen. */
 export function placeBelow(anchor: DOMRect, size: { width: number; height: number }, matchWidth = false): Place {
-  const vw = window.innerWidth;
   const vh = visibleBottom();
   let top = anchor.bottom + GAP;
   const vt = visibleTop() + EDGE;
   if (top + size.height > vh - EDGE && anchor.top - GAP - size.height > vt) top = anchor.top - GAP - size.height;
   top = Math.max(vt, Math.min(top, vh - EDGE - size.height));
-  const left = Math.max(EDGE, Math.min(anchor.left, vw - EDGE - size.width));
+  const left = clampX(anchor.left, size.width);
   return { top, left, minWidth: matchWidth ? anchor.width : undefined };
 }
 

@@ -32,8 +32,10 @@ const BUDGET = {
    *  pasting into a block that keeps it (editor/paste.ts), about 4.2 kB: what a page shows, so
    *  they load with the editor; with room for about 2.5 kB more. Raised from 224 000 for errors
    *  in plain words (core/errors.ts), about 0.6 kB: the banner and every screen that can fail use
-   *  it, so it loads with the app. */
-  js: 225_000,
+   *  it, so it loads with the app. Raised from 225 000 for keeping clear of the system's bars
+   *  (core/insets.ts, and menus placed inside them in lib/ui/floating.ts), about 0.25 kB: the
+   *  frame needs it from the first paint, so it loads with the app. */
+  js: 226_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
