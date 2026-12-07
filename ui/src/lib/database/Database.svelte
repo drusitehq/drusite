@@ -342,7 +342,7 @@
     {@const c = cellOf(row, p.id)}
     {#if c && (c.text || c.value?.type === "checkbox" || c.error)}
       <div class="card-prop" class:compact>
-        <CellValue prop={p} cell={c} {onopen} ontoggle={p.kind.type === "checkbox" ? (v) => setCell(row.id, p.id, { type: "checkbox", value: v }) : undefined} />
+        <CellValue prop={p} cell={c} {onopen} max={p.kind.type === "people" ? 2 : Infinity} ontoggle={p.kind.type === "checkbox" ? (v) => setCell(row.id, p.id, { type: "checkbox", value: v }) : undefined} />
       </div>
     {/if}
   {/each}
@@ -566,6 +566,7 @@
                           cell={cellOf(r, p.id)}
                           {onopen}
                           wrap={view?.wrap}
+                          max={p.kind.type === "people" && !view?.wrap ? 2 : Infinity}
                           ontoggle={p.kind.type === "checkbox" ? (v) => setCell(r.id, p.id, { type: "checkbox", value: v }) : undefined}
                         />
                       </div>

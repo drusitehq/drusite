@@ -1,35 +1,94 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 
 /* ---- Meeting notes (`lib/meeting/`) ----
-   The bar over a meeting's page (recording, or where it's up to), the sheet that starts one,
-   and the pill that says a meeting is recording while another page is open. */
+   The controls at the end of a meeting's tab bar (MeetingControls.svelte), their popovers, the
+   sheet that starts a new meeting, and the pill that says a meeting is recording while another
+   page is open. */
 
-.meeting-bar {
+.meeting-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
-  max-width: var(--page-width, 720px);
-  margin: var(--space-3) auto 0;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-lg);
-  background: var(--bg-subtle);
-  box-shadow: inset 0 0 0 1px var(--border);
+  min-width: 0;
   color: var(--text-2);
+  font-family: var(--font);
   font-size: var(--text-sm);
+  line-height: var(--leading-ui);
 }
 
-.meeting-bar.recording {
+/* What's going on: the recording's dot and time, a spinner and its words, or what failed. */
+.meeting-live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-1);
+}
+
+.meeting-controls.recording .meeting-live {
   color: var(--text);
 }
 
-.meeting-bar.failed {
-  background: var(--danger-soft);
+.meeting-progress {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meeting-note {
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.meeting-note.warn {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--warning, var(--text-2));
+}
+
+.meeting-failed {
   color: var(--danger);
 }
 
-.meeting-gap {
-  flex: 1;
+/* Why it failed, in full, on its own line under the tabs. */
+.meeting-failure {
+  flex: 1 0 100%;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--text-sm);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.meeting-controls .btn.small {
+  gap: 6px;
+  height: 28px;
+}
+
+.meeting-controls .btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.meeting-controls .btn[aria-disabled="true"]:hover {
+  background: none;
+}
+
+.meeting-controls .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.meeting-controls .spin {
+  animation: ask-spin 1s linear infinite;
 }
 
 .meeting-dot {
@@ -40,8 +99,12 @@
   background: var(--danger);
 }
 
+.meeting-dot.paused {
+  background: var(--text-3);
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .meeting-dot {
+  .meeting-dot:not(.paused) {
     animation: meeting-pulse 1.6s ease-in-out infinite;
   }
 }
@@ -53,14 +116,15 @@
 }
 
 .meeting-time {
+  min-width: 5ch;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 
 .meeting-level {
   position: relative;
-  width: 80px;
-  height: 6px;
+  width: 56px;
+  height: 4px;
   border-radius: var(--radius-full);
   background: var(--bg-hover);
   overflow: hidden;
@@ -69,21 +133,96 @@
 .meeting-level span {
   position: absolute;
   inset: 0 auto 0 0;
-  background: var(--accent);
+  background: var(--danger);
   transition: width 120ms linear;
 }
 
-.meeting-warn {
+/* The popovers: a word about consent, no model yet, replace the summary. */
+.meeting-pop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.meeting-pop p {
+  margin: 0;
+}
+
+.meeting-pop-title {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.meeting-pop-text {
   color: var(--text-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-ui);
 }
 
-.meeting-failure {
+.meeting-pop-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+/* The settings, from the sliders. */
+.meeting-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-1);
+}
+
+.meeting-settings-note {
+  margin: 0;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.meeting-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 32px;
+}
+
+.meeting-setting-label {
+  flex: none;
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.meeting-setting > .model-button,
+.meeting-setting > .select {
+  flex: 0 1 190px;
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 
-.meeting-bar .spin {
-  animation: ask-spin 1s linear infinite;
+.meeting-setting-help {
+  margin: calc(-1 * var(--space-1)) 0 0;
+}
+
+.meeting-where {
+  margin: var(--space-1) 0 0;
+}
+
+.meeting-settings-foot {
+  margin: var(--space-1) calc(-1 * var(--space-2)) 0;
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--border);
+}
+
+.meeting-upload {
+  border: 0;
+  background: none;
+  font: inherit;
+}
+
+.meeting-upload:hover {
+  background: var(--bg-hover);
 }
 
 /* The sheet that starts a meeting. */
@@ -108,6 +247,10 @@
 .meeting-way {
   justify-content: center;
   height: 44px;
+}
+
+.meeting-start-settings .meeting-settings-body {
+  padding: 0;
 }
 
 .meeting-model-row {

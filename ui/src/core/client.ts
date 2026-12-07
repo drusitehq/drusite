@@ -654,17 +654,23 @@ export class CoreClient {
     await this.call({ type: "setMeetingStatus", page, status }, "done");
   }
 
-  /** Transcribes and summarises a meeting's recording: on the server, or on this device for its own models. */
+  /** Transcribes a meeting's recording, under it in the Transcript tab: on the server, or on this
+   *  device for its own models. With `summaries` it's summarised after too (no app asks that now). */
   async transcribeMeeting(m: {
     page: PageId;
     blob: string;
     name: string;
     mime: string;
     transcription: string;
-    summaries: string;
+    summaries: string | null;
     language: string | null;
   }): Promise<void> {
     await this.call({ type: "transcribeMeeting", ...m }, "done");
+  }
+
+  /** Writes a meeting's summary from its transcript and notes, in place of the Summary tab's. */
+  async summarizeMeeting(page: PageId, summaries: string): Promise<void> {
+    await this.call({ type: "summarizeMeeting", page, summaries }, "done");
   }
 
   async stopMeeting(page: PageId): Promise<void> {

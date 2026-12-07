@@ -7,7 +7,7 @@ import { DATE, MOOD } from "../journal/mood";
 import { runQuery } from "../journal/query";
 import { dayTitle } from "../journal/dates";
 import { MemoryAi } from "./memory-ai";
-import { MemDatabases } from "./memory-db";
+import { MemDatabases, meetingStatusOf } from "./memory-db";
 import type { Transport } from "./client";
 import type {
   Shape,
@@ -690,11 +690,37 @@ export class MemoryCore {
     return { page: this.info().find((p) => p.id === page.id)!, created: true };
   }
 
+  /** A meeting's Status (the choice its words say) and its page's progress (the words, while
+   *  it runs or when it failed), as the core writes them. */
   private meetingStatus(page: PageId, status: string | null): void {
-    const parent = this.page(page).parent;
+    const p = this.page(page);
+    const parent = p.parent;
     if (parent === null || !this.dbs.isDatabase(parent)) return;
-    this.dbs.setCell(page, "status", status ? { type: "text", value: status } : null);
+    const choice = meetingStatusOf(status);
+    this.dbs.setCell(page, "status", { type: "status", value: choice });
+    p.properties = p.properties.filter((x) => x.name !== "Meeting progress");
+    if (status && ["transcribing", "summarizing", "recording", "failed"].includes(choice))
+      p.properties.push({ name: "Meeting progress", value: { type: "text", value: status } });
     this.workspaceChanged();
+  }
+
+  /** A meeting tab's blocks: `[header index, end]`. */
+  private tab(p: MemPage, part: "summary" | "notes" | "transcript"): [number, number] | null {
+    const at = p.blocks.findIndex((b) => b.kind.type === "meetingSection" && b.kind.part === part);
+    if (at < 0) return null;
+    let end = at + 1;
+    while (end < p.blocks.length && p.blocks[end]!.indent > 0) end += 1;
+    return [at, end];
+  }
+
+  private tabText(p: MemPage, part: "summary" | "notes" | "transcript"): string[] {
+    const t = this.tab(p, part);
+    if (!t) return [];
+    return p.blocks
+      .slice(t[0] + 1, t[1])
+      .filter((b) => b.kind.type !== "attachment" && !b.text.startsWith("Transcribed by "))
+      .map((b) => b.text)
+      .filter(Boolean);
   }
 
   /** An open page's blocks changed here: the editor takes them as they are now. */
@@ -703,16 +729,48 @@ export class MemoryCore {
     if (this.open.has(page)) this.emit({ type: "pageReloaded", view: { id: p.id, title: p.title, blocks: this.blocks(p.id), shapes: this.shapes(p.id) }, reason: "meeting" });
   }
 
-  /** A made-up transcript and summary, as a model might write them. */
-  private fakeMeeting(page: PageId, transcription: string, summaries: string): void {
+  /** A made-up transcript of one recording, under it, as a model might write it. */
+  private fakeTranscript(page: PageId, blob: string, transcription: string): void {
     this.transcribing.delete(page);
     const p = this.page(page);
     const name = (ref: string) => ref.slice(ref.indexOf("/") + 1);
-    const notes = p.blocks
-      .slice(p.blocks.findIndex((b) => b.kind.type === "meetingSection" && b.kind.part === "notes") + 1)
-      .filter((b, i, all) => all.slice(0, i + 1).every((x) => x.indent > 0))
-      .map((b) => b.text)
-      .filter(Boolean);
+    const line = (text: string, marks: MarkSet = {}): MemBlock => ({
+      id: newId(),
+      kind: { type: "paragraph" },
+      indent: 1,
+      text,
+      marks: text.split("").map(() => marks),
+    });
+    const lines = [
+      line("00:00 Speaker 1: Shall we start?"),
+      line("00:04 Speaker 2: Yes, the budget first."),
+      line(`Transcribed by ${name(transcription)}`, { italic: true }),
+    ];
+    const t = this.tab(p, "transcript");
+    const at = t ? p.blocks.findIndex((b, i) => i > t[0] && i < t[1] && b.kind.type === "attachment" && b.kind.blob === blob) : -1;
+    let again = false;
+    if (t && at >= 0) {
+      let end = at + 1;
+      while (end < t[1] && p.blocks[end]!.kind.type !== "attachment") end += 1;
+      again = end > at + 1;
+      p.blocks.splice(at + 1, end - at - 1, ...lines);
+    } else if (t) p.blocks.splice(t[1], 0, ...lines);
+    else p.blocks.push({ id: newId(), kind: { type: "meetingSection", part: "transcript" }, indent: 0, text: "", marks: [] }, ...lines);
+    const parent = p.parent;
+    if (parent !== null && this.dbs.isDatabase(parent) && !again) {
+      const was = this.dbs.value(page, "duration");
+      this.dbs.setCell(page, "duration", { type: "number", value: (was?.type === "number" ? was.value : 0) + 64 });
+    }
+    this.reloaded(page);
+    this.meetingStatus(page, this.tabText(p, "summary").length ? "Done" : "Transcribed");
+  }
+
+  /** A made-up summary of the notes and transcript, in place of the Summary tab's. */
+  private fakeSummary(page: PageId, summaries: string): void {
+    this.transcribing.delete(page);
+    const p = this.page(page);
+    const name = (ref: string) => ref.slice(ref.indexOf("/") + 1);
+    const notes = this.tabText(p, "notes");
     const line = (kind: BlockKind, text: string, marks: MarkSet = {}): MemBlock => ({
       id: newId(),
       kind,
@@ -720,34 +778,21 @@ export class MemoryCore {
       text,
       marks: text.split("").map(() => marks),
     });
-    const out: MemBlock[] = [];
-    let i = 0;
-    while (i < p.blocks.length) {
-      const b = p.blocks[i]!;
-      i += 1;
-      out.push(b);
-      if (b.kind.type !== "meetingSection") continue;
-      const children: MemBlock[] = [];
-      while (i < p.blocks.length && p.blocks[i]!.indent > 0) children.push(p.blocks[i++]!);
-      if (b.kind.part === "notes") out.push(...children);
-      else if (b.kind.part === "summary") {
-        out.push(
-          line({ type: "paragraph" }, `The meeting went over what was planned${notes.length ? `, starting from your notes: ${notes.join("; ")}` : ""}.`),
-          line({ type: "heading", level: "h3" }, "Action items"),
-          line({ type: "todo", checked: false }, "Sam: send the draft by Friday"),
-          line({ type: "paragraph" }, `Transcribed by ${name(transcription)} · Summarised by ${name(summaries)}`, { italic: true }),
-        );
-      } else {
-        out.push(...children.filter((c) => c.kind.type === "attachment"));
-        out.push(line({ type: "paragraph" }, "00:00 Speaker 1: Shall we start?"), line({ type: "paragraph" }, "00:04 Speaker 2: Yes, the budget first."));
-      }
-    }
-    p.blocks = out;
+    const summary = [
+      line({ type: "paragraph" }, `The meeting went over what was planned${notes.length ? `, starting from your notes: ${notes.join("; ")}` : ""}.`),
+      line({ type: "heading", level: "h3" }, "Action items"),
+      line({ type: "todo", checked: false }, "Sam: send the draft by Friday"),
+      line({ type: "paragraph" }, `Summarized by ${name(summaries)}`, { italic: true }),
+    ];
+    const t = this.tab(p, "summary");
+    if (t) p.blocks.splice(t[0] + 1, t[1] - t[0] - 1, ...summary);
+    else p.blocks.unshift({ id: newId(), kind: { type: "meetingSection", part: "summary" }, indent: 0, text: "", marks: [] }, ...summary);
     if (p.title.startsWith("Meeting, ")) p.title = "Budget review";
     const parent = p.parent;
     if (parent !== null && this.dbs.isDatabase(parent)) {
-      this.dbs.setCell(page, "attendees", { type: "text", value: "Sam" });
-      this.dbs.setCell(page, "duration", { type: "text", value: "1 min" });
+      const had = this.dbs.value(page, "attendees");
+      if (!had || (had.type === "people" && had.value.length === 0))
+        this.dbs.setCell(page, "attendees", { type: "people", value: [{ id: "Sam", name: "Sam", email: null }] });
     }
     this.reloaded(page);
     this.meetingStatus(page, "Done");
@@ -1131,6 +1176,7 @@ export class MemoryCore {
           this.settings.meetingsParent = db;
         }
         const page = this.addPage(db, command.title.trim() || "Meeting", "page", []);
+        this.dbs.rowCreated(db, page.id);
         this.dbs.setCell(page.id, "date", { type: "date", value: { start: command.at, end: null } });
         const tab = (part: "summary" | "notes" | "transcript"): MemBlock => ({ id: newId(), kind: { type: "meetingSection", part }, indent: 0, text: "", marks: [] });
         const line = (): MemBlock => ({ id: newId(), kind: { type: "paragraph" }, indent: 1, text: "", marks: [] });
@@ -1146,9 +1192,17 @@ export class MemoryCore {
         if (started.type !== "meetingStarted") fail("internal", "no meeting");
         const page = this.page(started.page.id);
         const db = page.parent!;
-        if (!this.dbs.schema(db).properties.some((p) => p.id === "event")) this.dbs.putProperty(db, { id: "event", name: "Event", kind: { type: "text" }, options: [], position: 5, description: null });
-        this.dbs.setCell(page.id, "event", { type: "text", value: ev.meetingUrl ? `${ev.title.trim()} · ${ev.meetingUrl}` : ev.title.trim() });
-        if (ev.attendees.length) this.dbs.setCell(page.id, "attendees", { type: "text", value: ev.attendees.join(", ") });
+        const link = ev.link ?? ev.meetingUrl;
+        if (link) this.dbs.setCell(page.id, "event", { type: "url", value: link });
+        if (ev.meetingUrl && ev.meetingUrl !== link) {
+          if (!this.dbs.schema(db).properties.some((p) => p.id === "call"))
+            this.dbs.putProperty(db, { id: "call", name: "Video call", kind: { type: "url" }, options: [], position: 6, description: null });
+          this.dbs.setCell(page.id, "call", { type: "url", value: ev.meetingUrl });
+        }
+        const people = (ev.people?.length ? ev.people : ev.attendees.map((a) => (a.includes("@") ? { name: null, email: a } : { name: a, email: null })))
+          .map((a) => ({ id: a.email ?? a.name ?? "", name: a.name ?? a.email ?? "", email: a.email }))
+          .filter((a) => a.id);
+        if (people.length) this.dbs.setCell(page.id, "attendees", { type: "people", value: people });
         this.dbs.setCell(page.id, "date", { type: "date", value: { start: ev.start, end: ev.end } });
         page.properties.push({ name: "Calendar event", value: { type: "text", value: ev.id } });
         this.workspaceChanged();
@@ -1162,13 +1216,14 @@ export class MemoryCore {
         const added = await this.handle({ type: "addAttachment", name: command.name, mime: command.mime, data });
         if (added.type !== "attachment") fail("internal", "no attachment");
         const p = this.page(command.page);
-        const at = p.blocks.findIndex((b) => b.kind.type === "meetingSection" && b.kind.part === "transcript");
+        const t = this.tab(p, "transcript");
         const audio: MemBlock = { id: newId(), kind: added.kind, indent: 1, text: "", marks: [] };
-        if (at < 0) p.blocks.push({ id: newId(), kind: { type: "meetingSection", part: "transcript" }, indent: 0, text: "", marks: [] }, audio);
+        if (!t) p.blocks.push({ id: newId(), kind: { type: "meetingSection", part: "transcript" }, indent: 0, text: "", marks: [] }, audio);
         else {
-          const next = p.blocks[at + 1];
-          if (next && next.indent === 1 && next.kind.type === "paragraph" && next.text === "" && (p.blocks[at + 2]?.indent ?? 0) === 0) p.blocks.splice(at + 1, 1);
-          p.blocks.splice(at + 1, 0, audio);
+          // At the end of the tab; an empty line left alone there gives way.
+          const only = t[1] - t[0] === 2 ? p.blocks[t[0] + 1]! : null;
+          if (only && only.kind.type === "paragraph" && only.text === "") p.blocks.splice(t[0] + 1, 1, audio);
+          else p.blocks.splice(t[1], 0, audio);
         }
         this.reloaded(p.id);
         return added;
@@ -1177,12 +1232,21 @@ export class MemoryCore {
         this.meetingStatus(command.page, command.status);
         return { type: "done" };
       case "transcribeMeeting": {
-        const here = (m: string) => m.startsWith("device:");
-        if (here(command.transcription) !== here(command.summaries))
-          fail("invalid", "Choose both models from this device, or both from your server or account: they run in the same place.");
         if (!this.files.has(command.blob)) fail("invalid", "The recording isn't here.");
         this.meetingStatus(command.page, "Transcribing: part 1 of 1");
-        const timer = setTimeout(() => this.fakeMeeting(command.page, command.transcription, command.summaries), 400);
+        const timer = setTimeout(() => {
+          this.fakeTranscript(command.page, command.blob, command.transcription);
+          if (command.summaries) this.fakeSummary(command.page, command.summaries);
+        }, 400);
+        this.transcribing.set(command.page, timer);
+        return { type: "done" };
+      }
+      case "summarizeMeeting": {
+        const p = this.page(command.page);
+        if (!this.tabText(p, "transcript").length && !this.tabText(p, "notes").length)
+          fail("invalid", "There's nothing to summarize yet: transcribe a recording or write some notes first.");
+        this.meetingStatus(command.page, "Summarizing…");
+        const timer = setTimeout(() => this.fakeSummary(command.page, command.summaries), 400);
         this.transcribing.set(command.page, timer);
         return { type: "done" };
       }
@@ -1191,7 +1255,8 @@ export class MemoryCore {
         if (timer) {
           clearTimeout(timer);
           this.transcribing.delete(command.page);
-          this.meetingStatus(command.page, "Stopped");
+          const p = this.page(command.page);
+          this.meetingStatus(command.page, this.tabText(p, "summary").length ? "Done" : this.tabText(p, "transcript").length ? "Transcribed" : "Stopped");
         }
         return { type: "done" };
       }

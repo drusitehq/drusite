@@ -791,7 +791,9 @@ impl Core {
                 Ok(Response::Done)
             }
             // Transcribing goes to the server, or to a model on this device, through the app.
-            Command::TranscribeMeeting { .. } | Command::StopMeeting { .. } => Err(ApiError::new(
+            Command::TranscribeMeeting { .. }
+            | Command::SummarizeMeeting { .. }
+            | Command::StopMeeting { .. } => Err(ApiError::new(
                 ErrorCode::Unsupported,
                 "Sign in to a Drusite server to transcribe meetings.",
             )),
@@ -838,10 +840,21 @@ impl Core {
                 database,
                 view,
                 clock,
-            } => Ok(Response::View {
-                result: self.query_view(database, view.as_deref(), clock)?,
-            }),
+            } => {
+                // A meetings database from before 1.6.4 is shown with its columns' types.
+                if self.old_meetings(database) {
+                    self.upgrade_meetings(database)?;
+                }
+                Ok(Response::View {
+                    result: self.query_view(database, view.as_deref(), clock)?,
+                })
+            }
             Command::RowCells { row, clock } => {
+                if let Some(db) = self.workspace.database_of(row)
+                    && self.old_meetings(db)
+                {
+                    self.upgrade_meetings(db)?;
+                }
                 let (schema, row) = match self.row_cells(row, clock)? {
                     Some((s, r)) => (Some(s), Some(r)),
                     None => (None, None),

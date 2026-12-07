@@ -46,6 +46,7 @@ export const KINDS: { type: KindName; label: string; icon: IconName }[] = [
 
 export function kindIcon(kind: PropertyKind): IconName {
   if (kind.type === "title") return "type";
+  if (kind.type === "number" && kind.format === "duration") return "clock";
   return KINDS.find((k) => k.type === kind.type)?.icon ?? "type";
 }
 
@@ -88,6 +89,7 @@ export const NUMBER_FORMATS: { value: NumberFormat; label: string }[] = [
   { value: "number", label: "Number" },
   { value: "number_with_commas", label: "Number with commas" },
   { value: "percent", label: "Percent" },
+  { value: "duration", label: "Duration" },
   { value: "dollar", label: "US dollar" },
   { value: "euro", label: "Euro" },
   { value: "pound", label: "Pound" },
@@ -158,6 +160,35 @@ export function editable(p: PropertyDef): boolean {
   }
 }
 
+/** A number of seconds in words, as the core shows a duration: `45 s`, `42 min`, `1 h 05 min`. */
+export function durationWords(seconds: number): string {
+  const s = Math.round(Math.max(0, seconds));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor((s + 30) / 60);
+  if (s < 3600) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+}
+
+/** Seconds from a typed duration: `42 min`, `1 h 5 min`, `1:05:00`, `42:10`, or minutes alone. */
+export function parseDuration(text: string): number | null {
+  const t = text.trim().toLowerCase();
+  if (/^\d+(:\d{1,2}){1,2}$/.test(t)) {
+    const parts = t.split(":").map(Number);
+    return parts.reduce((total, n) => total * 60 + n, 0);
+  }
+  if (/^\d+(\.\d+)?$/.test(t)) return Math.round(Number(t) * 60);
+  const unit: Record<string, number> = { h: 3600, hr: 3600, hrs: 3600, hour: 3600, hours: 3600, m: 60, min: 60, mins: 60, minute: 60, minutes: 60, s: 1, sec: 1, secs: 1, second: 1, seconds: 1 };
+  let total = 0;
+  let any = false;
+  for (const [, n, u] of t.matchAll(/(\d+(?:\.\d+)?)\s*([a-z]+)/g)) {
+    const k = unit[u!];
+    if (!k) return null;
+    total += Number(n) * k;
+    any = true;
+  }
+  return any ? Math.round(total) : null;
+}
+
 /** Reads a typed value for a simple property; null means "clear it". */
 export function parseTyped(kind: PropertyKind, text: string): Value | null {
   const t = text.trim();
@@ -166,6 +197,10 @@ export function parseTyped(kind: PropertyKind, text: string): Value | null {
     case "text":
       return { type: "text", value: text };
     case "number": {
+      if (kind.format === "duration") {
+        const seconds = parseDuration(t);
+        return seconds === null ? null : { type: "number", value: seconds };
+      }
       const n = Number(t.replace(/[,$€£¥%\s]/g, ""));
       if (!Number.isFinite(n)) return null;
       return { type: "number", value: kind.format === "percent" && t.endsWith("%") ? n / 100 : n };
@@ -182,9 +217,10 @@ export function parseTyped(kind: PropertyKind, text: string): Value | null {
 }
 
 /** The text a simple cell edits as. */
-export function editText(cell: Cell | undefined): string {
+export function editText(cell: Cell | undefined, kind?: PropertyKind): string {
   const v = cell?.value;
   if (!v) return "";
+  if (v.type === "number" && kind?.type === "number" && kind.format === "duration") return durationWords(v.value);
   switch (v.type) {
     case "text":
     case "url":

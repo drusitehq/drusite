@@ -10,8 +10,8 @@ use drusite_crdt::merge::apply;
 use drusite_crdt::{Page, SettingValue};
 use drusite_model::database::{DateTime, DateValue, PropertyKind, Value, View, ViewProperty};
 use drusite_model::meeting::{
-    ATTENDEES_COLUMN, DATE_COLUMN, DURATION_COLUMN, EVENT_COLUMN, EVENT_PROPERTY,
-    MEETINGS_PARENT_SETTING, MEETINGS_TITLE, STATUS_COLUMN, TITLE_PREFIX, duration_words,
+    ATTENDEES_COLUMN, DATE_COLUMN, DURATION_COLUMN, EVENT_PROPERTY, MEETINGS_PARENT_SETTING,
+    MEETINGS_TITLE, STATUS_COLUMN, TITLE_PREFIX,
 };
 use drusite_model::{BlockKind, PageId};
 
@@ -29,6 +29,7 @@ impl Core {
         if let Some(id) = self.settings()?.meetings_parent
             && self.workspace.is_database(id)
         {
+            self.upgrade_meetings(id)?;
             return Ok(id);
         }
         let (page, _) = self.create_database(None, MEETINGS_TITLE, false, Template::Meetings)?;
@@ -40,22 +41,36 @@ impl Core {
         Ok(page.id)
     }
 
-    /// Date, Attendees, Duration and Status (fixed IDs, which the server finds them by), a
-    /// table of meetings, newest first, and a calendar.
+    /// Turns the meetings database's columns into their types, if it was made before 1.6.4.
+    pub(crate) fn upgrade_meetings(&mut self, db: PageId) -> Result<(), ApiError> {
+        if layout::upgrade(&mut self.workspace, db)? {
+            self.save_workspace()?;
+        }
+        Ok(())
+    }
+
+    /// Whether `db` is the meetings database, made before 1.6.4 and not upgraded yet.
+    pub(crate) fn old_meetings(&self, db: PageId) -> bool {
+        self.settings().ok().and_then(|s| s.meetings_parent) == Some(db)
+            && self
+                .workspace
+                .schema(db)
+                .ok()
+                .and_then(|s| s.property(STATUS_COLUMN).map(|p| p.kind.clone()))
+                .is_some_and(|k| matches!(k, PropertyKind::Text))
+    }
+
+    /// Date, Attendees, Duration, Status and Event (fixed IDs, which the server finds them by),
+    /// a table of meetings, newest first, and a calendar.
     pub(crate) fn meetings_template(
         &mut self,
         db: PageId,
         schema: &mut drusite_model::database::Schema,
     ) -> Result<(), ApiError> {
-        let columns = [
-            (DATE_COLUMN, "Date", PropertyKind::Date, 1.0),
-            (ATTENDEES_COLUMN, "Attendees", PropertyKind::Text, 2.0),
-            (DURATION_COLUMN, "Duration", PropertyKind::Text, 3.0),
-            (STATUS_COLUMN, "Status", PropertyKind::Text, 4.0),
-        ];
-        for (id, name, kind, position) in columns {
-            let mut p = crate::database::def(name, kind, position);
-            p.id = id.into();
+        let mut date = crate::database::def("Date", PropertyKind::Date, 1.0);
+        date.id = DATE_COLUMN.into();
+        self.workspace.put_property(db, &date)?;
+        for p in layout::columns() {
             self.workspace.put_property(db, &p)?;
         }
         let shown = |ids: &[&str]| {
@@ -147,48 +162,40 @@ impl Core {
             return Ok(page);
         }
         let page = self.start_meeting(&event.title, event.start)?;
-        let db = self.meetings_parent()?;
-        // Meetings databases made before 1.3 have no Event column yet.
-        let schema = self.workspace.schema(db)?;
-        if schema.property(EVENT_COLUMN).is_none() {
-            let position = schema
-                .properties
+        let people: Vec<drusite_model::database::Person> = if event.people.is_empty() {
+            event
+                .attendees
                 .iter()
-                .map(|p| p.position)
-                .fold(0.0, f64::max)
-                + 1.0;
-            let mut p = crate::database::def("Event", PropertyKind::Text, position);
-            p.id = EVENT_COLUMN.into();
-            self.workspace.put_property(db, &p)?;
-            for mut v in self.workspace.schema(db)?.views {
-                if v.layout == drusite_model::database::Layout::Table
-                    && !v.properties.iter().any(|x| x.id == EVENT_COLUMN)
-                {
-                    v.properties.push(ViewProperty {
-                        id: EVENT_COLUMN.into(),
-                        width: None,
-                    });
-                    self.workspace.put_view(db, &v)?;
-                }
+                .filter_map(|a| drusite_model::meeting::person(Some(a), None))
+                .collect()
+        } else {
+            event
+                .people
+                .iter()
+                .filter_map(|p| {
+                    drusite_model::meeting::person(p.name.as_deref(), p.email.as_deref())
+                })
+                .collect()
+        };
+        let mut unique: Vec<drusite_model::database::Person> = Vec::new();
+        for p in people {
+            if !unique.iter().any(|u| u.id.eq_ignore_ascii_case(&p.id)) {
+                unique.push(p);
             }
         }
-        let text = |s: &str| Value::Text(s.to_owned());
-        let event_text = match &event.meeting_url {
-            Some(u) => format!("{} · {u}", event.title.trim()),
-            None => event.title.trim().to_owned(),
+        let url = |u: &Option<String>| {
+            u.as_deref()
+                .map(str::trim)
+                .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+                .map(str::to_owned)
         };
-        self.workspace
-            .set_value(page.id, EVENT_COLUMN, Some(&text(&event_text)))?;
-        let names: Vec<&str> = event
-            .attendees
-            .iter()
-            .map(|a| a.trim())
-            .filter(|a| !a.is_empty())
-            .collect();
-        if !names.is_empty() {
-            self.workspace
-                .set_value(page.id, ATTENDEES_COLUMN, Some(&text(&names.join(", "))))?;
-        }
+        layout::set_event(
+            &mut self.workspace,
+            page.id,
+            url(&event.link).as_deref(),
+            url(&event.meeting_url).as_deref(),
+        )?;
+        layout::set_attendees(&mut self.workspace, page.id, &unique)?;
         self.workspace.set_value(
             page.id,
             DATE_COLUMN,
@@ -299,7 +306,7 @@ impl Core {
         Ok(kind)
     }
 
-    /// Writes what a meeting is doing into its row's Status.
+    /// Writes what a meeting is doing: its row's Status, and the words in its page's progress.
     pub fn set_meeting_status(
         &mut self,
         page: PageId,
@@ -308,11 +315,8 @@ impl Core {
         if self.workspace.database_of(page).is_none() {
             return Ok(());
         }
-        let value = status
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| Value::Text(s.chars().take(300).collect()));
-        self.set_cell(page, STATUS_COLUMN, value)
+        layout::set_progress(&mut self.workspace, page, status)?;
+        self.save_workspace()
     }
 
     /// The Notes tab's text, for the summary to go by.
@@ -320,10 +324,37 @@ impl Core {
         Ok(layout::notes(&self.page_copy_any(page)?)?)
     }
 
-    /// Puts a transcript and summary in a meeting's page, and its title (unless renamed),
-    /// attendees, duration and status in its row.
+    /// What a meeting is doing, in the words [`Core::set_meeting_status`] takes: its progress,
+    /// else its status's choice (Transcribed, Done), else nothing.
+    pub fn meeting_status(&self, page: PageId) -> Option<String> {
+        if let Ok(Some(p)) = layout::progress(&self.workspace, page) {
+            return Some(p);
+        }
+        let db = self.workspace.database_of(page)?;
+        let schema = self.workspace.schema(db).ok()?;
+        match self
+            .workspace
+            .row(page, &schema)
+            .ok()?
+            .values
+            .remove(STATUS_COLUMN)?
+        {
+            Value::Status(id) => drusite_model::meeting::STATUS_CHOICES
+                .iter()
+                .find(|c| c.0 == id && c.0 != drusite_model::meeting::status::NOT_STARTED)
+                .map(|c| c.1.to_owned()),
+            _ => None,
+        }
+    }
+
+    /// The Transcript tab's text, for the summary to go by.
+    pub fn meeting_transcript(&self, page: PageId) -> Result<String, ApiError> {
+        Ok(layout::transcript(&self.page_copy_any(page)?)?)
+    }
+
     /// Writes what the server made of a meeting in an encrypted workspace into its page, once
-    /// this device has opened it (docs/phase11.md §6).
+    /// this device has opened it (docs/phase11.md §6): a recording's transcript, a summary, or
+    /// (from servers before 1.6.4) both.
     pub fn sealed_meeting_arrived(
         &mut self,
         page: PageId,
@@ -336,37 +367,66 @@ impl Core {
         let bytes = crate::e2ee::open_result(&self.store, &ws, &job, version, wrapped, sealed)?;
         let notes: drusite_model::meeting::SealedNotes = serde_json::from_slice(&bytes)
             .map_err(|e| ApiError::new(ErrorCode::Invalid, format!("the meeting notes: {e}")))?;
-        let content = drusite_crdt::meeting::Content {
-            summary: drusite_crdt::meeting::Summary {
-                paragraphs: notes.paragraphs,
-                decisions: notes.decisions,
-                actions: notes.actions,
-            },
-            transcript: notes
-                .transcript
-                .into_iter()
-                .map(|l| drusite_crdt::meeting::Line {
-                    at: l.at,
-                    speaker: l.speaker,
-                    text: l.text,
-                })
-                .collect(),
-            footer: notes.footer,
-            message: notes.message,
+        let lines: Vec<layout::Line> = notes
+            .transcript
+            .into_iter()
+            .map(|l| layout::Line {
+                at: l.at,
+                speaker: l.speaker,
+                text: l.text,
+            })
+            .collect();
+        let summary = layout::Summary {
+            paragraphs: notes.paragraphs,
+            decisions: notes.decisions,
+            actions: notes.actions,
         };
-        self.finish_meeting(
-            page,
-            &content,
-            notes.title.as_deref(),
-            &notes.attendees,
-            notes.seconds,
-        )?;
+        match (notes.part.as_deref(), notes.blob.as_deref()) {
+            (Some("transcript"), Some(blob)) => {
+                self.write_transcript(
+                    page,
+                    blob,
+                    &layout::Transcript {
+                        lines,
+                        footer: notes.footer,
+                        message: notes.message,
+                    },
+                    notes.seconds,
+                )?;
+            }
+            (Some("summary"), _) => {
+                self.write_summary(
+                    page,
+                    &summary,
+                    notes.footer,
+                    notes.message,
+                    notes.title.as_deref(),
+                    &notes.attendees,
+                )?;
+            }
+            _ => {
+                let content = layout::Content {
+                    summary,
+                    transcript: lines,
+                    footer: notes.footer,
+                    message: notes.message,
+                };
+                self.finish_meeting(
+                    page,
+                    &content,
+                    notes.title.as_deref(),
+                    &notes.attendees,
+                    notes.seconds,
+                )?;
+            }
+        }
         if let Some(why) = notes.failed {
             self.set_meeting_status(page, Some(&why))?;
         }
         Ok(())
     }
 
+    /// A meeting's transcript and summary at once, as servers before 1.6.4 made them.
     pub fn finish_meeting(
         &mut self,
         page: PageId,
@@ -377,28 +437,78 @@ impl Core {
     ) -> Result<(), ApiError> {
         let content = content.clone();
         self.change_page(page, move |p| Ok(layout::fill(p, &content)?))?;
-        if let Some(t) = title
+        self.rename_meeting(page, title)?;
+        layout::heard_attendees(&mut self.workspace, page, attendees)?;
+        layout::set_duration(&mut self.workspace, page, seconds)?;
+        self.set_meeting_status(page, Some("Done"))
+    }
+
+    /// A meeting's title from its summary, unless the person named it.
+    fn rename_meeting(&mut self, page: PageId, title: Option<&str>) -> Result<(), ApiError> {
+        if let Some(t) = title.map(str::trim).filter(|t| !t.is_empty())
             && self.workspace.title(page)?.starts_with(TITLE_PREFIX)
         {
             self.workspace.set_title(page, t)?;
-            self.save_workspace()?;
         }
-        if self.workspace.database_of(page).is_some() {
-            if !attendees.is_empty() {
-                self.set_cell(
-                    page,
-                    ATTENDEES_COLUMN,
-                    Some(Value::Text(attendees.join(", "))),
-                )?;
-            }
-            if seconds > 0.0 {
-                self.set_cell(
-                    page,
-                    DURATION_COLUMN,
-                    Some(Value::Text(duration_words(seconds))),
-                )?;
-            }
+        Ok(())
+    }
+
+    /// A recording's transcript, under it in the Transcript tab; the meeting's duration counts
+    /// it the first time. Its status says Transcribed (or Done, when it has a summary).
+    pub fn write_transcript(
+        &mut self,
+        page: PageId,
+        blob: &str,
+        transcript: &layout::Transcript,
+        seconds: f64,
+    ) -> Result<(), ApiError> {
+        let before = self.page_copy_any(page)?;
+        let again = layout::transcribed(&before, blob)?;
+        let summarised = layout::has_summary(&before)?;
+        let t = transcript.clone();
+        let blob_ = blob.to_owned();
+        self.change_page(page, move |p| Ok(layout::fill_transcript(p, &blob_, &t)?))?;
+        if !again {
+            let total = self.meeting_seconds(page) + seconds;
+            layout::set_duration(&mut self.workspace, page, total)?;
         }
+        self.set_meeting_status(page, Some(if summarised { "Done" } else { "Transcribed" }))
+    }
+
+    /// The Duration a meeting has so far, in seconds.
+    fn meeting_seconds(&self, page: PageId) -> f64 {
+        let Some(db) = self.workspace.database_of(page) else {
+            return 0.0;
+        };
+        self.workspace
+            .schema(db)
+            .and_then(|s| self.workspace.row(page, &s))
+            .ok()
+            .and_then(|mut r| r.values.remove(DURATION_COLUMN))
+            .and_then(|v| match v {
+                Value::Number(n) => Some(n),
+                _ => None,
+            })
+            .unwrap_or(0.0)
+    }
+
+    /// A summary, in place of the Summary tab's; the title (unless renamed) and attendees (when
+    /// there are none) from it too.
+    pub fn write_summary(
+        &mut self,
+        page: PageId,
+        summary: &layout::Summary,
+        footer: Option<String>,
+        message: Option<String>,
+        title: Option<&str>,
+        attendees: &[String],
+    ) -> Result<(), ApiError> {
+        let s = summary.clone();
+        self.change_page(page, move |p| {
+            Ok(layout::fill_summary(p, &s, footer, message)?)
+        })?;
+        self.rename_meeting(page, title)?;
+        layout::heard_attendees(&mut self.workspace, page, attendees)?;
         self.set_meeting_status(page, Some("Done"))
     }
 }

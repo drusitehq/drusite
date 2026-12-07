@@ -134,7 +134,7 @@ export class Leader {
   /** The commands that need the server or the browser rather than the core, answered here. */
   private async account(from: string, command: Command): Promise<Response | null> {
     // Ask in an end-to-end encrypted workspace: found and kept here (docs/phase11.md §6).
-    if (this.signedIn && (command.type === "setServerAi" || (this.core.asksHere() && /^(ask(Status)?|conversations?|renameConversation|deleteConversation|transcribeMeeting)$/.test(command.type)))) {
+    if (this.signedIn && (command.type === "setServerAi" || (this.core.asksHere() && /^(ask(Status)?|conversations?|renameConversation|deleteConversation|transcribeMeeting|summarizeMeeting)$/.test(command.type)))) {
       const answered = await (await import("./sealedAsk")).handle(this.here(), command);
       if (answered) return answered;
     }
@@ -263,9 +263,14 @@ export class Leader {
         return { type: "done" };
       // Meetings are transcribed on the server: a browser keeps no models of its own.
       case "transcribeMeeting":
-        if (command.transcription.startsWith("device:") || command.summaries.startsWith("device:"))
+        if (command.transcription.startsWith("device:") || command.summaries?.startsWith("device:"))
           throw { code: "unsupported", message: "A browser can't use a device's models. Choose models from your server or account." } satisfies ApiError;
         await server.transcribeMeeting(this.workspace, command);
+        return { type: "done" };
+      case "summarizeMeeting":
+        if (command.summaries.startsWith("device:"))
+          throw { code: "unsupported", message: "A browser can't use a device's models. Choose a model from your server or account." } satisfies ApiError;
+        await server.summarizeMeeting(this.workspace, command.page, command.summaries);
         return { type: "done" };
       case "stopMeeting":
         await server.stopMeeting(this.workspace, command.page);

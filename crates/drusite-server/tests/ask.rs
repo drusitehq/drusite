@@ -1800,6 +1800,38 @@ async fn a_recording_becomes_a_meeting_page() {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
 
+    // The recording in the page, as the apps put it there; on the server before it's
+    // transcribed.
+    {
+        use base64::Engine as _;
+        device.handle(Command::AttachMeetingAudio {
+            page,
+            name: "meeting.wav".into(),
+            mime: "audio/wav".into(),
+            data: base64::engine::general_purpose::STANDARD.encode(&audio),
+        });
+    }
+    let mut arrived = false;
+    for _ in 0..100 {
+        let mut tx = server.state.db().as_system().await.unwrap();
+        let doc = drusite_server::sync::store::load(&server.state, &mut tx, *page.as_uuid())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        if let Some(doc) = doc
+            && !drusite_crdt::meeting::recordings(
+                &drusite_crdt::Page::load_all(&doc.parts()).unwrap(),
+            )
+            .unwrap()
+            .is_empty()
+        {
+            arrived = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(arrived, "the recording never reached the server's page");
+
     // A device's model can't be asked of the server; a chat model can't transcribe.
     let start = |transcription: &str| {
         json!({
@@ -1885,10 +1917,8 @@ async fn a_recording_becomes_a_meeting_page() {
     assert!(all.contains("Sam: send the draft by Friday"), "{all}");
     assert!(all.contains("00:00 Line 1 about the budget."), "{all}");
     assert!(all.contains("00:10 Line 3 about the budget."), "{all}");
-    assert!(
-        all.contains("Transcribed by fake-whisper-1 · Summarised by Fake Qwen"),
-        "{all}"
-    );
+    assert!(all.contains("Transcribed by fake-whisper-1"), "{all}");
+    assert!(all.contains("Summarized by Fake Qwen"), "{all}");
     // The title the summary suggested replaced the made-up one.
     let ws_doc = {
         let mut tx = server.state.db().as_system().await.unwrap();
@@ -1914,6 +1944,89 @@ async fn a_recording_becomes_a_meeting_page() {
             .unwrap()
     };
     assert_eq!(features, ["transcription", "summary"]);
+
+    // Since 1.6.4: transcribing alone (no summary model), then a summary when asked for.
+    let wait = |job: &'static str| {
+        let device = &device;
+        let server = &server;
+        let ws = ws.clone();
+        async move {
+            for _ in 0..100 {
+                let (_, s) = device
+                    .json(
+                        "GET",
+                        &server.url,
+                        &format!("api/v1/workspaces/{ws}/meetings/{page}"),
+                        None,
+                    )
+                    .await;
+                if s["state"] == "done" || s["state"] == "failed" {
+                    return s;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            panic!("the {job} job never finished");
+        }
+    };
+    let (code, body) = device
+        .json(
+            "POST",
+            &server.url,
+            &path,
+            Some(json!({
+                "blob": blob, "name": "meeting.wav", "mime": "audio/wav",
+                "transcription": "server:lab/fake-whisper-1",
+            })),
+        )
+        .await;
+    assert_eq!(code, 202, "{body}");
+    assert_eq!(wait("transcribe").await["state"], "done");
+    let summarize = format!("api/v1/workspaces/{ws}/meetings/{page}/summarize");
+    let (code, body) = device
+        .json(
+            "POST",
+            &server.url,
+            &summarize,
+            Some(json!({ "summaries": "server:ask/fake-qwen" })),
+        )
+        .await;
+    assert_eq!(code, 202, "{body}");
+    assert_eq!(wait("summarize").await["state"], "done");
+    let blocks = {
+        let mut tx = server.state.db().as_system().await.unwrap();
+        let doc = drusite_server::sync::store::load(&server.state, &mut tx, *page.as_uuid())
+            .await
+            .unwrap()
+            .unwrap();
+        tx.commit().await.unwrap();
+        drusite_crdt::Page::load_all(&doc.parts()).unwrap()
+    };
+    let all = blocks
+        .blocks()
+        .unwrap()
+        .iter()
+        .map(|b| b.text())
+        .collect::<Vec<_>>()
+        .join("\n");
+    // The same recording transcribed again kept one transcript; one summary, written again.
+    assert_eq!(
+        all.matches("00:05 Line 2 about the budget.").count(),
+        1,
+        "{all}"
+    );
+    assert_eq!(all.matches("They talked it through.").count(), 1, "{all}");
+    let features: Vec<String> = {
+        let mut tx = server.state.db().as_system().await.unwrap();
+        sqlx::query_scalar("SELECT feature FROM ai_audit WHERE user_id = $1 ORDER BY at")
+            .bind(user.as_uuid())
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap()
+    };
+    assert_eq!(
+        features,
+        ["transcription", "summary", "transcription", "summary"]
+    );
     meetings.abort();
     assert_no_secrets_logged();
 }

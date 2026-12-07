@@ -88,6 +88,9 @@ export default defineConfig(({ mode }) => ({
           // library): their own chunk, loaded when one opens.
           if (/\/src\/lib\/page\/(IconPicker\.svelte|CoverPicker\.svelte|emoji\.ts)$/.test(id)) return "pickers";
           if (/\/src\/lib\/workspaces\/Icons\.svelte$/.test(id)) return "pickers";
+          // A meeting's controls and settings, and the New meeting sheet: loaded when a meeting
+          // page opens or one is started.
+          if (/\/src\/lib\/meeting\/(MeetingControls|MeetingSettings|MeetingStart)\.svelte$/.test(id)) return "meetings";
           // All upcoming events and Settings → Calendars: loaded when one opens.
           if (/\/src\/lib\/calendar\/(Agenda|Calendars)\.svelte$/.test(id)) return "calendars";
           // End-to-end encryption's screens, and New workspace (which asks whether it's encrypted):

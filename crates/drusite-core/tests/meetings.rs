@@ -164,8 +164,72 @@ async fn a_meeting_is_transcribed_on_this_device() {
         "meeting.wav".into(),
         "audio/wav".into(),
         format!("device:{}/whisper-small", provider.id),
-        format!("device:{}/llama3.2:3b", provider.id),
         None,
+        None,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .await
+    .unwrap();
+    let clock = drusite_core::database::Clock {
+        now: DateTime {
+            day: "2026-11-28".parse::<Day>().unwrap(),
+            minutes: Some(15 * 60),
+        },
+        utc_offset: 0,
+    };
+    let cells = |c: &mut Core| {
+        let Response::RowCells {
+            row: Some(cells), ..
+        } = c
+            .handle(Command::RowCells {
+                row: page.id,
+                clock,
+            })
+            .unwrap()
+        else {
+            panic!()
+        };
+        cells
+    };
+    let cell = |cells: &drusite_core::database::RowView, id: &str| {
+        cells
+            .cells
+            .iter()
+            .find(|c| c.property == id)
+            .and_then(|c| c.value.clone())
+    };
+
+    // Transcribed: no summary until it's asked for.
+    {
+        let mut c = core.lock().unwrap();
+        assert!(
+            c.meeting_transcript(page.id)
+                .unwrap()
+                .contains("Priya said the launch moves")
+        );
+        let row = cells(&mut c);
+        assert_eq!(
+            cell(&row, "status"),
+            Some(Value::Status("transcribed".into()))
+        );
+        assert_eq!(cell(&row, "duration"), Some(Value::Number(10.0)));
+        let Response::Opened { view } = c.handle(Command::OpenPage { page: page.id }).unwrap()
+        else {
+            panic!()
+        };
+        assert!(
+            !view.blocks.iter().any(|b| b
+                .spans
+                .iter()
+                .any(|s| s.text.contains("launch moves to May"))),
+            "summarised without being asked"
+        );
+        c.handle(Command::ClosePage { page: page.id }).unwrap();
+    }
+    drusite_core::ai::summarize_meeting(
+        Arc::clone(&core),
+        page.id,
+        format!("device:{}/llama3.2:3b", provider.id),
         Arc::new(AtomicBool::new(false)),
     )
     .await
@@ -206,34 +270,13 @@ async fn a_meeting_is_transcribed_on_this_device() {
     };
     let row = pages.iter().find(|p| p.id == page.id).unwrap();
     assert_eq!(row.title, "Launch planning");
-    let clock = drusite_core::database::Clock {
-        now: DateTime {
-            day: "2026-11-28".parse::<Day>().unwrap(),
-            minutes: Some(15 * 60),
-        },
-        utc_offset: 0,
-    };
-    let Response::RowCells {
-        row: Some(cells), ..
-    } = c
-        .handle(Command::RowCells {
-            row: page.id,
-            clock,
-        })
-        .unwrap()
-    else {
-        panic!()
-    };
-    let cell = |id: &str| {
-        cells
-            .cells
-            .iter()
-            .find(|c| c.property == id)
-            .and_then(|c| c.value.clone())
-    };
-    assert_eq!(cell("attendees"), Some(Value::Text("Priya".into())));
-    assert_eq!(cell("duration"), Some(Value::Text("10 s".into())));
-    assert_eq!(cell("status"), Some(Value::Text("Done".into())));
+    let row = cells(&mut c);
+    match cell(&row, "attendees") {
+        Some(Value::People(p)) => assert_eq!(p[0].name, "Priya"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(cell(&row, "duration"), Some(Value::Number(10.0)));
+    assert_eq!(cell(&row, "status"), Some(Value::Status("done".into())));
 }
 
 /// A recording the app's recorder wrote is attached by its path, not sent over as base64: the
@@ -306,7 +349,7 @@ fn a_calendar_events_note_is_made_once_with_its_details() {
     let day = Day::new(2026, 12, 2).unwrap();
     let event = drusite_core::api::CalendarEvent {
         id: "cal-1:g1".into(),
-        title: "Omnidian, Inc.".into(),
+        title: "Roadmap review".into(),
         start: DateTime {
             day,
             minutes: Some(18 * 60),
@@ -316,7 +359,18 @@ fn a_calendar_events_note_is_made_once_with_its_details() {
             minutes: Some(19 * 60),
         }),
         attendees: vec!["Ada Lovelace".into(), "grace@example.com".into()],
-        meeting_url: Some("https://meet.google.com/xyz".into()),
+        people: vec![
+            drusite_core::api::EventPerson {
+                name: Some("Ada Lovelace".into()),
+                email: Some("ada@example.com".into()),
+            },
+            drusite_core::api::EventPerson {
+                name: None,
+                email: Some("grace@example.com".into()),
+            },
+        ],
+        meeting_url: Some("https://meet.example.com/xyz".into()),
+        link: Some("https://calendar.example.com/event/1".into()),
     };
     let Response::MeetingStarted { page } = core
         .handle(Command::OpenEventNote {
@@ -326,7 +380,7 @@ fn a_calendar_events_note_is_made_once_with_its_details() {
     else {
         panic!("no meeting");
     };
-    assert_eq!(page.title, "Omnidian, Inc.");
+    assert_eq!(page.title, "Roadmap review");
     let db = page.parent.unwrap();
     let Response::RowCells { row, .. } = core
         .handle(Command::RowCells {
@@ -345,11 +399,21 @@ fn a_calendar_events_note_is_made_once_with_its_details() {
             .map(|c| c.text.clone())
             .unwrap_or_default()
     };
-    assert_eq!(
-        text("event"),
-        "Omnidian, Inc. · https://meet.google.com/xyz"
-    );
+    assert_eq!(text("event"), "https://calendar.example.com/event/1");
+    assert_eq!(text("call"), "https://meet.example.com/xyz");
     assert_eq!(text("attendees"), "Ada Lovelace, grace@example.com");
+    match row
+        .cells
+        .iter()
+        .find(|c| c.property == "attendees")
+        .and_then(|c| c.value.clone())
+    {
+        Some(Value::People(p)) => {
+            assert_eq!(p[0].email.as_deref(), Some("ada@example.com"));
+            assert_eq!(p[1].name, "grace@example.com");
+        }
+        other => panic!("{other:?}"),
+    }
     assert!(
         text("date").contains("6:00 PM") || text("date").contains("18:00"),
         "{}",

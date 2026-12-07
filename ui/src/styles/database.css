@@ -89,6 +89,149 @@ button.chip {
   white-space: nowrap;
 }
 
+/* A link shown by what it is (a meeting's event, its call), its address in its tooltip. */
+.cell-link-named {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cell-link-named span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell-link-named .icon {
+  flex: none;
+  color: var(--text-2);
+}
+
+.person-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* "+12": the people past the first few, in a cell or a row's property. */
+.person-more {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* A people cell's popover (PeopleList.svelte), as Notion's event participants. */
+.people-pop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.people-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  padding: 0 var(--space-1) 0 var(--space-2);
+}
+
+.people-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+
+.people-count {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.people-list {
+  max-height: min(320px, 50vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  overscroll-behavior: contain;
+}
+
+.people-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+}
+
+.people-row:hover {
+  background: var(--bg-hover);
+}
+
+.people-avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
+}
+
+.people-who {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.people-name,
+.people-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.people-name {
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.people-email {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+.people-remove {
+  opacity: 0;
+}
+
+.people-row:hover .people-remove,
+.people-remove:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .people-remove {
+    opacity: 1;
+  }
+}
+
+.people-empty {
+  margin: 0;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
 .person-avatar {
   display: inline-grid;
   place-items: center;
@@ -376,13 +519,23 @@ button.chip {
 }
 
 .title-cell {
+  --open-row-width: 64px;
   position: relative;
   display: flex;
   align-items: center;
 }
 
 .title-cell .cell-btn {
+  min-width: 0;
   font-weight: var(--weight-medium);
+}
+
+/* While the row's Open shows, the title fades out before it: the button never sits over the
+   text, and nothing moves (making room would widen a column that sizes to its content). */
+tr:hover .title-cell .cell-btn,
+.title-cell:focus-within .cell-btn {
+  -webkit-mask-image: linear-gradient(to left, transparent calc(var(--open-row-width) + 6px), #000 calc(var(--open-row-width) + 30px));
+  mask-image: linear-gradient(to left, transparent calc(var(--open-row-width) + 6px), #000 calc(var(--open-row-width) + 30px));
 }
 
 .row-title {
@@ -395,6 +548,8 @@ button.chip {
 .open-row {
   position: absolute;
   right: var(--space-1);
+  min-width: var(--open-row-width);
+  justify-content: center;
   gap: var(--space-1);
   height: 22px;
   background: var(--bg-elevated);
@@ -411,6 +566,12 @@ tr:hover .open-row,
 @media (hover: none) {
   .open-row {
     display: none;
+  }
+
+  tr:hover .title-cell .cell-btn,
+  .title-cell:focus-within .cell-btn {
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 }
 

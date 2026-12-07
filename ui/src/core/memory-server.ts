@@ -335,7 +335,7 @@ export class MemoryServer {
         const base = { calendar: c.id, calendarName: c.name, color: c.color, location: null, link: null };
         if (c.name === "Work" || c.name === "Ada" || c.name === "Personal") {
           events.push({ ...base, id: `${c.id}:review`, title: "Design review", start: iso(day(0, 23, 30)), end: iso(day(1, 0, 15)), allDay: false, attendees: [{ name: "Grace Hopper", email: "grace@example.test" }], meetingUrl: "https://meet.google.com/abc-defg-hij" });
-          events.push({ ...base, id: `${c.id}:omnidian`, title: "Omnidian, Inc.", start: iso(day(1, 18)), end: iso(day(1, 19)), allDay: false, attendees: [{ name: null, email: "pranava@example.test" }], meetingUrl: null });
+          events.push({ ...base, id: `${c.id}:roadmap`, title: "Roadmap review", start: iso(day(1, 18)), end: iso(day(1, 19)), allDay: false, attendees: [{ name: null, email: "sam@example.test" }], meetingUrl: null });
         } else {
           events.push({ ...base, id: `${c.id}:term`, title: "Term starts", start: ymd(day(2, 0)), end: ymd(day(3, 0)), allDay: true, attendees: [], meetingUrl: null });
         }

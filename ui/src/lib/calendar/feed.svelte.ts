@@ -80,7 +80,9 @@ export function forNote(e: CalEvent): NoteEvent {
     start: local(e.start, e.allDay),
     end: e.allDay ? null : local(e.end, false),
     attendees: e.attendees.map((a) => a.name || a.email || "").filter(Boolean),
+    people: e.attendees.filter((a) => a.name || a.email).map((a) => ({ name: a.name, email: a.email })),
     meetingUrl: e.meetingUrl,
+    link: e.link,
   };
 }
 

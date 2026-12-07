@@ -2486,6 +2486,72 @@ async fn the_server_makes_meeting_notes_sealed_to_the_account() {
             .await
             .unwrap();
     assert!(left.is_none());
+
+    // Since 1.6.4, a summary is asked for on its own: the device sends what it read from the
+    // page, and gets back a summary alone, sealed.
+    let (status, v) = mac
+        .api(
+            "POST",
+            &format!("{base}/summarize"),
+            Some(json!({ "summaries": "server:ask/qwen3" })),
+        )
+        .await;
+    assert_eq!(status, 400, "nothing sent to summarize: {v}");
+    let (status, v) = mac
+        .api(
+            "POST",
+            &format!("{base}/summarize"),
+            Some(json!({
+                "summaries": "server:ask/qwen3",
+                "transcript": "Line 1 about the budget.", "notes": "Ask about the budget",
+            })),
+        )
+        .await;
+    assert_eq!(status, 202, "{v}");
+    let mut job = Value::Null;
+    for _ in 0..150 {
+        let list = mac
+            .ok("GET", &format!("api/v1/workspaces/{ws}/meetings"), None)
+            .await;
+        if list[0]["state"] == "done" || list[0]["state"] == "failed" {
+            job = list[0].clone();
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(job["state"], "done", "{job}");
+    let (key, sealed) = (b64(&job["resultKey"]), b64(&job["result"]));
+    assert!(!contains(&sealed, b"budget"), "sealed, not readable");
+    let kept: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT notes, transcript FROM meeting_jobs WHERE page_id = $1 AND kind = 'summarize'",
+    )
+    .bind(page.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, (None, None), "what was sent is forgotten");
+    mac.core
+        .lock()
+        .unwrap()
+        .sealed_meeting_arrived(
+            page,
+            job["job"].as_str().unwrap().parse().unwrap(),
+            u32::try_from(job["resultVersion"].as_u64().unwrap()).unwrap(),
+            &key,
+            &sealed,
+        )
+        .unwrap();
+    let text = mac.text(page).unwrap();
+    assert_eq!(
+        text.matches("The roofer comes on Tuesday").count(),
+        1,
+        "{text}"
+    );
+    assert!(
+        text.contains("Line 1 about the budget."),
+        "the transcript stays: {text}"
+    );
+    mac.handle(Command::ClosePage { page });
     mac.disconnect();
 }
 

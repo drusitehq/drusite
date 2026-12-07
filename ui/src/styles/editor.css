@@ -901,8 +901,48 @@
 
 .editor .meeting-tabs {
   display: flex;
-  gap: var(--space-1);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-1);
   user-select: none;
+}
+
+.editor .meeting-tab-list {
+  display: flex;
+  gap: var(--space-1);
+}
+
+/* The app's controls (lib/meeting/MeetingControls.svelte), at the end of the line. */
+.editor .meeting-tabs-end {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.editor .meeting-tabs-end:empty {
+  display: none;
+}
+
+/* A tab with nothing in it yet says what goes there, like a page's only empty line. */
+.editor .block.block-paragraph.meeting-empty[data-meeting-hint]::before {
+  float: left;
+  height: 0;
+  color: var(--text-3);
+  pointer-events: none;
+  user-select: none;
+}
+
+.editor .block.block-paragraph.meeting-empty[data-meeting-hint="summary"]::before {
+  content: "Press Summarize for a summary of the notes and transcript";
+}
+
+.editor .block.block-paragraph.meeting-empty[data-meeting-hint="notes"]::before {
+  content: "Write notes, or press / to insert blocks";
+}
+
+.editor .block.block-paragraph.meeting-empty[data-meeting-hint="transcript"]::before {
+  content: "Start transcribing, and the transcript appears here";
 }
 
 .editor .meeting-tab {
@@ -913,6 +953,8 @@
   padding: 0 var(--space-3);
   border-radius: var(--radius-full);
   color: var(--text-2);
+  /* Controls, not the page's text: the app's typeface, as the buttons beside them. */
+  font-family: var(--font);
   font-size: var(--text-md);
   font-weight: 500;
   transition: background var(--dur-fast), color var(--dur-fast);

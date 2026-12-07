@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   Settings → About: this app's version and the server's, and Check for updates. Desktops
-  install an update and restart; phones get the file or the release page; the web app updates
-  with its server, so it only says which version it is.
+  install an update and restart; Android gets the new APK; iOS and iPadOS update from the App
+  Store or TestFlight, so it only says so; the web app updates with its server, so it only says
+  which version it is.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
@@ -13,7 +14,7 @@
   import { APP_VERSION } from "../version";
   import Icon from "./ui/Icon.svelte";
   import Switch from "./ui/Switch.svelte";
-  import { isWeb, openRelease, prefs, serverStanding } from "./updates-check";
+  import { found, isIos, isWeb, openRelease, prefs, serverStanding } from "./updates-check";
 
   let { client, account }: { client: CoreClient; account: AccountStatus } = $props();
 
@@ -21,7 +22,8 @@
   const mac = /Macintosh|Mac OS X/.test(navigator.userAgent) && navigator.maxTouchPoints <= 1;
 
   let checking = $state(false);
-  let check = $state<UpdateCheck | null>(null);
+  // What the automatic check found, shown at once (Install, or Download) without asking again.
+  let check = $state<UpdateCheck | null>(found());
   let problem = $state<string | null>(null);
   let installing = $state(false);
   let progress = $state<{ downloaded: number; total: number | null } | null>(null);
@@ -127,6 +129,8 @@
           Updated to {APP_VERSION}.
         {:else if isWeb}
           The web app, served by your server. It updates when your server does.
+        {:else if isIos}
+          Updates come from the App Store, or TestFlight for test builds.
         {:else}
           {pre ? "Pre-releases" : "Stable"}{platform ? ` · ${platform}` : ""}
         {/if}
@@ -160,7 +164,7 @@
   </div>
 </div>
 
-{#if !isWeb}
+{#if !isWeb && !isIos}
   <div class="set-group">
     <h3 class="set-title">Updates</h3>
     <div class="set-row">
@@ -215,8 +219,6 @@
           <p class="set-desc">Install it with your package manager. (The AppImage updates itself.)</p>
         {:else if check.install === "download"}
           <p class="set-desc">This copy of Drusite can't update itself. Install the download over it.</p>
-        {:else if check.install === "notes"}
-          <p class="set-desc">There's no build of Drusite to install here outside the App Store yet.</p>
         {/if}
         {#if check.install === "inApp" && mac}
           <p class="set-desc">If this build isn't signed with an Apple Developer ID, macOS may ask again for Keychain and microphone access after updating.</p>
@@ -227,7 +229,7 @@
     <div class="set-row">
       <div class="set-row-text">
         <label class="set-label" for="updates-auto">Check automatically</label>
-        <span class="set-desc">Once a day, Drusite asks GitHub whether there's a newer version. Nothing about you or your notes is sent.</span>
+        <span class="set-desc">When it starts and every few hours, Drusite asks GitHub whether there's a newer version. Nothing about you or your notes is sent.</span>
       </div>
       <Switch id="updates-auto" checked={auto} onchange={setAuto} />
     </div>

@@ -161,6 +161,28 @@ test("on a phone-width screen, the table's title column scrolls away with the ot
   await expect.poll(async () => (await title.boundingBox())!.x).toBeLessThan(before - 150);
 });
 
+test("a long title fades out before the row's Open button, and nothing moves", async ({ page }) => {
+  await newBoard(page);
+  await addCard(page, "Not started", "Plan the handover of the whole platform to the new team");
+  await page.getByRole("tab", { name: "All tasks" }).click();
+  const cell = page.locator(".db-table .title-cell", { hasText: "Plan the handover" });
+  const next = page.locator(".db-table th").nth(1);
+  const before = (await next.boundingBox())!.x;
+  const mask = () => cell.locator(".cell-btn").evaluate((el) => getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage);
+  expect(await mask()).toBe("none");
+  await cell.hover();
+  const open = cell.getByRole("button", { name: "Open" });
+  await expect(open).toBeVisible();
+  // The text under the button is masked away; the next column stays where it was.
+  expect(await mask()).toContain("linear-gradient");
+  expect((await next.boundingBox())!.x).toBe(before);
+  // The button sits wholly inside the fade: where the text still shows, it isn't.
+  const button = (await open.boundingBox())!;
+  const text = (await cell.boundingBox())!;
+  expect(button.x + button.width).toBeLessThanOrEqual(text.x + text.width);
+  expect(button.x).toBeGreaterThanOrEqual(text.x + text.width - 64 - 30);
+});
+
 test("on a touch phone, a row's title opens it, with no Open button over it", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();

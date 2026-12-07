@@ -46,6 +46,10 @@ const BUDGET = {
   pickers: 26_000,
   /** All upcoming events and Settings → Calendars (lib/calendar/), loaded when one opens. */
   calendars: 8_000,
+  /** A meeting's controls in its tab bar, their settings, and the New meeting sheet
+   *  (lib/meeting/MeetingControls, MeetingSettings, MeetingStart), loaded when a meeting page
+   *  opens or one is started. */
+  meetings: 8_000,
   /** Settings → Appearance → Fonts (lib/Fonts.svelte), loaded only when Appearance opens. */
   fonts: 4_000,
   /** Code blocks' highlighting (editor/highlight.ts, highlight.js and its languages), loaded
@@ -72,6 +76,9 @@ const AGENTS = /^AgentTokens-[\w-]+\.js$/;
 /** The pickers' chunk and the stubs that load each from it (Settings → Icons too). */
 const PICKERS = /^(pickers|IconPicker|CoverPicker|emoji|Icons)-[\w-]+\.js$/;
 
+/** The meeting screens' chunk and their stubs. */
+const MEETINGS = /^(meetings|MeetingControls|MeetingStart)-[\w-]+\.js$/;
+
 /** The calendar screens' chunk and their stubs. */
 const CALENDARS = /^(calendars|Agenda|Calendars)-[\w-]+\.js$/;
 
@@ -81,7 +88,7 @@ const FONTS = /^Fonts-[\w-]+\.js$/;
 /** Code blocks' highlighting, a chunk of its own. */
 const HIGHLIGHT = /^highlight-[\w-]+\.js$/;
 
-const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0, fonts: 0, highlight: 0 };
+const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0, meetings: 0, fonts: 0, highlight: 0 };
 for (const path of files(root)) {
   if (/\.(br|gz)$/.test(path)) continue;
   if (!/\.(js|css|wasm|html|svg|json)$/.test(path)) continue;
@@ -95,6 +102,7 @@ for (const path of files(root)) {
   else if (AGENTS.test(path.split("/").pop())) sizes.agents += br.length;
   else if (PICKERS.test(path.split("/").pop())) sizes.pickers += br.length;
   else if (CALENDARS.test(path.split("/").pop())) sizes.calendars += br.length;
+  else if (MEETINGS.test(path.split("/").pop())) sizes.meetings += br.length;
   else if (FONTS.test(path.split("/").pop())) sizes.fonts += br.length;
   else if (HIGHLIGHT.test(path.split("/").pop())) sizes.highlight += br.length;
   else if (path.endsWith(".js")) sizes.js += br.length;

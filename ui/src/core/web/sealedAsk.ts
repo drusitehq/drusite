@@ -152,7 +152,7 @@ export async function handle(h: Here, command: Command): Promise<Response | null
     // Meeting notes made on the server, with the opt-in: it can't read the recording or the
     // meeting's notes, so this browser sends them for this one job.
     case "transcribeMeeting": {
-      if (command.transcription.startsWith("device:") || command.summaries.startsWith("device:") || !h.core.serverAiHere())
+      if (command.transcription.startsWith("device:") || command.summaries?.startsWith("device:") || !h.core.serverAiHere())
         throw { code: "unsupported", message: NO_MODEL.replace("Ask", "Meeting notes") } satisfies ApiError;
       const audio = h.core.publishedFile(command.blob);
       if (!audio) throw { code: "notHere", message: "The recording isn't in this browser." } satisfies ApiError;
@@ -163,6 +163,22 @@ export async function handle(h: Here, command: Command): Promise<Response | null
       const { recording } = (await (await server.put(`${base}/recording`, audio)).json()) as { recording: string };
       const { type: _, ...m } = command;
       await server.api("POST", `${base}/transcribe`, { ...m, recording, notes, instructions });
+      return { type: "done" };
+    }
+    // A summary, with the opt-in: the server can't read the page, so this browser sends the
+    // transcript and the notes for this one job.
+    case "summarizeMeeting": {
+      if (command.summaries.startsWith("device:") || !h.core.serverAiHere())
+        throw { code: "unsupported", message: NO_MODEL.replace("Ask", "Summaries") } satisfies ApiError;
+      const { notes, transcript, instructions } = call<{ notes: string; transcript: string; instructions: string | null }>(h, "meetingNotes", {
+        page: command.page,
+      });
+      if (!notes.trim() && !transcript.trim())
+        throw { code: "invalid", message: "There's nothing to summarize yet: transcribe a recording or write some notes first." } satisfies ApiError;
+      call(h, "meetingStatus", { page: command.page, status: "Summarizing…" });
+      h.after();
+      const base = `/api/v1/workspaces/${h.workspace}/meetings/${command.page}`;
+      await server.api("POST", `${base}/summarize`, { summaries: command.summaries, transcript, notes, instructions });
       return { type: "done" };
     }
     // An owner lets the server's AI read pages when asked, or stops it.

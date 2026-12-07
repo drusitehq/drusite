@@ -58,6 +58,24 @@
     };
   });
 
+  const title = $derived(pages.find((x) => x.id === page)?.title ?? "");
+  /** A row of the meetings database: its columns have the core's fixed IDs. */
+  const meeting = $derived(!!schema?.properties.some((p) => p.id === "attendees") && !!schema?.properties.some((p) => p.id === "status"));
+  /** A meeting's event and video call show as what they are, not their addresses. */
+  function linkOf(p: PropertyDef): { label: string; icon: "calendar" | "external-link" } | null {
+    const v = row && cellOf(row, p.id)?.value;
+    if (!v || v.type !== "url" || !meeting) return null;
+    let host = "";
+    try {
+      host = new URL(v.value).host.replace(/^www\./, "");
+    } catch {
+      return null;
+    }
+    if (p.id === "event") return { label: title || host, icon: "calendar" };
+    if (p.id === "call") return { label: `Join · ${host}`, icon: "external-link" };
+    return null;
+  }
+
   const shownProps = $derived(schema?.properties.filter((p) => p.id !== "title" && !hide.includes(p.id)) ?? []);
   const databases = $derived(pages.filter((p) => p.kind === "database"));
 </script>
@@ -87,6 +105,8 @@
               cell={cellOf(r, p.id)}
               {onopen}
               wrap
+              max={p.kind.type === "people" ? 3 : Infinity}
+              link={linkOf(p)}
               ontoggle={p.kind.type === "checkbox" ? (v) => void client.setCell(r.id, p.id, { type: "checkbox", value: v }).then(load).catch(onerror) : undefined}
             />
           {:else}

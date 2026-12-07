@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Check for Updates, on the UI's side: this device's choices (kept on the device, like the
-// theme), the daily check on launch, versions compared, and whether the server is older or newer
+// theme), the automatic checks (when the app starts, every few hours while it's open, and when
+// it's come back to after a while), versions compared, and whether the server is older or newer
 // than the app.
+//
+// iOS and iPadOS update from the App Store or TestFlight only: nothing here checks there, and
+// nothing offers a download.
 
 import type { CoreClient } from "../core/client";
 import type { UpdateCheck } from "../core/types";
@@ -12,10 +16,20 @@ const AUTO = "drusite.updates.auto";
 const PRE = "drusite.updates.prereleases";
 const LAST = "drusite.updates.lastCheck";
 const SKIPPED = "drusite.updates.skipped";
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** What the last check found: an update still to take, shown until it's installed. */
+const FOUND = "drusite.updates.found";
+const HOUR_MS = 60 * 60 * 1000;
+/** Checks while the app is open, this often. Releases come several a day. */
+export const EVERY_MS = 4 * HOUR_MS;
+/** A check isn't made again sooner than this (a restart, a window coming back). */
+const AGAIN_MS = HOUR_MS;
 
 /** The web app updates with its server: it has nothing to check. */
 export const isWeb = import.meta.env.MODE === "web" || import.meta.env.VITE_DRUSITE_CORE === "wasm";
+
+/** iOS and iPadOS (an iPad says it's a Mac with a touch screen): the App Store updates it. */
+export const isIos =
+  typeof navigator !== "undefined" && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 
 export interface Version {
   core: [number, number, number];
@@ -100,24 +114,43 @@ export function canvasBlocked(): string | null {
 }
 
 /**
- * The daily check on launch: the update to tell about, if there's one this device hasn't
- * skipped. Quiet on any failure (the button says what went wrong).
+ * An automatic check: when the app starts, every few hours while it's open, and when it's come
+ * back to. The update to tell about, if there's one newer than this app. Quiet on any failure
+ * (the button in Settings › About says what went wrong). `force` checks even if one was made in
+ * the last hour.
  */
-export async function checkOnLaunch(client: CoreClient): Promise<UpdateCheck | null> {
-  if (isWeb || !prefs.auto) return null;
+export async function checkAutomatically(client: CoreClient, force = false): Promise<UpdateCheck | null> {
+  if (isWeb || isIos || !prefs.auto) return null;
   const last = Number(store?.getItem(LAST) ?? 0);
-  if (Date.now() - last < DAY_MS) return null;
+  if (!force && Date.now() - last < AGAIN_MS) return found();
   try {
     const check = await client.checkForUpdates(prefs.prereleases);
     store?.setItem(LAST, String(Date.now()));
-    if (!check.update || store?.getItem(SKIPPED) === check.update.version) return null;
+    if (check.update) store?.setItem(FOUND, JSON.stringify(check));
+    else store?.removeItem(FOUND);
+    return check.update ? check : null;
+  } catch {
+    return found();
+  }
+}
+
+/** The update the last check found, if it's still newer than this app. */
+export function found(): UpdateCheck | null {
+  try {
+    const check = JSON.parse(store?.getItem(FOUND) ?? "null") as UpdateCheck | null;
+    if (!check?.update || compareVersions(check.update.version, APP_VERSION) <= 0) return null;
     return check;
   } catch {
     return null;
   }
 }
 
-/** Dismissing the launch toast skips that version for automatic checks (not for the button). */
+/** Whether the toast for this version was put away (the sidebar still says it's there). */
+export function skipped(version: string): boolean {
+  return store?.getItem(SKIPPED) === version;
+}
+
+/** Putting the toast away: it doesn't come back for this version. */
 export function skip(version: string): void {
   store?.setItem(SKIPPED, version);
 }

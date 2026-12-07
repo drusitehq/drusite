@@ -518,16 +518,21 @@ export async function setAiChoice(feature: AiTask, model: string | null): Promis
 
 export async function transcribeMeeting(
   workspace: string,
-  m: { page: string; blob: string; name: string; mime: string; transcription: string; summaries: string; language: string | null },
+  m: { page: string; blob: string; name: string; mime: string; transcription: string; summaries?: string | null; language: string | null },
 ): Promise<void> {
   await json("POST", ws(workspace, `meetings/${m.page}/transcribe`), {
     blob: m.blob,
     name: m.name,
     mime: m.mime,
     transcription: m.transcription,
-    summaries: m.summaries,
+    // Without it, the server transcribes only: a summary is asked for on its own.
+    ...(m.summaries ? { summaries: m.summaries } : {}),
     language: m.language,
   });
+}
+
+export async function summarizeMeeting(workspace: string, page: string, summaries: string): Promise<void> {
+  await json("POST", ws(workspace, `meetings/${page}/summarize`), { summaries });
 }
 
 export async function stopMeeting(workspace: string, page: string): Promise<void> {

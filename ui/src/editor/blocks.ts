@@ -14,13 +14,15 @@ import { drawCalloutIcon, pickCalloutIcon, withIcon } from "./callout-icon.svelt
 import { canvasView } from "./canvas.svelte";
 import { databaseView } from "./database.svelte";
 import { pageBlockView } from "./pages";
+import { meetingHost, type MeetingSlot, type MeetingTabs } from "./meeting-host";
 import { queryView } from "./query";
 
 import { codeBlockView } from "./codeblock";
 import { attrsOf } from "./convert";
 import { blockDom, blockType, schema } from "./schema";
 
-export type MeetingPart = "summary" | "notes" | "transcript";
+import type { MeetingPart } from "./meeting-host";
+export type { MeetingPart };
 
 interface Display {
   /** Toggles that are folded, by block ID (view state only, never saved). */
@@ -38,7 +40,7 @@ const TAB = "drusite-meeting-tab";
 export interface TabGroup {
   first: string;
   indent: number;
-  parts: { part: MeetingPart; pos: number; text: boolean }[];
+  parts: { part: MeetingPart; pos: number; text: boolean; audio: boolean }[];
 }
 
 /** The meetings' tab groups, and the group each meeting section is in. */
@@ -50,7 +52,7 @@ export function tabGroups(doc: Node): Map<number, TabGroup> {
     const { id, kind, indent } = attrsOf(node);
     if (kind.type === "meetingSection") {
       if (!group || indent !== group.indent) group = { first: id ?? `at-${pos}`, indent, parts: [] };
-      current = { part: kind.part as MeetingPart, pos, text: false };
+      current = { part: kind.part as MeetingPart, pos, text: false, audio: false };
       group.parts.push(current);
       byPos.set(pos, group);
       return;
@@ -58,7 +60,10 @@ export function tabGroups(doc: Node): Map<number, TabGroup> {
     if (group && indent <= group.indent) {
       group = null;
       current = null;
-    } else if (current && node.textContent.trim() !== "") current.text = true;
+    } else if (current) {
+      if (node.textContent.trim() !== "") current.text = true;
+      if (kind.type === "attachment" && /^(audio|video)\//.test(kind.mime)) current.audio = true;
+    }
   });
   return byPos;
 }
@@ -82,6 +87,8 @@ function decorate(doc: Node, folded: ReadonlySet<string>, tabs: ReadonlyMap<stri
   let tabHidesDeeperThan: number | null = null;
   // The blocks of the tab shown sit flush under the tab bar, one indent less.
   let tabBodyDeeperThan: number | null = null;
+  // The empty line alone in a tab shown, which gets that tab's hint.
+  let emptyTab: { at: number; size: number; part: MeetingPart } | null = null;
   doc.forEach((node, pos) => {
     const { id, kind, indent } = attrsOf(node);
     if (hideDeeperThan !== null && indent <= hideDeeperThan) hideDeeperThan = null;
@@ -91,14 +98,25 @@ function decorate(doc: Node, folded: ReadonlySet<string>, tabs: ReadonlyMap<stri
     if (group && kind.type === "meetingSection") {
       const shown = shownTab(group, tabs);
       const first = group.parts[0]!.pos === pos;
+      const filled = { summary: false, notes: false, transcript: false };
+      for (const p of group.parts) filled[p.part] ||= p.text;
+      const recorded = group.parts.some((p) => p.audio);
       decos.push(
         Decoration.node(
           pos,
           pos + node.nodeSize,
           first ? { class: "meeting-tabs-head" } : { class: "meeting-tab-hidden" },
-          { tabs: group.parts.map((p) => p.part), shown, group: group.first, first },
+          { tabs: group.parts.map((p) => p.part), shown, group: group.first, first, filled, recorded },
         ),
       );
+      // A tab shown with nothing in it but one empty line says what goes there.
+      if (kind.part === shown) {
+        const next = doc.nodeAt(pos + node.nodeSize);
+        const end = childrenEnd(doc, pos);
+        if (next && next.content.size === 0 && attrsOf(next).kind.type === "paragraph" && end === pos + node.nodeSize + next.nodeSize) {
+          emptyTab = { at: pos + node.nodeSize, size: next.nodeSize, part: kind.part as MeetingPart };
+        }
+      }
       tabHidesDeeperThan = kind.part === shown ? null : indent;
       tabBodyDeeperThan = kind.part === shown ? indent : null;
       return;
@@ -114,6 +132,7 @@ function decorate(doc: Node, folded: ReadonlySet<string>, tabs: ReadonlyMap<stri
       counters[indent] = 0;
     }
     if (hidden) attrs = { ...attrs, class: "folded-away" };
+    else if (emptyTab?.at === pos) attrs = { ...attrs, class: "meeting-body meeting-empty", "data-meeting-hint": emptyTab.part };
     else if (tabBodyDeeperThan !== null) attrs = { ...attrs, class: "meeting-body" };
     if (attrs) decos.push(Decoration.node(pos, pos + node.nodeSize, attrs));
     if (!hidden && kind.type === "toggle" && id !== null && folded.has(id)) hideDeeperThan = indent;
@@ -169,7 +188,10 @@ export const displayPlugin = new Plugin<Display>({
       const code = target?.closest("code");
       const time = code?.textContent?.trim() ?? "";
       if (!code || !/^\d{1,2}:\d{2}(:\d{2})?$/.test(time)) return false;
-      const audio = view.dom.querySelector<HTMLAudioElement>("audio.attachment-audio");
+      // The recording the line is under: the last one before it.
+      const all = [...view.dom.querySelectorAll<HTMLAudioElement>("audio.attachment-audio")];
+      const audio =
+        all.filter((a) => a.compareDocumentPosition(code) & globalThis.Node.DOCUMENT_POSITION_FOLLOWING).pop() ?? all[0];
       if (!audio) return false;
       const seconds = time.split(":").reduce((t, n) => t * 60 + Number(n), 0);
       audio.currentTime = seconds;
@@ -290,7 +312,8 @@ const TAB_ICONS: Record<MeetingPart, Parameters<typeof iconSvg>[0]> = {
   transcript: "text-quote",
 };
 
-/** A meeting's tab bar, drawn by the first of its tabs; the others draw nothing. */
+/** A meeting's tab bar, drawn by the first of its tabs; the others draw nothing. At its end, the
+ *  app's controls (meeting-host.ts): Start transcribing, Summarize, and how they're going. */
 function meetingTabsView(
   node: Node,
   view: EditorView,
@@ -300,16 +323,31 @@ function meetingTabsView(
   setAttrs: (n: Node) => void,
 ): NodeView {
   const bar = control("div", "meeting-tabs");
-  bar.setAttribute("role", "tablist");
-  bar.setAttribute("aria-label", "Meeting notes");
+  const list = control("div", "meeting-tab-list");
+  list.setAttribute("role", "tablist");
+  list.setAttribute("aria-label", "Meeting notes");
+  const end = control("div", "meeting-tabs-end");
+  bar.append(list, end);
   contentDOM.classList.add("divider-text");
   dom.append(bar, contentDOM);
-  type Spec = { tabs: MeetingPart[]; shown: MeetingPart; group: string; first: boolean };
+  type Spec = {
+    tabs: MeetingPart[];
+    shown: MeetingPart;
+    group: string;
+    first: boolean;
+    filled: MeetingTabs["filled"];
+    recorded: boolean;
+  };
   const specOf = (decos: readonly Decoration[]): Spec | null =>
     (decos.map((d) => (d as unknown as { spec: Partial<Spec> }).spec).find((s) => s?.tabs) as Spec | undefined) ?? null;
+  let slot: MeetingSlot | null = null;
   const render = (spec: Spec | null) => {
-    bar.replaceChildren();
-    if (!spec?.first) return;
+    list.replaceChildren();
+    if (!spec?.first) {
+      slot?.destroy();
+      slot = null;
+      return;
+    }
     for (const part of spec.tabs) {
       const tab = document.createElement("button");
       tab.type = "button";
@@ -327,9 +365,20 @@ function meetingTabsView(
         if (!to) return;
         e.preventDefault();
         showTab(view, spec.group, to);
-        requestAnimationFrame(() => (bar.querySelector(`[aria-selected="true"]`) as HTMLElement | null)?.focus());
+        requestAnimationFrame(() => (list.querySelector(`[aria-selected="true"]`) as HTMLElement | null)?.focus());
       });
-      bar.append(tab);
+      list.append(tab);
+    }
+    const tabs: MeetingTabs = {
+      shown: spec.shown,
+      filled: spec.filled,
+      recorded: spec.recorded,
+      show: (part) => showTab(view, spec.group, part),
+    };
+    if (slot) slot.update(tabs);
+    else {
+      const host = meetingHost();
+      if (host) slot = host(end, tabs);
     }
   };
   render(specOf(decorations));
@@ -343,13 +392,17 @@ function meetingTabsView(
       render(specOf(decos));
       return true;
     },
+    destroy() {
+      slot?.destroy();
+      slot = null;
+    },
     stopEvent: (e) => bar.contains(e.target as globalThis.Node),
     ignoreMutation: (m) => bar.contains(m.target as globalThis.Node),
   };
 }
 
 /** Classes the display plugin puts on blocks, which a view's own attributes mustn't wipe. */
-const DECORATED = ["folded-away", "meeting-body", "meeting-tabs-head", "meeting-tab-hidden", "empty-hint", "is-empty", "is-empty-current"];
+const DECORATED = ["folded-away", "meeting-body", "meeting-empty", "meeting-tabs-head", "meeting-tab-hidden", "empty-hint", "is-empty", "is-empty-current"];
 
 /** Sets a block's own attributes, keeping the display plugin's classes. */
 function setBlockAttrs(dom: HTMLElement, attrs: Record<string, string>): void {

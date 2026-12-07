@@ -1,10 +1,12 @@
 # Meeting transcription
 
-People record a meeting (or upload a recording) in the apps, and get a page with a summary,
-decisions, action items and the transcript. The recording is an attachment of the page. With a
-model from the server's or the person's account providers, transcription and the summary run as
-a **job on the server**, so the app can be closed or the phone locked. With a model kept on the
-device, they run on the device, which must stay open. How it looks to people is in
+People record a meeting (or upload a recording) in the apps, and its transcript goes into the
+meeting's page; when they press **Summarize**, a summary with decisions and action items is
+written from the transcript and their notes. Each recording is an attachment of the page. With a
+model from the server's or the person's account providers, transcribing and summarizing each run
+as a **job on the server** (`POST …/meetings/{page}/transcribe`, then `…/summarize`), so the app
+can be closed or the phone locked. With a model kept on the device, they run on the device, which
+must stay open. Apps before 1.6.4 ask for both at once, and still get both. How it looks to people is in
 [Meeting notes](../using/meetings.md).
 
 ## What it needs
@@ -53,17 +55,18 @@ your [proxy's body limit](reverse-proxy.md).
 ## Privacy
 
 - The transcription provider gets the audio; the summary model gets the transcript and the
-  person's notes from the meeting. The start screen says which provider each goes to before
-  anything is recorded.
+  person's notes from the meeting, only when they ask for a summary. The meeting's settings say
+  which provider each goes to before anything is recorded.
 - Calls are recorded in the AI audit log, as for [Ask](ask.md), without the content.
 - In an [end-to-end encrypted workspace](e2ee.md) the server can't read the recording. The
   person's device transcribes it with a model kept on the device, or, if an owner allows the
-  server's AI to read pages when asked, uploads the audio for that one job; the server seals the
-  result to the person, and their device writes it into the page.
+  server's AI to read pages when asked, uploads the audio (or, for a summary, the transcript and
+  notes) for that one job; the server seals the result to the person, and their device writes it
+  into the page.
 
 ## Testing your setup
 
 CI runs this path for real: a Speaches server with faster-whisper's tiny model and a small chat
 model on Ollama, both through the OpenAI-compatible connector, transcribing and summarising a
 spoken clip (`crates/drusite-ai/tests/selfhosted.rs`). To check yours, record a short meeting in
-the web app and watch the meeting page's status bar.
+the web app and watch the meeting's tab bar.

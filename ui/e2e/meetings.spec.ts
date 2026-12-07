@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Meeting notes on the in-memory core: starting a meeting (consent first, then the models and
-// where things go), a recording uploaded, the page it becomes with its Summary, Notes and
-// Transcript tabs, and the row's title, attendees, duration and status. The in-memory core
-// "transcribes" with made-up words; nothing is reached.
+// where things go), a recording uploaded and transcribed into the page's Transcript tab, notes
+// written, a summary asked for and written again, and the row's title, duration and status. The
+// in-memory core "transcribes" and "summarizes" with made-up words; nothing is reached.
 
 import { expect, type FileChooser, type Page, test } from "@playwright/test";
 
@@ -57,7 +57,7 @@ async function startSheet(page: Page) {
   return page.getByRole("dialog", { name: "New meeting" });
 }
 
-test("an uploaded recording becomes a meeting page with tabs", async ({
+test("an uploaded recording is transcribed, and summarized only when asked", async ({
   page,
 }) => {
   await openApp(page);
@@ -68,41 +68,60 @@ test("an uploaded recording becomes a meeting page with tabs", async ({
     }),
   ).toBeVisible();
   await expect(
-    sheet.getByRole("button", { name: "Summarise with: Memory" }),
+    sheet.getByRole("button", { name: "Summarize with: Memory" }),
   ).toBeVisible();
   await expect(sheet).toContainText(
-    "Audio is saved with the page and synced to your server. It's sent to This server (your server) to transcribe, and the transcript to This server (your server) to summarise.",
+    "The audio is saved with the meeting's page. It's sent to This server (your server) to transcribe, and a summary is written by This server (your server) when you ask for one.",
   );
   const chooser = page.waitForEvent("filechooser");
-  await sheet.getByRole("button", { name: "Upload a file" }).click();
+  await sheet.getByRole("button", { name: "Upload a recording" }).click();
   await (
     await chooser
   ).setFiles({ name: "standup.wav", mimeType: "audio/wav", buffer: wav(2) });
 
-  // The meeting's page: its title from the summary, its row filled in, the Summary tab first.
-  await expect(page.getByRole("textbox", { name: "Page title" })).toHaveValue(
-    "Budget review",
-  );
+  // The meeting's page: transcribed, its recording and lines in the Transcript tab, no summary.
+  const title = page.getByRole("textbox", { name: "Page title" });
+  await expect(title).toHaveValue(/^Meeting, /);
+  const props = page.getByRole("list", { name: "Properties" });
+  await expect(props.getByText("Transcribed", { exact: true })).toBeVisible();
+  await expect(props.getByText("1 min", { exact: true })).toBeVisible();
   const tabs = page.getByRole("tablist", { name: "Meeting notes" });
-  await expect(tabs.getByRole("tab", { name: "Summary" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
   const editor = page.locator(".editor");
-  await expect(editor.getByText("Sam: send the draft by Friday")).toBeVisible();
-  await expect(
-    editor.getByText("Transcribed by memory-whisper · Summarised by memory"),
-  ).toBeVisible();
-  await expect(editor.getByText("Shall we start?")).toBeHidden();
-  await expect(page.getByText("Done", { exact: true })).toBeVisible();
-
-  // The Transcript tab: the recording, playable, then the lines.
   await tabs.getByRole("tab", { name: "Transcript" }).click();
   await expect(editor.locator("audio.attachment-audio")).toHaveCount(1);
   await expect(editor.getByText("Speaker 1: Shall we start?")).toBeVisible();
-  await expect(editor.getByText("Sam: send the draft by Friday")).toBeHidden();
+  await expect(editor.getByText("Transcribed by memory-whisper")).toBeVisible();
+
+  // Notes, written while it ran, go into the summary.
+  await tabs.getByRole("tab", { name: "Notes" }).click();
+  await expect(page.locator('.meeting-empty[data-meeting-hint="notes"]')).toBeVisible();
+  await editor.locator('.meeting-empty[data-meeting-hint="notes"]').click();
+  await page.keyboard.type("Ask about the budget");
+
+  // The Summary tab: empty, with its hint and Summarize.
+  await tabs.getByRole("tab", { name: "Summary" }).click();
+  await expect(page.locator('.meeting-empty[data-meeting-hint="summary"]')).toBeVisible();
+  const summarize = page.getByRole("button", { name: "Summarize", exact: true });
+  await summarize.click();
+  await expect(editor.getByText("Sam: send the draft by Friday")).toBeVisible();
+  await expect(editor.getByText("starting from your notes: Ask about the budget")).toBeVisible();
+  await expect(editor.getByText("Summarized by memory")).toBeVisible();
+  await expect(title).toHaveValue("Budget review");
+  await expect(props.getByText("Done", { exact: true })).toBeVisible();
+  // The transcript stayed as it was.
+  await tabs.getByRole("tab", { name: "Transcript" }).click();
+  await expect(editor.getByText("Speaker 1: Shall we start?")).toHaveCount(1);
+
+  // Regenerate asks first: a new summary replaces edits to this one.
+  await tabs.getByRole("tab", { name: "Summary" }).click();
+  await page.getByRole("button", { name: "Regenerate", exact: true }).click();
+  const replace = page.getByRole("dialog", { name: "Write the summary again" });
+  await expect(replace).toContainText("replaces this one");
+  await replace.getByRole("button", { name: "Regenerate" }).click();
+  await expect(editor.getByText("Sam: send the draft by Friday")).toHaveCount(1);
+
   // Arrow keys move between tabs.
-  await tabs.getByRole("tab", { name: "Transcript" }).press("ArrowLeft");
+  await tabs.getByRole("tab", { name: "Summary" }).press("ArrowRight");
   await expect(tabs.getByRole("tab", { name: "Notes" })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -114,6 +133,25 @@ test("an uploaded recording becomes a meeting page with tabs", async ({
     .getByText("Meetings")
     .click();
   await expect(page.locator(".database")).toContainText("Budget review");
+});
+
+test("Summarize waits for something to summarize", async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() =>
+    window.drusiteMemoryCore!.handle({ type: "startMeeting", title: "Planning", at: "2026-12-08T10:00" }),
+  );
+  await page.getByRole("navigation", { name: "Pages" }).getByText("Meetings").click();
+  await page.locator(".database").getByRole("button", { name: "Open" }).first().click({ force: true });
+  const tabs = page.getByRole("tablist", { name: "Meeting notes" });
+  await tabs.getByRole("tab", { name: "Summary" }).click();
+  const summarize = page.getByRole("button", { name: "Summarize", exact: true });
+  await expect(summarize).toHaveAttribute("aria-disabled", "true");
+  await summarize.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Transcribe a recording or write notes first");
+  // A press does nothing (it isn't disabled outright, so its hint can say why).
+  await summarize.click({ force: true });
+  await page.waitForTimeout(600);
+  await expect(page.locator(".editor")).not.toContainText("Summarized by");
 });
 
 test("extra instructions for summaries are kept", async ({ page }) => {

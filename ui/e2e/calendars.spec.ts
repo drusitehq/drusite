@@ -77,19 +77,19 @@ test("calendars connect, their events open meeting notes, and they can be hidden
   await expect(upcoming).toContainText("Tomorrow");
 
   // An event opens its meeting notes, made the first time, with its attendees and event.
-  await upcoming.getByRole("button", { name: /^Omnidian, Inc\./ }).first().click();
-  await expect(page.getByLabel("Page title")).toHaveValue("Omnidian, Inc.");
+  await upcoming.getByRole("button", { name: /^Roadmap review/ }).first().click();
+  await expect(page.getByLabel("Page title")).toHaveValue("Roadmap review");
   await expect(page.locator(".breadcrumb")).toContainText("Meetings");
-  await expect(page.locator(".page")).toContainText("pranava@example.test");
+  await expect(page.locator(".page")).toContainText("sam@example.test");
   await expect(page.locator(".page")).toContainText("Event");
   const first = page.url();
   const rows = () =>
     page.evaluate(async () => {
       const got = (await window.drusiteMemoryCore!.handle({ type: "listPages" })) as { pages: { title: string }[] };
-      return got.pages.filter((p) => p.title === "Omnidian, Inc.").length;
+      return got.pages.filter((p) => p.title === "Roadmap review").length;
     });
   expect(await rows()).toBe(1);
-  await upcoming.getByRole("button", { name: /^Omnidian, Inc\./ }).first().click();
+  await upcoming.getByRole("button", { name: /^Roadmap review/ }).first().click();
   expect(await rows()).toBe(1);
   expect(page.url()).toBe(first);
 
