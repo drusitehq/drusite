@@ -776,13 +776,14 @@ button.crumb:hover {
 
 /* ---- The workspace switcher (lib/workspaces/Switcher.svelte) ---- */
 
+/* Its highlight starts where the rows' below do, and its name where theirs do. */
 .workspace-switcher {
   border: 0;
   background: none;
   font: inherit;
   text-align: left;
-  padding: var(--space-1) var(--space-2);
-  margin-left: calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+  margin-left: calc(-1 * var(--space-1));
   border-radius: var(--radius-sm);
   cursor: pointer;
   color: var(--text);

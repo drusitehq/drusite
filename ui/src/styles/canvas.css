@@ -11,8 +11,15 @@
   height: 100%;
 }
 
+/* What's above the board keeps to the page's margin, as on any other page, so the icon, Add icon,
+   Add cover and Add description, the title and the description all start on one line. The page
+   itself has no side padding: the board runs edge to edge. */
+.canvas-page > :is(.page-head, .canvas-title, .page-description, .page-arriving) {
+  padding-left: max(var(--page-pad), var(--inset-left));
+  padding-right: max(var(--page-pad), var(--inset-right));
+}
+
 .canvas-title {
-  padding: 0 var(--page-pad);
   font-size: var(--text-xl);
   font-weight: var(--weight-semibold);
 }
