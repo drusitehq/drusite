@@ -105,6 +105,10 @@ Attachment keys: random per file, kept in the block that shows the file
 - **Document keys are derived.** Rotating a container's key changes every page's key at once.
 - **Agent tokens never get the root key.** They get only the current keys of the workspaces they
   were made for, wrapped to their own key (§6.9).
+- **Earlier versions travel with the current one.** Each version's root key also seals the
+  private keys of every version before it (§5.3), so a device approved or recovered after the
+  keys were replaced checks certificates signed by the earlier keys, as the devices that lived
+  through the change do (§6.10).
 
 **Where keys live**: inside each device's SQLCipher store, whose own key is in the platform's key
 store (Keychain, Credential Manager, Secret Service, Keystore), or for the browser wrapped by a
@@ -176,6 +180,11 @@ whole history and nobody needs a wrap per epoch.
   certificate from that person's current or a previous key version.
 - **Key change**: a new key version, signed by the previous signing key, so the people you share
   with accept it without a warning.
+- **Earlier account keys sealed by the root key** (1.6.2): for each version before this one, its
+  number and its three seeds, sealed with XChaCha20-Poly1305 under this version's root key
+  (associated data `drusite earlier account keys v1`, the user and this version). A rotation
+  carries it; a device that holds earlier versions gives it for an account rotated before 1.6.2
+  (`POST /api/v1/account/keys/earlier`). A reset carries none.
 
 ### 5.4 Safety codes
 
@@ -279,6 +288,13 @@ A key is due to rotate when someone loses access: removed from the workspace (ev
 it rotates), taken off a page (that page's tree), a device removed, an agent token revoked or rotated, or an
 account deleted. The first member's device online does it.
 
+**Removing several devices at once** replaces the keys once. Settings → Security marks the
+earlier sign-ins of a device (the same name, signed in before the one in use: a phone that was
+reinstalled, or signed out and in) and removes them together, and removing a device offers its
+earlier sign-ins with it. Each removal is still a rotation (§3.5 of the plan): a sign-in that
+holds the keys might be a lost phone, and the server can't tell a wiped install from a stolen
+one.
+
 **Moving a page** between the workspace and a private or shared tree is done by a device: it
 re-seals the page under the destination's key, and the server deletes the old log, which people
 who are losing access could read.
@@ -360,9 +376,14 @@ dropped with it. If a key doesn't unwrap, the call fails: nothing falls back to 
   when it's made and changed in Settings → Agents; the server reads it afresh on every call, and
   never allows more than the person's role.
 - **Key changes**: the device that rotates a workspace's key (§6.3) also wraps the new key to
-  every live token whose certificate it can check against its person's pinned key. One left out
-  (by an older app) gets it later from a device that may share the key. Revoking a token, or its
-  running out, deletes its wraps at once and makes the key due to rotate, without it.
+  every live token whose certificate it can check: against its person's pinned key, or for the
+  device's own account, against any version it holds, earlier ones included (§6.10). One left
+  out (by an older app, or a device approved after the person's keys were replaced and before
+  1.6.2) gets the current key later from a device that may share it, and reads the epochs in
+  between through the chain. A token's certificate stays at the version it was made under:
+  replacing the account's keys doesn't certify tokens again, because every device checks it
+  against that version's key. Revoking a token, or its running out, deletes its wraps at once and
+  makes the key due to rotate, without it.
 - **Visibility**: members see each token that can read their workspace, and whose it is. Every
   change it makes is in What agents changed, with its summary sealed under the workspace's key
   (`drusite agent activity key v1`); the server can't undo one, so a member's device does.
@@ -386,6 +407,36 @@ deletes its access token and wraps, and marks those workspaces' keys due to rota
 secret can't open anything written after. The old certificate stays, so the old token's signed
 edits still verify.
 
+### 6.10 A device that came after a rotation
+
+Entries are signed by the device (or token) that made them, and each device's certificate is
+signed by its account's key at the version it was certified under. Devices kept through a
+rotation are certified again under the new version; a device signed out before it, and an agent
+token, keep only their old certificate. A device that lived through the rotation holds the old
+version and checks those. Before 1.6.2 a device approved or recovered afterwards held only the
+current version: it never trusted those devices, dropped their entries, and every later change
+that built on one of them waited for it forever.
+
+- **Earlier keys** come from the server's record of the current version (§5.3), sealed under its
+  root key, which the server doesn't have, so the server can't slip in keys of its own. A device
+  takes an earlier version only if, as well, the signed key changes lead from it to the current
+  key without a break: an unsigned step (a reset) cuts off every version before it. Signed steps
+  alone wouldn't do: they're signed by the *old* key, so anyone can make keys for v1 and v2 and
+  sign a chain from them that ends at the real v3.
+- **Giving them**: every device that holds the keys syncs its account's keys when it comes online,
+  and gives the earlier versions it holds if the server's record lacks some. So an account whose
+  keys were replaced before 1.6.2 gets its record once any of its 1.6.2 devices that lived
+  through the rotations is online.
+- **Held back, not dropped**: an entry a device can't open yet (no key for its epoch, or its
+  device not trusted yet) or that doesn't check out is kept as it came and never applied. It's
+  opened again whenever the device learns a key, a certificate, its earlier keys, or accepts
+  someone's changed keys; what built on it applies with it. Certificates that didn't check out
+  are kept too, and checked again then.
+- **Fetched again once**: when a device learns its earlier keys, it subscribes to the open
+  workspace's documents again from the start, once, for what an app before 1.6.2 dropped.
+- **Approving after a rotation**: a request says the account's current version, and a device that
+  hasn't caught up neither takes it up nor approves it, so another device can.
+
 ## 7. What the browser can and can't promise
 
 The browser is a device like any other, with keys in its OPFS store that are wiped on sign-out.
@@ -402,6 +453,10 @@ time an encrypted workspace opens in a browser.
   It can't reach into a copy they already have.
 - **Viewers hold the history.** A viewer's device has the whole document, history included.
 - **Metadata** (§3) is visible to the server, by design: it enforces access.
+- **Earlier keys need a device that kept them.** A device approved after a rotation trusts what
+  was certified under the earlier keys only once a device that held them has given them (§6.10).
+  If none is left (every such device removed, and the account recovered with the recovery key),
+  entries signed under those certificates stay held back.
 - **Losing every device and the recovery key** loses your private pages and the encrypted
   workspaces only you are in, for good. Shared ones can be given back by their other members.
 
@@ -410,8 +465,8 @@ time an encrypted workspace opens in a browser.
 - **Golden vectors**: `crates/drusite-e2ee/vectors/v1.txt`, made by
   `crates/drusite-e2ee/tests/vectors.rs` from a deterministic random source
   (`drusite-e2ee test vectors v1`), for every format above: wraps, the epoch chain, account keys,
-  device certificates, key changes, safety codes, approval codes, recovery words, sealed entries,
-  sealed files and padding. CI checks them natively on Linux, macOS and Windows and as wasm, so
+  device certificates, key changes, earlier account keys, safety codes, approval codes, recovery
+  words, sealed entries, sealed files and padding. CI checks them natively on Linux, macOS and Windows and as wasm, so
   every platform agrees byte for byte. Run `cargo test -p drusite-e2ee`.
 - **Properties** (`tests/props.rs`): seal then open round-trips; any changed byte, associated
   data, epoch or signer fails; padding round-trips; derived keys differ per document and epoch.

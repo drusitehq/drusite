@@ -14,7 +14,9 @@ use std::collections::BTreeMap;
 
 use drusite_e2ee::entry::{EntryHeader, EntryKind, ParsedEntry, open_detached_version, seal_entry};
 use drusite_e2ee::file::{file_id, open_file, seal_file};
-use drusite_e2ee::identity::{AccountKeys, DeviceCertificate, KeyChange, SigningKeyPair};
+use drusite_e2ee::identity::{
+    AccountKeys, DeviceCertificate, KeyChange, SigningKeyPair, open_earlier, seal_earlier,
+};
 use drusite_e2ee::key::document_key;
 use drusite_e2ee::recovery::RecoveryKey;
 use drusite_e2ee::rng::Deterministic;
@@ -283,6 +285,15 @@ fn generate(w: &World) -> BTreeMap<String, String> {
         "token.summary",
         &seal_summary(&w.container2, &WORKSPACE, 2, &DOC, SUMMARY, r).unwrap(),
     );
+
+    // An account's earlier versions' keys, sealed by the current root key (1.6.2). Drawn after
+    // everything above, so those vectors stay as they were.
+    let next = AccountKeys::generate(&mut Deterministic::new("next account")).unwrap();
+    put(
+        &mut out,
+        "account.earlier",
+        &seal_earlier(&w.root, &USER, 3, &[(2, &next), (1, &w.account)], r).unwrap(),
+    );
     out
 }
 
@@ -336,6 +347,12 @@ fn stored_vectors_open() {
 
     let account = AccountKeys::open(&w.root, &USER, 1, &get("account.sealed")).unwrap();
     assert_eq!(account.signing.public(), w.account.signing.public());
+    let earlier = open_earlier(&w.root, &USER, 3, &get("account.earlier")).unwrap();
+    assert_eq!(
+        earlier.iter().map(|(v, _)| *v).collect::<Vec<_>>(),
+        vec![2, 1]
+    );
+    assert_eq!(earlier[1].1.signing.public(), w.account.signing.public());
 
     let cert =
         DeviceCertificate::verify(&get("device.certificate"), &w.account.signing.public()).unwrap();

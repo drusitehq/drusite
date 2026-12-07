@@ -433,6 +433,11 @@ impl Core {
         } else {
             HashSet::new()
         };
+        let refetch = if encrypted {
+            crate::e2ee::refetch(&self.store).map_err(|e| Error::Corrupt(e.message))?
+        } else {
+            std::collections::BTreeSet::new()
+        };
         let mut out = Vec::new();
         let mut new_subs = Vec::new();
         for (doc, kind) in wanted {
@@ -441,6 +446,12 @@ impl Core {
             }
             let key = doc.to_string();
             let state = self.store.sync_state(&key)?;
+            // Fetched again from the start (see `trust_grew`): what's here already is a no-op.
+            let after = if refetch.contains(&key) {
+                0
+            } else {
+                state.server_seq
+            };
             let created = if state.on_server {
                 None
             } else {
@@ -497,7 +508,7 @@ impl Core {
                 doc,
                 ws,
                 kind,
-                state.server_seq,
+                after,
                 create,
                 tree,
                 sealed_doc,
@@ -813,6 +824,11 @@ impl Core {
                 };
                 self.keep_peers(doc, &s.peers);
                 let key = doc.to_string();
+                if s.encrypted {
+                    // Caught up: a fetch from the start (if this was one) is done.
+                    crate::e2ee::refetched(&mut self.store, &key)
+                        .map_err(|e| Error::Corrupt(e.message))?;
+                }
                 let create_version = self
                     .sync
                     .as_mut()
@@ -933,6 +949,95 @@ impl Core {
                 .collect()),
             Some(Body::Welcome(_) | Body::Pong(_)) | None => Ok(Vec::new()),
         }
+    }
+
+    /// Opens what was held back ([`Self::open_entries`]) that this device can open now, and
+    /// imports it. What builds on it, waiting until now, applies with it.
+    pub(crate) fn release_held_back(&mut self) -> Result<()> {
+        let list = crate::e2ee::held_back(&self.store).map_err(|e| Error::Corrupt(e.message))?;
+        if list.is_empty() || self.sync.as_ref().is_some_and(|s| s.joining.is_some()) {
+            return Ok(());
+        }
+        let Some(sealer) =
+            crate::e2ee::Sealer::load(&self.store).map_err(|e| Error::Corrupt(e.message))?
+        else {
+            return Ok(());
+        };
+        let ws = *self.workspace.id().as_uuid();
+        let mut keep = Vec::new();
+        let mut opened: std::collections::BTreeMap<Uuid, Vec<Entry>> =
+            std::collections::BTreeMap::new();
+        for mut h in list {
+            let (Ok(doc), Ok(kind), Some(bytes)) =
+                (h.doc.parse::<Uuid>(), WireKind::try_from(h.kind), h.bytes())
+            else {
+                continue;
+            };
+            if h.ws != ws.to_string() {
+                keep.push(h);
+                continue;
+            }
+            match sealer.open(&ws, &doc, kind, &bytes) {
+                Ok(data) => opened.entry(doc).or_default().push(Entry {
+                    seq: h.seq,
+                    data,
+                    snapshot: h.snapshot,
+                }),
+                Err(e) => {
+                    h.bad = matches!(e, crate::e2ee::OpenError::Bad(_));
+                    keep.push(h);
+                }
+            }
+        }
+        if opened.is_empty() {
+            return Ok(());
+        }
+        crate::e2ee::set_held_back(&mut self.store, &keep)
+            .map_err(|e| Error::Corrupt(e.message))?;
+        for (doc, mut entries) in opened {
+            entries.sort_by_key(|e| e.seq);
+            self.import_entries(doc, &entries)?;
+        }
+        Ok(())
+    }
+
+    /// This device now trusts more than it did (it learned its account's earlier keys, or someone's
+    /// changed keys were accepted): checks the certificates it kept again, opens what it held back,
+    /// and fetches the open workspace's documents again from the start, once, for what a device
+    /// before 1.6.2 skipped and didn't keep.
+    pub(crate) fn trust_grew(&mut self, refetch: bool) -> Result<()> {
+        crate::e2ee::recheck_certificates(&mut self.store)
+            .map_err(|e| Error::Corrupt(e.message))?;
+        self.release_held_back()?;
+        let ws = *self.workspace.id().as_uuid();
+        if !refetch
+            || !crate::e2ee::is_encrypted(&self.store, &ws)
+                .map_err(|e| Error::Corrupt(e.message))?
+        {
+            return Ok(());
+        }
+        let mut docs: Vec<Uuid> = vec![ws];
+        docs.extend(self.workspace.tree_ids().iter().map(|t| *t.as_uuid()));
+        for id in self.store.docs(DocKind::Page)? {
+            if let Ok(uuid) = id.parse::<Uuid>() {
+                docs.push(uuid);
+            }
+        }
+        crate::e2ee::mark_refetch(&mut self.store, docs.iter().map(Uuid::to_string))
+            .map_err(|e| Error::Corrupt(e.message))?;
+        // Subscribed already: subscribe again, from the start.
+        if let Some(session) = self.sync.as_mut()
+            && session.joining.is_none()
+        {
+            for d in &docs {
+                session.subscribed.remove(d);
+            }
+            session.in_flight.retain(|_, (d, _)| !docs.contains(d));
+            if let Some(f) = &self.on_change {
+                f();
+            }
+        }
+        Ok(())
     }
 
     /// Stores, as they came, the entries `local` doesn't include: updates waiting for another
@@ -1064,9 +1169,11 @@ impl Core {
     }
 
     /// Checks and opens an encrypted document's entries (docs/phase11.md §4.2), taking the keys
-    /// and certificates that came with them first. An entry that doesn't check out is left out
-    /// (quarantined): never imported. Also checks a compacted snapshot covers what this device
-    /// knows the server had (§4.4), and answers with what to send if it doesn't.
+    /// and certificates that came with them first. An entry that can't be opened yet (its key or
+    /// its device's certificate isn't trusted here yet), or doesn't check out (quarantined), is
+    /// held back: kept as it came, never imported until it opens ([`Self::release_held_back`]).
+    /// Also checks a compacted snapshot covers what this device knows the server had (§4.4), and
+    /// answers with what to send if it doesn't.
     fn open_entries(
         &mut self,
         doc: Uuid,
@@ -1075,8 +1182,12 @@ impl Core {
         let joining = self.sync.as_ref().and_then(|s| s.joining);
         let ws = joining.unwrap_or(*self.workspace.id().as_uuid());
         crate::e2ee::mark_encrypted(&mut self.store, &ws).map_err(|e| Error::Corrupt(e.message))?;
-        crate::e2ee::accept(&mut self.store, &u.keys, &u.certificates, &u.accounts)
+        let learned = crate::e2ee::accept(&mut self.store, &u.keys, &u.certificates, &u.accounts)
             .map_err(|e| Error::Corrupt(e.message))?;
+        if learned {
+            // What was held back for want of these may open now.
+            self.release_held_back()?;
+        }
         let kind = self
             .sync
             .as_ref()
@@ -1095,6 +1206,7 @@ impl Core {
             return Ok((Vec::new(), Vec::new()));
         };
         let mut opened = Vec::with_capacity(u.entries.len());
+        let mut held_back = Vec::new();
         for entry in &u.entries {
             match sealer.open(&ws, &doc, kind, &entry.data) {
                 Ok(data) => opened.push(Entry {
@@ -1102,13 +1214,29 @@ impl Core {
                     data,
                     snapshot: entry.snapshot,
                 }),
-                // Not openable yet (the key or the signer's certificate hasn't come): stop here,
-                // without counting these as imported, so they come again once it has.
-                Err(crate::e2ee::OpenError::NoKey | crate::e2ee::OpenError::UnknownDevice) => break,
-                // Doesn't check out: never applied.
-                Err(crate::e2ee::OpenError::Bad(_)) => self.quarantined += 1,
+                // Not openable yet (the key or the signer's certificate isn't trusted here yet),
+                // or doesn't check out: never applied as it is, but kept, and opened once this
+                // device learns what it lacked. (1.6.1 dropped these for good once a later entry
+                // came, and everything that built on them stayed waiting.)
+                Err(e) => {
+                    let bad = matches!(e, crate::e2ee::OpenError::Bad(_));
+                    if bad {
+                        self.quarantined += 1;
+                    }
+                    held_back.push(crate::e2ee::HeldBack::new(
+                        &ws,
+                        &doc,
+                        kind as i32,
+                        entry.seq,
+                        entry.snapshot,
+                        &entry.data,
+                        bad,
+                    ));
+                }
             }
         }
+        crate::e2ee::hold_back(&mut self.store, held_back)
+            .map_err(|e| Error::Corrupt(e.message))?;
         if let Some(sub) = self.sync.as_mut().and_then(|s| s.subscribed.get_mut(&doc)) {
             for e in &opened {
                 if let Ok(v) = drusite_crdt::blob_version(&e.data) {

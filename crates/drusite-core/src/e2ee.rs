@@ -13,14 +13,17 @@
 //!   and this device's key pairs: what a device that holds the keys has.
 //! - `waiting`: this device's key pairs and the nonce it committed to, while it waits to be
 //!   approved.
+//! - `containers`: container keys, trusted devices and people, and certificates not checked yet.
+//! - `held_back`: sealed entries that couldn't be opened yet, kept to open once they can.
+//! - `refetch`: documents to fetch again from the start (see [`refetch`]).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use drusite_e2ee::identity::{
     AccountKeys, DeviceCertificate, EncryptionKeyPair, EncryptionPublic, KeyChange, SigningKeyPair,
-    SigningPublic,
+    SigningPublic, open_earlier, seal_earlier,
 };
 use drusite_e2ee::recovery::RecoveryKey;
 use drusite_e2ee::sas::{self, Side};
@@ -190,6 +193,9 @@ struct ServerAccount {
     root_wrapped_recovery: String,
     #[serde(default)]
     key_changes: Vec<ServerKeyChange>,
+    /// The earlier versions' keys, sealed by this version's root key (1.6.2).
+    #[serde(default)]
+    sealed_earlier: Option<String>,
     device: Option<ServerWrap>,
     #[serde(default)]
     devices: Vec<ServerDevice>,
@@ -402,13 +408,181 @@ fn account_body(
     }))
 }
 
+/// What [`sync`] found.
+pub(crate) struct Synced {
+    pub(crate) status: E2eeStatus,
+    /// It learned earlier versions' keys it didn't hold: certificates and wraps made under them
+    /// may check out now.
+    pub(crate) learned_earlier: bool,
+}
+
+impl From<E2eeStatus> for Synced {
+    fn from(status: E2eeStatus) -> Self {
+        Self {
+            status,
+            learned_earlier: false,
+        }
+    }
+}
+
 /// Brings this device up to date with the server's record of the account's keys: adopts a newer
-/// version this device was given, finishes an approval, or says why it can't.
-pub(crate) fn sync(store: &mut Store, server_json: &str) -> Result<E2eeStatus, ApiError> {
+/// version this device was given, finishes an approval, or says why it can't. Then takes the
+/// earlier versions' keys the server keeps sealed for the current one, each only if signed steps
+/// lead from it to the current key ([`take_earlier`]).
+pub(crate) fn sync(store: &mut Store, server_json: &str) -> Result<Synced, ApiError> {
     let server = parse_keys(server_json)?;
+    let status = adopt(store, &server)?;
+    if !matches!(status, E2eeStatus::Ready { .. }) {
+        return Ok(status.into());
+    }
+    let (Some(mut held), Some(account)) = (load::<Held>(store, HELD)?, server.keys.as_ref()) else {
+        return Ok(status.into());
+    };
+    let learned_earlier = take_earlier(&mut held, account)?;
+    if learned_earlier {
+        save(store, HELD, Some(&held))?;
+    }
+    Ok(Synced {
+        status,
+        learned_earlier,
+    })
+}
+
+/// The signing key this device trusts for each version of its own account: the current one, and
+/// each earlier one it holds.
+fn own_signing(held: &Held) -> HashMap<u32, SigningPublic> {
+    std::iter::once(&held.current)
+        .chain(held.earlier.iter())
+        .map(|s| (s.version, s.keys().signing.public()))
+        .collect()
+}
+
+/// Whether signed steps lead from `version` (whose signing key `signing` knows) to the current
+/// key: each step from the server's `key_changes`, signed by the version before it, to exactly the
+/// key `signing` knows for the next. An unsigned step (a reset) or a missing one breaks it.
+fn chained(
+    held: &Held,
+    account: &ServerAccount,
+    signing: &HashMap<u32, SigningPublic>,
+    version: u32,
+) -> bool {
+    let mut from = version;
+    while from < held.current.version {
+        let (Some(key), Some(next)) = (signing.get(&from), signing.get(&(from + 1))) else {
+            return false;
+        };
+        let Some(step) = account
+            .key_changes
+            .iter()
+            .find(|k| k.version == from + 1)
+            .and_then(|k| k.key_change.as_deref())
+            .and_then(|k| unb64(k).ok())
+        else {
+            return false;
+        };
+        match KeyChange::verify(&step, key, &held.user, from) {
+            Ok(change) if change.new.signing == *next => from += 1,
+            _ => return false,
+        }
+    }
+    from == held.current.version
+}
+
+/// Takes the earlier versions' keys the server keeps for the current version (§3.4, 1.6.2):
+/// sealed by the current root key, which the server doesn't have, so it can't slip in keys of its
+/// own; and each version only if [`chained`] to the current key, so keys from before a reset are
+/// never taken. A version this device already holds stays as it is. Answers whether it learned
+/// any.
+fn take_earlier(held: &mut Held, account: &ServerAccount) -> Result<bool, ApiError> {
+    let Some(sealed) = account.sealed_earlier.as_deref() else {
+        return Ok(false);
+    };
+    if account.version != held.current.version {
+        return Ok(false);
+    }
+    let root = SymKey::from_bytes(held.root);
+    let Ok(opened) = open_earlier(&root, &held.user, held.current.version, &unb64(sealed)?) else {
+        // Not sealed by this version's root key: nothing in it to trust.
+        return Ok(false);
+    };
+    let mut signing = own_signing(held);
+    for (v, keys) in &opened {
+        signing.entry(*v).or_insert_with(|| keys.signing.public());
+    }
+    let mut learned = false;
+    for (v, keys) in opened {
+        if v == held.current.version || held.earlier.iter().any(|s| s.version == v) {
+            continue;
+        }
+        // The key this device would trust for `v` must be the one in the sealed history.
+        if signing.get(&v) == Some(&keys.signing.public()) && chained(held, account, &signing, v) {
+            held.earlier.push(Seeds::of(v, &keys));
+            learned = true;
+        }
+    }
+    if learned {
+        held.earlier.sort_by_key(|s| std::cmp::Reverse(s.version));
+    }
+    Ok(learned)
+}
+
+/// The body for `POST /api/v1/account/keys/earlier`, if this device holds earlier versions the
+/// server's sealed history for the current one lacks (an account rotated before 1.6.2, or a
+/// history some other device wrote with fewer): every one it holds, sealed by the current root
+/// key, so a device approved or recovered later trusts what was certified under them. `None`
+/// when there's nothing to add.
+pub(crate) fn earlier_upload(store: &Store, server_json: &str) -> Result<Option<Value>, ApiError> {
+    let server = parse_keys(server_json)?;
+    let (Some(held), Some(account)) = (load::<Held>(store, HELD)?, server.keys.as_ref()) else {
+        return Ok(None);
+    };
+    if account.version != held.current.version
+        || held.current.keys().signing.public() != account.signing()?
+    {
+        return Ok(None);
+    }
+    // What this device holds came through signed steps (or it made them), and every device that
+    // takes them checks those steps again.
+    let mine: Vec<&Seeds> = held
+        .earlier
+        .iter()
+        .filter(|s| s.version < held.current.version)
+        .collect();
+    if mine.is_empty() {
+        return Ok(None);
+    }
+    let root = SymKey::from_bytes(held.root);
+    let there: BTreeSet<u32> = account
+        .sealed_earlier
+        .as_deref()
+        .and_then(|s| unb64(s).ok())
+        .and_then(|s| open_earlier(&root, &held.user, held.current.version, &s).ok())
+        .map(|o| o.into_iter().map(|(v, _)| v).collect())
+        .unwrap_or_default();
+    if mine.iter().all(|s| there.contains(&s.version)) {
+        return Ok(None);
+    }
+    let keys: Vec<(u32, AccountKeys)> = mine.iter().map(|s| (s.version, s.keys())).collect();
+    let refs: Vec<(u32, &AccountKeys)> = keys.iter().map(|(v, k)| (*v, k)).collect();
+    let sealed = seal_earlier(
+        &root,
+        &held.user,
+        held.current.version,
+        &refs,
+        &mut OsRandom,
+    )
+    .map_err(crypto)?;
+    Ok(Some(json!({
+        "version": held.current.version,
+        "sealedEarlier": b64(&sealed),
+    })))
+}
+
+/// [`sync`]'s first half: the account's versions, and this device's place in them.
+fn adopt(store: &mut Store, server: &ServerKeys) -> Result<E2eeStatus, ApiError> {
     let held = load::<Held>(store, HELD)?;
     let waiting = load::<Waiting>(store, WAITING)?;
-    let Some(account) = server.keys else {
+    let Some(account) = &server.keys else {
         return Ok(match held {
             // Keys this device made that the server never took: nothing was sealed with them.
             Some(_) => E2eeStatus::Mismatch,
@@ -568,10 +742,26 @@ struct ServerApproval {
     new_nonce: Option<String>,
     approver_certificate: Option<String>,
     device: String,
+    /// The account's key version now (servers from 1.6.2 say).
+    #[serde(default)]
+    account_version: Option<u32>,
 }
 
 fn parse_approval(json: &str) -> Result<ServerApproval, ApiError> {
     serde_json::from_str(json).map_err(|e| invalid(&format!("the approval doesn't read: {e}")))
+}
+
+/// An approving device must sign with the account's keys as they are now: one that hasn't caught
+/// up with a rotation would certify the new device under a version the server no longer takes.
+fn current_for(held: &Held, a: &ServerApproval) -> Result<(), ApiError> {
+    match a.account_version {
+        Some(v) if v != held.current.version => Err(ApiError::new(
+            ErrorCode::Invalid,
+            "Your keys were replaced on another device, and this one hasn't caught up yet. Open \
+             Settings → Security here, or approve from another device.",
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// The new device's side, once a device has answered: the nonce to reveal and the code to show.
@@ -628,12 +818,14 @@ pub(crate) fn answer(
     answers: &mut Answers,
     approval_json: &str,
 ) -> Result<Value, ApiError> {
-    if load::<Held>(store, HELD)?.is_none() {
+    let Some(held) = load::<Held>(store, HELD)? else {
         return Err(invalid(
             "only a device that holds your keys can approve another",
         ));
-    }
+    };
     let a = parse_approval(approval_json)?;
+    // Not taken up by a device that couldn't approve it: another one can.
+    current_for(&held, &a)?;
     let nonce = sas::nonce(&mut OsRandom).map_err(crypto)?;
     answers.0.insert(a.id, nonce);
     Ok(json!({ "nonce": b64(&nonce) }))
@@ -710,6 +902,7 @@ pub(crate) fn approve(
     let held =
         load::<Held>(store, HELD)?.ok_or_else(|| invalid("this device doesn't hold your keys"))?;
     let a = parse_approval(approval_json)?;
+    current_for(&held, &a)?;
     let (sign, enc) = new_side(&a)?;
     let device = uuid_bytes(&a.device)?;
     let account = held.current.keys();
@@ -1023,6 +1216,14 @@ pub(crate) fn rotate(
         r,
     )
     .map_err(crypto)?;
+    // Every version before the new one, so a device approved after this rotation still trusts
+    // what was certified under them (a device signed out since, an agent token).
+    let earlier: Vec<(u32, AccountKeys)> = std::iter::once(&held.current)
+        .chain(held.earlier.iter())
+        .map(|s| (s.version, s.keys()))
+        .collect();
+    let refs: Vec<(u32, &AccountKeys)> = earlier.iter().map(|(v, k)| (*v, k)).collect();
+    let sealed_earlier = seal_earlier(&root, &held.user, next_version, &refs, r).map_err(crypto)?;
     Ok(json!({
         "kind": "rotate",
         "version": next_version,
@@ -1032,6 +1233,7 @@ pub(crate) fn rotate(
         "recoveryPublic": b64(recovery_public.as_bytes()),
         "rootWrappedRecovery": b64(&recovery_wrapped),
         "keyChange": b64(&key_change),
+        "sealedEarlier": b64(&sealed_earlier),
         "devices": devices,
     }))
 }
@@ -1065,6 +1267,16 @@ struct Containers {
     encrypted: Vec<String>,
     /// Devices whose certificates checked out: device ID → (user ID, signing key).
     devices: HashMap<String, ([u8; 16], [u8; 32])>,
+    /// Every signing key a device's checked certificates name, when there's more than the one in
+    /// `devices`: a device that opened the keys again on the same sign-in made a new key pair,
+    /// and what it sealed before is signed with the old one.
+    #[serde(default)]
+    signing_keys: HashMap<String, Vec<[u8; 32]>>,
+    /// Certificates that didn't check out when they came, because this device didn't trust the
+    /// key that signed them yet (an earlier version of its own account's keys, or someone not
+    /// pinned yet). Checked again when it learns more ([`recheck_certificates`]).
+    #[serde(default)]
+    unchecked: Vec<Unchecked>,
     /// Other people's account keys, trusted on first use (§3.6): user ID → what's pinned.
     #[serde(default)]
     people: HashMap<String, Pinned>,
@@ -1078,6 +1290,18 @@ struct Containers {
     #[serde(default)]
     converting: HashMap<String, String>,
 }
+
+/// A certificate kept to check again.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct Unchecked {
+    device: String,
+    user: [u8; 16],
+    version: u32,
+    certificate: String,
+}
+
+/// The most certificates kept unchecked: the oldest go first.
+const MAX_UNCHECKED: usize = 1000;
 
 /// Someone's account keys as this device trusts them.
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -1374,21 +1598,24 @@ pub(crate) fn account_document_keys(
 }
 
 /// Takes container keys the server sent (wrapped to this account's keys) and the certificates
-/// of devices that sealed entries, checking each. A key or certificate that doesn't check out
-/// is left out; the entries that need it are then quarantined.
+/// of devices that sealed entries, checking each. A key that doesn't open is left out; a
+/// certificate that doesn't check out yet is kept to check again ([`recheck_certificates`]).
+/// Entries that need either are held back until they do. Answers whether this device learned a
+/// key or a device it didn't have, so held-back entries may open now.
 pub(crate) fn accept(
     store: &mut Store,
     keys: &[drusite_proto::ContainerKey],
     certificates: &[drusite_proto::DeviceCertificate],
     accounts: &[drusite_proto::AccountKeys],
-) -> Result<(), ApiError> {
+) -> Result<bool, ApiError> {
     if keys.is_empty() && certificates.is_empty() && accounts.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let Some(held) = load::<Held>(store, HELD)? else {
-        return Ok(());
+        return Ok(false);
     };
     let mut c = containers(store)?;
+    let had_keys: usize = c.keys.values().map(HashMap::len).sum();
     for a in accounts {
         pin(&mut c, &held, a);
     }
@@ -1450,6 +1677,9 @@ pub(crate) fn accept(
             epochs.insert(k.epoch - 1, *previous.as_bytes());
         }
     }
+    let mut learned = c.keys.values().map(HashMap::len).sum::<usize>() > had_keys;
+    // Pinning someone may let certificates kept from before check out.
+    learned |= recheck(&mut c, &held);
     for cert in certificates {
         let (Ok(device), Ok(user)) = (
             Uuid::from_slice(&cert.device),
@@ -1457,33 +1687,126 @@ pub(crate) fn accept(
         ) else {
             continue;
         };
-        // This account's own devices are checked against its own keys; other people's against
-        // their account keys as this device trusts them (§3.6).
-        let signer = if user == held.user {
-            versions
-                .iter()
-                .find(|s| s.version == cert.account_version)
-                .map(|s| s.keys().signing.public())
-        } else {
-            c.people
-                .get(&Uuid::from_bytes(user).to_string())
-                .filter(|p| !p.changed)
-                .and_then(|p| p.signing.get(&cert.account_version))
-                .map(|k| SigningPublic(*k))
-        };
-        let Some(signer) = signer else {
-            continue;
-        };
-        if let Ok(checked) = DeviceCertificate::verify(&cert.certificate, &signer)
-            && checked.device == *device.as_bytes()
-            && checked.user == user
-        {
-            c.devices
-                .insert(device.to_string(), (user, checked.signing.0));
+        match admit(
+            &mut c,
+            &held,
+            &device.to_string(),
+            user,
+            cert.account_version,
+            &cert.certificate,
+        ) {
+            Some(new) => learned |= new,
+            None => keep_unchecked(
+                &mut c,
+                Unchecked {
+                    device: device.to_string(),
+                    user,
+                    version: cert.account_version,
+                    certificate: b64(&cert.certificate),
+                },
+            ),
         }
     }
     save(store, CONTAINERS, Some(&c))?;
-    Ok(())
+    Ok(learned)
+}
+
+/// Checks one device's certificate (§4.2): signed by its account's key at `version` as this
+/// device trusts it (its own account's, at any version it holds; someone else's as pinned,
+/// §3.6), for that device and person. `None` if it doesn't check out (yet); otherwise whether
+/// the device, or this key of it, is new here.
+fn admit(
+    c: &mut Containers,
+    held: &Held,
+    device: &str,
+    user: [u8; 16],
+    version: u32,
+    certificate: &[u8],
+) -> Option<bool> {
+    let signer = if user == held.user {
+        std::iter::once(&held.current)
+            .chain(held.earlier.iter())
+            .find(|s| s.version == version)
+            .map(|s| s.keys().signing.public())
+    } else {
+        c.people
+            .get(&Uuid::from_bytes(user).to_string())
+            .filter(|p| !p.changed)
+            .and_then(|p| p.signing.get(&version))
+            .map(|k| SigningPublic(*k))
+    }?;
+    let checked = DeviceCertificate::verify(certificate, &signer).ok()?;
+    if Uuid::from_bytes(checked.device).to_string() != device || checked.user != user {
+        return None;
+    }
+    let key = checked.signing.0;
+    let mut new = false;
+    match c.devices.get(device) {
+        Some((u, k)) if *u == user && *k == key => {}
+        Some((u, k)) if *u == user => {
+            // Another key of the same device: both stay trusted.
+            let old = *k;
+            let more = c.signing_keys.entry(device.to_owned()).or_default();
+            for k in [old, key] {
+                if !more.contains(&k) {
+                    more.push(k);
+                    new = true;
+                }
+            }
+            c.devices.insert(device.to_owned(), (user, key));
+        }
+        Some(_) => return None,
+        None => {
+            c.devices.insert(device.to_owned(), (user, key));
+            new = true;
+        }
+    }
+    c.unchecked
+        .retain(|u| u.device != device || u.version != version);
+    Some(new)
+}
+
+fn keep_unchecked(c: &mut Containers, u: Unchecked) {
+    if c.unchecked.contains(&u) {
+        return;
+    }
+    c.unchecked.push(u);
+    if c.unchecked.len() > MAX_UNCHECKED {
+        let extra = c.unchecked.len() - MAX_UNCHECKED;
+        c.unchecked.drain(..extra);
+    }
+}
+
+/// Checks the kept certificates again: answers whether any device is newly trusted.
+fn recheck(c: &mut Containers, held: &Held) -> bool {
+    let kept = std::mem::take(&mut c.unchecked);
+    let mut learned = false;
+    for u in kept {
+        let Ok(bytes) = unb64(&u.certificate) else {
+            continue;
+        };
+        match admit(c, held, &u.device, u.user, u.version, &bytes) {
+            Some(new) => learned |= new,
+            None => keep_unchecked(c, u),
+        }
+    }
+    learned
+}
+
+/// Checks the certificates kept from before again, now that this device trusts more keys (it
+/// learned its account's earlier keys, or accepted someone's changed ones). Answers whether any
+/// device is newly trusted.
+pub(crate) fn recheck_certificates(store: &mut Store) -> Result<bool, ApiError> {
+    let Some(held) = load::<Held>(store, HELD)? else {
+        return Ok(false);
+    };
+    let mut c = containers(store)?;
+    if c.unchecked.is_empty() {
+        return Ok(false);
+    }
+    let learned = recheck(&mut c, &held);
+    save(store, CONTAINERS, Some(&c))?;
+    Ok(learned)
 }
 
 /// What sealing a document's entry needs, read once: this device's ID and signing key, and the
@@ -1630,9 +1953,13 @@ impl Sealer {
             .devices
             .get(&device)
             .ok_or(OpenError::UnknownDevice)?;
-        entry
-            .verify(&SigningPublic(*signing))
-            .map_err(|_| OpenError::Bad("its signature doesn't verify".to_owned()))?;
+        let more = self.containers.signing_keys.get(&device);
+        if !std::iter::once(signing)
+            .chain(more.into_iter().flatten())
+            .any(|k| entry.verify(&SigningPublic(*k)).is_ok())
+        {
+            return Err(OpenError::Bad("its signature doesn't verify".to_owned()));
+        }
         let key = self
             .containers
             .keys
@@ -2003,6 +2330,126 @@ pub(crate) fn new_container_key(store: &mut Store, container: &Uuid) -> Result<V
     Ok(json!({ "accountVersion": held.current.version, "wrapped": b64(&wrapped) }))
 }
 
+// ---- Entries held back, and documents to fetch again ------------------------------------------
+
+/// A sealed entry this device couldn't open when it came (§4.2): the key or the certificate of the
+/// device that sealed it wasn't here yet, or it didn't check out. Kept as it came, and opened once
+/// this device learns what it lacked; until then nothing that builds on it applies either.
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct HeldBack {
+    pub(crate) ws: String,
+    pub(crate) doc: String,
+    pub(crate) kind: i32,
+    pub(crate) seq: u64,
+    pub(crate) snapshot: bool,
+    /// The sealed bytes, base64.
+    pub(crate) data: String,
+    /// It didn't check out (rather than missing a key or certificate): quarantined.
+    pub(crate) bad: bool,
+}
+
+impl HeldBack {
+    pub(crate) fn new(
+        ws: &Uuid,
+        doc: &Uuid,
+        kind: i32,
+        seq: u64,
+        snapshot: bool,
+        data: &[u8],
+        bad: bool,
+    ) -> Self {
+        Self {
+            ws: ws.to_string(),
+            doc: doc.to_string(),
+            kind,
+            seq,
+            snapshot,
+            data: b64(data),
+            bad,
+        }
+    }
+
+    pub(crate) fn bytes(&self) -> Option<Vec<u8>> {
+        unb64(&self.data).ok()
+    }
+}
+
+const HELD_BACK: &str = "held_back";
+/// The most held-back bytes kept; past that the oldest go, and their documents are fetched again
+/// from the start once this device learns more.
+const MAX_HELD_BACK: usize = 32 * 1024 * 1024;
+
+pub(crate) fn held_back(store: &Store) -> Result<Vec<HeldBack>, ApiError> {
+    Ok(load(store, HELD_BACK)?.unwrap_or_default())
+}
+
+pub(crate) fn set_held_back(store: &mut Store, list: &[HeldBack]) -> Result<(), ApiError> {
+    if list.is_empty() {
+        if store.e2ee(HELD_BACK)?.is_some() {
+            save::<Vec<HeldBack>>(store, HELD_BACK, None)?;
+        }
+        return Ok(());
+    }
+    save(store, HELD_BACK, Some(&list.to_vec()))
+}
+
+/// Keeps `more` with the entries already held back (once each).
+pub(crate) fn hold_back(store: &mut Store, more: Vec<HeldBack>) -> Result<(), ApiError> {
+    if more.is_empty() {
+        return Ok(());
+    }
+    let mut list = held_back(store)?;
+    for h in more {
+        if !list.iter().any(|x| x.doc == h.doc && x.seq == h.seq) {
+            list.push(h);
+        }
+    }
+    let mut dropped = BTreeSet::new();
+    let mut total: usize = list.iter().map(|h| h.data.len()).sum();
+    while total > MAX_HELD_BACK && !list.is_empty() {
+        let h = list.remove(0);
+        total -= h.data.len();
+        dropped.insert(h.doc);
+    }
+    set_held_back(store, &list)?;
+    mark_refetch(store, dropped)
+}
+
+const REFETCH: &str = "refetch";
+
+/// Documents to subscribe to again from the start, once: entries this device skipped before it
+/// could hold them back (1.6.1 and earlier dropped what it couldn't open), or held back past
+/// [`MAX_HELD_BACK`].
+pub(crate) fn refetch(store: &Store) -> Result<BTreeSet<String>, ApiError> {
+    Ok(load(store, REFETCH)?.unwrap_or_default())
+}
+
+pub(crate) fn mark_refetch(
+    store: &mut Store,
+    docs: impl IntoIterator<Item = String>,
+) -> Result<(), ApiError> {
+    let mut set = refetch(store)?;
+    let before = set.len();
+    set.extend(docs);
+    if set.len() != before {
+        save(store, REFETCH, Some(&set))?;
+    }
+    Ok(())
+}
+
+/// `doc` was fetched again from the start.
+pub(crate) fn refetched(store: &mut Store, doc: &str) -> Result<(), ApiError> {
+    let mut set = refetch(store)?;
+    if set.remove(doc) {
+        if set.is_empty() {
+            save::<BTreeSet<String>>(store, REFETCH, None)?;
+        } else {
+            save(store, REFETCH, Some(&set))?;
+        }
+    }
+    Ok(())
+}
+
 // ---- Attachments in encrypted workspaces (docs/phase11.md §7.1) ----------------------------------
 
 const FILES: &str = "files";
@@ -2118,6 +2565,235 @@ mod tests {
                 .map(|(k, _)| k.signing.public().0.to_vec())
                 .collect(),
         }
+    }
+
+    /// The server's record of an account at the last of `versions`, with each step signed by the
+    /// version before (`None` for a reset) and the earlier versions sealed by `root`.
+    fn record(
+        user: [u8; 16],
+        versions: &[(&AccountKeys, bool)],
+        sealed_earlier: Option<Vec<u8>>,
+    ) -> ServerAccount {
+        let last = versions.last().unwrap().0;
+        let key_changes = versions
+            .windows(2)
+            .enumerate()
+            .map(|(i, w)| {
+                let v = u32::try_from(i + 2).unwrap();
+                ServerKeyChange {
+                    version: v,
+                    key_change: w[1].1.then(|| {
+                        b64(&KeyChange::sign(w[1].0.public(user, v), &w[0].0.signing).unwrap())
+                    }),
+                }
+            })
+            .collect();
+        ServerAccount {
+            version: u32::try_from(versions.len()).unwrap(),
+            signing_public: b64(&last.signing.public().0),
+            encryption_public: b64(last.encryption.public().as_bytes()),
+            sealed_private: String::new(),
+            recovery_public: String::new(),
+            root_wrapped_recovery: String::new(),
+            key_changes,
+            sealed_earlier: sealed_earlier.map(|s| b64(&s)),
+            device: None,
+            devices: Vec::new(),
+        }
+    }
+
+    fn holding(version: u32, keys: &AccountKeys, root: &SymKey) -> Held {
+        Held {
+            user: [1; 16],
+            device: [2; 16],
+            root: *root.as_bytes(),
+            current: Seeds::of(version, keys),
+            earlier: Vec::new(),
+            device_signing: [4; 32],
+            device_encryption: [5; 32],
+        }
+    }
+
+    fn certificate(account: &AccountKeys, version: u32, device: [u8; 16]) -> Vec<u8> {
+        let d = AccountKeys::generate(&mut OsRandom).unwrap();
+        DeviceCertificate {
+            user: [1; 16],
+            account_version: version,
+            device,
+            signing: d.signing.public(),
+            encryption: d.encryption.public().clone(),
+            created_ms: 1,
+            agent: false,
+        }
+        .issue(&account.signing)
+        .unwrap()
+    }
+
+    #[test]
+    fn a_new_device_trusts_earlier_keys_sealed_under_its_root_and_chained_to_it() {
+        let user = [1; 16];
+        let (v1, v2, v3) = (
+            AccountKeys::generate(&mut OsRandom).unwrap(),
+            AccountKeys::generate(&mut OsRandom).unwrap(),
+            AccountKeys::generate(&mut OsRandom).unwrap(),
+        );
+        let root = SymKey::generate(&mut OsRandom).unwrap();
+        let sealed = seal_earlier(&root, &user, 3, &[(2, &v2), (1, &v1)], &mut OsRandom).unwrap();
+
+        // Approved at v3: it holds only v3. A device certified at v1 (signed out since, never
+        // certified again) isn't known to it.
+        let mut held = holding(3, &v3, &root);
+        let mut c = Containers::default();
+        let old_phone = [7; 16];
+        let cert = certificate(&v1, 1, old_phone);
+        let id = Uuid::from_bytes(old_phone).to_string();
+        assert!(admit(&mut c, &held, &id, user, 1, &cert).is_none());
+        keep_unchecked(
+            &mut c,
+            Unchecked {
+                device: id.clone(),
+                user,
+                version: 1,
+                certificate: b64(&cert),
+            },
+        );
+
+        // The earlier keys come sealed under v3's root key, each chained to v3 by signed steps.
+        let account = record(user, &[(&v1, true), (&v2, true), (&v3, true)], Some(sealed));
+        assert!(take_earlier(&mut held, &account).unwrap());
+        assert_eq!(
+            held.earlier.iter().map(|s| s.version).collect::<Vec<_>>(),
+            vec![2, 1]
+        );
+        // Taking them again learns nothing.
+        assert!(!take_earlier(&mut held, &account).unwrap());
+        // And the certificate kept from before checks out now.
+        assert!(recheck(&mut c, &held));
+        assert!(c.devices.contains_key(&id));
+        assert!(c.unchecked.is_empty());
+    }
+
+    #[test]
+    fn a_chain_alone_doesnt_make_earlier_keys_trusted() {
+        // The server knows only public keys: it can make keys of its own for v1 and v2 and sign a
+        // chain from them that ends at the real v3. Signed steps can't tell those from the real
+        // ones, so earlier keys come only sealed under the current root key.
+        let user = [1; 16];
+        let v3 = AccountKeys::generate(&mut OsRandom).unwrap();
+        let (f1, f2) = (
+            AccountKeys::generate(&mut OsRandom).unwrap(),
+            AccountKeys::generate(&mut OsRandom).unwrap(),
+        );
+        let root = SymKey::generate(&mut OsRandom).unwrap();
+        let mut held = holding(3, &v3, &root);
+
+        // No sealed history: nothing taken, however good the chain.
+        let forged = record(user, &[(&f1, true), (&f2, true), (&v3, true)], None);
+        assert!(chained(
+            &held,
+            &forged,
+            &HashMap::from([
+                (1, f1.signing.public()),
+                (2, f2.signing.public()),
+                (3, v3.signing.public()),
+            ]),
+            1
+        ));
+        assert!(!take_earlier(&mut held, &forged).unwrap());
+
+        // Sealed under a key that isn't this version's root key: refused.
+        let other = SymKey::generate(&mut OsRandom).unwrap();
+        let sealed = seal_earlier(&other, &user, 3, &[(2, &f2), (1, &f1)], &mut OsRandom).unwrap();
+        let forged = record(user, &[(&f1, true), (&f2, true), (&v3, true)], Some(sealed));
+        assert!(!take_earlier(&mut held, &forged).unwrap());
+        assert!(held.earlier.is_empty());
+
+        // So a certificate under the forged v1 is never trusted.
+        let mut c = Containers::default();
+        let cert = certificate(&f1, 1, [8; 16]);
+        assert!(
+            admit(
+                &mut c,
+                &held,
+                &Uuid::from_bytes([8; 16]).to_string(),
+                user,
+                1,
+                &cert
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn keys_from_before_a_reset_are_never_trusted() {
+        let user = [1; 16];
+        let (v1, v2, v3) = (
+            AccountKeys::generate(&mut OsRandom).unwrap(),
+            AccountKeys::generate(&mut OsRandom).unwrap(),
+            AccountKeys::generate(&mut OsRandom).unwrap(),
+        );
+        let root = SymKey::generate(&mut OsRandom).unwrap();
+        // Even sealed under the current root key, v1 is behind an unsigned step (v2 was a reset):
+        // only v2, signed into v3, is taken.
+        let sealed = seal_earlier(&root, &user, 3, &[(2, &v2), (1, &v1)], &mut OsRandom).unwrap();
+        let account = record(
+            user,
+            &[(&v1, true), (&v2, false), (&v3, true)],
+            Some(sealed),
+        );
+        let mut held = holding(3, &v3, &root);
+        assert!(take_earlier(&mut held, &account).unwrap());
+        assert_eq!(
+            held.earlier.iter().map(|s| s.version).collect::<Vec<_>>(),
+            vec![2]
+        );
+        let mut c = Containers::default();
+        let cert = certificate(&v1, 1, [9; 16]);
+        assert!(
+            admit(
+                &mut c,
+                &held,
+                &Uuid::from_bytes([9; 16]).to_string(),
+                user,
+                1,
+                &cert
+            )
+            .is_none()
+        );
+
+        // Nor one the sealed history says is v1, when the signed step from v1 isn't by it.
+        let v1b = AccountKeys::generate(&mut OsRandom).unwrap();
+        let sealed = seal_earlier(&root, &user, 3, &[(2, &v2), (1, &v1b)], &mut OsRandom).unwrap();
+        let account = record(user, &[(&v1, true), (&v2, true), (&v3, true)], Some(sealed));
+        let mut held = holding(3, &v3, &root);
+        assert!(take_earlier(&mut held, &account).unwrap());
+        assert_eq!(
+            held.earlier.iter().map(|s| s.version).collect::<Vec<_>>(),
+            vec![2]
+        );
+    }
+
+    #[test]
+    fn a_device_keeps_trusting_each_key_it_was_certified_with() {
+        let user = [1; 16];
+        let v1 = AccountKeys::generate(&mut OsRandom).unwrap();
+        let root = SymKey::generate(&mut OsRandom).unwrap();
+        let held = holding(1, &v1, &root);
+        let mut c = Containers::default();
+        let device = [6; 16];
+        let id = Uuid::from_bytes(device).to_string();
+        // Recovered on the same sign-in: a second certificate for the same device, another key.
+        assert_eq!(
+            admit(&mut c, &held, &id, user, 1, &certificate(&v1, 1, device)),
+            Some(true)
+        );
+        assert_eq!(
+            admit(&mut c, &held, &id, user, 1, &certificate(&v1, 1, device)),
+            Some(true)
+        );
+        assert_eq!(c.signing_keys[&id].len(), 2);
+        // Another person's certificate can't take over this device's ID.
+        assert!(admit(&mut c, &held, &id, [3; 16], 1, &certificate(&v1, 1, device)).is_none());
     }
 
     #[test]

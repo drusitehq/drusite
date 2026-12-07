@@ -1,42 +1,29 @@
-## 1.6.1
+## 1.6.2
 
-**Finish, as Notion has it.** The small things that decide how a page feels, set right across the
-editor, the page header and the sidebar.
+**A device approved after your keys were replaced reads everything again.** Nothing was lost: every
+change was on the server all along. The device just wouldn't open some of them.
 
-- **Hints where the text starts.** An empty block's hint sits exactly where typing will start, on
-  the caret's line: after a callout's icon, a bullet, a number, a checkbox or a toggle's arrow,
-  however deeply nested. As in Notion, an empty heading says **Heading 1** (2, 3), a list item
-  **List**, a to-do **To-do**, a toggle **Toggle** and a quote **Empty quote** even without the
-  cursor, and an empty line or callout says **Press / to insert blocks** while you're in it. Code
-  blocks say nothing. A callout's hint used to sit on its padding, over the icon.
-- **Cells selected as cells.** In a table, drag from one cell into another, ⇧-click, or ⇧ and an
-  arrow at a cell's edge: the cells between are selected as a rectangle, outlined and tinted.
-  Backspace empties them, typing replaces them, formatting applies to all of them, and copying
-  copies them as a table. A row's or column's handle selects its row or column.
-- **The table's ⋯ menu**, above its corner: switches for **Header row**, **Header column** and
-  **Fit to width** (the table across the page, its columns sharing the width), then Duplicate and
-  Delete table.
-- **The workspace's icon library.** Upload a picture as an icon and see it on light and dark first;
-  **Add to workspace icon library** saves it under a name for every page and callout in the
-  workspace, on every device (encrypted in an encrypted workspace). Find it by name in any icon
-  picker; rename or remove it in **Settings → Icons**. Pages using a removed icon keep it. Agents
-  set one with `set_page_icon` and `:name:`.
-- **A callout's icon** opens the icon picker when clicked: an emoji, a library icon or a picture.
-- **Lined up.** A list's, to-do's and toggle's text starts where text nested under it starts; the
-  page's text, its properties and **Add a property** line up with its title; boxes (callouts, code,
-  quotes, tables) have their edges on the text's; the sidebar's pages line up with Search, Ask and
-  Today.
-- **Errors in plain words.** When something fails, Drusite says what happened and what to do, never
-  an internal detail: a message from inside the app ("invalid args … UUID parsing failed") now
-  reads "Something went wrong. Try again, and if it keeps happening, restart Drusite.", and the
-  core's internal errors (the store, an edit that lost its place, a page deleted elsewhere) each
-  have a sentence of their own.
-- **Fixed**: "Turn into" showed in the formatting toolbar inside table cells, where it does nothing.
-- **Fixed**: on the Mac (and in Safari and on Linux), the caret on any line of a block after its
-  first (after a line break, or on a wrapped line) was a third taller than the text and reached up
-  into the gap above it. It's now the text's height on every line, as on Windows and in Notion.
-- **Fixed**: on a journal day not written in yet, Add icon, Add cover and a description failed with
-  that internal message. Each now makes the day's entry, as typing or a mood does.
+- **Fixed: a new device missed recent changes in encrypted workspaces.** After **Remove** in
+  Settings → Security replaced your keys, a device approved afterwards didn't trust anything
+  certified under the earlier keys: a phone you'd signed out of, or an agent token. It set their
+  changes aside for good, and every later change that built on one of them waited behind it, so
+  pages and edits from the days before were missing on that device. Now each version of your keys
+  carries the earlier ones, sealed so only your devices can open them, and a device approved later
+  checks the old certificates as the devices that lived through the change do. Changes it can't
+  open yet are kept, not dropped, and open by themselves once it can.
+- **Your devices keep up with your keys without opening Security.** A device used to take keys
+  replaced elsewhere only while Settings → Security was open. Now it does each time it comes online.
+- **Fixed: approving from a device that hadn't caught up failed** with a certificate error (it
+  signed with keys the server no longer took). It catches up first, and one that can't doesn't take
+  the request, so another device can.
+- **Earlier sign-ins of a device, removed at once.** A phone you reinstalled, or signed out of and
+  back into, left its old sign-in under the same name in Security, and removing each one replaced
+  every key again. Security now marks them as **an earlier sign-in**, shows the time each signed in,
+  and removes them together with one key replacement. It still replaces your keys: the server can't
+  tell a wiped phone from a lost one.
 
-**Upgrading.** Update every device. An earlier version shows a fitted table at its usual width and a
-callout's picture as its emoji; nothing is lost. Nothing changes on the server.
+**Upgrading.** Update the server first, then every device. A device that was approved after your
+keys were replaced catches up by itself once it has 1.6.2 and one of your devices that held the
+earlier keys (one that was there before you removed anything, such as your computer) has come online
+with 1.6.2: no reinstall, no new approval. Signing out and in again isn't needed, and would only
+mean approving it again.

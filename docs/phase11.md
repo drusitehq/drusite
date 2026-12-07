@@ -12,6 +12,13 @@ out below.
 
 Kept up to date as each step of §13 lands.
 
+- **Earlier account keys travel sealed under the current root key** (1.6.2, after 1.0). §3.5
+  replaced the keys but gave a device approved afterwards only the new version, so it never
+  trusted certificates signed by the old one (a device signed out before the rotation, an agent
+  token), dropped their entries, and stalled every change built on them. Each version's root key
+  now seals every earlier version's keys, taken only through unbroken signed steps; entries that
+  can't be opened yet are held back, not dropped. See docs/security/e2ee.md §6.10.
+
 - **Keys and certificates travel inside sync** (step 3). A workspace's container keys (wrapped to
   the member) and the certificates of the devices that sealed a batch of entries come with
   `Updates`, the first time a connection needs them. There are no extra REST calls, so the

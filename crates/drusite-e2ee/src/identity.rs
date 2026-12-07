@@ -272,6 +272,81 @@ fn account_aad(user: &Id, version: u32) -> Vec<u8> {
     aad("drusite account keys v1", &c)
 }
 
+fn earlier_aad(user: &Id, version: u32) -> Vec<u8> {
+    let mut c = user.to_vec();
+    c.extend_from_slice(&version.to_be_bytes());
+    aad("drusite earlier account keys v1", &c)
+}
+
+/// Each version's private keys take this many bytes in [`seal_earlier`]: the version, then the
+/// signing seed, the encryption seed and the container key.
+const EARLIER_LEN: usize = 4 + 96;
+
+/// The private keys of an account's earlier versions, sealed by `version`'s root key: what a
+/// device that only ever held `version` (one approved or recovered after a rotation) needs to
+/// check certificates signed by the earlier keys, and to open what was wrapped to them. Only a
+/// holder of the root key can make or open it, so the server can't slip in keys of its own.
+pub fn seal_earlier(
+    root: &SymKey,
+    user: &Id,
+    version: u32,
+    earlier: &[(u32, &AccountKeys)],
+    rng: &mut impl Random,
+) -> Result<Vec<u8>> {
+    let mut secrets = Zeroizing::new(Vec::with_capacity(earlier.len() * EARLIER_LEN));
+    for (v, keys) in earlier {
+        if *v >= version {
+            return Err(Error::Format("earlier account keys"));
+        }
+        secrets.extend_from_slice(&v.to_be_bytes());
+        secrets.extend_from_slice(keys.signing.seed().as_ref());
+        secrets.extend_from_slice(keys.encryption.seed());
+        secrets.extend_from_slice(keys.container.as_bytes());
+    }
+    let mut out = vec![FORMAT_V1, SUITE_V1];
+    out.extend(seal(root, &earlier_aad(user, version), &secrets, rng)?);
+    Ok(out)
+}
+
+/// Opens what [`seal_earlier`] made: each earlier version with its private keys.
+pub fn open_earlier(
+    root: &SymKey,
+    user: &Id,
+    version: u32,
+    sealed: &[u8],
+) -> Result<Vec<(u32, AccountKeys)>> {
+    let body = check_version(sealed, "earlier account keys")?;
+    let secrets = Zeroizing::new(open(root, &earlier_aad(user, version), body)?);
+    if secrets.len() % EARLIER_LEN != 0 {
+        return Err(Error::Format("earlier account keys"));
+    }
+    let mut out = Vec::with_capacity(secrets.len() / EARLIER_LEN);
+    for chunk in secrets.as_chunks::<EARLIER_LEN>().0 {
+        let mut v = [0u8; 4];
+        v.copy_from_slice(&chunk[..4]);
+        let v = u32::from_be_bytes(v);
+        if v >= version {
+            return Err(Error::Format("earlier account keys"));
+        }
+        let mut s = Zeroizing::new([0u8; 32]);
+        let mut e = Zeroizing::new([0u8; 32]);
+        let mut c = [0u8; 32];
+        s.copy_from_slice(&chunk[4..36]);
+        e.copy_from_slice(&chunk[36..68]);
+        c.copy_from_slice(&chunk[68..100]);
+        out.push((
+            v,
+            AccountKeys {
+                signing: SigningKeyPair::from_seed(&s),
+                encryption: EncryptionKeyPair::from_seed(&e),
+                container: SymKey::from_bytes(c),
+            },
+        ));
+        zeroize::Zeroize::zeroize(&mut c);
+    }
+    Ok(out)
+}
+
 /// An account's public keys at one version, as everyone sees them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountPublic {
@@ -440,6 +515,32 @@ mod tests {
         assert_eq!(opened.container, keys.container);
         assert!(AccountKeys::open(&root, &[2; 16], 1, &sealed).is_err());
         assert!(AccountKeys::open(&root, &[1; 16], 2, &sealed).is_err());
+    }
+
+    #[test]
+    fn earlier_keys_round_trip_and_are_bound() {
+        let root = SymKey::generate(&mut OsRandom).unwrap();
+        let v1 = AccountKeys::generate(&mut OsRandom).unwrap();
+        let v2 = AccountKeys::generate(&mut OsRandom).unwrap();
+        let sealed =
+            seal_earlier(&root, &[1; 16], 3, &[(2, &v2), (1, &v1)], &mut OsRandom).unwrap();
+        let opened = open_earlier(&root, &[1; 16], 3, &sealed).unwrap();
+        assert_eq!(opened.len(), 2);
+        assert_eq!(opened[0].0, 2);
+        assert_eq!(opened[0].1.signing.public(), v2.signing.public());
+        assert_eq!(opened[1].0, 1);
+        assert_eq!(opened[1].1.encryption.public(), v1.encryption.public());
+        assert_eq!(opened[1].1.container, v1.container);
+        // Bound to the account, the version, and the root key; never a version at or after its own.
+        assert!(open_earlier(&root, &[2; 16], 3, &sealed).is_err());
+        assert!(open_earlier(&root, &[1; 16], 4, &sealed).is_err());
+        let other = SymKey::generate(&mut OsRandom).unwrap();
+        assert!(open_earlier(&other, &[1; 16], 3, &sealed).is_err());
+        assert!(seal_earlier(&root, &[1; 16], 2, &[(2, &v2)], &mut OsRandom).is_err());
+        // Nor is it mistaken for a version's own sealed keys.
+        assert!(AccountKeys::open(&root, &[1; 16], 3, &sealed).is_err());
+        let empty = seal_earlier(&root, &[1; 16], 3, &[], &mut OsRandom).unwrap();
+        assert!(open_earlier(&root, &[1; 16], 3, &empty).unwrap().is_empty());
     }
 
     #[test]
