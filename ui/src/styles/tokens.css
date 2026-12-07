@@ -66,10 +66,18 @@
   --page-width: 720px;
   --page-pad: var(--space-24);
   --topbar: 44px;
+  /* The room the system takes at each edge: the status bar, the navigation bar (three buttons, a
+     gesture handle, a tablet's taskbar), a camera cutout, the home indicator. Android's WebView
+     doesn't always report its bars as safe areas, so the app passes them in as --sys-inset-*
+     (core/insets.ts); the larger of the two counts. 0 on desktops and in browsers. */
+  --inset-top: max(env(safe-area-inset-top, 0px), var(--sys-inset-top, 0px));
+  --inset-right: max(env(safe-area-inset-right, 0px), var(--sys-inset-right, 0px));
+  --inset-bottom: max(env(safe-area-inset-bottom, 0px), var(--sys-inset-bottom, 0px));
+  --inset-left: max(env(safe-area-inset-left, 0px), var(--sys-inset-left, 0px));
   /* The room the status bar takes above the wide layout's top bar: its safe-area inset, plus a
      little air under it when there is one, so the bar's buttons don't touch the status icons
      (on the iPhone Duo's inner screen they sit right above "⋯"). 0 on desktops and in browsers. */
-  --safe-top: calc(env(safe-area-inset-top) + min(env(safe-area-inset-top), var(--space-3)));
+  --safe-top: calc(var(--inset-top) + min(var(--inset-top), var(--space-3)));
   --tabbar: 56px;
 
   /* ---- Radius ---- */

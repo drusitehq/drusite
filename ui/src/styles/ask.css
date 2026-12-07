@@ -31,6 +31,27 @@
   box-shadow: inset 1px 0 0 var(--divider);
 }
 
+/* Beside the page or over it, the panel reaches the window's top, right and bottom: its header
+   goes under the status bar's room (as the top bar's buttons do), and its field above the
+   navigation bar or taskbar. Phones lay it out below. */
+@media (min-width: 701px) {
+  .right-panel > :is(.ask, .updates),
+  .ask-float .ask {
+    padding-top: var(--safe-top);
+    padding-right: var(--inset-right);
+    padding-bottom: var(--inset-bottom);
+  }
+
+  .right-panel > .updates {
+    padding-right: calc(var(--space-4) + var(--inset-right));
+    padding-bottom: calc(var(--space-8) + var(--inset-bottom));
+  }
+
+  .app.collapsed .ask-float.full .ask {
+    padding-left: var(--inset-left);
+  }
+}
+
 .app.collapsed .right-panel {
   width: max(280px, min(var(--right-width), calc(100vw - 360px)));
 }
@@ -621,8 +642,8 @@
     z-index: var(--z-modal);
     width: auto;
     height: auto;
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
-      env(safe-area-inset-left);
+    padding: var(--inset-top) var(--inset-right) var(--inset-bottom)
+      var(--inset-left);
     box-shadow: none;
   }
 

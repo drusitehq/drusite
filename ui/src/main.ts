@@ -9,12 +9,15 @@ import "./styles/index.css";
 import { CoreClient, type Transport } from "./core/client";
 import { applyTheme, watchSystemTheme } from "./core/theme";
 import { applyRemembered as applyFonts } from "./core/fonts";
+import { watchSystemInsets } from "./core/insets";
 
 // Before the first paint, so a dark-mode user never sees a white flash, and text starts in the
 // fonts this device last knew the account to have.
 applyTheme();
 watchSystemTheme();
 applyFonts();
+// And clear of the system's bars from the first frame (Android passes them in: core/insets.ts).
+watchSystemInsets();
 
 /**
  * The transport for wherever the UI is running: Tauri's IPC in the app; in a browser, the core as

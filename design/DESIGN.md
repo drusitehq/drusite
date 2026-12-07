@@ -146,7 +146,8 @@ A **4 px scale**: `--space-1` 4, `-2` 8, `-3` 12, `-4` 16, `-5` 20, `-6` 24, `-8
 | `--page-width` | 720 px | The text column |
 | `--page-pad` | 96 px (16 on phones) | Side padding around the column |
 | `--topbar` | 44 px | Top bar |
-| `--safe-top` | top safe area, + 12 px when there is one | Room above the wide layout's top bar and sidebar |
+| `--inset-top` / `-right` / `-bottom` / `-left` | the system's room at each edge | Status bar, navigation bar or taskbar, cutout, home indicator: the larger of `env(safe-area-inset-*)` and what the Android app passes in (`core/insets.ts`) |
+| `--safe-top` | top inset, + 12 px when there is one | Room above the wide layout's top bar and sidebar |
 | `--tabbar` | 56 px + safe area | Phone tab bar |
 
 **Radius:** `--radius-xs` 3 (inline code), `-sm` 6 (rows, buttons, inputs), `-md` 8 (cards, callouts,
@@ -610,8 +611,13 @@ screen.
 | ≤ 700 px (phones, narrow windows) | **Top bar**: menu, page title, sync dot, "…". **Tab bar**: Pages, Today, Search, New page. The sidebar is a drawer from the left (86 vw, max 320). Modals are bottom sheets. Settings and Search are full screen. Page padding is 16 px. |
 | `pointer: coarse` | Rows 40 px, controls 44 px, UI text 16 px. Hover-only controls are always visible. The formatting toolbar shows above the keyboard while editing, and the tab bar steps aside. |
 
-Every fixed bar pads by `env(safe-area-inset-*)`, and keeps its own margin inside a side inset
-rather than reaching only up to it. The wide layout's top bar and sidebar pad by `--safe-top`,
+Every fixed bar pads by `--inset-*`, never `env(safe-area-inset-*)` directly: Android's WebView
+doesn't always report its bars as safe areas, so the app passes their sizes in from
+`WindowInsetsCompat` (`MainActivity.kt`) as they change. Anything that reaches an edge of the
+window keeps clear of it, in the wide layout too: the sidebar ends above a tablet's taskbar (its
+colour running on underneath), the page and the Ask panel likewise, and menus are placed inside
+the insets (`lib/ui/floating.ts`). A bar keeps its own margin inside a side inset rather than
+reaching only up to it. The wide layout's top bar and sidebar pad by `--safe-top`,
 12 px more than the top inset when there is one, so the top bar's buttons never touch the status
 icons. The phone toolbar follows the keyboard through
 `visualViewport` (iOS) and window resizes (Android).

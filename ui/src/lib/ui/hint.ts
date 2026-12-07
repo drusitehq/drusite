@@ -8,6 +8,9 @@
 // its hint at once, as in Notion. A press, a key, scrolling or leaving the button hides it. A
 // finger never shows one (a tap is a press): touch screens have long-press menus for that.
 
+import { safeInsets } from "../../core/insets";
+import { clampX } from "./floating";
+
 const DELAY = 450;
 /** How long after a hint hides the next one shows at once. */
 const WARM = 400;
@@ -70,8 +73,8 @@ function show(button: HTMLElement): void {
   const w = tip.offsetWidth;
   const h = tip.offsetHeight;
   const above = r.top - 6 - h;
-  tip.style.top = `${above >= 4 ? above : r.bottom + 6}px`;
-  tip.style.left = `${Math.max(4, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - 4 - w))}px`;
+  tip.style.top = `${above >= safeInsets().top + 4 ? above : r.bottom + 6}px`;
+  tip.style.left = `${clampX(r.left + r.width / 2 - w / 2, w, 4)}px`;
   owner = button;
   button.setAttribute("aria-describedby", tip.id);
   window.addEventListener("scroll", hide, true);

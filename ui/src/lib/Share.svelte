@@ -15,7 +15,7 @@
   import Modal from "./ui/Modal.svelte";
   import Switch from "./ui/Switch.svelte";
   import PageInvite from "./workspaces/PageInvite.svelte";
-  import { dismissable, placeBelow, portal, type Place } from "./ui/floating";
+  import { clampX, dismissable, placeBelow, portal, type Place } from "./ui/floating";
 
   let {
     client,
@@ -73,7 +73,7 @@
       const size = pop.getBoundingClientRect();
       // Right edges lined up, as Notion's Share: the button is at the right of the top bar.
       const p = placeBelow(r, size);
-      place = { ...p, left: Math.max(8, Math.min(r.right - size.width, window.innerWidth - 8 - size.width)) };
+      place = { ...p, left: clampX(r.right - size.width, size.width) };
       pop.focus({ preventScroll: true });
     });
     const undo = dismissable(() => [pop, from], close);

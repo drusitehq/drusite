@@ -18,7 +18,7 @@ import { Decoration, DecorationSet, type EditorView, type NodeView } from "prose
 
 import type { BlockKind } from "../core/types";
 import { type IconName, iconSvg } from "../lib/icons/icons";
-import { visibleBottom, visibleTop } from "../lib/ui/floating";
+import { clampX, visibleBottom, visibleTop } from "../lib/ui/floating";
 import { hideHint, hint, showHint } from "../lib/ui/hint";
 import { menuRows } from "../lib/ui/menu-rows";
 import { attrsOf } from "./convert";
@@ -210,7 +210,7 @@ export function popover(
   const top = below + h > visibleBottom() - 8 && anchor.top - 4 - h > visibleTop() ? anchor.top - 4 - h : below;
   box.style.top = `${Math.max(visibleTop() + 8, Math.min(top, visibleBottom() - 8 - h))}px`;
   const x = align === "start" ? anchor.left : anchor.right - box.offsetWidth;
-  box.style.left = `${Math.max(8, Math.min(x, window.innerWidth - 8 - box.offsetWidth))}px`;
+  box.style.left = `${clampX(x, box.offsetWidth)}px`;
   document.addEventListener("pointerdown", down, true);
   if (take) (box.querySelector("input, button") as HTMLElement | null)?.focus();
   return box;

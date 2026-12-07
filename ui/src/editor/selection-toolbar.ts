@@ -16,7 +16,7 @@ import type { EditorView } from "prosemirror-view";
 
 import type { BlockKind } from "../core/types";
 import { type IconName, iconSvg } from "../lib/icons/icons";
-import { visibleBottom, visibleTop } from "../lib/ui/floating";
+import { clampX, visibleBottom, visibleTop } from "../lib/ui/floating";
 import { hideHint, hint } from "../lib/ui/hint";
 import { menuRows } from "../lib/ui/menu-rows";
 import { setKind } from "./commands";
@@ -141,7 +141,7 @@ export function openTurnInto(
   const below = anchor.bottom + 6;
   const top = below + h > visibleBottom() - 8 && anchor.top - 6 - h > visibleTop() ? anchor.top - 6 - h : below;
   menu.style.top = `${Math.max(visibleTop() + 8, top)}px`;
-  menu.style.left = `${Math.max(8, Math.min(anchor.left, window.innerWidth - 8 - menu.offsetWidth))}px`;
+  menu.style.left = `${clampX(anchor.left, menu.offsetWidth)}px`;
   menu.style.maxHeight = `${Math.min(360, visibleBottom() - 8 - Math.max(visibleTop() + 8, top))}px`;
   const index = Math.max(0, rows.findIndex((r) => r.getAttribute("aria-checked") === "true"));
   if (focus) rows[index]?.focus();
@@ -375,7 +375,7 @@ class SelectionToolbar {
     let top = Math.min(a.top, b.top) - h - 8;
     if (top < visibleTop() + 8) top = Math.max(a.bottom, b.bottom) + 8;
     top = Math.min(top, visibleBottom() - h - 8);
-    const left = Math.max(8, Math.min(a.left, window.innerWidth - 8 - w));
+    const left = clampX(a.left, w);
     this.dom.style.top = `${top}px`;
     this.dom.style.left = `${left}px`;
   }

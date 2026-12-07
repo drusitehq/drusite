@@ -655,7 +655,7 @@ p.set-desc {
   }
 
   .settings-page-body {
-    padding: var(--space-4) var(--space-4) calc(var(--space-12) + env(safe-area-inset-bottom));
+    padding: var(--space-4) var(--space-4) calc(var(--space-12) + var(--inset-bottom));
   }
 
   .set-row {
