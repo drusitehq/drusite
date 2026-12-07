@@ -370,8 +370,11 @@ impl WasmCore {
                 });
                 json(page.and_then(|p| {
                     let notes = self.core.meeting_notes(p)?;
+                    let transcript = self.core.meeting_transcript(p)?;
                     let instructions = self.core.settings()?.meeting_instructions;
-                    Ok(serde_json::json!({ "notes": notes, "instructions": instructions }))
+                    Ok(serde_json::json!({
+                        "notes": notes, "transcript": transcript, "instructions": instructions,
+                    }))
                 }))
             }
             "meetingStatus" => json(

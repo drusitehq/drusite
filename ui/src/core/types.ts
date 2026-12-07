@@ -387,8 +387,15 @@ export type CalendarEvent = {
 	end: string | null,
 	/**  Names, or addresses where there's no name. */
 	attendees: string[],
+	/**
+	 *  The attendees with their names and emails, as the calendar gives them (apps from 1.6.4;
+	 *  `attendees` is read when this is empty).
+	 */
+	people?: EventPerson[],
 	/**  A video call's address. */
 	meetingUrl: string | null,
+	/**  The event in its calendar's app. */
+	link?: string | null,
 };
 
 /**  One cell, ready to show. */
@@ -894,12 +901,19 @@ placed?: boolean } |
 /**  What a meeting is doing, in its row's Status: "Recording", "Uploading 40%", …. */
 { type: "setMeetingStatus"; page: PageId; status: string | null } | 
 /**
- *  Transcribes and summarises a meeting's recording with these models (as
- *  `place:provider/model`): on the server for server and account models, here for a
- *  device's. Both run in the same place. Answered with [`Response::Done`] once started;
- *  progress shows in the row's Status.
+ *  Transcribes a meeting's recording with this model (as `place:provider/model`): on the
+ *  server for server and account models, here for a device's. Its transcript goes under the
+ *  recording in the Transcript tab. With `summaries`, it's summarised after (as apps before
+ *  1.6.4 did); without, the person asks for a summary with [`Command::SummarizeMeeting`].
+ *  Answered with [`Response::Done`] once started; progress shows in the row's Status.
  */
-{ type: "transcribeMeeting"; page: PageId; blob: string; name: string; mime: string; transcription: string; summaries: string; language: string | null } | 
+{ type: "transcribeMeeting"; page: PageId; blob: string; name: string; mime: string; transcription: string; summaries?: string | null; language: string | null } | 
+/**
+ *  Writes a meeting's summary, from its transcript and notes, with this chat model, in place
+ *  of the Summary tab's: on the server, or here for a device's model. Answered with
+ *  [`Response::Done`] once started; progress shows in the row's Status.
+ */
+{ type: "summarizeMeeting"; page: PageId; summaries: string } | 
 /**  Stops transcribing a meeting. */
 { type: "stopMeeting"; page: PageId } | 
 /**
@@ -1202,6 +1216,12 @@ export type Event =
 /**  How downloading an update is going: bytes so far, of `total` when it's known. */
 { type: "updateProgress"; downloaded: number; total: number | null };
 
+/**  Someone invited to a calendar event. */
+export type EventPerson = {
+	name: string | null,
+	email: string | null,
+};
+
 export type ExpiryChange = 
 /**  Unix milliseconds, in the future. */
 { type: "set"; at: number } | { type: "clear" };
@@ -1408,7 +1428,12 @@ export type NotionReport = {
 };
 
 /**  How a number property shows its numbers (Notion's formats). */
-export type NumberFormat = "number" | "number_with_commas" | "percent" | "dollar" | "canadian_dollar" | "australian_dollar" | "euro" | "pound" | "yen" | "ruble" | "rupee" | "won" | "yuan" | "real" | "lira" | "franc" | "hong_kong_dollar" | "new_zealand_dollar" | "krona" | "norwegian_krone" | "mexican_peso" | "rand" | "new_taiwan_dollar" | "danish_krone" | "zloty" | "baht" | "forint" | "koruna" | "shekel" | "chilean_peso" | "philippine_peso" | "dirham" | "colombian_peso" | "riyal" | "ringgit" | "leu" | "argentine_peso" | "uruguayan_peso" | "singapore_dollar";
+export type NumberFormat = "number" | "number_with_commas" | "percent" | "dollar" | "canadian_dollar" | "australian_dollar" | "euro" | "pound" | "yen" | "ruble" | "rupee" | "won" | "yuan" | "real" | "lira" | "franc" | "hong_kong_dollar" | "new_zealand_dollar" | "krona" | "norwegian_krone" | "mexican_peso" | "rand" | "new_taiwan_dollar" | "danish_krone" | "zloty" | "baht" | "forint" | "koruna" | "shekel" | "chilean_peso" | "philippine_peso" | "dirham" | "colombian_peso" | "riyal" | "ringgit" | "leu" | "argentine_peso" | "uruguayan_peso" | "singapore_dollar" | 
+/**
+ *  Seconds, shown as a length of time: `45 s`, `42 min`, `1 h 05 min`. Drusite's own:
+ *  Notion has no such format, so it goes to Notion as a plain number.
+ */
+"duration";
 
 /**  A page's cover: a banner above its title. */
 export type PageCover = {

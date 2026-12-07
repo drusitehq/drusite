@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { mount, onMount, unmount, untrack } from "svelte";
 
   import mark from "./assets/mark-64.png";
   import type { CoreClient } from "./core/client";
-  import type { AccountStatus, BlockId, JournalDraft, PageId, PageInfo, SearchHit, Section, Settings, WorkspaceInfo } from "./core/types";
+  import type { AccountStatus, BlockId, JournalDraft, PageId, PageInfo, SearchHit, Section, Settings, UpdateCheck, WorkspaceInfo } from "./core/types";
   import { setAttachmentClient } from "./editor/attachments";
   import { forget as forgetFonts, refresh as refreshFonts } from "./core/fonts";
   import { setQueryHost } from "./editor/query";
@@ -15,7 +15,7 @@
   import AskPanel, { type AskMode } from "./lib/Ask.svelte";
   import { openLayer, pushPage, replacePage, startHistory } from "./lib/back";
   import JournalViews from "./lib/JournalViews.svelte";
-  import { canvasBlocked, checkOnLaunch, setServerVersion, skip as skipUpdate } from "./lib/updates-check";
+  import { canvasBlocked, checkAutomatically, EVERY_MS, found as foundUpdate, openRelease, prefs as updatePrefs, setServerVersion, skip as skipUpdate, skipped as updateSkipped } from "./lib/updates-check";
   import PageEditor from "./lib/PageEditor.svelte";
   import PageIcon from "./lib/page/PageIcon.svelte";
   import { type CalEvent, feed, forNote } from "./lib/calendar/feed.svelte";
@@ -32,8 +32,7 @@
   import SettingsSheet, { type Opening } from "./lib/Settings.svelte";
   import ShareSheet from "./lib/Share.svelte";
   import TrashSheet from "./lib/Trash.svelte";
-  import MeetingBar from "./lib/meeting/MeetingBar.svelte";
-  import MeetingStart from "./lib/meeting/MeetingStart.svelte";
+  import { setMeetingHost } from "./editor/meeting-host";
   import Unfinished from "./lib/meeting/Unfinished.svelte";
   import { clock as recordingClock } from "./lib/meeting/recorder";
   import { session as recording } from "./lib/meeting/session.svelte";
@@ -72,7 +71,37 @@
   /** The open Settings section, or null when Settings is closed. */
   let settingsAt = $state<Opening | null>(null);
   /** A newer Drusite, from the daily check on launch. */
-  let updateOut = $state<string | null>(null);
+  /** A newer Drusite, as the last automatic check found: the sidebar says so until it's taken. */
+  let update = $state<UpdateCheck | null>(foundUpdate());
+  /** The toast about it, once per version. */
+  let updateToast = $state(false);
+  /** Installing it from the toast: how far the download is. */
+  let updating = $state<{ downloaded: number; total: number | null } | null>(null);
+
+  async function checkUpdates(force: boolean) {
+    const c = await checkAutomatically(client, force);
+    update = c;
+    if (c?.update && !updateSkipped(c.update.version)) updateToast = true;
+  }
+
+  /** The toast's and the sidebar's action: install and restart (desktops), the file (Android and
+   *  other installs that can't update themselves), else the release. */
+  async function takeUpdate() {
+    const u = update?.update;
+    if (!update || !u) return;
+    if (update.install === "inApp") {
+      updating = { downloaded: 0, total: null };
+      localStorage.setItem("drusite.updates.installing", u.version);
+      try {
+        await client.installUpdate(u.version, updatePrefs.prereleases);
+      } catch (e) {
+        updating = null;
+        localStorage.removeItem("drusite.updates.installing");
+        show(e);
+      }
+    } else if (update.download) void openRelease(client, update.download.url);
+    else settingsAt = "about";
+  }
   $effect(() => setServerVersion(account.serverVersion));
   let showSearch = $state(false);
   let showTrash = $state(false);
@@ -352,6 +381,7 @@
 
   onMount(() => {
     const stop = client.subscribe((event) => {
+      if (event.type === "updateProgress" && updating) updating = { downloaded: event.downloaded, total: event.total };
       if (event.type === "pagesChanged") {
         pages = event.pages;
         // The open page can go away underneath: deleted on another device, or a new device's
@@ -395,16 +425,43 @@
       if (event.type === "trashChanged") setTrashed(event.pages);
     });
     setQueryHost({ client, open: (id) => select(id), pages: () => pages });
+    // A meeting's controls, at the end of its tab bar (editor/meeting-host.ts), loaded the first
+    // time a meeting shows.
+    setMeetingHost((target, tabs) => {
+      const page = current;
+      if (!page) return { update() {}, destroy() {} };
+      const props = $state({ client, page, tabs, onerror: show, onopen: (id: PageId) => select(id) });
+      let controls: ReturnType<typeof mount> | null = null;
+      let gone = false;
+      void import("./lib/meeting/MeetingControls.svelte").then(({ default: MeetingControls }) => {
+        if (!gone) controls = mount(MeetingControls, { target, props });
+      }, show);
+      meetingsShown.add(page);
+      return {
+        update: (t) => {
+          props.tabs = t;
+        },
+        destroy: () => {
+          gone = true;
+          meetingsShown.delete(page);
+          if (controls) void unmount(controls);
+        },
+      };
+    });
     void client.trash().then(setTrashed, () => {});
     setAttachmentClient(client);
     const stopLibrary = watchLibrary(client);
     // An icon picker's "Manage" opens Settings › Icons.
     const toSettings = (e: Event) => (settingsAt = (e as CustomEvent<Opening>).detail);
     window.addEventListener("drusite:settings", toSettings);
-    // The daily check for a newer Drusite, a little after launch so it never slows opening.
-    const later = setTimeout(() => {
-      void checkOnLaunch(client).then((c) => (updateOut = c?.update?.version ?? null));
-    }, 10_000);
+    // A newer Drusite: checked a little after it starts (so it never slows opening), every few
+    // hours while it's open, and when it's come back to after a while.
+    const later = setTimeout(() => void checkUpdates(true), 5_000);
+    const every = setInterval(() => void checkUpdates(true), EVERY_MS);
+    const back = () => {
+      if (document.visibilityState === "visible") void checkUpdates(false);
+    };
+    document.addEventListener("visibilitychange", back);
     (async () => {
       try {
         account = await client.accountStatus();
@@ -431,6 +488,9 @@
     })();
     return () => {
       clearTimeout(later);
+      clearInterval(every);
+      document.removeEventListener("visibilitychange", back);
+      setMeetingHost(null);
       stop();
       stopLibrary();
       window.removeEventListener("drusite:settings", toSettings);
@@ -709,6 +769,20 @@
     }
   }
 
+  /** Whether a page is a meeting: a row of the meetings database. */
+  function isMeeting(id: PageId): boolean {
+    return !!settings.meetingsParent && byId.get(id)?.parent === settings.meetingsParent;
+  }
+
+  /** Meetings whose controls are on screen (in their tab bar). */
+  const meetingsShown = new Set<PageId>();
+
+  /** Records into a meeting page that's open: its controls start it (and ask what they need). */
+  function recordInto(id: PageId) {
+    if (meetingsShown.has(id)) window.dispatchEvent(new CustomEvent("drusite:meeting-record", { detail: { page: id } }));
+    else newMeeting = { link: null };
+  }
+
   function pageActions(id: PageId): MenuItem[] {
     return [
       ...(outlineInMenu() ? [{ label: "Outline", icon: "table-of-contents", run: () => (showOutline = true) } as MenuItem] : []),
@@ -721,7 +795,9 @@
       { label: "Add a database inside", icon: "table", run: () => createDatabase(id, "empty") },
       { label: "Add a task board inside", icon: "square-kanban", run: () => createDatabase(id, "tasks") },
       { label: "Add a canvas inside", icon: "presentation", run: () => void createCanvas(id) },
-      { label: "Record a meeting", icon: "mic", run: () => (newMeeting = { link: null }) },
+      isMeeting(id)
+        ? { label: "Start transcribing", icon: "mic", run: () => recordInto(id) }
+        : { label: "Record a meeting", icon: "mic", run: () => (newMeeting = { link: null }) },
       ...templateAction(id),
       // Viewers don't get history: it shows text that was deleted, which they never saw.
       ...(currentWorkspace?.role === "viewer" ? [] : [{ label: "Version history", icon: "file-clock", run: () => (showHistory = id) } as MenuItem]),
@@ -961,6 +1037,11 @@
       {/each}
     </div>
     <div class="sidebar-foot">
+      {#if update?.update}
+        <button class="update-row" onclick={() => (settingsAt = "about")} aria-label="Drusite {update.update.version} is available: what's new">
+          <Icon name="download" size={14} /><span>Update available</span><span class="update-row-version">{update.update.version}</span>
+        </button>
+      {/if}
       <button
         class="account-button"
         aria-label="Account: {who ?? 'not signed in'}, {syncLabel}"
@@ -1096,9 +1177,6 @@
             {#if signedInHere}<button class="btn ghost small" onclick={() => (sharing = { anchor: phone() ? null : shareButton })}>Share</button>{/if}
           </p>
         {/if}
-        {#if info && settings.meetingsParent && info.parent === settings.meetingsParent}
-          {#key current}{#if current}<MeetingBar {client} page={current} onerror={show} />{/if}{/key}
-        {/if}
         {#key day ? DAY + day.date : current}
           {#if !day && info?.kind === "canvas"}
             <!-- The canvas is its own chunk, loaded the first time one opens. -->
@@ -1204,15 +1282,18 @@
   />
 {/if}
 {#if newMeeting}
-  <MeetingStart
-    {client}
-    onclose={() => (newMeeting = null)}
-    onsettings={() => ((newMeeting = null), (settingsAt = "ai"))}
-    onstarted={(id, t) => {
-      newMeeting?.link?.(id, t);
-      select(id);
-    }}
-  />
+  <!-- Loaded the first time a meeting is started from outside one. -->
+  {#await import("./lib/meeting/MeetingStart.svelte") then { default: MeetingStart }}
+    <MeetingStart
+      {client}
+      onclose={() => (newMeeting = null)}
+      onsettings={() => ((newMeeting = null), (settingsAt = "ai"))}
+      onstarted={(id, t) => {
+        newMeeting?.link?.(id, t);
+        select(id);
+      }}
+    />
+  {/await}
 {/if}
 {#if pageMenu && shown}
   <Menu anchor={pageMenu} label="Page actions" onclose={() => (pageMenu = null)} items={pageActions(shown)} />
@@ -1257,19 +1338,32 @@
     <NewWorkspace {client} onclose={() => (newWorkspace = false)} />
   {/await}
 {/if}
-{#if updateOut}
-  <div class="toast" role="status">
-    <Icon name="download" />
-    <span class="toast-text">Drusite {updateOut} is available</span>
-    <button class="toast-action" onclick={() => ((settingsAt = "about"), (updateOut = null))}>View</button>
-    <button
-      class="toast-action"
-      aria-label="Dismiss"
-      onclick={() => {
-        if (updateOut) skipUpdate(updateOut);
-        updateOut = null;
-      }}><Icon name="x" size={14} /></button
-    >
+{#if update?.update && (updateToast || updating)}
+  {@const u = update.update}
+  <div class="toast update-toast" role="status">
+    <Icon name={updating ? "loader-circle" : "download"} class={updating ? "spin" : undefined} />
+    <span class="toast-text">
+      {#if updating}
+        Downloading Drusite {u.version}{updating.total ? `… ${Math.round((updating.downloaded / updating.total) * 100)}%` : "…"}
+      {:else}
+        Drusite {u.version} is available
+      {/if}
+    </span>
+    {#if !updating}
+      <button class="toast-action" onclick={() => ((updateToast = false), void takeUpdate())}>
+        {update.install === "inApp" ? "Install and restart" : update.download ? "Download" : "View"}
+      </button>
+      <button class="toast-action" onclick={() => ((settingsAt = "about"), (updateToast = false))}>What's new</button>
+      <button
+        class="toast-action"
+        aria-label="Later"
+        title="Later"
+        onclick={() => {
+          skipUpdate(u.version);
+          updateToast = false;
+        }}><Icon name="x" size={14} /></button
+      >
+    {/if}
   </div>
 {/if}
 {#if lost}

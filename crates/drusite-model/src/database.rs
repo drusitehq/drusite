@@ -189,6 +189,9 @@ pub enum NumberFormat {
     ArgentinePeso,
     UruguayanPeso,
     SingaporeDollar,
+    /// Seconds, shown as a length of time: `45 s`, `42 min`, `1 h 05 min`. Drusite's own:
+    /// Notion has no such format, so it goes to Notion as a plain number.
+    Duration,
 }
 
 impl NumberFormat {
@@ -196,7 +199,7 @@ impl NumberFormat {
     pub const fn symbol(self) -> Option<&'static str> {
         use NumberFormat as F;
         Some(match self {
-            F::Number | F::NumberWithCommas | F::Percent => return None,
+            F::Number | F::NumberWithCommas | F::Percent | F::Duration => return None,
             F::Dollar => "$",
             F::CanadianDollar => "CA$",
             F::AustralianDollar => "A$",
@@ -251,6 +254,7 @@ impl NumberFormat {
             Self::Number => crate::database::js_number(n),
             Self::NumberWithCommas => group_thousands(n, None),
             Self::Percent => format!("{}%", trim_decimals(n * 100.0)),
+            Self::Duration => crate::meeting::duration_words(n),
             other => {
                 let symbol = other.symbol().unwrap_or("");
                 let body = group_thousands(n.abs(), Some(2));
@@ -263,7 +267,7 @@ impl NumberFormat {
         }
     }
 
-    pub const ALL: [Self; 39] = {
+    pub const ALL: [Self; 40] = {
         use NumberFormat as F;
         [
             F::Number,
@@ -305,11 +309,15 @@ impl NumberFormat {
             F::ArgentinePeso,
             F::UruguayanPeso,
             F::SingaporeDollar,
+            F::Duration,
         ]
     };
 
     /// The snake_case name Notion's API uses.
     pub fn api_name(self) -> String {
+        if self == Self::Duration {
+            return "number".to_owned();
+        }
         serde_json_name(self)
     }
 }
@@ -1009,6 +1017,8 @@ mod tests {
         assert_eq!(NumberFormat::Dollar.show(-1234.5), "-$1,234.50");
         assert_eq!(NumberFormat::Percent.show(0.256), "25.6%");
         assert_eq!(NumberFormat::Euro.show(3.0), "€3.00");
+        assert_eq!(NumberFormat::Duration.show(2520.0), "42 min");
+        assert_eq!(NumberFormat::Duration.api_name(), "number");
         assert_eq!(
             NumberFormat::NumberWithCommas.api_name(),
             "number_with_commas"

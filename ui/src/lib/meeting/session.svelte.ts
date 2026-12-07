@@ -1,20 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The meeting this window is recording, if any, and what happens after: the audio saved with the
-// meeting's page, then transcribed and summarised with the models chosen when it started. The
-// status the meeting's page shows comes from its row (so every device sees it); this only adds
-// the recording itself, which only this device has.
+// meeting's page, then transcribed with the model chosen. A summary is written only when the
+// person asks for it (`summarize`), from the transcript and the notes. The status the meeting's
+// page shows comes from its row (so every device sees it); this only adds the recording itself,
+// which only this device has.
 //
 // In the apps the platform records (see `NativeMeetingRecorder`), and the finished file goes to
 // the core by its path. In the browser, the browser records, and the bytes go over as base64.
 
 import type { CoreClient } from "../../core/client";
 import type { PageId } from "../../core/types";
+import { type Catalog, defaultRef, findModel, forUse } from "../ai/catalog";
 import { base64, BrowserRecorder, type MeetingRecorder, NativeMeetingRecorder, type Recording } from "./recorder";
 
 export interface Choice {
   transcription: string;
-  summaries: string;
+  /** The model a summary is written with, when asked for. */
+  summaries: string | null;
   language: string | null;
 }
 
@@ -38,27 +41,116 @@ interface Session {
 
 export const session = $state<Session>({ page: null, recorder: null, choice: null, tick: 0, problem: null });
 
+// ---- This device's choices for meetings, kept on the device ----
+
+const KEYS = {
+  transcription: "drusite.meetings.transcription",
+  summaries: "drusite.meetings.summaries",
+  language: "drusite.meetings.language",
+  computer: "drusite.meetings.computerSound",
+  consent: "drusite.meetings.consent",
+};
+
+function stored(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function store(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // Private browsing: the choice lasts as long as the window.
+  }
+}
+
+export const prefs = {
+  get consented(): boolean {
+    return stored(KEYS.consent) === "1";
+  },
+  consent(): void {
+    store(KEYS.consent, "1");
+  },
+  get computerSound(): boolean {
+    return stored(KEYS.computer) === "1";
+  },
+  set computerSound(on: boolean) {
+    store(KEYS.computer, on ? "1" : "0");
+  },
+  get language(): string {
+    return stored(KEYS.language) ?? "";
+  },
+  set language(l: string) {
+    store(KEYS.language, l || null);
+  },
+  set transcription(ref: string | null) {
+    store(KEYS.transcription, ref);
+  },
+  set summaries(ref: string | null) {
+    store(KEYS.summaries, ref);
+  },
+};
+
+/** The chat models a summary can be written with: those in the same place as `transcription`
+ *  when it's on this device (both run here), else any on the server or in the account. */
+export function summarisers(catalog: Catalog, transcription: string | null) {
+  const here = transcription?.startsWith("device:") ?? false;
+  return forUse(catalog.groups, "chat").filter((g) => (g.place === "device") === here);
+}
+
+/** The models this device uses for meetings: the ones chosen here, while they're still offered,
+ *  else the defaults. */
+export function savedChoice(catalog: Catalog): Choice {
+  const pick = (key: string, use: "transcription" | "chat", feature: "transcription" | "summaries") => {
+    const kept = stored(key);
+    const groups = forUse(catalog.groups, use);
+    return kept && findModel(groups, kept) ? kept : defaultRef(catalog, feature);
+  };
+  const transcription = pick(KEYS.transcription, "transcription", "transcription");
+  let summaries = pick(KEYS.summaries, "chat", "summaries");
+  const fits = summarisers(catalog, transcription);
+  if (!findModel(fits, summaries)) summaries = fits[0]?.models[0]?.ref ?? null;
+  return { transcription: transcription ?? "", summaries, language: prefs.language || null };
+}
+
+// ---- Recording ----
+
 let timer: ReturnType<typeof setInterval> | null = null;
 
+/** `Meeting, 7 Dec 2026, 14:05` and its local `YYYY-MM-DDTHH:MM`, for a meeting made now. */
+export function meetingTitle(now = new Date()): { title: string; at: string } {
+  const date = now.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  const time = now.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const at = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  return { title: `Meeting, ${date}, ${time}`, at };
+}
+
 /**
- * Starts recording, then makes the meeting's page with `makePage` (so a microphone that can't be
- * used leaves no empty meeting behind). Throws with words when the microphone can't be used.
- * `computerSound` mixes in what the computer plays, where the app can (desktops).
+ * Starts recording into a meeting's page: `target`, or the page `target()` makes once the
+ * microphone works (so a microphone that can't be used leaves no empty meeting behind). Throws
+ * with words when the microphone can't be used. `computerSound` mixes in what the computer plays,
+ * where the app can (desktops).
  */
 export async function startRecording(
   client: CoreClient,
+  target: PageId | (() => Promise<PageId>),
   meeting: { title: string; at: string },
-  makePage: () => Promise<PageId>,
   choice: Choice,
   computerSound = false,
 ): Promise<PageId> {
   if (session.recorder) throw new Error("A meeting is already being recorded. Stop it first.");
   const native = client.recorder;
   let recorder: MeetingRecorder;
+  const known = typeof target === "function" ? null : target;
   const meta = (page: PageId | null): string => JSON.stringify({ page, ...meeting, choice } satisfies RecordingMeta);
   if (native) {
     const r = new NativeMeetingRecorder(native, () => void stopRecording(client).catch(() => {}));
-    await r.start(computerSound, meta(null));
+    await r.start(computerSound, meta(known));
     recorder = r;
   } else {
     const r = new BrowserRecorder();
@@ -66,13 +158,16 @@ export async function startRecording(
     recorder = r;
   }
   let page: PageId;
-  try {
-    page = await makePage();
-  } catch (e) {
-    recorder.discard();
-    throw e;
+  if (known) page = known;
+  else {
+    try {
+      page = await (target as () => Promise<PageId>)();
+    } catch (e) {
+      recorder.discard();
+      throw e;
+    }
+    if (native) void native.note(meta(page)).catch(() => {});
   }
-  if (native) void native.note(meta(page)).catch(() => {});
   session.page = page;
   session.recorder = recorder;
   session.choice = choice;
@@ -106,17 +201,19 @@ export async function stopRecording(client: CoreClient): Promise<void> {
   await process(client, page, recording, choice);
 }
 
-/** Stops recording and throws it away. */
-export function discardRecording(client: CoreClient): void {
+/** Stops recording and throws it away. `was` is what the meeting said before (Transcribed, when
+ *  an earlier recording was), else nothing. */
+export function discardRecording(client: CoreClient, was: string | null = null): void {
   const page = session.page;
   session.recorder?.discard();
   finishSession();
-  if (page) void client.setMeetingStatus(page, null).catch(() => {});
+  if (page) void client.setMeetingStatus(page, was).catch(() => {});
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Saves a recording (or an uploaded file) with the meeting, then has it transcribed. */
+/** Saves a recording (or an uploaded file) with the meeting, at the end of its Transcript tab,
+ *  then has it transcribed under it. */
 export async function process(client: CoreClient, page: PageId, file: Recording | File, choice: Choice): Promise<void> {
   const name = file.name;
   const mime = (file instanceof File ? file.type : file.mime) || "audio/webm";
@@ -135,7 +232,24 @@ export async function process(client: CoreClient, page: PageId, file: Recording 
   }
 }
 
-/** Starts transcribing. A recording on its way to the server is waited for, for a while. */
+/** Waits, for a while, for the page or the recording to reach the server, then asks again. */
+async function untilSynced(here: boolean, ask: () => Promise<void>): Promise<void> {
+  for (let tries = 0; ; tries++) {
+    try {
+      await ask();
+      return;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      if (!here && /hasn't reached the server/.test(message) && tries < 90) {
+        await sleep(2000);
+        continue;
+      }
+      throw e;
+    }
+  }
+}
+
+/** Starts transcribing a recording. A recording on its way to the server is waited for. */
 export async function transcribe(
   client: CoreClient,
   page: PageId,
@@ -144,18 +258,13 @@ export async function transcribe(
 ): Promise<void> {
   const here = choice.transcription.startsWith("device:");
   if (!here) await client.setMeetingStatus(page, "Uploading the recording…");
-  for (let tries = 0; ; tries++) {
-    try {
-      await client.transcribeMeeting({ page, ...audio, ...choice });
-      return;
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      // Still syncing: the page or the file hasn't reached the server.
-      if (!here && /hasn't reached the server/.test(message) && tries < 90) {
-        await sleep(2000);
-        continue;
-      }
-      throw e;
-    }
-  }
+  await untilSynced(here, () =>
+    client.transcribeMeeting({ page, ...audio, transcription: choice.transcription, summaries: null, language: choice.language }),
+  );
+}
+
+/** Starts writing a meeting's summary from its transcript and notes, in place of the Summary
+ *  tab's. A page on its way to the server is waited for. */
+export async function summarize(client: CoreClient, page: PageId, summaries: string): Promise<void> {
+  await untilSynced(summaries.startsWith("device:"), () => client.summarizeMeeting(page, summaries));
 }

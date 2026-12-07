@@ -8,8 +8,12 @@
 //! picks up where it stopped.
 //!
 //! - `POST /api/v1/workspaces/{ws}/meetings/{page}/transcribe`
-//!   `{blob, name, mime, transcription, summaries, language}`: starts (or restarts) it.
-//! - `DELETE` the same: stops it.
+//!   `{blob, name, mime, transcription, summaries?, language}`: transcribes a recording (again),
+//!   its transcript going under it in the Transcript tab. With `summaries` (apps before 1.6.4),
+//!   it's summarised after.
+//! - `POST /api/v1/workspaces/{ws}/meetings/{page}/summarize` `{summaries}`: writes the Summary
+//!   tab from the meeting's transcript and notes, when the person asks.
+//! - `DELETE …/transcribe`: stops what runs for the meeting.
 //! - `GET /api/v1/workspaces/{ws}/meetings/{page}`: where the newest job is.
 //!
 //! Progress is written into the meeting's row (its Status column), so every device sees it as
@@ -27,10 +31,7 @@ use drusite_ai::meeting::{self, Line, MeetingError, Recording, Summary};
 use drusite_crdt::meeting as layout;
 use drusite_crdt::{Page, SettingValue, Workspace};
 use drusite_model::database::Value;
-use drusite_model::meeting::{
-    ATTENDEES_COLUMN, DURATION_COLUMN, STATUS_COLUMN, SealedLine, SealedNotes, TITLE_PREFIX,
-    duration_words,
-};
+use drusite_model::meeting::{DURATION_COLUMN, SealedLine, SealedNotes, TITLE_PREFIX};
 use drusite_model::{BlockKind, PageId, UserId, WorkspaceId};
 use serde::Deserialize;
 use serde_json::json;
@@ -57,7 +58,9 @@ struct Start {
     name: String,
     mime: String,
     transcription: String,
-    summaries: String,
+    /// Apps before 1.6.4: summarise after transcribing.
+    #[serde(default)]
+    summaries: Option<String>,
     #[serde(default)]
     language: Option<String>,
     /// In an end-to-end encrypted workspace, with the opt-in (docs/phase11.md §6): the readable
@@ -122,7 +125,11 @@ async fn start(
         crate::ask::opted::opted_in(&state, ws).await?;
     }
     let transcription = model(&body.transcription, "transcription")?;
-    let summaries = model(&body.summaries, "summary")?;
+    let summaries = body
+        .summaries
+        .as_deref()
+        .map(|s| model(s, "summary"))
+        .transpose()?;
     let language = body
         .language
         .map(|l| l.trim().to_ascii_lowercase())
@@ -130,9 +137,10 @@ async fn start(
         .filter(|l| l.len() <= 8 && l.chars().all(|c| c.is_ascii_alphabetic() || c == '-'));
     let mut tx = state.db().as_user(auth.user).await?;
     for (r, feature) in [
-        (&transcription, Feature::Transcription),
-        (&summaries, Feature::Summaries),
+        (Some(&transcription), Feature::Transcription),
+        (summaries.as_ref(), Feature::Summaries),
     ] {
+        let Some(r) = r else { continue };
         if let Err(e) = ai::resolve(&state, &mut tx, auth.user, r, feature).await? {
             return Err(unusable(r, &e, feature));
         }
@@ -173,19 +181,22 @@ async fn start(
             "The recording hasn't reached the server yet. Try again once it's uploaded.".into(),
         ));
     }
-    // A newer request replaces what was running for this page.
+    // A newer request for the same recording replaces the one running for it.
     sqlx::query(
         "UPDATE meeting_jobs SET state = 'cancelled', updated_at = now()
-         WHERE page_id = $1 AND state IN ('queued', 'running')",
+         WHERE page_id = $1 AND kind = 'transcribe' AND blob = $2
+           AND state IN ('queued', 'running')",
     )
     .bind(page)
+    .bind(blob.as_str())
     .execute(&mut *tx)
     .await?;
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO meeting_jobs (id, workspace_id, user_id, page_id, blob, name, mime,
-             transcription, summaries, language, sealed, readable, notes, instructions)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+             transcription, summaries, language, sealed, readable, notes, instructions,
+             kind, then_summarize)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'transcribe', $15)",
     )
     .bind(id)
     .bind(ws)
@@ -195,12 +206,18 @@ async fn start(
     .bind(body.name.chars().take(200).collect::<String>())
     .bind(body.mime.chars().take(100).collect::<String>())
     .bind(transcription.to_string())
-    .bind(summaries.to_string())
+    .bind(
+        summaries
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
+    )
     .bind(language)
     .bind(encrypted)
     .bind(readable.as_ref().map(|r| r.as_str().to_owned()))
     .bind(body.notes.filter(|_| encrypted))
     .bind(body.instructions.filter(|_| encrypted))
+    .bind(summaries.is_some())
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -211,6 +228,97 @@ async fn start(
     }
     Ok((StatusCode::ACCEPTED, Json(json!({ "job": id }))))
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Summarize {
+    summaries: String,
+    /// In an end-to-end encrypted workspace, with the opt-in: what the device read from the
+    /// page, which the server can't.
+    #[serde(default)]
+    transcript: Option<String>,
+    #[serde(default)]
+    notes: Option<String>,
+    #[serde(default)]
+    instructions: Option<String>,
+}
+
+/// `POST …/meetings/{page}/summarize`: a summary from the meeting's transcript and notes.
+async fn summarize(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Path((ws, page)): Path<(Uuid, Uuid)>,
+    Json(body): Json<Summarize>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AskError> {
+    writer(&state, &auth, ws).await?;
+    let encrypted = crate::access::is_encrypted(&state, ws)
+        .await
+        .map_err(|_| AskError::NotFound)?;
+    if encrypted {
+        crate::ask::opted::opted_in(&state, ws).await?;
+    }
+    let summaries = model(&body.summaries, "summary")?;
+    let mut tx = state.db().as_user(auth.user).await?;
+    if let Err(e) = ai::resolve(&state, &mut tx, auth.user, &summaries, Feature::Summaries).await? {
+        return Err(unusable(&summaries, &e, Feature::Summaries));
+    }
+    if encrypted {
+        let empty = |s: &Option<String>| s.as_deref().is_none_or(|t| t.trim().is_empty());
+        if empty(&body.transcript) && empty(&body.notes) {
+            return Err(AskError::Invalid(NOTHING_TO_SUMMARIZE.into()));
+        }
+    } else {
+        let doc = store::load(&state, &mut tx, page).await?;
+        let Some(doc) = doc.filter(|d| d.workspace == ws && d.kind == "page") else {
+            return Err(AskError::Unavailable(
+                "not_synced",
+                "The meeting's page hasn't reached the server yet. Try again in a moment.".into(),
+            ));
+        };
+        let p = Page::load_all(&doc.parts()).map_err(|e| AskError::Internal(e.into()))?;
+        let words =
+            layout::transcript(&p).unwrap_or_default() + &layout::notes(&p).unwrap_or_default();
+        if words.trim().is_empty() {
+            return Err(AskError::Invalid(NOTHING_TO_SUMMARIZE.into()));
+        }
+    }
+    sqlx::query(
+        "UPDATE meeting_jobs SET state = 'cancelled', updated_at = now()
+         WHERE page_id = $1 AND kind = 'summarize' AND state IN ('queued', 'running')",
+    )
+    .bind(page)
+    .execute(&mut *tx)
+    .await?;
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO meeting_jobs (id, workspace_id, user_id, page_id, blob, name, mime,
+             transcription, summaries, sealed, notes, instructions, transcript, kind,
+             then_summarize)
+         VALUES ($1, $2, $3, $4, '', '', '', '', $5, $6, $7, $8, $9, 'summarize', false)",
+    )
+    .bind(id)
+    .bind(ws)
+    .bind(auth.user.as_uuid())
+    .bind(page)
+    .bind(summaries.to_string())
+    .bind(encrypted)
+    .bind(body.notes.filter(|_| encrypted))
+    .bind(body.instructions.filter(|_| encrypted))
+    .bind(body.transcript.filter(|_| encrypted))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    if encrypted {
+        let _ = set_progress(&state, id, "Summarizing…").await;
+    } else {
+        let _ = set_status(&state, auth.user, ws, page, "Summarizing…").await;
+    }
+    Ok((StatusCode::ACCEPTED, Json(json!({ "job": id }))))
+}
+
+/// Said when a meeting has neither a transcript nor notes.
+pub const NOTHING_TO_SUMMARIZE: &str =
+    "There's nothing to summarize yet: transcribe a recording or write some notes first.";
 
 async fn cancel(
     State(state): State<AppState>,
@@ -233,7 +341,7 @@ async fn cancel(
         .await
         .unwrap_or(false);
     if stopped > 0 && !encrypted {
-        let _ = set_status(&state, auth.user, ws, page, "Stopped").await;
+        settle(&state, auth.user, ws, page).await;
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -265,6 +373,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/workspaces/{ws}/meetings/{page}/transcribe",
             post(start).delete(cancel),
+        )
+        .route(
+            "/api/v1/workspaces/{ws}/meetings/{page}/summarize",
+            post(summarize),
         )
         .route("/api/v1/workspaces/{ws}/meetings/{page}", get(status))
         .route("/api/v1/workspaces/{ws}/meetings", get(sealed_jobs))
@@ -438,7 +550,7 @@ async fn seal_result(state: &AppState, job: &Job, notes: &SealedNotes) -> anyhow
     .map_err(|e| anyhow::anyhow!("{e}"))?;
     sqlx::query(
         "UPDATE meeting_jobs SET result_version = $2, result_key = $3, result = $4,
-             notes = NULL, instructions = NULL, updated_at = now()
+             notes = NULL, instructions = NULL, transcript = NULL, updated_at = now()
          WHERE id = $1",
     )
     .bind(job.id)
@@ -464,7 +576,7 @@ async fn forget_readable(state: &AppState, job: &Job) {
     }
     if let Ok(mut tx) = state.db().as_system().await {
         let _ = sqlx::query(
-            "UPDATE meeting_jobs SET readable = NULL, notes = NULL, instructions = NULL
+            "UPDATE meeting_jobs SET readable = NULL, notes = NULL, instructions = NULL, transcript = NULL
              WHERE id = $1",
         )
         .bind(job.id)
@@ -538,8 +650,8 @@ async fn edit_page(
     Ok(())
 }
 
-/// Writes where the meeting is up to into its row's Status. A page that isn't a row of the
-/// meetings database has no Status, and that's fine.
+/// Writes where the meeting is up to into its row's Status and its page's progress. A page
+/// that isn't a row of the meetings database has no Status, and that's fine.
 async fn set_status(
     state: &AppState,
     user: UserId,
@@ -550,9 +662,7 @@ async fn set_status(
     let id = PageId::from_uuid(page);
     let text = text.to_owned();
     let result = edit_workspace(state, user, ws, move |w| {
-        if w.database_of(id).is_some() {
-            w.set_value(id, STATUS_COLUMN, Some(&Value::Text(text)))?;
-        }
+        layout::set_progress(w, id, Some(&text))?;
         Ok(())
     })
     .await;
@@ -560,6 +670,31 @@ async fn set_status(
         tracing::warn!(error = format!("{error:#}"), "writing a meeting's status");
     }
     result
+}
+
+/// After a stop: the status the page's contents say (Done with a summary, Transcribed with a
+/// transcript, else Not started).
+async fn settle(state: &AppState, user: UserId, ws: Uuid, page: Uuid) {
+    let found = async {
+        let mut tx = state.db().as_user(user).await?;
+        let doc = store::load(state, &mut tx, page).await?;
+        tx.commit().await?;
+        let Some(doc) = doc else {
+            return anyhow::Ok(None);
+        };
+        let p = Page::load_all(&doc.parts())?;
+        Ok(Some(if layout::has_summary(&p)? {
+            "Done"
+        } else if !layout::transcript(&p)?.is_empty() {
+            "Transcribed"
+        } else {
+            "Stopped"
+        }))
+    }
+    .await;
+    if let Ok(Some(words)) = found {
+        let _ = set_status(state, user, ws, page, words).await;
+    }
 }
 
 // ---- The worker ----
@@ -576,6 +711,10 @@ struct Job {
     transcription: String,
     summaries: String,
     language: Option<String>,
+    /// `transcribe` or `summarize`.
+    kind: String,
+    /// A transcribe job that summarises after (apps before 1.6.4).
+    then_summarize: bool,
     /// In an end-to-end encrypted workspace: what the device sent for it.
     sealed: Option<SealedJob>,
 }
@@ -585,56 +724,47 @@ struct SealedJob {
     readable: String,
     notes: String,
     instructions: Option<String>,
+    /// A summarize job's transcript.
+    transcript: String,
 }
 
-type JobRow = (
-    Uuid,
-    Uuid,
-    Uuid,
-    Uuid,
-    String,
-    String,
-    String,
-    String,
-    String,
-    Option<String>,
-    bool,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-);
+#[derive(sqlx::FromRow)]
+struct JobRow {
+    id: Uuid,
+    workspace_id: Uuid,
+    user_id: Uuid,
+    page_id: Uuid,
+    blob: String,
+    name: String,
+    mime: String,
+    transcription: String,
+    summaries: String,
+    language: Option<String>,
+    sealed: bool,
+    readable: Option<String>,
+    notes: Option<String>,
+    instructions: Option<String>,
+    kind: String,
+    then_summarize: bool,
+    transcript: Option<String>,
+}
 
 /// Takes the oldest waiting job, or one a node dropped.
 async fn claim(state: &AppState) -> anyhow::Result<Option<Job>> {
     let mut tx = state.db().as_system().await?;
     let row: Option<JobRow> = sqlx::query_as(
         "SELECT id, workspace_id, user_id, page_id, blob, name, mime, transcription, summaries,
-             language, sealed, readable, notes, instructions
+             language, sealed, readable, notes, instructions, kind, then_summarize, transcript
          FROM meeting_jobs
          WHERE state = 'queued' OR (state = 'running' AND locked_until < now())
          ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED",
     )
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((
-        id,
-        ws,
-        user,
-        page,
-        blob,
-        name,
-        mime,
-        transcription,
-        summaries,
-        language,
-        sealed,
-        readable,
-        notes,
-        instructions,
-    )) = row
-    else {
+    let Some(row) = row else {
         return Ok(None);
     };
+    let id = row.id;
     sqlx::query(
         "UPDATE meeting_jobs SET state = 'running', updated_at = now(),
              locked_until = now() + make_interval(mins => $2)
@@ -647,19 +777,22 @@ async fn claim(state: &AppState) -> anyhow::Result<Option<Job>> {
     tx.commit().await?;
     Ok(Some(Job {
         id,
-        ws,
-        user: UserId::from_uuid(user),
-        page,
-        blob,
-        name,
-        mime,
-        transcription,
-        summaries,
-        language,
-        sealed: sealed.then(|| SealedJob {
-            readable: readable.unwrap_or_default(),
-            notes: notes.unwrap_or_default(),
-            instructions,
+        ws: row.workspace_id,
+        user: UserId::from_uuid(row.user_id),
+        page: row.page_id,
+        blob: row.blob,
+        name: row.name,
+        mime: row.mime,
+        transcription: row.transcription,
+        summaries: row.summaries,
+        language: row.language,
+        kind: row.kind,
+        then_summarize: row.then_summarize,
+        sealed: row.sealed.then(|| SealedJob {
+            readable: row.readable.unwrap_or_default(),
+            notes: row.notes.unwrap_or_default(),
+            instructions: row.instructions,
+            transcript: row.transcript.unwrap_or_default(),
         }),
     }))
 }
@@ -801,38 +934,9 @@ fn failure(e: &MeetingError) -> String {
     format!("Failed: {text}")
 }
 
-/// What the meeting's page gets, from the transcript and summary.
-fn content(
-    lines: &[Line],
-    summary: Option<&Summary>,
-    message: Option<String>,
-    footer: String,
-) -> layout::Content {
-    layout::Content {
-        summary: summary
-            .map(|s| layout::Summary {
-                paragraphs: s.paragraphs.clone(),
-                decisions: s.decisions.clone(),
-                actions: s.actions.clone(),
-            })
-            .unwrap_or_default(),
-        transcript: lines
-            .iter()
-            .map(|l| layout::Line {
-                at: l.at,
-                speaker: l.speaker.clone(),
-                text: l.text.clone(),
-            })
-            .collect(),
-        footer: Some(footer),
-        message,
-    }
-}
-
 /// The words said when nothing was heard.
-pub const NOTHING_HEARD: &str = "No speech was heard in the recording. Check that the right \
-     microphone is chosen and not muted, then record again. The recording is kept in the \
-     Transcript tab.";
+pub const NOTHING_HEARD: &str = "No speech was heard in this recording. Check that the right microphone is \
+     chosen and not muted, then record again.";
 
 async fn resolved(
     state: &AppState,
@@ -858,10 +962,13 @@ async fn resolved(
     })
 }
 
-/// Runs one job to the end: transcribed, summarised and written into the page.
+/// Runs one job to the end: a recording transcribed (and summarised after, for apps before
+/// 1.6.4), or a meeting summarised; written into the page.
 async fn run(state: &AppState, job: &Job) -> Result<(), String> {
+    if job.kind == "summarize" {
+        return run_summary(state, job, None, None).await;
+    }
     let transcriber = resolved(state, job, &job.transcription, Feature::Transcription).await?;
-    let summariser = resolved(state, job, &job.summaries, Feature::Summaries).await?;
     let audio = match &job.sealed {
         Some(sealed) => {
             let address = crate::storage::BlobId::parse(&sealed.readable)
@@ -944,73 +1051,104 @@ async fn run(state: &AppState, job: &Job) -> Result<(), String> {
             return Err(failure(&e));
         }
     };
-
-    let footer = format!(
-        "Transcribed by {} · Summarised by {}",
-        transcriber.name, summariser.name
-    );
-    let (summary, message) = if transcribed.silent || transcribed.lines.is_empty() {
-        (None, Some(NOTHING_HEARD.to_owned()))
-    } else {
-        progress(state, job, "Summarising…").await;
-        let (notes, extra) = match &job.sealed {
-            Some(sealed) => (sealed.notes.clone(), sealed.instructions.clone()),
-            None => (
-                page_notes(state, job).await.unwrap_or_default(),
-                instructions(state, job).await,
-            ),
-        };
-        let text = meeting::as_text(&transcribed.lines);
-        let call = audit_begin(state, job, "summary", &summariser, 1, text.len()).await;
-        let summary = tokio::select! {
-            r = meeting::summarise(&summariser.provider, &summariser.model, summariser.max_tokens, &text, &notes, extra.as_deref()) => r,
-            () = stopped(state, job.id) => return Err("stopped".to_owned()),
-        };
-        match summary {
-            Ok(s) => {
-                audit_finish(state, call, "ok").await;
-                (Some(s), None)
-            }
-            Err(e) => {
-                audit_finish(state, call, audit::outcome_of(&e)).await;
-                // The transcript is still worth having: it goes in, and the status says why
-                // there's no summary.
-                let filled = content(&transcribed.lines, None, None, footer.clone());
-                let why = format!("Failed: the summary model failed: {e}");
-                let _ = deliver(state, job, &filled, None, transcribed.seconds, Some(&why)).await;
-                return Err(why);
-            }
-        }
+    let silent = transcribed.silent || transcribed.lines.is_empty();
+    let transcript = layout::Transcript {
+        lines: transcribed
+            .lines
+            .iter()
+            .map(|l| layout::Line {
+                at: l.at,
+                speaker: l.speaker.clone(),
+                text: l.text.clone(),
+            })
+            .collect(),
+        footer: Some(format!("Transcribed by {}", transcriber.name)),
+        message: silent.then(|| NOTHING_HEARD.to_owned()),
     };
-    let filled = content(&transcribed.lines, summary.as_ref(), message, footer);
-    deliver(
-        state,
-        job,
-        &filled,
-        summary.as_ref(),
-        transcribed.seconds,
-        None,
-    )
-    .await
-    .map_err(|e| format!("Failed: the notes couldn't be saved: {e}"))?;
+    // A sealed job for an app before 1.6.4 has one result, transcript and summary together.
+    let together = job.sealed.is_some() && job.then_summarize && !silent;
+    if !together {
+        deliver_transcript(state, job, &transcript, transcribed.seconds)
+            .await
+            .map_err(|e| format!("Failed: the transcript couldn't be saved: {e}"))?;
+    }
+    if job.then_summarize && !silent {
+        let text = meeting::as_text(&transcribed.lines);
+        let with = together.then_some((transcript, transcribed.seconds));
+        return run_summary(state, job, Some(text), with).await;
+    }
     Ok(())
 }
 
-/// What the job made: into the page, or for a sealed job, sealed for the person's device.
-async fn deliver(
+/// Summarises a meeting from its transcript (the one just made, else the page's) and notes.
+/// `with` is a transcript to deliver together with the summary.
+async fn run_summary(
     state: &AppState,
     job: &Job,
-    filled: &layout::Content,
-    summary: Option<&Summary>,
+    just: Option<String>,
+    with: Option<(layout::Transcript, f64)>,
+) -> Result<(), String> {
+    let summariser = resolved(state, job, &job.summaries, Feature::Summaries).await?;
+    progress(state, job, "Summarizing…").await;
+    let (transcript, notes, extra) = match &job.sealed {
+        Some(sealed) => (
+            just.unwrap_or_else(|| sealed.transcript.clone()),
+            sealed.notes.clone(),
+            sealed.instructions.clone(),
+        ),
+        None => {
+            let page = page_now(state, job).await.map_err(|e| e.to_string())?;
+            (
+                just.unwrap_or_else(|| layout::transcript(&page).unwrap_or_default()),
+                layout::notes(&page).unwrap_or_default(),
+                instructions(state, job).await,
+            )
+        }
+    };
+    if transcript.trim().is_empty() && notes.trim().is_empty() {
+        return Err(format!("Failed: {NOTHING_TO_SUMMARIZE}"));
+    }
+    let size = transcript.len() + notes.len();
+    let call = audit_begin(state, job, "summary", &summariser, 1, size).await;
+    let summary = tokio::select! {
+        r = meeting::summarise(&summariser.provider, &summariser.model, summariser.max_tokens, &transcript, &notes, extra.as_deref()) => r,
+        () = stopped(state, job.id) => return Err("stopped".to_owned()),
+    };
+    let summary = match summary {
+        Ok(s) => {
+            audit_finish(state, call, "ok").await;
+            s
+        }
+        Err(e) => {
+            audit_finish(state, call, audit::outcome_of(&e)).await;
+            return Err(format!("Failed: the summary model failed: {e}"));
+        }
+    };
+    deliver_summary(
+        state,
+        job,
+        &summary,
+        format!("Summarized by {}", summariser.name),
+        with,
+    )
+    .await
+    .map_err(|e| format!("Failed: the summary couldn't be saved: {e}"))
+}
+
+/// A recording's transcript: into the page, or for a sealed job, sealed for the person's
+/// device.
+async fn deliver_transcript(
+    state: &AppState,
+    job: &Job,
+    t: &layout::Transcript,
     seconds: f64,
-    failed: Option<&str>,
 ) -> anyhow::Result<()> {
     if job.sealed.is_none() {
-        return write_page(state, job, filled, summary, seconds).await;
+        return write_transcript(state, job, t, seconds).await;
     }
     let notes = SealedNotes {
-        transcript: filled
-            .transcript
+        transcript: t
+            .lines
             .iter()
             .map(|l| SealedLine {
                 at: l.at,
@@ -1018,26 +1156,70 @@ async fn deliver(
                 text: l.text.clone(),
             })
             .collect(),
-        paragraphs: filled.summary.paragraphs.clone(),
-        decisions: filled.summary.decisions.clone(),
-        actions: filled.summary.actions.clone(),
-        footer: filled.footer.clone(),
-        message: filled.message.clone(),
-        title: summary.and_then(|s| s.title.clone()),
-        attendees: summary.map(|s| s.attendees.clone()).unwrap_or_default(),
+        footer: t.footer.clone(),
+        message: t.message.clone(),
         seconds,
-        failed: failed.map(str::to_owned),
+        part: Some("transcript".into()),
+        blob: Some(job.blob.clone()),
+        ..SealedNotes::default()
     };
     seal_result(state, job, &notes).await
 }
 
-async fn page_notes(state: &AppState, job: &Job) -> anyhow::Result<String> {
+/// A summary: into the page, or for a sealed job, sealed for the person's device.
+async fn deliver_summary(
+    state: &AppState,
+    job: &Job,
+    summary: &Summary,
+    footer: String,
+    with: Option<(layout::Transcript, f64)>,
+) -> anyhow::Result<()> {
+    if job.sealed.is_none() {
+        return write_summary(state, job, summary, footer).await;
+    }
+    if let Some((t, seconds)) = with {
+        // Both at once, as apps before 1.6.4 read it.
+        let notes = SealedNotes {
+            transcript: t
+                .lines
+                .iter()
+                .map(|l| SealedLine {
+                    at: l.at,
+                    speaker: l.speaker.clone(),
+                    text: l.text.clone(),
+                })
+                .collect(),
+            paragraphs: summary.paragraphs.clone(),
+            decisions: summary.decisions.clone(),
+            actions: summary.actions.clone(),
+            footer: Some(format!("{} · {footer}", t.footer.unwrap_or_default())),
+            title: summary.title.clone(),
+            attendees: summary.attendees.clone(),
+            seconds,
+            ..SealedNotes::default()
+        };
+        return seal_result(state, job, &notes).await;
+    }
+    let notes = SealedNotes {
+        paragraphs: summary.paragraphs.clone(),
+        decisions: summary.decisions.clone(),
+        actions: summary.actions.clone(),
+        footer: Some(footer),
+        title: summary.title.clone(),
+        attendees: summary.attendees.clone(),
+        part: Some("summary".into()),
+        ..SealedNotes::default()
+    };
+    seal_result(state, job, &notes).await
+}
+
+async fn page_now(state: &AppState, job: &Job) -> anyhow::Result<Page> {
     let mut tx = state.db().as_user(job.user).await?;
     let doc = store::load(state, &mut tx, job.page)
         .await?
         .ok_or_else(|| anyhow::anyhow!("no page"))?;
     tx.commit().await?;
-    Ok(layout::notes(&Page::load_all(&doc.parts())?)?)
+    Ok(Page::load_all(&doc.parts())?)
 }
 
 async fn instructions(state: &AppState, job: &Job) -> Option<String> {
@@ -1055,42 +1237,79 @@ async fn instructions(state: &AppState, job: &Job) -> Option<String> {
         })
 }
 
-/// Fills the page's tabs, and the row's title (unless renamed), attendees, duration and status.
-async fn write_page(
+/// Puts a recording's transcript under it, and counts it in the Duration the first time; the
+/// Status says Transcribed (Done, when there's a summary already, or one comes after).
+async fn write_transcript(
     state: &AppState,
     job: &Job,
-    filled: &layout::Content,
-    summary: Option<&Summary>,
+    t: &layout::Transcript,
     seconds: f64,
 ) -> anyhow::Result<()> {
-    let filled = filled.clone();
+    let before = page_now(state, job).await?;
+    let again = layout::transcribed(&before, &job.blob)?;
+    let summarised = layout::has_summary(&before)?;
+    let t = t.clone();
+    let blob = job.blob.clone();
     edit_page(state, job.user, job.ws, job.page, move |p| {
-        layout::fill(p, &filled)?;
+        layout::fill_transcript(p, &blob, &t)?;
         Ok(())
     })
     .await?;
     let id = PageId::from_uuid(job.page);
-    let title = summary.and_then(|s| s.title.clone());
-    let attendees = summary.map(|s| s.attendees.join(", ")).unwrap_or_default();
+    let words = if summarised && !job.then_summarize {
+        "Done"
+    } else {
+        "Transcribed"
+    };
     edit_workspace(state, job.user, job.ws, move |w| {
-        if let Some(t) = title
+        if !again {
+            let so_far = w
+                .database_of(id)
+                .and_then(|db| w.schema(db).ok())
+                .and_then(|s| w.row(id, &s).ok())
+                .and_then(|mut r| r.values.remove(DURATION_COLUMN))
+                .and_then(|v| match v {
+                    Value::Number(n) => Some(n),
+                    _ => None,
+                })
+                .unwrap_or(0.0);
+            layout::set_duration(w, id, so_far + seconds)?;
+        }
+        layout::set_progress(w, id, Some(words))?;
+        Ok(())
+    })
+    .await
+}
+
+/// Puts a summary in the Summary tab, the title (unless renamed) and the attendees (when there
+/// are none) from it; the Status says Done.
+async fn write_summary(
+    state: &AppState,
+    job: &Job,
+    summary: &Summary,
+    footer: String,
+) -> anyhow::Result<()> {
+    let s = layout::Summary {
+        paragraphs: summary.paragraphs.clone(),
+        decisions: summary.decisions.clone(),
+        actions: summary.actions.clone(),
+    };
+    edit_page(state, job.user, job.ws, job.page, move |p| {
+        layout::fill_summary(p, &s, Some(footer), None)?;
+        Ok(())
+    })
+    .await?;
+    let id = PageId::from_uuid(job.page);
+    let title = summary.title.clone();
+    let heard = summary.attendees.clone();
+    edit_workspace(state, job.user, job.ws, move |w| {
+        if let Some(t) = title.filter(|t| !t.trim().is_empty())
             && w.title(id)?.starts_with(TITLE_PREFIX)
         {
-            w.set_title(id, &t)?;
+            w.set_title(id, t.trim())?;
         }
-        if w.database_of(id).is_some() {
-            if !attendees.is_empty() {
-                w.set_value(id, ATTENDEES_COLUMN, Some(&Value::Text(attendees)))?;
-            }
-            if seconds > 0.0 {
-                w.set_value(
-                    id,
-                    DURATION_COLUMN,
-                    Some(&Value::Text(duration_words(seconds))),
-                )?;
-            }
-            w.set_value(id, STATUS_COLUMN, Some(&Value::Text("Done".to_owned())))?;
-        }
+        layout::heard_attendees(w, id, &heard)?;
+        layout::set_progress(w, id, Some("Done"))?;
         Ok(())
     })
     .await
@@ -1144,6 +1363,12 @@ pub fn spawn_worker(state: AppState) -> tokio::task::JoinHandle<()> {
                         Ok(()) => finish_job(&state, job.id, "done", None).await,
                         Err(e) if e == "stopped" => {}
                         Err(e) => {
+                            // The Status reads "Failed" from the words.
+                            let e = if e.starts_with("Failed") {
+                                e
+                            } else {
+                                format!("Failed: {e}")
+                            };
                             progress(&state, &job, &e).await;
                             finish_job(&state, job.id, "failed", Some(&e)).await;
                         }

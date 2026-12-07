@@ -11,6 +11,7 @@
   import type { Cell, DateValue, PageId, Person, PropertyDef, RowView, Schema, SelectOption, Value } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import Popover from "../ui/Popover.svelte";
+  import PeopleList from "./PeopleList.svelte";
   import { COLORS, cellOf, editText, parseTyped, shortId } from "./util";
 
   let {
@@ -41,7 +42,7 @@
   // svelte-ignore state_referenced_locally
   const kind = prop.kind;
   // svelte-ignore state_referenced_locally
-  let text = $state(kind.type === "title" ? row.title : editText(cell));
+  let text = $state(kind.type === "title" ? row.title : editText(cell, kind));
   let query = $state("");
   let saving = false;
 
@@ -142,25 +143,7 @@
   }
 
   // ---- People ----
-  let personName = $state("");
   const current = $derived(cell?.value?.type === "people" ? cell.value.value : []);
-  const candidates = $derived(
-    people.filter((p) => !current.some((c) => c.id === p.id) && p.name.toLowerCase().includes(personName.trim().toLowerCase())),
-  );
-  async function addPerson(p: Person) {
-    personName = "";
-    await set({ type: "people", value: [...current, p] });
-  }
-  async function removePerson(p: Person) {
-    const rest = current.filter((c) => c.id !== p.id);
-    await set(rest.length ? { type: "people", value: rest } : null);
-  }
-  function newPerson() {
-    const name = personName.trim();
-    if (!name) return;
-    const email = name.includes("@") ? name : null;
-    void addPerson({ id: email ?? name, name: email ? email.split("@")[0]! : name, email });
-  }
 
   // ---- Relations ----
   let targets = $state<{ id: PageId; title: string }[]>([]);
@@ -209,7 +192,7 @@
   }
 </script>
 
-<Popover {anchor} label="Edit {prop.name}" onclose={kind.type === "date" ? () => void saveDate().then(onclose) : onclose} width={kind.type === "relation" ? 320 : 280}>
+<Popover {anchor} label="Edit {prop.name}" onclose={kind.type === "date" ? () => void saveDate().then(onclose) : onclose} width={kind.type === "relation" ? 320 : kind.type === "people" ? 340 : 280}>
   {#if kind.type === "title" || kind.type === "text"}
     <textarea class="input cell-input" rows="3" bind:value={text} onkeydown={textKey} onblur={commitText}></textarea>
   {:else if kind.type === "number" || kind.type === "url" || kind.type === "email" || kind.type === "phone"}
@@ -248,35 +231,7 @@
       </div>
     </div>
   {:else if kind.type === "people"}
-    <div class="chips wrap picked">
-      {#each current as p (p.id)}
-        <span class="person"
-          ><span class="person-avatar" aria-hidden="true">{(p.name || "?")[0]!.toUpperCase()}</span>{p.name}<button
-            class="chip-x"
-            aria-label="Remove {p.name}"
-            onclick={() => removePerson(p)}><Icon name="x" size={12} /></button
-          ></span
-        >
-      {/each}
-    </div>
-    <input
-      class="input cell-input"
-      placeholder="Name or email…"
-      bind:value={personName}
-      onkeydown={(e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          if (candidates[0]) void addPerson(candidates[0]);
-          else newPerson();
-        }
-      }}
-    />
-    <div class="option-list">
-      {#each candidates as p (p.id)}
-        <button class="option-row" onclick={() => addPerson(p)}><span class="person-avatar" aria-hidden="true">{(p.name || "?")[0]!.toUpperCase()}</span>{p.name}</button>
-      {/each}
-      {#if personName.trim() && !candidates.length}<button class="option-row create" onclick={newPerson}>Add “{personName.trim()}”</button>{/if}
-    </div>
+    <PeopleList name={prop.name} {current} {people} onset={(list) => void set(list.length ? { type: "people", value: list } : null)} />
   {:else if kind.type === "relation"}
     <input class="input cell-input" placeholder="Search for a page…" bind:value={query} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
     <div class="option-list" role="listbox" aria-label="Pages" aria-multiselectable={!kind.single}>

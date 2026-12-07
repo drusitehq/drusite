@@ -1695,7 +1695,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -2131,7 +2131,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-ai"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2151,7 +2151,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-app"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "drusite-audio",
  "drusite-core",
@@ -2172,7 +2172,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-audio"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "symphonia",
  "symphonia-opus",
@@ -2182,7 +2182,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-core"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2235,7 +2235,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-crdt"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "drusite-model",
  "fastrand",
@@ -2249,7 +2249,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-db"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "drusite-crdt",
  "drusite-formula",
@@ -2262,7 +2262,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-dpop"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
@@ -2276,7 +2276,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-e2ee"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "aead-stream",
  "bip39",
@@ -2298,7 +2298,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-formula"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "drusite-model",
  "proptest",
@@ -2310,7 +2310,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-markdown"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "drusite-model",
  "proptest",
@@ -2321,7 +2321,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-mcp"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "base64 0.23.1",
  "drusite-crdt",
@@ -2342,7 +2342,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-model"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "blake3",
  "serde",
@@ -2356,7 +2356,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-proto"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "prost",
  "ruzstd",
@@ -2366,7 +2366,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-server"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2439,7 +2439,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-wasm"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "base64 0.23.1",
  "drusite-core",
@@ -7748,9 +7748,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "foldhash",
  "indexmap 2.14.2",
@@ -9244,7 +9244,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-drusite"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "base64 0.23.1",
  "cpal",
@@ -11364,7 +11364,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "1.6.3"
+version = "1.6.4"
 dependencies = [
  "anyhow",
  "drusite-core",

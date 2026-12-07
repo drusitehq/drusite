@@ -2,6 +2,7 @@
 <!-- A cell's value as it shows: chips for options and people, a checkbox, links to rows. -->
 <script lang="ts">
   import type { Cell, PageId, PropertyDef } from "../../core/types";
+  import type { IconName } from "../icons/icons";
   import Icon from "../ui/Icon.svelte";
   import { option } from "./util";
 
@@ -11,6 +12,8 @@
     onopen,
     ontoggle,
     wrap = false,
+    max = Infinity,
+    link = null,
   }: {
     prop: PropertyDef;
     cell: Cell | undefined;
@@ -18,6 +21,10 @@
     /** A checkbox was clicked. */
     ontoggle?: (checked: boolean) => void;
     wrap?: boolean;
+    /** At most this many people show; the rest are "+N". */
+    max?: number;
+    /** How a link shows, instead of its address (a meeting's event, its call). */
+    link?: { label: string; icon: IconName } | null;
   } = $props();
 
   const v = $derived(cell?.value ?? null);
@@ -48,10 +55,11 @@
     {/each}
   </span>
 {:else if v && v.type === "people"}
-  <span class="chips" class:wrap>
-    {#each v.value as p (p.id)}
-      <span class="person"><span class="person-avatar" aria-hidden="true">{(p.name || "?")[0]!.toUpperCase()}</span>{p.name}</span>
+  <span class="chips people-chips" class:wrap title={v.value.length > max ? v.value.map((p) => p.name).join(", ") : undefined}>
+    {#each v.value.slice(0, max) as p (p.id)}
+      <span class="person"><span class="person-avatar" aria-hidden="true">{(p.name || p.email || "?").trim()[0]!.toUpperCase()}</span><span class="person-name">{p.name}</span></span>
     {/each}
+    {#if v.value.length > max}<span class="person-more">+{v.value.length - max}</span>{/if}
   </span>
 {:else if cell && cell.pages.length}
   <span class="chips" class:wrap>
@@ -65,6 +73,10 @@
       >
     {/each}
   </span>
+{:else if v && v.type === "url" && link}
+  <a class="cell-link cell-link-named" href={v.value} target="_blank" rel="noopener noreferrer" title={v.value} onclick={(e) => e.stopPropagation()}
+    ><Icon name={link.icon} size={14} /><span>{link.label}</span></a
+  >
 {:else if v && v.type === "url"}
   <a class="cell-link" href={v.value} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{v.value}</a>
 {:else if v && v.type === "email"}

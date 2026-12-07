@@ -214,7 +214,7 @@ async fn google_events(Query(q): Query<Vec<(String, String)>>) -> Json<Value> {
         "{q:?}"
     );
     Json(json!({ "items": [
-        { "id": "g1", "status": "confirmed", "summary": "Omnidian, Inc.", "htmlLink": "https://calendar.google.com/x",
+        { "id": "g1", "status": "confirmed", "summary": "Roadmap review", "htmlLink": "https://calendar.google.com/x",
           "start": { "dateTime": "2026-12-02T18:00:00-06:00" }, "end": { "dateTime": "2026-12-02T19:00:00-06:00" },
           "attendees": [{ "email": "ada@example.com", "self": true }, { "email": "room@resource.calendar.google.com", "resource": true }],
           "conferenceData": { "entryPoints": [{ "entryPointType": "video", "uri": "https://meet.google.com/xyz" }] } },
@@ -421,7 +421,7 @@ async fn calendars_connect_and_their_events_come_back_merged() {
         [
             "Design review",
             "Design review",
-            "Omnidian, Inc.",
+            "Roadmap review",
             "Term starts"
         ]
     );
@@ -429,7 +429,7 @@ async fn calendars_connect_and_their_events_come_back_merged() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|e| e["title"] == "Omnidian, Inc.")
+        .find(|e| e["title"] == "Roadmap review")
         .unwrap();
     assert_eq!(google["start"], "2026-12-03T00:00:00Z");
     assert_eq!(google["meetingUrl"], "https://meet.google.com/xyz");
@@ -485,7 +485,7 @@ async fn calendars_connect_and_their_events_come_back_merged() {
     .unwrap();
     for title in [
         "Design review",
-        "Omnidian",
+        "Roadmap",
         "Term starts",
         "grace@example.com",
     ] {
@@ -522,7 +522,7 @@ async fn calendars_connect_and_their_events_come_back_merged() {
     )
     .await;
     let got = app.ok("GET", range, None).await;
-    assert!(!got["events"].to_string().contains("Omnidian"), "{got}");
+    assert!(!got["events"].to_string().contains("Roadmap"), "{got}");
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM calendar_accounts")
         .fetch_one(pool)
         .await

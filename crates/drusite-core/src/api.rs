@@ -592,18 +592,27 @@ pub enum Command {
         page: PageId,
         status: Option<String>,
     },
-    /// Transcribes and summarises a meeting's recording with these models (as
-    /// `place:provider/model`): on the server for server and account models, here for a
-    /// device's. Both run in the same place. Answered with [`Response::Done`] once started;
-    /// progress shows in the row's Status.
+    /// Transcribes a meeting's recording with this model (as `place:provider/model`): on the
+    /// server for server and account models, here for a device's. Its transcript goes under the
+    /// recording in the Transcript tab. With `summaries`, it's summarised after (as apps before
+    /// 1.6.4 did); without, the person asks for a summary with [`Command::SummarizeMeeting`].
+    /// Answered with [`Response::Done`] once started; progress shows in the row's Status.
     TranscribeMeeting {
         page: PageId,
         blob: String,
         name: String,
         mime: String,
         transcription: String,
-        summaries: String,
+        #[serde(default)]
+        summaries: Option<String>,
         language: Option<String>,
+    },
+    /// Writes a meeting's summary, from its transcript and notes, with this chat model, in place
+    /// of the Summary tab's: on the server, or here for a device's model. Answered with
+    /// [`Response::Done`] once started; progress shows in the row's Status.
+    SummarizeMeeting {
+        page: PageId,
+        summaries: String,
     },
     /// Stops transcribing a meeting.
     StopMeeting {
@@ -1638,8 +1647,23 @@ pub struct CalendarEvent {
     pub end: Option<drusite_model::database::DateTime>,
     /// Names, or addresses where there's no name.
     pub attendees: Vec<String>,
+    /// The attendees with their names and emails, as the calendar gives them (apps from 1.6.4;
+    /// `attendees` is read when this is empty).
+    #[serde(default)]
+    pub people: Vec<EventPerson>,
     /// A video call's address.
     pub meeting_url: Option<String>,
+    /// The event in its calendar's app.
+    #[serde(default)]
+    pub link: Option<String>,
+}
+
+/// Someone invited to a calendar event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct EventPerson {
+    pub name: Option<String>,
+    pub email: Option<String>,
 }
 
 /// A page's place in the tree.

@@ -422,6 +422,25 @@ fn meetings_running() -> &'static Mutex<
     RUNNING.get_or_init(Mutex::default)
 }
 
+/// Marks a meeting as running here: its stop flag, which Stop sets.
+fn running_meeting(
+    page: drusite_model::PageId,
+) -> Result<Arc<std::sync::atomic::AtomicBool>, ApiError> {
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    meetings_running()
+        .lock()
+        .map_err(|_| internal("meetings lock"))?
+        .insert(page, Arc::clone(&stop));
+    Ok(stop)
+}
+
+/// A meeting's work here is over.
+fn meeting_done(page: drusite_model::PageId) {
+    if let Ok(mut running) = meetings_running().lock() {
+        running.remove(&page);
+    }
+}
+
 /// The whole Core API, as one IPC command.
 #[tauri::command]
 async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Response, ApiError> {
@@ -531,37 +550,39 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
             language,
         } => {
             let device = |m: &str| m.starts_with("device:");
-            match (device(&transcription), device(&summaries)) {
-                // Both here: this device transcribes, and the app has to stay open.
-                (true, true) => {
-                    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-                    meetings_running()
-                        .lock()
-                        .map_err(|_| internal("meetings lock"))?
-                        .insert(page, Arc::clone(&stop));
-                    let core = Arc::clone(&ready.core);
-                    tauri::async_runtime::spawn(async move {
-                        if let Err(error) = drusite_core::ai::transcribe_meeting(
-                            core,
-                            page,
-                            blob,
-                            name,
-                            mime,
-                            transcription,
-                            summaries,
-                            language,
-                            stop,
-                        )
-                        .await
-                        {
-                            eprintln!("transcribing a meeting here: {}", error.message);
-                        }
-                        if let Ok(mut running) = meetings_running().lock() {
-                            running.remove(&page);
-                        }
-                    });
-                }
-                (false, false) => ready
+            if summaries
+                .as_deref()
+                .is_some_and(|s| device(s) != device(&transcription))
+            {
+                return Err(ApiError::new(
+                    ErrorCode::Invalid,
+                    "Choose both models from this device, or both from your server or account: they run in the same place.",
+                ));
+            }
+            if device(&transcription) {
+                // This device transcribes, and the app has to stay open.
+                let stop = running_meeting(page)?;
+                let core = Arc::clone(&ready.core);
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = drusite_core::ai::transcribe_meeting(
+                        core,
+                        page,
+                        blob,
+                        name,
+                        mime,
+                        transcription,
+                        summaries,
+                        language,
+                        stop,
+                    )
+                    .await
+                    {
+                        eprintln!("transcribing a meeting here: {}", error.message);
+                    }
+                    meeting_done(page);
+                });
+            } else {
+                ready
                     .supervisor
                     .transcribe_meeting(
                         page,
@@ -569,17 +590,47 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
                         &name,
                         &mime,
                         &transcription,
-                        &summaries,
+                        summaries.as_deref(),
                         language.as_deref(),
                     )
                     .await
-                    .map_err(account_error)?,
-                _ => {
-                    return Err(ApiError::new(
-                        ErrorCode::Invalid,
-                        "Choose both models from this device, or both from your server or account: they run in the same place.",
-                    ));
+                    .map_err(account_error)?;
+            }
+            Ok(Response::Done)
+        }
+        Command::SummarizeMeeting { page, summaries } => {
+            if summaries.starts_with("device:") {
+                // Checked before it starts, so the person hears at once.
+                {
+                    let c = ready
+                        .core
+                        .lock()
+                        .map_err(|_| internal("the core crashed earlier; restart Drusite"))?;
+                    if c.meeting_transcript(page)?.trim().is_empty()
+                        && c.meeting_notes(page)?.trim().is_empty()
+                    {
+                        return Err(ApiError::new(
+                            ErrorCode::Invalid,
+                            drusite_core::ai::NOTHING_TO_SUMMARIZE,
+                        ));
+                    }
                 }
+                let stop = running_meeting(page)?;
+                let core = Arc::clone(&ready.core);
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) =
+                        drusite_core::ai::summarize_meeting(core, page, summaries, stop).await
+                    {
+                        eprintln!("summarising a meeting here: {}", error.message);
+                    }
+                    meeting_done(page);
+                });
+            } else {
+                ready
+                    .supervisor
+                    .summarize_meeting(page, &summaries)
+                    .await
+                    .map_err(account_error)?;
             }
             Ok(Response::Done)
         }

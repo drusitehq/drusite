@@ -20,6 +20,38 @@ import type {
   ViewResult,
 } from "./types";
 
+/** A duration in words, as the core shows it (lib/database/util.ts has the same). */
+function durationWords(seconds: number): string {
+  const s = Math.round(Math.max(0, seconds));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor((s + 30) / 60);
+  if (s < 3600) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+}
+
+/** The meetings database's Status choices, with the core's fixed IDs. */
+export const MEETING_STATUS: Omit<SelectOption, "position">[] = [
+  { id: "not-started", name: "Not started", color: "default", group: "toDo" },
+  { id: "failed", name: "Failed", color: "orange", group: "toDo" },
+  { id: "recording", name: "Recording", color: "red", group: "inProgress" },
+  { id: "transcribing", name: "Transcribing", color: "blue", group: "inProgress" },
+  { id: "summarizing", name: "Summarizing", color: "purple", group: "inProgress" },
+  { id: "transcribed", name: "Transcribed", color: "gray", group: "complete" },
+  { id: "done", name: "Done", color: "green", group: "complete" },
+];
+
+/** The Status choice for what a meeting is doing, in words (as the core's `status_of`). */
+export function meetingStatusOf(words: string | null): string {
+  const w = (words ?? "").trim().toLowerCase();
+  if (!w || w === "stopped") return "not-started";
+  if (w.startsWith("failed")) return "failed";
+  if (w.startsWith("recording")) return "recording";
+  if (w.startsWith("summaris") || w.startsWith("summariz")) return "summarizing";
+  if (w.startsWith("transcribed")) return "transcribed";
+  if (w === "done") return "done";
+  return "transcribing";
+}
+
 let seq = 0;
 export function shortId(): string {
   seq += 1;
@@ -117,12 +149,13 @@ export class MemDatabases {
       db.views = [calendar, table];
     }
     if (template === "meetings") {
-      // As the core: Date, Attendees, Duration and Status with fixed IDs.
+      // As the core: Date, Attendees, Duration, Status and Event with fixed IDs.
       db.properties.push(
         { id: "date", name: "Date", kind: { type: "date" }, options: [], position: 1, description: null },
-        { id: "attendees", name: "Attendees", kind: { type: "text" }, options: [], position: 2, description: null },
-        { id: "duration", name: "Duration", kind: { type: "text" }, options: [], position: 3, description: null },
-        { id: "status", name: "Status", kind: { type: "text" }, options: [], position: 4, description: null },
+        { id: "attendees", name: "Attendees", kind: { type: "people" }, options: [], position: 2, description: null },
+        { id: "duration", name: "Duration", kind: { type: "number", format: "duration" }, options: [], position: 3, description: null },
+        { id: "status", name: "Status", kind: { type: "status" }, options: MEETING_STATUS.map((o, i) => ({ ...o, position: i })), position: 4, description: null },
+        { id: "event", name: "Event", kind: { type: "url" }, options: [], position: 5, description: null },
       );
       const table = view("All meetings", "table", 0, ["title", "date", "attendees", "duration", "status"]);
       table.sorts = [{ property: "date", descending: true }];
@@ -212,7 +245,8 @@ export class MemDatabases {
       case "phone":
         return v.value;
       case "number":
-        return v.value === null ? "" : String(v.value);
+        if (v.value === null) return "";
+        return p.kind.type === "number" && p.kind.format === "duration" ? durationWords(v.value) : String(v.value);
       case "select":
       case "status":
         return opt(v.value);

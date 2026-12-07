@@ -318,6 +318,56 @@
   box-shadow: 0 -1px 0 var(--divider);
 }
 
+/* "Drusite 1.6.4 is available · Install and restart · What's new · ×". As the unfinished
+   recording's notice (meeting.css): as wide as its content, and on a phone its buttons go under
+   the sentence rather than cutting it to "Drusite 1…". */
+.update-toast {
+  width: max-content;
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+}
+
+.update-toast .toast-text {
+  flex: 1 1 180px;
+  white-space: normal;
+}
+
+.update-toast .toast-action:first-of-type {
+  margin-left: auto;
+}
+
+/* "Update available": a newer Drusite, until it's installed (App.svelte). */
+.update-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 30px;
+  margin-bottom: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  cursor: pointer;
+}
+
+.update-row:hover {
+  background: var(--accent-soft-2);
+}
+
+.update-row-version {
+  margin-left: auto;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-normal, 400);
+  opacity: 0.8;
+}
+
 .account-button {
   display: flex;
   align-items: center;

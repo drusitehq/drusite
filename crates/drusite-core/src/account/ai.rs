@@ -297,7 +297,8 @@ impl Supervisor {
             .collect())
     }
 
-    /// Starts transcribing a meeting on the server, with a server or account model.
+    /// Starts transcribing a meeting's recording on the server, with a server or account model;
+    /// with `summaries`, summarising it after (as apps before 1.6.4 did).
     #[allow(clippy::too_many_arguments)]
     pub async fn transcribe_meeting(
         &self,
@@ -306,7 +307,7 @@ impl Supervisor {
         name: &str,
         mime: &str,
         transcription: &str,
-        summaries: &str,
+        summaries: Option<&str>,
         language: Option<&str>,
     ) -> Result<(), String> {
         let path = self.ws_path(&format!("meetings/{page}/transcribe"))?;
@@ -347,6 +348,50 @@ impl Supervisor {
         if let Some((audio, notes, instructions)) = sealed {
             let recording = self.put_recording(page, audio).await?;
             body["recording"] = serde_json::json!(recording);
+            body["notes"] = serde_json::json!(notes);
+            body["instructions"] = serde_json::json!(instructions);
+        }
+        let _: serde_json::Value = self.call("POST", &path, Some(body)).await.map_err(failed)?;
+        Ok(())
+    }
+
+    /// Starts summarising a meeting on the server from its transcript and notes, with a server
+    /// or account chat model.
+    pub async fn summarize_meeting(
+        &self,
+        page: drusite_model::PageId,
+        summaries: &str,
+    ) -> Result<(), String> {
+        let path = self.ws_path(&format!("meetings/{page}/summarize"))?;
+        let mut body = serde_json::json!({ "summaries": summaries });
+        let sealed = {
+            let core = self
+                .inner
+                .core
+                .lock()
+                .map_err(|_| "the core crashed".to_owned())?;
+            let transcript = core.meeting_transcript(page).map_err(|e| e.message)?;
+            let notes = core.meeting_notes(page).map_err(|e| e.message)?;
+            if transcript.trim().is_empty() && notes.trim().is_empty() {
+                return Err(crate::ai::NOTHING_TO_SUMMARIZE.to_owned());
+            }
+            if core.asks_here() {
+                if !core.server_ai_here() {
+                    return Err(
+                        "This workspace is end-to-end encrypted, so summaries are made by \
+                         models on this device. Choose one in the meeting, or ask an owner to \
+                         let your server's AI read pages when asked."
+                            .to_owned(),
+                    );
+                }
+                let instructions = core.settings().map_err(|e| e.message)?.meeting_instructions;
+                Some((transcript, notes, instructions))
+            } else {
+                None
+            }
+        };
+        if let Some((transcript, notes, instructions)) = sealed {
+            body["transcript"] = serde_json::json!(transcript);
             body["notes"] = serde_json::json!(notes);
             body["instructions"] = serde_json::json!(instructions);
         }
