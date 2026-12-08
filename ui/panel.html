@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Meeting reminder</title>
+    <link rel="stylesheet" href="/src/panel/panel.css" />
+  </head>
+  <body>
+    <!-- A meeting reminder's floating panel, in the desktop apps (crates/drusite-app/src/shell.rs). -->
+    <div id="panel" class="panel" role="alertdialog" aria-labelledby="panel-title">
+      <span class="panel-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5" />
+          <rect x="2" y="6" width="14" height="12" rx="2" />
+        </svg>
+      </span>
+      <div class="panel-text">
+        <strong id="panel-title" class="panel-title"></strong>
+        <small><span id="panel-soon" class="panel-soon"></span> <span id="panel-body"></span></small>
+      </div>
+      <div class="panel-split">
+        <button id="panel-main" class="panel-btn primary" type="button"></button>
+        <button id="panel-more" class="panel-btn primary more" type="button" aria-label="More" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+        </button>
+      </div>
+      <button id="panel-close" class="panel-close" type="button" aria-label="Dismiss" title="Dismiss">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+      </button>
+    </div>
+    <div id="panel-menu" class="panel-menu" role="menu" hidden></div>
+    <script type="module" src="/src/panel/panel.ts"></script>
+  </body>
+</html>

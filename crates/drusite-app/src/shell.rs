@@ -1,0 +1,941 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Notifications and running in the background: the app's third command, `shell`, which the UI
+//! reaches through `ui/src/core/tauri.ts` (`NativeShell`).
+//!
+//! - **Notifications** are the system's own, through the plugin ([`tauri_plugin_drusite::notify`]).
+//! - **Meeting reminders**: the UI gives the coming ones ([`Reminder`]) whenever the calendars
+//!   change. On desktops this keeps them and, when one comes due, shows a notification with the
+//!   meeting's buttons and a floating panel at the top of the screen (`ui/panel.html`), as
+//!   Notion does. Phones hand them to the system, which shows them at their time, with the app
+//!   closed too. Each event's reminder comes once (by its ID and start); Snooze is the platform's
+//!   own.
+//! - **Clicks** (a notification, one of its buttons, the panel, the menu bar's menu) wait in a
+//!   queue for the UI, which is told by the Tauri event [`EVENT`] and takes them with `actions`.
+//! - **The menu bar** (macOS) or **system tray** (Windows, Linux where the desktop has one):
+//!   upcoming meetings, devices asking for your keys, Open Drusite, Quit. With **background
+//!   running** on (the default), closing the window hides it there, and the app goes on.
+//! - **Open at login**: a launch agent (macOS), an autostart entry (Linux), or the Run key
+//!   (Windows), starting the app with [`BACKGROUND_ARG`], which keeps the window hidden.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_drusite::DrusiteExt;
+use tauri_plugin_drusite::notify::Note;
+
+use drusite_core::api::{ApiError, ErrorCode};
+
+/// The Tauri event that tells the UI there are clicks to take.
+pub(crate) const EVENT: &str = "drusite://shell";
+
+/// Given to the app when it's started at login: the window stays hidden.
+pub(crate) const BACKGROUND_ARG: &str = "--background";
+
+/// A meeting reminder, as the UI gives it.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Reminder {
+    id: String,
+    title: String,
+    body: String,
+    /// When to show it, and when the meeting starts: milliseconds since 1970.
+    at: i64,
+    start: i64,
+    /// The call's service, for the panel's icon; "" when unknown or without a call link.
+    provider: String,
+    /// Whether the event has a call link (Join is offered only then).
+    #[serde(default)]
+    link: bool,
+    data: String,
+}
+
+/// A click, for the UI.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Action {
+    kind: String,
+    id: String,
+    action: String,
+    data: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MenuMeeting {
+    id: String,
+    title: String,
+    when: String,
+    #[serde(default)]
+    link: bool,
+    data: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MenuApproval {
+    id: String,
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub(crate) enum Call {
+    Info,
+    RequestPermission,
+    Notify {
+        id: String,
+        kind: String,
+        title: String,
+        body: String,
+        data: String,
+    },
+    Withdraw {
+        id: String,
+    },
+    Schedule {
+        reminders: Vec<Reminder>,
+    },
+    Actions,
+    Status {
+        meetings: Vec<MenuMeeting>,
+        approvals: Vec<MenuApproval>,
+    },
+    SetBackground {
+        running: bool,
+        at_login: bool,
+    },
+    /// From the floating panel: one of its buttons.
+    PanelAction {
+        id: String,
+        action: String,
+    },
+    /// From the floating panel: its content's height, to fit the window to.
+    PanelSize {
+        height: f64,
+    },
+}
+
+/// What's kept between runs, in the data folder.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Prefs {
+    /// Closing the window leaves the app running in the menu bar or tray.
+    background: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self { background: true }
+    }
+}
+
+#[derive(Default)]
+struct Inner {
+    prefs: Prefs,
+    reminders: Vec<Reminder>,
+    /// Snoozed reminders, shown again at their new time.
+    snoozed: Vec<Reminder>,
+    /// Reminders already shown, by event and start.
+    fired: HashSet<String>,
+    /// What each notification shown is about: its kind and data, for its clicks.
+    notes: HashMap<String, (String, String)>,
+    /// The reminder each panel or notification ID shows, for Snooze.
+    showing: HashMap<String, Reminder>,
+    actions: VecDeque<Action>,
+    meetings: Vec<MenuMeeting>,
+    approvals: Vec<MenuApproval>,
+}
+
+pub(crate) struct Shell {
+    inner: Mutex<Inner>,
+    file: PathBuf,
+    /// Whether this desktop shows a menu bar or tray icon (Linux needs a tray host).
+    #[cfg(desktop)]
+    tray: bool,
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
+fn internal(e: impl std::fmt::Display) -> ApiError {
+    ApiError::new(ErrorCode::Internal, e.to_string())
+}
+
+fn lock(shell: &Shell) -> std::sync::MutexGuard<'_, Inner> {
+    shell
+        .inner
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl Shell {
+    pub(crate) fn new(folder: &std::path::Path, tray: bool) -> Self {
+        let file = folder.join("shell.json");
+        let prefs = std::fs::read(&file)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Prefs>(&b).ok())
+            .unwrap_or_default();
+        #[cfg(mobile)]
+        let _ = tray;
+        Self {
+            inner: Mutex::new(Inner {
+                prefs,
+                ..Inner::default()
+            }),
+            file,
+            #[cfg(desktop)]
+            tray,
+        }
+    }
+
+    /// Whether closing the window should hide it rather than quit.
+    #[cfg(desktop)]
+    pub(crate) fn keeps_running(&self) -> bool {
+        self.tray && lock(self).prefs.background
+    }
+
+    fn save(&self, prefs: &Prefs) {
+        if let Ok(bytes) = serde_json::to_vec(prefs)
+            && let Err(e) = std::fs::write(&self.file, bytes)
+        {
+            eprintln!("drusite: can't keep the background setting: {e}");
+        }
+    }
+
+    /// A click from a notification (or the panel, or the menu): queued for the UI, which is
+    /// told. Snooze and Dismiss are answered here.
+    pub(crate) fn clicked(&self, handle: &AppHandle, id: &str, action: &str) {
+        let (kind, data) = {
+            let inner = lock(self);
+            inner
+                .notes
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| (id.split(':').next().unwrap_or("app").to_owned(), String::new()))
+        };
+        match action {
+            "dismiss" => {
+                #[cfg(desktop)]
+                close_panel(handle, id);
+                return;
+            }
+            "snooze" => {
+                self.snooze(handle, id);
+                return;
+            }
+            _ => {}
+        }
+        #[cfg(desktop)]
+        close_panel(handle, id);
+        let kind = if kind.starts_with("meeting") { "meeting".to_owned() } else { kind };
+        let bare = id.split_once(':').map_or(id, |(_, rest)| rest).to_owned();
+        lock(self).actions.push_back(Action {
+            kind,
+            id: bare,
+            action: action.to_owned(),
+            data,
+        });
+        show_main(handle);
+        let _ = handle.emit(EVENT, ());
+    }
+
+    fn snooze(&self, handle: &AppHandle, id: &str) {
+        #[cfg(desktop)]
+        close_panel(handle, id);
+        let mut inner = lock(self);
+        if let Some(mut r) = inner.showing.get(id).cloned() {
+            r.at = now_ms() + tauri_plugin_drusite::notify::SNOOZE_MS;
+            inner.snoozed.retain(|s| s.id != r.id);
+            inner.snoozed.push(r);
+        }
+        drop(inner);
+        handle.drusite().withdraw_note(id);
+    }
+
+    fn info(&self, handle: &AppHandle) -> Value {
+        let permission = handle.drusite().notify_permission();
+        #[cfg(desktop)]
+        let background = {
+            let inner = lock(self);
+            Some(json!({
+                "supported": true,
+                "running": inner.prefs.background && self.tray,
+                "atLogin": login::enabled(handle),
+                "tray": self.tray,
+            }))
+        };
+        #[cfg(mobile)]
+        let background: Option<Value> = None;
+        json!({ "platform": platform(), "notifications": permission, "background": background })
+    }
+
+    pub(crate) async fn call(&self, handle: &AppHandle, call: Call) -> Result<Value, ApiError> {
+        match call {
+            Call::Info => Ok(self.info(handle)),
+            Call::RequestPermission => {
+                let p = handle.drusite().request_notify_permission().await;
+                Ok(json!(p))
+            }
+            Call::Notify {
+                id,
+                kind,
+                title,
+                body,
+                data,
+            } => {
+                lock(self).notes.insert(id.clone(), (kind.clone(), data.clone()));
+                let note = Note {
+                    id,
+                    kind,
+                    title,
+                    body,
+                    data,
+                    at: None,
+                };
+                handle.drusite().show_note(&note).map_err(internal)?;
+                Ok(Value::Null)
+            }
+            Call::Withdraw { id } => {
+                lock(self).notes.remove(&id);
+                handle.drusite().withdraw_note(&id);
+                Ok(Value::Null)
+            }
+            Call::Schedule { reminders } => {
+                self.schedule(handle, reminders)?;
+                Ok(Value::Null)
+            }
+            Call::Actions => {
+                #[cfg(mobile)]
+                for c in handle.drusite().take_clicks() {
+                    let kind = if c.kind.starts_with("meeting") { "meeting".to_owned() } else { c.kind };
+                    let id = c.id.split_once(':').map_or(c.id.as_str(), |(_, rest)| rest).to_owned();
+                    lock(self).actions.push_back(Action {
+                        kind,
+                        id,
+                        action: c.action,
+                        data: c.data,
+                    });
+                }
+                let taken: Vec<Action> = lock(self).actions.drain(..).collect();
+                Ok(json!(taken))
+            }
+            Call::Status {
+                meetings,
+                approvals,
+            } => {
+                {
+                    let mut inner = lock(self);
+                    inner.meetings = meetings;
+                    inner.approvals = approvals;
+                }
+                #[cfg(desktop)]
+                tray::update(handle, self);
+                Ok(Value::Null)
+            }
+            Call::SetBackground { running, at_login } => {
+                #[cfg(desktop)]
+                {
+                    let prefs = {
+                        let mut inner = lock(self);
+                        inner.prefs.background = running;
+                        inner.prefs.clone()
+                    };
+                    self.save(&prefs);
+                    login::set(handle, at_login).map_err(internal)?;
+                }
+                #[cfg(mobile)]
+                let _ = (running, at_login);
+                Ok(self.info(handle))
+            }
+            Call::PanelAction { id, action } => {
+                self.clicked(handle, &id, &action);
+                Ok(Value::Null)
+            }
+            Call::PanelSize { height } => {
+                #[cfg(desktop)]
+                panel_size(handle, height);
+                #[cfg(mobile)]
+                let _ = height;
+                Ok(Value::Null)
+            }
+        }
+    }
+
+    fn schedule(&self, handle: &AppHandle, reminders: Vec<Reminder>) -> Result<(), ApiError> {
+        #[cfg(mobile)]
+        {
+            // The system shows a reminder already due at once: one it was given before (when it
+            // was still to come, or due) has been shown, and isn't given again.
+            let now = now_ms();
+            let file = self.file.with_file_name("reminders-given.json");
+            let mut given: HashMap<String, i64> = std::fs::read(&file)
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or_default();
+            given.retain(|_, start| *start > now - 86_400_000);
+            let notes: Vec<Note> = reminders
+                .iter()
+                .filter(|r| r.at > now || !given.contains_key(&format!("{}@{}", r.id, r.start)))
+                .map(note_for)
+                .collect();
+            for r in &reminders {
+                given.insert(format!("{}@{}", r.id, r.start), r.start);
+            }
+            if let Ok(bytes) = serde_json::to_vec(&given) {
+                let _ = std::fs::write(&file, bytes);
+            }
+            for r in &reminders {
+                lock(self).notes.insert(note_id(r), (note_kind(r).to_owned(), r.data.clone()));
+            }
+            handle.drusite().schedule_notes(&notes).map_err(internal)?;
+        }
+        #[cfg(desktop)]
+        let _ = handle;
+        lock(self).reminders = reminders;
+        Ok(())
+    }
+
+    /// Desktops: shows the reminders that came due, and the snoozed ones whose time came.
+    #[cfg(desktop)]
+    pub(crate) fn tick(&self, handle: &AppHandle) {
+        let now = now_ms();
+        let due: Vec<Reminder> = {
+            let mut inner = lock(self);
+            let mut due = Vec::new();
+            let fresh: Vec<Reminder> = inner
+                .reminders
+                .iter()
+                .filter(|r| r.at <= now && r.start + 60_000 > now)
+                .filter(|r| !inner.fired.contains(&format!("{}@{}", r.id, r.start)))
+                .cloned()
+                .collect();
+            for r in fresh {
+                inner.fired.insert(format!("{}@{}", r.id, r.start));
+                due.push(r);
+            }
+            let (now_due, later): (Vec<Reminder>, Vec<Reminder>) =
+                inner.snoozed.drain(..).partition(|r| r.at <= now);
+            inner.snoozed = later;
+            due.extend(now_due);
+            due
+        };
+        for r in due {
+            let id = note_id(&r);
+            {
+                let mut inner = lock(self);
+                inner.notes.insert(id.clone(), (note_kind(&r).to_owned(), r.data.clone()));
+                inner.showing.insert(id.clone(), r.clone());
+            }
+            if let Err(e) = handle.drusite().show_note(&note_for(&r)) {
+                eprintln!("drusite: {e}");
+            }
+            open_panel(handle, &id, &r);
+        }
+    }
+}
+
+fn note_id(r: &Reminder) -> String {
+    format!("meeting:{}", r.id)
+}
+
+fn note_kind(r: &Reminder) -> &'static str {
+    if r.link { "meeting" } else { "meeting-nolink" }
+}
+
+fn note_for(r: &Reminder) -> Note {
+    Note {
+        id: note_id(r),
+        kind: note_kind(r).to_owned(),
+        title: r.title.clone(),
+        body: r.body.clone(),
+        data: r.data.clone(),
+        at: Some(r.at),
+    }
+}
+
+/// What the app runs on, as the server's requests and the UI name it.
+fn platform() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "ios") {
+        "ios"
+    } else if cfg!(target_os = "android") {
+        "android"
+    } else {
+        "linux"
+    }
+}
+
+/// Brings the main window back (from the menu bar, a click, or a second launch).
+pub(crate) fn show_main(handle: &AppHandle) {
+    #[cfg(desktop)]
+    if let Some(window) = handle.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    #[cfg(mobile)]
+    let _ = handle;
+}
+
+// ---- The floating panel (desktops) ----
+
+#[cfg(desktop)]
+const PANEL: &str = "reminder";
+#[cfg(desktop)]
+const PANEL_WIDTH: f64 = 480.0;
+#[cfg(desktop)]
+const PANEL_HEIGHT: f64 = 76.0;
+
+/// Shows a reminder's panel at the top of the screen, over everything, without taking focus.
+#[cfg(desktop)]
+fn open_panel(handle: &AppHandle, id: &str, r: &Reminder) {
+    if let Some(old) = handle.get_webview_window(PANEL) {
+        let _ = old.destroy();
+    }
+    let content = json!({
+        "id": id,
+        "title": r.title,
+        "body": r.body,
+        "start": r.start,
+        "provider": r.provider,
+        "link": note_kind(r) == "meeting",
+    });
+    let hash: String = url::form_urlencoded::byte_serialize(content.to_string().as_bytes()).collect();
+    let url = tauri::WebviewUrl::App(format!("panel.html#{hash}").into());
+    let builder = tauri::WebviewWindowBuilder::new(handle, PANEL, url)
+        .title("Meeting reminder")
+        .inner_size(PANEL_WIDTH, PANEL_HEIGHT)
+        .resizable(false)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .visible(false)
+        .shadow(true)
+        .visible_on_all_workspaces(true);
+    let window = match builder.build() {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("drusite: can't show the reminder's panel: {e}");
+            return;
+        }
+    };
+    // Top centre of the screen the pointer is on (else the main one), under the menu bar.
+    let monitor = handle
+        .cursor_position()
+        .ok()
+        .and_then(|p| handle.monitor_from_point(p.x, p.y).ok().flatten())
+        .or_else(|| handle.primary_monitor().ok().flatten());
+    if let Some(m) = monitor {
+        let area = m.work_area();
+        let scale = m.scale_factor();
+        let width = PANEL_WIDTH * scale;
+        let x = f64::from(area.position.x) + (f64::from(area.size.width) - width) / 2.0;
+        let y = f64::from(area.position.y) + 12.0 * scale;
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+    #[cfg(target_os = "macos")]
+    round_corners(&window);
+    let _ = window.show();
+}
+
+#[cfg(desktop)]
+fn close_panel(handle: &AppHandle, id: &str) {
+    let _ = id;
+    if let Some(w) = handle.get_webview_window(PANEL) {
+        let _ = w.destroy();
+    }
+}
+
+#[cfg(desktop)]
+fn panel_size(handle: &AppHandle, height: f64) {
+    if let Some(w) = handle.get_webview_window(PANEL) {
+        let _ = w.set_size(tauri::LogicalSize::new(PANEL_WIDTH, height.clamp(40.0, 400.0)));
+    }
+}
+
+/// The panel as a rounded card, as Notion's: a clear, non-opaque window whose content is clipped
+/// to rounded corners.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn round_corners(window: &tauri::WebviewWindow) {
+    use objc2_app_kit::{NSColor, NSWindow};
+    let w = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(ptr) = w.ns_window() else { return };
+        // SAFETY: Tauri hands the live NSWindow of this window; this runs on the main thread.
+        let ns: &NSWindow = unsafe { &*ptr.cast::<NSWindow>() };
+        ns.setOpaque(false);
+        ns.setBackgroundColor(Some(&NSColor::clearColor()));
+        if let Some(view) = ns.contentView() {
+            view.setWantsLayer(true);
+            if let Some(layer) = view.layer() {
+                layer.setCornerRadius(16.0);
+                layer.setMasksToBounds(true);
+            }
+        }
+        ns.invalidateShadow();
+    });
+}
+
+// ---- The menu bar or tray (desktops) ----
+
+#[cfg(desktop)]
+pub(crate) mod tray {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+    use tauri::tray::TrayIconBuilder;
+    use tauri::{AppHandle, Manager};
+
+    use super::{Shell, lock};
+
+    const ID: &str = "drusite";
+
+    /// Makes the icon, with its menu.
+    pub(crate) fn start(handle: &AppHandle) {
+        let icon = if cfg!(target_os = "macos") {
+            tauri::image::Image::from_bytes(include_bytes!("../icons/tray@2x.png"))
+        } else {
+            tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))
+        };
+        let Ok(icon) = icon else { return };
+        let menu = match build(handle, &[], &[]) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("drusite: can't make the menu bar's menu: {e}");
+                return;
+            }
+        };
+        let made = TrayIconBuilder::with_id(ID)
+            .icon(icon)
+            .icon_as_template(cfg!(target_os = "macos"))
+            .tooltip("Drusite")
+            .menu(&menu)
+            .show_menu_on_left_click(true)
+            .on_menu_event(|handle, event| clicked(handle, event.id().as_ref()))
+            .build(handle);
+        if let Err(e) = made {
+            eprintln!("drusite: can't put Drusite in the menu bar: {e}");
+        }
+    }
+
+    pub(super) fn update(handle: &AppHandle, shell: &Shell) {
+        let (meetings, approvals) = {
+            let inner = lock(shell);
+            (inner.meetings.clone(), inner.approvals.clone())
+        };
+        let Some(tray) = handle.tray_by_id(ID) else { return };
+        let menu = match build(handle, &meetings, &approvals) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("drusite: can't make the menu bar's menu: {e}");
+                return;
+            }
+        };
+        let _ = tray.set_menu(Some(menu));
+        let _ = tray.set_tooltip(Some(if approvals.is_empty() {
+            "Drusite".to_owned()
+        } else {
+            format!("Drusite: {} asking for your keys", approvals.len())
+        }));
+    }
+
+    fn build(
+        handle: &AppHandle,
+        meetings: &[super::MenuMeeting],
+        approvals: &[super::MenuApproval],
+    ) -> tauri::Result<Menu<tauri::Wry>> {
+        let menu = Menu::new(handle)?;
+        if !approvals.is_empty() {
+            for a in approvals {
+                menu.append(&MenuItem::with_id(
+                    handle,
+                    format!("approval:{}", a.id),
+                    format!("{} is asking for your keys…", a.name),
+                    true,
+                    None::<&str>,
+                )?)?;
+            }
+            menu.append(&PredefinedMenuItem::separator(handle)?)?;
+        }
+        menu.append(&MenuItem::with_id(handle, "heading", "Upcoming meetings", false, None::<&str>)?)?;
+        if meetings.is_empty() {
+            menu.append(&MenuItem::with_id(handle, "none", "Nothing coming up", false, None::<&str>)?)?;
+        }
+        for (i, m) in meetings.iter().enumerate() {
+            let link = m.link;
+            let sub = Submenu::with_id(handle, format!("m{i}"), format!("{}  {}", m.when, m.title), true)?;
+            if link {
+                sub.append(&MenuItem::with_id(handle, format!("meeting:join-transcribe:{i}"), "Join and transcribe", true, None::<&str>)?)?;
+                sub.append(&MenuItem::with_id(handle, format!("meeting:join:{i}"), "Join only", true, None::<&str>)?)?;
+            }
+            sub.append(&MenuItem::with_id(handle, format!("meeting:transcribe:{i}"), if link { "Transcribe only" } else { "Transcribe" }, true, None::<&str>)?)?;
+            sub.append(&MenuItem::with_id(handle, format!("meeting:open:{i}"), "Open meeting notes", true, None::<&str>)?)?;
+            menu.append(&sub)?;
+        }
+        menu.append(&PredefinedMenuItem::separator(handle)?)?;
+        menu.append(&MenuItem::with_id(handle, "open", "Open Drusite", true, None::<&str>)?)?;
+        menu.append(&MenuItem::with_id(handle, "settings", "Notification settings…", true, None::<&str>)?)?;
+        menu.append(&PredefinedMenuItem::separator(handle)?)?;
+        menu.append(&MenuItem::with_id(handle, "quit", "Quit Drusite", true, None::<&str>)?)?;
+        Ok(menu)
+    }
+
+    fn clicked(handle: &AppHandle, id: &str) {
+        let shell = handle.state::<crate::AppState>();
+        let shell = &shell.shell;
+        match id {
+            "quit" => handle.exit(0),
+            "open" => super::show_main(handle),
+            "settings" => {
+                lock(shell).actions.push_back(super::Action {
+                    kind: "app".to_owned(),
+                    id: String::new(),
+                    action: "settings".to_owned(),
+                    data: String::new(),
+                });
+                super::show_main(handle);
+                let _ = tauri::Emitter::emit(handle, super::EVENT, ());
+            }
+            _ => {
+                if let Some(approval) = id.strip_prefix("approval:") {
+                    lock(shell).actions.push_back(super::Action {
+                        kind: "approval".to_owned(),
+                        id: approval.to_owned(),
+                        action: "open".to_owned(),
+                        data: String::new(),
+                    });
+                } else if let Some(rest) = id.strip_prefix("meeting:")
+                    && let Some((action, i)) = rest.rsplit_once(':')
+                    && let Ok(i) = i.parse::<usize>()
+                {
+                    let Some(m) = lock(shell).meetings.get(i).cloned() else { return };
+                    lock(shell).actions.push_back(super::Action {
+                        kind: "meeting".to_owned(),
+                        id: m.id,
+                        action: action.to_owned(),
+                        data: m.data,
+                    });
+                } else {
+                    return;
+                }
+                super::show_main(handle);
+                let _ = tauri::Emitter::emit(handle, super::EVENT, ());
+            }
+        }
+    }
+}
+
+// ---- Open at login (desktops) ----
+
+#[cfg(desktop)]
+mod login {
+    use std::path::PathBuf;
+
+    use tauri::AppHandle;
+
+    /// The app to start: on Linux the AppImage itself when it runs from one.
+    fn program() -> std::io::Result<PathBuf> {
+        #[cfg(target_os = "linux")]
+        if let Some(image) = std::env::var_os("APPIMAGE") {
+            return Ok(PathBuf::from(image));
+        }
+        std::env::current_exe()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn file(handle: &AppHandle) -> Option<PathBuf> {
+        let home = std::env::var_os("HOME")?;
+        Some(
+            PathBuf::from(home)
+                .join("Library/LaunchAgents")
+                .join(format!("{}.login.plist", handle.config().identifier)),
+        )
+    }
+
+    #[cfg(target_os = "linux")]
+    fn file(handle: &AppHandle) -> Option<PathBuf> {
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+        Some(config.join("autostart").join(format!("{}.desktop", handle.config().identifier)))
+    }
+
+    pub(super) fn enabled(handle: &AppHandle) -> bool {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            file(handle).is_some_and(|f| f.exists())
+        }
+        #[cfg(target_os = "windows")]
+        {
+            reg(&["query", RUN, "/v", &handle.config().identifier]).is_ok_and(|s| s.success())
+        }
+    }
+
+    fn escape_xml(text: &str) -> String {
+        text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    }
+
+    pub(super) fn set(handle: &AppHandle, on: bool) -> std::io::Result<()> {
+        if on == enabled(handle) {
+            return Ok(());
+        }
+        let program = program()?;
+        #[cfg(target_os = "macos")]
+        {
+            let Some(file) = file(handle) else { return Ok(()) };
+            if !on {
+                return std::fs::remove_file(file);
+            }
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            let id = handle.config().identifier.clone();
+            let plist = format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>{}.login</string>
+  <key>ProgramArguments</key>
+  <array><string>{}</string><string>{}</string></array>
+  <key>RunAtLoad</key><true/>
+</dict>
+</plist>
+"#,
+                escape_xml(&id),
+                escape_xml(&program.to_string_lossy()),
+                super::BACKGROUND_ARG,
+            );
+            std::fs::write(file, plist)
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let Some(file) = file(handle) else { return Ok(()) };
+            if !on {
+                return std::fs::remove_file(file);
+            }
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            let quoted = format!("\"{}\"", program.to_string_lossy().replace('"', "\\\""));
+            std::fs::write(
+                file,
+                format!(
+                    "[Desktop Entry]\nType=Application\nName=Drusite\nExec={quoted} {}\nIcon=drusite\nX-GNOME-Autostart-enabled=true\n",
+                    super::BACKGROUND_ARG
+                ),
+            )
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let name = handle.config().identifier.clone();
+            let status = if on {
+                let value = format!("\"{}\" {}", program.to_string_lossy(), super::BACKGROUND_ARG);
+                reg(&["add", RUN, "/v", &name, "/t", "REG_SZ", "/d", &value, "/f"])?
+            } else {
+                reg(&["delete", RUN, "/v", &name, "/f"])?
+            };
+            if status.success() {
+                Ok(())
+            } else {
+                Err(std::io::Error::other("the registry refused the change"))
+            }
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    const RUN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+
+    #[cfg(target_os = "windows")]
+    fn reg(args: &[&str]) -> std::io::Result<std::process::ExitStatus> {
+        use std::os::windows::process::CommandExt as _;
+        // No console window flashing up.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("reg")
+            .args(args)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+    }
+}
+
+// ---- One app at a time (desktops) ----
+
+/// With the app running on in the background, starting it again (from the Start menu, a dock or
+/// an app launcher) must bring the running one forward, not open a second on the same notes. The
+/// first holds a lock on a file in the data folder and listens on a local port; a second finds
+/// the lock taken, asks the first to show its window, and quits.
+#[cfg(desktop)]
+pub(crate) mod single {
+    use std::io::{Read as _, Write as _};
+    use std::net::{Ipv4Addr, TcpListener, TcpStream};
+    use std::path::Path;
+    use std::time::Duration;
+
+    /// The lock, held for as long as the app runs (none when the folder can't be written: then
+    /// it runs without one).
+    pub(crate) struct Held(#[allow(dead_code)] Option<std::fs::File>);
+
+    const HELLO: &[u8] = b"drusite-show";
+
+    /// Takes the lock, or (another is running) asks it to come forward and returns `None`.
+    pub(crate) fn claim(folder: &Path, show: impl Fn() + Send + 'static) -> Option<Held> {
+        let _ = std::fs::create_dir_all(folder);
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(folder.join("app.lock"));
+        let Ok(lock) = lock else {
+            // Can't tell: run.
+            return Some(Held(None));
+        };
+        let port_file = folder.join("app.port");
+        if lock.try_lock().is_err() {
+            if let Ok(port) = std::fs::read_to_string(&port_file)
+                && let Ok(port) = port.trim().parse::<u16>()
+                && let Ok(mut s) = TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), Duration::from_secs(2))
+            {
+                let _ = s.write_all(HELLO);
+            }
+            return None;
+        }
+        if let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            && let Ok(addr) = listener.local_addr()
+        {
+            let _ = std::fs::write(&port_file, addr.port().to_string());
+            std::thread::Builder::new()
+                .name("drusite-single".to_owned())
+                .spawn(move || {
+                    for stream in listener.incoming().flatten() {
+                        let mut stream = stream;
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                        let mut got = [0u8; 12];
+                        if stream.read_exact(&mut got).is_ok() && got == HELLO {
+                            show();
+                        }
+                    }
+                })
+                .ok();
+        }
+        Some(Held(Some(lock)))
+    }
+}

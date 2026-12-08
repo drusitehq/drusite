@@ -34,6 +34,7 @@ use tauri_plugin_drusite::DrusiteExt;
 use tokio::sync::OnceCell;
 
 mod recordings;
+mod shell;
 mod updates;
 #[cfg(desktop)]
 mod window;
@@ -65,6 +66,10 @@ struct AppState {
     ready: OnceCell<Ready>,
     ready_file: Option<PathBuf>,
     recordings: recordings::Recordings,
+    shell: shell::Shell,
+    /// On desktops, the lock that keeps this the only Drusite on these notes.
+    #[cfg(desktop)]
+    _single: shell::single::Held,
 }
 
 /// The folder holding the store (and the recordings).
@@ -927,6 +932,15 @@ async fn recorder(
     state.recordings.call(&state.handle, call).await
 }
 
+/// Notifications, meeting reminders, the menu bar and running in the background.
+#[tauri::command]
+async fn shell(
+    state: tauri::State<'_, AppState>,
+    call: shell::Call,
+) -> Result<serde_json::Value, ApiError> {
+    state.shell.call(&state.handle, call).await
+}
+
 /// The folder picker, on desktops; nothing on phones.
 #[cfg(desktop)]
 fn dialog() -> tauri::plugin::TauriPlugin<tauri::Wry> {
@@ -949,21 +963,63 @@ pub fn run() {
     // The window keeps its size and place between runs (see `window`), on desktops.
     #[cfg(desktop)]
     let builder = builder.plugin(window::plugin());
-    let result = builder
-        .invoke_handler(tauri::generate_handler![core, recorder])
+    let app = builder
+        .invoke_handler(tauri::generate_handler![core, recorder, shell])
         .setup(|app| {
             let handle = app.handle().clone();
             let folder = data_dir(&handle).unwrap_or_else(|_| std::env::temp_dir().join("drusite"));
+            // Another Drusite on these notes already: it comes forward instead, and this one goes.
+            #[cfg(desktop)]
+            let single = {
+                let showing = handle.clone();
+                match shell::single::claim(&folder, move || shell::show_main(&showing)) {
+                    Some(held) => held,
+                    None => std::process::exit(0),
+                }
+            };
+            #[cfg(target_os = "linux")]
+            let tray = handle.drusite().tray_available();
+            #[cfg(all(desktop, not(target_os = "linux")))]
+            let tray = true;
+            #[cfg(mobile)]
+            let tray = false;
             app.manage(AppState {
                 handle: handle.clone(),
                 ready: OnceCell::new(),
                 ready_file: std::env::var_os("DRUSITE_BENCH_READY_FILE").map(PathBuf::from),
                 recordings: recordings::Recordings::new(&folder),
+                shell: shell::Shell::new(&folder, tray),
+                #[cfg(desktop)]
+                _single: single,
             });
-            // Restored by the window plugin as it was made; shown only now (it starts hidden).
+            // Clicks on notifications and their buttons (desktops; phones keep theirs for the UI).
+            #[cfg(desktop)]
+            {
+                let clicks = handle.clone();
+                handle.drusite().on_note_click(move |id, action| {
+                    let state = clicks.state::<AppState>();
+                    state.shell.clicked(&clicks, &id, &action);
+                });
+                if tray {
+                    shell::tray::start(&handle);
+                }
+                // Meeting reminders that come due.
+                let ticking = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    loop {
+                        ticking.state::<AppState>().shell.tick(&ticking);
+                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    }
+                });
+            }
+            // Restored by the window plugin as it was made; shown only now (it starts hidden),
+            // unless the app was started at login to wait in the menu bar.
             #[cfg(desktop)]
             if let Some(window) = app.get_webview_window("main") {
-                window::show(&window);
+                let at_login = std::env::args().any(|a| a == shell::BACKGROUND_ARG);
+                if !(at_login && app.state::<AppState>().shell.keeps_running()) {
+                    window::show(&window);
+                }
             }
             // Start opening now rather than at the UI's first command.
             tauri::async_runtime::spawn(async move {
@@ -982,14 +1038,33 @@ pub fn run() {
             {
                 ready.supervisor.kick();
             }
+            // Closing the window leaves the app in the menu bar or tray, when it runs on there.
             #[cfg(desktop)]
-            let _ = (window, event);
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == "main"
+                && window.state::<AppState>().shell.keeps_running()
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
         })
-        .run(tauri::generate_context!());
-    if let Err(err) = result {
-        eprintln!("drusite: {err}");
-        std::process::exit(1);
-    }
+        .build(tauri::generate_context!());
+    let app = match app {
+        Ok(app) => app,
+        Err(err) => {
+            eprintln!("drusite: {err}");
+            std::process::exit(1);
+        }
+    };
+    app.run(|handle, event| {
+        // The Dock's icon clicked while the window is hidden (macOS).
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { has_visible_windows: false, .. } = event {
+            shell::show_main(handle);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (handle, event);
+    });
 }
 
 #[cfg(test)]

@@ -10,6 +10,7 @@ use crate::{Error, Result};
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 pub(crate) mod keys;
+pub(crate) mod notify;
 pub(crate) mod record;
 
 /// The device key, kept by the system for this user on this device only: in the Keychain on

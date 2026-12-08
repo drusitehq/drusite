@@ -15,11 +15,11 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
     }
-    // Two commands: `core`, which carries the whole Core API, and `recorder`, the native
-    // meeting recorder.
+    // Three commands: `core`, which carries the whole Core API, `recorder`, the native meeting
+    // recorder, and `shell`: notifications, the menu bar and running in the background.
     tauri_build::try_build(
         tauri_build::Attributes::new()
-            .app_manifest(tauri_build::AppManifest::new().commands(&["core", "recorder"])),
+            .app_manifest(tauri_build::AppManifest::new().commands(&["core", "recorder", "shell"])),
     )
     .expect("tauri-build failed");
 }

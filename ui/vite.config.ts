@@ -71,6 +71,8 @@ export default defineConfig(({ mode }) => ({
     // No inline scripts or styles: the app's CSP allows only files it ships.
     assetsInlineLimit: 0,
     rollupOptions: {
+      // The apps also have the meeting reminder's floating panel (panel.html), a page of its own.
+      input: mode === "web" ? undefined : { main: "index.html", panel: "panel.html" },
       output: {
         // The app is one chunk, as it was before anything loaded lazily: split up, the pieces
         // the canvas shares with it compress worse. The canvas (lib/canvas/) stays its own, as do
@@ -79,6 +81,8 @@ export default defineConfig(({ mode }) => ({
           // The entry stays the entry: it awaits the core's transport, whose chunk imports the
           // app chunk, which mustn't be what's waiting.
           if (id.endsWith("/src/main.ts")) return undefined;
+          // The floating panel loads nothing of the app's.
+          if (id.includes("/src/panel/")) return undefined;
           if (id.includes("/src/lib/canvas/") || id.includes("/src/core/web/") || id.includes("/src/core/memory")) return undefined;
           // Settings → Agents → Tokens: its own chunk, loaded only when Agents opens.
           if (id.endsWith("/src/lib/security/AgentTokens.svelte")) return undefined;
@@ -93,6 +97,9 @@ export default defineConfig(({ mode }) => ({
           if (/\/src\/lib\/meeting\/(MeetingControls|MeetingSettings|MeetingStart)\.svelte$/.test(id)) return "meetings";
           // All upcoming events and Settings → Calendars: loaded when one opens.
           if (/\/src\/lib\/calendar\/(Agenda|Calendars)\.svelte$/.test(id)) return "calendars";
+          // What runs while signed in: notifications, meeting reminders, the menu bar's list, and
+          // Settings → Notifications. Loaded once you're signed in.
+          if (id.includes("/src/lib/notify/")) return "notify";
           // End-to-end encryption's screens, and New workspace (which asks whether it's encrypted):
           // loaded once you're signed in, or when one opens.
           if (id.includes("/src/lib/security/") || id.endsWith("/src/lib/workspaces/NewWorkspace.svelte")) return "security";

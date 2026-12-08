@@ -26,7 +26,7 @@ drusite-core = { workspace = true, features = ["net", "ai"] }
 drusite-dpop.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tauri.workspace = true
+tauri = { workspace = true, features = ["tray-icon", "image-png"] }
 tauri-plugin-drusite.workspace = true
 tokio = { workspace = true, features = ["sync", "time"] }
 url.workspace = true
@@ -37,6 +37,12 @@ drusite-core = { workspace = true, features = ["net", "watch", "mcp", "ai"] }
 tauri-plugin-dialog.workspace = true
 tauri-plugin-updater.workspace = true
 tauri-plugin-window-state.workspace = true
+
+# The meeting reminder's panel as a rounded card (src/shell.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-app-kit = { workspace = true, features = ["NSColor", "NSResponder", "NSView", "NSWindow", "objc2-quartz-core"] }
+objc2-quartz-core = { workspace = true, features = ["CALayer"] }
 
 [dev-dependencies]
 drusite-audio = { workspace = true, features = ["encode"] }

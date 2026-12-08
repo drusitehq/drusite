@@ -14,6 +14,7 @@ class SignArgs: Decodable {
   let message: String
 }
 class LinkArgs: Decodable { let url: String }
+class IdArgs: Decodable { let id: String }
 class AuthenticateArgs: Decodable {
   let url: String
   let scheme: String
@@ -54,6 +55,44 @@ class DrusitePlugin: Plugin, ASWebAuthenticationPresentationContextProviding {
       sub = made
     }
     if let sub { object_setClass(content, sub) }
+  }
+
+  // MARK: Notifications (Notices.swift)
+
+  /// The arguments as they came, for notes (their JSON is the Rust side's `Note`).
+  private func raw(_ invoke: Invoke) -> [String: Any] {
+    guard let data = invoke.getRawArgs().data(using: .utf8),
+      let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    else { return [:] }
+    return object
+  }
+
+  @objc public func notifyPermission(_ invoke: Invoke) throws {
+    Notices.shared.permission { invoke.resolve(["permission": $0]) }
+  }
+
+  @objc public func requestNotifyPermission(_ invoke: Invoke) throws {
+    Notices.shared.request { invoke.resolve(["permission": $0]) }
+  }
+
+  @objc public func showNote(_ invoke: Invoke) throws {
+    Notices.shared.show(raw(invoke))
+    invoke.resolve()
+  }
+
+  @objc public func withdrawNote(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(IdArgs.self)
+    Notices.shared.withdraw(args.id)
+    invoke.resolve()
+  }
+
+  @objc public func scheduleNotes(_ invoke: Invoke) throws {
+    Notices.shared.schedule(raw(invoke)["notes"] as? [[String: Any]] ?? [])
+    invoke.resolve()
+  }
+
+  @objc public func takeClicks(_ invoke: Invoke) throws {
+    invoke.resolve(["clicks": Notices.shared.takeClicks()])
   }
 
   // MARK: Device key
@@ -239,5 +278,7 @@ class DrusitePlugin: Plugin, ASWebAuthenticationPresentationContextProviding {
 
 @_cdecl("init_plugin_drusite")
 public func initPlugin() -> Plugin {
+  // Before the app finishes launching, so a tap on a notification that launched it arrives.
+  Notices.shared.start()
   return DrusitePlugin()
 }

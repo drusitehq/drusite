@@ -34,8 +34,11 @@ const BUDGET = {
    *  in plain words (core/errors.ts), about 0.6 kB: the banner and every screen that can fail use
    *  it, so it loads with the app. Raised from 225 000 for keeping clear of the system's bars
    *  (core/insets.ts, and menus placed inside them in lib/ui/floating.ts), about 0.25 kB: the
-   *  frame needs it from the first paint, so it loads with the app. */
-  js: 226_000,
+   *  frame needs it from the first paint, so it loads with the app. Raised from 226 000 for
+   *  requests from new devices and meeting reminders (1.7.0): the sidebar's row, Settings →
+   *  Notifications' entry, the shell's interface and four icons, about 0.2 kB; the rest loads once
+   *  signed in (notify). */
+  js: 227_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
@@ -50,6 +53,9 @@ const BUDGET = {
    *  (lib/meeting/MeetingControls, MeetingSettings, MeetingStart), loaded when a meeting page
    *  opens or one is started. */
   meetings: 8_000,
+  /** What runs once signed in: notifications, meeting reminders and Settings → Notifications
+   *  (lib/notify/), loaded once signed in. */
+  notify: 10_000,
   /** Settings → Appearance → Fonts (lib/Fonts.svelte), loaded only when Appearance opens. */
   fonts: 4_000,
   /** Code blocks' highlighting (editor/highlight.ts, highlight.js and its languages), loaded
@@ -68,7 +74,7 @@ const files = (dir) =>
   });
 
 /** The encryption screens' chunk, and the stubs that load each screen from it. */
-const SECURITY = /^(security|Security|Approvals|NewWorkspace|SafetyCodes|ServerAi|Conversion|DeleteAccount|sealedAsk|flow)-[\w-]+\.js$/;
+const SECURITY = /^(security|Security|ApprovalDialog|ApprovalRequests|Asking|requests|NewWorkspace|SafetyCodes|ServerAi|Conversion|DeleteAccount|sealedAsk|flow)-[\w-]+\.js$/;
 
 /** The agent tokens' screen, a chunk of its own. */
 const AGENTS = /^AgentTokens-[\w-]+\.js$/;
@@ -82,13 +88,16 @@ const MEETINGS = /^(meetings|MeetingControls|MeetingStart)-[\w-]+\.js$/;
 /** The calendar screens' chunk and their stubs. */
 const CALENDARS = /^(calendars|Agenda|Calendars)-[\w-]+\.js$/;
 
+/** Notifications, reminders and their settings, and their stubs. */
+const NOTIFY = /^(notify|Background|NotifySettings)-[\w-]+\.js$/;
+
 /** The Fonts settings screen, a chunk of its own. */
 const FONTS = /^Fonts-[\w-]+\.js$/;
 
 /** Code blocks' highlighting, a chunk of its own. */
 const HIGHLIGHT = /^highlight-[\w-]+\.js$/;
 
-const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0, meetings: 0, fonts: 0, highlight: 0 };
+const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0, meetings: 0, notify: 0, fonts: 0, highlight: 0 };
 for (const path of files(root)) {
   if (/\.(br|gz)$/.test(path)) continue;
   if (!/\.(js|css|wasm|html|svg|json)$/.test(path)) continue;
@@ -103,6 +112,7 @@ for (const path of files(root)) {
   else if (PICKERS.test(path.split("/").pop())) sizes.pickers += br.length;
   else if (CALENDARS.test(path.split("/").pop())) sizes.calendars += br.length;
   else if (MEETINGS.test(path.split("/").pop())) sizes.meetings += br.length;
+  else if (NOTIFY.test(path.split("/").pop())) sizes.notify += br.length;
   else if (FONTS.test(path.split("/").pop())) sizes.fonts += br.length;
   else if (HIGHLIGHT.test(path.split("/").pop())) sizes.highlight += br.length;
   else if (path.endsWith(".js")) sizes.js += br.length;

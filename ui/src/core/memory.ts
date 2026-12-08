@@ -1123,6 +1123,16 @@ export class MemoryCore {
         return { type: "e2eePeople", people: [] };
       case "e2eeCheckWord":
         return { type: "e2eeWord", known: this.e2ee.isWord(command.word) };
+      case "e2eeRequestApproval":
+        return { type: "e2eeBody", ...this.e2ee.requestBody() };
+      case "e2eeReveal":
+        return { type: "e2eeCode", ...this.e2ee.revealBody() };
+      case "e2eeAnswer":
+        return { type: "e2eeBody", ...this.e2ee.answerBody(command.approval) };
+      case "e2eeApproverCode":
+        return { type: "e2eeCode", ...this.e2ee.approverCode(command.approval) };
+      case "e2eeApprove":
+        return { type: "e2eeBody", ...this.e2ee.approveBody() };
       case "pageHistory":
         this.page(command.page);
         return { type: "history", history: this.history.history(command.page, command.window) };

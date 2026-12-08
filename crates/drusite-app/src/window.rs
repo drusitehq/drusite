@@ -10,8 +10,8 @@
 //! Not kept: whether the window was hidden or minimized. The plugin doesn't save a minimized
 //! window's size or place, so a window quit while minimized comes back where it was before.
 //!
-//! The app has one window, `main`. The plugin keeps state per window label, so a window added
-//! later keeps its own without more code here.
+//! The app has one window, `main`, and a meeting reminder's floating panel, `reminder`, which
+//! isn't kept. The plugin keeps state per window label.
 
 use std::path::PathBuf;
 
@@ -35,7 +35,10 @@ const GRIP: i32 = 40;
 const SLACK: u32 = 32;
 
 pub(crate) fn plugin<R: Runtime>() -> TauriPlugin<R> {
-    let builder = tauri_plugin_window_state::Builder::new().with_state_flags(KEPT);
+    // The meeting reminder's panel (src/shell.rs) goes where each reminder puts it.
+    let builder = tauri_plugin_window_state::Builder::new()
+        .with_state_flags(KEPT)
+        .with_denylist(&["reminder"]);
     // A run on its own data folder (a test, `cargo xtask launch`) keeps its window there too,
     // apart from the installed app's. The plugin joins the name to its folder, and joining an
     // absolute path gives that path.

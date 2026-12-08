@@ -20,6 +20,9 @@
 //!   from an app (after new keys that leave it out, when it was lost).
 //! - `POST /api/v1/account/approvals`, `GET …/approvals`, `GET …/approvals/{id}`, and
 //!   `POST …/approvals/{id}/{answer,reveal,approve,deny}`: the approval exchange (§3.3).
+//!   `GET …/approvals?all=true` lists every open request of the account (from 1.7.0, each
+//!   approving device keeps them in a list), `GET …/approvals/mine` is the asking device's own,
+//!   and `POST …/approvals/{id}/release` hands back a request this or another device took up.
 
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
@@ -39,7 +42,7 @@ use crate::auth::tokens::{self, GrantId};
 use crate::auth::{AuthError, Authenticated};
 
 /// How long a device has to be approved after it asks.
-const APPROVAL_TTL: Duration = Duration::minutes(10);
+const APPROVAL_TTL: Duration = Duration::minutes(30);
 /// A wrapped 32-byte key: format, suite, encapsulated key, key and tag.
 const WRAPPED_KEY_LEN: usize = 2 + ENCAPPED_LEN + 32 + 16;
 /// The most devices one key version can list.
@@ -61,7 +64,12 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/account/approvals",
             get(list_approvals).post(ask_approval),
         )
+        .route("/api/v1/account/approvals/mine", get(my_approval))
         .route("/api/v1/account/approvals/{id}", get(get_approval))
+        .route(
+            "/api/v1/account/approvals/{id}/release",
+            post(release_approval),
+        )
         .route(
             "/api/v1/account/approvals/{id}/answer",
             post(answer_approval),
@@ -795,9 +803,19 @@ struct ApprovalView {
     mine: bool,
     /// The account's key version now: the one an approving device must sign with.
     account_version: Option<i32>,
+    /// What the asking device runs on ("macos", "ios", "web", …), or "" from apps before 1.7.0.
+    platform: String,
+    /// The device checking it, once one has taken it up, and its name.
+    approver: Option<Uuid>,
+    approver_name: Option<String>,
+    /// Why it ended, when it was turned down: "cancelled" (by the asking device), "rejected",
+    /// "restart" (handed back after the new device's code was out: it asks again) or "mismatch".
+    reason: Option<String>,
 }
 
-type ApprovalRow = (
+/// A request as `approval_select!` reads it (a tuple struct: more columns than sqlx's tuples take).
+#[derive(sqlx::FromRow)]
+struct ApprovalRow(
     Uuid,
     String,
     Uuid,
@@ -812,6 +830,9 @@ type ApprovalRow = (
     Option<Uuid>,
     Option<Vec<u8>>,
     Option<i32>,
+    String,
+    Option<String>,
+    Option<String>,
 );
 
 macro_rules! approval_select {
@@ -821,7 +842,9 @@ macro_rules! approval_select {
         a.new_nonce, a.approver_grant,
         (SELECT d.certificate FROM e2ee_device_keys d WHERE d.grant_id = a.approver_grant
          ORDER BY d.version DESC LIMIT 1),
-        (SELECT max(k.version) FROM e2ee_account_keys k WHERE k.user_id = a.user_id)
+        (SELECT max(k.version) FROM e2ee_account_keys k WHERE k.user_id = a.user_id),
+        a.platform, (SELECT ag.device_name FROM oauth_grants ag WHERE ag.id = a.approver_grant),
+        a.ended_reason
      FROM e2ee_device_approvals a JOIN oauth_grants g ON g.id = a.grant_id"
     };
 }
@@ -842,6 +865,10 @@ fn approval_view(r: ApprovalRow, me: Uuid) -> ApprovalView {
         approver_certificate: r.12.map(B64),
         mine: r.2 == me,
         account_version: r.13,
+        platform: r.14,
+        approver: r.11,
+        approver_name: r.15,
+        reason: r.16,
     }
 }
 
@@ -870,7 +897,13 @@ struct AskApproval {
     signing_public: B64,
     encryption_public: B64,
     commitment: B64,
+    /// What the asking device runs on, for the approving device to show (apps from 1.7.0).
+    #[serde(default)]
+    platform: String,
 }
+
+/// The platforms a request can name; anything else is shown as nothing.
+const PLATFORMS: &[&str] = &["macos", "windows", "linux", "ios", "ipados", "android", "web"];
 
 async fn ask_approval(
     State(state): State<AppState>,
@@ -902,8 +935,8 @@ async fn ask_approval(
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO e2ee_device_approvals (id, user_id, grant_id, signing_public, encryption_public,
-             commitment, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+             commitment, expires_at, platform)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(id)
     .bind(user)
@@ -912,6 +945,11 @@ async fn ask_approval(
     .bind(&body.encryption_public.0)
     .bind(&body.commitment.0)
     .bind(OffsetDateTime::now_utc() + APPROVAL_TTL)
+    .bind(if PLATFORMS.contains(&body.platform.as_str()) {
+        body.platform.as_str()
+    } else {
+        ""
+    })
     .execute(&mut *tx)
     .await?;
     let row = one(&mut tx, id, false).await?;
@@ -919,10 +957,19 @@ async fn ask_approval(
     Ok(Json(approval_view(row, me)))
 }
 
+#[derive(Debug, Deserialize)]
+struct ListQuery {
+    /// Every open request of the account, including those another device is checking (1.7.0),
+    /// rather than only those waiting for this one.
+    #[serde(default)]
+    all: bool,
+}
+
 /// Requests waiting for this device's answer: only a device that holds the keys sees any.
 async fn list_approvals(
     State(state): State<AppState>,
     auth: Authenticated,
+    Query(q): Query<ListQuery>,
 ) -> Result<Json<Vec<ApprovalView>>, AuthError> {
     let user = *auth.user.as_uuid();
     let me = auth.grant.0;
@@ -937,11 +984,13 @@ async fn list_approvals(
         approval_select!(),
         " WHERE a.user_id = $1 AND a.expires_at > now()
            AND a.state IN ('waiting', 'answered', 'revealed') AND a.grant_id <> $2
-           AND (a.approver_grant IS NULL OR a.approver_grant = $2)
+           AND (a.approver_grant IS NULL OR a.approver_grant = $2 OR $3)
+           AND g.revoked_at IS NULL
          ORDER BY a.created_at"
     ))
     .bind(user)
     .bind(me)
+    .bind(q.all)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -957,13 +1006,105 @@ async fn get_approval(
     auth: Authenticated,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApprovalView>, AuthError> {
+    let user = *auth.user.as_uuid();
     let me = auth.grant.0;
     let mut tx = state.db().as_user(auth.user).await?;
     let row = one(&mut tx, id, false).await?;
+    // Another device's request that a third is checking: only a device with the keys sees how
+    // it's going (to show "being checked on …" in its list).
+    let others = row.2 != me && row.11.is_some_and(|a| a != me);
+    let seen = !others || holds_current(&mut tx, user, me).await?;
     tx.commit().await?;
-    if row.2 != me && row.11.is_some_and(|a| a != me) {
+    if !seen {
         return Err(AuthError::NotFound);
     }
+    Ok(Json(approval_view(row, me)))
+}
+
+/// Whether `grant` holds the account's keys at their current version.
+async fn holds_current(conn: &mut PgConnection, user: Uuid, grant: Uuid) -> Result<bool, AuthError> {
+    match current(conn, user, false).await? {
+        Some(cur) => holds(conn, grant, cur.version).await,
+        None => Ok(false),
+    }
+}
+
+/// The asking device's own request, the latest it made, even once it ended or ran out (as
+/// `"expired"`), so an app that restarts while waiting picks it up again and shows how it ended.
+async fn my_approval(
+    State(state): State<AppState>,
+    auth: Authenticated,
+) -> Result<Json<ApprovalView>, AuthError> {
+    let me = auth.grant.0;
+    let mut tx = state.db().as_user(auth.user).await?;
+    let row: Option<(ApprovalRow, bool)> = sqlx::query_as::<_, ApprovalRow>(concat!(
+        approval_select!(),
+        " WHERE a.grant_id = $1 ORDER BY a.created_at DESC LIMIT 1"
+    ))
+    .bind(me)
+    .fetch_optional(&mut *tx)
+    .await?
+    .map(|r| {
+        let expired = r.5 <= OffsetDateTime::now_utc();
+        (r, expired)
+    });
+    tx.commit().await?;
+    let (row, expired) = row.ok_or(AuthError::NotFound)?;
+    let mut view = approval_view(row, me);
+    if expired && matches!(view.state.as_str(), "waiting" | "answered" | "revealed") {
+        view.state = "expired".to_owned();
+    }
+    Ok(Json(view))
+}
+
+/// Hands back a request a device took up and didn't finish: another device checks it instead,
+/// or the same one starts over (it lost its half after a restart). Any device with the keys may.
+/// Before the new device revealed its nonce, the request just waits again. After, that nonce is
+/// out, and a new approver's nonce must never meet it (a server in the middle would get a fresh
+/// try at the code each time): the request ends as `restart`, and the new device asks again with
+/// a new commitment (apps from 1.7.0 do so by themselves).
+async fn release_approval(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ApprovalView>, AuthError> {
+    let user = *auth.user.as_uuid();
+    let me = auth.grant.0;
+    let mut tx = state.db().as_user(auth.user).await?;
+    if !holds_current(&mut tx, user, me).await? {
+        return Err(AuthError::Forbidden(
+            "no_keys",
+            "only a device that holds your keys can hand a request back",
+        ));
+    }
+    let row = one(&mut tx, id, true).await?;
+    match row.1.as_str() {
+        "answered" => {
+            sqlx::query(
+                "UPDATE e2ee_device_approvals
+                 SET state = 'waiting', approver_grant = NULL, approver_nonce = NULL
+                 WHERE id = $1",
+            )
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        "revealed" => {
+            sqlx::query(
+                "UPDATE e2ee_device_approvals SET state = 'denied', ended_reason = 'restart'
+                 WHERE id = $1",
+            )
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        "waiting" => {}
+        _ => {
+            return Err(AuthError::bad("ended", "that request has ended"));
+        }
+    }
+    let row = one(&mut tx, id, false).await?;
+    tx.commit().await?;
     Ok(Json(approval_view(row, me)))
 }
 
@@ -1049,10 +1190,13 @@ async fn reveal_approval(
     };
     // A reveal that doesn't match the commitment ends the request.
     let ok = sas::check(side, &n, &commitment).is_ok();
-    sqlx::query("UPDATE e2ee_device_approvals SET state = $2, new_nonce = $3 WHERE id = $1")
-        .bind(id)
-        .bind(if ok { "revealed" } else { "denied" })
-        .bind(n.as_slice())
+    sqlx::query(
+        "UPDATE e2ee_device_approvals SET state = $2, new_nonce = $3, ended_reason = $4 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(if ok { "revealed" } else { "denied" })
+    .bind(n.as_slice())
+    .bind(if ok { None } else { Some("mismatch") })
         .execute(&mut *tx)
         .await?;
     let row = one(&mut tx, id, false).await?;
@@ -1165,8 +1309,9 @@ async fn deny(
             return Err(AuthError::NotFound);
         }
     }
-    sqlx::query("UPDATE e2ee_device_approvals SET state = 'denied' WHERE id = $1")
+    sqlx::query("UPDATE e2ee_device_approvals SET state = 'denied', ended_reason = $2 WHERE id = $1")
         .bind(id)
+        .bind(if mine { "cancelled" } else { "rejected" })
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;

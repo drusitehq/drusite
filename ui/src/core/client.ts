@@ -140,6 +140,67 @@ export interface NativeRecorder {
   delete(id: string): Promise<void>;
 }
 
+/** What a notification is about, and what clicking it (or one of its buttons) asks for. */
+export type ShellActionKind = "approval" | "meeting" | "app";
+
+/** A notification or the menu bar's item was clicked: what for. */
+export interface ShellAction {
+  kind: ShellActionKind;
+  /** The approval's or the event's ID. */
+  id: string;
+  /** "open", or a meeting's "join-transcribe" | "transcribe" | "join" | "dismiss"; the app's "settings". */
+  action: string;
+  /** What the UI gave with it (a meeting's event, as JSON). */
+  data: string;
+}
+
+/** A meeting reminder, for the platform to show at `at` even if the window is hidden. */
+export interface ShellReminder {
+  id: string;
+  title: string;
+  /** "10:00 – 10:30 AM · Zoom". */
+  body: string;
+  /** When to show it, and when the meeting starts: milliseconds since 1970. */
+  at: number;
+  start: number;
+  /** "zoom" | "meet" | "teams" | "webex" | "" (unknown, or no call link). */
+  provider: string;
+  /** Whether it has a call link: Join is offered only then. */
+  link: boolean;
+  data: string;
+}
+
+export type NotifyPermission = "granted" | "denied" | "prompt" | "unsupported";
+
+export interface ShellInfo {
+  platform: "macos" | "windows" | "linux" | "ios" | "ipados" | "android" | "web";
+  notifications: NotifyPermission;
+  /** Running on with the window closed (the menu bar or tray), and starting at login: desktops only. */
+  background: { supported: boolean; running: boolean; atLogin: boolean; tray: boolean } | null;
+}
+
+/** The platform's side of notifications and running in the background: the apps' `shell`
+ *  command (crates/drusite-app/src/shell.rs), or the browser's (lib/notify/shell.ts). */
+export interface NativeShell {
+  info(): Promise<ShellInfo>;
+  /** Asks the system for permission to notify (only after the person chose to). */
+  requestPermission(): Promise<NotifyPermission>;
+  /** Shows a notification now; `id` replaces one shown before with it. */
+  notify(n: { id: string; kind: ShellActionKind; title: string; body: string; data: string }): Promise<void>;
+  /** Takes a notification away. */
+  withdraw(id: string): Promise<void>;
+  /** Replaces the meeting reminders: phones schedule them with the system, desktops keep them
+   *  and show a notification and a floating panel. Snoozing is the platform's own. */
+  schedule(reminders: ShellReminder[]): Promise<void>;
+  /** Clicks waiting for the UI (from notifications, the panel and the menu bar), taken once. */
+  actions(): Promise<ShellAction[]>;
+  /** Calls `wake` when there are clicks to take. */
+  listen(wake: () => void): () => void;
+  /** What the menu bar's or tray's menu lists. */
+  status(s: { meetings: { id: string; title: string; when: string; link: boolean; data: string }[]; approvals: { id: string; name: string }[] }): Promise<void>;
+  setBackground(b: { running: boolean; atLogin: boolean }): Promise<ShellInfo>;
+}
+
 /** Carries commands to the core and events back. */
 export interface Transport {
   call(command: Command): Promise<Response>;
@@ -154,6 +215,8 @@ export interface Transport {
   web?: boolean;
   /** The apps' native meeting recorder; the browser records with its own instead. */
   recorder?: NativeRecorder;
+  /** The apps' notifications, menu bar and background running; the browser has its own. */
+  shell?: NativeShell;
 }
 
 /** A failed command, with the core's error code. */
@@ -181,6 +244,11 @@ export class CoreClient {
 
   subscribe(handler: (event: Event) => void): () => void {
     return this.transport.subscribe(handler);
+  }
+
+  /** The apps' notifications and background running, or null in the browser. */
+  get shell(): NativeShell | null {
+    return this.transport.shell ?? null;
   }
 
   /** The platform's meeting recorder, or null in the browser. */

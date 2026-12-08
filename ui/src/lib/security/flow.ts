@@ -33,7 +33,8 @@ export interface KeyDevice {
 /** A request to approve a device, as the server keeps it. */
 export interface Approval {
   id: string;
-  state: "waiting" | "answered" | "revealed" | "approved" | "denied";
+  /** "expired" only from `mine` (the asking device's own, after it ran out). */
+  state: "waiting" | "answered" | "revealed" | "approved" | "denied" | "expired";
   device: string;
   deviceName: string;
   createdAt: string;
@@ -42,6 +43,27 @@ export interface Approval {
   newNonce: string | null;
   approverCertificate: string | null;
   mine: boolean;
+  /** What the asking device runs on (servers and apps from 1.7.0; "" before). */
+  platform?: string;
+  /** The device checking it, once one took it up, and its name (servers from 1.7.0). */
+  approver?: string | null;
+  approverName?: string | null;
+  /** Why it was turned down: "cancelled", "rejected", "restart" (asks again) or "mismatch". */
+  reason?: string | null;
+}
+
+/** How a request's platform reads: "Mac", "iPhone", "a web browser". */
+export function platformName(platform: string | undefined): string | null {
+  const names: Record<string, string> = {
+    macos: "Mac",
+    windows: "Windows",
+    linux: "Linux",
+    ios: "iPhone",
+    ipados: "iPad",
+    android: "Android",
+    web: "Web browser",
+  };
+  return (platform && names[platform]) || null;
 }
 
 // ---- The core's commands -------------------------------------------------------------------
@@ -150,10 +172,26 @@ export async function recover(client: CoreClient, words: string): Promise<void> 
   await standing(client);
 }
 
-/** Asks another device for the keys. Answers the request. */
-export async function askForKeys(client: CoreClient): Promise<Approval> {
-  const request = await body(client, { type: "e2eeRequestApproval" });
-  return client.api<Approval>("POST", "api/v1/account/approvals", request);
+/** Asks another device for the keys, saying what this device runs on. Answers the request. */
+export async function askForKeys(client: CoreClient, platform = ""): Promise<Approval> {
+  const request = (await body(client, { type: "e2eeRequestApproval" })) as Record<string, unknown>;
+  return client.api<Approval>("POST", "api/v1/account/approvals", { ...request, platform });
+}
+
+/** This device's own request, the latest it made (to pick up waiting after a restart). */
+export async function myRequest(client: CoreClient): Promise<Approval | null> {
+  return client.api<Approval>("GET", "api/v1/account/approvals/mine").catch(() => null);
+}
+
+/** Every open request of the account, whichever device is checking it (approving devices). */
+export async function openRequests(client: CoreClient): Promise<Approval[]> {
+  return client.api<Approval[]>("GET", "api/v1/account/approvals?all=true");
+}
+
+/** Hands a request this or another device took up back: it waits again, or (once the asking
+ *  device showed its code) ends, and that device asks again by itself. */
+export async function release(client: CoreClient, id: string): Promise<Approval> {
+  return client.api<Approval>("POST", `api/v1/account/approvals/${id}/release`);
 }
 
 /** The asking device, once another device answered: reveals its nonce and answers the code to show. */

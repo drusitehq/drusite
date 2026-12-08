@@ -4115,3 +4115,203 @@ async fn a_phone_signed_out_and_in_again_is_approved() {
     mac.disconnect();
     phone.disconnect();
 }
+
+/// A request stays in every approving device's list (1.7.0): the Mac and the tablet both see the
+/// phone's, with its platform, while the Mac checks it the tablet sees who is, and either can hand
+/// it back. Before the phone revealed its nonce it just waits again; after, it ends as `restart`
+/// (that nonce is out), and the phone asks again. Cancelling and rejecting say which it was, and
+/// the phone's own request is there for it after a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_stays_listed_on_every_approving_device_until_it_ends() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let sam = account(&server.state, "sam@example.com").await;
+    let mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    let tablet = Device::new(&server, sam, "Tablet").await;
+    approve(&mac, &tablet).await;
+    assert_eq!(tablet.sync().await.0, E2eeStatus::Ready { version: 1 });
+
+    let phone = Device::new(&server, sam, "Phone").await;
+    let mut request = phone.body(Command::E2eeRequestApproval);
+    request["platform"] = json!("android");
+    let asked = phone
+        .ok("POST", "api/v1/account/approvals", Some(request))
+        .await;
+    let id = asked["id"].as_str().unwrap().to_owned();
+    assert_eq!(asked["platform"], "android");
+    // Thirty minutes to answer.
+    let made = time::OffsetDateTime::parse(
+        asked["createdAt"].as_str().unwrap(),
+        &time::format_description::well_known::Rfc3339,
+    )
+    .unwrap();
+    let ends = time::OffsetDateTime::parse(
+        asked["expiresAt"].as_str().unwrap(),
+        &time::format_description::well_known::Rfc3339,
+    )
+    .unwrap();
+    assert_eq!((ends - made).whole_minutes(), 30);
+
+    // Both see it, and the phone doesn't list its own.
+    for d in [&mac, &tablet] {
+        let list = d.ok("GET", "api/v1/account/approvals?all=true", None).await;
+        assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+        assert_eq!(list[0]["deviceName"], "Phone");
+        assert_eq!(list[0]["platform"], "android");
+        assert!(list[0]["approver"].is_null());
+    }
+    let none = phone
+        .ok("GET", "api/v1/account/approvals?all=true", None)
+        .await;
+    assert_eq!(none, json!([]));
+    let mine = phone.ok("GET", "api/v1/account/approvals/mine", None).await;
+    assert_eq!(mine["id"], id.as_str());
+    assert_eq!(mine["state"], "waiting");
+
+    // The Mac takes it up: the tablet still lists it, saying the Mac is checking it, and can read it.
+    let answer = mac.body(Command::E2eeAnswer {
+        approval: asked.to_string(),
+    });
+    mac.ok(
+        "POST",
+        &format!("api/v1/account/approvals/{id}/answer"),
+        Some(answer),
+    )
+    .await;
+    let list = tablet
+        .ok("GET", "api/v1/account/approvals?all=true", None)
+        .await;
+    assert_eq!(list[0]["state"], "answered");
+    assert_eq!(list[0]["approverName"], "Mac");
+    // The list as apps before 1.7.0 ask for it: only what waits for this device.
+    let old = tablet.ok("GET", "api/v1/account/approvals", None).await;
+    assert_eq!(old, json!([]));
+    tablet
+        .ok("GET", &format!("api/v1/account/approvals/{id}"), None)
+        .await;
+    // The phone can't hand anything back: it has no keys.
+    let (status, _) = phone
+        .api(
+            "POST",
+            &format!("api/v1/account/approvals/{id}/release"),
+            None,
+        )
+        .await;
+    assert_eq!(status, 403);
+
+    // Handed back before the phone revealed: it waits again, and the tablet approves it.
+    let back = tablet
+        .ok(
+            "POST",
+            &format!("api/v1/account/approvals/{id}/release"),
+            None,
+        )
+        .await;
+    assert_eq!(back["state"], "waiting");
+    assert!(back["approver"].is_null());
+    assert!(back["approverNonce"].is_null());
+    let answer = tablet.body(Command::E2eeAnswer {
+        approval: back.to_string(),
+    });
+    tablet
+        .ok(
+            "POST",
+            &format!("api/v1/account/approvals/{id}/answer"),
+            Some(answer),
+        )
+        .await;
+    // The phone reveals: now a hand-back ends it, for the phone to ask again.
+    let account_signing = phone.keys().await["keys"]["signingPublic"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let seen = phone
+        .ok("GET", &format!("api/v1/account/approvals/{id}"), None)
+        .await;
+    let Response::E2eeCode {
+        body: Some(reveal), ..
+    } = phone.handle(Command::E2eeReveal {
+        approval: seen.to_string(),
+        account_signing,
+    })
+    else {
+        panic!("no code");
+    };
+    phone
+        .ok(
+            "POST",
+            &format!("api/v1/account/approvals/{id}/reveal"),
+            Some(serde_json::from_str(&reveal).unwrap()),
+        )
+        .await;
+    let ended = mac
+        .ok(
+            "POST",
+            &format!("api/v1/account/approvals/{id}/release"),
+            None,
+        )
+        .await;
+    assert_eq!(ended["state"], "denied");
+    assert_eq!(ended["reason"], "restart");
+    let mine = phone.ok("GET", "api/v1/account/approvals/mine", None).await;
+    assert_eq!(mine["reason"], "restart");
+    let list = mac.ok("GET", "api/v1/account/approvals?all=true", None).await;
+    assert_eq!(list, json!([]));
+
+    // It asks again; the phone cancels: "cancelled". Again; the Mac rejects: "rejected".
+    let again = phone.body(Command::E2eeRequestApproval);
+    let asked = phone
+        .ok("POST", "api/v1/account/approvals", Some(again))
+        .await;
+    let id = asked["id"].as_str().unwrap();
+    assert_eq!(asked["platform"], "");
+    phone
+        .ok(
+            "POST",
+            &format!("api/v1/account/approvals/{id}/deny"),
+            Some(json!({})),
+        )
+        .await;
+    let mine = phone.ok("GET", "api/v1/account/approvals/mine", None).await;
+    assert_eq!(mine["reason"], "cancelled");
+    let again = phone.body(Command::E2eeRequestApproval);
+    let asked = phone
+        .ok("POST", "api/v1/account/approvals", Some(again))
+        .await;
+    let id = asked["id"].as_str().unwrap();
+    mac.ok(
+        "POST",
+        &format!("api/v1/account/approvals/{id}/deny"),
+        Some(json!({})),
+    )
+    .await;
+    let mine = phone.ok("GET", "api/v1/account/approvals/mine", None).await;
+    assert_eq!(mine["state"], "denied");
+    assert_eq!(mine["reason"], "rejected");
+
+    // A request that ran out reads as expired to the phone, and is gone from the lists.
+    let again = phone.body(Command::E2eeRequestApproval);
+    let asked = phone
+        .ok("POST", "api/v1/account/approvals", Some(again))
+        .await;
+    let mut tx = server.state.db().as_system().await.unwrap();
+    let ran_out = sqlx::query(
+        "UPDATE e2ee_device_approvals SET expires_at = now() - interval '1 second' WHERE id = $1",
+    )
+    .bind(uuid::Uuid::parse_str(asked["id"].as_str().unwrap()).unwrap())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(ran_out.rows_affected(), 1);
+    let mine = phone.ok("GET", "api/v1/account/approvals/mine", None).await;
+    assert_eq!(mine["state"], "expired");
+    let list = mac.ok("GET", "api/v1/account/approvals?all=true", None).await;
+    assert_eq!(list, json!([]));
+
+    // Approved in the end, from the tablet.
+    approve(&tablet, &phone).await;
+    assert_eq!(phone.sync().await.0, E2eeStatus::Ready { version: 1 });
+}

@@ -355,7 +355,65 @@ class DrusitePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  // ---- Notifications (Notices.kt) ----
+
+  override fun load(webView: android.webkit.WebView) {
+    super.load(webView)
+    // Started by tapping a notification.
+    Notices.clicked(activity, activity.intent)
+  }
+
+  private fun permission(): String = when {
+    !androidx.core.app.NotificationManagerCompat.from(activity).areNotificationsEnabled() &&
+      (Build.VERSION.SDK_INT < 33 || getPermissionState("notifications") == PermissionState.DENIED) -> "denied"
+    Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED -> "prompt"
+    else -> "granted"
+  }
+
+  @Command
+  fun notifyPermission(invoke: Invoke) {
+    invoke.resolve(JSObject().put("permission", permission()))
+  }
+
+  @Command
+  fun requestNotifyPermission(invoke: Invoke) {
+    if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) {
+      requestPermissionForAlias("notifications", invoke, "notifyAnswered")
+    } else {
+      invoke.resolve(JSObject().put("permission", permission()))
+    }
+  }
+
+  @PermissionCallback
+  private fun notifyAnswered(invoke: Invoke) {
+    invoke.resolve(JSObject().put("permission", permission()))
+  }
+
+  @Command
+  fun showNote(invoke: Invoke) {
+    Notices.show(activity, invoke.getArgs())
+    invoke.resolve()
+  }
+
+  @Command
+  fun withdrawNote(invoke: Invoke) {
+    Notices.withdraw(activity, invoke.getArgs().optString("id"))
+    invoke.resolve()
+  }
+
+  @Command
+  fun scheduleNotes(invoke: Invoke) {
+    Notices.schedule(activity, invoke.getArgs().getJSONArray("notes"))
+    invoke.resolve()
+  }
+
+  @Command
+  fun takeClicks(invoke: Invoke) {
+    invoke.resolve(JSObject().put("clicks", Notices.takeClicks(activity)))
+  }
+
   override fun onNewIntent(intent: Intent) {
+    Notices.clicked(activity, intent)
     val data = intent.data ?: return
     if (data.scheme != scheme) return
     main.post {
