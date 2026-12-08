@@ -11,6 +11,8 @@
 //! Proofs are made per connection and per refresh, never per edit: a phone's StrongBox takes
 //! 70–90 ms a signature.
 
+use std::sync::atomic::{AtomicI64, Ordering};
+
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use drusite_dpop::{DpopError, Jwk, ProofRequest};
@@ -164,7 +166,77 @@ impl DeviceKey for drusite_dpop::SoftwareKey {
     }
 }
 
+/// How many seconds the server's clock is ahead of this device's (negative when behind), as
+/// learned from a server that refused a proof's time. Every proof is stamped with the server's
+/// time: the server takes a proof up to a minute either side of its own clock, and a device
+/// whose clock is further out than that could otherwise never sync.
+static CLOCK_OFFSET: AtomicI64 = AtomicI64::new(0);
+
+/// Out by less than this, the device's clock is taken as right: a `Date` header is only to the
+/// second and a round trip late, and the server allows a minute either way.
+const SKEW_TOLERANCE: i64 = 15;
+
+/// What [`proof`] adds to the time it's given.
+pub fn clock_offset() -> i64 {
+    CLOCK_OFFSET.load(Ordering::Relaxed)
+}
+
+/// Sets what [`proof`] adds to the time it's given. Tests use it to make a device's proofs stale.
+pub fn set_clock_offset(seconds: i64) {
+    CLOCK_OFFSET.store(seconds, Ordering::Relaxed);
+}
+
+/// Learns the offset from a server that refused a proof as too old or too new: `server` is its
+/// `Date` header, `local` this device's clock when the answer came. Within
+/// [`SKEW_TOLERANCE`] the device's clock is right and the proof went stale on the way (the
+/// device slept between making it and sending it), so the offset goes back to none.
+pub fn learn_clock_offset(server: i64, local: i64) -> i64 {
+    let offset = skew(server, local);
+    set_clock_offset(offset);
+    offset
+}
+
+/// How far `server`'s clock is ahead of `local`, or none if within [`SKEW_TOLERANCE`].
+fn skew(server: i64, local: i64) -> i64 {
+    let offset = server.saturating_sub(local);
+    if offset.abs() < SKEW_TOLERANCE {
+        0
+    } else {
+        offset
+    }
+}
+
+/// An HTTP `Date` header (RFC 9110 §5.6.7, `Sun, 06 Nov 1994 08:49:37 GMT`) as seconds since
+/// the Unix epoch.
+pub fn http_date(value: &str) -> Option<i64> {
+    let mut parts = value.split_whitespace();
+    let (_weekday, day, month, year, clock, zone) = (
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+    );
+    if zone != "GMT" || parts.next().is_some() {
+        return None;
+    }
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let month = MONTHS.iter().position(|m| *m == month)?;
+    let month = time::Month::try_from(u8::try_from(month + 1).ok()?).ok()?;
+    let mut hms = clock.split(':').map(str::parse::<u8>);
+    let (h, m, s) = (hms.next()?.ok()?, hms.next()?.ok()?, hms.next()?.ok()?);
+    if hms.next().is_some() {
+        return None;
+    }
+    let date = time::Date::from_calendar_date(year.parse().ok()?, month, day.parse().ok()?).ok()?;
+    Some(date.with_hms(h, m, s).ok()?.assume_utc().unix_timestamp())
+}
+
 /// A DPoP proof for one request: `method` on `url`, carrying `access_token` if there is one.
+/// `now` is this device's clock; the proof carries it moved by [`clock_offset`].
 pub fn proof(
     key: &(impl DeviceKey + ?Sized),
     method: &str,
@@ -180,7 +252,7 @@ pub fn proof(
         &ProofRequest {
             htm: method,
             htu: htu.as_str(),
-            iat: now,
+            iat: now.saturating_add(clock_offset()),
             access_token,
             nonce: None,
         },
@@ -225,6 +297,33 @@ mod tests {
             Err(AuthError::Refused(_))
         ));
         assert!(auth.url().as_str().contains("code_challenge_method=S256"));
+    }
+
+    #[test]
+    fn http_dates_read_as_unix_time() {
+        assert_eq!(
+            http_date("Sun, 06 Nov 1994 08:49:37 GMT"),
+            Some(784_111_777)
+        );
+        assert_eq!(
+            http_date("Tue, 08 Dec 2026 10:00:00 GMT"),
+            Some(1_796_724_000)
+        );
+        assert_eq!(http_date("Sun, 06 Nov 1994 08:49:37 PST"), None);
+        assert_eq!(http_date("Sunday, 06-Nov-94 08:49:37 GMT"), None);
+        assert_eq!(http_date("Sun, 31 Feb 1994 08:49:37 GMT"), None);
+        assert_eq!(http_date(""), None);
+    }
+
+    #[test]
+    fn a_clock_within_the_tolerance_is_right() {
+        // The proof went stale on the way: the device's clock is fine.
+        assert_eq!(skew(1000, 1000), 0);
+        assert_eq!(skew(1014, 1000), 0);
+        assert_eq!(skew(986, 1000), 0);
+        // The device's clock is five minutes slow, or two fast.
+        assert_eq!(skew(1300, 1000), 300);
+        assert_eq!(skew(880, 1000), -120);
     }
 
     #[test]

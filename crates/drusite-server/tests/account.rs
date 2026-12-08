@@ -8,15 +8,16 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::browser::{Browser, location};
 use drusite_core::account::{SharedKey, Supervisor};
 use drusite_core::api::{AccountStatus, Command, Response, SyncPhase};
-use drusite_core::auth::APP_REDIRECT;
+use drusite_core::auth::{APP_REDIRECT, AuthError, DeviceKey};
 use drusite_core::{Core, StoreKey};
-use drusite_dpop::SoftwareKey;
+use drusite_dpop::{Jwk, SoftwareKey};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -41,12 +42,32 @@ struct Device {
     dir: tempfile::TempDir,
 }
 
+/// The device's key, but the first signature after `asleep` is set comes after longer than the
+/// server takes a proof: the device slept between making a proof and sending it, as a Mac in
+/// and out of DarkWake does.
+struct Drowsy {
+    key: SoftwareKey,
+    asleep: AtomicBool,
+}
+
+impl DeviceKey for Drowsy {
+    fn jwk(&self) -> Jwk {
+        self.key.jwk()
+    }
+
+    fn sign(&self, message: &[u8]) -> Result<Vec<u8>, AuthError> {
+        if self.asleep.swap(false, Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_secs(62));
+        }
+        Ok(self.key.sign(message).to_vec())
+    }
+}
+
 fn start(
     core: &Arc<Mutex<Core>>,
-    key: &SoftwareKey,
+    shared: SharedKey,
 ) -> (Supervisor, watch::Receiver<AccountStatus>) {
     let (tx, rx) = watch::channel(AccountStatus::signed_out(None));
-    let shared: SharedKey = Arc::new(key.clone());
     let supervisor = Supervisor::start(
         &tokio::runtime::Handle::current(),
         Arc::clone(core),
@@ -67,7 +88,7 @@ impl Device {
             Core::open(dir.path(), &store_key, Box::new(|_| {})).unwrap(),
         ));
         let key = SoftwareKey::generate().unwrap();
-        let (supervisor, status) = start(&core, &key);
+        let (supervisor, status) = start(&core, Arc::new(key.clone()));
         Self {
             core,
             key,
@@ -80,19 +101,28 @@ impl Device {
 
     /// Stops the supervisor and starts the app again on the same store and key.
     fn restart(&mut self) {
+        self.restart_with(Arc::new(self.key.clone()));
+    }
+
+    /// Stops the supervisor and starts the app again on the same store, signing with `key`.
+    fn restart_with(&mut self, key: SharedKey) {
         self.supervisor.stop();
         let core = Arc::new(Mutex::new(
             Core::open(self.dir.path(), &self.store_key, Box::new(|_| {})).unwrap(),
         ));
-        let (supervisor, status) = start(&core, &self.key);
+        let (supervisor, status) = start(&core, key);
         self.core = core;
         self.supervisor = supervisor;
         self.status = status;
     }
 
     async fn wait_for(&mut self, phase: SyncPhase) -> AccountStatus {
+        self.wait_longer_for(phase, WAIT).await
+    }
+
+    async fn wait_longer_for(&mut self, phase: SyncPhase, wait: Duration) -> AccountStatus {
         let mut rx = self.status.clone();
-        let waited = tokio::time::timeout(WAIT, rx.wait_for(|s| s.phase == phase)).await;
+        let waited = tokio::time::timeout(wait, rx.wait_for(|s| s.phase == phase)).await;
         match waited {
             Ok(status) => status.unwrap().clone(),
             Err(_) => panic!("waited for {phase:?}, still {:?}", *self.status.borrow()),
@@ -315,6 +345,108 @@ async fn a_device_signed_out_from_the_server_says_so() {
             .message
             .as_deref()
             .is_some_and(|m| m.contains("signed this device out")),
+        "{status:?}"
+    );
+    assert_eq!(phone.refresh_token(), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_proof_gone_stale_while_asleep_is_made_again() {
+    let Some(server) = common::serve(&password_server()).await else {
+        return;
+    };
+    let mut mac = Device::new();
+    mac.sign_in(&server.url, "ada@example.com", true).await;
+    mac.wait_for(SyncPhase::Online).await;
+    let before = mac.refresh_token().unwrap();
+
+    // The app starts again and refreshes, but its proof reaches the server after more than a
+    // minute: the server refuses it as stale. The refresh token was never looked at, so the
+    // app makes a new proof and refreshes with the same token.
+    let drowsy = Arc::new(Drowsy {
+        key: mac.key.clone(),
+        asleep: AtomicBool::new(true),
+    });
+    mac.restart_with(Arc::clone(&drowsy) as SharedKey);
+    mac.wait_longer_for(SyncPhase::Online, Duration::from_secs(62) + WAIT)
+        .await;
+    assert!(
+        !drowsy.asleep.load(Ordering::SeqCst),
+        "the refresh's proof was the stale one"
+    );
+    let after = mac.refresh_token().expect("still signed in");
+    assert_ne!(after, before, "the second proof's refresh went through");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_proof_the_server_keeps_refusing_leaves_the_device_signed_in() {
+    let Some(server) = common::serve(&password_server()).await else {
+        return;
+    };
+    let mut phone = Device::new();
+    phone.sign_in(&server.url, "ada@example.com", true).await;
+    phone.wait_for(SyncPhase::Online).await;
+    let token = phone.refresh_token().unwrap();
+
+    // Proofs from another key than the sign-in is bound to: refused every time, but not a
+    // sign-out. The app says so and keeps the sign-in.
+    phone.restart_with(Arc::new(SoftwareKey::generate().unwrap()));
+    let status = phone.wait_for(SyncPhase::Failed).await;
+    assert!(
+        status
+            .message
+            .as_deref()
+            .is_some_and(|m| m.contains("invalid_dpop_proof")),
+        "{status:?}"
+    );
+    assert_eq!(status.email.as_deref(), Some("ada@example.com"));
+    assert_eq!(phone.refresh_token(), Some(token), "the sign-in stays");
+
+    // With its own key again, it syncs.
+    phone.restart();
+    phone.wait_for(SyncPhase::Online).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_closed_as_signed_out_checks_with_the_token_endpoint() {
+    let Some(server) = common::serve(&password_server()).await else {
+        return;
+    };
+    let mut phone = Device::new();
+    phone.sign_in(&server.url, "ada@example.com", true).await;
+    phone.wait_for(SyncPhase::Online).await;
+
+    // Signed out from the account page, and the app left alone: the connection's minutely
+    // check closes it as signed out, and the app asks the token endpoint before believing it.
+    let mut browser = Browser::new(&server.url);
+    let (status, _) = browser
+        .post(
+            "/api/v1/auth/password/login",
+            json!({ "email": "ada@example.com", "password": "correct horse battery" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let devices: Value = browser
+        .get(&browser.url("/api/v1/account/devices"))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let id = devices[0]["id"].as_str().unwrap();
+    assert_eq!(
+        browser
+            .delete(&format!("/api/v1/account/devices/{id}"))
+            .await,
+        StatusCode::OK
+    );
+    let status = phone
+        .wait_longer_for(SyncPhase::SignedOut, Duration::from_secs(60) + WAIT)
+        .await;
+    assert!(
+        status
+            .message
+            .as_deref()
+            .is_some_and(|m| m.contains("signed this device out (invalid_grant")),
         "{status:?}"
     );
     assert_eq!(phone.refresh_token(), None);

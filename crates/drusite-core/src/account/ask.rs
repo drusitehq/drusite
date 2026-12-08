@@ -126,7 +126,9 @@ pub(super) struct Failure {
 impl From<HttpError> for Failure {
     fn from(e: HttpError) -> Self {
         match e {
-            HttpError::Refused { code, description } => Self {
+            HttpError::Refused {
+                code, description, ..
+            } => Self {
                 message: if description.is_empty() {
                     code.clone()
                 } else {
@@ -204,11 +206,14 @@ impl Supervisor {
         let url = server.join(path).map_err(|e| e.to_string())?;
         let mut htu = url.clone();
         htu.set_query(None);
-        let proof = auth::proof(&*self.inner.key, method, &htu, Some(token), now())
-            .map_err(|e| e.to_string())?;
-        let authorization = format!("DPoP {token}");
+        let token = token.to_owned();
+        let key = std::sync::Arc::clone(&self.inner.key);
         let agent = agent();
         blocking(move || {
+            // Made here rather than before the wait for a thread, so it's as fresh as it can be.
+            let proof = auth::proof(&*key, method, &htu, Some(&token), now())
+                .map_err(|e| HttpError::Network(e.to_string()))?;
+            let authorization = format!("DPoP {token}");
             let builder = http::Request::builder()
                 .method(method)
                 .uri(url.as_str())
@@ -364,11 +369,14 @@ impl Supervisor {
         match self.access(None).await {
             Ok(_) => {}
             Err(TokenError::SignedOut) => return not_signed_in(),
-            Err(TokenError::Network(_)) => {
+            Err(e @ (TokenError::Network(_) | TokenError::Refused(_))) => {
                 let mut status = not_signed_in();
                 status.signed_in = true;
                 status.reason = Some("unreachable".to_owned());
-                status.message = Some("Not connected to the server right now.".to_owned());
+                status.message = Some(match e {
+                    TokenError::Refused(m) => m,
+                    _ => "Not connected to the server right now.".to_owned(),
+                });
                 return status;
             }
         }

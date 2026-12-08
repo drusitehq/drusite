@@ -49,6 +49,10 @@ pub use ask::Question;
 const REFRESH_BEFORE: Duration = Duration::from_secs(60);
 /// How long to wait before trying again after refreshing ahead of time failed.
 const REFRESH_RETRY: Duration = Duration::from_secs(30);
+/// How many times a refresh goes, with a new proof each time, while the server refuses the
+/// proof; and the wait before the second (doubled before each after).
+const PROOF_TRIES: u32 = 3;
+const PROOF_RETRY: Duration = Duration::from_secs(1);
 /// How long one HTTP request may take.
 const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
 /// The shortest and longest wait before reconnecting.
@@ -151,17 +155,22 @@ struct Me {
 enum HttpError {
     /// The network, or a server that answers garbage: worth retrying.
     Network(String),
-    /// The server said no (an OAuth error, or another 4xx).
-    Refused { code: String, description: String },
+    /// The server said no (an OAuth error, or another 4xx). `server_time` is its `Date` header,
+    /// if it sent one.
+    Refused {
+        code: String,
+        description: String,
+        server_time: Option<i64>,
+    },
 }
 
 impl From<HttpError> for AccountError {
     fn from(e: HttpError) -> Self {
         match e {
             HttpError::Network(m) => Self::Unreachable(m),
-            HttpError::Refused { code, description } => {
-                Self::Refused(format!("{code}: {description}"))
-            }
+            HttpError::Refused {
+                code, description, ..
+            } => Self::Refused(format!("{code}: {description}")),
         }
     }
 }
@@ -191,15 +200,22 @@ fn read<T: serde::de::DeserializeOwned>(
             .map_err(|e| HttpError::Network(format!("unexpected answer: {e}")));
     }
     if status.is_client_error() {
+        let server_time = response
+            .headers()
+            .get(http::header::DATE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(auth::http_date);
         let body: Option<OAuthError> = response.body_mut().read_json().ok();
         return Err(match body {
             Some(e) => HttpError::Refused {
                 code: e.error,
                 description: e.error_description,
+                server_time,
             },
             None => HttpError::Refused {
                 code: status.as_u16().to_string(),
                 description: status.canonical_reason().unwrap_or_default().to_owned(),
+                server_time,
             },
         });
     }
@@ -611,11 +627,14 @@ async fn get_json<T: serde::de::DeserializeOwned + Send + 'static>(
     let url = server
         .join(path)
         .map_err(|e| HttpError::Network(e.to_string()))?;
-    let proof = auth::proof(&**key, "GET", &url, Some(access_token), now())
-        .map_err(|e| HttpError::Network(e.to_string()))?;
-    let authorization = format!("DPoP {access_token}");
+    let access_token = access_token.to_owned();
+    let key = Arc::clone(key);
     let agent = agent();
     blocking(move || {
+        // Made here rather than before the wait for a thread, so it's as fresh as it can be.
+        let proof = auth::proof(&*key, "GET", &url, Some(&access_token), now())
+            .map_err(|e| HttpError::Network(e.to_string()))?;
+        let authorization = format!("DPoP {access_token}");
         read(
             agent
                 .get(url.as_str())
@@ -674,13 +693,16 @@ pub(crate) enum TokenError {
     SignedOut,
     /// The server can't be reached to refresh it.
     Network(String),
+    /// The server didn't take the refresh, but didn't say the sign-in is gone: the words for the
+    /// person. Signed in still, and tried again later.
+    Refused(String),
 }
 
 impl std::fmt::Display for TokenError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::SignedOut => f.write_str("not signed in to a server"),
-            Self::Network(m) => f.write_str(m),
+            Self::Network(m) | Self::Refused(m) => f.write_str(m),
         }
     }
 }
@@ -719,35 +741,68 @@ async fn access(inner: &Inner, stale: Option<&str>) -> Result<(Url, String), Tok
     {
         return Ok((s.server, s.access.token));
     }
-    match refresh(inner, &server, &refresh_token).await {
-        Ok(a) => {
-            let token = a.token.clone();
-            if let Ok(mut current) = inner.current.lock() {
-                *current = Some(Session {
-                    server: server.clone(),
-                    access: a,
-                });
+    let mut tries = 0;
+    let mut wait = PROOF_RETRY;
+    let (code, description) = loop {
+        match refresh(inner, &server, &refresh_token).await {
+            Ok(a) => {
+                let token = a.token.clone();
+                if let Ok(mut current) = inner.current.lock() {
+                    *current = Some(Session {
+                        server: server.clone(),
+                        access: a,
+                    });
+                }
+                return Ok((server, token));
             }
-            Ok((server, token))
+            Err(HttpError::Network(m)) => return Err(TokenError::Network(m)),
+            Err(HttpError::Refused {
+                code,
+                description,
+                server_time,
+            }) => {
+                // The proof, not the sign-in: too old (made before the device slept), too new,
+                // used before, or from another key. The server refuses it without spending the
+                // refresh token, so the token is still good: make a new proof and go again, on
+                // the server's time if this device's clock is out.
+                if code == "invalid_dpop_proof" {
+                    if let Some(server_time) = server_time {
+                        auth::learn_clock_offset(server_time, now());
+                    }
+                    tries += 1;
+                    if tries < PROOF_TRIES {
+                        tokio::time::sleep(wait).await;
+                        wait *= 2;
+                        continue;
+                    }
+                }
+                break (code, description);
+            }
         }
-        Err(HttpError::Refused { code, description }) => {
-            if let Ok(mut core) = inner.core.lock() {
-                let _ = core.store.sign_out();
-            }
-            if let Ok(mut current) = inner.current.lock() {
-                *current = None;
-            }
-            set_status(
-                inner,
-                AccountStatus::signed_out(Some(format!(
-                    "The server signed this device out ({code}: {description}). Sign in again to keep syncing."
-                ))),
-            );
-            inner.wake.notify_one();
-            Err(TokenError::SignedOut)
-        }
-        Err(HttpError::Network(m)) => Err(TokenError::Network(m)),
+    };
+    // Only `invalid_grant` means the sign-in is gone (revoked, run out, or the refresh token
+    // used twice). Anything else (a proof still refused, a proxy's 404 or 429) leaves the
+    // device signed in, to try again later.
+    if code != "invalid_grant" {
+        return Err(TokenError::Refused(format!(
+            "The server didn't take this device's sign-in just now ({code}: {description}). \
+             Drusite will try again; if this keeps happening, sign out and in again."
+        )));
     }
+    if let Ok(mut core) = inner.core.lock() {
+        let _ = core.store.sign_out();
+    }
+    if let Ok(mut current) = inner.current.lock() {
+        *current = None;
+    }
+    set_status(
+        inner,
+        AccountStatus::signed_out(Some(format!(
+            "The server signed this device out ({code}: {description}). Sign in again to keep syncing."
+        ))),
+    );
+    inner.wake.notify_one();
+    Err(TokenError::SignedOut)
 }
 
 /// When the token in use should be refreshed.
@@ -834,6 +889,9 @@ async fn attempt(inner: &Arc<Inner>, backoff: &mut Duration) -> Next {
         Err(TokenError::Network(m)) => {
             set_status(inner, status(SyncPhase::Offline, Some(m)));
             return Next::Wait(grow(backoff));
+        }
+        Err(TokenError::Refused(m)) => {
+            return failed(inner, Some(&account.server), account.email.clone(), &m);
         }
     };
 
@@ -951,20 +1009,14 @@ async fn attempt(inner: &Arc<Inner>, backoff: &mut Duration) -> Next {
             Next::Wait(grow(backoff))
         }
         Err(NetError::SignedOut) => {
-            if let Ok(mut core) = inner.core.lock() {
-                let _ = core.store.sign_out();
+            // The connection says the sign-in is gone. Only the token endpoint's
+            // `invalid_grant` signs this device out, so ask it: if the sign-in really is gone,
+            // that signs out and says so; if not, this connects again like after any drop.
+            invalidate(inner, &token);
+            match access(inner, Some(&token)).await {
+                Err(TokenError::SignedOut) => Next::Idle,
+                _ => Next::Wait(grow(backoff)),
             }
-            if let Ok(mut current) = inner.current.lock() {
-                *current = None;
-            }
-            set_status(
-                inner,
-                AccountStatus::signed_out(Some(
-                    "This device was signed out from the server. Sign in again to keep syncing."
-                        .to_owned(),
-                )),
-            );
-            Next::Idle
         }
         Err(NetError::Connect(m)) => {
             set_status(inner, status(SyncPhase::Offline, Some(m)));
@@ -1011,11 +1063,13 @@ fn failed(inner: &Inner, server: Option<&str>, email: Option<String>, message: &
 
 async fn refresh(inner: &Inner, server: &Url, refresh_token: &str) -> Result<Access, HttpError> {
     let endpoint = auth::token_endpoint(server).map_err(|e| HttpError::Network(e.to_string()))?;
-    let proof = auth::proof(&*inner.key, "POST", &endpoint, None, now())
-        .map_err(|e| HttpError::Network(e.to_string()))?;
     let form = auth::refresh_form(refresh_token);
+    let key = Arc::clone(&inner.key);
     let agent = agent();
     let tokens: Tokens = blocking(move || {
+        // Made at the last moment: a proof made before the device slept is refused as stale.
+        let proof = auth::proof(&*key, "POST", &endpoint, None, now())
+            .map_err(|e| HttpError::Network(e.to_string()))?;
         read(
             agent
                 .post(endpoint.as_str())
