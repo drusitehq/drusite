@@ -149,3 +149,26 @@ test("the device asking keeps waiting anywhere, and its bar fits a phone", async
   await outcome.getByRole("button", { name: "Close" }).click();
   await expect(outcome).toHaveCount(0);
 });
+
+test("a device that restarts while asking picks its request up again, and hears it ran out", async ({ page }) => {
+  test.skip(wasm(), "it signs in to the in-memory core's server");
+  await openApp(page);
+  // As after a restart: the core waits with its keys, and the server has its request.
+  await page.evaluate(() => {
+    const core = window.drusiteMemoryCore!;
+    core.e2ee.keysElsewhere();
+    const now = Date.now();
+    core.e2ee.own = {
+      id: "00000000-0000-7000-8000-000000000998", state: "waiting", device: "00000000-0000-7000-8000-000000000002", deviceName: "This test",
+      platform: "web", createdAt: new Date(now - 120_000).toISOString(), expiresAt: new Date(now + 60_000).toISOString(),
+      approverNonce: null, newNonce: null, approverCertificate: null, approver: null, approverName: null, reason: null, mine: true,
+    };
+    core.setAccount({ server: "https://notes.example.test/", email: "ada@example.test", phase: "online", message: null, serverVersion: "1.7.0" });
+  });
+  const bar = page.getByTestId("asking-bar");
+  await expect(bar).toContainText("Waiting for another device to approve this one", { timeout: 15_000 });
+  // It runs out.
+  await page.evaluate(() => Object.assign(window.drusiteMemoryCore!.e2ee.own!, { state: "expired" }));
+  await expect(page.getByTestId("asking-outcome")).toContainText("Your request ran out before another device approved it.", { timeout: 15_000 });
+  await expect(bar).toHaveCount(0);
+});

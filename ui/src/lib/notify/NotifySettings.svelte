@@ -100,7 +100,12 @@
             {#if !info.background.tray}This desktop has no {where}: closing the window quits.{/if}
           </span>
         </div>
-        <Switch checked={info.background.running} label="Keep running when the window is closed" onchange={(running) => void background({ running })} />
+        <Switch
+          checked={info.background.running}
+          disabled={!info.background.tray}
+          label="Keep running when the window is closed"
+          onchange={(running) => void background({ running })}
+        />
       </div>
       <div class="set-row">
         <div class="set-row-text">

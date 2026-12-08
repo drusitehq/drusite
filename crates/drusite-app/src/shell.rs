@@ -318,7 +318,6 @@ impl Shell {
                 Ok(Value::Null)
             }
             Call::Schedule { reminders } => {
-                eprintln!("drusite: {} reminders scheduled", reminders.len());
                 self.schedule(handle, reminders)?;
                 Ok(Value::Null)
             }
@@ -433,14 +432,36 @@ impl Shell {
                 inner.fired.insert(format!("{}@{}", r.id, r.start));
                 due.push(r);
             }
-            let (now_due, later): (Vec<Reminder>, Vec<Reminder>) =
-                inner.snoozed.drain(..).partition(|r| r.at <= now);
+            let (now_due, later): (Vec<Reminder>, Vec<Reminder>) = inner
+                .snoozed
+                .drain(..)
+                .filter(|r| r.start + SHOWN_FOR_MS > now)
+                .partition(|r| r.at <= now);
             inner.snoozed = later;
             due.extend(now_due);
             due
         };
+        // A meeting well under way needs no reminder: take it away, from the panel too, so
+        // notifications that stay until answered (Linux's) don't pile up.
+        let over: Vec<String> = {
+            let mut inner = lock(self);
+            let over: Vec<String> = inner
+                .showing
+                .iter()
+                .filter(|(_, r)| r.start + SHOWN_FOR_MS <= now)
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in &over {
+                inner.showing.remove(id);
+                inner.notes.remove(id);
+            }
+            over
+        };
+        for id in over {
+            handle.drusite().withdraw_note(&id);
+            close_panel(handle, &id);
+        }
         for r in due {
-            eprintln!("drusite: reminder due: {}", r.id);
             let id = note_id(&r);
             {
                 let mut inner = lock(self);
@@ -453,10 +474,13 @@ impl Shell {
                 eprintln!("drusite: {e}");
             }
             open_panel(handle, &id, &r);
-            eprintln!("drusite: reminder shown: {}", r.id);
         }
     }
 }
+
+/// How long after a meeting starts its reminder stays.
+#[cfg(desktop)]
+const SHOWN_FOR_MS: i64 = 10 * 60 * 1000;
 
 fn note_id(r: &Reminder) -> String {
     format!("meeting:{}", r.id)
@@ -541,7 +565,9 @@ fn open_panel(handle: &AppHandle, id: &str, r: &Reminder) {
         .visible(false)
         .shadow(true)
         .visible_on_all_workspaces(true);
-    eprintln!("drusite: panel: building");
+    *PANEL_SHOWS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(id.to_owned());
     let window = match builder.build() {
         Ok(w) => w,
         Err(e) => {
@@ -563,16 +589,32 @@ fn open_panel(handle: &AppHandle, id: &str, r: &Reminder) {
         let y = f64::from(area.position.y) + 12.0 * scale;
         let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
     }
-    eprintln!("drusite: panel: placing");
     #[cfg(target_os = "macos")]
     round_corners(&window);
+    // GTK sizes a window that can't be resized to its content's natural size, and a webview
+    // has none, so GTK falls back to 200 × 200: the panel grew an invisible strip under the card
+    // that took clicks. Holding the content at the panel's size keeps the window there.
+    #[cfg(target_os = "linux")]
+    if let Ok(content) = window.default_vbox() {
+        use gtk::prelude::WidgetExt;
+        content.set_size_request(PANEL_WIDTH as i32, PANEL_HEIGHT as i32);
+    }
     let _ = window.show();
-    eprintln!("drusite: panel: shown");
 }
+
+/// The reminder the panel shows: closing one reminder leaves another's panel be.
+#[cfg(desktop)]
+static PANEL_SHOWS: Mutex<Option<String>> = Mutex::new(None);
 
 #[cfg(desktop)]
 fn close_panel(handle: &AppHandle, id: &str) {
-    let _ = id;
+    let mut shows = PANEL_SHOWS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if shows.as_deref() != Some(id) {
+        return;
+    }
+    *shows = None;
     if let Some(w) = handle.get_webview_window(PANEL) {
         let _ = w.destroy();
     }
@@ -867,6 +909,7 @@ mod login {
         }
     }
 
+    #[cfg(target_os = "macos")]
     fn escape_xml(text: &str) -> String {
         text.replace('&', "&amp;")
             .replace('<', "&lt;")

@@ -178,3 +178,9 @@ body {
 .panel-item:hover {
   background: var(--hover);
 }
+
+/* Tauri's isolation frame, which its own injected <style> can't hide under the CSP (as in
+   styles/base.css): left showing, it's an empty bordered box under the card. */
+#__tauri_isolation__ {
+  display: none !important;
+}

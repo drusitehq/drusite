@@ -22,7 +22,8 @@ buttons, and as a panel at the top of the screen, over whatever is open. Android
 buttons at most: Join and transcribe, Join only and Snooze; tapping the notification opens the
 meeting notes, where Start transcribing is. On a phone or tablet it's
 a notification; in the browser, a card at the top of the page. Each event's reminder comes once;
-Snooze brings it back five minutes later. Turn reminders off, or change how early they come, under
+Snooze brings it back five minutes later. On a computer, a reminder left unanswered goes away 10
+minutes after the meeting starts. Turn reminders off, or change how early they come, under
 Settings → Notifications → Meeting reminders.
 
 ## A new device asking for your keys
