@@ -64,17 +64,33 @@ fn tag(id: &str) -> String {
 
 pub(super) fn show(note: &Note) -> crate::Result<()> {
     let fail = |e: windows::core::Error| crate::Error::Platform(format!("can't notify: {e}"));
-    let Some(notifier) = notifier() else { return Ok(()) };
+    let Some(notifier) = notifier() else {
+        return Ok(());
+    };
     let buttons: String = actions(&note.kind)
         .iter()
-        .map(|(id, label)| format!(r#"<action content="{}" arguments="{}"/>"#, escape(label), escape(id)))
+        .map(|(id, label)| {
+            format!(
+                r#"<action content="{}" arguments="{}"/>"#,
+                escape(label),
+                escape(id)
+            )
+        })
         .collect();
     let xml = format!(
         r#"<toast launch="open" scenario="{}"><visual><binding template="ToastGeneric"><text>{}</text><text>{}</text></binding></visual>{}</toast>"#,
-        if note.kind.starts_with("meeting") { "reminder" } else { "default" },
+        if note.kind.starts_with("meeting") {
+            "reminder"
+        } else {
+            "default"
+        },
         escape(&note.title),
         escape(&note.body),
-        if buttons.is_empty() { String::new() } else { format!("<actions>{buttons}</actions>") },
+        if buttons.is_empty() {
+            String::new()
+        } else {
+            format!("<actions>{buttons}</actions>")
+        },
     );
     let doc = XmlDocument::new().map_err(fail)?;
     doc.LoadXml(&HSTRING::from(xml)).map_err(fail)?;

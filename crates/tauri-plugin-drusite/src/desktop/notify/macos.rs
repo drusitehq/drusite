@@ -21,9 +21,9 @@ use objc2_user_notifications::{
     UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
     UNNotificationAction, UNNotificationActionOptions, UNNotificationCategory,
     UNNotificationCategoryOptions, UNNotificationDefaultActionIdentifier,
-    UNNotificationDismissActionIdentifier, UNNotificationPresentationOptions, UNNotificationRequest,
-    UNNotificationResponse, UNNotificationSettings, UNNotificationSound, UNUserNotificationCenter,
-    UNUserNotificationCenterDelegate,
+    UNNotificationDismissActionIdentifier, UNNotificationPresentationOptions,
+    UNNotificationRequest, UNNotificationResponse, UNNotificationSettings, UNNotificationSound,
+    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 
 use super::Handler;
@@ -55,7 +55,9 @@ define_class!(
             done: &block2::DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
         ) {
             // Banner, List, Sound.
-            done.call((UNNotificationPresentationOptions((1 << 4) | (1 << 3) | (1 << 1)),));
+            done.call((UNNotificationPresentationOptions(
+                (1 << 4) | (1 << 3) | (1 << 1),
+            ),));
         }
 
         #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
@@ -92,7 +94,10 @@ define_class!(
 /// Whether this process can use the center: it runs from an app bundle.
 fn bundled() -> bool {
     NSBundle::mainBundle().bundleIdentifier().is_some()
-        && NSBundle::mainBundle().bundlePath().to_string().ends_with(".app")
+        && NSBundle::mainBundle()
+            .bundlePath()
+            .to_string()
+            .ends_with(".app")
 }
 
 pub(super) fn init(handler: Handler) {
@@ -159,7 +164,10 @@ pub(super) fn request_permission() -> Permission {
     let block = RcBlock::new(move |granted: Bool, error: *mut NSError| {
         // SAFETY: the framework hands a valid error or null for the call.
         if let Some(e) = unsafe { error.as_ref() } {
-            eprintln!("drusite: notifications not allowed: {}", e.localizedDescription());
+            eprintln!(
+                "drusite: notifications not allowed: {}",
+                e.localizedDescription()
+            );
         } else if !granted.as_bool() {
             eprintln!("drusite: notifications not allowed");
         }

@@ -53,20 +53,31 @@ pub(super) fn init(handler: Handler) {
             .name(format!("drusite-notify-{signal}"))
             .spawn(move || {
                 let Some(p) = proxy(&conn) else { return };
-                let Ok(stream) = p.receive_signal(signal) else { return };
+                let Ok(stream) = p.receive_signal(signal) else {
+                    return;
+                };
                 for message in stream {
                     let (server, action) = if signal == "ActionInvoked" {
                         let Ok((id, key)) = message.body().deserialize::<(u32, String)>() else {
                             continue;
                         };
-                        (id, if key == "default" { "open".to_owned() } else { key })
+                        (
+                            id,
+                            if key == "default" {
+                                "open".to_owned()
+                            } else {
+                                key
+                            },
+                        )
                     } else {
                         let Ok((id, reason)) = message.body().deserialize::<(u32, u32)>() else {
                             continue;
                         };
                         // 2: dismissed by the person. Others (expired, closed by us) say nothing.
                         if reason != 2 {
-                            let mut ids = ids().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                            let mut ids = ids()
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
                             if let Some(ours) = ids.ours.remove(&id) {
                                 ids.server.remove(&ours);
                             }
@@ -92,10 +103,15 @@ pub(super) fn init(handler: Handler) {
 }
 
 pub(super) fn permission() -> Permission {
-    let available = bus()
-        .and_then(proxy)
-        .is_some_and(|p| p.call::<_, _, (String, String, String, String)>("GetServerInformation", &()).is_ok());
-    if available { Permission::Granted } else { Permission::Unsupported }
+    let available = bus().and_then(proxy).is_some_and(|p| {
+        p.call::<_, _, (String, String, String, String)>("GetServerInformation", &())
+            .is_ok()
+    });
+    if available {
+        Permission::Granted
+    } else {
+        Permission::Unsupported
+    }
 }
 
 pub(super) fn show(note: &Note) -> crate::Result<()> {
@@ -117,7 +133,10 @@ pub(super) fn show(note: &Note) -> crate::Result<()> {
     let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
     hints.insert("desktop-entry", Value::from("drusite"));
     // A reminder stays until it's answered; a request too.
-    hints.insert("urgency", Value::from(if note.kind == "approval" { 1u8 } else { 2u8 }));
+    hints.insert(
+        "urgency",
+        Value::from(if note.kind == "approval" { 1u8 } else { 2u8 }),
+    );
     let id: u32 = p
         .call(
             "Notify",
@@ -133,7 +152,9 @@ pub(super) fn show(note: &Note) -> crate::Result<()> {
             ),
         )
         .map_err(platform)?;
-    let mut ids = ids().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut ids = ids()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     ids.server.insert(note.id.clone(), id);
     ids.ours.insert(id, note.id.clone());
     Ok(())
@@ -152,7 +173,12 @@ pub(super) fn withdraw(id: &str) {
 
 pub(super) fn tray_host() -> bool {
     let Some(conn) = bus() else { return false };
-    let Ok(dbus) = Proxy::new(conn, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus") else {
+    let Ok(dbus) = Proxy::new(
+        conn,
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+    ) else {
         return false;
     };
     dbus.call::<_, _, bool>("NameHasOwner", &("org.kde.StatusNotifierWatcher",))

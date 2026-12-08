@@ -1059,7 +1059,11 @@ pub fn run() {
     app.run(|handle, event| {
         // The Dock's icon clicked while the window is hidden (macOS).
         #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Reopen { has_visible_windows: false, .. } = event {
+        if let tauri::RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } = event
+        {
             shell::show_main(handle);
         }
         #[cfg(not(target_os = "macos"))]

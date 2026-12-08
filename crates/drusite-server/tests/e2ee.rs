@@ -4257,7 +4257,9 @@ async fn a_request_stays_listed_on_every_approving_device_until_it_ends() {
     assert_eq!(ended["reason"], "restart");
     let mine = phone.ok("GET", "api/v1/account/approvals/mine", None).await;
     assert_eq!(mine["reason"], "restart");
-    let list = mac.ok("GET", "api/v1/account/approvals?all=true", None).await;
+    let list = mac
+        .ok("GET", "api/v1/account/approvals?all=true", None)
+        .await;
     assert_eq!(list, json!([]));
 
     // It asks again; the phone cancels: "cancelled". Again; the Mac rejects: "rejected".
@@ -4308,7 +4310,9 @@ async fn a_request_stays_listed_on_every_approving_device_until_it_ends() {
     assert_eq!(ran_out.rows_affected(), 1);
     let mine = phone.ok("GET", "api/v1/account/approvals/mine", None).await;
     assert_eq!(mine["state"], "expired");
-    let list = mac.ok("GET", "api/v1/account/approvals?all=true", None).await;
+    let list = mac
+        .ok("GET", "api/v1/account/approvals?all=true", None)
+        .await;
     assert_eq!(list, json!([]));
 
     // Approved in the end, from the tablet.

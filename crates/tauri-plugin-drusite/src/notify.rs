@@ -71,7 +71,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
 ];
 
 /// The buttons of a reminder for an event without a call link.
-pub const ACTIONS_NO_LINK: &[(&str, &str)] = &[("transcribe", "Transcribe"), ("snooze", "Snooze 5 minutes")];
+pub const ACTIONS_NO_LINK: &[(&str, &str)] =
+    &[("transcribe", "Transcribe"), ("snooze", "Snooze 5 minutes")];
 
 /// The buttons a kind of notification has.
 pub fn actions(kind: &str) -> &'static [(&'static str, &'static str)] {

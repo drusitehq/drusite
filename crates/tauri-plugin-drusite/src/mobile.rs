@@ -281,7 +281,10 @@ struct Notes<'a> {
     notes: &'a [crate::notify::Note],
 }
 
-pub(crate) fn show_note<R: Runtime>(handle: &PluginHandle<R>, note: &crate::notify::Note) -> Result<()> {
+pub(crate) fn show_note<R: Runtime>(
+    handle: &PluginHandle<R>,
+    note: &crate::notify::Note,
+) -> Result<()> {
     handle.run_mobile_plugin::<()>("showNote", note)?;
     Ok(())
 }

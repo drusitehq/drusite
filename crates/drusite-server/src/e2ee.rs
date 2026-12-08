@@ -903,7 +903,9 @@ struct AskApproval {
 }
 
 /// The platforms a request can name; anything else is shown as nothing.
-const PLATFORMS: &[&str] = &["macos", "windows", "linux", "ios", "ipados", "android", "web"];
+const PLATFORMS: &[&str] = &[
+    "macos", "windows", "linux", "ios", "ipados", "android", "web",
+];
 
 async fn ask_approval(
     State(state): State<AppState>,
@@ -1022,7 +1024,11 @@ async fn get_approval(
 }
 
 /// Whether `grant` holds the account's keys at their current version.
-async fn holds_current(conn: &mut PgConnection, user: Uuid, grant: Uuid) -> Result<bool, AuthError> {
+async fn holds_current(
+    conn: &mut PgConnection,
+    user: Uuid,
+    grant: Uuid,
+) -> Result<bool, AuthError> {
     match current(conn, user, false).await? {
         Some(cur) => holds(conn, grant, cur.version).await,
         None => Ok(false),
@@ -1309,11 +1315,13 @@ async fn deny(
             return Err(AuthError::NotFound);
         }
     }
-    sqlx::query("UPDATE e2ee_device_approvals SET state = 'denied', ended_reason = $2 WHERE id = $1")
-        .bind(id)
-        .bind(if mine { "cancelled" } else { "rejected" })
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE e2ee_device_approvals SET state = 'denied', ended_reason = $2 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(if mine { "cancelled" } else { "rejected" })
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     if body.sign_out && !mine {
         tokens::revoke_grant(&state, GrantId(row.2), "denied keys from another device").await?;

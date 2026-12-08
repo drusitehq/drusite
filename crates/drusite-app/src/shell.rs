@@ -217,11 +217,12 @@ impl Shell {
     pub(crate) fn clicked(&self, handle: &AppHandle, id: &str, action: &str) {
         let (kind, data) = {
             let inner = lock(self);
-            inner
-                .notes
-                .get(id)
-                .cloned()
-                .unwrap_or_else(|| (id.split(':').next().unwrap_or("app").to_owned(), String::new()))
+            inner.notes.get(id).cloned().unwrap_or_else(|| {
+                (
+                    id.split(':').next().unwrap_or("app").to_owned(),
+                    String::new(),
+                )
+            })
         };
         match action {
             "dismiss" => {
@@ -237,7 +238,11 @@ impl Shell {
         }
         #[cfg(desktop)]
         close_panel(handle, id);
-        let kind = if kind.starts_with("meeting") { "meeting".to_owned() } else { kind };
+        let kind = if kind.starts_with("meeting") {
+            "meeting".to_owned()
+        } else {
+            kind
+        };
         let bare = id.split_once(':').map_or(id, |(_, rest)| rest).to_owned();
         lock(self).actions.push_back(Action {
             kind,
@@ -293,7 +298,9 @@ impl Shell {
                 body,
                 data,
             } => {
-                lock(self).notes.insert(id.clone(), (kind.clone(), data.clone()));
+                lock(self)
+                    .notes
+                    .insert(id.clone(), (kind.clone(), data.clone()));
                 let note = Note {
                     id,
                     kind,
@@ -318,8 +325,15 @@ impl Shell {
             Call::Actions => {
                 #[cfg(mobile)]
                 for c in handle.drusite().take_clicks() {
-                    let kind = if c.kind.starts_with("meeting") { "meeting".to_owned() } else { c.kind };
-                    let id = c.id.split_once(':').map_or(c.id.as_str(), |(_, rest)| rest).to_owned();
+                    let kind = if c.kind.starts_with("meeting") {
+                        "meeting".to_owned()
+                    } else {
+                        c.kind
+                    };
+                    let id =
+                        c.id.split_once(':')
+                            .map_or(c.id.as_str(), |(_, rest)| rest)
+                            .to_owned();
                     lock(self).actions.push_back(Action {
                         kind,
                         id,
@@ -389,7 +403,9 @@ impl Shell {
                 let _ = std::fs::write(&file, bytes);
             }
             for r in &reminders {
-                lock(self).notes.insert(note_id(r), (note_kind(r).to_owned(), r.data.clone()));
+                lock(self)
+                    .notes
+                    .insert(note_id(r), (note_kind(r).to_owned(), r.data.clone()));
             }
             handle.drusite().schedule_notes(&notes).map_err(internal)?;
         }
@@ -428,7 +444,9 @@ impl Shell {
             let id = note_id(&r);
             {
                 let mut inner = lock(self);
-                inner.notes.insert(id.clone(), (note_kind(&r).to_owned(), r.data.clone()));
+                inner
+                    .notes
+                    .insert(id.clone(), (note_kind(&r).to_owned(), r.data.clone()));
                 inner.showing.insert(id.clone(), r.clone());
             }
             if let Err(e) = handle.drusite().show_note(&note_for(&r)) {
@@ -509,7 +527,8 @@ fn open_panel(handle: &AppHandle, id: &str, r: &Reminder) {
         "provider": r.provider,
         "link": note_kind(r) == "meeting",
     });
-    let hash: String = url::form_urlencoded::byte_serialize(content.to_string().as_bytes()).collect();
+    let hash: String =
+        url::form_urlencoded::byte_serialize(content.to_string().as_bytes()).collect();
     let url = tauri::WebviewUrl::App(format!("panel.html#{hash}").into());
     let builder = tauri::WebviewWindowBuilder::new(handle, PANEL, url)
         .title("Meeting reminder")
@@ -597,12 +616,13 @@ pub(crate) mod tray {
 
     /// Makes the icon, with its menu.
     pub(crate) fn start(handle: &AppHandle) {
+        // Raw RGBA (icons/tray-*.rgba, from tray@2x.png and 32x32.png), so no image decoder
+        // is built in: on macOS a template the menu bar tints, elsewhere the app's icon.
         let icon = if cfg!(target_os = "macos") {
-            tauri::image::Image::from_bytes(include_bytes!("../icons/tray@2x.png"))
+            tauri::image::Image::new(include_bytes!("../icons/tray-44.rgba"), 44, 44)
         } else {
-            tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))
+            tauri::image::Image::new(include_bytes!("../icons/tray-32.rgba"), 32, 32)
         };
-        let Ok(icon) = icon else { return };
         let menu = match build(handle, &[], &[]) {
             Ok(m) => m,
             Err(e) => {
@@ -611,7 +631,7 @@ pub(crate) mod tray {
             }
         };
         let made = TrayIconBuilder::with_id(ID)
-            .icon(icon)
+            .icon(icon.to_owned())
             .icon_as_template(cfg!(target_os = "macos"))
             .tooltip("Drusite")
             .menu(&menu)
@@ -628,7 +648,9 @@ pub(crate) mod tray {
             let inner = lock(shell);
             (inner.meetings.clone(), inner.approvals.clone())
         };
-        let Some(tray) = handle.tray_by_id(ID) else { return };
+        let Some(tray) = handle.tray_by_id(ID) else {
+            return;
+        };
         let menu = match build(handle, &meetings, &approvals) {
             Ok(m) => m,
             Err(e) => {
@@ -662,26 +684,89 @@ pub(crate) mod tray {
             }
             menu.append(&PredefinedMenuItem::separator(handle)?)?;
         }
-        menu.append(&MenuItem::with_id(handle, "heading", "Upcoming meetings", false, None::<&str>)?)?;
+        menu.append(&MenuItem::with_id(
+            handle,
+            "heading",
+            "Upcoming meetings",
+            false,
+            None::<&str>,
+        )?)?;
         if meetings.is_empty() {
-            menu.append(&MenuItem::with_id(handle, "none", "Nothing coming up", false, None::<&str>)?)?;
+            menu.append(&MenuItem::with_id(
+                handle,
+                "none",
+                "Nothing coming up",
+                false,
+                None::<&str>,
+            )?)?;
         }
         for (i, m) in meetings.iter().enumerate() {
             let link = m.link;
-            let sub = Submenu::with_id(handle, format!("m{i}"), format!("{}  {}", m.when, m.title), true)?;
+            let sub = Submenu::with_id(
+                handle,
+                format!("m{i}"),
+                format!("{}  {}", m.when, m.title),
+                true,
+            )?;
             if link {
-                sub.append(&MenuItem::with_id(handle, format!("meeting:join-transcribe:{i}"), "Join and transcribe", true, None::<&str>)?)?;
-                sub.append(&MenuItem::with_id(handle, format!("meeting:join:{i}"), "Join only", true, None::<&str>)?)?;
+                sub.append(&MenuItem::with_id(
+                    handle,
+                    format!("meeting:join-transcribe:{i}"),
+                    "Join and transcribe",
+                    true,
+                    None::<&str>,
+                )?)?;
+                sub.append(&MenuItem::with_id(
+                    handle,
+                    format!("meeting:join:{i}"),
+                    "Join only",
+                    true,
+                    None::<&str>,
+                )?)?;
             }
-            sub.append(&MenuItem::with_id(handle, format!("meeting:transcribe:{i}"), if link { "Transcribe only" } else { "Transcribe" }, true, None::<&str>)?)?;
-            sub.append(&MenuItem::with_id(handle, format!("meeting:open:{i}"), "Open meeting notes", true, None::<&str>)?)?;
+            sub.append(&MenuItem::with_id(
+                handle,
+                format!("meeting:transcribe:{i}"),
+                if link {
+                    "Transcribe only"
+                } else {
+                    "Transcribe"
+                },
+                true,
+                None::<&str>,
+            )?)?;
+            sub.append(&MenuItem::with_id(
+                handle,
+                format!("meeting:open:{i}"),
+                "Open meeting notes",
+                true,
+                None::<&str>,
+            )?)?;
             menu.append(&sub)?;
         }
         menu.append(&PredefinedMenuItem::separator(handle)?)?;
-        menu.append(&MenuItem::with_id(handle, "open", "Open Drusite", true, None::<&str>)?)?;
-        menu.append(&MenuItem::with_id(handle, "settings", "Notification settings…", true, None::<&str>)?)?;
+        menu.append(&MenuItem::with_id(
+            handle,
+            "open",
+            "Open Drusite",
+            true,
+            None::<&str>,
+        )?)?;
+        menu.append(&MenuItem::with_id(
+            handle,
+            "settings",
+            "Notification settings…",
+            true,
+            None::<&str>,
+        )?)?;
         menu.append(&PredefinedMenuItem::separator(handle)?)?;
-        menu.append(&MenuItem::with_id(handle, "quit", "Quit Drusite", true, None::<&str>)?)?;
+        menu.append(&MenuItem::with_id(
+            handle,
+            "quit",
+            "Quit Drusite",
+            true,
+            None::<&str>,
+        )?)?;
         Ok(menu)
     }
 
@@ -713,7 +798,9 @@ pub(crate) mod tray {
                     && let Some((action, i)) = rest.rsplit_once(':')
                     && let Ok(i) = i.parse::<usize>()
                 {
-                    let Some(m) = lock(shell).meetings.get(i).cloned() else { return };
+                    let Some(m) = lock(shell).meetings.get(i).cloned() else {
+                        return;
+                    };
                     lock(shell).actions.push_back(super::Action {
                         kind: "meeting".to_owned(),
                         id: m.id,
@@ -762,7 +849,11 @@ mod login {
         let config = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-        Some(config.join("autostart").join(format!("{}.desktop", handle.config().identifier)))
+        Some(
+            config
+                .join("autostart")
+                .join(format!("{}.desktop", handle.config().identifier)),
+        )
     }
 
     pub(super) fn enabled(handle: &AppHandle) -> bool {
@@ -777,7 +868,9 @@ mod login {
     }
 
     fn escape_xml(text: &str) -> String {
-        text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
     }
 
     pub(super) fn set(handle: &AppHandle, on: bool) -> std::io::Result<()> {
@@ -787,7 +880,9 @@ mod login {
         let program = program()?;
         #[cfg(target_os = "macos")]
         {
-            let Some(file) = file(handle) else { return Ok(()) };
+            let Some(file) = file(handle) else {
+                return Ok(());
+            };
             if !on {
                 return std::fs::remove_file(file);
             }
@@ -815,7 +910,9 @@ mod login {
         }
         #[cfg(target_os = "linux")]
         {
-            let Some(file) = file(handle) else { return Ok(()) };
+            let Some(file) = file(handle) else {
+                return Ok(());
+            };
             if !on {
                 return std::fs::remove_file(file);
             }
@@ -835,7 +932,11 @@ mod login {
         {
             let name = handle.config().identifier.clone();
             let status = if on {
-                let value = format!("\"{}\" {}", program.to_string_lossy(), super::BACKGROUND_ARG);
+                let value = format!(
+                    "\"{}\" {}",
+                    program.to_string_lossy(),
+                    super::BACKGROUND_ARG
+                );
                 reg(&["add", RUN, "/v", &name, "/t", "REG_SZ", "/d", &value, "/f"])?
             } else {
                 reg(&["delete", RUN, "/v", &name, "/f"])?
@@ -900,7 +1001,10 @@ pub(crate) mod single {
         if lock.try_lock().is_err() {
             if let Ok(port) = std::fs::read_to_string(&port_file)
                 && let Ok(port) = port.trim().parse::<u16>()
-                && let Ok(mut s) = TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), Duration::from_secs(2))
+                && let Ok(mut s) = TcpStream::connect_timeout(
+                    &(Ipv4Addr::LOCALHOST, port).into(),
+                    Duration::from_secs(2),
+                )
             {
                 let _ = s.write_all(HELLO);
             }
@@ -936,12 +1040,32 @@ mod tests {
     #[test]
     fn the_uis_calls_read() {
         let schedule = r#"{"type":"schedule","reminders":[{"id":"cal:1","title":"Weekly sync","body":"10:00 – 10:30 AM · Zoom","at":1796752800000,"start":1796752920000,"provider":"zoom","link":true,"data":"{}"}]}"#;
-        assert!(matches!(serde_json::from_str::<Call>(schedule), Ok(Call::Schedule { .. })), "{:?}", serde_json::from_str::<Call>(schedule));
+        assert!(
+            matches!(
+                serde_json::from_str::<Call>(schedule),
+                Ok(Call::Schedule { .. })
+            ),
+            "{:?}",
+            serde_json::from_str::<Call>(schedule)
+        );
         let status = r#"{"type":"status","meetings":[{"id":"cal:1","title":"Weekly sync","when":"Today 10:00 AM","link":true,"data":"{}"}],"approvals":[{"id":"a","name":"Pixel"}]}"#;
-        assert!(matches!(serde_json::from_str::<Call>(status), Ok(Call::Status { .. })), "{:?}", serde_json::from_str::<Call>(status));
+        assert!(
+            matches!(
+                serde_json::from_str::<Call>(status),
+                Ok(Call::Status { .. })
+            ),
+            "{:?}",
+            serde_json::from_str::<Call>(status)
+        );
         let notify = r#"{"type":"notify","id":"approval:a","kind":"approval","title":"t","body":"b","data":""}"#;
-        assert!(matches!(serde_json::from_str::<Call>(notify), Ok(Call::Notify { .. })));
+        assert!(matches!(
+            serde_json::from_str::<Call>(notify),
+            Ok(Call::Notify { .. })
+        ));
         let background = r#"{"type":"setBackground","running":true,"atLogin":false}"#;
-        assert!(matches!(serde_json::from_str::<Call>(background), Ok(Call::SetBackground { .. })));
+        assert!(matches!(
+            serde_json::from_str::<Call>(background),
+            Ok(Call::SetBackground { .. })
+        ));
     }
 }
