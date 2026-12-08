@@ -1,3 +1,38 @@
+## 1.7.0
+
+**Approving a new device can't get lost any more, and Drusite tells you about it: system
+notifications, a menu bar and tray, and a reminder before each meeting with Join and
+transcribe.**
+
+- **Requests from new devices stay until they're answered.** A request shows on every device that
+  can approve it, until it's approved, rejected, cancelled or runs out (now after 30 minutes, not
+  10). **Not now** only hides the popup: the request stays under Settings → Security → Requests,
+  and a row in the sidebar leads there. Approve and Reject show the device's name, its platform
+  and when it asked. A request another device is checking says so, with **Check it here
+  instead**.
+- **The device asking keeps waiting wherever you are in the app,** with its code in a bar, and
+  says how it ended: approved, rejected, cancelled or ran out. After a restart it picks the
+  request up again.
+- **Notifications.** A new request, and each meeting, comes as a system notification on macOS,
+  Windows, Linux, iPhone, iPad and Android; clicking one opens it. In the browser they come while
+  the tab is open. Settings → Notifications says what each platform can do: phones get approval
+  notifications only while Drusite is open or was just used, since Drusite uses no push service.
+- **Meeting reminders, as Notion's.** A few minutes before each meeting (2 by default; change it
+  or turn it off in Settings → Notifications), **Join and transcribe** opens the call, opens the
+  meeting's notes and starts transcribing. Beside it: **Transcribe only**, **Join only**,
+  **Snooze 5 minutes** and **Dismiss**. On a computer it's also a panel at the top of the screen.
+  Phones schedule reminders ahead, so they come with Drusite closed.
+- **The menu bar and tray.** On a Mac, Windows or Linux computer Drusite can keep running when its
+  window is closed, with pending requests and upcoming meetings in its menu, and can open at
+  login. Both are in Settings → Notifications.
+- **Fixed: a Mac that slept at the wrong moment could be signed out.** A device no longer gets
+  signed out when a Mac sleeps between preparing and sending a sign-in refresh. Only a sign-in the
+  server has really ended signs a device out.
+
+**Upgrading:** update the server first. Apps before 1.7.0 still ask for and approve requests on a
+1.7.0 server, but they don't list a request another device is checking, and don't pick a request
+up again after a restart: update every device.
+
 ## 1.6.4
 
 **Meetings, redone: Start transcribing on every meeting page, and a summary when you ask for
