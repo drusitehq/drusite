@@ -71,3 +71,6 @@ document.addEventListener("keydown", (e) => {
   if (!menu.hidden) showMenu(false);
   else act("dismiss");
 });
+
+// Another reminder takes this panel's place by changing its hash.
+addEventListener("hashchange", () => location.reload());

@@ -540,9 +540,6 @@ const PANEL_HEIGHT: f64 = 76.0;
 /// Shows a reminder's panel at the top of the screen, over everything, without taking focus.
 #[cfg(desktop)]
 fn open_panel(handle: &AppHandle, id: &str, r: &Reminder) {
-    if let Some(old) = handle.get_webview_window(PANEL) {
-        let _ = old.destroy();
-    }
     let content = json!({
         "id": id,
         "title": r.title,
@@ -553,6 +550,19 @@ fn open_panel(handle: &AppHandle, id: &str, r: &Reminder) {
     });
     let hash: String =
         url::form_urlencoded::byte_serialize(content.to_string().as_bytes()).collect();
+    *PANEL_SHOWS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(id.to_owned());
+    // Another reminder's panel is up: this one takes its place, in the same window (one being
+    // destroyed keeps its label a while, so a new one can't be made at once).
+    if let Some(window) = handle.get_webview_window(PANEL) {
+        if let Ok(mut url) = window.url() {
+            url.set_fragment(Some(&hash));
+            let _ = window.navigate(url);
+        }
+        let _ = window.show();
+        return;
+    }
     let url = tauri::WebviewUrl::App(format!("panel.html#{hash}").into());
     let builder = tauri::WebviewWindowBuilder::new(handle, PANEL, url)
         .title("Meeting reminder")
@@ -565,9 +575,6 @@ fn open_panel(handle: &AppHandle, id: &str, r: &Reminder) {
         .visible(false)
         .shadow(true)
         .visible_on_all_workspaces(true);
-    *PANEL_SHOWS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(id.to_owned());
     let window = match builder.build() {
         Ok(w) => w,
         Err(e) => {
