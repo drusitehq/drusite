@@ -329,8 +329,14 @@ keys, and shows "**Open your encrypted workspaces**" with two ways in:
     first. The new device commits to its key before it learns the approver's nonce, so a server in
     the middle can't search for a key pair that gives the same code. This is the numeric
     comparison pattern from Bluetooth pairing and ZRTP, built from HKDF-SHA256 and nothing new.
-  - A request expires after 10 minutes. You can deny it, and **Deny and sign it out** ends that
-    session too.
+  - A request expires after 30 minutes (10 before 1.7.0). You can reject it, and **Reject and
+    sign it out** ends that session too.
+  - From 1.7.0 a request stays listed on every device with the keys until it ends, and one is
+    taken up (its nonce answered) only when the person chooses to compare codes; putting the popup
+    away takes nothing up. A device that took one up can hand it back (`…/release`): before the
+    new device revealed its nonce it simply waits again; after, the request ends as `restart` and
+    the new device asks again with a new commitment, so a revealed nonce never meets a second
+    approver's (each pairing would be a fresh try at the code for a server in the middle).
 - **Use your recovery key**: type or paste the 24 words.
 
 Until one of these is done, the device can open standard workspaces as usual. Encrypted ones show

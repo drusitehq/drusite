@@ -6,7 +6,7 @@
   and clicks on notifications, the floating panel and the menu, which arrive here.
 -->
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
 
   import type { CoreClient, NativeShell, ShellAction } from "../../core/client";
   import { openWebLink } from "../../editor/links";
@@ -117,9 +117,13 @@
     void shell.status({ meetings, approvals }).catch(() => {});
   });
 
-  // Online again: look now.
+  // Online again (signed in again, or back from being offline): look now, and fetch the events
+  // again, so reminders don't wait for the feed's next turn.
   $effect(() => {
-    if (online) requests.look();
+    if (online) {
+      requests.look();
+      untrack(() => void feed.refresh());
+    }
   });
 </script>
 

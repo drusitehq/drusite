@@ -33,7 +33,8 @@
       <button class="toast-action" onclick={() => requests.cancel()}>Cancel</button>
     </span>
   </div>
-{:else if requests.outcome && requests.outcome.kind !== "cancelled"}
+{:else if requests.outcome && requests.outcome.kind !== "cancelled" && !requests.done}
+  <!-- (One message at a time, in the same place: what this device just did comes first.) -->
   <div class="toast asking-toast" role="status" data-testid="asking-outcome">
     <Icon name={requests.outcome.kind === "approved" ? "circle-check" : "circle-alert"} />
     <span class="toast-text wrap">{words[requests.outcome.kind]?.(requests.outcome.name ?? "")}</span>
@@ -44,8 +45,8 @@
   </div>
 {/if}
 {#if requests.done}
-  <div class="toast" role="status">
+  <div class="toast asking-toast" role="status">
     <Icon name={requests.done.how === "approved" ? "circle-check" : "circle-x"} />
-    <span class="toast-text">{requests.done.how === "approved" ? "Approved" : "Rejected"} {requests.done.name}</span>
+    <span class="toast-text wrap">{requests.done.how === "approved" ? "Approved" : "Rejected"} {requests.done.name}</span>
   </div>
 {/if}

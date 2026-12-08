@@ -272,8 +272,8 @@ class Requests {
     this.codeFor = null;
     this.note = null;
     this.outcome = outcome;
-    // Good news needn't stay; a refusal stays until it's read (it offers Ask again).
-    if (outcome?.kind === "approved") setTimeout(() => this.outcome === outcome && (this.outcome = null), 8000);
+    // Long enough to read; Settings → Security still offers to ask again after.
+    if (outcome) setTimeout(() => this.outcome === outcome && (this.outcome = null), outcome.kind === "approved" ? 8000 : 20_000);
   }
 
   // ---- What the person does on a device with the keys ----

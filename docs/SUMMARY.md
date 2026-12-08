@@ -48,6 +48,7 @@
 - [Search and Ask](using/search-and-ask.md)
 - [Meeting notes](using/meetings.md)
 - [Calendars](using/calendars.md)
+- [Notifications and running in the background](using/notifications.md)
 - [Importing from Notion](using/import.md)
 - [Publishing pages](using/publishing.md)
 - [Agents and MCP](using/agents.md)

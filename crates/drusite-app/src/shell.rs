@@ -119,10 +119,6 @@ pub(crate) enum Call {
         id: String,
         action: String,
     },
-    /// From the floating panel: its content's height, to fit the window to.
-    PanelSize {
-        height: f64,
-    },
 }
 
 /// What's kept between runs, in the data folder.
@@ -315,6 +311,7 @@ impl Shell {
                 Ok(Value::Null)
             }
             Call::Schedule { reminders } => {
+                eprintln!("drusite: {} reminders scheduled", reminders.len());
                 self.schedule(handle, reminders)?;
                 Ok(Value::Null)
             }
@@ -363,13 +360,6 @@ impl Shell {
             }
             Call::PanelAction { id, action } => {
                 self.clicked(handle, &id, &action);
-                Ok(Value::Null)
-            }
-            Call::PanelSize { height } => {
-                #[cfg(desktop)]
-                panel_size(handle, height);
-                #[cfg(mobile)]
-                let _ = height;
                 Ok(Value::Null)
             }
         }
@@ -434,6 +424,7 @@ impl Shell {
             due
         };
         for r in due {
+            eprintln!("drusite: reminder due: {}", r.id);
             let id = note_id(&r);
             {
                 let mut inner = lock(self);
@@ -444,6 +435,7 @@ impl Shell {
                 eprintln!("drusite: {e}");
             }
             open_panel(handle, &id, &r);
+            eprintln!("drusite: reminder shown: {}", r.id);
         }
     }
 }
@@ -499,7 +491,7 @@ pub(crate) fn show_main(handle: &AppHandle) {
 #[cfg(desktop)]
 const PANEL: &str = "reminder";
 #[cfg(desktop)]
-const PANEL_WIDTH: f64 = 480.0;
+const PANEL_WIDTH: f64 = 560.0;
 #[cfg(desktop)]
 const PANEL_HEIGHT: f64 = 76.0;
 
@@ -530,6 +522,7 @@ fn open_panel(handle: &AppHandle, id: &str, r: &Reminder) {
         .visible(false)
         .shadow(true)
         .visible_on_all_workspaces(true);
+    eprintln!("drusite: panel: building");
     let window = match builder.build() {
         Ok(w) => w,
         Err(e) => {
@@ -551,9 +544,11 @@ fn open_panel(handle: &AppHandle, id: &str, r: &Reminder) {
         let y = f64::from(area.position.y) + 12.0 * scale;
         let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
     }
+    eprintln!("drusite: panel: placing");
     #[cfg(target_os = "macos")]
     round_corners(&window);
     let _ = window.show();
+    eprintln!("drusite: panel: shown");
 }
 
 #[cfg(desktop)]
@@ -561,13 +556,6 @@ fn close_panel(handle: &AppHandle, id: &str) {
     let _ = id;
     if let Some(w) = handle.get_webview_window(PANEL) {
         let _ = w.destroy();
-    }
-}
-
-#[cfg(desktop)]
-fn panel_size(handle: &AppHandle, height: f64) {
-    if let Some(w) = handle.get_webview_window(PANEL) {
-        let _ = w.set_size(tauri::LogicalSize::new(PANEL_WIDTH, height.clamp(40.0, 400.0)));
     }
 }
 
@@ -937,5 +925,23 @@ pub(crate) mod single {
                 .ok();
         }
         Some(Held(Some(lock)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Call;
+
+    /// What `ui/src/core/tauri.ts` sends, as the UI makes it (lib/notify/reminders.svelte.ts).
+    #[test]
+    fn the_uis_calls_read() {
+        let schedule = r#"{"type":"schedule","reminders":[{"id":"cal:1","title":"Weekly sync","body":"10:00 – 10:30 AM · Zoom","at":1796752800000,"start":1796752920000,"provider":"zoom","link":true,"data":"{}"}]}"#;
+        assert!(matches!(serde_json::from_str::<Call>(schedule), Ok(Call::Schedule { .. })), "{:?}", serde_json::from_str::<Call>(schedule));
+        let status = r#"{"type":"status","meetings":[{"id":"cal:1","title":"Weekly sync","when":"Today 10:00 AM","link":true,"data":"{}"}],"approvals":[{"id":"a","name":"Pixel"}]}"#;
+        assert!(matches!(serde_json::from_str::<Call>(status), Ok(Call::Status { .. })), "{:?}", serde_json::from_str::<Call>(status));
+        let notify = r#"{"type":"notify","id":"approval:a","kind":"approval","title":"t","body":"b","data":""}"#;
+        assert!(matches!(serde_json::from_str::<Call>(notify), Ok(Call::Notify { .. })));
+        let background = r#"{"type":"setBackground","running":true,"atLogin":false}"#;
+        assert!(matches!(serde_json::from_str::<Call>(background), Ok(Call::SetBackground { .. })));
     }
 }

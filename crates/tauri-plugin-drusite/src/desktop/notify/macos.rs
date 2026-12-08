@@ -156,7 +156,13 @@ pub(super) fn request_permission() -> Permission {
         return Permission::Unsupported;
     }
     let (tx, rx) = mpsc::channel();
-    let block = RcBlock::new(move |_granted: Bool, _error: *mut NSError| {
+    let block = RcBlock::new(move |granted: Bool, error: *mut NSError| {
+        // SAFETY: the framework hands a valid error or null for the call.
+        if let Some(e) = unsafe { error.as_ref() } {
+            eprintln!("drusite: notifications not allowed: {}", e.localizedDescription());
+        } else if !granted.as_bool() {
+            eprintln!("drusite: notifications not allowed");
+        }
         let _ = tx.send(());
     });
     // Alert, Sound.

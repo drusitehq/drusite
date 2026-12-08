@@ -32,8 +32,10 @@ internal object Notices {
   const val EXTRA_ACTION = "drusite.action"
   private const val SNOOZE_MS = 5 * 60 * 1000L
 
+  /// Android shows at most three buttons: Transcribe only is a tap on the notification away (it
+  /// opens the meeting's notes, with Start transcribing).
   private val buttons = mapOf(
-    "meeting" to listOf("join-transcribe" to "Join and transcribe", "transcribe" to "Transcribe only", "join" to "Join only", "snooze" to "Snooze 5 min"),
+    "meeting" to listOf("join-transcribe" to "Join and transcribe", "join" to "Join only", "snooze" to "Snooze 5 min"),
     "meeting-nolink" to listOf("transcribe" to "Transcribe", "snooze" to "Snooze 5 min"),
   )
 

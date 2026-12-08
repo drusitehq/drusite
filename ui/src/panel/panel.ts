@@ -33,10 +33,12 @@ const act = (action: string) => void call({ type: "panelAction", id: content.id,
 main.addEventListener("click", () => act(content.link ? "join-transcribe" : "transcribe"));
 $("panel-close").addEventListener("click", () => act("dismiss"));
 
+// The menu takes the card's place, in the same window: no resizing (which redraws badly on macOS).
+const panel = $("panel");
 const menu = $("panel-menu");
 const items: [string, string][] = [
   ...(content.link ? ([["transcribe", "Transcribe only"], ["join", "Join only"]] as [string, string][]) : []),
-  ["snooze", "Snooze 5 minutes"],
+  ["snooze", "Snooze 5 min"],
   ["dismiss", "Dismiss"],
 ];
 for (const [action, label] of items) {
@@ -48,17 +50,24 @@ for (const [action, label] of items) {
   b.addEventListener("click", () => act(action));
   menu.append(b);
 }
+const back = document.createElement("button");
+back.type = "button";
+back.className = "panel-item back";
+back.setAttribute("aria-label", "Back");
+back.textContent = "‹";
+menu.prepend(back);
 
 const more = $("panel-more");
-function fit() {
-  void call({ type: "panelSize", height: document.body.scrollHeight });
-}
-more.addEventListener("click", () => {
-  const open = menu.hidden;
+function showMenu(open: boolean) {
   menu.hidden = !open;
+  panel.classList.toggle("menu-open", open);
   more.setAttribute("aria-expanded", String(open));
-  fit();
-});
+  (open ? (menu.querySelector(".panel-item:not(.back)") as HTMLElement) : more).focus();
+}
+more.addEventListener("click", () => showMenu(true));
+back.addEventListener("click", () => showMenu(false));
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") act("dismiss");
+  if (e.key !== "Escape") return;
+  if (!menu.hidden) showMenu(false);
+  else act("dismiss");
 });
