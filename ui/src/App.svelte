@@ -535,15 +535,29 @@
     drawer = false;
   }
 
+  /** Devices asking for the keys (lib/security/requests.svelte.ts), for the sidebar's row. */
+  let approvalsWaiting = $state(0);
+
+  /** A reminder's Join and transcribe or Transcribe: the event's meeting notes, recording once
+   *  their controls are on screen. */
+  async function meetingFor(e: CalEvent, record: boolean) {
+    const page = await openEvent(e);
+    if (!page || !record) return;
+    for (let i = 0; i < 50 && !meetingsShown.has(page); i++) await new Promise((r) => setTimeout(r, 100));
+    recordInto(page);
+  }
+
   /** Opens a calendar event's meeting notes, made the first time. */
-  async function openEvent(e: CalEvent) {
+  async function openEvent(e: CalEvent): Promise<PageId | null> {
     drawer = false;
     try {
       const page = await client.openEventNote(forNote(e));
       pages = await client.listPages();
       select(page.id);
+      return page.id;
     } catch (err) {
       show(err);
+      return null;
     }
   }
 
@@ -1037,6 +1051,11 @@
       {/each}
     </div>
     <div class="sidebar-foot">
+      {#if approvalsWaiting}
+        <button class="update-row approvals-row" onclick={() => ((drawer = false), (settingsAt = "security"))} data-testid="approvals-row">
+          <Icon name="key-round" size={14} /><span>{approvalsWaiting === 1 ? "A device is" : `${approvalsWaiting} devices are`} asking for your keys</span>
+        </button>
+      {/if}
       {#if update?.update}
         <button class="update-row" onclick={() => (settingsAt = "about")} aria-label="Drusite {update.update.version} is available: what's new">
           <Icon name="download" size={14} /><span>Update available</span><span class="update-row-version">{update.update.version}</span>
@@ -1393,9 +1412,15 @@
   </div>
 {/if}
 {#if signedInHere}
-  <!-- Another device asking for this account's encryption keys. -->
-  {#await import("./lib/security/Approvals.svelte") then { default: Approvals }}
-    <Approvals {client} online={account.phase === "online"} />
+  <!-- Requests from new devices, meeting reminders, and clicks on notifications and the menu bar. -->
+  {#await import("./lib/notify/Background.svelte") then { default: Background }}
+    <Background
+      {client}
+      online={account.phase === "online"}
+      onmeeting={meetingFor}
+      onsettings={(s) => (settingsAt = s)}
+      onbadge={(n) => (approvalsWaiting = n)}
+    />
   {/await}
 {/if}
 {#if settingsAt}

@@ -35,9 +35,19 @@ company login never touches them.
 
 Sign in on the new device as usual. It then shows **Open your encrypted workspaces**:
 
-- **Approve from another device**: your other signed-in devices show "A new device wants your
-  keys". Check that both screens show the same six-digit code, then approve. If the codes don't
-  match, deny it: someone else may be trying to get your keys.
+- **Approve from another device**: your devices that have the keys show "A new device wants your
+  keys", with the device's name, what it runs on and when it asked, and list it under Settings →
+  Security → Devices asking for your keys (with a row in the sidebar) until it's approved,
+  rejected, cancelled or runs out after 30 minutes. On one of them, choose **Compare codes**.
+  Check that both screens show the same six-digit code, then approve. If the codes don't match,
+  reject it: someone else may be trying to get your keys.
+  - **Not now** puts the popup away and leaves the request in the list, for any of your devices.
+  - If another device is already comparing codes, the request says which; **Check it here
+    instead** moves it to this one. When the new device had already shown its code, it asks again
+    by itself, with a new code to compare.
+  - The new device keeps waiting wherever you go in the app, even after a restart, and says when
+    it's approved or rejected. See [Notifications](notifications.md) for when other devices hear
+    about it.
 - **Use your recovery key**: type the 24 words.
 
 Until then, the new device opens your standard workspaces as usual, and shows encrypted ones as

@@ -2157,6 +2157,10 @@ dependencies = [
  "drusite-core",
  "drusite-dpop",
  "drusite-model",
+ "gtk",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-quartz-core",
  "serde",
  "serde_json",
  "tauri",
@@ -5663,6 +5667,8 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
 dependencies = [
+ "bitflags 2.13.2",
+ "block2",
  "objc2",
  "objc2-foundation",
 ]
@@ -9247,11 +9253,15 @@ name = "tauri-plugin-drusite"
 version = "1.6.4"
 dependencies = [
  "base64 0.23.1",
+ "block2",
  "cpal",
  "drusite-audio",
  "drusite-core",
  "drusite-dpop",
  "keyring-core",
+ "objc2",
+ "objc2-foundation",
+ "objc2-user-notifications",
  "screencapturekit",
  "serde",
  "tauri",
@@ -9259,7 +9269,9 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "url",
+ "windows",
  "windows-native-keyring-store",
+ "zbus",
  "zbus-secret-service-keyring-store",
  "zeroize",
 ]

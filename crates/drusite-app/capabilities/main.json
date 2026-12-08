@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window: the Core API, the meeting recorder and the core's events, nothing else.",
+  "description": "The main window: the Core API, the meeting recorder, notifications and the menu bar, and the core's events, nothing else.",
   "windows": ["main"],
-  "permissions": ["allow-core", "allow-recorder", "core:event:allow-listen", "core:event:allow-unlisten"]
+  "permissions": ["allow-core", "allow-recorder", "allow-shell", "core:event:allow-listen", "core:event:allow-unlisten"]
 }

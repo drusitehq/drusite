@@ -12,7 +12,9 @@
   import type { AccountStatus } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import * as flow from "./flow";
+  import ApprovalRequests from "./ApprovalRequests.svelte";
   import RecoveryWords from "./RecoveryWords.svelte";
+  import { requests } from "./requests.svelte";
 
   let { client, account }: { client: CoreClient; account: AccountStatus } = $props();
 
@@ -23,8 +25,6 @@
   let words = $state<string | null>(null);
   /** How this device is getting the keys: asking another device, or typing the words. */
   let opening = $state<"ask" | "words" | "over" | null>(null);
-  let request = $state<flow.Approval | null>(null);
-  let code = $state<string | null>(null);
   let typed = $state("");
   let removing = $state<flow.KeyDevice[] | null>(null);
   let replacing = $state(false);
@@ -81,40 +81,32 @@
     words = null;
   }
 
-  /** Asks another device, then waits: for an answer (to show the code), then for the keys. */
+  /** Asks another device. The waiting goes on wherever the app is (requests.svelte.ts). */
   function ask() {
     opening = "ask";
-    void act(async () => {
-      request = await flow.askForKeys(client);
-      code = null;
-      while (!stop.signal.aborted && request) {
-        await flow.pause(2000, stop.signal);
-        if (stop.signal.aborted || opening !== "ask") return;
-        const now = await flow.approval(client, request.id).catch(() => null);
-        if (!now || now.state === "denied") {
-          request = null;
-          problem = "The request was turned down or ran out. Ask again.";
-          return;
-        }
-        if (now.state === "answered" && code === null) code = await flow.revealCode(client, now);
-        if (now.state === "approved") {
-          await refresh();
-          request = null;
-          code = null;
-          opening = null;
-          return;
-        }
-      }
-    });
+    void act(() => requests.ask(client));
   }
 
   function cancelAsk() {
-    const r = request;
     opening = null;
-    request = null;
-    code = null;
-    if (r) void flow.deny(client, r, false).catch(() => {});
+    requests.cancel();
   }
+
+  // Approved (here, or while elsewhere in the app): show the keys.
+  $effect(() => {
+    if (requests.outcome?.kind === "approved") {
+      opening = null;
+      void act(refresh);
+    }
+  });
+  // A device approved from here: it joins "Devices with your keys".
+  $effect(() => {
+    if (requests.done?.how === "approved") void act(refresh);
+  });
+  // Picked up after a restart, while waiting: show the waiting.
+  $effect(() => {
+    if (requests.asking && opening === null) opening = "ask";
+  });
 
   async function checkWords() {
     for (const w of typed.trim().split(/\s+/)) {
@@ -243,14 +235,21 @@
       {#if phase !== "mismatch"}
         {#if opening === "ask"}
           <div class="form-card" data-testid="asking">
-            {#if code}
+            {#if requests.myCode}
               <p class="set-label">Check the code</p>
-              <p class="set-desc">Your other device shows a code. Approve there only if it's this one:</p>
-              <p class="approval-code" aria-label="Code">{code.slice(0, 3)} {code.slice(3)}</p>
+              <p class="set-desc">
+                {requests.mine?.approverName || "Your other device"} shows a code. Approve there only if it's this one:
+              </p>
+              <p class="approval-code" aria-label="Code">{requests.myCode.slice(0, 3)} {requests.myCode.slice(3)}</p>
             {:else}
               <p class="set-label">Waiting for another device</p>
-              <p class="set-desc">Open Drusite on a device that already has your keys. It will ask about this one.</p>
+              <p class="set-desc">
+                Open Drusite on a device that already has your keys: it lists this request until it's approved or
+                rejected{requests.mine ? `, or until ${new Date(requests.mine.expiresAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : ""}.
+                You can leave this screen; Drusite keeps waiting.
+              </p>
             {/if}
+            {#if requests.note}<p class="hint">{requests.note}</p>{/if}
             <div class="button-row form-actions"><button class="btn ghost" onclick={cancelAsk}>Cancel</button></div>
           </div>
         {:else if opening === "words"}
@@ -317,6 +316,8 @@
         </div>
       {/if}
     </div>
+
+    <ApprovalRequests />
 
     <div class="set-group">
       <h3 class="set-title">Devices with your keys</h3>

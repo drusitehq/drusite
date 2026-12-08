@@ -35,16 +35,26 @@ zeroize.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store.workspace = true
+# Toast notifications (src/desktop/notify/windows.rs): the version Tauri already brings.
+windows = { workspace = true, features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_UI_Shell"] }
 
 # PulseAudio (and PipeWire's PulseAudio server), spoken in pure Rust: it has the monitor
 # sources that carry the computer's sound.
 [target.'cfg(target_os = "linux")'.dependencies]
 cpal = { workspace = true, features = ["pulseaudio"] }
 zbus-secret-service-keyring-store.workspace = true
+# The desktop's notification server (src/desktop/notify/linux.rs), over the session bus the
+# keyring already speaks.
+zbus.workspace = true
 
-# The computer's sound on macOS.
+# The computer's sound on macOS, and notifications (src/desktop/notify/macos.rs) through the
+# Objective-C bindings Tauri already brings.
 [target.'cfg(target_os = "macos")'.dependencies]
 screencapturekit.workspace = true
+block2.workspace = true
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSArray", "NSBundle", "NSError", "NSSet", "NSString"] }
+objc2-user-notifications = { workspace = true, features = ["block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }

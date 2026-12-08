@@ -19,6 +19,7 @@ Settings belong to one of four places, and that decides who changes them and whe
 | Agents on this computer (local MCP) | This device | Settings → Agents |
 | AI providers kept on this device, and their keys | This device | Settings → AI |
 | Check for updates automatically, get pre-releases | This device | Settings → About |
+| [Notifications](notifications.md), meeting reminders, running in the background, opening at login | This device | Settings → Notifications |
 | Your server, signing out, deleting your account | Your account | Settings → Account & sync |
 | [Fonts](fonts.md) for the interface, pages and code, and fonts you install | Your account | Settings → Appearance |
 | Your keys, recovery key and devices for encrypted workspaces | Your account | Settings → Security |

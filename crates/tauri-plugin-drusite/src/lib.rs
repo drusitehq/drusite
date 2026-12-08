@@ -34,6 +34,7 @@ use url::Url;
 mod desktop;
 #[cfg(mobile)]
 mod mobile;
+pub mod notify;
 pub mod record;
 
 #[derive(Debug, thiserror::Error)]
@@ -221,6 +222,87 @@ impl<R: Runtime> Drusite<R> {
                 handle: self.handle.clone(),
             })
         }
+    }
+
+    /// Whether the app may show notifications ([`notify`]).
+    pub fn notify_permission(&self) -> notify::Permission {
+        #[cfg(desktop)]
+        {
+            desktop::notify::permission()
+        }
+        #[cfg(mobile)]
+        {
+            mobile::notify_permission(&self.handle)
+        }
+    }
+
+    /// Asks the system for permission to notify, and waits for the answer. Only after the person
+    /// chose to (Settings → Notifications).
+    pub async fn request_notify_permission(&self) -> notify::Permission {
+        #[cfg(desktop)]
+        {
+            tauri::async_runtime::spawn_blocking(desktop::notify::request_permission)
+                .await
+                .unwrap_or(notify::Permission::Unsupported)
+        }
+        #[cfg(mobile)]
+        {
+            mobile::request_notify_permission(&self.handle).await
+        }
+    }
+
+    /// Shows a notification now (a [`notify::Note`] with the same ID replaces it).
+    pub fn show_note(&self, note: &notify::Note) -> Result<()> {
+        #[cfg(desktop)]
+        {
+            desktop::notify::show(note)
+        }
+        #[cfg(mobile)]
+        {
+            mobile::show_note(&self.handle, note)
+        }
+    }
+
+    /// Takes a notification away, shown or scheduled.
+    pub fn withdraw_note(&self, id: &str) {
+        #[cfg(desktop)]
+        desktop::notify::withdraw(id);
+        #[cfg(mobile)]
+        mobile::withdraw_note(&self.handle, id);
+    }
+
+    /// Desktops: what to do with a click (the notification's ID, and the action).
+    #[cfg(desktop)]
+    pub fn on_note_click(&self, handler: impl Fn(String, String) + Send + Sync + 'static) {
+        desktop::notify::init(Box::new(handler));
+    }
+
+    /// Desktops: whether an icon in the menu bar or system tray will show. Linux needs a tray
+    /// host (a StatusNotifierWatcher on the session bus: KDE, and GNOME with its AppIndicator
+    /// extension); without one, closing the window has to quit.
+    #[cfg(desktop)]
+    pub fn tray_available(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            desktop::notify::tray_host()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            true
+        }
+    }
+
+    /// Phones: replaces the scheduled meeting reminders with `notes` (each with its `at`). The
+    /// system shows them, whether the app runs or not.
+    #[cfg(mobile)]
+    pub fn schedule_notes(&self, notes: &[notify::Note]) -> Result<()> {
+        mobile::schedule_notes(&self.handle, notes)
+    }
+
+    /// Phones: the clicks since the last call (a tap may have started the app).
+    #[cfg(mobile)]
+    pub fn take_clicks(&self) -> Vec<notify::Click> {
+        mobile::take_clicks(&self.handle)
     }
 
     /// Closes a sign-in sheet still open on a phone. Nothing to do on desktops.

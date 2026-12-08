@@ -10,6 +10,7 @@
     | "account"
     | "security"
     | "appearance"
+    | "notifications"
     | "workspace"
     | "members"
     | "icons"
@@ -32,6 +33,13 @@
       icon: "lock",
       group: "Account",
       desc: "End-to-end encryption: your keys, your recovery key, and the devices that hold them.",
+    },
+    {
+      id: "notifications",
+      label: "Notifications",
+      icon: "bell",
+      group: "Account",
+      desc: "Meeting reminders, requests from new devices, and running in the background, on this device.",
     },
     { id: "appearance", label: "Appearance", icon: "palette", group: "Account", desc: "How Drusite looks: the theme on this device, and your fonts on every device." },
     { id: "workspace", label: "General", icon: "building-2", group: "Workspace", desc: "This workspace's name, and the workspaces on this device." },
@@ -431,6 +439,8 @@
         <Ai {client} {onerror} />
       {:else if current === "agents"}
         <Agents {client} {server} {onerror} />
+      {:else if current === "notifications"}
+        {#await import("./notify/NotifySettings.svelte") then { default: NotifySettings }}<NotifySettings {client} {onerror} />{/await}
       {:else if current === "calendars"}
         {#if server}
           {#await import("./calendar/Calendars.svelte") then { default: Calendars }}<Calendars {client} {onerror} />{/await}

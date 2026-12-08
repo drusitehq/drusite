@@ -1,0 +1,231 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* Requests from new devices and meeting reminders (lib/security/ApprovalDialog, Asking,
+   lib/notify/MeetingCard). */
+
+/* ---- The approval dialog ---- */
+
+.approval-device {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.approval-device-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.approval-device-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.approval-device-text small {
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.approval-later {
+  margin-top: var(--space-3);
+}
+
+.approval-actions {
+  flex-wrap: wrap;
+}
+
+/* The sidebar's row while a device asks (App.svelte). */
+.approvals-row .icon {
+  flex: none;
+}
+
+/* ---- The device asking ---- */
+
+/* Centred by margins, not left: 50% and a transform: that would leave it only half the window's
+   width to wrap its text in, one word a line on a phone. */
+/* At the bottom, where the app's toasts are: over the page's foot, not its header. */
+.asking-bar {
+  position: fixed;
+  bottom: calc(var(--space-6) + var(--inset-bottom));
+  right: 0;
+  left: 0;
+  z-index: var(--z-toast);
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: min(640px, calc(100vw - 2 * var(--space-4)));
+  margin-inline: auto;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  animation: rise-in var(--dur-slow) var(--ease-out);
+  background: #2b2930;
+  color: #f4f2f8;
+  box-shadow: var(--shadow-lg);
+  font-size: var(--text-md);
+}
+
+.asking-bar .icon {
+  flex: none;
+  color: #c9b8ff;
+}
+
+.asking-text {
+  display: flex;
+  /* At least this wide before the buttons go to a row of their own. */
+  flex: 1 1 240px;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.asking-actions {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+
+/* Settings → Security shows the same, with more. */
+body:has(.settings) .asking-bar {
+  display: none;
+}
+
+.asking-text small {
+  color: #a9a5b3;
+}
+
+.asking-code {
+  font-family: var(--font-mono);
+  letter-spacing: 0.08em;
+}
+
+/* ---- A meeting reminder in the page (the browser's; the apps' panel is ui/panel.css) ---- */
+
+.meeting-card {
+  position: fixed;
+  top: calc(var(--space-3) + var(--inset-top, 0px));
+  left: 50%;
+  z-index: var(--z-toast);
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  width: min(560px, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  transform: translateX(-50%);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lg);
+  animation: toast-in var(--dur-slow) var(--ease-out);
+}
+
+.meeting-card-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.meeting-card-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.meeting-card-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meeting-card-text small {
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.meeting-card-soon {
+  color: var(--danger);
+  font-weight: var(--weight-medium);
+}
+
+.meeting-card-split {
+  display: flex;
+  flex: none;
+}
+
+.meeting-card-main {
+  border-radius: 999px 0 0 999px;
+}
+
+.meeting-card-more {
+  padding-inline: var(--space-2);
+  border-left: 1px solid rgb(255 255 255 / 0.25);
+  border-radius: 0 999px 999px 0;
+}
+
+.meeting-card-close {
+  flex: none;
+}
+
+@media (max-width: 520px) {
+  .meeting-card {
+    flex-wrap: wrap;
+    border-radius: var(--radius-lg, 16px);
+  }
+
+  .meeting-card-split {
+    width: 100%;
+  }
+
+  .meeting-card-main {
+    flex: 1;
+  }
+}
+
+/* How it ended, read whole even on a phone: centred by margins (the toast's left: 50% would leave
+   it half the window to wrap in). */
+.toast.asking-toast {
+  right: 0;
+  left: 0;
+  width: fit-content;
+  max-width: min(640px, calc(100vw - 2 * var(--space-4)));
+  margin-inline: auto;
+  transform: none;
+  animation-name: rise-in;
+}
+
+.toast-text.wrap {
+  flex: 1 1 200px;
+  white-space: normal;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (max-width: 700px) {
+  .asking-bar {
+    bottom: calc(var(--tabbar) + var(--inset-bottom) + var(--space-3));
+  }
+}

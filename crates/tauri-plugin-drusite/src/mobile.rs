@@ -251,3 +251,67 @@ fn plain(e: &tauri::plugin::mobile::PluginInvokeError) -> String {
         other => other.to_string(),
     }
 }
+
+// ---- Notifications (crate::notify) ----
+
+#[derive(Deserialize)]
+struct PermissionAnswer {
+    permission: crate::notify::Permission,
+}
+
+pub(crate) fn notify_permission<R: Runtime>(handle: &PluginHandle<R>) -> crate::notify::Permission {
+    handle
+        .run_mobile_plugin::<PermissionAnswer>("notifyPermission", ())
+        .map(|a| a.permission)
+        .unwrap_or(crate::notify::Permission::Unsupported)
+}
+
+pub(crate) async fn request_notify_permission<R: Runtime>(
+    handle: &PluginHandle<R>,
+) -> crate::notify::Permission {
+    handle
+        .run_mobile_plugin_async::<PermissionAnswer>("requestNotifyPermission", ())
+        .await
+        .map(|a| a.permission)
+        .unwrap_or(crate::notify::Permission::Unsupported)
+}
+
+#[derive(Serialize)]
+struct Notes<'a> {
+    notes: &'a [crate::notify::Note],
+}
+
+pub(crate) fn show_note<R: Runtime>(
+    handle: &PluginHandle<R>,
+    note: &crate::notify::Note,
+) -> Result<()> {
+    handle.run_mobile_plugin::<()>("showNote", note)?;
+    Ok(())
+}
+
+pub(crate) fn withdraw_note<R: Runtime>(handle: &PluginHandle<R>, id: &str) {
+    #[derive(Serialize)]
+    struct Id<'a> {
+        id: &'a str,
+    }
+    let _ = handle.run_mobile_plugin::<()>("withdrawNote", Id { id });
+}
+
+pub(crate) fn schedule_notes<R: Runtime>(
+    handle: &PluginHandle<R>,
+    notes: &[crate::notify::Note],
+) -> Result<()> {
+    handle.run_mobile_plugin::<()>("scheduleNotes", Notes { notes })?;
+    Ok(())
+}
+
+pub(crate) fn take_clicks<R: Runtime>(handle: &PluginHandle<R>) -> Vec<crate::notify::Click> {
+    #[derive(Deserialize)]
+    struct Clicks {
+        clicks: Vec<crate::notify::Click>,
+    }
+    handle
+        .run_mobile_plugin::<Clicks>("takeClicks", ())
+        .map(|c| c.clicks)
+        .unwrap_or_default()
+}

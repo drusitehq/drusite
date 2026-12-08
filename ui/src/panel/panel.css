@@ -1,0 +1,186 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* The floating meeting reminder (panel.html): a card the size of its window, which macOS rounds
+   (crates/drusite-app/src/shell.rs). Colours as the app's, light and dark. */
+
+:root {
+  --bg: #ffffff;
+  --text: #1f1d24;
+  --text-3: #75707f;
+  --accent: #6d45e0;
+  --accent-soft: #efeaff;
+  --accent-text: #5b3fd6;
+  --danger: #d0433e;
+  --border: #ebe9ef;
+  --hover: rgb(43 34 64 / 0.055);
+  color-scheme: light dark;
+  font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #242229;
+    --accent: #7a56ea;
+    --text: #f1eff5;
+    --text-3: #a29dac;
+    --accent-soft: #352c55;
+    --accent-text: #c9b8ff;
+    --danger: #e5625d;
+    --border: #36333d;
+    --hover: rgb(255 255 255 / 0.07);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.panel {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  height: 76px;
+  padding: 0 12px 0 16px;
+}
+
+.panel-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.panel-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.panel-title {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-text small {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-soon {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.panel-split {
+  display: flex;
+  flex: none;
+}
+
+.panel-btn {
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.panel-btn:hover {
+  filter: brightness(1.08);
+}
+
+.panel-split .panel-btn:first-child {
+  border-radius: 999px 0 0 999px;
+}
+
+.panel-btn.more {
+  display: grid;
+  place-items: center;
+  padding: 0 10px;
+  border-left: 1px solid rgb(255 255 255 / 0.3);
+  border-radius: 0 999px 999px 0;
+}
+
+.panel-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.panel-close:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.panel-menu {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+
+.panel-menu[hidden],
+.panel.menu-open > :not(.panel-icon, .panel-menu) {
+  display: none;
+}
+
+.panel-item {
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.panel-item.back {
+  width: 32px;
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.panel-item:hover {
+  background: var(--hover);
+}
+
+/* Tauri's isolation frame, which its own injected <style> can't hide under the CSP (as in
+   styles/base.css): left showing, it's an empty bordered box under the card. */
+#__tauri_isolation__ {
+  display: none !important;
+}

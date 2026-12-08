@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 
-import type { NativeRecorder, Transport } from "./client";
+import type { NativeRecorder, NativeShell, Transport } from "./client";
 import type { Command, Event, Response } from "./types";
 
 /** The Tauri event the core's events arrive on (see crates/drusite-app). */
@@ -45,9 +45,38 @@ const recorder: NativeRecorder = {
   delete: (id) => invoke("recorder", { call: { type: "delete", id } }),
 };
 
+/** Notifications, the menu bar and running in the background (crates/drusite-app/src/shell.rs). */
+const shellCall = <T>(call: Record<string, unknown>) => invoke<T>("shell", { call });
+const shell: NativeShell = {
+  info: () => shellCall({ type: "info" }),
+  requestPermission: () => shellCall({ type: "requestPermission" }),
+  notify: (n) => shellCall({ type: "notify", ...n }),
+  withdraw: (id) => shellCall({ type: "withdraw", id }),
+  schedule: (reminders) => shellCall({ type: "schedule", reminders }),
+  actions: () => shellCall({ type: "actions" }),
+  listen(wake) {
+    let stop: (() => void) | undefined;
+    let stopped = false;
+    void listen(SHELL_EVENT, () => wake()).then((unlisten) => {
+      if (stopped) unlisten();
+      else stop = unlisten;
+    });
+    return () => {
+      stopped = true;
+      stop?.();
+    };
+  },
+  status: (s) => shellCall({ type: "status", ...s }),
+  setBackground: (b) => shellCall({ type: "setBackground", ...b }),
+};
+
+/** The Tauri event that says a notification or the menu bar was clicked. */
+const SHELL_EVENT = "drusite://shell";
+
 export const tauriTransport: Transport = {
   ...(mobile ? {} : pickers),
   recorder,
+  shell,
 
   call(command: Command): Promise<Response> {
     return invoke<Response>("core", { command });
