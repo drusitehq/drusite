@@ -529,16 +529,24 @@
   overflow: hidden;
 }
 
+/* A row, so the page's icon is centred on the title whatever the font, rather than nudged by a
+   fixed amount (an emoji sat 3px low). The title, not the crumb, is what ends in an ellipsis. */
 .crumb {
   flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
   min-width: 0;
   max-width: 200px;
   padding: var(--space-0) var(--space-1);
   border-radius: var(--radius-sm);
   color: var(--text-2);
+  white-space: nowrap;
+}
+
+.crumb-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 button.crumb:hover {

@@ -1104,22 +1104,22 @@
       {/if}
       {#if journals}
         <nav class="breadcrumb" aria-label="Breadcrumb">
-          <span class="crumb current topbar-title" aria-current="page">Journals</span>
+          <span class="crumb current topbar-title" aria-current="page"><span class="crumb-text">Journals</span></span>
         </nav>
       {:else if agenda}
         <nav class="breadcrumb" aria-label="Breadcrumb">
-          <span class="crumb current topbar-title" aria-current="page">Upcoming events</span>
+          <span class="crumb current topbar-title" aria-current="page"><span class="crumb-text">Upcoming events</span></span>
         </nav>
       {:else if current || day}
         <nav class="breadcrumb" aria-label="Breadcrumb">
           {#each trail as p (p.id)}
             <button class="crumb" onclick={() => select(p.id)}
-              ><PageIcon icon={p.icon} fallback={null} size={14} class="crumb-icon" />{p.title || "Untitled"}</button
+              ><PageIcon icon={p.icon} fallback={null} size={14} class="crumb-icon" /><span class="crumb-text">{p.title || "Untitled"}</span></button
             >
             <span class="crumb-sep" aria-hidden="true">/</span>
           {/each}
           <span class="crumb current topbar-title" aria-current="page"
-            ><PageIcon icon={info?.icon} fallback={null} size={14} class="crumb-icon" />{title || "Untitled"}</span
+            ><PageIcon icon={info?.icon} fallback={null} size={14} class="crumb-icon" /><span class="crumb-text">{title || "Untitled"}</span></span
           >
           {#if info?.template}
             <span class="badge topbar-template" title="New journal entries can start from this page (Settings → Journal)">Template</span>
