@@ -1,4 +1,5 @@
-# cargo-audit exceptions. Each needs a reason.
+# cargo-audit exceptions. Each needs a reason. Keep deny.toml and osv-scanner.toml (what
+# OpenSSF Scorecard reads) in step.
 #
 # Loro's: heapless 0.7 (and atomic-polyfill under it), which loro pulls in through
 # postcard's default `heapless-cas` feature. Loro never uses heapless types, so the unsound code

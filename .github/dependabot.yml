@@ -1,0 +1,43 @@
+# Dependabot: version updates for what is pinned by hash and so never moves by itself.
+#
+# - GitHub Actions, pinned to full commit SHAs in .github/workflows.
+# - The Dockerfile's base images, pinned to digests. The runtime base (distroless) is the one that
+#   matters: an old digest keeps old Debian packages, which is how the server image ended up
+#   with OpenSSL CVEs that Debian had already fixed.
+#
+# Cargo and npm are left out on purpose: every Cargo bump needs its cargo vet exemptions moved
+# (supply-chain/config.toml), so a bot's pull request would always fail CI; those are updated by
+# hand, and cargo deny, cargo audit and npm audit in CI catch advisories against them.
+#
+# Monthly, one grouped pull request per ecosystem, and only releases at least a week old, so a
+# compromised release has time to be noticed and pulled before it is proposed here.
+
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      images:
+        patterns: ["*"]
+    ignore:
+      # Fresh digests only: the Rust version moves with rust-toolchain.toml (the Dockerfile's
+      # RUSTUP_TOOLCHAIN has to match it), by hand.
+      - dependency-name: rust
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      # A new Node major is a decision of its own (CI and the apps use the same one).
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]

@@ -5,7 +5,7 @@ all-features = true
 
 [advisories]
 # Every RustSec advisory fails the check, unmaintained crates included. An exception goes in
-# `ignore` with the advisory ID and the reason.
+# `ignore` with the advisory ID and the reason, and in .cargo/audit.toml and osv-scanner.toml too.
 version = 2
 yanked = "deny"
 unmaintained = "all"

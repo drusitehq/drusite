@@ -49,6 +49,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # gen/android/gradle/wrapper/gradle-wrapper.jar is a binary that the build runs: check it
+      # is one of Gradle's published wrappers before anything uses it.
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Read the version
         id: version
         run: |

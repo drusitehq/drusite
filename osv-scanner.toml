@@ -1,0 +1,81 @@
+# RustSec advisories accepted for Cargo.lock, for OSV-Scanner and so for OpenSSF Scorecard's
+# Vulnerabilities check, which uses it. The same exceptions, with the same reasons, are in
+# deny.toml (cargo deny) and .cargo/audit.toml (cargo audit), which are what CI enforces: change
+# all three together, and drop an entry when its reason no longer holds.
+
+# Loro's: heapless 0.7 and 0.8 (and atomic-polyfill under 0.7), through postcard's default
+# `heapless-cas` feature. Loro never uses heapless types, so the unsound code is unreachable.
+[[IgnoredVulns]]
+id = "RUSTSEC-2023-0089"
+reason = "atomic-polyfill is unmaintained; from heapless 0.7, which loro pulls in through postcard's default heapless-cas feature and never uses."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0574"
+reason = "heapless before 0.9.4; from loro through postcard's default heapless-cas feature. Loro never uses heapless types, so the code is unreachable."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0575"
+reason = "heapless before 0.9.4; from loro through postcard's default heapless-cas feature. Loro never uses heapless types, so the code is unreachable."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0576"
+reason = "heapless before 0.9.4; from loro through postcard's default heapless-cas feature. Loro never uses heapless types, so the code is unreachable."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0577"
+reason = "heapless before 0.9.4; from loro through postcard's default heapless-cas feature. Loro never uses heapless types, so the code is unreachable."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0578"
+reason = "heapless before 0.9.4; from loro through postcard's default heapless-cas feature. Loro never uses heapless types, so the code is unreachable."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0579"
+reason = "heapless before 0.9.4; from loro through postcard's default heapless-cas feature. Loro never uses heapless types, so the code is unreachable."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0580"
+reason = "heapless before 0.9.4; from loro through postcard's default heapless-cas feature. Loro never uses heapless types, so the code is unreachable."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0581"
+reason = "heapless before 0.9.4; from loro through postcard's default heapless-cas feature. Loro never uses heapless types, so the code is unreachable."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0582"
+reason = "heapless before 0.9.4; from loro through postcard's default heapless-cas feature. Loro never uses heapless types, so the code is unreachable."
+
+# Tauri 2's, through gtk-rs 0.18 for the GTK 3 webview on Linux.
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0370"
+reason = "proc-macro-error is unmaintained; a build-time macro of gtk-rs 0.18, which Tauri 2 needs for GTK 3. Nothing newer exists for GTK 3."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0429"
+reason = "glib 0.18's VariantStrIter is unsound; fixed only in glib 0.20, which targets GTK 4. Linux only, and Drusite doesn't iterate GVariants."
+
+# The desktop app's, through secret-service (the Linux keyring store).
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+reason = "zvariant is unmaintained only as a crate of its own: zbus 6 took it in. Comes through secret-service on zbus 5. Not a vulnerability."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+reason = "zbus_names, as zvariant (RUSTSEC-2026-0370): merged into zbus 6."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+reason = "zvariant_derive, as zvariant (RUSTSEC-2026-0370): merged into zbus 6."
+
+# The server's.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "chrono is unmaintained, with no fixed release; the server gets it through cedar-policy and object_store, neither of which has a release without it."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0542"
+reason = "humantime is unmaintained because it wraps chrono; object_store uses it to parse durations in its config."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2023-0071"
+reason = "Marvin attack on rsa 0.9 needs a private key; openidconnect only verifies ID-token signatures with providers' public keys."
