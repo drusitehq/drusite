@@ -91,7 +91,7 @@ jobs:
       # Ones Debian hasn't fixed are left out. amd64 only: both architectures are built from the
       # same Debian packages, and the pinned Trivy is x86-64. security.yml's weekly scan
       # (image-scan.yml) reports on `latest` to code scanning; this one only decides.
-      - uses: ./.github/actions/install-trivy
+      - uses: $/.github/actions/install-trivy
         if: env.PUBLISH == 'true' && matrix.arch == 'amd64'
       - name: Scan (high or critical, with a fix)
         if: env.PUBLISH == 'true' && matrix.arch == 'amd64'
