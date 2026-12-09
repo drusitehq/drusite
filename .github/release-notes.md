@@ -1,3 +1,18 @@
+## 1.7.1
+
+**Security fixes in the server image, and page icons that sit level with their titles in the top
+bar.**
+
+- **The server image is on a newer base.** The image's operating system had an older OpenSSL with
+  13 known vulnerabilities (two rated high), all fixed in this release's base. The server itself
+  uses its own TLS (rustls), not the image's OpenSSL, but update the server anyway. From this
+  release, an image with a high or critical vulnerability that has a fix isn't published.
+- **Fixed: a page's icon sat low in the top bar's path.** An emoji beside a page's name in the
+  breadcrumb was a few pixels below the text; it's now centred on it.
+
+**Upgrading:** pull the new server image (`ghcr.io/drusitehq/drusite-server:1.7.1`, or `1.7`, `1`
+or `latest`). Nothing changes for the apps beyond the top bar.
+
 ## 1.7.0
 
 **Approving a new device can't get lost any more, and Drusite tells you about it: system
