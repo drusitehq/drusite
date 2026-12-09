@@ -183,7 +183,8 @@ jobs:
       contents: read
     uses: $/.github/workflows/image-scan.yml
     with:
-      image: ghcr.io/${{ github.repository_owner }}/drusite-server:latest
+      # A pull request's own image (built from it); otherwise the published one.
+      image: ${{ github.event_name != 'pull_request' && format('ghcr.io/{0}/drusite-server:latest', github.repository_owner) || '' }}
 
   image-results:
     name: server image results

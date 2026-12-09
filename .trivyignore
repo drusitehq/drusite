@@ -1,0 +1,10 @@
+# Trivy findings accepted for drusite-server's image, each with its reason and an expiry: on the
+# expiry date the finding counts again, so an entry can't outlive its reason unnoticed. Trivy
+# reads this file from the repository root in every scan of the image (image-scan.yml, and
+# image.yml's release gate).
+
+# glibc: OUTPUT_CHARSET isn't sanitised (fixed in Debian's 2.41-12+deb13u6). The distroless base
+# hasn't been rebuilt on that release yet, so no digest has the fix. The environment is set by
+# whoever starts the container (an operator), and the server doesn't use gettext's charset
+# conversion. Drop it once the base digest moves past deb13u5 (Dependabot's monthly pull request).
+CVE-2026-136270 exp:2027-01-08
