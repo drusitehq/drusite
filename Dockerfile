@@ -9,7 +9,7 @@
 # Configure it with DRUSITE__* environment variables, or a config file in DRUSITE_CONFIG
 # (crates/drusite-server/drusite.example.toml shows every setting).
 
-FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2 AS build
+FROM rust:1.100.0-slim-trixie@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67 AS build
 # The toolchain the image has, rather than rust-toolchain.toml's (which adds targets the server
 # doesn't need). Both are 1.100.0.
 # No debug info in the image: it would be most of the binary.
@@ -29,7 +29,7 @@ RUN --mount=type=cache,id=cargo-registry-server,target=/usr/local/cargo/registry
 
 # The core as WebAssembly for the web app. SQLCipher is C: clang compiles it for wasm32 and
 # llvm-ar (from the toolchain) archives it.
-FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2 AS wasm
+FROM rust:1.100.0-slim-trixie@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67 AS wasm
 ENV RUSTUP_TOOLCHAIN=1.100.0 CARGO_TERM_COLOR=always CARGO_HOME=/usr/local/cargo
 RUN apt-get update \
     && apt-get install -y --no-install-recommends clang \
@@ -45,7 +45,7 @@ RUN --mount=type=cache,id=cargo-registry-wasm,target=/usr/local/cargo/registry \
     && ui/scripts/wasm.sh
 
 # The web app, built around it.
-FROM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS web
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS web
 WORKDIR /src/ui
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci --no-fund --ignore-scripts
