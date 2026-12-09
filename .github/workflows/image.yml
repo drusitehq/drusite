@@ -182,7 +182,7 @@ jobs:
           docker buildx imagetools create $tags $(printf "$IMAGE@sha256:%s " *)
           docker buildx imagetools inspect "$IMAGE:$VERSION" \
             --format '{{json .Manifest}}' | jq -r .digest > "$RUNNER_TEMP/index-digest"
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign
         run: |
           digest=$(cat "$RUNNER_TEMP/index-digest")
@@ -226,7 +226,7 @@ jobs:
           helm push "$RUNNER_TEMP/drusite-$version.tgz" "oci://ghcr.io/$GITHUB_REPOSITORY_OWNER/charts" \
             2>&1 | tee "$RUNNER_TEMP/push.log"
           echo "digest=$(grep -o 'sha256:[0-9a-f]*' "$RUNNER_TEMP/push.log" | head -1)" >> "$GITHUB_ENV"
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         if: inputs.version != ''
       - name: Sign the chart
         if: inputs.version != ''
