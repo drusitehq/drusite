@@ -3,7 +3,8 @@ name: Image
 # Builds drusite-server's container image (Dockerfile) for amd64 and arm64, natively on each. A
 # release (release.yml) publishes it to ghcr.io with an SBOM and build provenance, tagged with its
 # version (1.2.3, 1.2 and 1, and latest; only 1.2.3-beta.1 for a pre-release), signed with cosign,
-# and publishes the Helm chart at the same version. A run started by hand only builds and checks.
+# and publishes the Helm chart at the same version, but only once Trivy has passed the pushed image
+# (see the build job). A run started by hand only builds and checks.
 # The signature is keyless: it binds the image to this workflow through GitHub's
 # OIDC token, so there is no signing key to keep. Releases up to 1.3.1 were built while the
 # repository was pranavajk1/drusite, and their signatures name that. Check an image with:
@@ -85,6 +86,35 @@ jobs:
           provenance: mode=max
           cache-from: type=gha,scope=image-${{ matrix.image }}-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=image-${{ matrix.image }}-${{ matrix.arch }}
+      # The gate: a high or critical vulnerability with a fixed package (or a secret) in the image
+      # just pushed, by digest and not yet tagged, stops the release before `publish` tags it.
+      # Ones Debian hasn't fixed are left out. amd64 only: both architectures are built from the
+      # same Debian packages, and the pinned Trivy is x86-64. security.yml's weekly scan
+      # (image-scan.yml) reports on `latest` to code scanning; this one only decides.
+      - uses: ./.github/actions/install-trivy
+        if: env.PUBLISH == 'true' && matrix.arch == 'amd64'
+      - name: Scan (high or critical, with a fix)
+        if: env.PUBLISH == 'true' && matrix.arch == 'amd64'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set +e
+          "$RUNNER_TEMP/trivy" image --quiet --scanners vuln,secret --ignore-unfixed --severity HIGH,CRITICAL \
+            --platform linux/amd64 --exit-code 1 --format table --output table.txt "$IMAGE@$DIGEST"
+          status=$?
+          set -e
+          cat table.txt
+          {
+            echo "### Trivy: \`$IMAGE@$DIGEST\`"
+            if [ "$status" = 0 ]; then
+              echo "No high or critical vulnerability with a fix, and no secrets."
+            else
+              echo '```'
+              cat table.txt
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
       - name: Keep the digest
         if: env.PUBLISH == 'true'
         env:

@@ -1,0 +1,21 @@
+name: Install Trivy
+description: >-
+  Trivy's release, checked against the SHA-256 its release lists, put on the PATH. One place for
+  the version, so image-scan.yml (the weekly scan) and image.yml (the gate before a release is
+  published) scan with the same Trivy. It lands at $RUNNER_TEMP/trivy (not added to the PATH,
+  which an action shouldn't change for the steps after it); run it from there.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Trivy
+      shell: bash
+      env:
+        TRIVY_VERSION: 0.76.2
+        TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+      run: |
+        cd "$RUNNER_TEMP"
+        curl -fsSLO "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+        echo "$TRIVY_SHA256  trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" | sha256sum -c -
+        tar -xzf "trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" trivy
+        ./trivy --version
