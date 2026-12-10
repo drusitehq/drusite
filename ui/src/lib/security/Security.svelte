@@ -9,12 +9,13 @@
   import { onDestroy, onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
+  import { formatDate, formatDateTime } from "../../core/time";
   import type { AccountStatus } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import * as flow from "./flow";
   import ApprovalRequests from "./ApprovalRequests.svelte";
   import RecoveryWords from "./RecoveryWords.svelte";
-  import { requests } from "./requests.svelte";
+  import { clock, requests } from "./requests.svelte";
 
   let { client, account }: { client: CoreClient; account: AccountStatus } = $props();
 
@@ -168,12 +169,12 @@
   const isEarlier = $derived(new Set([...earlier.values()].flat().map((d) => d.device)));
 
   function when(iso: string): string {
-    return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+    return formatDate(iso, { day: "numeric", month: "short", year: "numeric" });
   }
 
   /** With the time too: sign-ins of one device are often minutes apart. */
   function at(iso: string): string {
-    return new Date(iso).toLocaleString(undefined, {
+    return formatDateTime(iso, {
       day: "numeric",
       month: "short",
       year: "numeric",
@@ -245,7 +246,7 @@
               <p class="set-label">Waiting for another device</p>
               <p class="set-desc">
                 Open Drusite on a device that already has your keys: it lists this request until it's approved or
-                rejected{requests.mine ? `, or until ${new Date(requests.mine.expiresAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : ""}.
+                rejected{requests.mine ? `, or until ${clock(requests.mine.expiresAt)}` : ""}.
                 You can leave this screen; Drusite keeps waiting.
               </p>
             {/if}

@@ -4,6 +4,7 @@
 // reaches the core (Tauri's IPC on desktop and mobile, a direct call into WebAssembly in the
 // browser) is a `Transport`, chosen once at startup. Nothing else in the UI knows which.
 
+import { clockAt, utcOffset } from "./time";
 import type {
   AccountAi,
   CalendarEvent,
@@ -68,14 +69,10 @@ import type {
   Clock,
 } from "./types";
 
-/** The person's clock, for formulas and "today" in filters. */
+/** The person's clock, for formulas and "today" in filters: in the app's time zone (core/time). */
 export function clock(): Clock {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return {
-    now: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
-    utcOffset: -d.getTimezoneOffset(),
-  };
+  const now = Date.now();
+  return { now: clockAt(now), utcOffset: utcOffset(now) };
 }
 
 export type * from "./types";

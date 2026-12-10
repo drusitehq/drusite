@@ -329,7 +329,7 @@
     await setCell(id as PageId, dateProp.id, value);
   }
   const monthName = $derived(new Date(`${month}-01T00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" }));
-  const today = todayIso();
+  const today = $derived(todayIso());
 
   const filterCount = $derived.by(() => {
     const f = view?.filter;

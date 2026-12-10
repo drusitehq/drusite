@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../core/client";
+  import { formatDate } from "../core/time";
   import type { PageId, TrashItem } from "../core/types";
   import Icon from "./ui/Icon.svelte";
   import Modal from "./ui/Modal.svelte";
@@ -31,7 +32,7 @@
   });
 
   const days = (ms: number) => Math.max(0, Math.ceil((ms - Date.now()) / 86_400_000));
-  const when = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  const when = (ms: number) => formatDate(ms, { day: "numeric", month: "short" });
 
   async function run(f: () => Promise<void>) {
     try {

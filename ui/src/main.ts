@@ -10,6 +10,7 @@ import { CoreClient, type Transport } from "./core/client";
 import { applyTheme, watchSystemTheme } from "./core/theme";
 import { applyRemembered as applyFonts } from "./core/fonts";
 import { watchSystemInsets } from "./core/insets";
+import { watchTimeZone } from "./core/time";
 
 // Before the first paint, so a dark-mode user never sees a white flash, and text starts in the
 // fonts this device last knew the account to have.
@@ -18,6 +19,8 @@ watchSystemTheme();
 applyFonts();
 // And clear of the system's bars from the first frame (Android passes them in: core/insets.ts).
 watchSystemInsets();
+// Times follow the device's zone as it moves, unless one was chosen (core/time).
+watchTimeZone();
 
 /**
  * The transport for wherever the UI is running: Tauri's IPC in the app; in a browser, the core as

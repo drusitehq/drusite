@@ -10,7 +10,7 @@
   import Icon from "../ui/Icon.svelte";
   import Popover from "../ui/Popover.svelte";
   import Select from "../ui/Select.svelte";
-  import { LAYOUTS, kindIcon } from "./util";
+  import { LAYOUTS, kindIcon, todayIso } from "./util";
 
   let {
     client,
@@ -300,7 +300,7 @@
                   { value: "exact", label: "Exact date" },
                 ]}
                 onchange={(x) =>
-                  update(i, { ...c, value: x === "exact" ? { type: "date", value: new Date().toISOString().slice(0, 10) } : { type: "relative", value: x as never } })}
+                  update(i, { ...c, value: x === "exact" ? { type: "date", value: todayIso() } : { type: "relative", value: x as never } })}
               />
               {#if c.value?.type === "date"}
                 <input class="input" type="date" aria-label="Date" value={c.value.value} onchange={(e) => update(i, { ...c, value: { type: "date", value: (e.currentTarget as HTMLInputElement).value } })} />

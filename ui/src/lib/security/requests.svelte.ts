@@ -15,6 +15,7 @@
 
 import type { CoreClient, NativeShell } from "../../core/client";
 import { reportError } from "../../core/errors";
+import { formatTime } from "../../core/time";
 import * as flow from "./flow";
 
 type Outcome = { kind: "approved" | "rejected" | "cancelled" | "expired" | "mismatch"; name: string | null };
@@ -52,8 +53,9 @@ export function ago(iso: string, now = Date.now()): string {
   return new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(-minutes, "minute");
 }
 
+/** "3:45 PM", on the app's clock (core/time). */
 export function clock(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return formatTime(iso, { hour: "numeric", minute: "2-digit" });
 }
 
 class Requests {

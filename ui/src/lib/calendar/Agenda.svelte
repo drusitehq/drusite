@@ -7,7 +7,9 @@
   import { openWebLink } from "../../editor/links";
   import type { CoreClient } from "../../core/client";
   import Icon from "../ui/Icon.svelte";
-  import { type CalEvent, feed, over, startDay, time } from "./feed.svelte";
+  import { dayAt, daysBetween } from "../../core/time";
+  import { dateOf } from "../../journal/dates";
+  import { type CalEvent, feed, over, startDate, time } from "./feed.svelte";
 
   let {
     client,
@@ -20,21 +22,21 @@
   } = $props();
 
   const now = new Date();
+  // By the day each starts on, in the app's time zone.
   const days = $derived.by(() => {
-    const out: { day: Date; events: CalEvent[] }[] = [];
+    const out: { day: string; events: CalEvent[] }[] = [];
     for (const e of feed.events) {
-      const d = startDay(e);
-      const at = out.find((x) => x.day.getTime() === d.getTime());
+      const d = startDate(e);
+      const at = out.find((x) => x.day === d);
       if (at) at.events.push(e);
       else out.push({ day: d, events: [e] });
     }
     return out;
   });
 
-  function dayName(d: Date): string {
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const n = Math.round((d.getTime() - today.getTime()) / 86_400_000);
-    const date = d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  function dayName(day: string): string {
+    const n = daysBetween(dayAt(now), day);
+    const date = dateOf(day).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
     return n <= 0 ? `Today · ${date}` : n === 1 ? `Tomorrow · ${date}` : date;
   }
 
@@ -74,7 +76,7 @@
       <span>Nothing in the next two weeks.</span>
     </div>
   {/if}
-  {#each days as d (d.day.getTime())}
+  {#each days as d (d.day)}
     <section class="agenda-day" aria-label={dayName(d.day)}>
       <h2 class="agenda-day-name">{dayName(d.day)}</h2>
       <ul class="agenda-list">

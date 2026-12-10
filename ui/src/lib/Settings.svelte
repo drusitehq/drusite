@@ -10,6 +10,7 @@
     | "account"
     | "security"
     | "appearance"
+    | "region"
     | "notifications"
     | "workspace"
     | "members"
@@ -42,6 +43,13 @@
       desc: "Meeting reminders, requests from new devices, and running in the background, on this device.",
     },
     { id: "appearance", label: "Appearance", icon: "palette", group: "Account", desc: "How Drusite looks: the theme on this device, and your fonts on every device." },
+    {
+      id: "region",
+      label: "Language & region",
+      icon: "languages",
+      group: "Account",
+      desc: "The time zone this device tells time in: calendar events, version history, and which day is today.",
+    },
     { id: "workspace", label: "General", icon: "building-2", group: "Workspace", desc: "This workspace's name, and the workspaces on this device." },
     { id: "members", label: "Members", icon: "users", group: "Workspace", desc: "Who's in this workspace, and inviting people." },
     { id: "icons", label: "Icons", icon: "smile", group: "Workspace", desc: "Icons saved for every page and callout in this workspace." },
@@ -67,6 +75,7 @@
 
   import type { CoreClient } from "../core/client";
   import { setThemeChoice, themeChoice, type ThemeChoice } from "../core/theme";
+  import { chosenZone, deviceZone, setTimeZone, timeZone, zoneName, zoneOptions } from "../core/time";
   import type { AccountStatus, BridgeRound, BridgeStatus, PageId, PageInfo, Setting, Settings, WorkspaceInfo } from "../core/types";
   import General from "./workspaces/General.svelte";
   import Members from "./workspaces/Members.svelte";
@@ -179,6 +188,14 @@
   function pickTheme(t: ThemeChoice) {
     theme = t;
     setThemeChoice(t);
+  }
+
+  // Language & region: the time zone (core/time). Every zone, worked out only on its screen.
+  const zoneAuto = $derived(chosenZone() === null);
+  const zones = $derived(current === "region" ? zoneOptions([deviceZone(), chosenZone()]) : []);
+  /** Off pins the zone in use now, so nothing moves until another is picked. */
+  function pickZoneAuto(on: boolean) {
+    setTimeZone(on ? null : zoneName(deviceZone()));
   }
 
   async function setFolder(folder: string | null) {
@@ -308,6 +325,34 @@
           </div>
         </div>
         {#await import("./Fonts.svelte") then { default: Fonts }}<Fonts {client} {account} {onerror} />{/await}
+      {:else if current === "region"}
+        <!-- Groups, one per subject: Time zone now; Language can go above it. -->
+        <div class="set-group" role="group" aria-labelledby="region-zone">
+          <h3 class="set-title" id="region-zone">Time zone</h3>
+          <div class="set-row">
+            <div class="set-row-text">
+              <label class="set-label" for="zone-auto">Set time zone automatically</label>
+              <span class="set-desc">Uses this device's time zone, and follows it when you travel.</span>
+            </div>
+            <Switch id="zone-auto" checked={zoneAuto} onchange={pickZoneAuto} />
+          </div>
+          <div class="set-row zone-row">
+            <div class="set-row-text">
+              <label class="set-label" for="zone">Time zone</label>
+              <span class="set-desc">
+                {zoneAuto ? "The one this device is set to." : "Times show in this zone, wherever this device is."}
+              </span>
+            </div>
+            <Select
+              id="zone"
+              value={zoneName(timeZone())}
+              options={zones}
+              search="Search time zones"
+              disabled={zoneAuto}
+              onchange={(z) => setTimeZone(z)}
+            />
+          </div>
+        </div>
       {:else if current === "editor"}
         <div class="set-group">
           <div class="set-row">

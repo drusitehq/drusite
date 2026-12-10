@@ -2,19 +2,25 @@
 
 // Days as the journal sees them: `YYYY-MM-DD` strings in the person's own time zone. The core
 // never guesses a time zone; the UI says which day it is.
+//
+// A day is a calendar date, not an instant: the Dates below are only holders for counting days
+// (the device's local midnight), and nothing here moves with the time zone but `today`.
+
+import { today as todayInZone } from "../core/time";
 
 const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 
-/** The day `date` falls on, on this device. */
+/** The calendar date a holder from `dateOf` (or `new Date(y, m, d)`) stands for. */
 export function dayOf(date: Date): string {
   return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** Which day it is now, in the app's time zone (Settings → Language & region). */
 export function today(): string {
-  return dayOf(new Date());
+  return todayInZone();
 }
 
-/** The local midnight starting `day`. */
+/** The local midnight starting `day`: a holder for counting days and naming them. */
 export function dateOf(day: string): Date {
   const [y, m, d] = day.split("-").map(Number);
   return new Date(y!, m! - 1, d!);

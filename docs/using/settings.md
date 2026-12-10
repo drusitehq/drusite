@@ -14,6 +14,7 @@ Settings belong to one of four places, and that decides who changes them and whe
 | Setting | Scope | Where |
 |---|---|---|
 | Theme, page outline on or off | This device | Settings → Appearance |
+| [Time zone](#time-zone): the device's, or one you choose | This device | Settings → Language & region |
 | Auto-closing Markdown and brackets | This device | Settings → Editor |
 | The Markdown folder | This device, per workspace | Settings → Markdown folder |
 | Agents on this computer (local MCP) | This device | Settings → Agents |
@@ -36,6 +37,21 @@ Settings belong to one of four places, and that decides who changes them and whe
 
 Your AI providers are never shared with the other people in a workspace, and their keys never
 leave your account (or, for a device's providers, the device).
+
+## Time zone
+
+Drusite tells time in your device's time zone, and follows it when you travel. To keep one zone
+wherever the device is, turn off **Set time zone automatically** in Settings → Language & region
+and pick a zone: search by city, region or offset ("Kolkata", "new york", "GMT+5:30").
+
+The zone moves everything that happened at a moment: calendar events and meeting reminders,
+version history and Updates, the trash's dates, Ask's chat times, and which day **Today** opens.
+Formulas and "today" in database filters use it too. Dates with no time, such as a database
+date or a journal day, are what they say in any zone, and so is a time typed into a date
+property: it's kept as typed.
+
+It's a choice for this device only. Agents and the Markdown folder don't go through it: where
+they read a formula, it's worked out in UTC.
 
 ## What the server decides
 

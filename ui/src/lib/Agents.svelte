@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../core/client";
+  import { formatDateTime } from "../core/time";
   import type { AgentAccess, AgentCall, AgentToken, LocalAgents } from "../core/types";
   import TokenReveal from "./TokenReveal.svelte";
   import Icon from "./ui/Icon.svelte";
@@ -160,8 +161,7 @@
     const minutes = Math.round((Date.now() - ms) / 60000);
     if (minutes < 1) return "just now";
     if (minutes < 60) return `${minutes} min ago`;
-    const d = new Date(ms);
-    return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    return formatDateTime(ms, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   }
 </script>
 

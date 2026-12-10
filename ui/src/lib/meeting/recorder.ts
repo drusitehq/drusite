@@ -7,6 +7,7 @@
 // the same words when something's wrong.
 
 import type { NativeRecorder, NativeStatus } from "../../core/client";
+import { clockAt } from "../../core/time";
 
 /** A finished recording: bytes from the browser, or a file the app's recorder wrote. */
 export type Recording = { mime: string; name: string; seconds: number } & ({ bytes: Blob } | { path: string; id: string });
@@ -32,11 +33,9 @@ export interface MeetingRecorder {
   discard(): void;
 }
 
-/** `meeting-2026-11-28-14-05.ext`, from when it started, in local time. */
+/** `meeting-2026-11-28-14-05.ext`, from when it started, on the app's clock (core/time). */
 export function recordingName(started: Date, extension: string): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const d = started;
-  return `meeting-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}-${pad(d.getMinutes())}.${extension}`;
+  return `meeting-${clockAt(started).replace(/[T:]/g, "-")}.${extension}`;
 }
 
 const QUIET = 0.06;

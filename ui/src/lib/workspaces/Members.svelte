@@ -7,6 +7,7 @@
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
+  import { formatDate } from "../../core/time";
   import type { AccountStatus } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import Select from "../ui/Select.svelte";
@@ -222,7 +223,7 @@
         <span class="member-avatar" aria-hidden="true">{(m.name[0] ?? "?").toUpperCase()}</span>
         <div class="set-row-text">
           <span class="set-label">{m.name}{m.you ? " (you)" : ""}</span>
-          <span class="set-desc">{m.email} · joined {new Date(m.addedAt).toLocaleDateString()}</span>
+          <span class="set-desc">{m.email} · joined {formatDate(m.addedAt)}</span>
         </div>
         {#if owner && !m.you}
           <Select value={m.role} options={ROLES} onchange={(r) => setRole(m, r)} label="Role of {m.name}" />
@@ -270,7 +271,7 @@
           <div class="set-row-text">
             <span class="set-label">{i.email}</span>
             <span class="set-desc">
-              {ROLES.find((r) => r.value === i.role)?.label}{i.page ? " of one page" : ""} · until {new Date(i.expiresAt).toLocaleDateString()}
+              {ROLES.find((r) => r.value === i.role)?.label}{i.page ? " of one page" : ""} · until {formatDate(i.expiresAt)}
             </span>
           </div>
           <button class="btn small ghost" onclick={() => renew(i)}><Icon name="refresh-cw" size={14} />New link</button>

@@ -247,6 +247,79 @@
   color: var(--text-3);
 }
 
+/* Disabled: the value stays readable (it says what's in use, as the time zone does while it's
+   set automatically); only the chevron goes, since there's nothing to open. */
+.select:disabled {
+  cursor: default;
+}
+
+.select:disabled .icon {
+  display: none;
+}
+
+/* A select with a search field over its list (`search`): the time zones. The field stays put and
+   the options scroll under it; on phones it's a sheet from the bottom, as the model menu is. */
+.popover.select-menu {
+  display: flex;
+  flex-direction: column;
+  width: 360px;
+  max-width: calc(100vw - 16px);
+  max-height: min(420px, 70vh);
+  overflow: hidden;
+  padding: 0;
+}
+
+.select-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  box-shadow: inset 0 -1px 0 var(--divider);
+  color: var(--text-3);
+}
+
+.select-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+.select-options {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1);
+  outline: none;
+}
+
+.select-empty {
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 700px) {
+  .popover.select-menu {
+    top: auto !important;
+    left: 0 !important;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    min-width: 0 !important;
+    max-width: none;
+    max-height: 70vh;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    padding-bottom: var(--inset-bottom);
+    transform-origin: bottom center;
+  }
+}
+
 /* ---- Switch ---- */
 
 .switch {

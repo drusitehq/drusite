@@ -205,6 +205,7 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 | A journal entry | `calendar-days` |
 | A page / a page with subpages | `file` / `file-text` |
 | Settings / Trash | `settings` / `trash-2` |
+| Language & region (Settings) | `languages` |
 | New page (tab bar) / add | `square-pen` / `plus` |
 | Row menu / page actions | `ellipsis` |
 | Fold, expand | `chevron-right`, turned 90° when open |
@@ -233,7 +234,7 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 | `.btn` | default (hairline), `.primary` (accent fill), `.ghost` (no fill), `.danger`, `.danger.solid`, `.small`. Hover is `--bg-hover`, pressed is `--bg-active`, disabled is 45% opacity. |
 | `.icon-btn` | Square, `--row` sized, `--text-3` at rest. On hover, `--bg-hover` and `--text-2`. Always has `aria-label`. |
 | `.input` | Filled `--bg-subtle` with a hairline. On focus: `--bg`, an accent hairline and a 3 px `--focus` ring. |
-| `Select.svelte` | A button and a listbox popover. Inline (quiet, in rows) or `boxed` (in forms). Keys: ↑ ↓ Home End, Enter or Space to pick, Esc, and type a letter to jump. The selected option shows a tick. |
+| `Select.svelte` | A button and a listbox popover. Inline (quiet, in rows) or `boxed` (in forms). Keys: ↑ ↓ Home End, Enter or Space to pick, Esc, and type a letter to jump. The selected option shows a tick. Disabled, its value stays readable and the chevron goes. For a long list, `search` puts a search field over it (as the model menu's): typing filters by every word, ↑ ↓ Enter pick, the list is 360 px with its right edge on the button's, the chosen one centred when it opens, and a bottom sheet on phones. |
 | `Switch.svelte` | `role="switch"`, 32×18 (44×26 on touch). The accent means on. |
 | `.checkbox` | 16 px, 3 px radius. Checked: an accent fill with a white tick. |
 | `Menu.svelte` | A popover of `menuitem`s with an icon, label and optional shortcut, and `.danger` for destructive items. A switch row (`checked`: Lock page, Expand in sidebar) is a `menuitemcheckbox` with the switch drawn at its end; choosing it keeps the menu open so the switch is seen to move. It opens with nothing lit, as native menus do; the pointer lights an item, Down lights the first and Up the last. Arrow keys move, Enter runs the lit item, Esc closes and returns focus to the button. |
@@ -365,13 +366,22 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 ### 7.7 Settings (`Settings.svelte`, `settings.css`)
 
 - **Desktop**: a 1040×760 modal. On the left, a 232 px nav on `--bg-sidebar`, with groups **Account**
-  (Account & sync, Appearance), **Workspace** (General, Members), **Notes** (Journal, Markdown folder,
+  (Account & sync, Security, Notifications, Appearance, Language & region), **Workspace** (General, Members), **Notes** (Journal, Markdown folder,
   Import) and **Connections** (AI, Agents). Members needs the server; signed out it's the empty state
   "Sign in to a Drusite server to share … with other people." The section page is on the right: a 22/600 title, a one-line description, then **groups**.
   - A group has a 16/500 title over a hairline.
   - A **row** is a label (14/500) and description (13, `--text-2`) on the left, with the control on
     the right: a quiet Select, a Switch or a button.
   - Forms that open inside a section (a provider, an agent) are a `.form-card`.
+- **Language & region** (`languages` icon), after Appearance: groups by subject, **Time zone** now
+  (a Language group goes above it). "Set time zone automatically" (a Switch, on by default:
+  the device's zone, followed as it moves), then "Time zone", a quiet Select with a search field
+  over ~400 zones, each "(UTC+05:30) Asia — Kolkata", west to east, up to 340 px wide (a line of
+  its own on phones). While automatic it's disabled and shows the device's zone: the value stays
+  `--text-2`, only the chevron goes. Turning automatic off keeps the zone in use until another is
+  picked. Kept per device in `localStorage["drusite.timeZone"]` (`ui/src/core/time.ts`):
+  absent for automatic, or an IANA name. Every time shown from an instant goes through that
+  module; calendar dates (`YYYY-MM-DD`) and date-times typed without a zone are never shifted.
 - **AI** (`Ai.svelte`): Default models (Chat, Summaries, Transcription, each a boxed model menu;
   Extra instructions for summaries; Search by meaning, read-only), Your server (its providers and
   models, "Set in the server's config"), and Your providers: each row names where it's kept

@@ -10,11 +10,12 @@
   import { onMount } from "svelte";
 
   import type { CoreClient, UnfinishedRecording } from "../../core/client";
+  import { dayAt, formatDate, formatTime, today } from "../../core/time";
   import type { PageId } from "../../core/types";
   import { defaultRef, loadCatalog } from "../ai/catalog";
   import Icon from "../ui/Icon.svelte";
   import { recordingName } from "./recorder";
-  import { type Choice, process, type RecordingMeta, session } from "./session.svelte";
+  import { type Choice, meetingTitle, process, type RecordingMeta, session } from "./session.svelte";
 
   let {
     client,
@@ -41,10 +42,9 @@
 
   /** "14:05", or "27 Nov, 14:05" on another day. */
   function when(ms: number): string {
-    const d = new Date(ms);
-    const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-    if (d.toDateString() === new Date().toDateString()) return time;
-    return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${time}`;
+    const time = formatTime(ms, { hour: "2-digit", minute: "2-digit" });
+    if (dayAt(ms) === today()) return time;
+    return `${formatDate(ms, { day: "numeric", month: "short" })}, ${time}`;
   }
 
   /** "32 min", "1 h 5 min", "under a minute". */
@@ -73,13 +73,8 @@
         // Deleted since: a new meeting takes it.
       }
     }
-    const d = new Date(r.startedAt);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const at = m.at ?? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    const title =
-      m.title ??
-      `Meeting, ${d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}, ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
-    return (await client.startMeeting(title, at)).id;
+    const made = meetingTitle(new Date(r.startedAt));
+    return (await client.startMeeting(m.title ?? made.title, m.at ?? made.at)).id;
   }
 
   async function choiceFor(m: Partial<RecordingMeta>): Promise<Choice> {

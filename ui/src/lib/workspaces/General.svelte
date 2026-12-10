@@ -6,6 +6,7 @@
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
+  import { formatDate } from "../../core/time";
   import type { AccountStatus, WorkspaceInfo } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import WorkspaceMark from "./WorkspaceMark.svelte";
@@ -210,7 +211,7 @@
       <div class="set-row">
         <div class="set-row-text">
           <span class="set-label">{d.name}</span>
-          <span class="set-desc">Deleted for good on {new Date(d.deletedForGoodAt).toLocaleDateString()}.</span>
+          <span class="set-desc">Deleted for good on {formatDate(d.deletedForGoodAt)}.</span>
         </div>
         <button class="btn small" onclick={() => restore(d.id)}><Icon name="rotate-ccw" size={14} />Restore</button>
       </div>

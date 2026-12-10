@@ -10,6 +10,7 @@
   import { onMount, tick } from "svelte";
 
   import type { CoreClient } from "../core/client";
+  import { dayAt, instantAt } from "../core/time";
   import type { PageId, ShareChange, ShareInfo } from "../core/types";
   import Icon from "./ui/Icon.svelte";
   import Modal from "./ui/Modal.svelte";
@@ -134,17 +135,13 @@
     }
   }
 
-  /** The end of the chosen day, on this device, as the server takes it. */
+  /** The end of the chosen day, in the app's time zone (core/time), as the server takes it. */
   function endOfDay(date: string): number {
     const [y, m, d] = date.split("-").map(Number);
-    return new Date(y!, m! - 1, d!, 23, 59, 59).getTime();
+    return instantAt(y!, m!, d!, 23, 59, 59);
   }
 
-  function dateInput(ms: number): string {
-    const d = new Date(ms);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  }
+  const dateInput = (ms: number): string => dayAt(ms);
 
   const tomorrow = () => dateInput(Date.now() + 24 * 60 * 60 * 1000);
 

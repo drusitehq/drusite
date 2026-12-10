@@ -17,6 +17,7 @@
 
   import type { CoreClient } from "../core/client";
   import { reportError } from "../core/errors";
+  import { dayAt, formatDate, formatTime } from "../core/time";
   import type { AskSource, AskStatus, BlockId, ConversationSummary, PageId, Settings } from "../core/types";
   import { today } from "../journal/dates";
   import { blocks, citedIn, type Inline } from "./ask/render";
@@ -334,12 +335,11 @@
   }
 
   function when(ms: number): string {
-    const d = new Date(ms);
-    const now = new Date();
-    if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-    const days = Math.round((now.getTime() - d.getTime()) / 86_400_000);
-    if (days < 7) return d.toLocaleDateString(undefined, { weekday: "short" });
-    return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const now = Date.now();
+    if (dayAt(ms) === dayAt(now)) return formatTime(ms, { hour: "numeric", minute: "2-digit" });
+    const days = Math.round((now - ms) / 86_400_000);
+    if (days < 7) return formatDate(ms, { weekday: "short" });
+    return formatDate(ms, { month: "short", day: "numeric" });
   }
 
   function source(m: Shown, n: number): AskSource | undefined {

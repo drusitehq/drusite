@@ -6,7 +6,9 @@
 // the app closes; the server keeps no events either.
 
 import type { CoreClient } from "../../core/client";
+import { clockAt, dayAt, daysBetween, formatTime, startOfDay, today } from "../../core/time";
 import type { CalendarEvent as NoteEvent } from "../../core/types";
+import { dateOf } from "../../journal/dates";
 
 export type CalEvent = {
   id: string;
@@ -40,21 +42,20 @@ export type CalOverview = { enabled: boolean; google: boolean; microsoft: boolea
 const DAYS = 14;
 const EVERY = 5 * 60_000;
 
-/** The local day an event starts on, at midnight. */
-export function startDay(e: CalEvent): Date {
-  if (e.allDay) {
-    const [y, m, d] = e.start.split("-").map(Number);
-    return new Date(y!, m! - 1, d!);
-  }
-  const s = new Date(e.start);
-  return new Date(s.getFullYear(), s.getMonth(), s.getDate());
+/**
+ * The day an event starts on, `YYYY-MM-DD`: a timed event's on the app's clock (core/time), an
+ * all-day event's as its calendar says, wherever you are.
+ */
+export function startDate(e: CalEvent): string {
+  return e.allDay ? e.start.slice(0, 10) : dayAt(e.start);
 }
 
 /** When an event is, as the sidebar says it: "Today 3:30 PM", "Tomorrow", "Wed 6:00 PM", "Dec 9". */
 export function when(e: CalEvent, now = new Date()): string {
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const day = startDay(e);
-  const days = Math.round((day.getTime() - today.getTime()) / 86_400_000);
+  const start = startDate(e);
+  const days = daysBetween(dayAt(now), start);
+  // A holder for naming the date, not an instant: no zone to apply.
+  const day = dateOf(start);
   const name =
     days <= 0 ? "Today" : days === 1 ? "Tomorrow" : days < 7 ? day.toLocaleDateString(undefined, { weekday: "short" }) : day.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   if (e.allDay) return name;
@@ -62,18 +63,13 @@ export function when(e: CalEvent, now = new Date()): string {
 }
 
 export function time(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return formatTime(iso, { hour: "numeric", minute: "2-digit" });
 }
 
-/** An event as the core makes its meeting notes from it: times on this device's clock. */
+/** An event as the core makes its meeting notes from it: times on the app's clock. */
 export function forNote(e: CalEvent): NoteEvent {
-  // `YYYY-MM-DD`, or `YYYY-MM-DDTHH:MM` on this device's clock.
-  const two = (n: number) => String(n).padStart(2, "0");
-  const local = (iso: string, allDay: boolean) => {
-    if (allDay) return iso.slice(0, 10);
-    const d = new Date(iso);
-    return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
-  };
+  // `YYYY-MM-DD`, or `YYYY-MM-DDTHH:MM` on the app's clock.
+  const local = (iso: string, allDay: boolean) => (allDay ? iso.slice(0, 10) : clockAt(iso));
   return {
     id: e.id,
     title: e.title,
@@ -88,10 +84,8 @@ export function forNote(e: CalEvent): NoteEvent {
 
 /** Whether an event is over. */
 export function over(e: CalEvent, now = new Date()): boolean {
-  if (e.allDay) {
-    const [y, m, d] = e.end.split("-").map(Number);
-    return new Date(y!, m! - 1, d!) <= now;
-  }
+  // An all-day event ends as its last day does, here.
+  if (e.allDay) return startOfDay(e.end.slice(0, 10)) <= now.getTime();
   return new Date(e.end) <= now;
 }
 
@@ -130,8 +124,8 @@ class Feed {
         this.problems = [];
         return;
       }
-      const now = new Date();
-      const from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      // From the start of today in the app's time zone.
+      const from = new Date(startOfDay(today()));
       const to = new Date(from.getTime() + DAYS * 86_400_000);
       const iso = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, "Z");
       const got = await c.api<{ events: CalEvent[]; problems: CalProblem[] }>(

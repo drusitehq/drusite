@@ -16,6 +16,7 @@ import type {
   SelectOption,
   Value,
 } from "../../core/types";
+import { today } from "../../core/time";
 import type { IconName } from "../icons/icons";
 
 export type KindName = PropertyKind["type"];
@@ -234,11 +235,9 @@ export function editText(cell: Cell | undefined, kind?: PropertyKind): string {
   }
 }
 
-/** Today as YYYY-MM-DD, the person's own day. */
+/** Today as YYYY-MM-DD, the person's own day, in the app's time zone. */
 export function todayIso(): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return today();
 }
 
 export const PHONE = () => window.matchMedia?.("(max-width: 700px)").matches ?? false;

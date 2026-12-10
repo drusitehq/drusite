@@ -2,23 +2,22 @@
 
 // How history reads: times ("19 Sep at 12:02", "Today at 09:14") and who made a version.
 
+import { dayAt, daysBetween, wallClock } from "../../core/time";
 import type { HistoryVersion } from "../../core/types";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** A version's time, from Unix seconds. */
-export function versionTime(seconds: number, now = new Date()): string {
+/** A version's time, from Unix seconds, on the app's clock (core/time). */
+export function versionTime(seconds: number, now = new Date(), tz?: string): string {
   if (!seconds) return "an unknown time";
-  const d = new Date(seconds * 1000);
+  const d = wallClock(seconds * 1000, tz);
   const pad = (n: number) => String(n).padStart(2, "0");
-  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  const day = (x: Date) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
-  if (day(d) === day(now)) return `Today at ${time}`;
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (day(d) === day(yesterday)) return `Yesterday at ${time}`;
-  const year = d.getFullYear() === now.getFullYear() ? "" : ` ${d.getFullYear()}`;
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}${year} at ${time}`;
+  const time = `${pad(d.hour)}:${pad(d.minute)}`;
+  const days = daysBetween(dayAt(seconds * 1000, tz), dayAt(now, tz));
+  if (days === 0) return `Today at ${time}`;
+  if (days === 1) return `Yesterday at ${time}`;
+  const year = d.year === wallClock(now, tz).year ? "" : ` ${d.year}`;
+  return `${d.day} ${MONTHS[d.month - 1]}${year} at ${time}`;
 }
 
 /** Who made a version, and how: "Sam · MacBook, iPhone", "Imported from Notion by Sam". */

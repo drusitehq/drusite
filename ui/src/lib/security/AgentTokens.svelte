@@ -14,6 +14,7 @@
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
+  import { formatDate } from "../../core/time";
   import type { WorkspaceInfo } from "../../core/types";
   import TokenReveal from "../TokenReveal.svelte";
   import Icon from "../ui/Icon.svelte";
@@ -97,7 +98,7 @@
   }
 
   function day(ms: number): string {
-    return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+    return formatDate(ms, { month: "short", day: "numeric", year: "numeric" });
   }
 
   function ago(ms: number): string {
