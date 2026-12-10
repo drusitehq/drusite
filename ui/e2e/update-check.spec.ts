@@ -6,12 +6,15 @@
 // › About shows it at once. iOS asks nothing: the App Store updates it. The in-memory core plays
 // GitHub (window.drusiteFakeRelease).
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { openApp, wasm } from "./helpers";
 
 const release = (page: Page, version: string | null) =>
   page.evaluate((v) => ((window as { drusiteFakeRelease?: { version: string } | null }).drusiteFakeRelease = v ? { version: v } : null), version);
+
+/** Waits for the toast to finish sliding in, so buttons measured one after another are measured in the same place. */
+const settled = (toast: Locator) => toast.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
 
 test("a newer release is noticed at start and every few hours, and stays noticed", async ({ page }) => {
   test.skip(wasm(), "the web app updates with its server");
@@ -68,6 +71,7 @@ test("on a phone the update notice says the whole sentence", async ({ browser })
   await openApp(page);
   const toast = page.locator(".update-toast");
   await expect(toast).toContainText("Drusite 9.9.9 is available", { timeout: 10_000 });
+  await settled(toast);
   const text = toast.locator(".toast-text");
   // The sentence isn't cut short: its box holds all of it.
   expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -89,6 +93,7 @@ test("the update notice keeps its × on the line with its buttons, however long 
   await openApp(page);
   const toast = page.locator(".update-toast");
   await expect(toast).toContainText("Drusite 9.9.9 is available", { timeout: 10_000 });
+  await settled(toast);
   const middle = async (name: string) => {
     const b = (await toast.getByRole("button", { name }).boundingBox())!;
     return b.y + b.height / 2;
