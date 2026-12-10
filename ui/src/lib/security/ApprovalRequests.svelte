@@ -4,6 +4,7 @@
   rejected, cancelled or runs out (requests.svelte.ts). Review opens the dialog on it.
 -->
 <script lang="ts">
+  import { t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import { ago, clock, deviceLabel, requests } from "./requests.svelte";
 
@@ -16,31 +17,31 @@
 </script>
 
 <div class="set-group" id="approval-requests" data-testid="approval-requests">
-  <h3 class="set-title">Devices asking for your keys</h3>
+  <h3 class="set-title">{t("Devices asking for your keys")}</h3>
   {#if requests.waiting.length}
-    <ul class="list" aria-label="Devices asking for your keys">
+    <ul class="list" aria-label={t("Devices asking for your keys")}>
       {#each requests.waiting as r (r.id)}
         <li class="list-row">
           <Icon name="key-round" class="list-row-icon" />
           <div class="list-row-text">
             <span>{deviceLabel(r)}</span>
             <small>
-              Asked {ago(r.createdAt, now)}, until {clock(r.expiresAt)}.
-              {#if requests.checkingHere(r)}Being checked on this device.
-              {:else if r.state !== "waiting"}Being checked on {r.approver === requests.me ? "this device" : r.approverName || "another device"}.
+              {t("Asked {ago}, until {time}.", { ago: ago(r.createdAt, now), time: clock(r.expiresAt) })}
+              {#if requests.checkingHere(r) || (r.state !== "waiting" && r.approver === requests.me)}{t("Being checked on this device.")}
+              {:else if r.state !== "waiting"}{t("Being checked on {device}.", { device: r.approverName || t("another device") })}
               {/if}
             </small>
           </div>
           <div class="list-row-actions">
-            <button class="btn small" disabled={requests.busy} onclick={() => void requests.reject(r.id, false)}>Reject</button>
+            <button class="btn small" disabled={requests.busy} onclick={() => void requests.reject(r.id, false)}>{t("Reject")}</button>
             <button class="btn small primary" onclick={() => (r.state === "waiting" ? void requests.review(r.id) : (requests.shown = r.id))}>
-              Review
+              {t("Review")}
             </button>
           </div>
         </li>
       {/each}
     </ul>
   {:else}
-    <p class="set-desc">No device is asking for your keys. When one does, it shows here and in the sidebar until it's approved or rejected.</p>
+    <p class="set-desc">{t("No device is asking for your keys. When one does, it shows here and in the sidebar until it's approved or rejected.")}</p>
   {/if}
 </div>

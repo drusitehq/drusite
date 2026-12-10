@@ -4,6 +4,8 @@
 // a Markdown fence uses), and the other names a fence may give it. The highlighter itself loads
 // on its own (`highlight.ts`); this list is small enough to load with the editor.
 
+import { t } from "../lib/i18n/i18n";
+
 export interface Language {
   /** What's stored in the block, and written after the fence in Markdown. */
   id: string;
@@ -17,7 +19,7 @@ export interface Language {
 export const PLAIN = "text";
 
 export const LANGUAGES: Language[] = [
-  { id: PLAIN, label: "Plain text", aliases: ["plain", "plaintext", "txt", "none", "plain text"], hljs: null },
+  { id: PLAIN, label: t("Plain text"), aliases: ["plain", "plaintext", "txt", "none", "plain text"], hljs: null },
   { id: "bash", label: "Shell", aliases: ["sh", "shell", "zsh", "console", "shellsession", "terminal"], hljs: "bash" },
   { id: "c", label: "C", aliases: ["h"], hljs: "c" },
   { id: "cpp", label: "C++", aliases: ["c++", "cc", "hpp", "cxx"], hljs: "cpp" },

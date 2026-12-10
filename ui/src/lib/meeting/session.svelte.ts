@@ -13,6 +13,7 @@ import type { CoreClient } from "../../core/client";
 import { clockAt, formatDate, formatTime } from "../../core/time";
 import type { PageId } from "../../core/types";
 import { type Catalog, defaultRef, findModel, forUse } from "../ai/catalog";
+import { t } from "../i18n/i18n";
 import { base64, BrowserRecorder, type MeetingRecorder, NativeMeetingRecorder, type Recording } from "./recorder";
 
 export interface Choice {
@@ -145,7 +146,7 @@ export async function startRecording(
   choice: Choice,
   computerSound = false,
 ): Promise<PageId> {
-  if (session.recorder) throw new Error("A meeting is already being recorded. Stop it first.");
+  if (session.recorder) throw new Error(t("A meeting is already being recorded. Stop it first."));
   const native = client.recorder;
   let recorder: MeetingRecorder;
   const known = typeof target === "function" ? null : target;
@@ -225,7 +226,7 @@ export async function process(client: CoreClient, page: PageId, file: Recording 
       !(file instanceof File) && "path" in file
         ? await client.attachMeetingRecording(page, file.path, name, mime)
         : await client.attachMeetingAudio(page, name, mime, await base64(file instanceof File ? file : file.bytes));
-    if (kind.type !== "attachment") throw new Error("The recording couldn't be saved.");
+    if (kind.type !== "attachment") throw new Error(t("The recording couldn't be saved."));
     await transcribe(client, page, { blob: kind.blob, name: kind.name, mime: kind.mime }, choice);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);

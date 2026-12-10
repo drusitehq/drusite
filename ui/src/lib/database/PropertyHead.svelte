@@ -4,6 +4,7 @@
   icon in a square button beside the name, then the type as a row. Either opens the type list.
 -->
 <script lang="ts" generics="T extends string">
+  import { t } from "../i18n/i18n";
   import type { IconName } from "../icons/icons";
   import Icon from "../ui/Icon.svelte";
   import PickList from "../ui/PickList.svelte";
@@ -53,8 +54,8 @@
       bind:this={iconButton}
       type="button"
       class="prop-form-icon"
-      aria-label="Change type"
-      title="Change type"
+      aria-label={t("Change type")}
+      title={t("Change type")}
       aria-haspopup="listbox"
       aria-expanded={!!from && from === iconButton}
       onclick={toggle}
@@ -63,16 +64,16 @@
       <Icon name={icon} />
     </button>
   {/if}
-  <input class="input" data-autofocus placeholder="Property name" aria-label="Property name" bind:value={name} />
+  <input class="input" data-autofocus placeholder={t("Property name")} aria-label={t("Property name")} bind:value={name} />
 </div>
 {#if !locked}
   <div class="prop-setting">
-    <span class="prop-setting-label" aria-hidden="true">Type</span>
+    <span class="prop-setting-label" aria-hidden="true">{t("Type")}</span>
     <button
       bind:this={typeButton}
       type="button"
       class="select prop-type"
-      aria-label="Type"
+      aria-label={t("Type")}
       aria-haspopup="listbox"
       aria-expanded={!!from && from === typeButton}
       onclick={toggle}
@@ -85,5 +86,5 @@
   </div>
 {/if}
 {#if from}
-  <PickList anchor={from} label="Property type" searchLabel="Search for a type" groups={types} value={type} onpick={ontype} onclose={() => (from = null)} />
+  <PickList anchor={from} label={t("Property type")} searchLabel={t("Search for a type")} groups={types} value={type} onpick={ontype} onclose={() => (from = null)} />
 {/if}

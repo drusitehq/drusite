@@ -11,6 +11,7 @@
 import type { CoreClient } from "../core/client";
 import type { UpdateCheck } from "../core/types";
 import { APP_VERSION } from "../version";
+import { t } from "./i18n/i18n";
 
 const AUTO = "drusite.updates.auto";
 const PRE = "drusite.updates.prereleases";
@@ -109,7 +110,10 @@ export function setServerVersion(v: string | null): void {
  *  before canvases refuse their documents. */
 export function canvasBlocked(): string | null {
   return serverStanding(serverVersion) === "older"
-    ? `Your server runs Drusite ${serverVersion}, which is older than this app. Canvases need it updated to ${APP_VERSION.replace(/-.*$/, "")} or later.`
+    ? t("Your server runs Drusite {server}, which is older than this app. Canvases need it updated to {version} or later.", {
+        server: serverVersion ?? "",
+        version: APP_VERSION.replace(/-.*$/, ""),
+      })
     : null;
 }
 

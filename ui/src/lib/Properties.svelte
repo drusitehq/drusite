@@ -4,6 +4,7 @@
   import type { PageId, PageInfo, PropertyValue } from "../core/types";
   import { dateOf, dayTitle } from "../journal/dates";
   import { DATE, MOOD, moodOf } from "../journal/mood";
+  import { locale, t } from "./i18n/i18n";
   import type { IconName } from "./icons/icons";
   import PropertyHead from "./database/PropertyHead.svelte";
   import { KINDS } from "./database/util";
@@ -54,9 +55,9 @@
       case "number":
         return v.value === null ? "" : String(v.value);
       case "checkbox":
-        return v.value ? "Yes" : "No";
+        return v.value ? t("Yes") : t("No");
       case "date":
-        return dateOf(v.value).toLocaleDateString(undefined, { dateStyle: "medium" });
+        return dateOf(v.value).toLocaleDateString(locale(), { dateStyle: "medium" });
     }
   }
 
@@ -109,9 +110,9 @@
 {#if journal}
   <div class="journal-head">
     {#if entryDate && page.title !== dayTitle(entryDate)}
-      <span class="journal-date">{dateOf(entryDate).toLocaleDateString(undefined, { dateStyle: "full" })}</span>
+      <span class="journal-date">{dateOf(entryDate).toLocaleDateString(locale(), { dateStyle: "full" })}</span>
     {/if}
-    <span class="journal-mood-label">Mood</span>
+    <span class="journal-mood-label">{t("Mood")}</span>
     <MoodPicker
       disabled={readOnly}
       score={moodOf(page)?.score ?? null}
@@ -139,7 +140,7 @@
             <span class="property-value">{show(p.value)}</span>
           {/if}
           {#if !readOnly}
-            <button class="icon-btn property-remove" aria-label="Remove {p.name}" title="Remove" onclick={() => set(p.name, null)}>
+            <button class="icon-btn property-remove" aria-label={t("Remove {name}", { name: p.name })} title={t("Remove")} onclick={() => set(p.name, null)}>
               <Icon name="x" size={14} />
             </button>
           {/if}
@@ -152,26 +153,26 @@
 {#if headOnly || readOnly}
   <!-- A row adds properties as columns, in its own list; a locked page adds none. -->
 {:else}
-  <button bind:this={addButton} class="property-add" aria-expanded={adding} onclick={() => (adding = !adding)}><Icon name="plus" size={15} />Add a property</button>
+  <button bind:this={addButton} class="property-add" aria-expanded={adding} onclick={() => (adding = !adding)}><Icon name="plus" size={15} />{t("Add a property")}</button>
   {#if adding && addButton}
     <!-- The same form as a database's (PropertyForm), with the value in place of the type's settings. -->
-    <Popover anchor={addButton} label="New property" onclose={() => (adding = false)} width={320}>
-      <form class="prop-form" aria-label="Add a property" onsubmit={add}>
+    <Popover anchor={addButton} label={t("New property")} onclose={() => (adding = false)} width={320}>
+      <form class="prop-form" aria-label={t("Add a property")} onsubmit={add}>
         <div class="prop-form-body">
           <PropertyHead bind:name types={[{ options: TYPES }]} {type} icon={ICON[type]} typeLabel={LABEL[type]} ontype={setType} />
           <div class="prop-section">
-            <div class="prop-section-label">Value</div>
+            <div class="prop-section-label">{t("Value")}</div>
             {#if type === "checkbox"}
               <label class="prop-check">
-                <input class="checkbox" type="checkbox" aria-label="Property value" checked={raw === "true"} onchange={(e) => (raw = e.currentTarget.checked ? "true" : "false")} />
-                Checked
+                <input class="checkbox" type="checkbox" aria-label={t("Property value")} checked={raw === "true"} onchange={(e) => (raw = e.currentTarget.checked ? "true" : "false")} />
+                {t("Checked")}
               </label>
             {:else}
               <input
                 class="input"
                 type={type === "date" ? "date" : type === "number" ? "number" : "text"}
-                placeholder={type === "number" ? "0" : "Empty"}
-                aria-label="Property value"
+                placeholder={type === "number" ? "0" : t("Empty")}
+                aria-label={t("Property value")}
                 value={raw}
                 oninput={(e) => (raw = e.currentTarget.value)}
               />
@@ -180,8 +181,8 @@
           </div>
         </div>
         <div class="form-actions prop-form-foot">
-          <button class="btn ghost small" type="button" onclick={() => (adding = false)}>Cancel</button>
-          <button class="btn primary small" type="submit">Add</button>
+          <button class="btn ghost small" type="button" onclick={() => (adding = false)}>{t("Cancel")}</button>
+          <button class="btn primary small" type="submit">{t("Add")}</button>
         </div>
       </form>
     </Popover>

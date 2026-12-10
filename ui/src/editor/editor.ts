@@ -8,6 +8,7 @@ import { EditorView } from "prosemirror-view";
 
 import type { CoreClient } from "../core/client";
 import type { PageId, PageView, Template } from "../core/types";
+import { t } from "../lib/i18n/i18n";
 import { PICK_FILES, insertFiles, pickFiles } from "./attachments";
 import { blockView, displayPlugin } from "./blocks";
 import { drawnCaret } from "./caret";
@@ -143,8 +144,9 @@ export function createEditor(
       insertFiles(v, files, pos).catch((e: unknown) => onError?.(e));
       return true;
     },
-    attributes: { class: "editor", spellcheck: "true", "aria-label": "Page content" },
+    attributes: { class: "editor", spellcheck: "true", "aria-label": t("Page content") },
   });
+  hintWords(view.dom);
   sync.attach(view);
   return {
     view,
@@ -160,6 +162,30 @@ export function createEditor(
       view.destroy();
     },
   };
+}
+
+/**
+ * The hints editor.css draws in empty blocks, in the app's language: custom properties on the
+ * editor, which its rules read (`content: var(--hint-h1, "Heading 1")`).
+ */
+function hintWords(dom: HTMLElement): void {
+  const words: Record<string, string> = {
+    "--hint-page": t("Write something, or press / to insert blocks"),
+    "--hint-line": t("Press / to insert blocks"),
+    "--hint-h1": t("Heading 1"),
+    "--hint-h2": t("Heading 2"),
+    "--hint-h3": t("Heading 3"),
+    "--hint-list": t("List"),
+    "--hint-todo": t("To-do"),
+    "--hint-toggle": t("Toggle"),
+    "--hint-quote": t("Empty quote"),
+    "--hint-file-missing": t("This file isn't available."),
+    "--hint-summary": t("Press Summarize for a summary of the notes and transcript"),
+    "--hint-notes": t("Write notes, or press / to insert blocks"),
+    "--hint-transcript": t("Start transcribing, and the transcript appears here"),
+  };
+  // As CSS strings: JSON's quoting is CSS's for these.
+  for (const [name, text] of Object.entries(words)) dom.style.setProperty(name, JSON.stringify(text));
 }
 
 /**

@@ -9,6 +9,7 @@ import type { CoreClient } from "../../core/client";
 import { clockAt, dayAt, daysBetween, formatTime, startOfDay, today } from "../../core/time";
 import type { CalendarEvent as NoteEvent } from "../../core/types";
 import { dateOf } from "../../journal/dates";
+import { locale, t } from "../i18n/i18n";
 
 export type CalEvent = {
   id: string;
@@ -57,9 +58,9 @@ export function when(e: CalEvent, now = new Date()): string {
   // A holder for naming the date, not an instant: no zone to apply.
   const day = dateOf(start);
   const name =
-    days <= 0 ? "Today" : days === 1 ? "Tomorrow" : days < 7 ? day.toLocaleDateString(undefined, { weekday: "short" }) : day.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    days <= 0 ? t("Today") : days === 1 ? t("Tomorrow") : days < 7 ? day.toLocaleDateString(locale(), { weekday: "short" }) : day.toLocaleDateString(locale(), { month: "short", day: "numeric" });
   if (e.allDay) return name;
-  return `${name} ${time(e.start)}`;
+  return t("{day} {time}", { day: name, time: time(e.start) });
 }
 
 export function time(iso: string): string {

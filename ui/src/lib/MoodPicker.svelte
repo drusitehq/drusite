@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { MOODS } from "../journal/mood";
+  import { t } from "./i18n/i18n";
   import Icon from "./ui/Icon.svelte";
 
   let {
@@ -10,7 +11,7 @@
   }: { score: number | null; onpick: (score: number | null) => void; /** On a locked entry. */ disabled?: boolean } = $props();
 </script>
 
-<div class="mood-picker" role="radiogroup" aria-label="Mood">
+<div class="mood-picker" role="radiogroup" aria-label={t("Mood")}>
   {#each MOODS as m (m.score)}
     <button
       class="mood mood-{m.score}"

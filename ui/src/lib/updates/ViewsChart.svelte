@@ -4,6 +4,9 @@
      tapping a bar shows its day and counts; a table carries the same numbers for screen
      readers. -->
 <script lang="ts">
+  import { dayMonth } from "../history/words";
+  import { locale, plural, t } from "../i18n/i18n";
+
   let { days, range }: { days: { day: string; members: number; public: number }[]; range: number } = $props();
 
   interface Bar {
@@ -12,9 +15,9 @@
     public: number;
   }
 
-  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const iso = (d: Date) => d.toISOString().slice(0, 10);
-  const short = (d: Date) => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+  const short = (d: Date) => dayMonth(d.getUTCDate(), d.getUTCMonth() + 1);
+  const num = (n: number) => n.toLocaleString(locale());
 
   /** Every day in the range (weeks over a year), zero where nothing was counted. */
   const bars = $derived.by((): Bar[] => {
@@ -33,7 +36,7 @@
         members += row?.members ?? 0;
         pub += row?.public ?? 0;
       }
-      out.push({ label: step === 7 ? `Week of ${short(first!)}` : short(first!), members, public: pub });
+      out.push({ label: step === 7 ? t("Week of {date}", { date: short(first!) }) : short(first!), members, public: pub });
     }
     return out;
   });
@@ -60,14 +63,14 @@
 <div class="views-chart">
   {#if hasPublic}
     <div class="chart-legend" aria-hidden="true">
-      <span><i class="swatch members"></i>People in the workspace</span>
-      <span><i class="swatch public"></i>Public link</span>
+      <span><i class="swatch members"></i>{t("People in the workspace")}</span>
+      <span><i class="swatch public"></i>{t("Public link")}</span>
     </div>
   {/if}
-  <svg viewBox="0 0 {W} {H}" role="img" aria-label="Views per {range > 90 ? 'week' : 'day'}">
+  <svg viewBox="0 0 {W} {H}" role="img" aria-label={range > 90 ? t("Views per week") : t("Views per day")}>
     <line class="chart-axis" x1={PAD.left} x2={W} y1={H - PAD.bottom} y2={H - PAD.bottom} />
-    <text class="chart-tick" x={PAD.left - 6} y={PAD.top + 4} text-anchor="end">{max}</text>
-    <text class="chart-tick" x={PAD.left - 6} y={H - PAD.bottom} text-anchor="end">0</text>
+    <text class="chart-tick" x={PAD.left - 6} y={PAD.top + 4} text-anchor="end">{num(max)}</text>
+    <text class="chart-tick" x={PAD.left - 6} y={H - PAD.bottom} text-anchor="end">{num(0)}</text>
     {#each bars as b, i (i)}
       {@const x = PAD.left + i * slot + (slot - thick) / 2}
       {@const base = H - PAD.bottom}
@@ -94,16 +97,16 @@
     {@const b = bars[hover]!}
     <div class="chart-tip" role="status" style:left="{((PAD.left + hover * slot + slot / 2) / W) * 100}%">
       <strong>{b.label}</strong>
-      <span>{b.members} {b.members === 1 ? "view" : "views"}</span>
-      {#if b.public > 0}<span>{b.public} through the public link</span>{/if}
+      <span>{plural(b.members, "{n} view", "{n} views")}</span>
+      {#if b.public > 0}<span>{plural(b.public, "{n} through the public link", "{n} through the public link")}</span>{/if}
     </div>
   {/if}
   <table class="visually-hidden">
-    <caption>Views</caption>
-    <thead><tr><th>{range > 90 ? "Week" : "Day"}</th><th>People in the workspace</th><th>Public link</th></tr></thead>
+    <caption>{t("Views")}</caption>
+    <thead><tr><th>{range > 90 ? t("Week") : t("Day")}</th><th>{t("People in the workspace")}</th><th>{t("Public link")}</th></tr></thead>
     <tbody>
       {#each bars.filter((b) => b.members + b.public > 0) as b (b.label)}
-        <tr><td>{b.label}</td><td>{b.members}</td><td>{b.public}</td></tr>
+        <tr><td>{b.label}</td><td>{num(b.members)}</td><td>{num(b.public)}</td></tr>
       {/each}
     </tbody>
   </table>

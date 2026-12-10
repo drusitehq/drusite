@@ -10,6 +10,7 @@
   import { dayAt, daysBetween } from "../../core/time";
   import { dateOf } from "../../journal/dates";
   import { type CalEvent, feed, over, startDate, time } from "./feed.svelte";
+  import { locale, plural, t } from "../i18n/i18n";
 
   let {
     client,
@@ -36,44 +37,44 @@
 
   function dayName(day: string): string {
     const n = daysBetween(dayAt(now), day);
-    const date = dateOf(day).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
-    return n <= 0 ? `Today · ${date}` : n === 1 ? `Tomorrow · ${date}` : date;
+    const date = dateOf(day).toLocaleDateString(locale(), { weekday: "long", month: "long", day: "numeric" });
+    return n <= 0 ? t("Today · {date}", { date }) : n === 1 ? t("Tomorrow · {date}", { date }) : date;
   }
 
   function people(e: CalEvent): string {
     const names = e.attendees.map((a) => a.name || a.email || "").filter(Boolean);
     if (names.length === 0) return "";
     if (names.length <= 2) return names.join(", ");
-    return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
+    return plural(names.length - 2, "{names} and {n} more", "{names} and {n} more", { names: names.slice(0, 2).join(", ") });
   }
 </script>
 
 <article class="page agenda-screen">
   <div class="agenda-head">
-    <h1 class="page-title agenda-title">Upcoming events</h1>
+    <h1 class="page-title agenda-title">{t("Upcoming events")}</h1>
     <div class="agenda-actions">
-      <button class="icon-btn" aria-label="Refresh" title="Refresh" disabled={feed.loading} onclick={() => void feed.refresh(true)}>
+      <button class="icon-btn" aria-label={t("Refresh")} title={t("Refresh")} disabled={feed.loading} onclick={() => void feed.refresh(true)}>
         <Icon name="refresh-cw" size={16} class={feed.loading ? "spin" : ""} />
       </button>
-      <button class="btn small" onclick={onsettings}><Icon name="settings" size={14} />Calendars</button>
+      <button class="btn small" onclick={onsettings}><Icon name="settings" size={14} />{t("Calendars")}</button>
     </div>
   </div>
   {#each feed.problems as p (p.account)}
     <p class="agenda-problem" role="status">
       <Icon name="circle-alert" size={15} /><span><strong>{p.name}</strong>: {p.message}</span>
-      {#if p.reconnect}<button class="link-btn" onclick={onsettings}>Connect again</button>{/if}
+      {#if p.reconnect}<button class="link-btn" onclick={onsettings}>{t("Connect again")}</button>{/if}
     </p>
   {/each}
   {#if feed.connected === false}
     <div class="empty agenda-empty">
       <Icon name="calendar" size={28} />
-      <span>No calendars connected</span>
-      <button class="btn primary" onclick={onsettings}>Connect a calendar</button>
+      <span>{t("No calendars connected")}</span>
+      <button class="btn primary" onclick={onsettings}>{t("Connect a calendar")}</button>
     </div>
   {:else if days.length === 0 && !feed.loading}
     <div class="empty agenda-empty">
       <Icon name="calendar" size={28} />
-      <span>Nothing in the next two weeks.</span>
+      <span>{t("Nothing in the next two weeks.")}</span>
     </div>
   {/if}
   {#each days as d (d.day)}
@@ -83,7 +84,7 @@
         {#each d.events as e (e.id)}
           <li class="agenda-event" class:past={over(e, now)}>
             <button class="agenda-open" onclick={() => onopen(e)}>
-              <span class="agenda-time">{e.allDay ? "All day" : time(e.start)}</span>
+              <span class="agenda-time">{e.allDay ? t("All day") : time(e.start)}</span>
               <span class="upcoming-dot" style:--cal={e.color ?? "var(--accent)"} aria-hidden="true"></span>
               <span class="agenda-text">
                 <span class="agenda-name">{e.title}</span>
@@ -94,7 +95,7 @@
             </button>
             {#if e.meetingUrl}
               <button class="btn small agenda-join" onclick={() => void openWebLink(client, e.meetingUrl!)}>
-                <Icon name="external-link" size={14} />Join
+                <Icon name="external-link" size={14} />{t("Join")}
               </button>
             {/if}
           </li>

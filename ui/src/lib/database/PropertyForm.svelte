@@ -10,6 +10,7 @@
 
   import type { CoreClient } from "../../core/client";
   import type { FormulaCheck, PageInfo, PropertyDef, Schema, SelectOption } from "../../core/types";
+  import { plural, t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import Popover from "../ui/Popover.svelte";
   import Select from "../ui/Select.svelte";
@@ -55,7 +56,7 @@
   const isNew = !prop;
   let twoWay = $state(true);
   // svelte-ignore state_referenced_locally
-  let twinName = $state(schema.title || "Related");
+  let twinName = $state(schema.title || t("Related"));
   let check = $state<FormulaCheck | null>(null);
   let confirmDelete = $state(false);
 
@@ -64,11 +65,23 @@
   /** Wider for what needs it: a formula, and a status's options with their groups. */
   const width = (type: PropertyDef["kind"]["type"]) => (type === "formula" ? 380 : type === "status" ? 360 : 320);
 
-  const COLOR_OPTIONS = COLORS.map((c) => ({ value: c, label: c[0]!.toUpperCase() + c.slice(1), swatch: `tag-${c}` }));
+  const COLOR_NAMES: Record<(typeof COLORS)[number], string> = {
+    default: t("Default"),
+    gray: t("Gray"),
+    brown: t("Brown"),
+    orange: t("Orange"),
+    yellow: t("Yellow"),
+    green: t("Green"),
+    blue: t("Blue"),
+    purple: t("Purple"),
+    pink: t("Pink"),
+    red: t("Red"),
+  };
+  const COLOR_OPTIONS = COLORS.map((c) => ({ value: c, label: COLOR_NAMES[c], swatch: `tag-${c}` }));
   const STATUS_GROUPS = [
-    { value: "toDo" as const, label: "To-do" },
-    { value: "inProgress" as const, label: "In progress" },
-    { value: "complete" as const, label: "Complete" },
+    { value: "toDo" as const, label: t("To-do") },
+    { value: "inProgress" as const, label: t("In progress") },
+    { value: "complete" as const, label: t("Complete") },
   ];
 
   function setType(type: KindName) {
@@ -108,16 +121,16 @@
     }, 200);
   });
 
-  function typeName(t: FormulaCheck["result"]): string {
-    if (!t) return "";
-    if (t.type === "list") return `list of ${typeName(t.item)}`;
-    return { any: "a value", number: "a number", text: "text", bool: "a checkbox", date: "a date", person: "a person", page: "a page" }[t.type] ?? t.type;
+  function typeName(r: FormulaCheck["result"]): string {
+    if (!r) return "";
+    if (r.type === "list") return t("list of {type}", { type: typeName(r.item) });
+    return { any: t("a value"), number: t("a number"), text: t("text"), bool: t("a checkbox"), date: t("a date"), person: t("a person"), page: t("a page") }[r.type] ?? r.type;
   }
 
   function addOption() {
     const o: SelectOption = {
       id: shortId(),
-      name: `Option ${def.options.length + 1}`,
+      name: t("Option {n}", { n: def.options.length + 1 }),
       color: COLORS[(def.options.length + 1) % COLORS.length]!,
       group: def.kind.type === "status" ? "toDo" : null,
       position: def.options.length,
@@ -147,7 +160,7 @@
   }
 
   async function save() {
-    if (!def.name.trim()) def.name = isNew ? (KINDS.find((k) => k.type === def.kind.type)?.label ?? "Property") : (prop?.name ?? "Property");
+    if (!def.name.trim()) def.name = isNew ? (KINDS.find((k) => k.type === def.kind.type)?.label ?? t("Property")) : (prop?.name ?? t("Property"));
     if (def.kind.type === "formula" && check?.error) return;
     try {
       const twin = isNew && def.kind.type === "relation" && twoWay ? twinName : null;
@@ -171,7 +184,7 @@
   }
 </script>
 
-<Popover {anchor} label={isNew ? "New property" : `Edit ${prop?.name}`} {onclose} width={width(def.kind.type)}>
+<Popover {anchor} label={isNew ? t("New property") : t("Edit {name}", { name: prop?.name ?? "" })} {onclose} width={width(def.kind.type)}>
   <form
     class="prop-form"
     onsubmit={(e) => {
@@ -193,67 +206,67 @@
       {#if def.kind.type === "number"}
         {@const k = def.kind}
         <div class="prop-section">
-          <div class="prop-section-label">Format</div>
+          <div class="prop-section-label">{t("Format")}</div>
           <div class="prop-setting">
-            <span class="prop-setting-label" aria-hidden="true">Show as</span>
-            <Select label="Number format" value={k.format} options={NUMBER_FORMATS} onchange={(f) => (def.kind = { ...k, format: f })} />
+            <span class="prop-setting-label" aria-hidden="true">{t("Show as")}</span>
+            <Select label={t("Number format")} value={k.format} options={NUMBER_FORMATS} onchange={(f) => (def.kind = { ...k, format: f })} />
           </div>
         </div>
       {:else if def.kind.type === "select" || def.kind.type === "multiSelect" || def.kind.type === "status"}
         {@const status = def.kind.type === "status"}
         <div class="prop-section">
-          <div class="prop-section-label">Options</div>
+          <div class="prop-section-label">{t("Options")}</div>
           {#each def.options as o, i (o.id)}
             <div class="option-edit" class:status>
               <span class="option-colour">
-                <Select label="Colour of {o.name}" value={o.color} options={COLOR_OPTIONS} onchange={(c) => (def.options[i]!.color = c)} />
+                <Select label={t("Colour of {name}", { name: o.name })} value={o.color} options={COLOR_OPTIONS} onchange={(c) => (def.options[i]!.color = c)} />
               </span>
-              <input class="input" aria-label="Option name" bind:value={def.options[i]!.name} />
+              <input class="input" aria-label={t("Option name")} bind:value={def.options[i]!.name} />
               {#if status}
-                <Select label="Group of {o.name}" value={o.group ?? "toDo"} options={STATUS_GROUPS} onchange={(g) => (def.options[i]!.group = g)} />
+                <Select label={t("Group of {name}", { name: o.name })} value={o.group ?? "toDo"} options={STATUS_GROUPS} onchange={(g) => (def.options[i]!.group = g)} />
               {/if}
-              <button type="button" class="icon-btn" aria-label="Remove {o.name}" title="Remove" onclick={() => (def.options = def.options.filter((x) => x.id !== o.id))}>
+              <button type="button" class="icon-btn" aria-label={t("Remove {name}", { name: o.name })} title={t("Remove")} onclick={() => (def.options = def.options.filter((x) => x.id !== o.id))}>
                 <Icon name="x" size={14} />
               </button>
             </div>
           {/each}
-          <button type="button" class="menu-item prop-add-row" onclick={addOption}><Icon name="plus" />Add an option</button>
+          <button type="button" class="menu-item prop-add-row" onclick={addOption}><Icon name="plus" />{t("Add an option")}</button>
         </div>
       {:else if def.kind.type === "relation"}
         {@const k = def.kind}
         <div class="prop-section">
-          <div class="prop-section-label">Relation</div>
+          <div class="prop-section-label">{t("Relation")}</div>
           <div class="prop-setting">
-            <span class="prop-setting-label" aria-hidden="true">Related to</span>
+            <span class="prop-setting-label" aria-hidden="true">{t("Related to")}</span>
             <Select
-              label="Related database"
+              label={t("Related database")}
               value={k.database}
-              options={databases.map((d) => ({ value: d.id, label: d.title || "Untitled" }))}
+              options={databases.map((d) => ({ value: d.id, label: d.title || t("Untitled") }))}
               onchange={(d) => (def.kind = { ...k, database: d })}
               disabled={!isNew}
             />
           </div>
           <div class="prop-setting">
-            <span class="prop-setting-label" aria-hidden="true">Limit</span>
+            <span class="prop-setting-label" aria-hidden="true">{t("Limit")}</span>
             <Select
-              label="Limit"
+              label={t("Limit")}
               value={k.single ? "one" : "any"}
               options={[
-                { value: "any", label: "No limit" },
-                { value: "one", label: "1 page" },
+                { value: "any", label: t("No limit") },
+                { value: "one", label: plural(1, "{n} page", "{n} pages") },
               ]}
               onchange={(v) => (def.kind = { ...k, single: v === "one" })}
             />
           </div>
           {#if isNew}
             <div class="prop-setting prop-switch">
-              <label class="prop-setting-label" for="{uid}-two-way">Show on the other database too</label>
+              <label class="prop-setting-label" for="{uid}-two-way">{t("Show on the other database too")}</label>
               <Switch id="{uid}-two-way" checked={twoWay} onchange={(v) => (twoWay = v)} />
             </div>
             {#if twoWay}
               <div class="prop-setting">
-                <label class="prop-setting-label" for="{uid}-twin">Its name there</label>
-                <input id="{uid}-twin" class="input" placeholder={schema.title || "Related"} bind:value={twinName} />
+                <label class="prop-setting-label" for="{uid}-twin">{t("Its name there")}</label>
+                <input id="{uid}-twin" class="input" placeholder={schema.title || t("Related")} bind:value={twinName} />
               </div>
             {/if}
           {/if}
@@ -261,39 +274,39 @@
       {:else if def.kind.type === "rollup"}
         {@const k = def.kind}
         <div class="prop-section">
-          <div class="prop-section-label">Rollup</div>
+          <div class="prop-section-label">{t("Rollup")}</div>
           {#if relations.length === 0}
-            <p class="prop-form-note">A rollup sums up a relation. Add a relation first.</p>
+            <p class="prop-form-note">{t("A rollup sums up a relation. Add a relation first.")}</p>
           {:else}
             <div class="prop-setting">
-              <span class="prop-setting-label" aria-hidden="true">Relation</span>
-              <Select label="Relation" value={k.relation} options={relations.map((r) => ({ value: r.id, label: r.name }))} onchange={(r) => (def.kind = { ...k, relation: r })} />
+              <span class="prop-setting-label" aria-hidden="true">{t("Relation")}</span>
+              <Select label={t("Relation")} value={k.relation} options={relations.map((r) => ({ value: r.id, label: r.name }))} onchange={(r) => (def.kind = { ...k, relation: r })} />
             </div>
             <div class="prop-setting">
-              <span class="prop-setting-label" aria-hidden="true">Property</span>
+              <span class="prop-setting-label" aria-hidden="true">{t("Property")}</span>
               <Select
-                label="Property"
+                label={t("Property")}
                 value={k.target}
                 options={(targetSchema?.properties ?? []).map((p) => ({ value: p.id, label: p.name }))}
                 onchange={(t) => (def.kind = { ...k, target: t })}
               />
             </div>
             <div class="prop-setting">
-              <span class="prop-setting-label" aria-hidden="true">Calculate</span>
-              <Select label="Calculate" value={k.function} options={ROLLUPS} onchange={(f) => (def.kind = { ...k, function: f })} />
+              <span class="prop-setting-label" aria-hidden="true">{t("Calculate")}</span>
+              <Select label={t("Calculate")} value={k.function} options={ROLLUPS} onchange={(f) => (def.kind = { ...k, function: f })} />
             </div>
           {/if}
         </div>
       {:else if def.kind.type === "formula"}
         {@const k = def.kind}
         <div class="prop-section">
-          <div class="prop-section-label">Formula</div>
+          <div class="prop-section-label">{t("Formula")}</div>
           <textarea
             bind:this={formulaInput}
             class="input formula-input"
             rows="4"
             spellcheck="false"
-            aria-label="Formula"
+            aria-label={t("Formula")}
             placeholder={'prop("Points") * 2'}
             value={k.expression}
             oninput={(e) => (def.kind = { ...k, expression: (e.currentTarget as HTMLTextAreaElement).value })}
@@ -301,10 +314,10 @@
           {#if check?.error}
             <p class="formula-check error" role="alert"><Icon name="circle-alert" size={14} /> {check.error.message}</p>
           {:else if check?.result}
-            <p class="formula-check ok"><Icon name="circle-check" size={14} /> Gives {typeName(check.result)}</p>
+            <p class="formula-check ok"><Icon name="circle-check" size={14} /> {t("Gives {type}", { type: typeName(check.result) })}</p>
           {/if}
           {#if schema.properties.some((p) => p.id !== def.id)}
-            <div class="prop-form-note">Put in a property:</div>
+            <div class="prop-form-note">{t("Put in a property:")}</div>
             <div class="formula-props">
               {#each schema.properties.filter((p) => p.id !== def.id) as p (p.id)}
                 <!-- Pressing a chip leaves the focus (and a phone's keyboard) in the formula. -->
@@ -316,13 +329,13 @@
       {:else if def.kind.type === "uniqueId"}
         {@const k = def.kind}
         <div class="prop-section">
-          <div class="prop-section-label">ID</div>
+          <div class="prop-section-label">{t("ID")}</div>
           <div class="prop-setting">
-            <label class="prop-setting-label" for="{uid}-prefix">Prefix</label>
+            <label class="prop-setting-label" for="{uid}-prefix">{t("Prefix")}</label>
             <input
               id="{uid}-prefix"
               class="input"
-              placeholder="e.g. TASK"
+              placeholder={t("e.g. TASK")}
               value={k.prefix ?? ""}
               oninput={(e) => (def.kind = { ...k, prefix: (e.currentTarget as HTMLInputElement).value.trim() || null })}
             />
@@ -334,19 +347,19 @@
         <div class="prop-section">
           {#if confirmDelete}
             <div class="prop-delete-confirm" role="alert">
-              <span>Its values go from every row too.</span>
-              <button type="button" class="btn small danger solid" onclick={remove}>Delete property</button>
+              <span>{t("Its values go from every row too.")}</span>
+              <button type="button" class="btn small danger solid" onclick={remove}>{t("Delete property")}</button>
             </div>
           {:else}
-            <button type="button" class="menu-item danger" onclick={() => (confirmDelete = true)}><Icon name="trash-2" />Delete property</button>
+            <button type="button" class="menu-item danger" onclick={() => (confirmDelete = true)}><Icon name="trash-2" />{t("Delete property")}</button>
           {/if}
         </div>
       {/if}
     </div>
 
     <div class="form-actions prop-form-foot">
-      <button type="button" class="btn small ghost" onclick={onclose}>Cancel</button>
-      <button type="submit" class="btn small primary" disabled={def.kind.type === "formula" && !!check?.error}>{isNew ? "Add" : "Save"}</button>
+      <button type="button" class="btn small ghost" onclick={onclose}>{t("Cancel")}</button>
+      <button type="submit" class="btn small primary" disabled={def.kind.type === "formula" && !!check?.error}>{isNew ? t("Add") : t("Save")}</button>
     </div>
   </form>
 </Popover>

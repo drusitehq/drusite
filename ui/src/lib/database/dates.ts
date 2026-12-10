@@ -6,6 +6,7 @@
 
 import type { DateValue } from "../../core/types";
 import { MONTHS } from "../../journal/dates";
+import { language, locale } from "../i18n/i18n";
 
 const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 
@@ -13,17 +14,27 @@ const dayPart = (s: string) => s.slice(0, 10);
 /** The `HH:MM` of a moment, or "" for a day. */
 const timePart = (s: string) => (s.length > 10 ? s.slice(11, 16) : "");
 
-/** `13:05` as a clock shows it: `1:05 PM`. */
+/** A day and time as a `Date` whose UTC fields are those numbers, to format in UTC. */
+function utc(y: number, m: number, d: number, h = 0, min = 0): Date {
+  const at = new Date(0);
+  at.setUTCFullYear(y, m - 1, d);
+  at.setUTCHours(h, min);
+  return at;
+}
+
+/** `13:05` as a clock shows it: `1:05 PM` (in another language, as that language writes it). */
 export function clock(hhmm: string): string {
   const [h = 0, m = 0] = hhmm.split(":").map(Number);
+  if (language() !== "en") return utc(1970, 1, 1, h, m).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}:${pad(m)} ${h < 12 ? "AM" : "PM"}`;
 }
 
-/** One moment: `December 9, 2026`, or `December 9, 2026 10:30 AM`. */
+/** One moment: `December 9, 2026`, or `December 9, 2026 10:30 AM`. English writes it as the
+ *  core does; another language as it writes a long date. */
 export function showMoment(s: string): string {
   const [y = 0, m = 1, d = 1] = dayPart(s).split("-").map(Number);
-  const day = `${MONTHS[m - 1] ?? ""} ${d}, ${y}`;
+  const day = language() === "en" ? `${MONTHS[m - 1] ?? ""} ${d}, ${y}` : utc(y, m, d).toLocaleDateString(locale(), { dateStyle: "long", timeZone: "UTC" });
   const t = timePart(s);
   return t ? `${day} ${clock(t)}` : day;
 }
@@ -50,6 +61,7 @@ export function cardTime(v: DateValue, day: string): string | null {
     const a = clock(from);
     const b = clock(until);
     // The start's AM or PM is left out when the end's is the same, as the meeting reminders do.
+    if (language() !== "en") return `${a}–${b}`;
     return `${a.slice(-2) === b.slice(-2) ? a.slice(0, -3) : a}–${b}`;
   }
   if (startsHere) return clock(from);

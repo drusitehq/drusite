@@ -11,6 +11,7 @@
 
   import type { CoreClient } from "../../core/client";
   import type { AiModel, AiProvider, AiUse } from "../../core/types";
+  import { plural, t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import Select from "../ui/Select.svelte";
   import { type Place, USE_LABEL } from "./catalog";
@@ -99,52 +100,52 @@
   }));
 </script>
 
-<div class="ai-models" role="group" aria-label="Models: {provider.name}">
+<div class="ai-models" role="group" aria-label={t("Models: {provider}", { provider: provider.name })}>
   <div class="ai-models-bar">
     {#if all.length > 10}
-      <input class="input ai-models-search" type="search" bind:value={query} placeholder="Search {all.length} models" aria-label="Search models" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+      <input class="input ai-models-search" type="search" bind:value={query} placeholder={plural(all.length, "Search {n} model", "Search {n} models")} aria-label={t("Search models")} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
     {/if}
     <span class="ai-models-gap"></span>
     <button class="btn small ghost" type="button" disabled={listing} onclick={refresh}>
-      {#if listing}<Icon name="loader-circle" size={14} class="spin" />Listing…{:else}<Icon name="refresh-cw" size={14} />Refresh list{/if}
+      {#if listing}<Icon name="loader-circle" size={14} class="spin" />{t("Listing…")}{:else}<Icon name="refresh-cw" size={14} />{t("Refresh list")}{/if}
     </button>
     <button class="btn small ghost" type="button" onclick={() => (adding = { id: "", name: "", usedFor: "chat" })}>
-      <Icon name="plus" size={14} />Add a model by ID
+      <Icon name="plus" size={14} />{t("Add a model by ID")}
     </button>
   </div>
   {#if listProblem}
-    <p class="field-error" role="alert">{listProblem} You can still add models by their ID.</p>
+    <p class="field-error" role="alert">{t("{problem} You can still add models by their ID.", { problem: listProblem })}</p>
   {:else if !listing && listed.length === 0 && shown.length === 0}
-    <p class="set-desc">This provider didn't list any models. Add them by their ID.</p>
+    <p class="set-desc">{t("This provider didn't list any models. Add them by their ID.")}</p>
   {:else if shown.length === 0 && listed.filter((m) => m.usedFor === "chat").length > 12}
-    <p class="set-desc">Choose which models appear in Ask.</p>
+    <p class="set-desc">{t("Choose which models appear in Ask.")}</p>
   {/if}
 
   {#if adding}
-    <form class="ai-models-add" onsubmit={addByHand} aria-label="Add a model by ID">
-      <input class="input" bind:value={adding.id} placeholder="Model ID, e.g. llama3.2:3b" aria-label="Model ID" required maxlength="300" />
-      <input class="input" bind:value={adding.name} placeholder="Name (optional)" aria-label="Model name" maxlength="200" />
-      <Select label="Use for" boxed value={adding.usedFor} options={USES} onchange={(v) => adding && (adding.usedFor = v)} />
-      <button class="btn small primary" type="submit">Add</button>
-      <button class="btn small ghost" type="button" onclick={() => (adding = null)}>Cancel</button>
+    <form class="ai-models-add" onsubmit={addByHand} aria-label={t("Add a model by ID")}>
+      <input class="input" bind:value={adding.id} placeholder={t("Model ID, e.g. {example}", { example: "llama3.2:3b" })} aria-label={t("Model ID")} required maxlength="300" />
+      <input class="input" bind:value={adding.name} placeholder={t("Name (optional)")} aria-label={t("Model name")} maxlength="200" />
+      <Select label={t("Use for")} boxed value={adding.usedFor} options={USES} onchange={(v) => adding && (adding.usedFor = v)} />
+      <button class="btn small primary" type="submit">{t("Add")}</button>
+      <button class="btn small ghost" type="button" onclick={() => (adding = null)}>{t("Cancel")}</button>
     </form>
   {/if}
 
   {#if filtered.length}
-    <ul class="ai-models-list" aria-label="Models of {provider.name}">
+    <ul class="ai-models-list" aria-label={t("Models of {provider}", { provider: provider.name })}>
       {#each filtered as m (m.id)}
         <li class="ai-model-row">
           <label class="ai-model-show">
             <input type="checkbox" checked={shownIds.has(m.id)} onchange={(e) => toggle(m, e.currentTarget.checked)} />
             <span class="ai-model-name">{m.name ?? m.id}</span>
             {#if m.name}<small class="ai-model-id">{m.id}</small>{/if}
-            {#if m.manual}<small class="ai-model-id">added by hand</small>{/if}
+            {#if m.manual}<small class="ai-model-id">{t("added by hand")}</small>{/if}
           </label>
-          <Select label="{m.name ?? m.id}: use for" value={m.usedFor ?? "chat"} options={USES} onchange={(v) => setUse(m, v)} />
+          <Select label={t("{model}: use for", { model: m.name ?? m.id })} value={m.usedFor ?? "chat"} options={USES} onchange={(v) => setUse(m, v)} />
         </li>
       {/each}
     </ul>
   {:else if query}
-    <p class="set-desc">No model matches “{query}”.</p>
+    <p class="set-desc">{t("No model matches “{query}”.", { query })}</p>
   {/if}
 </div>

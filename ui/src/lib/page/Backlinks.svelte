@@ -8,6 +8,7 @@
 <script lang="ts">
   import type { CoreClient } from "../../core/client";
   import type { Backlink, PageId, PageInfo } from "../../core/types";
+  import { plural, t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import PageIcon from "./PageIcon.svelte";
 
@@ -52,16 +53,16 @@
 {#if shown.length > 0}
   <div class="backlinks">
     <button class="backlinks-toggle" aria-expanded={open} onclick={() => (open = !open)}>
-      <Icon name="link" size={14} />{shown.length === 1 ? "1 backlink" : `${shown.length} backlinks`}
+      <Icon name="link" size={14} />{plural(shown.length, "{n} backlink", "{n} backlinks")}
     </button>
     {#if open}
-      <ul class="backlinks-list" aria-label="Pages that link here">
+      <ul class="backlinks-list" aria-label={t("Pages that link here")}>
         {#each shown as l (l.page)}
           {@const p = byId.get(l.page)!}
           <li>
             <button class="backlink" onclick={() => onselect(l.page)}>
               <PageIcon icon={p.icon} kind={p.kind} size={16} />
-              <span class="backlink-title">{p.title || "Untitled"}</span>
+              <span class="backlink-title">{p.title || t("Untitled")}</span>
               {#if l.text}<span class="backlink-text">{l.text}</span>{/if}
             </button>
           </li>

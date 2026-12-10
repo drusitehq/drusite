@@ -378,8 +378,10 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
   - A **row** is a label (14/500) and description (13, `--text-2`) on the left, with the control on
     the right: a quiet Select, a Switch or a button.
   - Forms that open inside a section (a provider, an agent) are a `.form-card`.
-- **Language & region** (`languages` icon), after Appearance: groups by subject, **Time zone** now
-  (a Language group goes above it). "Set time zone automatically" (a Switch, on by default:
+- **Language & region** (`languages` icon), after Appearance: groups by subject. **Language**
+  first: a quiet Select with a search field, "Use system setting (हिन्दी)" then each language in
+  its own name with English's after it ("தமிழ் — Tamil"); choosing one opens the app again in it
+  (`ui/src/lib/i18n/`, kept per device in `localStorage["drusite.language"]`). Then **Time zone**. "Set time zone automatically" (a Switch, on by default:
   the device's zone, followed as it moves), then "Time zone", a quiet Select with a search field
   over ~400 zones, each "(UTC+05:30) Asia — Kolkata", west to east, up to 340 px wide (a line of
   its own on phones). While automatic it's disabled and shows the device's zone: the value stays
@@ -725,7 +727,22 @@ to-do, bold, italic, outdent, indent | undo, redo | hide keyboard. Its buttons a
   than placeholders.
 - **Motion**: honour `prefers-reduced-motion`.
 
-## 10. Writing CSS
+## 10. Words and languages
+
+- Text in the code is English, and English is its key: `t("Add a property")`,
+  `t("Moved “{title}” to the trash", { title })`, `plural(n, "{n} page", "{n} pages")`
+  (`ui/src/lib/i18n/i18n.ts`). Never glue a sentence from pieces or build English grammar in code;
+  whole sentences, with placeholders.
+- After changing text, `node scripts/messages.mjs` rewrites `messages.json`, the list translators
+  work from; `npm test` fails until it's current and until every catalog (`locales/<code>.json`)
+  has every message with its placeholders.
+- A catalog loads before the app draws and only for its language, so `t` is synchronous and
+  costs English nothing. Dates and numbers go through `locale()`.
+- Layouts must hold longer words: German and Malayalam run a third longer than English, and Indic
+  scripts are taller. Nothing that holds text has a fixed width without an ellipsis or wrapping.
+- What people write, a journal entry's name, and messages from the server aren't translated.
+
+## 11. Writing CSS
 
 - New values go in `tokens.css` first. Components use only `var(--…)`.
 - Put each rule in the stylesheet for its surface (see the table at the top). Shared pieces go in

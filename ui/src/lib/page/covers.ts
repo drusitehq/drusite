@@ -5,20 +5,21 @@
 
 import type { CoreClient } from "../../core/client";
 import type { BlockKind, PageFile } from "../../core/types";
+import { t } from "../i18n/i18n";
 
 /** Gradients a cover can be, drawn by CSS so they need no files. The first is the fallback for a
  *  name this build doesn't know. */
 export const GRADIENTS: { name: string; label: string; css: string }[] = [
-  { name: "amethyst", label: "Amethyst", css: "linear-gradient(135deg, #3b1f8f 0%, #6d45e0 55%, #b49cf5 100%)" },
-  { name: "dusk", label: "Dusk", css: "linear-gradient(160deg, #1f2a5c 0%, #6a3d8f 50%, #e07a7a 100%)" },
-  { name: "sea", label: "Sea", css: "linear-gradient(135deg, #0f4c75 0%, #1b8a9e 55%, #8fd6c9 100%)" },
-  { name: "moss", label: "Moss", css: "linear-gradient(135deg, #1f3d2b 0%, #3f7d4e 55%, #b7d69a 100%)" },
-  { name: "sand", label: "Sand", css: "linear-gradient(135deg, #c9a27a 0%, #e8cfa8 50%, #f6ead6 100%)" },
-  { name: "ember", label: "Ember", css: "linear-gradient(135deg, #5c1a1b 0%, #c2452d 55%, #f2a65a 100%)" },
-  { name: "slate", label: "Slate", css: "linear-gradient(135deg, #22262e 0%, #4a5160 55%, #9aa3b2 100%)" },
-  { name: "blush", label: "Blush", css: "linear-gradient(135deg, #f6d5e5 0%, #e9b8d8 45%, #c8b6f2 100%)" },
-  { name: "sky", label: "Sky", css: "linear-gradient(180deg, #8ec5fc 0%, #c4dcf8 55%, #f3f6fb 100%)" },
-  { name: "night", label: "Night", css: "radial-gradient(120% 140% at 20% 0%, #3a2d7a 0%, #141430 60%, #07070f 100%)" },
+  { name: "amethyst", label: t("Amethyst"), css: "linear-gradient(135deg, #3b1f8f 0%, #6d45e0 55%, #b49cf5 100%)" },
+  { name: "dusk", label: t("Dusk"), css: "linear-gradient(160deg, #1f2a5c 0%, #6a3d8f 50%, #e07a7a 100%)" },
+  { name: "sea", label: t("Sea"), css: "linear-gradient(135deg, #0f4c75 0%, #1b8a9e 55%, #8fd6c9 100%)" },
+  { name: "moss", label: t("Moss"), css: "linear-gradient(135deg, #1f3d2b 0%, #3f7d4e 55%, #b7d69a 100%)" },
+  { name: "sand", label: t("Sand"), css: "linear-gradient(135deg, #c9a27a 0%, #e8cfa8 50%, #f6ead6 100%)" },
+  { name: "ember", label: t("Ember"), css: "linear-gradient(135deg, #5c1a1b 0%, #c2452d 55%, #f2a65a 100%)" },
+  { name: "slate", label: t("Slate"), css: "linear-gradient(135deg, #22262e 0%, #4a5160 55%, #9aa3b2 100%)" },
+  { name: "blush", label: t("Blush"), css: "linear-gradient(135deg, #f6d5e5 0%, #e9b8d8 45%, #c8b6f2 100%)" },
+  { name: "sky", label: t("Sky"), css: "linear-gradient(180deg, #8ec5fc 0%, #c4dcf8 55%, #f3f6fb 100%)" },
+  { name: "night", label: t("Night"), css: "radial-gradient(120% 140% at 20% 0%, #3a2d7a 0%, #141430 60%, #07070f 100%)" },
 ];
 
 export function gradientCss(name: string): string {
@@ -64,12 +65,12 @@ async function shrink(file: File, max: number, square: boolean): Promise<Blob | 
 /** Keeps a picture someone chose for an icon or a cover on the device, as an attachment, and
  *  returns it as a page's file. Fails with a sentence for the person. */
 export async function keepPicture(client: CoreClient, file: File, use: "icon" | "cover"): Promise<PageFile> {
-  if (!file.type.startsWith("image/")) throw new Error("Choose a picture: a PNG, JPEG, GIF, WebP or SVG file.");
+  if (!file.type.startsWith("image/")) throw new Error(t("Choose a picture: a PNG, JPEG, GIF, WebP or SVG file."));
   const smaller = await shrink(file, use === "icon" ? ICON_PX : COVER_PX, use === "icon");
   const blob = smaller ?? file;
-  if (blob.size > MAX_BYTES) throw new Error("That picture is over 8 MB. Choose a smaller one.");
+  if (blob.size > MAX_BYTES) throw new Error(t("That picture is over 8 MB. Choose a smaller one."));
   const mime = smaller ? smaller.type : file.type;
   const kind: BlockKind = await client.addAttachment(file.name, mime, toBase64(new Uint8Array(await blob.arrayBuffer())));
-  if (kind.type !== "attachment") throw new Error("The picture couldn't be kept.");
+  if (kind.type !== "attachment") throw new Error(t("The picture couldn't be kept."));
   return { blob: kind.blob, mime: kind.mime, sealed: kind.sealed };
 }

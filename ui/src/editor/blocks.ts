@@ -8,6 +8,7 @@ import { type EditorState, Plugin, PluginKey, TextSelection, type Transaction } 
 import { ReplaceStep } from "prosemirror-transform";
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "prosemirror-view";
 
+import { t } from "../lib/i18n/i18n";
 import { iconSvg } from "../lib/icons/icons";
 import { attachmentView } from "./attachments";
 import { drawCalloutIcon, pickCalloutIcon, withIcon } from "./callout-icon.svelte";
@@ -305,7 +306,7 @@ function control(tag: string, className: string): HTMLElement {
 /** Kinds whose view has more than text. */
 const CUSTOM: ReadonlySet<string> = new Set(["todo", "toggle", "callout", "divider", "query", "attachment", "database", "canvas", "meetingSection", "page"]);
 
-const TAB_TITLES: Record<MeetingPart, string> = { summary: "Summary", notes: "Notes", transcript: "Transcript" };
+const TAB_TITLES: Record<MeetingPart, string> = { summary: t("Summary"), notes: t("Notes"), transcript: t("Transcript") };
 const TAB_ICONS: Record<MeetingPart, Parameters<typeof iconSvg>[0]> = {
   summary: "list",
   notes: "square-pen",
@@ -325,7 +326,7 @@ function meetingTabsView(
   const bar = control("div", "meeting-tabs");
   const list = control("div", "meeting-tab-list");
   list.setAttribute("role", "tablist");
-  list.setAttribute("aria-label", "Meeting notes");
+  list.setAttribute("aria-label", t("Meeting notes"));
   const end = control("div", "meeting-tabs-end");
   bar.append(list, end);
   contentDOM.classList.add("divider-text");
@@ -491,7 +492,7 @@ export function blockView(
 
   if (kind.type === "toggle") {
     const arrow = control("button", "toggle-arrow");
-    arrow.setAttribute("aria-label", "Fold");
+    arrow.setAttribute("aria-label", t("Fold"));
     arrow.innerHTML = iconSvg("chevron-right");
     const sync = () => {
       const folded = id() !== null && isFolded(view.state, id()!);
@@ -525,7 +526,7 @@ export function blockView(
     const icon = control("button", "callout-icon") as HTMLButtonElement;
     icon.type = "button";
     icon.tabIndex = -1;
-    icon.setAttribute("aria-label", "Change callout icon");
+    icon.setAttribute("aria-label", t("Change callout icon"));
     icon.setAttribute("aria-haspopup", "dialog");
     drawCalloutIcon(icon, kind);
     icon.addEventListener("mousedown", (e) => e.preventDefault());

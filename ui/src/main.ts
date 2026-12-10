@@ -4,12 +4,12 @@ import { mount } from "svelte";
 
 import "prosemirror-view/style/prosemirror.css";
 
-import App from "./App.svelte";
 import "./styles/index.css";
 import { CoreClient, type Transport } from "./core/client";
 import { applyTheme, watchSystemTheme } from "./core/theme";
 import { applyRemembered as applyFonts } from "./core/fonts";
 import { watchSystemInsets } from "./core/insets";
+import { loadLanguage } from "./lib/i18n/load";
 import { watchTimeZone } from "./core/time";
 
 // Before the first paint, so a dark-mode user never sees a white flash, and text starts in the
@@ -59,6 +59,10 @@ async function transport(): Promise<Transport> {
 
 const target = document.getElementById("app");
 if (target) {
-  const client = new CoreClient(await transport());
+  // The language's words before anything is drawn (lib/i18n): `t` is synchronous. The app's
+  // modules load after them, so even their constants (a menu's labels) are in the language.
+  const [t] = await Promise.all([transport(), loadLanguage()]);
+  const { default: App } = await import("./App.svelte");
+  const client = new CoreClient(t);
   mount(App, { target, props: { client } });
 }

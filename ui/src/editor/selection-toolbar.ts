@@ -17,6 +17,7 @@ import type { EditorView } from "prosemirror-view";
 import type { BlockKind } from "../core/types";
 import { type IconName, iconSvg } from "../lib/icons/icons";
 import { clampX, visibleBottom, visibleTop } from "../lib/ui/floating";
+import { t } from "../lib/i18n/i18n";
 import { hideHint, hint } from "../lib/ui/hint";
 import { menuRows } from "../lib/ui/menu-rows";
 import { setKind } from "./commands";
@@ -43,12 +44,12 @@ export interface Format {
 
 /** The formatting a selection can get, in the toolbar's order. */
 export const FORMATS: Format[] = [
-  { name: "Bold", icon: "bold", shortcut: `${MOD}B`, run: toggleMark(marks.bold!, null, ALL), mark: marks.bold! },
-  { name: "Italic", icon: "italic", shortcut: `${MOD}I`, run: toggleMark(marks.italic!, null, ALL), mark: marks.italic! },
-  { name: "Underline", icon: "underline", shortcut: `${MOD}U`, run: toggleMark(marks.underline!, null, ALL), mark: marks.underline! },
-  { name: "Strikethrough", icon: "strikethrough", shortcut: `${MOD}⇧X`, run: toggleMark(marks.strikethrough!, null, ALL), mark: marks.strikethrough! },
-  { name: "Inline code", icon: "code", shortcut: `${MOD}E`, run: toggleMark(marks.code!, null, ALL), mark: marks.code! },
-  { name: "Link", icon: "link", shortcut: `${MOD}K`, run: editLink, mark: marks.link! },
+  { name: t("Bold"), icon: "bold", shortcut: `${MOD}B`, run: toggleMark(marks.bold!, null, ALL), mark: marks.bold! },
+  { name: t("Italic"), icon: "italic", shortcut: `${MOD}I`, run: toggleMark(marks.italic!, null, ALL), mark: marks.italic! },
+  { name: t("Underline"), icon: "underline", shortcut: `${MOD}U`, run: toggleMark(marks.underline!, null, ALL), mark: marks.underline! },
+  { name: t("Strikethrough"), icon: "strikethrough", shortcut: `${MOD}⇧X`, run: toggleMark(marks.strikethrough!, null, ALL), mark: marks.strikethrough! },
+  { name: t("Inline code"), icon: "code", shortcut: `${MOD}E`, run: toggleMark(marks.code!, null, ALL), mark: marks.code! },
+  { name: t("Link"), icon: "link", shortcut: `${MOD}K`, run: editLink, mark: marks.link! },
 ];
 
 /** Whether all the selected text has `type` (or, with nothing selected, typing would add it). */
@@ -114,7 +115,7 @@ export function openTurnInto(
   const menu = document.createElement("div");
   menu.className = "popover turn-into-menu";
   menu.setAttribute("role", "menu");
-  menu.setAttribute("aria-label", "Turn into");
+  menu.setAttribute("aria-label", t("Turn into"));
   const rows = TURN_INTO.map((t) => {
     const row = document.createElement("button");
     row.type = "button";
@@ -213,14 +214,14 @@ class SelectionToolbar {
     this.dom = document.createElement("div");
     this.dom.className = "popover selection-toolbar";
     this.dom.setAttribute("role", "toolbar");
-    this.dom.setAttribute("aria-label", "Format");
+    this.dom.setAttribute("aria-label", t("Format"));
     this.dom.hidden = true;
     this.turn = document.createElement("button");
     this.turn.type = "button";
     this.turn.className = "st-turn";
     this.turn.setAttribute("aria-haspopup", "menu");
     this.turn.tabIndex = 0;
-    hint(this.turn, "Turn into");
+    hint(this.turn, t("Turn into"));
     this.turn.addEventListener("click", (e) => this.openTurnInto(e.detail === 0));
     const sep = () => {
       const s = document.createElement("span");
@@ -344,10 +345,10 @@ class SelectionToolbar {
     (this.turn.nextElementSibling as HTMLElement | null)?.toggleAttribute("hidden", inTable);
     this.turn.innerHTML = "";
     const label = document.createElement("span");
-    label.textContent = kind?.label ?? "Turn into";
+    label.textContent = kind?.label ?? t("Turn into");
     this.turn.append(label);
     this.turn.insertAdjacentHTML("beforeend", iconSvg("chevron-down", 14));
-    this.turn.setAttribute("aria-label", `Turn into (now ${kind?.label ?? "mixed"})`);
+    this.turn.setAttribute("aria-label", kind ? t("Turn into (now {kind})", { kind: kind.label }) : t("Turn into (now mixed)"));
     for (const { format, el } of this.buttons) {
       const on = !!format.mark && markActive(state, format.mark);
       el.classList.toggle("on", on);

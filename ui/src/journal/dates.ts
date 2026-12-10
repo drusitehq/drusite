@@ -7,6 +7,7 @@
 // (the device's local midnight), and nothing here moves with the time zone but `today`.
 
 import { today as todayInZone } from "../core/time";
+import { locale } from "../lib/i18n/i18n";
 
 const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 
@@ -47,6 +48,22 @@ export const MONTHS = [
   "November",
   "December",
 ];
+
+/** A month's name (0 January) in the app's language, e.g. "November", or "Nov" when `short`. */
+export function monthName(month: number, short = false): string {
+  return new Date(2000, month, 1).toLocaleDateString(locale(), { month: short ? "short" : "long" });
+}
+
+/** A month of a year (`month` 0 January) in the app's language, e.g. "November 2026". */
+export function monthOfYear(year: number, month: number): string {
+  return new Date(year, month, 1).toLocaleDateString(locale(), { month: "long", year: "numeric" });
+}
+
+/** A weekday's name (0 Sunday) in the app's language, e.g. "Monday", or "Mon" when `short`. */
+export function weekdayName(weekday: number, short = false): string {
+  // 2 January 2000 was a Sunday.
+  return new Date(2000, 0, 2 + weekday).toLocaleDateString(locale(), { weekday: short ? "short" : "long" });
+}
 
 /** The title the core gives a new entry, e.g. "Thursday, 26 November 2026". */
 export function dayTitle(day: string): string {

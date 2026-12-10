@@ -16,6 +16,7 @@
   import { toolbar } from "../editor/commands";
   import { FORMATS, formattable, markActive, openTurnInto, selectedKind, turnInto } from "../editor/selection-toolbar";
   import { inTable } from "../editor/table";
+  import { t } from "./i18n/i18n";
   import Icon from "./ui/Icon.svelte";
   import { windowShrunk } from "./ui/keyboard";
 
@@ -26,7 +27,7 @@
   let selecting = $state(false);
   /** Which formatting the selection has, by name. */
   let active = $state<Record<string, boolean>>({});
-  let turnLabel = $state("Turn into");
+  let turnLabel = $state(t("Turn into"));
   /** In a table's cell: no Turn into, and no block kinds. */
   let cell = $state(false);
 
@@ -36,7 +37,7 @@
     selecting = formattable(state);
     if (!selecting) return;
     active = Object.fromEntries(FORMATS.map((f) => [f.name, !!f.mark && markActive(state, f.mark)]));
-    turnLabel = selectedKind(state)?.label ?? "Turn into";
+    turnLabel = selectedKind(state)?.label ?? t("Turn into");
   }
 
   onMount(() => {
@@ -133,31 +134,31 @@
   }
 </script>
 
-<div class="phone-toolbar" class:keyboard-up={up} class:away={!up} role="toolbar" aria-label="Formatting">
+<div class="phone-toolbar" class:keyboard-up={up} class:away={!up} role="toolbar" aria-label={t("Formatting")}>
   {#if selecting}
   {#if !cell}
-  <button class="tb-turn" aria-label="Turn into" aria-haspopup="menu" onpointerdown={turnIntoMenu}>{turnLabel}<Icon name="chevron-down" size={16} /></button>
+  <button class="tb-turn" aria-label={t("Turn into")} aria-haspopup="menu" onpointerdown={turnIntoMenu}>{turnLabel}<Icon name="chevron-down" size={16} /></button>
   <span class="tb-sep"></span>
   {/if}
   {#each FORMATS as f (f.name)}
     <button aria-label={f.name} aria-pressed={active[f.name] ?? false} class:on={active[f.name]} onpointerdown={run(f.run)}><Icon name={f.icon} size={20} /></button>
   {/each}
-  <button aria-label="Hide keyboard" class="hide" onpointerdown={hide}><Icon name="keyboard-off" size={20} /></button>
+  <button aria-label={t("Hide keyboard")} class="hide" onpointerdown={hide}><Icon name="keyboard-off" size={20} /></button>
   {:else}
   {#if !cell}
-  <button aria-label="Add a block" onpointerdown={blocks}><Icon name="plus" size={20} /></button>
+  <button aria-label={t("Add a block")} onpointerdown={blocks}><Icon name="plus" size={20} /></button>
   <span class="tb-sep"></span>
-  <button aria-label="Heading" onpointerdown={run(toolbar.heading)}><Icon name="heading" size={20} /></button>
-  <button aria-label="Bulleted list" onpointerdown={run(toolbar.toggleKind("bulleted"))}><Icon name="list" size={20} /></button>
-  <button aria-label="To-do" onpointerdown={run(toolbar.toggleKind("todo"))}><Icon name="square-check" size={20} /></button>
+  <button aria-label={t("Heading")} onpointerdown={run(toolbar.heading)}><Icon name="heading" size={20} /></button>
+  <button aria-label={t("Bulleted list")} onpointerdown={run(toolbar.toggleKind("bulleted"))}><Icon name="list" size={20} /></button>
+  <button aria-label={t("To-do")} onpointerdown={run(toolbar.toggleKind("todo"))}><Icon name="square-check" size={20} /></button>
   {/if}
-  <button aria-label="Bold" onpointerdown={run(toolbar.bold)}><Icon name="bold" size={20} /></button>
-  <button aria-label="Italic" onpointerdown={run(toolbar.italic)}><Icon name="italic" size={20} /></button>
-  <button aria-label="Outdent" onpointerdown={run(toolbar.outdent)}><Icon name="list-indent-decrease" size={20} /></button>
-  <button aria-label="Indent" onpointerdown={run(toolbar.indent)}><Icon name="list-indent-increase" size={20} /></button>
+  <button aria-label={t("Bold")} onpointerdown={run(toolbar.bold)}><Icon name="bold" size={20} /></button>
+  <button aria-label={t("Italic")} onpointerdown={run(toolbar.italic)}><Icon name="italic" size={20} /></button>
+  <button aria-label={t("Outdent")} onpointerdown={run(toolbar.outdent)}><Icon name="list-indent-decrease" size={20} /></button>
+  <button aria-label={t("Indent")} onpointerdown={run(toolbar.indent)}><Icon name="list-indent-increase" size={20} /></button>
   <span class="tb-sep"></span>
-  <button aria-label="Undo" onpointerdown={run(toolbar.undo)}><Icon name="undo-2" size={20} /></button>
-  <button aria-label="Redo" onpointerdown={run(toolbar.redo)}><Icon name="redo-2" size={20} /></button>
-  <button aria-label="Hide keyboard" class="hide" onpointerdown={hide}><Icon name="keyboard-off" size={20} /></button>
+  <button aria-label={t("Undo")} onpointerdown={run(toolbar.undo)}><Icon name="undo-2" size={20} /></button>
+  <button aria-label={t("Redo")} onpointerdown={run(toolbar.redo)}><Icon name="redo-2" size={20} /></button>
+  <button aria-label={t("Hide keyboard")} class="hide" onpointerdown={hide}><Icon name="keyboard-off" size={20} /></button>
   {/if}
 </div>

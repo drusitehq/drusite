@@ -3,6 +3,7 @@
 // The journal's moods: the `Mood` property, a number from 1 to 5.
 
 import type { PageInfo, PropertyValue } from "../core/types";
+import { t } from "../lib/i18n/i18n";
 import type { IconName } from "../lib/icons/icons";
 
 export const DATE = "Date";
@@ -15,11 +16,11 @@ export interface MoodLevel {
 }
 
 export const MOODS: MoodLevel[] = [
-  { score: 1, label: "Awful", icon: "angry" },
-  { score: 2, label: "Bad", icon: "frown" },
-  { score: 3, label: "Okay", icon: "meh" },
-  { score: 4, label: "Good", icon: "smile" },
-  { score: 5, label: "Great", icon: "laugh" },
+  { score: 1, label: t("Awful"), icon: "angry" },
+  { score: 2, label: t("Bad"), icon: "frown" },
+  { score: 3, label: t("Okay"), icon: "meh" },
+  { score: 4, label: t("Good"), icon: "smile" },
+  { score: 5, label: t("Great"), icon: "laugh" },
 ];
 
 export function property(page: PageInfo, name: string): PropertyValue | undefined {

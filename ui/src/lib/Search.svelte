@@ -4,6 +4,7 @@
 
   import type { CoreClient } from "../core/client";
   import type { PageInfo, SearchHit } from "../core/types";
+  import { t } from "./i18n/i18n";
   import Icon from "./ui/Icon.svelte";
   import PageIcon from "./page/PageIcon.svelte";
   import Modal from "./ui/Modal.svelte";
@@ -35,7 +36,7 @@
   function where(hit: SearchHit): string {
     const parent = byId.get(hit.page)?.parent;
     const p = parent ? byId.get(parent) : undefined;
-    return p ? p.title || "Untitled" : "";
+    return p ? p.title || t("Untitled") : "";
   }
 
   async function run() {
@@ -69,15 +70,15 @@
   }
 </script>
 
-<Modal label="Search" size="palette" phone="full" {onclose} class="search">
+<Modal label={t("Search")} size="palette" phone="full" {onclose} class="search">
   <div class="search-bar">
     <Icon name="search" size={20} />
     <input
       bind:this={input}
       class="search-input"
       type="search"
-      placeholder="Search your pages"
-      aria-label="Search your pages"
+      placeholder={t("Search your pages")}
+      aria-label={t("Search your pages")}
       aria-controls="search-results"
       aria-activedescendant={hits.length ? `search-hit-${active}` : undefined}
       autocomplete="off"
@@ -89,17 +90,17 @@
       oninput={run}
       onkeydown={key}
     />
-    <button class="btn small ghost search-cancel" onclick={onclose}>Cancel</button>
+    <button class="btn small ghost search-cancel" onclick={onclose}>{t("Cancel")}</button>
   </div>
   {#if query.trim() !== ""}
-    <ul id="search-results" class="search-results" role="listbox" aria-label="Results">
+    <ul id="search-results" class="search-results" role="listbox" aria-label={t("Results")}>
       {#each hits as hit, i (hit.page)}
         {@const place = where(hit)}
         <li id="search-hit-{i}" role="option" aria-selected={i === active}>
           <button class="search-hit" class:active={i === active} onmouseenter={() => (active = i)} onclick={() => onopen(hit)}>
             <PageIcon icon={byId.get(hit.page)?.icon} kind={byId.get(hit.page)?.kind ?? "page"} size={18} />
             <span class="search-text">
-              <span class="search-title">{hit.title || "Untitled"}{#if place}<span class="search-where">— {place}</span>{/if}</span>
+              <span class="search-title">{hit.title || t("Untitled")}{#if place}<span class="search-where">— {place}</span>{/if}</span>
               {#if hit.block}
                 <span class="search-snippet">
                   {#each hit.snippet as part, j (j)}{#if part.highlight}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
@@ -112,16 +113,16 @@
       {:else}
         <li class="search-none empty">
           <Icon name="search" size={28} />
-          <span>Nothing matches “{query.trim()}”.</span>
+          <span>{t("Nothing matches “{query}”.", { query: query.trim() })}</span>
         </li>
       {/each}
     </ul>
   {:else}
-    <p class="search-idle">Search titles and text in every page.</p>
+    <p class="search-idle">{t("Search titles and text in every page.")}</p>
   {/if}
   <div class="search-foot" aria-hidden="true">
-    <span><kbd>↑</kbd><kbd>↓</kbd> Select</span>
-    <span><kbd>↵</kbd> Open</span>
-    <span><kbd>esc</kbd> Close</span>
+    <span><kbd>↑</kbd><kbd>↓</kbd> {t("Select")}</span>
+    <span><kbd>↵</kbd> {t("Open")}</span>
+    <span><kbd>esc</kbd> {t("Close")}</span>
   </div>
 </Modal>

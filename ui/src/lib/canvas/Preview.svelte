@@ -11,6 +11,7 @@
   import { type Mark, type Paint, draw, drawTexts, readPaint } from "./draw";
   import { type Camera, byZ, fit } from "./geometry";
   import { boundsOf } from "./shapes";
+  import { t } from "../i18n/i18n";
 
   let {
     shapes,
@@ -48,7 +49,7 @@
     if (!ctx || width === 0) return;
     paint ??= readPaint(host);
     draw(ctx, ordered, all, paint, { camera, dpr, width, height, selected: new Set(), hover: null, images, marks });
-    drawTexts(ctx, ordered, all, paint, camera, dpr, (s) => (s.page ? (pages.find((p) => p.id === s.page)?.title ?? "No access") || "Untitled" : null));
+    drawTexts(ctx, ordered, all, paint, camera, dpr, (s) => (s.page ? (pages.find((p) => p.id === s.page)?.title ?? t("No access")) || t("Untitled") : null));
   });
 
   onMount(() => {
@@ -71,6 +72,6 @@
 <div class="canvas-preview" bind:this={host} role="img" aria-label={label}>
   <canvas bind:this={surface} width={Math.round(width * dpr)} height={Math.round(height * dpr)} style:width="{width}px" style:height="{height}px"></canvas>
   {#if shapes.length === 0}
-    <div class="canvas-preview-empty">Empty canvas</div>
+    <div class="canvas-preview-empty">{t("Empty canvas")}</div>
   {/if}
 </div>

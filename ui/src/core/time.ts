@@ -13,6 +13,7 @@
 // getters, Intl with no `timeZone`), so nothing differs from before there was a choice.
 
 import { createSubscriber } from "svelte/reactivity";
+import { locale } from "../lib/i18n/i18n";
 
 const KEY = "drusite.timeZone";
 
@@ -245,17 +246,17 @@ export function daysBetween(from: string, to: string): number {
 
 /** `toLocaleDateString` in the zone. */
 export function formatDate(at: When, options?: Intl.DateTimeFormatOptions, tz?: string): string {
-  return new Date(ms(at)).toLocaleDateString(undefined, { ...options, timeZone: using(tz) });
+  return new Date(ms(at)).toLocaleDateString(locale(), { ...options, timeZone: using(tz) });
 }
 
 /** `toLocaleTimeString` in the zone. */
 export function formatTime(at: When, options?: Intl.DateTimeFormatOptions, tz?: string): string {
-  return new Date(ms(at)).toLocaleTimeString(undefined, { ...options, timeZone: using(tz) });
+  return new Date(ms(at)).toLocaleTimeString(locale(), { ...options, timeZone: using(tz) });
 }
 
 /** `toLocaleString` in the zone. */
 export function formatDateTime(at: When, options?: Intl.DateTimeFormatOptions, tz?: string): string {
-  return new Date(ms(at)).toLocaleString(undefined, { ...options, timeZone: using(tz) });
+  return new Date(ms(at)).toLocaleString(locale(), { ...options, timeZone: using(tz) });
 }
 
 // ---- The list of zones, for the picker ----
@@ -405,12 +406,16 @@ export function zoneOptions(extra: (string | null)[] = [], at: When = Date.now()
     const offset = utcOffset(at, name);
     const label = `(UTC${offsetText(offset)}) ${place(name)}`;
     let long = "";
+    let own = "";
     try {
       long = new Intl.DateTimeFormat("en-US", { timeZone: name, timeZoneName: "long" }).formatToParts(new Date(ms(at))).find((p) => p.type === "timeZoneName")?.value ?? "";
+      // In the app's language too, so a zone can be searched for by the name it has there.
+      const lang = locale();
+      if (lang) own = new Intl.DateTimeFormat(lang, { timeZone: name, timeZoneName: "long" }).formatToParts(new Date(ms(at))).find((p) => p.type === "timeZoneName")?.value ?? "";
     } catch {
       // No names: the place is enough.
     }
-    const keywords = [name, OLD_NAMES.get(name) ?? "", long,`UTC${offsetText(offset).replace("−", "-")}`, gmt(offset)].join(" ");
+    const keywords = [name, OLD_NAMES.get(name) ?? "", long, own, `UTC${offsetText(offset).replace("−", "-")}`, gmt(offset)].join(" ");
     out.push({ value: name, label, keywords, offset });
   }
   return out.sort((a, b) => a.offset - b.offset || a.label.localeCompare(b.label));

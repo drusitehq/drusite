@@ -9,6 +9,7 @@
 
   import { CoreError, type CoreClient } from "../core/client";
   import type { NotionReport, PageId } from "../core/types";
+  import { plural, t } from "./i18n/i18n";
   import Icon from "./ui/Icon.svelte";
 
   let { client, onerror, onopen }: { client: CoreClient; onerror: (e: unknown) => void; onopen: (id: PageId) => void } = $props();
@@ -32,19 +33,28 @@
       },
     );
     return client.subscribe((e) => {
-      if (e.type === "notionProgress" && busy) status = e.total ? `Reading from Notion: ${e.done} of ${e.total}${e.what ? ` (${e.what})` : ""}…` : `${e.what}…`;
+      if (e.type === "notionProgress" && busy)
+        status = e.total
+          ? e.what
+            ? t("Reading from Notion: {done} of {total} ({what})…", { done: e.done, total: e.total, what: e.what })
+            : t("Reading from Notion: {done} of {total}…", { done: e.done, total: e.total })
+          : `${e.what}…`;
     });
   });
 
   function summary(r: NotionReport): string {
-    const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
-    return `Imported ${n(r.pages, "page", "pages")}, ${n(r.databases, "database", "databases")} with ${n(r.rows, "row", "rows")}, and ${n(r.attachments, "file", "files")}.`;
+    return t("Imported {pages}, {databases} with {rows}, and {files}.", {
+      pages: plural(r.pages, "{n} page", "{n} pages"),
+      databases: plural(r.databases, "{n} database", "{n} databases"),
+      rows: plural(r.rows, "{n} row", "{n} rows"),
+      files: plural(r.attachments, "{n} file", "{n} files"),
+    });
   }
 
   async function run(work: () => Promise<NotionReport>) {
     busy = true;
     report = null;
-    status = "Importing…";
+    status = t("Importing…");
     try {
       report = await work();
       status = summary(report);
@@ -58,7 +68,7 @@
 
   async function importExport() {
     if (client.canPickFile) {
-      const path = await client.pickFile("Choose a Notion export (.zip)", ["zip"]);
+      const path = await client.pickFile(t("Choose a Notion export (.zip)"), ["zip"]);
       if (path) await run(() => client.importNotion(path));
     } else {
       fileInput.click();
@@ -78,8 +88,8 @@
   }
 
   async function importApi() {
-    const t = token.trim() || null;
-    await run(() => client.importNotionApi(t));
+    const typed = token.trim() || null;
+    await run(() => client.importNotionApi(typed));
     token = "";
     saved = await client.notionToken().catch(() => saved);
   }
@@ -98,19 +108,19 @@
   <h3 class="set-title">Notion</h3>
   <div class="set-row">
     <div class="set-row-text">
-      <span class="set-label">Import a Notion export</span>
-      <span class="set-desc">In Notion: ⋯ › Export › Markdown &amp; CSV, with subpages. Works offline. Notion's export has no views, formulas or rollups.</span>
+      <span class="set-label">{t("Import a Notion export")}</span>
+      <span class="set-desc">{t("In Notion: ⋯ › Export › Markdown & CSV, with subpages. Works offline. Notion's export has no views, formulas or rollups.")}</span>
     </div>
-    <button class="btn" disabled={busy} onclick={importExport}><Icon name="file-archive" size={15} />Choose .zip…</button>
+    <button class="btn" disabled={busy} onclick={importExport}><Icon name="file-archive" size={15} />{t("Choose .zip…")}</button>
     <input bind:this={fileInput} class="file-picker" type="file" accept=".zip,application/zip" onchange={fileChosen} />
   </div>
   {#if apiAvailable}
   <div class="set-row notion-api">
     <div class="set-row-text">
-      <span class="set-label">Import from Notion's API</span>
+      <span class="set-label">{t("Import from Notion's API")}</span>
       <span class="set-desc">
-        Keeps property types, formulas, rollups and relations. Make an internal integration at notion.so/my-integrations, share your pages
-        with it, and paste its token. The token stays on this device{saved ? "; one is kept now" : ""}.
+        {t("Keeps property types, formulas, rollups and relations. Make an internal integration at notion.so/my-integrations, share your pages with it, and paste its token.")}
+        {saved ? t("The token stays on this device; one is kept now.") : t("The token stays on this device.")}
       </span>
       <div class="notion-token">
         <input
@@ -118,22 +128,24 @@
           type="password"
           autocomplete="off"
           spellcheck="false"
-          aria-label="Notion integration token"
-          placeholder={saved ? "Using the kept token" : "ntn_… or secret_…"}
+          aria-label={t("Notion integration token")}
+          placeholder={saved ? t("Using the kept token") : t("ntn_… or secret_…")}
           bind:value={token}
         />
-        <button class="btn primary" disabled={busy || (!token.trim() && !saved)} onclick={importApi}><Icon name="upload" size={15} />Import</button>
-        {#if saved}<button class="btn ghost" disabled={busy} onclick={forget}>Forget token</button>{/if}
+        <button class="btn primary" disabled={busy || (!token.trim() && !saved)} onclick={importApi}><Icon name="upload" size={15} />{t("Import")}</button>
+        {#if saved}<button class="btn ghost" disabled={busy} onclick={forget}>{t("Forget token")}</button>{/if}
       </div>
     </div>
   </div>
   {/if}
   {#if status}<p class="set-desc" role="status">{status}</p>{/if}
   {#if report}
-    {#if report.page}<button class="btn small" onclick={() => onopen(report!.page!)}>Open what came in</button>{/if}
+    {#if report.page}<button class="btn small" onclick={() => onopen(report!.page!)}>{t("Open what came in")}</button>{/if}
     {#if report.unmapped.length}
       <details class="notion-unmapped">
-        <summary>{report.unmapped.length} {report.unmapped.length === 1 ? "thing" : "things"} couldn't be carried over as they were</summary>
+        <summary>
+          {plural(report.unmapped.length, "{n} thing couldn't be carried over as it was", "{n} things couldn't be carried over as they were")}
+        </summary>
         <ul>
           {#each report.unmapped as u, i (i)}<li>{u}</li>{/each}
         </ul>

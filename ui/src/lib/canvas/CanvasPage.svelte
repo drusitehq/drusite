@@ -5,6 +5,7 @@
 
   import { CoreError, type CoreClient } from "../../core/client";
   import type { BlockId, PageId, PageInfo, ShapeId } from "../../core/types";
+  import { t } from "../i18n/i18n";
   import PageDescription from "../page/PageDescription.svelte";
   import { autosize, oneLine } from "../ui/autosize";
   import PageHeader from "../page/PageHeader.svelte";
@@ -115,8 +116,8 @@
     use:autosize={draft}
     class="page-title canvas-title"
     rows="1"
-    placeholder="Untitled"
-    aria-label="Canvas title"
+    placeholder={t("Untitled")}
+    aria-label={t("Canvas title")}
     bind:value={draft}
     oninput={rename}
     readonly={readOnly}
@@ -128,7 +129,7 @@
     <PageDescription {client} {info} {readOnly} focus={describing} ondone={() => (describing = false)} {onerror} />
   {/if}
   {#if arriving}
-    <p class="page-arriving">This canvas is still on its way from the server…</p>
+    <p class="page-arriving">{t("This canvas is still on its way from the server…")}</p>
   {/if}
   <div class="canvas-area">
     {#if ready}

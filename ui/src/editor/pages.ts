@@ -18,6 +18,7 @@ import { Decoration, DecorationSet, type EditorView, type NodeView } from "prose
 
 import type { CoreClient } from "../core/client";
 import type { BlockKind, PageId, PageInfo } from "../core/types";
+import { t } from "../lib/i18n/i18n";
 import { type IconName, iconSvg } from "../lib/icons/icons";
 import { placeBelow } from "../lib/ui/floating";
 import { attachmentUrl } from "./attachments";
@@ -107,11 +108,14 @@ export function pageBlockView(node: Node): NodeView {
     if (state === "trash") {
       const note = document.createElement("span");
       note.className = "page-block-note";
-      note.textContent = "In the Trash";
+      note.textContent = t("In the Trash");
       link.append(note);
     }
     const info = pageInfo(page);
-    link.setAttribute("aria-label", state === "here" ? `Open ${nameOf(page)}${info?.kind === "database" ? " (database)" : ""}` : nameOf(page));
+    link.setAttribute(
+      "aria-label",
+      state === "here" ? (info?.kind === "database" ? t("Open {name} (database)", { name: nameOf(page) }) : t("Open {name}", { name: nameOf(page) })) : nameOf(page),
+    );
   };
   render();
   const stop = watchPages(render);
@@ -286,7 +290,7 @@ class Preview {
     if (!info) {
       const note = document.createElement("p");
       note.className = "page-preview-empty";
-      note.textContent = pageState(page) === "trash" ? "This page is in the Trash." : "This page was deleted.";
+      note.textContent = pageState(page) === "trash" ? t("This page is in the Trash.") : t("This page was deleted.");
       body.append(note);
     }
     this.place(anchor);
@@ -304,7 +308,7 @@ class Preview {
       if (lines.length === 0 && !info.description) {
         const p = document.createElement("p");
         p.className = "page-preview-empty";
-        p.textContent = "Nothing written yet.";
+        p.textContent = t("Nothing written yet.");
         body.append(p);
       }
       this.place(anchor);

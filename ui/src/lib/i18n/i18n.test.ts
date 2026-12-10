@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The language machinery, and the catalogs: messages.json is the app's words as the code has
+// them now (scripts/messages.mjs), every language Drusite offers has a catalog with all of them,
+// and every translation keeps its sentence's placeholders.
+
+import { describe, expect, it } from "vitest";
+
+import { type Message, collect } from "./collect";
+import { LANGUAGES, type Catalog, locale, plural, t, useLanguage } from "./i18n";
+import messagesJson from "./messages.json";
+
+const messages = messagesJson as Record<string, Message>;
+const catalogs = import.meta.glob<Catalog>("./locales/*.json", { eager: true, import: "default" });
+const sources = import.meta.glob<string>(["/src/**/*.svelte", "/src/**/*.ts"], { eager: true, query: "?raw", import: "default" });
+const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+
+describe("t and plural", () => {
+  it("are English, and the key, without a catalog", () => {
+    useLanguage("en");
+    expect(t("Moved “{title}” to the trash", { title: "Plans" })).toBe("Moved “Plans” to the trash");
+    expect(plural(1, "{n} page", "{n} pages")).toBe("1 page");
+    expect(plural(2000, "{n} page", "{n} pages")).toBe("2,000 pages");
+    expect(locale()).toMatch(/^en/);
+  });
+
+  it("use a language's words and plural forms, and English for a word it lacks", () => {
+    useLanguage("hi", { "Moved “{title}” to the trash": "“{title}” ट्रैश में गया", "{n} pages": { one: "{n} पेज", other: "{n} पेज" } });
+    expect(t("Moved “{title}” to the trash", { title: "योजना" })).toBe("“योजना” ट्रैश में गया");
+    expect(t("New page")).toBe("New page");
+    expect(plural(3, "{n} page", "{n} pages")).toBe("3 पेज");
+    expect(locale()).toBe("hi");
+    useLanguage("en");
+  });
+});
+
+describe("the catalogs", () => {
+  it("messages.json is current: run `node scripts/messages.mjs` after changing text", () => {
+    const found = collect(Object.entries(sources).map(([path, text]) => [path.replace(/^\/src\//, ""), text]));
+    expect(found).toEqual(messages);
+  });
+
+  const files = Object.keys(catalogs).map((p) => p.replace("./locales/", ""));
+  it("every language offered has a catalog, and every catalog is offered", () => {
+    const offered = LANGUAGES.map((l) => l.code).filter((c) => c !== "en").sort();
+    expect(files.map((f) => f.replace(".json", "")).sort()).toEqual(offered);
+  });
+
+  for (const file of files) {
+    it(`${file} has every message, keeps its placeholders, and nothing else`, () => {
+      const catalog = catalogs[`./locales/${file}`]!;
+      const missing = Object.keys(messages).filter((k) => !(k in catalog));
+      const extra = Object.keys(catalog).filter((k) => !(k in messages));
+      expect({ missing, extra }).toEqual({ missing: [], extra: [] });
+      for (const [key, value] of Object.entries(catalog)) {
+        const forms = typeof value === "string" ? [value] : Object.values(value);
+        expect(forms.length, key).toBeGreaterThan(0);
+        for (const form of forms) {
+          expect(form?.trim(), key).toBeTruthy();
+          // A plural's forms may leave out {n} (Japanese "ページ") but never add or lose others.
+          const want = placeholders(key).filter((p) => !(messages[key]?.one !== undefined && p === "n"));
+          const got = placeholders(form!).filter((p) => !(messages[key]?.one !== undefined && p === "n"));
+          expect(got, `${key} → ${form}`).toEqual(want);
+        }
+      }
+    });
+  }
+});

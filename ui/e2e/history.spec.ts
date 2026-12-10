@@ -43,7 +43,7 @@ test("versions are grouped by the window, newest first, and show their changes",
   await expect(dialog.locator(".version-page ins")).toContainText(["Added an hour later"]);
   await expect(dialog.locator(".version-count")).toHaveText("1 change");
   await dialog.getByRole("button", { name: "Next change" }).click();
-  await expect(dialog.locator(".version-count")).toHaveText("1 / 1 changes");
+  await expect(dialog.locator(".version-count")).toHaveText("1 / 1 change");
 
   // Grouped by a day, it's all one version.
   await dialog.getByRole("button", { name: "Group by" }).click();

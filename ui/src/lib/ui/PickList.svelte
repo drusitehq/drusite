@@ -9,6 +9,7 @@
   import { onMount, tick } from "svelte";
 
   import { openLayer } from "../back";
+  import { t } from "../i18n/i18n";
   import type { IconName } from "../icons/icons";
   import Icon from "./Icon.svelte";
   import { dismissable, placeBelow, portal, type Place } from "./floating";
@@ -18,7 +19,7 @@
     label,
     groups,
     value,
-    searchLabel = "Search",
+    searchLabel = t("Search"),
     onpick,
     onclose,
   }: {
@@ -180,7 +181,7 @@
           {/each}
         </div>
       {:else}
-        <p class="pick-empty">Nothing matches “{query.trim()}”.</p>
+        <p class="pick-empty">{t("Nothing matches “{query}”.", { query: query.trim() })}</p>
       {/each}
     </div>
   </div>

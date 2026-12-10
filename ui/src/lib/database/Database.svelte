@@ -9,7 +9,8 @@
   import { onMount, tick } from "svelte";
 
   import type { CoreClient } from "../../core/client";
-  import type { DateValue, PageId, PageInfo, PropertyDef, RowGroup, RowView, Schema, Value, View, ViewResult } from "../../core/types";
+  import type { DateValue, Layout, PageId, PageInfo, PropertyDef, RowGroup, RowView, Schema, Value, View, ViewResult } from "../../core/types";
+  import { locale, plural, t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import PageIcon from "../page/PageIcon.svelte";
   import { gradientCss } from "../page/covers";
@@ -22,6 +23,17 @@
   import PropertyForm from "./PropertyForm.svelte";
   import ViewSettings from "./ViewSettings.svelte";
   import { LAYOUTS, cellOf, editable, kindIcon, shortId, todayIso } from "./util";
+
+  /** A layout's name, as it's shown (util's LAYOUTS keeps the English). */
+  const LAYOUT_NAMES: Record<Layout, string> = {
+    table: t("Table"),
+    board: t("Board"),
+    calendar: t("Calendar"),
+    list: t("List"),
+    gallery: t("Gallery"),
+  };
+  /** Monday to Sunday, short, as the language writes them (1 January 2024 was a Monday). */
+  const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: "short" }));
 
   /** On a touch screen, as in Notion's phone apps, a row's title opens it: there's no hover to
    *  show an Open button, and a title is renamed on its page. */
@@ -194,7 +206,7 @@
 
   async function addView(layout: View["layout"]) {
     if (!schema) return;
-    const label = LAYOUTS.find((l) => l.layout === layout)!.label;
+    const label = LAYOUT_NAMES[layout];
     const v: View = {
       id: shortId(),
       name: label,
@@ -328,7 +340,7 @@
     }
     await setCell(id as PageId, dateProp.id, value);
   }
-  const monthName = $derived(new Date(`${month}-01T00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" }));
+  const monthName = $derived(new Date(`${month}-01T00:00`).toLocaleDateString(locale(), { month: "long", year: "numeric" }));
   const today = $derived(todayIso());
 
   const filterCount = $derived.by(() => {
@@ -341,11 +353,11 @@
 {#snippet title(row: RowView, icon = true)}
   {#if icon && pageOf(row.id)?.icon}
     <span class="row-named"
-      ><PageIcon icon={pageOf(row.id)?.icon} fallback={null} size={16} class="row-icon" /><span class="row-title">{row.title || "Untitled"}</span
+      ><PageIcon icon={pageOf(row.id)?.icon} fallback={null} size={16} class="row-icon" /><span class="row-title">{row.title || t("Untitled")}</span
       ></span
     >
   {:else}
-    <span class="row-title">{row.title || "Untitled"}</span>
+    <span class="row-title">{row.title || t("Untitled")}</span>
   {/if}
 {/snippet}
 
@@ -360,19 +372,19 @@
   {/each}
 {/snippet}
 
-<section class="database" class:inline aria-label={schema?.title || "Database"}>
+<section class="database" class:inline aria-label={schema?.title || t("Database")}>
   {#if inline && schema}
-    <button class="db-inline-title" onclick={() => onopen(database)}><Icon name="table-properties" size={16} />{schema.title || "Untitled"}</button>
+    <button class="db-inline-title" onclick={() => onopen(database)}><Icon name="table-properties" size={16} />{schema.title || t("Untitled")}</button>
   {/if}
   <div class="db-bar">
-    <div class="db-tabs" role="tablist" aria-label="Views">
+    <div class="db-tabs" role="tablist" aria-label={t("Views")}>
       {#each schema?.views ?? [] as v (v.id)}
         <button role="tab" class="db-tab" aria-selected={v.id === view?.id} onclick={() => showView(v.id)}>
           <Icon name={LAYOUTS.find((l) => l.layout === v.layout)?.icon ?? "table"} size={14} />{v.name}
         </button>
       {/each}
       {#if !locked}
-        <button class="icon-btn db-add-view" aria-label="Add a view" aria-expanded={addingView} onclick={() => (addingView = !addingView)}><Icon name="plus" size={14} /></button>
+        <button class="icon-btn db-add-view" aria-label={t("Add a view")} aria-expanded={addingView} onclick={() => (addingView = !addingView)}><Icon name="plus" size={14} /></button>
       {/if}
     </div>
     <div class="db-tools">
@@ -381,8 +393,8 @@
           bind:this={searchField}
           class="db-search"
           type="search"
-          placeholder="Search…"
-          aria-label="Search this database"
+          placeholder={t("Search…")}
+          aria-label={t("Search this database")}
           autocomplete="off"
           autocorrect="off"
           autocapitalize="off"
@@ -392,56 +404,56 @@
           onblur={() => search.trim() === "" && (searching = false)}
         />
       {:else}
-        <button class="icon-btn" aria-label="Search" title="Search" onclick={startSearch}><Icon name="search" size={16} /></button>
+        <button class="icon-btn" aria-label={t("Search")} title={t("Search")} onclick={startSearch}><Icon name="search" size={16} /></button>
       {/if}
       <button
         class="icon-btn"
         class:active={filterCount > 0}
-        aria-label={filterCount ? `Filter (${filterCount})` : "Filter"}
-        title={locked ? "The database is locked" : "Filter"}
+        aria-label={filterCount ? t("Filter ({n})", { n: filterCount }) : t("Filter")}
+        title={locked ? t("The database is locked") : t("Filter")}
         disabled={locked}
         onclick={(e) => (settings = { anchor: e.currentTarget, section: "filter" })}><Icon name="list-filter" size={16} /></button
       >
       <button
         class="icon-btn"
         class:active={!!view?.sorts.length}
-        aria-label="Sort"
-        title={locked ? "The database is locked" : "Sort"}
+        aria-label={t("Sort")}
+        title={locked ? t("The database is locked") : t("Sort")}
         disabled={locked}
         onclick={(e) => (settings = { anchor: e.currentTarget, section: "sort" })}><Icon name="arrow-up-down" size={16} /></button
       >
       <button
         class="icon-btn"
-        aria-label="View settings"
-        title={locked ? "The database is locked" : "View settings"}
+        aria-label={t("View settings")}
+        title={locked ? t("The database is locked") : t("View settings")}
         disabled={locked}
         onclick={(e) => (settings = { anchor: e.currentTarget, section: "view" })}
         ><Icon name="sliders-horizontal" size={16} /></button
       >
       {#if inline}
-        <button class="icon-btn" aria-label="Open as full page" title="Open as full page" onclick={() => onopen(database)}
+        <button class="icon-btn" aria-label={t("Open as full page")} title={t("Open as full page")} onclick={() => onopen(database)}
           ><Icon name="maximize-2" size={16} /></button
         >
       {/if}
-      <button class="btn small primary db-new" onclick={() => newRow()}><Icon name="plus" size={14} />New</button>
+      <button class="btn small primary db-new" onclick={() => newRow()}><Icon name="plus" size={14} />{t("New")}</button>
     </div>
   </div>
   {#if addingView}
-    <div class="db-layouts" role="group" aria-label="New view">
+    <div class="db-layouts" role="group" aria-label={t("New view")}>
       {#each LAYOUTS as l (l.layout)}
-        <button class="btn small ghost" onclick={() => ((addingView = false), addView(l.layout))}><Icon name={l.icon} size={14} />{l.label}</button>
+        <button class="btn small ghost" onclick={() => ((addingView = false), addView(l.layout))}><Icon name={l.icon} size={14} />{LAYOUT_NAMES[l.layout]}</button>
       {/each}
     </div>
   {/if}
 
   {#if !result}
-    <p class="db-loading">Loading…</p>
+    <p class="db-loading">{t("Loading…")}</p>
   {:else if view?.layout === "board"}
-    <div class="board" role="list" aria-label="Board">
+    <div class="board" role="list" aria-label={t("Board")}>
       {#each groups as g (g.key)}
-        <div class="board-col" role="listitem" aria-label={g.label || "No value"} data-drop={g.key}>
+        <div class="board-col" role="listitem" aria-label={g.label || t("No value")} data-drop={g.key}>
           <div class="board-col-head">
-            <span class="chip tag-{g.color}">{g.label || "No value"}</span><span class="board-count">{g.rows.length}</span>
+            <span class="chip tag-{g.color}">{g.label || t("No value")}</span><span class="board-count">{g.rows.length}</span>
           </div>
           {#each g.rows as r (r.id)}
             <div
@@ -457,23 +469,23 @@
               {@render props(r, false)}
             </div>
           {/each}
-          <button class="board-new" onclick={() => newRow(g)}><Icon name="plus" size={14} />New</button>
+          <button class="board-new" onclick={() => newRow(g)}><Icon name="plus" size={14} />{t("New")}</button>
         </div>
       {/each}
     </div>
   {:else if view?.layout === "calendar"}
     {#if !dateProp}
-      <p class="empty"><Icon name="calendar" size={28} />A calendar needs a date property.</p>
+      <p class="empty"><Icon name="calendar" size={28} />{t("A calendar needs a date property.")}</p>
     {:else}
       <div class="cal-head">
         <span class="cal-month">{monthName}</span>
-        <button class="btn small ghost" onclick={() => (month = todayIso().slice(0, 7))}>Today</button>
-        <button class="icon-btn" aria-label="Previous month" onclick={() => shiftMonth(-1)}><Icon name="chevron-left" /></button>
-        <button class="icon-btn" aria-label="Next month" onclick={() => shiftMonth(1)}><Icon name="chevron-right" /></button>
+        <button class="btn small ghost" onclick={() => (month = todayIso().slice(0, 7))}>{t("Today")}</button>
+        <button class="icon-btn" aria-label={t("Previous month")} onclick={() => shiftMonth(-1)}><Icon name="chevron-left" /></button>
+        <button class="icon-btn" aria-label={t("Next month")} onclick={() => shiftMonth(1)}><Icon name="chevron-right" /></button>
       </div>
       <div class="cal-grid" role="grid" aria-label={monthName}>
         <div class="cal-row cal-weekdays" role="row">
-          {#each ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as d (d)}<span role="columnheader">{d}</span>{/each}
+          {#each WEEKDAYS as d (d)}<span role="columnheader">{d}</span>{/each}
         </div>
         {#each weeks as week (week[0])}
           <div class="cal-row" role="row">
@@ -481,7 +493,7 @@
               <div class="cal-day" class:other={!day.startsWith(month)} class:today={day === today} role="gridcell" data-drop={day}>
                 <div class="cal-day-head">
                   <span class="cal-day-num">{Number(day.slice(8))}</span>
-                  <button class="icon-btn cal-add" aria-label="New on {day}" onclick={() => newRow(null, [{ property: dateProp!.id, value: { type: "date", value: { start: day, end: null } } }])}
+                  <button class="icon-btn cal-add" aria-label={t("New on {day}", { day })} onclick={() => newRow(null, [{ property: dateProp!.id, value: { type: "date", value: { start: day, end: null } } }])}
                     ><Icon name="plus" size={12} /></button
                   >
                 </div>
@@ -497,7 +509,7 @@
                     onclick={() => onopen(r.id)}
                     onkeydown={(e) => e.key === "Enter" && onopen(r.id)}
                   >
-                    <span class="cal-card-title">{r.title || "Untitled"}</span>
+                    <span class="cal-card-title">{r.title || t("Untitled")}</span>
                     {#if time && v}<span class="cal-card-time" title={showDate(v)}>{time}</span>{/if}
                   </div>
                 {/each}
@@ -509,7 +521,7 @@
     {/if}
   {:else if view?.layout === "list"}
     {#each groups as g (g.key)}
-      {#if grouped}<div class="db-group-head"><span class="chip tag-{g.color}">{g.label || "No value"}</span><span class="board-count">{g.rows.length}</span></div>{/if}
+      {#if grouped}<div class="db-group-head"><span class="chip tag-{g.color}">{g.label || t("No value")}</span><span class="board-count">{g.rows.length}</span></div>{/if}
       <ul class="db-list">
         {#each g.rows as r (r.id)}
           <li>
@@ -520,10 +532,10 @@
         {/each}
       </ul>
     {/each}
-    <button class="db-new-row" onclick={() => newRow()}><Icon name="plus" size={14} />New</button>
+    <button class="db-new-row" onclick={() => newRow()}><Icon name="plus" size={14} />{t("New")}</button>
   {:else if view?.layout === "gallery"}
     {#each groups as g (g.key)}
-      {#if grouped}<div class="db-group-head"><span class="chip tag-{g.color}">{g.label || "No value"}</span></div>{/if}
+      {#if grouped}<div class="db-group-head"><span class="chip tag-{g.color}">{g.label || t("No value")}</span></div>{/if}
       <div class="gallery">
         {#each g.rows as r (r.id)}
           {@const look = pageOf(r.id)}
@@ -545,7 +557,7 @@
             {@render props(r, false)}
           </div>
         {/each}
-        <button class="gallery-new" onclick={() => newRow(g)}><Icon name="plus" size={16} />New</button>
+        <button class="gallery-new" onclick={() => newRow(g)}><Icon name="plus" size={16} />{t("New")}</button>
       </div>
     {/each}
   {:else}
@@ -559,14 +571,14 @@
               </th>
             {/each}
             <th class="th-add">
-              {#if !locked}<button class="icon-btn" aria-label="Add a property" onclick={(e) => (propForm = { prop: null, anchor: e.currentTarget })}><Icon name="plus" size={14} /></button>{/if}
+              {#if !locked}<button class="icon-btn" aria-label={t("Add a property")} onclick={(e) => (propForm = { prop: null, anchor: e.currentTarget })}><Icon name="plus" size={14} /></button>{/if}
             </th>
           </tr>
         </thead>
         {#each groups as g (g.key)}
           <tbody>
             {#if grouped}
-              <tr class="group-row"><td colspan={shown.length + 1}><span class="chip tag-{g.color}">{g.label || "No value"}</span><span class="board-count">{g.rows.length}</span></td></tr>
+              <tr class="group-row"><td colspan={shown.length + 1}><span class="chip tag-{g.color}">{g.label || t("No value")}</span><span class="board-count">{g.rows.length}</span></td></tr>
             {/if}
             {#each g.rows as r (r.id)}
               <tr>
@@ -575,7 +587,7 @@
                     {#if p.id === "title"}
                       <div class="title-cell">
                         <button class="cell-btn" onclick={(e) => (touch ? onopen(r.id) : editCell(r, p, e.currentTarget))}>{@render title(r)}</button>
-                        <button class="btn small ghost open-row" onclick={() => onopen(r.id)}><Icon name="arrow-up-right" size={14} />Open</button>
+                        <button class="btn small ghost open-row" onclick={() => onopen(r.id)}><Icon name="arrow-up-right" size={14} />{t("Open")}</button>
                       </div>
                     {:else}
                       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -583,7 +595,7 @@
                         class="cell-btn"
                         role={editable(p) && p.kind.type !== "checkbox" ? "button" : undefined}
                         tabindex={editable(p) && p.kind.type !== "checkbox" ? 0 : undefined}
-                        aria-label={editable(p) && p.kind.type !== "checkbox" ? `${p.name}: ${cellOf(r, p.id)?.text || "Empty"}` : undefined}
+                        aria-label={editable(p) && p.kind.type !== "checkbox" ? t("{name}: {value}", { name: p.name, value: cellOf(r, p.id)?.text || t("Empty") }) : undefined}
                         onclick={(e) => editCell(r, p, e.currentTarget)}
                         onkeydown={(e) => e.key === "Enter" && editCell(r, p, e.currentTarget)}
                       >
@@ -603,7 +615,7 @@
               </tr>
             {/each}
             <tr class="new-row">
-              <td colspan={shown.length + 1}><button class="db-new-row" onclick={() => newRow(grouped ? g : null)}><Icon name="plus" size={14} />New</button></td>
+              <td colspan={shown.length + 1}><button class="db-new-row" onclick={() => newRow(grouped ? g : null)}><Icon name="plus" size={14} />{t("New")}</button></td>
             </tr>
           </tbody>
         {/each}
@@ -611,7 +623,7 @@
     </div>
   {/if}
   {#if result && result.shown < result.total}
-    <p class="db-foot">{result.shown} of {result.total} shown</p>
+    <p class="db-foot">{plural(result.total, "{shown} of {n} shown", "{shown} of {n} shown", { shown: result.shown.toLocaleString(locale()) })}</p>
   {/if}
 </section>
 

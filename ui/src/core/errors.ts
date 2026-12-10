@@ -6,20 +6,21 @@
 // store, an edit that lost its place, a request the app itself got wrong) gets a sentence of its
 // own. The original always goes to the console, for whoever is debugging.
 
+import { t } from "../lib/i18n/i18n";
 import { CoreError } from "./client";
 import type { ApiError } from "./types";
 
-const TRY_AGAIN = "Something went wrong. Try again, and if it keeps happening, restart Drusite.";
+const TRY_AGAIN = t("Something went wrong. Try again, and if it keeps happening, restart Drusite.");
 
 /** The core's codes whose messages are about Drusite's insides, not about what the person did. */
 const INTERNAL: Partial<Record<CoreError["code"], string>> = {
   internal: TRY_AGAIN,
-  storage: "Drusite couldn't read or save its data on this device. Try again, and if it keeps happening, restart Drusite.",
-  unknownPage: "That page isn't here any more: it may have been deleted on another device.",
-  unknownBlock: "That part of the page changed while you were editing it. Try again.",
-  invalidPosition: "That part of the page changed while you were editing it. Try again.",
-  pageNotOpen: "That page was closed before the change was saved. Open it and try again.",
-  reloaded: "The page was reloaded from its last saved state, so that last change wasn't kept. Try it again.",
+  storage: t("Drusite couldn't read or save its data on this device. Try again, and if it keeps happening, restart Drusite."),
+  unknownPage: t("That page isn't here any more: it may have been deleted on another device."),
+  unknownBlock: t("That part of the page changed while you were editing it. Try again."),
+  invalidPosition: t("That part of the page changed while you were editing it. Try again."),
+  pageNotOpen: t("That page was closed before the change was saved. Open it and try again."),
+  reloaded: t("The page was reloaded from its last saved state, so that last change wasn't kept. Try it again."),
 };
 
 /** Messages that are a program's, not a person's: from the app's bridge to the core, or the engine. */
@@ -57,7 +58,7 @@ export function friendlyError(error: unknown): string {
     return friendlyError(error.message);
   }
   const text = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  if (NETWORK.test(text)) return "Drusite couldn't reach the server. Check the connection and try again.";
+  if (NETWORK.test(text)) return t("Drusite couldn't reach the server. Check the connection and try again.");
   if (!text || TECHNICAL.some((r) => r.test(text))) return TRY_AGAIN;
   return sentence(text);
 }

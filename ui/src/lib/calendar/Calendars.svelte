@@ -13,6 +13,7 @@
   import Icon from "../ui/Icon.svelte";
   import Switch from "../ui/Switch.svelte";
   import { type CalAccount, type CalOverview, feed } from "./feed.svelte";
+  import { t } from "../i18n/i18n";
 
   let { client, onerror }: { client: CoreClient; onerror: (e: unknown) => void } = $props();
 
@@ -33,7 +34,7 @@
     google: { label: "Google", icon: "calendar" },
     microsoft: { label: "Microsoft", icon: "calendar" },
     caldav: { label: "CalDAV", icon: "cloud" },
-    ics: { label: "Address", icon: "globe" },
+    ics: { label: t("Address"), icon: "globe" },
   };
 
   async function load() {
@@ -162,80 +163,85 @@
 
 {#if unsupported}
   <div class="set-group">
-    <p class="set-desc">Your server doesn't connect calendars yet; it needs Drusite 1.3 or newer.</p>
+    <p class="set-desc">{t("Your server doesn't connect calendars yet; it needs Drusite 1.3 or newer.")}</p>
   </div>
 {:else if overview && !overview.enabled}
   <div class="set-group">
-    <p class="set-desc">Your server's admin has turned calendars off.</p>
+    <p class="set-desc">{t("Your server's admin has turned calendars off.")}</p>
   </div>
 {:else if overview}
-  <div class="set-group" role="group" aria-label="Connect a calendar">
-    <h3 class="set-title">Connect a calendar</h3>
+  <div class="set-group" role="group" aria-label={t("Connect a calendar")}>
+    <h3 class="set-title">{t("Connect a calendar")}</h3>
     <p class="set-desc">
-      Your upcoming events show in the sidebar, and each opens meeting notes of its own. Calendars are read, never changed. Your server
-      fetches events when a device asks and keeps none of them; what it signs in with is kept encrypted in your account.
+      {t(
+        "Your upcoming events show in the sidebar, and each opens meeting notes of its own. Calendars are read, never changed. Your server fetches events when a device asks and keeps none of them; what it signs in with is kept encrypted in your account.",
+      )}
     </p>
     <div class="conn-buttons">
       <button class="btn" disabled={!overview.google} onclick={() => oauth("google")}><Icon name="calendar" size={15} />Google Calendar</button>
-      <button class="btn" disabled={!overview.microsoft} onclick={() => oauth("microsoft")}><Icon name="calendar" size={15} />Outlook and Microsoft 365</button>
+      <button class="btn" disabled={!overview.microsoft} onclick={() => oauth("microsoft")}><Icon name="calendar" size={15} />{t("Outlook and Microsoft 365")}</button>
       <button class="btn" onclick={() => open("nextcloud")}><Icon name="cloud" size={15} />Nextcloud</button>
-      <button class="btn" onclick={() => open("caldav")}><Icon name="cloud" size={15} />Other CalDAV</button>
-      <button class="btn" onclick={() => open("feed")}><Icon name="link" size={15} />By address</button>
+      <button class="btn" onclick={() => open("caldav")}><Icon name="cloud" size={15} />{t("Other CalDAV")}</button>
+      <button class="btn" onclick={() => open("feed")}><Icon name="link" size={15} />{t("By address")}</button>
     </div>
     {#if !overview.google || !overview.microsoft}
       <p class="set-desc conn-note">
-        {#if !overview.google && !overview.microsoft}Google and Microsoft calendars need{:else if !overview.google}Google Calendar needs{:else}Microsoft
-          calendars need{/if} your server's admin to register an app first. Until then, Google's and Outlook's secret iCal addresses work with By
-        address.
+        {#if !overview.google && !overview.microsoft}{t(
+            "Google and Microsoft calendars need your server's admin to register an app first. Until then, Google's and Outlook's secret iCal addresses work with By address.",
+          )}{:else if !overview.google}{t(
+            "Google Calendar needs your server's admin to register an app first. Until then, Google's and Outlook's secret iCal addresses work with By address.",
+          )}{:else}{t(
+            "Microsoft calendars need your server's admin to register an app first. Until then, Google's and Outlook's secret iCal addresses work with By address.",
+          )}{/if}
       </p>
     {/if}
 
     {#if waiting}
       <div class="form-card conn-waiting" role="status">
         <Icon name="loader-circle" size={16} class="spin" />
-        <span>Sign in to {waiting.what} in your browser. This updates once you have.</span>
-        <button class="btn small ghost" onclick={() => void openWebLink(client, waiting!.link)}>Open again</button>
-        <button class="btn small ghost" onclick={() => (waiting = null)}>Cancel</button>
+        <span>{t("Sign in to {service} in your browser. This updates once you have.", { service: waiting.what })}</span>
+        <button class="btn small ghost" onclick={() => void openWebLink(client, waiting!.link)}>{t("Open again")}</button>
+        <button class="btn small ghost" onclick={() => (waiting = null)}>{t("Cancel")}</button>
       </div>
     {/if}
 
     {#if form}
-      <form class="form-card conn-form" onsubmit={submit} aria-label={form === "feed" ? "Subscribe to a calendar" : form === "nextcloud" ? "Connect Nextcloud" : "Connect a CalDAV account"}>
+      <form class="form-card conn-form" onsubmit={submit} aria-label={form === "feed" ? t("Subscribe to a calendar") : form === "nextcloud" ? t("Connect Nextcloud") : t("Connect a CalDAV account")}>
         {#if form === "nextcloud"}
           <div class="field">
-            <label for="cal-url">Your Nextcloud's address</label>
+            <label for="cal-url">{t("Your Nextcloud's address")}</label>
             <input id="cal-url" class="input" bind:value={url} inputmode="url" autocapitalize="off" placeholder="https://cloud.example.com" required />
-            <small class="hint">You'll sign in there, and Nextcloud gives Drusite a password of its own, which you can revoke in Nextcloud's settings.</small>
+            <small class="hint">{t("You'll sign in there, and Nextcloud gives Drusite a password of its own, which you can revoke in Nextcloud's settings.")}</small>
           </div>
         {:else if form === "caldav"}
           <div class="field">
-            <label for="cal-url">Server address</label>
+            <label for="cal-url">{t("Server address")}</label>
             <input id="cal-url" class="input" bind:value={url} inputmode="url" autocapitalize="off" placeholder="https://caldav.example.com" required />
           </div>
           <div class="field">
-            <label for="cal-user">User name</label>
+            <label for="cal-user">{t("User name")}</label>
             <input id="cal-user" class="input" bind:value={username} autocapitalize="off" autocomplete="username" required />
           </div>
           <div class="field">
-            <label for="cal-pass">Password</label>
+            <label for="cal-pass">{t("Password")}</label>
             <input id="cal-pass" class="input" type="password" bind:value={password} autocomplete="current-password" required />
-            <small class="hint">An app password where the service has them (iCloud, Fastmail, Nextcloud).</small>
+            <small class="hint">{t("An app password where the service has them (iCloud, Fastmail, Nextcloud).")}</small>
           </div>
         {:else}
           <div class="field">
-            <label for="cal-url">Calendar address</label>
-            <input id="cal-url" class="input" bind:value={url} inputmode="url" autocapitalize="off" placeholder="webcal://… or https://….ics" required />
+            <label for="cal-url">{t("Calendar address")}</label>
+            <input id="cal-url" class="input" bind:value={url} inputmode="url" autocapitalize="off" placeholder={t("webcal://… or https://….ics")} required />
           </div>
           <div class="field">
-            <label for="conn-calendar-name">Name (optional)</label>
+            <label for="conn-calendar-name">{t("Name (optional)")}</label>
             <input id="conn-calendar-name" class="input" bind:value={feedName} maxlength="80" />
           </div>
         {/if}
         {#if problem}<p class="picker-problem" role="alert">{problem}</p>{/if}
         <div class="button-row form-actions">
-          <button type="button" class="btn ghost" onclick={() => (form = null)}>Cancel</button>
+          <button type="button" class="btn ghost" onclick={() => (form = null)}>{t("Cancel")}</button>
           <button class="btn primary" disabled={busy}>
-            {#if busy}<Icon name="loader-circle" size={14} class="spin" />{/if}{form === "feed" ? "Subscribe" : form === "nextcloud" ? "Sign in" : "Connect"}
+            {#if busy}<Icon name="loader-circle" size={14} class="spin" />{/if}{form === "feed" ? t("Subscribe") : form === "nextcloud" ? t("Sign in") : t("Connect")}
           </button>
         </div>
       </form>
@@ -245,9 +251,9 @@
   </div>
 
   {#if overview.accounts.length}
-    <div class="set-group" role="group" aria-label="Connected calendars">
-      <h3 class="set-title">Connected</h3>
-      <ul class="ai-cards" aria-label="Calendar connections">
+    <div class="set-group" role="group" aria-label={t("Connected calendars")}>
+      <h3 class="set-title">{t("Connected")}</h3>
+      <ul class="ai-cards" aria-label={t("Calendar connections")}>
         {#each overview.accounts as a (a.id)}
           <li class="ai-card conn-card" data-testid="calendar-account">
             <div class="ai-card-top">
@@ -257,7 +263,7 @@
             </div>
             {#if a.url}<p class="ai-card-meta">{a.url}</p>{/if}
             {#if a.problem}<p class="ai-card-meta conn-problem"><Icon name="circle-alert" size={13} />{a.problem}</p>{/if}
-            <ul class="conn-calendars" aria-label="Calendars of {a.name}">
+            <ul class="conn-calendars" aria-label={t("Calendars of {name}", { name: a.name })}>
               {#each a.calendars as c (c.id)}
                 <li class="conn-calendar">
                   <span class="upcoming-dot" style:--cal={c.color ?? "var(--accent)"} aria-hidden="true"></span>
@@ -268,9 +274,9 @@
             </ul>
             <div class="ai-card-actions">
               {#if a.kind !== "ics"}
-                <button class="btn small ghost" onclick={() => refresh(a)}><Icon name="refresh-cw" size={14} />Look for new calendars</button>
+                <button class="btn small ghost" onclick={() => refresh(a)}><Icon name="refresh-cw" size={14} />{t("Look for new calendars")}</button>
               {/if}
-              <button class="btn small ghost danger" onclick={() => disconnect(a)}>Disconnect</button>
+              <button class="btn small ghost danger" onclick={() => disconnect(a)}>{t("Disconnect")}</button>
             </div>
           </li>
         {/each}

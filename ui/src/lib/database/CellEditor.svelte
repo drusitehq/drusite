@@ -14,6 +14,7 @@
   import Switch from "../ui/Switch.svelte";
   import { endsBeforeStart, formOf, moveStart, setWithEnd, setWithTime, valueOf } from "./dates";
   import PeopleList from "./PeopleList.svelte";
+  import { t } from "../i18n/i18n";
   import { COLORS, cellOf, editText, parseTyped, shortId } from "./util";
 
   let {
@@ -154,11 +155,11 @@
       .then((r) => {
         targets = r.groups.flatMap((g) => g.rows).map((x) => ({ id: x.id, title: x.title }));
         // A row can sit in several groups (multi-select): list it once.
-        targets = targets.filter((t, i) => targets.findIndex((x) => x.id === t.id) === i);
+        targets = targets.filter((target, i) => targets.findIndex((x) => x.id === target.id) === i);
       })
       .catch(onerror);
   });
-  const shownTargets = $derived(targets.filter((t) => (t.title || "Untitled").toLowerCase().includes(query.trim().toLowerCase())));
+  const shownTargets = $derived(targets.filter((target) => (target.title || t("Untitled")).toLowerCase().includes(query.trim().toLowerCase())));
   async function toggleLink(id: PageId) {
     const next = linked.includes(id) ? linked.filter((x) => x !== id) : kind.type === "relation" && kind.single ? [id] : [...linked, id];
     await set(next.length ? { type: "relation", value: next } : null);
@@ -193,7 +194,7 @@
 
 <Popover
   {anchor}
-  label="Edit {prop.name}"
+  label={t("Edit {name}", { name: prop.name })}
   onclose={kind.type === "date" ? () => void saveDate().then(onclose) : onclose}
   width={kind.type === "relation" ? 320 : kind.type === "people" || (kind.type === "date" && form.withTime) ? 340 : 280}
 >
@@ -209,76 +210,76 @@
       onblur={commitText}
     />
   {:else if kind.type === "select" || kind.type === "multiSelect" || kind.type === "status"}
-    <input class="input cell-input" placeholder="Search for an option…" bind:value={query} onkeydown={optionKey} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
-    <div class="option-list" role="listbox" aria-label="Options" aria-multiselectable={kind.type === "multiSelect"}>
+    <input class="input cell-input" placeholder={t("Search for an option…")} bind:value={query} onkeydown={optionKey} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+    <div class="option-list" role="listbox" aria-label={t("Options")} aria-multiselectable={kind.type === "multiSelect"}>
       {#each shown as o (o.id)}
         <button class="option-row" role="option" aria-selected={picked.includes(o.id)} onclick={() => pick(o)}>
           <span class="chip tag-{o.color}">{o.name}</span>
-          {#if kind.type === "status" && o.group}<span class="option-group">{o.group === "toDo" ? "To-do" : o.group === "inProgress" ? "In progress" : "Complete"}</span>{/if}
+          {#if kind.type === "status" && o.group}<span class="option-group">{o.group === "toDo" ? t("To-do") : o.group === "inProgress" ? t("In progress") : t("Complete")}</span>{/if}
           {#if picked.includes(o.id)}<Icon name="check" size={14} />{/if}
         </button>
       {/each}
       {#if query.trim() && !exact}
-        <button class="option-row create" onclick={createOption}>Create <span class="chip tag-default">{query.trim()}</span></button>
+        <button class="option-row create" onclick={createOption}>{t("Create")} <span class="chip tag-default">{query.trim()}</span></button>
       {/if}
     </div>
   {:else if kind.type === "date"}
     <div class="date-form">
       <!-- One grid, so the end's date and time line up under the start's. -->
       <div class="date-fields" class:timed={form.withTime}>
-        <span class="date-label" aria-hidden="true">Start</span>
-        <input class="input" type="date" aria-label="Start date" value={form.startDay} oninput={(e) => (form = moveStart(form, { startDay: e.currentTarget.value }))} />
+        <span class="date-label" aria-hidden="true">{t("Start")}</span>
+        <input class="input" type="date" aria-label={t("Start date")} value={form.startDay} oninput={(e) => (form = moveStart(form, { startDay: e.currentTarget.value }))} />
         {#if form.withTime}
-          <input class="input" type="time" aria-label="Start time" value={form.startTime} oninput={(e) => (form = moveStart(form, { startTime: e.currentTarget.value }))} />
+          <input class="input" type="time" aria-label={t("Start time")} value={form.startTime} oninput={(e) => (form = moveStart(form, { startTime: e.currentTarget.value }))} />
         {/if}
         {#if form.withEnd}
-          <span class="date-label" aria-hidden="true">End</span>
-          <input class="input" type="date" aria-label="End date" min={form.startDay || undefined} aria-invalid={backwards} bind:value={form.endDay} />
+          <span class="date-label" aria-hidden="true">{t("End")}</span>
+          <input class="input" type="date" aria-label={t("End date")} min={form.startDay || undefined} aria-invalid={backwards} bind:value={form.endDay} />
           {#if form.withTime}
-            <input class="input" type="time" aria-label="End time" aria-invalid={backwards} bind:value={form.endTime} />
+            <input class="input" type="time" aria-label={t("End time")} aria-invalid={backwards} bind:value={form.endTime} />
           {/if}
         {/if}
       </div>
-      {#if backwards}<p class="date-error" role="alert"><Icon name="circle-alert" size={14} />The end is before the start.</p>{/if}
+      {#if backwards}<p class="date-error" role="alert"><Icon name="circle-alert" size={14} />{t("The end is before the start.")}</p>{/if}
       <div class="date-switches">
         <div class="date-switch">
-          <label for="{uid}-end">End date</label>
+          <label for="{uid}-end">{t("End date")}</label>
           <Switch id="{uid}-end" checked={form.withEnd} onchange={(on) => (form = setWithEnd(form, on))} />
         </div>
         <div class="date-switch">
-          <label for="{uid}-time">Include time</label>
+          <label for="{uid}-time">{t("Include time")}</label>
           <Switch id="{uid}-time" checked={form.withTime} onchange={(on) => (form = setWithTime(form, on))} />
         </div>
       </div>
       <div class="form-actions">
-        <button class="btn small ghost" onclick={() => void set(null).then(onclose)}>Clear</button>
-        <button class="btn small primary" disabled={backwards} onclick={() => void saveDate().then(onclose)}>Done</button>
+        <button class="btn small ghost" onclick={() => void set(null).then(onclose)}>{t("Clear")}</button>
+        <button class="btn small primary" disabled={backwards} onclick={() => void saveDate().then(onclose)}>{t("Done")}</button>
       </div>
     </div>
   {:else if kind.type === "people"}
     <PeopleList {client} database={schema.database} name={prop.name} {current} onset={(list) => void set(list.length ? { type: "people", value: list } : null)} />
   {:else if kind.type === "relation"}
-    <input class="input cell-input" placeholder="Search for a page…" bind:value={query} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
-    <div class="option-list" role="listbox" aria-label="Pages" aria-multiselectable={!kind.single}>
-      {#each shownTargets as t (t.id)}
-        <div class="option-row" role="option" aria-selected={linked.includes(t.id)}>
-          <button class="option-main" onclick={() => toggleLink(t.id)}><Icon name="file-text" size={14} /><span>{t.title || "Untitled"}</span></button>
-          {#if linked.includes(t.id)}<Icon name="check" size={14} />{/if}
-          {#if onopen}<button class="icon-btn" aria-label="Open {t.title || 'Untitled'}" onclick={() => (onclose(), onopen?.(t.id))}><Icon name="arrow-up-right" size={14} /></button>{/if}
+    <input class="input cell-input" placeholder={t("Search for a page…")} bind:value={query} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+    <div class="option-list" role="listbox" aria-label={t("Pages")} aria-multiselectable={!kind.single}>
+      {#each shownTargets as target (target.id)}
+        <div class="option-row" role="option" aria-selected={linked.includes(target.id)}>
+          <button class="option-main" onclick={() => toggleLink(target.id)}><Icon name="file-text" size={14} /><span>{target.title || t("Untitled")}</span></button>
+          {#if linked.includes(target.id)}<Icon name="check" size={14} />{/if}
+          {#if onopen}<button class="icon-btn" aria-label={t("Open {title}", { title: target.title || t("Untitled") })} onclick={() => (onclose(), onopen?.(target.id))}><Icon name="arrow-up-right" size={14} /></button>{/if}
         </div>
       {/each}
-      {#if query.trim()}<button class="option-row create" onclick={newLinkedRow}><Icon name="plus" size={14} />New page “{query.trim()}”</button>{/if}
+      {#if query.trim()}<button class="option-row create" onclick={newLinkedRow}><Icon name="plus" size={14} />{t("New page “{title}”", { title: query.trim() })}</button>{/if}
     </div>
   {:else if kind.type === "files"}
     {#each files as f, i (i)}
       <div class="option-row">
         <Icon name="paperclip" size={14} /><a class="cell-link" href={f.url ?? "#"} target="_blank" rel="noopener noreferrer">{f.name}</a>
-        <button class="icon-btn" aria-label="Remove {f.name}" onclick={() => removeFile(i)}><Icon name="x" size={14} /></button>
+        <button class="icon-btn" aria-label={t("Remove {name}", { name: f.name })} onclick={() => removeFile(i)}><Icon name="x" size={14} /></button>
       </div>
     {/each}
     <input
       class="input cell-input"
-      placeholder="Paste a link…"
+      placeholder={t("Paste a link…")}
       bind:value={fileUrl}
       onkeydown={(e) => {
         if (e.key === "Enter") {

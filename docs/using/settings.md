@@ -14,6 +14,7 @@ Settings belong to one of four places, and that decides who changes them and whe
 | Setting | Scope | Where |
 |---|---|---|
 | Theme, page outline on or off | This device | Settings → Appearance |
+| [Language](#language): the device's, or one you choose | This device | Settings → Language & region |
 | [Time zone](#time-zone): the device's, or one you choose | This device | Settings → Language & region |
 | Auto-closing Markdown and brackets | This device | Settings → Editor |
 | The Markdown folder | This device, per workspace | Settings → Markdown folder |
@@ -37,6 +38,20 @@ Settings belong to one of four places, and that decides who changes them and whe
 
 Your AI providers are never shared with the other people in a workspace, and their keys never
 leave your account (or, for a device's providers, the device).
+
+## Language
+
+Drusite speaks English, India's languages (हिन्दी Hindi, বাংলা Bengali, मराठी Marathi, తెలుగు
+Telugu, தமிழ் Tamil, ગુજરાતી Gujarati, ಕನ್ನಡ Kannada, മലയാളം Malayalam, ਪੰਜਾਬੀ Punjabi and ଓଡ଼ିଆ
+Odia), Español, Français, Deutsch, Português, 日本語 and 简体中文. It starts in your device's
+language when it has it, and English otherwise. To choose another, pick it under **Language** in
+Settings → Language & region; Drusite opens again in it. The choice is this device's: a phone and
+a laptop can differ.
+
+The language covers Drusite's menus, buttons, settings and messages, and how dates and numbers
+are written. What you write is yours and stays as you wrote it, and so do a journal entry's name
+("Tuesday, 8 December 2026"), the names Drusite gives the databases it makes, and messages that
+come from your server.
 
 ## Time zone
 

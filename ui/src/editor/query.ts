@@ -11,6 +11,7 @@ import type { CoreClient } from "../core/client";
 import type { Comparison, Condition, PageId, PageInfo, PageQuery, PropertyValue } from "../core/types";
 import { moodOf } from "../journal/mood";
 import { DEFAULT_QUERY, parseQuery } from "../journal/query";
+import { plural, t } from "../lib/i18n/i18n";
 import { type IconName, iconSvg } from "../lib/icons/icons";
 import { attrsOf } from "./convert";
 
@@ -37,15 +38,15 @@ export function defaultQueryJson(): string {
 }
 
 const COMPARISONS: [Comparison, string][] = [
-  ["equals", "is"],
-  ["notEquals", "is not"],
-  ["contains", "contains"],
+  ["equals", t("is")],
+  ["notEquals", t("is not")],
+  ["contains", t("contains")],
   ["greater", ">"],
   ["greaterOrEqual", "≥"],
   ["less", "<"],
   ["lessOrEqual", "≤"],
-  ["exists", "is set"],
-  ["missing", "is not set"],
+  ["exists", t("is set")],
+  ["missing", t("is not set")],
 ];
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -60,14 +61,39 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 function describe(q: PageQuery): string {
-  const parts: string[] = [q.kind === "journal" ? "Journal entries" : q.kind === "page" ? "Pages" : "All pages"];
-  for (const c of q.conditions) {
-    const cmp = COMPARISONS.find(([k]) => k === c.comparison)?.[1] ?? c.comparison;
-    parts.push(`${c.property} ${cmp}${c.value ? ` ${showValue(c.value)}` : ""}`);
-  }
-  if (q.sort) parts.push(`by ${q.sort.by}${q.sort.descending ? " (newest first)" : ""}`);
-  if (q.limit != null) parts.push(`first ${q.limit}`);
+  const parts: string[] = [q.kind === "journal" ? t("Journal entries") : q.kind === "page" ? t("Pages") : t("All pages")];
+  for (const c of q.conditions) parts.push(condition(c));
+  if (q.sort) parts.push(q.sort.descending ? t("by {property} (newest first)", { property: q.sort.by }) : t("by {property}", { property: q.sort.by }));
+  if (q.limit != null) parts.push(plural(q.limit, "first {n}", "first {n}"));
   return parts.join(" · ");
+}
+
+/** A condition as the summary reads it: "Mood ≥ 4". */
+function condition(c: Condition): string {
+  const v = c.value ? (c.value.type === "checkbox" ? (c.value.value ? t("yes") : t("no")) : showValue(c.value)) : "";
+  const p = { property: c.property, value: v };
+  switch (c.comparison) {
+    case "equals":
+      return t("{property} is {value}", p).trim();
+    case "notEquals":
+      return t("{property} is not {value}", p).trim();
+    case "contains":
+      return t("{property} contains {value}", p).trim();
+    case "greater":
+      return t("{property} > {value}", p).trim();
+    case "greaterOrEqual":
+      return t("{property} ≥ {value}", p).trim();
+    case "less":
+      return t("{property} < {value}", p).trim();
+    case "lessOrEqual":
+      return t("{property} ≤ {value}", p).trim();
+    case "exists":
+      return t("{property} is set", p);
+    case "missing":
+      return t("{property} is not set", p);
+    default:
+      return `${c.property} ${c.comparison as string}${v ? ` ${v}` : ""}`;
+  }
 }
 
 function showValue(v: PropertyValue): string {
@@ -97,7 +123,7 @@ export function queryView(node: Node, view: EditorView, getPos: () => number | u
   const contentDOM = el("div", { className: "block-text query-text" });
   const summaryText = el("span", { className: "query-summary-text" });
   const summary = el("span", { className: "query-summary" }, icon("list-filter"), summaryText);
-  const edit = el("button", { className: "btn small ghost query-edit", type: "button", textContent: "Edit filter" });
+  const edit = el("button", { className: "btn small ghost query-edit", type: "button", textContent: t("Edit filter") });
   const form = el("div", { className: "query-form", hidden: true });
   const list = el("ul", { className: "query-results" });
   const widget = el("div", { className: "query-widget", contentEditable: "false" }, el("div", { className: "query-head" }, summary, edit), form, list);
@@ -125,10 +151,10 @@ export function queryView(node: Node, view: EditorView, getPos: () => number | u
     if (mine !== seq) return;
     list.replaceChildren(
       ...(pages.length === 0
-        ? [el("li", { className: "query-empty", textContent: "No pages match." })]
+        ? [el("li", { className: "query-empty", textContent: t("No pages match.") })]
         : pages.map((p) => {
             const mood = moodOf(p);
-            const b = el("button", { type: "button" }, icon(p.kind === "journal" ? "calendar-days" : "file"), p.title || "Untitled");
+            const b = el("button", { type: "button" }, icon(p.kind === "journal" ? "calendar-days" : "file"), p.title || t("Untitled"));
             if (mood) {
               const m = icon(mood.icon);
               m.className = "query-mood";
@@ -144,18 +170,18 @@ export function queryView(node: Node, view: EditorView, getPos: () => number | u
   }
 
   function renderForm() {
-    const kind = el("select", { className: "select-native", ariaLabel: "Which pages" });
-    for (const [v, label] of [["", "All pages"], ["journal", "Journal entries"], ["page", "Other pages"]]) {
+    const kind = el("select", { className: "select-native", ariaLabel: t("Which pages") });
+    for (const [v, label] of [["", t("All pages")], ["journal", t("Journal entries")], ["page", t("Other pages")]]) {
       kind.append(el("option", { value: v!, textContent: label!, selected: (query.kind ?? "") === v }));
     }
     kind.addEventListener("change", () => save({ ...query, kind: kind.value === "" ? null : (kind.value as PageQuery["kind"]) }));
 
     const rows = query.conditions.map((c, i) => {
-      const prop = el("input", { className: "input", value: c.property, placeholder: "Property", ariaLabel: "Property" });
-      const cmp = el("select", { className: "select-native", ariaLabel: "Comparison" });
+      const prop = el("input", { className: "input", value: c.property, placeholder: t("Property"), ariaLabel: t("Property") });
+      const cmp = el("select", { className: "select-native", ariaLabel: t("Comparison") });
       for (const [k, label] of COMPARISONS) cmp.append(el("option", { value: k, textContent: label, selected: k === c.comparison }));
-      const val = el("input", { className: "input", value: c.value ? showValue(c.value) : "", placeholder: "Value", ariaLabel: "Value" });
-      const remove = el("button", { className: "icon-btn", type: "button", ariaLabel: "Remove condition", title: "Remove condition" }, icon("x", 14));
+      const val = el("input", { className: "input", value: c.value ? showValue(c.value) : "", placeholder: t("Value"), ariaLabel: t("Value") });
+      const remove = el("button", { className: "icon-btn", type: "button", ariaLabel: t("Remove condition"), title: t("Remove condition") }, icon("x", 14));
       const update = () => {
         const next: Condition = {
           property: prop.value.trim(),
@@ -170,12 +196,12 @@ export function queryView(node: Node, view: EditorView, getPos: () => number | u
       remove.addEventListener("click", () => save({ ...query, conditions: query.conditions.filter((_, j) => j !== i) }));
       return el("div", { className: "query-row" }, prop, cmp, val, remove);
     });
-    const add = el("button", { className: "btn small ghost", type: "button" }, icon("plus", 14), "Add a condition");
+    const add = el("button", { className: "btn small ghost", type: "button" }, icon("plus", 14), t("Add a condition"));
     add.addEventListener("click", () => save({ ...query, conditions: [...query.conditions, { property: "Mood", comparison: "greaterOrEqual", value: { type: "number", value: 4 } }] }));
 
-    const sortBy = el("input", { className: "input", value: query.sort?.by ?? "", placeholder: "Sort by (a property, or title)", ariaLabel: "Sort by" });
-    const desc = el("input", { className: "checkbox", type: "checkbox", checked: query.sort?.descending ?? false, ariaLabel: "Descending" });
-    const limit = el("input", { className: "input", type: "number", min: "1", value: query.limit == null ? "" : String(query.limit), placeholder: "No limit", ariaLabel: "Limit" });
+    const sortBy = el("input", { className: "input", value: query.sort?.by ?? "", placeholder: t("Sort by (a property, or title)"), ariaLabel: t("Sort by") });
+    const desc = el("input", { className: "checkbox", type: "checkbox", checked: query.sort?.descending ?? false, ariaLabel: t("Descending") });
+    const limit = el("input", { className: "input", type: "number", min: "1", value: query.limit == null ? "" : String(query.limit), placeholder: t("No limit"), ariaLabel: t("Limit") });
     const sortChange = () =>
       save({ ...query, sort: sortBy.value.trim() === "" ? null : { by: sortBy.value.trim(), descending: desc.checked } });
     sortBy.addEventListener("change", sortChange);
@@ -189,13 +215,13 @@ export function queryView(node: Node, view: EditorView, getPos: () => number | u
       el("div", { className: "query-row" }, kind),
       ...rows,
       el("div", { className: "query-row" }, add),
-      el("div", { className: "query-row" }, sortBy, el("label", {}, desc, " Descending"), limit),
+      el("div", { className: "query-row" }, sortBy, el("label", {}, desc, ` ${t("Descending")}`), limit),
     );
   }
 
   edit.addEventListener("click", () => {
     form.hidden = !form.hidden;
-    edit.textContent = form.hidden ? "Edit filter" : "Done";
+    edit.textContent = form.hidden ? t("Edit filter") : t("Done");
     if (!form.hidden) renderForm();
   });
 

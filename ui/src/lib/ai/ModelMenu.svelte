@@ -8,6 +8,7 @@
 <script lang="ts">
   import { tick } from "svelte";
 
+  import { t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import { dismissable, placeBelow, portal, type Place } from "../ui/floating";
   import { type CatalogGroup, PLACE_LABEL } from "./catalog";
@@ -23,7 +24,7 @@
     onmanage,
     label,
     boxed = false,
-    empty = "No models yet.",
+    empty = t("No models yet."),
   }: {
     groups: CatalogGroup[];
     /** The model in use, as `place:provider/model`. */
@@ -65,7 +66,7 @@
   });
   const flat = $derived(shown.flatMap((g) => g.models));
   const current = $derived(groups.flatMap((g) => g.models).find((m) => m.ref === value));
-  const title = $derived(current?.name ?? valueName ?? (total === 0 ? "No model" : "Choose a model"));
+  const title = $derived(current?.name ?? valueName ?? (total === 0 ? t("No model") : t("Choose a model")));
 
   async function show() {
     open = true;
@@ -161,8 +162,8 @@
           bind:this={search}
           bind:value={query}
           type="text"
-          placeholder="Search models"
-          aria-label="Search models"
+          placeholder={t("Search models")}
+          aria-label={t("Search models")}
           aria-controls={uid}
           aria-activedescendant={flat[active] ? `${uid}-${active}` : undefined}
           autocomplete="off"
@@ -201,24 +202,24 @@
               onkeydown={() => {}}
             >
               <span class="menu-item-label">{m.name}</span>
-              {#if m.ref === defaultRef}<span class="model-menu-default">Default</span>{/if}
+              {#if m.ref === defaultRef}<span class="model-menu-default">{t("Default")}</span>{/if}
               {#if m.ref === value}<span class="menu-item-check"><Icon name="check" size={14} /></span>{/if}
             </div>
           {/each}
         </div>
       {:else}
-        <p class="model-menu-empty">{query ? "No model matches." : empty}</p>
+        <p class="model-menu-empty">{query ? t("No model matches.") : empty}</p>
       {/each}
     </div>
     {#if onmakedefault || onmanage}
       <div class="model-menu-foot">
         {#if onmakedefault && flat[active] && flat[active]!.ref !== defaultRef}
           <button type="button" class="btn ghost small" onclick={() => { const m = flat[active]; if (m) { onmakedefault(m.ref); hide(); } }}>
-            Make “{flat[active]!.name}” the default
+            {t("Make “{name}” the default", { name: flat[active]!.name })}
           </button>
         {/if}
         {#if onmanage}
-          <button type="button" class="btn ghost small" onclick={() => { hide(false); onmanage(); }}>Manage models…</button>
+          <button type="button" class="btn ghost small" onclick={() => { hide(false); onmanage(); }}>{t("Manage models…")}</button>
         {/if}
       </div>
     {/if}

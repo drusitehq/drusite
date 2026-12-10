@@ -11,6 +11,7 @@
   import type { CoreClient, NativeShell, ShellAction } from "../../core/client";
   import { openWebLink } from "../../editor/links";
   import { type CalEvent, feed, over, when } from "../calendar/feed.svelte";
+  import { t } from "../i18n/i18n";
   import ApprovalDialog from "../security/ApprovalDialog.svelte";
   import Asking from "../security/Asking.svelte";
   import { deviceLabel, requests } from "../security/requests.svelte";
@@ -111,7 +112,7 @@
     const meetings = feed.events
       .filter((e) => !over(e, now) && !e.allDay)
       .slice(0, 5)
-      .map((e) => ({ id: e.id, title: e.title || "Meeting", when: when(e, now), link: !!e.meetingUrl, data: JSON.stringify(e) }));
+      .map((e) => ({ id: e.id, title: e.title || t("Meeting"), when: when(e, now), link: !!e.meetingUrl, data: JSON.stringify(e) }));
     const approvals = requests.waiting.map((r) => ({ id: r.id, name: deviceLabel(r) }));
     onbadge(approvals.length);
     void shell.status({ meetings, approvals }).catch(() => {});

@@ -5,6 +5,7 @@
 
   import type { CoreClient } from "../../core/client";
   import type { PageId, PageInfo, Shape, ShapeId } from "../../core/types";
+  import { t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import Preview from "./Preview.svelte";
 
@@ -91,20 +92,20 @@
 
 <div class="block-canvas-inner" style:height="{h}px">
   {#if !info || failed}
-    <div class="canvas-no-access"><span><Icon name="lock" size={14} /> You don't have access to this page</span></div>
+    <div class="canvas-no-access"><span><Icon name="lock" size={14} /> {t("You don't have access to this page")}</span></div>
   {:else}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div style:height="100%" onclick={() => onopen(canvas)}>
-      <Preview {shapes} {frame} {pages} label={`Canvas: ${info.title || "Untitled"}`} />
+      <Preview {shapes} {frame} {pages} label={t("Canvas: {title}", { title: info.title || t("Untitled") })} />
     </div>
     <div class="canvas-preview-bar">
       {#if frames.length}
-        <select class="select small" aria-label="Show" value={frame ?? ""} onchange={(e) => onframe((e.currentTarget.value || null) as ShapeId | null)}>
-          <option value="">Whole canvas</option>
-          {#each frames as f (f.id)}<option value={f.id}>{f.name || "Frame"}</option>{/each}
+        <select class="select small" aria-label={t("Show")} value={frame ?? ""} onchange={(e) => onframe((e.currentTarget.value || null) as ShapeId | null)}>
+          <option value="">{t("Whole canvas")}</option>
+          {#each frames as f (f.id)}<option value={f.id}>{f.name || t("Frame")}</option>{/each}
         </select>
       {/if}
-      <button type="button" class="btn small" onclick={() => onopen(canvas)}><Icon name="maximize-2" size={14} /> Open</button>
+      <button type="button" class="btn small" onclick={() => onopen(canvas)}><Icon name="maximize-2" size={14} /> {t("Open")}</button>
     </div>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="block-canvas-resize" onpointerdown={resizeStart}></div>

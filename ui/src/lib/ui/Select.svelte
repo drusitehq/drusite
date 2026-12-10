@@ -8,6 +8,7 @@
 <script lang="ts" generics="T extends string | number">
   import { tick } from "svelte";
 
+  import { t } from "../i18n/i18n";
   import Icon from "./Icon.svelte";
   import { dismissable, placeBelow, portal, type Place } from "./floating";
 
@@ -202,7 +203,7 @@
       {#each shown as o, i (o.value)}
         {@render option(o, i)}
       {:else}
-        <p class="select-empty">Nothing matches.</p>
+        <p class="select-empty">{t("Nothing matches.")}</p>
       {/each}
     </div>
   </div>

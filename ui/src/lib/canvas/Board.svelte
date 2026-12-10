@@ -13,10 +13,11 @@
   import Icon from "./CanvasIcon.svelte";
   import PageIcon from "../page/PageIcon.svelte";
   import Menu, { type MenuItem } from "../ui/Menu.svelte";
+  import { locale, plural, t } from "../i18n/i18n";
   import type { IconName } from "../icons/icons";
   import type { CanvasIconName } from "./icons";
   import type { CanvasDoc } from "./doc.svelte";
-  import { COLORS, type ColorName, NOTE_DEFAULT, type Paint, draw, noteFill, outlineBox, readPaint } from "./draw";
+  import { COLORS, COLOR_NAMES, type ColorName, NOTE_DEFAULT, type Paint, draw, noteFill, outlineBox, readPaint } from "./draw";
   import {
     type Camera,
     type Point,
@@ -122,6 +123,8 @@
   const frames = $derived(shapes.filter((s) => s.kind === "frame"));
   const effectiveTool = $derived<Tool>(spaceHeld ? "hand" : tool);
   const pageTitle = (id: PageId) => pages.find((p) => p.id === id)?.title ?? null;
+  /** A new frame's name: the `n`th on the board. */
+  const frameName = (n: number) => t("Frame {n}", { n });
 
   /** What's on screen (plus a screen's margin), for drawing and for the text layer. */
   const shown = $derived.by(() => {
@@ -368,7 +371,7 @@
     if (kind === "note") s.style.color = noteColor;
     else if (kind !== "frame" && kind !== "text") s.style.color = color;
     else if (kind === "text" && color !== "default") s.style.color = color;
-    if (kind === "frame") s.name = `Frame ${frames.length + 1}`;
+    if (kind === "frame") s.name = frameName(frames.length + 1);
     drag = { kind: "create", shape: s, from: w };
   }
 
@@ -620,7 +623,7 @@
         }
         if (out.length) doc.change(out, [], false);
         doc.end();
-        announce(`Moved ${d.start.size} item${d.start.size === 1 ? "" : "s"}`);
+        announce(plural(d.start.size, "Moved {n} item", "Moved {n} items"));
         break;
       }
       case "resize":
@@ -680,7 +683,7 @@
       }
       case "pan":
       case "marquee":
-        if (selected.size) announce(`${selected.size} selected`);
+        if (selected.size) announce(plural(selected.size, "{n} selected", "{n} selected"));
         break;
     }
   }
@@ -840,7 +843,7 @@
   }
 
   async function renameFrame(f: Shape) {
-    const name = window.prompt("Frame name", f.name ?? "");
+    const name = window.prompt(t("Frame name"), f.name ?? "");
     if (name === null) return;
     doc.commit([{ ...f, name: name.trim() || null }]);
   }
@@ -997,7 +1000,7 @@
     // A frame takes what's in it.
     for (const s of shapes) if (s.frame && ids.has(s.frame)) ids.add(s.id);
     doc.commit([], [...ids]);
-    announce(`Deleted ${ids.size} item${ids.size === 1 ? "" : "s"}`);
+    announce(plural(ids.size, "Deleted {n} item", "Deleted {n} items"));
     selected = new Set();
   }
 
@@ -1268,22 +1271,22 @@
   // ---- Toolbar ----
 
   const TOOLS: { tool: Tool; icon: IconName | CanvasIconName; label: string; key: string; phone?: boolean }[] = [
-    { tool: "select", icon: "mouse-pointer-2", label: "Select", key: "V", phone: true },
-    { tool: "hand", icon: "hand", label: "Hand", key: "H", phone: true },
-    { tool: "note", icon: "sticky-note", label: "Sticky note", key: "N", phone: true },
-    { tool: "text", icon: "type", label: "Text", key: "T" },
-    { tool: "rect", icon: "square", label: "Rectangle", key: "R", phone: true },
-    { tool: "ellipse", icon: "circle", label: "Ellipse", key: "O" },
-    { tool: "diamond", icon: "diamond", label: "Diamond", key: "D" },
-    { tool: "triangle", icon: "triangle", label: "Triangle", key: "" },
-    { tool: "connector", icon: "spline", label: "Connector", key: "A" },
-    { tool: "line", icon: "move-up-right", label: "Line", key: "L" },
-    { tool: "pen", icon: "pen-line", label: "Pen", key: "P", phone: true },
-    { tool: "highlighter", icon: "highlighter", label: "Highlighter", key: "⇧P" },
-    { tool: "eraser", icon: "eraser", label: "Eraser", key: "E" },
-    { tool: "frame", icon: "frame", label: "Frame", key: "F" },
-    { tool: "page", icon: "file-text", label: "Page", key: "" },
-    { tool: "image", icon: "image", label: "Image", key: "" },
+    { tool: "select", icon: "mouse-pointer-2", label: t("Select"), key: "V", phone: true },
+    { tool: "hand", icon: "hand", label: t("Hand"), key: "H", phone: true },
+    { tool: "note", icon: "sticky-note", label: t("Sticky note"), key: "N", phone: true },
+    { tool: "text", icon: "type", label: t("Text"), key: "T" },
+    { tool: "rect", icon: "square", label: t("Rectangle"), key: "R", phone: true },
+    { tool: "ellipse", icon: "circle", label: t("Ellipse"), key: "O" },
+    { tool: "diamond", icon: "diamond", label: t("Diamond"), key: "D" },
+    { tool: "triangle", icon: "triangle", label: t("Triangle"), key: "" },
+    { tool: "connector", icon: "spline", label: t("Connector"), key: "A" },
+    { tool: "line", icon: "move-up-right", label: t("Line"), key: "L" },
+    { tool: "pen", icon: "pen-line", label: t("Pen"), key: "P", phone: true },
+    { tool: "highlighter", icon: "highlighter", label: t("Highlighter"), key: "⇧P" },
+    { tool: "eraser", icon: "eraser", label: t("Eraser"), key: "E" },
+    { tool: "frame", icon: "frame", label: t("Frame"), key: "F" },
+    { tool: "page", icon: "file-text", label: t("Page"), key: "" },
+    { tool: "image", icon: "image", label: t("Image"), key: "" },
   ];
   const mainTools = $derived(phone ? TOOLS.filter((t) => t.phone) : TOOLS);
   const moreTools = $derived(phone ? TOOLS.filter((t) => !t.phone) : []);
@@ -1303,11 +1306,11 @@
 
   function boardMenu(): MenuItem[] {
     return [
-      { label: "Zoom to fit", icon: "maximize-2", hint: "⇧1", run: zoomToFit },
-      { label: "Frames", icon: "table-of-contents", run: () => (framesOpen = true) },
-      { label: penDraws ? "Fingers draw too" : "Fingers pan, pen draws", icon: "square-pen", run: () => togglePen() },
-      { label: "Export as SVG", icon: "download", group: true, run: () => void exportAs("svg") },
-      { label: "Export as PNG", icon: "download", run: () => void exportAs("png") },
+      { label: t("Zoom to fit"), icon: "maximize-2", hint: "⇧1", run: zoomToFit },
+      { label: t("Frames"), icon: "table-of-contents", run: () => (framesOpen = true) },
+      { label: penDraws ? t("Fingers draw too") : t("Fingers pan, pen draws"), icon: "square-pen", run: () => togglePen() },
+      { label: t("Export as SVG"), icon: "download", group: true, run: () => void exportAs("svg") },
+      { label: t("Export as PNG"), icon: "download", run: () => void exportAs("png") },
     ];
   }
 
@@ -1320,13 +1323,13 @@
     const sel = selectedShapes();
     const locked = sel.length > 0 && sel.every((s) => s.locked);
     return [
-      { label: "Bring to front", icon: "arrow-up", hint: "⌘]", run: () => restack("front") },
-      { label: "Send to back", icon: "arrow-down-wide-narrow", hint: "⌘[", run: () => restack("back") },
-      ...(sel.length > 1 ? [{ label: sel.every((s) => s.group && s.group === sel[0]!.group) ? "Ungroup" : "Group", icon: "layout-grid", run: group } as MenuItem] : []),
-      { label: locked ? "Unlock" : "Lock", icon: "lock", run: lock },
-      { label: "Duplicate", icon: "copy", hint: "⌘D", run: duplicate },
-      { label: "Export selection as PNG", icon: "download", run: () => void exportAs("png", true) },
-      { label: "Delete", icon: "trash-2", danger: true, group: true, run: remove },
+      { label: t("Bring to front"), icon: "arrow-up", hint: "⌘]", run: () => restack("front") },
+      { label: t("Send to back"), icon: "arrow-down-wide-narrow", hint: "⌘[", run: () => restack("back") },
+      ...(sel.length > 1 ? [{ label: sel.every((s) => s.group && s.group === sel[0]!.group) ? t("Ungroup") : t("Group"), icon: "layout-grid", run: group } as MenuItem] : []),
+      { label: locked ? t("Unlock") : t("Lock"), icon: "lock", run: lock },
+      { label: t("Duplicate"), icon: "copy", hint: "⌘D", run: duplicate },
+      { label: t("Export selection as PNG"), icon: "download", run: () => void exportAs("png", true) },
+      { label: t("Delete"), icon: "trash-2", danger: true, group: true, run: remove },
     ];
   }
 
@@ -1338,7 +1341,7 @@
     paint ??= readPaint(host);
     const svg = toSvg(list, all(), paint, images);
     if (!svg) return;
-    const name = `${title || "Canvas"}.${kind}`;
+    const name = `${title || t("Canvas")}.${kind}`;
     if (kind === "svg") return download(new Blob([svg.text], { type: "image/svg+xml" }), name);
     const img = new Image();
     img.src = URL.createObjectURL(new Blob([svg.text], { type: "image/svg+xml" }));
@@ -1384,7 +1387,7 @@
   const cursor = $derived(
     effectiveTool === "hand" ? ((drag as Drag | null)?.kind === "pan" ? "grabbing" : "grab") : effectiveTool === "select" ? (hover ? "move" : "default") : "crosshair",
   );
-  const zoomLabel = $derived(`${Math.round(camera.zoom * 100)}%`);
+  const zoomLabel = $derived((Math.round(camera.zoom * 100) / 100).toLocaleString(locale(), { style: "percent" }));
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -1393,7 +1396,7 @@
   class:phone
   bind:this={host}
   role="region"
-  aria-label={title || "Canvas"}
+  aria-label={title || t("Canvas")}
   aria-roledescription="canvas"
   tabindex="0"
   style:cursor
@@ -1433,15 +1436,15 @@
     {#each texts as s (s.id)}
       {@const b = textBox(s)}
       {#if s.kind === "page"}
-        {@const t = s.page ? pageTitle(s.page) : null}
+        {@const name = s.page ? pageTitle(s.page) : null}
         <div class="canvas-card" style:left="{b.x}px" style:top="{b.y}px" style:width="{b.w}px" style:height="{b.h}px">
-          {#if t !== null}
-            <div class="canvas-card-title"><PageIcon icon={pages.find((p) => p.id === s.page)?.icon} size={16} /> {t || "Untitled"}</div>
+          {#if name !== null}
+            <div class="canvas-card-title"><PageIcon icon={pages.find((p) => p.id === s.page)?.icon} size={16} /> {name || t("Untitled")}</div>
             {#if camera.zoom >= 0.4}
               {#each excerpts[s.page!] ?? [] as line, i (i)}<p>{line}</p>{/each}
             {/if}
           {:else}
-            <div class="canvas-card-title muted"><Icon name="lock" size={16} /> No access</div>
+            <div class="canvas-card-title muted"><Icon name="lock" size={16} /> {t("No access")}</div>
           {/if}
         </div>
       {:else if editing !== s.id}
@@ -1475,7 +1478,7 @@
         style:background={s.kind === "note" && paint ? noteFill(s, paint) : undefined}
         style:transform={s.rot && s.kind !== "connector" ? `rotate(${s.rot}rad)` : undefined}
         value={s.text ?? ""}
-        aria-label="Text"
+        aria-label={t("Text")}
         oninput={typed}
         onkeydown={editorKey}
         onblur={finishEditing}
@@ -1489,9 +1492,9 @@
   {/each}
 
   <!-- For screen readers: the board as a list, in reading order. -->
-  <ul class="visually-hidden" aria-label="Items on this canvas">
+  <ul class="visually-hidden" aria-label={t("Items on this canvas")}>
     {#each readingOrder(shapes, all()) as s (s.id)}
-      <li>{describe(s, all(), pageTitle)}{selected.has(s.id) ? " (selected)" : ""}</li>
+      <li>{selected.has(s.id) ? t("{item} (selected)", { item: describe(s, all(), pageTitle) }) : describe(s, all(), pageTitle)}</li>
     {/each}
   </ul>
   <div class="visually-hidden" role="status" aria-live="polite">{live}</div>
@@ -1500,7 +1503,7 @@
 <input bind:this={filePicker} type="file" accept="image/*" multiple hidden onchange={picked} />
 
 {#if !readOnly}
-  <div class="canvas-toolbar" role="toolbar" aria-label="Canvas tools" class:phone>
+  <div class="canvas-toolbar" role="toolbar" aria-label={t("Canvas tools")} class:phone>
     {#each mainTools as t (t.tool)}
       <button
         type="button"
@@ -1513,30 +1516,30 @@
       >
     {/each}
     {#if moreTools.length}
-      <button type="button" class="canvas-tool" aria-label="More tools" onclick={(e) => (moreAt = e.currentTarget)}><Icon name="plus" size={20} /></button>
+      <button type="button" class="canvas-tool" aria-label={t("More tools")} onclick={(e) => (moreAt = e.currentTarget)}><Icon name="plus" size={20} /></button>
     {/if}
   </div>
 {/if}
 
 <div class="canvas-zoom" class:phone>
   {#if !readOnly}
-    <button type="button" class="canvas-tool" aria-label="Undo" title="Undo (⌘Z)" disabled={!doc.canUndo} onclick={() => (selected = new Set(doc.undo()))}><Icon name="undo-2" /></button>
-    <button type="button" class="canvas-tool" aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!doc.canRedo} onclick={() => (selected = new Set(doc.redo()))}><Icon name="redo-2" /></button>
+    <button type="button" class="canvas-tool" aria-label={t("Undo")} title={t("Undo (⌘Z)")} disabled={!doc.canUndo} onclick={() => (selected = new Set(doc.undo()))}><Icon name="undo-2" /></button>
+    <button type="button" class="canvas-tool" aria-label={t("Redo")} title={t("Redo (⇧⌘Z)")} disabled={!doc.canRedo} onclick={() => (selected = new Set(doc.redo()))}><Icon name="redo-2" /></button>
   {/if}
-  <button type="button" class="canvas-tool" aria-label="Zoom out" onclick={() => zoomBy(0.8)}><Icon name="zoom-out" /></button>
-  <button type="button" class="canvas-zoom-level" aria-label="Zoom to 100%" onclick={() => (camera = zoomAt(camera, 1, { x: width / 2, y: height / 2 }))}>{zoomLabel}</button>
-  <button type="button" class="canvas-tool" aria-label="Zoom in" onclick={() => zoomBy(1.25)}><Icon name="zoom-in" /></button>
-  <button type="button" class="canvas-tool" aria-label="Canvas options" onclick={(e) => (menuAt = e.currentTarget)}><Icon name="ellipsis" /></button>
+  <button type="button" class="canvas-tool" aria-label={t("Zoom out")} onclick={() => zoomBy(0.8)}><Icon name="zoom-out" /></button>
+  <button type="button" class="canvas-zoom-level" aria-label={t("Zoom to 100%")} onclick={() => (camera = zoomAt(camera, 1, { x: width / 2, y: height / 2 }))}>{zoomLabel}</button>
+  <button type="button" class="canvas-tool" aria-label={t("Zoom in")} onclick={() => zoomBy(1.25)}><Icon name="zoom-in" /></button>
+  <button type="button" class="canvas-tool" aria-label={t("Canvas options")} onclick={(e) => (menuAt = e.currentTarget)}><Icon name="ellipsis" /></button>
 </div>
 
 {#if styleBarAt}
-  <div class="canvas-style" class:above={styleBarAt.above} role="toolbar" aria-label="Style" style:left="{styleBarAt.x}px" style:top="{styleBarAt.y}px" class:phone>
+  <div class="canvas-style" class:above={styleBarAt.above} role="toolbar" aria-label={t("Style")} style:left="{styleBarAt.x}px" style:top="{styleBarAt.y}px" class:phone>
     <div class="canvas-colors">
       {#each COLORS as c (c)}
         <button
           type="button"
           class="canvas-color"
-          aria-label={c === "default" ? "Default colour" : c}
+          aria-label={COLOR_NAMES[c]}
           style:--swatch={selKinds.has("note") && selKinds.size === 1 ? `var(--tag-${c})` : `var(--ink-${c})`}
           onclick={() => pickColor(c)}
         ></button>
@@ -1544,81 +1547,81 @@
     </div>
     {#if anyGeom}
       <span class="canvas-sep"></span>
-      {#each [["none", "Outline"], ["light", "Light fill"], ["solid", "Solid fill"]] as [f, label] (f)}
+      {#each [["none", t("Outline")], ["light", t("Light fill")], ["solid", t("Solid fill")]] as [f, label] (f)}
         <button type="button" class="canvas-tool small" aria-label={label} title={label} onclick={() => setStyle({ fill: f })}><span class="fill-{f}"></span></button>
       {/each}
     {/if}
     {#if anyLine}
       <span class="canvas-sep"></span>
-      {#each [[1, "Thin"], [2, "Medium"], [4, "Thick"]] as [w, label] (w)}
+      {#each [[1, t("Thin")], [2, t("Medium")], [4, t("Thick")]] as [w, label] (w)}
         <button type="button" class="canvas-tool small" aria-label={String(label)} title={String(label)} onclick={() => setStyle({ width: Number(w) })}
           ><span class="stroke" style:height="{w}px"></span></button
         >
       {/each}
-      <button type="button" class="canvas-tool small" aria-label="Dashed" title="Dashed" onclick={() => setStyle({ dash: selectedShapes()[0]?.style.dash === "dashed" ? null : "dashed" })}
+      <button type="button" class="canvas-tool small" aria-label={t("Dashed")} title={t("Dashed")} onclick={() => setStyle({ dash: selectedShapes()[0]?.style.dash === "dashed" ? null : "dashed" })}
         ><span class="stroke dashed"></span></button
       >
     {/if}
     {#if anyText}
       <span class="canvas-sep"></span>
       {#each ["s", "m", "l", "xl"] as f (f)}
-        <button type="button" class="canvas-tool small text-size" aria-label="Text size {f.toUpperCase()}" onclick={() => setStyle({ font: f })}>{f.toUpperCase()}</button>
+        <button type="button" class="canvas-tool small text-size" aria-label={t("Text size {size}", { size: f.toUpperCase() })} onclick={() => setStyle({ font: f })}>{f.toUpperCase()}</button>
       {/each}
     {/if}
     {#if anyConnector}
       <span class="canvas-sep"></span>
-      <button type="button" class="canvas-tool small" aria-label="Straight" title="Straight" onclick={() => setStyle({ route: null })}><Icon name="move-up-right" size={14} /></button>
-      <button type="button" class="canvas-tool small" aria-label="Elbow" title="Elbow" onclick={() => setStyle({ route: "elbow" })}><Icon name="spline" size={14} /></button>
-      <button type="button" class="canvas-tool small" aria-label="Arrow at the start" title="Arrow at the start" onclick={() => setStyle({ arrowStart: selectedShapes()[0]?.style.arrowStart === "arrow" ? null : "arrow" })}
+      <button type="button" class="canvas-tool small" aria-label={t("Straight")} title={t("Straight")} onclick={() => setStyle({ route: null })}><Icon name="move-up-right" size={14} /></button>
+      <button type="button" class="canvas-tool small" aria-label={t("Elbow")} title={t("Elbow")} onclick={() => setStyle({ route: "elbow" })}><Icon name="spline" size={14} /></button>
+      <button type="button" class="canvas-tool small" aria-label={t("Arrow at the start")} title={t("Arrow at the start")} onclick={() => setStyle({ arrowStart: selectedShapes()[0]?.style.arrowStart === "arrow" ? null : "arrow" })}
         ><Icon name="arrow-left" size={14} /></button
       >
-      <button type="button" class="canvas-tool small" aria-label="Arrow at the end" title="Arrow at the end" onclick={() => setStyle({ arrowEnd: selectedShapes()[0]?.style.arrowEnd === "none" ? "arrow" : "none" })}
+      <button type="button" class="canvas-tool small" aria-label={t("Arrow at the end")} title={t("Arrow at the end")} onclick={() => setStyle({ arrowEnd: selectedShapes()[0]?.style.arrowEnd === "none" ? "arrow" : "none" })}
         ><Icon name="arrow-right" size={14} /></button
       >
     {/if}
     <span class="canvas-sep"></span>
-    <button type="button" class="canvas-tool small" aria-label="More" onclick={(e) => (shapeMenu = { anchor: e.currentTarget })}><Icon name="ellipsis" size={14} /></button>
+    <button type="button" class="canvas-tool small" aria-label={t("More")} onclick={(e) => (shapeMenu = { anchor: e.currentTarget })}><Icon name="ellipsis" size={14} /></button>
   </div>
 {/if}
 
 {#if menuAt}
-  <Menu anchor={menuAt} items={boardMenu()} label="Canvas options" onclose={() => (menuAt = null)} />
+  <Menu anchor={menuAt} items={boardMenu()} label={t("Canvas options")} onclose={() => (menuAt = null)} />
 {/if}
 {#if moreAt}
   <Menu
     anchor={moreAt}
     items={moreTools.map((t) => ({ label: t.label, run: () => choose(t.tool) }))}
-    label="More tools"
+    label={t("More tools")}
     onclose={() => (moreAt = null)}
   />
 {/if}
 {#if shapeMenu}
-  <Menu anchor={shapeMenu.anchor} items={shapeItems()} label="Shape options" onclose={() => (shapeMenu = null)} />
+  <Menu anchor={shapeMenu.anchor} items={shapeItems()} label={t("Shape options")} onclose={() => (shapeMenu = null)} />
 {/if}
 
 {#if framesOpen}
-  <div class="canvas-panel" role="dialog" aria-label="Frames">
+  <div class="canvas-panel" role="dialog" aria-label={t("Frames")}>
     <div class="canvas-panel-head">
-      <span>Frames</span>
-      <button type="button" class="canvas-tool small" aria-label="Close" onclick={() => (framesOpen = false)}><Icon name="x" size={14} /></button>
+      <span>{t("Frames")}</span>
+      <button type="button" class="canvas-tool small" aria-label={t("Close")} onclick={() => (framesOpen = false)}><Icon name="x" size={14} /></button>
     </div>
     {#each readingOrder(frames, all()) as f (f.id)}
-      <button type="button" class="canvas-panel-row" onclick={() => zoomTo(f)}><Icon name="frame" size={14} /> {f.name || "Frame"}</button>
+      <button type="button" class="canvas-panel-row" onclick={() => zoomTo(f)}><Icon name="frame" size={14} /> {f.name || t("Frame")}</button>
     {:else}
-      <p class="canvas-panel-empty">No frames yet. Draw one with the Frame tool (F).</p>
+      <p class="canvas-panel-empty">{t("No frames yet. Draw one with the Frame tool (F).")}</p>
     {/each}
   </div>
 {/if}
 
 {#if picking}
-  <div class="canvas-panel picker" role="dialog" aria-label="Put a page on the canvas">
+  <div class="canvas-panel picker" role="dialog" aria-label={t("Put a page on the canvas")}>
     <div class="canvas-panel-head">
-      <span>Put a page on the canvas</span>
-      <button type="button" class="canvas-tool small" aria-label="Close" onclick={() => ((picking = false), (tool = "select"))}><Icon name="x" size={14} /></button>
+      <span>{t("Put a page on the canvas")}</span>
+      <button type="button" class="canvas-tool small" aria-label={t("Close")} onclick={() => ((picking = false), (tool = "select"))}><Icon name="x" size={14} /></button>
     </div>
     <!-- svelte-ignore a11y_autofocus -->
-    <input class="input" placeholder="Search pages" bind:value={pickQuery} autofocus autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
-    <button type="button" class="canvas-panel-row" onclick={newPageCard}><Icon name="plus" size={14} /> New page</button>
+    <input class="input" placeholder={t("Search pages")} bind:value={pickQuery} autofocus autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+    <button type="button" class="canvas-panel-row" onclick={newPageCard}><Icon name="plus" size={14} /> {t("New page")}</button>
     {#each pickable as p (p.id)}
       <button
         type="button"
@@ -1627,7 +1630,7 @@
           picking = false;
           addPageCard(p.id, pickAt ?? toWorld(camera, { x: width / 2, y: height / 2 }));
           pickAt = null;
-        }}><PageIcon icon={p.icon} kind={p.kind} size={14} /> {p.title || "Untitled"}</button
+        }}><PageIcon icon={p.icon} kind={p.kind} size={14} /> {p.title || t("Untitled")}</button
       >
     {/each}
   </div>

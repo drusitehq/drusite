@@ -9,6 +9,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
+  import { t } from "../i18n/i18n";
+
   let {
     label,
     width,
@@ -68,12 +70,12 @@
     class="right-panel-resize"
     role="separator"
     aria-orientation="vertical"
-    aria-label="Resize {label}"
+    aria-label={t("Resize {label}", { label })}
     aria-valuemin={min}
     aria-valuemax={max}
     aria-valuenow={shown}
     tabindex="0"
-    title="Drag to resize"
+    title={t("Drag to resize")}
     onpointerdown={start}
     onkeydown={key}
   ></div>

@@ -1,0 +1,8968 @@
+{
+ "\"{word}\" isn't a recovery key word.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "(an emoji, optional)": {
+  "files": [
+   "lib/workspaces/NewWorkspace.svelte"
+  ]
+ },
+ "(no address)": {
+  "files": [
+   "editor/links.ts"
+  ]
+ },
+ "(you)": {
+  "files": [
+   "lib/database/PeopleList.svelte"
+  ]
+ },
+ "({total} total)": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "1 day": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "1 hour": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "1 minute": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "10 minutes": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "A browser can't keep providers of its own: add one to your account instead.": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "A browser notifies only while a Drusite tab is open. For reminders with the tab closed, use the desktop or phone app.": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "A calendar needs a date property.": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "A copy of a template, with its {date}, {title} and {weekday} filled in.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "A device": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte",
+   "lib/security/Security.svelte",
+   "lib/security/requests.svelte.ts"
+  ]
+ },
+ "A journal entry is named after its day": {
+  "files": [
+   "lib/PageEditor.svelte"
+  ]
+ },
+ "A meeting is already being recorded. Stop it first.": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte",
+   "lib/meeting/session.svelte.ts"
+  ]
+ },
+ "A member's agent token": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "A new device wants your keys": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte",
+   "lib/security/requests.svelte.ts"
+  ]
+ },
+ "A new summary replaces this one, with any changes you made to it.": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "A new token replaces this one, with the same name and permissions.": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "A password needs at least {n} characters.": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "A person in this workspace": {
+  "files": [
+   "editor/links.ts"
+  ]
+ },
+ "A picture, named, for every device in the workspace. Find it by its name in any icon picker.": {
+  "files": [
+   "lib/workspaces/Icons.svelte"
+  ]
+ },
+ "A recording from {when} ({length}) wasn't finished.": {
+  "files": [
+   "lib/meeting/Unfinished.svelte"
+  ]
+ },
+ "A rollup sums up a relation. Add a relation first.": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "A square picture works best; it's shown up to 280 pixels across.": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "A strip of dashes beside pages with three or more headings, to jump between them.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "A vendor's API, or your own models through an OpenAI-compatible endpoint (LiteLLM, Ollama, vLLM, LM Studio and others).": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "A year": {
+  "files": [
+   "lib/JournalViews.svelte"
+  ]
+ },
+ "A “Journal” database, made when needed": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "AI": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "AI providers": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "API key": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "API key (if it needs one)": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "About": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Accept and verify": {
+  "files": [
+   "lib/security/SafetyCodes.svelte"
+  ]
+ },
+ "Access of {name}": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Account": {
+  "files": [
+   "App.svelte",
+   "lib/Account.svelte",
+   "lib/Settings.svelte",
+   "lib/ai/catalog.ts"
+  ]
+ },
+ "Account & sync": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Account: not signed in, {sync}": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Account: {email}": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "Account: {who}, {sync}": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Active": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Activities": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Add": {
+  "files": [
+   "lib/Properties.svelte",
+   "lib/ai/ProviderModels.svelte",
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Add a block": {
+  "files": [
+   "lib/PhoneToolbar.svelte"
+  ]
+ },
+ "Add a canvas inside": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Add a caption": {
+  "files": [
+   "editor/attachments.ts"
+  ]
+ },
+ "Add a column": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Add a condition": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "Add a database inside": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Add a description": {
+  "files": [
+   "lib/page/PageDescription.svelte"
+  ]
+ },
+ "Add a filter": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Add a model by ID": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "Add a page": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Add a page inside": {
+  "files": [
+   "App.svelte",
+   "lib/PageTree.svelte"
+  ]
+ },
+ "Add a property": {
+  "files": [
+   "lib/Properties.svelte",
+   "lib/database/Database.svelte",
+   "lib/database/RowProperties.svelte"
+  ]
+ },
+ "Add a provider": {
+  "files": [
+   "lib/Ai.svelte",
+   "lib/Ask.svelte",
+   "lib/meeting/MeetingControls.svelte",
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Add a provider that does: OpenAI, Mistral, Google and most self-hosted Whisper servers do.": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Add a provider…": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Add a row": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Add a sort": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Add a task board inside": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Add a view": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "Add an icon": {
+  "files": [
+   "lib/workspaces/Icons.svelte"
+  ]
+ },
+ "Add an option": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Add cover": {
+  "files": [
+   "lib/page/PageHeader.svelte"
+  ]
+ },
+ "Add description": {
+  "files": [
+   "lib/page/PageHeader.svelte"
+  ]
+ },
+ "Add icon": {
+  "files": [
+   "lib/page/PageHeader.svelte"
+  ]
+ },
+ "Add to workspace icon library": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Add {email}": {
+  "files": [
+   "lib/database/PeopleList.svelte"
+  ]
+ },
+ "Added to what the summary model is asked, for every meeting.": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Adding…": {
+  "files": [
+   "lib/page/CoverPicker.svelte",
+   "lib/workspaces/Icons.svelte"
+  ]
+ },
+ "Address": {
+  "files": [
+   "lib/Ai.svelte",
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Address (optional)": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Addresses start with https:// or http://.": {
+  "files": [
+   "core/address.ts"
+  ]
+ },
+ "Addresses start with https:// or http://. Did you mean {fixed}?": {
+  "files": [
+   "core/address.ts"
+  ]
+ },
+ "Advanced": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Agent token": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Agents": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Agents on this computer": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "Agents that speak MCP can read your notes and, if you allow it, add to and edit them. They never delete anything for good, and journal entries stay read-only to them unless you allow more. Everything they change is listed below, where you can undo it.": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "Agents that work with your notes over MCP.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Agents through your server": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "All day": {
+  "files": [
+   "lib/calendar/Agenda.svelte"
+  ]
+ },
+ "All pages": {
+  "files": [
+   "editor/query.ts",
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "All settings": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Allow": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Allow guests": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Allow notifications": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Alphas, betas and release candidates as well as stable releases. Nothing ever goes back to an older version.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Also on this device": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Amethyst": {
+  "files": [
+   "lib/page/covers.ts"
+  ]
+ },
+ "An agent": {
+  "files": [
+   "lib/history/words.ts",
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "An app password where the service has them (iCloud, Fastmail, Nextcloud).": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "An earlier sign-in.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Analytics": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Analytics need your server: views are counted there. Updates for this page still work.": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Another device is checking it now, so this one asked again: compare the new code.": {
+  "files": [
+   "lib/security/requests.svelte.ts"
+  ]
+ },
+ "Another meeting is being recorded": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Answers come from this page and the pages inside it": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Answers come from this page and the pages inside it.": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Answers come from your pages.": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Anyone with the link can join": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Anyone with the link can read “{title}”.": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Appearance": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Approve from another device": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Approve it only if it's yours and you just asked.": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "Approve only if the new device shows this code:": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "Approve only if {device} shows this code:": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "Approve there only if it's this one:": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Approved on {device}. This device has your keys now.": {
+  "files": [
+   "lib/security/Asking.svelte"
+  ]
+ },
+ "Approved {device}": {
+  "files": [
+   "lib/security/Asking.svelte"
+  ]
+ },
+ "Approved. This device has your keys now.": {
+  "files": [
+   "lib/security/Asking.svelte"
+  ]
+ },
+ "Apr": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Arrow at the end": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Arrow at the start": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "As editors": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "As viewers": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Ascending": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Ask": {
+  "files": [
+   "App.svelte",
+   "lib/Ask.svelte"
+  ]
+ },
+ "Ask (Enter)": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Ask a follow-up…": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Ask a question about your notes": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Ask about this page": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Ask about this page…": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Ask again": {
+  "files": [
+   "lib/security/Asking.svelte"
+  ]
+ },
+ "Ask all your notes": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Ask anything about your notes…": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Ask panel": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Ask this page": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Ask your notes": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Ask your notes isn't available": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Ask your notes reads the journal": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Asked {ago}, until {time}.": {
+  "files": [
+   "lib/security/ApprovalRequests.svelte"
+  ]
+ },
+ "Asks GitHub whether a newer Drusite is out.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "At {address}, while Drusite is open, with a token from here. Agents can also connect through your server.": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "Aug": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Australian dollar": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Auto": {
+  "files": [
+   "editor/codeblock.ts"
+  ]
+ },
+ "Auto · {language}": {
+  "files": [
+   "editor/codeblock.ts"
+  ]
+ },
+ "Auto-close brackets and quotes": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Auto-detect": {
+  "files": [
+   "editor/codeblock.ts"
+  ]
+ },
+ "Auto-detect ({language})": {
+  "files": [
+   "editor/codeblock.ts"
+  ]
+ },
+ "Automatic": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Average": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Awful": {
+  "files": [
+   "journal/mood.ts"
+  ]
+ },
+ "Back": {
+  "files": [
+   "lib/page/IconPicker.svelte",
+   "panel/panel.ts"
+  ]
+ },
+ "Back to versions": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Backups your server made before today can still be read with its master key until they expire.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "Bad": {
+  "files": [
+   "journal/mood.ts"
+  ]
+ },
+ "Basic": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Basic blocks": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "Before history was recorded": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Before you record": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte",
+   "lib/meeting/MeetingStart.svelte"
+  ]
+ },
+ "Being checked on this device.": {
+  "files": [
+   "lib/security/ApprovalRequests.svelte"
+  ]
+ },
+ "Being checked on {device}.": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte",
+   "lib/security/ApprovalRequests.svelte"
+  ]
+ },
+ "Blocks": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "Blue": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Blush": {
+  "files": [
+   "lib/page/covers.ts"
+  ]
+ },
+ "Board": {
+  "files": [
+   "lib/database/Database.svelte",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Bold": {
+  "files": [
+   "editor/selection-toolbar.ts",
+   "lib/Fonts.svelte",
+   "lib/PhoneToolbar.svelte"
+  ]
+ },
+ "Breadcrumb": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Bring in notes from Notion, or a folder of Markdown notes.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Bring to front": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Brown": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Bulleted list": {
+  "files": [
+   "editor/slash.ts",
+   "lib/PhoneToolbar.svelte"
+  ]
+ },
+ "By": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "By address": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Calculate": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Calendar": {
+  "files": [
+   "lib/database/Database.svelte",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Calendar address": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Calendar by": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Calendar connections": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Calendars": {
+  "files": [
+   "lib/Settings.svelte",
+   "lib/calendar/Agenda.svelte"
+  ]
+ },
+ "Calendars of {name}": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Callout": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "Callout icon": {
+  "files": [
+   "editor/callout-icon.svelte.ts"
+  ]
+ },
+ "Can edit": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Can view": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Canadian dollar": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Cancel": {
+  "files": [
+   "lib/Account.svelte",
+   "lib/Agents.svelte",
+   "lib/Ai.svelte",
+   "lib/Ask.svelte",
+   "lib/Fonts.svelte",
+   "lib/Properties.svelte",
+   "lib/Search.svelte",
+   "lib/Share.svelte",
+   "lib/Trash.svelte",
+   "lib/ai/ProviderModels.svelte",
+   "lib/calendar/Calendars.svelte",
+   "lib/database/PropertyForm.svelte",
+   "lib/history/VersionHistory.svelte",
+   "lib/meeting/MeetingControls.svelte",
+   "lib/page/PageHeader.svelte",
+   "lib/security/AgentTokens.svelte",
+   "lib/security/Asking.svelte",
+   "lib/security/Conversion.svelte",
+   "lib/security/DeleteAccount.svelte",
+   "lib/security/Security.svelte",
+   "lib/workspaces/General.svelte",
+   "lib/workspaces/Members.svelte",
+   "lib/workspaces/NewWorkspace.svelte"
+  ]
+ },
+ "Canvas": {
+  "files": [
+   "editor/slash.ts",
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Canvas options": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Canvas title": {
+  "files": [
+   "lib/canvas/CanvasPage.svelte"
+  ]
+ },
+ "Canvas tools": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Canvas: {title}": {
+  "files": [
+   "lib/canvas/CanvasBlock.svelte"
+  ]
+ },
+ "Change": {
+  "files": [
+   "lib/Ask.svelte",
+   "lib/Share.svelte"
+  ]
+ },
+ "Change callout icon": {
+  "files": [
+   "editor/blocks.ts"
+  ]
+ },
+ "Change cover": {
+  "files": [
+   "lib/page/PageHeader.svelte"
+  ]
+ },
+ "Change folder…": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Change icon": {
+  "files": [
+   "lib/page/PageHeader.svelte"
+  ]
+ },
+ "Change provider": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Change type": {
+  "files": [
+   "lib/database/PropertyHead.svelte"
+  ]
+ },
+ "Changed a block": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Changes": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "Chat": {
+  "files": [
+   "lib/Ai.svelte",
+   "lib/ai/catalog.ts"
+  ]
+ },
+ "Chat name": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Chat options": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Chats": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Check": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "Check automatically": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Check for updates": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Check it here instead": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "Check the code": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Check your recovery key": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "Checkbox": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Checked": {
+  "files": [
+   "lib/Properties.svelte",
+   "lib/database/ViewSettings.svelte",
+   "lib/database/util.ts"
+  ]
+ },
+ "Checking GitHub…": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Checking your keys…": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Checking your models…": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Checking…": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Chinese": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Choose .zip…": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "Choose a Notion export (.zip)": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "Choose a folder of notes to import": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Choose a folder…": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Choose a model": {
+  "files": [
+   "lib/ai/ModelMenu.svelte"
+  ]
+ },
+ "Choose a model to transcribe with.": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Choose a model to write the summary with.": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Choose a picture: a PNG, JPEG, GIF, WebP or SVG file.": {
+  "files": [
+   "lib/page/IconPicker.svelte",
+   "lib/page/covers.ts"
+  ]
+ },
+ "Choose a transcription model and a chat model in Settings › AI, then try again.": {
+  "files": [
+   "lib/meeting/Unfinished.svelte"
+  ]
+ },
+ "Choose the folder for your pages": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Choose which models appear in Ask.": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "Clear": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "Clear contents": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Clear the filter": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Close": {
+  "files": [
+   "lib/Search.svelte",
+   "lib/Settings.svelte",
+   "lib/canvas/Board.svelte",
+   "lib/history/VersionHistory.svelte",
+   "lib/security/Asking.svelte",
+   "lib/security/DeleteAccount.svelte",
+   "lib/ui/Modal.svelte",
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Close (Esc)": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Close Ask": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Close menu": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "Close sidebar": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Close sidebar ({shortcut})": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Code": {
+  "files": [
+   "editor/slash.ts",
+   "lib/Fonts.svelte",
+   "lib/security/ApprovalDialog.svelte",
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Code block": {
+  "files": [
+   "editor/codeblock.ts"
+  ]
+ },
+ "Code blocks and inline code. Default is a monospace font.": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Collapse": {
+  "files": [
+   "lib/PageTree.svelte"
+  ]
+ },
+ "Colour of {name}": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Column options": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Column {n}": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Column {n} options": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Compare codes": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "Compare someone's code with what their own device shows, to know their keys are really theirs.": {
+  "files": [
+   "lib/security/SafetyCodes.svelte"
+  ]
+ },
+ "Compare this code on your other device:": {
+  "files": [
+   "lib/security/Asking.svelte"
+  ]
+ },
+ "Compare with current": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Comparison": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "Complete": {
+  "files": [
+   "lib/database/CellEditor.svelte",
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Condition": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Connect": {
+  "files": [
+   "lib/Agents.svelte",
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Connect Nextcloud": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Connect a CalDAV account": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Connect a calendar": {
+  "files": [
+   "lib/calendar/Agenda.svelte",
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Connect again": {
+  "files": [
+   "lib/calendar/Agenda.svelte"
+  ]
+ },
+ "Connect an agent": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "Connect an agent…": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "Connected": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Connected calendars": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Connecting…": {
+  "files": [
+   "lib/Account.svelte"
+  ]
+ },
+ "Connections": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Connector": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Connector from {from} to {to}": {
+  "files": [
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "Copied": {
+  "files": [
+   "editor/codeblock.ts",
+   "editor/links.ts",
+   "lib/Agents.svelte",
+   "lib/Share.svelte",
+   "lib/TokenReveal.svelte",
+   "lib/database/PeopleList.svelte",
+   "lib/security/RecoveryWords.svelte",
+   "lib/workspaces/Members.svelte",
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Copied to the clipboard": {
+  "files": [
+   "lib/TokenReveal.svelte"
+  ]
+ },
+ "Copies a folder of Markdown notes, such as an Obsidian vault, into new pages: folders become pages, wikilinks become links, embedded files become attachments, and daily notes become journal entries. The folder isn't changed.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Copy": {
+  "files": [
+   "lib/security/RecoveryWords.svelte",
+   "lib/workspaces/Members.svelte",
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Copy JSON": {
+  "files": [
+   "lib/TokenReveal.svelte"
+  ]
+ },
+ "Copy YAML": {
+  "files": [
+   "lib/TokenReveal.svelte"
+  ]
+ },
+ "Copy address": {
+  "files": [
+   "lib/Agents.svelte",
+   "lib/TokenReveal.svelte"
+  ]
+ },
+ "Copy all": {
+  "files": [
+   "lib/database/PeopleList.svelte"
+  ]
+ },
+ "Copy code": {
+  "files": [
+   "editor/codeblock.ts"
+  ]
+ },
+ "Copy command": {
+  "files": [
+   "lib/TokenReveal.svelte"
+  ]
+ },
+ "Copy link": {
+  "files": [
+   "editor/links.ts",
+   "lib/Share.svelte"
+  ]
+ },
+ "Copy this token now.": {
+  "files": [
+   "lib/TokenReveal.svelte"
+  ]
+ },
+ "Copy token": {
+  "files": [
+   "lib/TokenReveal.svelte"
+  ]
+ },
+ "Couldn't restore that version. {reason} Nothing was changed.": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Count all": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Count empty": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Count not empty": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Count page views": {
+  "files": [
+   "lib/security/ServerAi.svelte"
+  ]
+ },
+ "Count unique values": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Count values": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Create": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "Create token": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Created by": {
+  "files": [
+   "lib/database/util.ts",
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Created by {who}": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Created time": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Created {date}": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Current version": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Dark": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Dashed": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Database": {
+  "files": [
+   "editor/slash.ts",
+   "lib/database/Database.svelte"
+  ]
+ },
+ "Databases": {
+  "files": [
+   "editor/mention.ts"
+  ]
+ },
+ "Date": {
+  "files": [
+   "editor/mention.ts",
+   "lib/database/ViewSettings.svelte",
+   "lib/database/util.ts"
+  ]
+ },
+ "Date grouping": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Date range": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Day": {
+  "files": [
+   "lib/database/ViewSettings.svelte",
+   "lib/updates/ViewsChart.svelte"
+  ]
+ },
+ "Dec": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Decrypting: {done} of {n} pages · {files}.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ],
+  "one": "Decrypting: {done} of {n} page · {files}."
+ },
+ "Decrypting: {done} of {n} pages.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ],
+  "one": "Decrypting: {done} of {n} page."
+ },
+ "Default": {
+  "files": [
+   "lib/Fonts.svelte",
+   "lib/ai/ModelMenu.svelte",
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Default colour": {
+  "files": [
+   "lib/canvas/draw.ts"
+  ]
+ },
+ "Default models": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Delete": {
+  "files": [
+   "editor/codeblock.ts",
+   "lib/Ask.svelte",
+   "lib/canvas/Board.svelte",
+   "lib/meeting/Unfinished.svelte",
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Delete account": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "Delete account…": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "Delete all {n} pages for good? This can't be undone.": {
+  "files": [
+   "lib/Trash.svelte"
+  ],
+  "one": "Delete this page for good? This can't be undone."
+ },
+ "Delete column": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Delete forever": {
+  "files": [
+   "lib/Trash.svelte"
+  ]
+ },
+ "Delete my account": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "Delete property": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Delete row": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Delete table": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Delete view": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Delete workspace": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Delete your account?": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "Delete {name}": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Delete {title} forever": {
+  "files": [
+   "lib/Trash.svelte"
+  ]
+ },
+ "Delete “{title}”?": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Delete, and more": {
+  "files": [
+   "lib/PageTree.svelte"
+  ]
+ },
+ "Deleted for good on {date}.": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Deleted for good: {workspaces}, with every page, file and version in it.": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "Deleted page": {
+  "files": [
+   "editor/names.ts"
+  ]
+ },
+ "Deleted pages stay here for 30 days, then they're deleted for good.": {
+  "files": [
+   "lib/Trash.svelte"
+  ]
+ },
+ "Deleted workspaces": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Deleted {date}": {
+  "files": [
+   "lib/Trash.svelte"
+  ]
+ },
+ "Deleted {date} with {n} subpages": {
+  "files": [
+   "lib/Trash.svelte"
+  ],
+  "one": "Deleted {date} with {n} subpage"
+ },
+ "Deleted {n} items": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ],
+  "one": "Deleted {n} item"
+ },
+ "Deletes your account on this server, your keys, and the workspaces only you are in.": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "Descending": {
+  "files": [
+   "editor/query.ts",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Details": {
+  "files": [
+   "lib/security/Asking.svelte"
+  ]
+ },
+ "Detect": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Devices asking for your keys": {
+  "files": [
+   "lib/security/ApprovalRequests.svelte"
+  ]
+ },
+ "Devices with your keys": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Diamond": {
+  "files": [
+   "lib/canvas/Board.svelte",
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "Direction": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Discard the recording": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Disconnect": {
+  "files": [
+   "lib/Agents.svelte",
+   "lib/calendar/Calendars.svelte",
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Dismiss": {
+  "files": [
+   "App.svelte",
+   "lib/notify/MeetingCard.svelte",
+   "panel/panel.ts"
+  ]
+ },
+ "Divider": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "Don't allow": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Done": {
+  "files": [
+   "editor/query.ts",
+   "lib/TokenReveal.svelte",
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "Download": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Download {size}": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Downloading Drusite {version}…": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Downloading Drusite {version}… {percent}": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Downloading…": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Downloading… {percent}%": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Drag the picture, or use the arrow keys, to move it": {
+  "files": [
+   "lib/page/PageHeader.svelte"
+  ]
+ },
+ "Drag to resize": {
+  "files": [
+   "lib/ui/RightPanel.svelte"
+  ]
+ },
+ "Drag to resize, click to close": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Drusite can't use the microphone. Allow it in {where}.": {
+  "files": [
+   "lib/meeting/recorder.ts"
+  ]
+ },
+ "Drusite couldn't reach the server. Check the connection and try again.": {
+  "files": [
+   "core/errors.ts"
+  ]
+ },
+ "Drusite couldn't read or save its data on this device. Try again, and if it keeps happening, restart Drusite.": {
+  "files": [
+   "core/errors.ts"
+  ]
+ },
+ "Drusite links only to web pages, email addresses and pages here.": {
+  "files": [
+   "editor/linkedit.ts"
+  ]
+ },
+ "Drusite recovery key": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "Drusite stays in {where}, so reminders and requests from new devices still come. Quit it from there.": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Drusite {version} is available": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Drusite {version} is available.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Drusite {version} is available: what's new": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Drusite {version} is the latest version.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Duplicate": {
+  "files": [
+   "editor/codeblock.ts",
+   "editor/table.ts",
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Duration": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Dusk": {
+  "files": [
+   "lib/page/covers.ts"
+  ]
+ },
+ "Dutch": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Earlier changes": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Earlier changes, before history was recorded": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Earliest date": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Edit": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Edit filter": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "Edit journal entries": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Edit journal entries too": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "Edit link": {
+  "files": [
+   "editor/links.ts"
+  ]
+ },
+ "Edit permissions": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Edit {name}": {
+  "files": [
+   "lib/database/CellEditor.svelte",
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Editor": {
+  "files": [
+   "lib/Settings.svelte",
+   "lib/workspaces/Members.svelte",
+   "lib/workspaces/Switcher.svelte"
+  ]
+ },
+ "Editors": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Editors can invite people": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Elbow": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Ellipse": {
+  "files": [
+   "lib/canvas/Board.svelte",
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "Email": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Email addresses": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Email addresses to share with": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Embeddings": {
+  "files": [
+   "lib/ai/catalog.ts"
+  ]
+ },
+ "Ember": {
+  "files": [
+   "lib/page/covers.ts"
+  ]
+ },
+ "Emoji": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Empty": {
+  "files": [
+   "lib/Properties.svelte",
+   "lib/database/Database.svelte",
+   "lib/database/RowProperties.svelte"
+  ]
+ },
+ "Empty canvas": {
+  "files": [
+   "lib/canvas/Preview.svelte"
+  ]
+ },
+ "Empty for any address. Applies when you next choose a role.": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Empty page": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Empty quote": {
+  "files": [
+   "editor/editor.ts"
+  ]
+ },
+ "Empty trash": {
+  "files": [
+   "lib/Trash.svelte"
+  ]
+ },
+ "Encrypted": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Encrypted ones get new keys, so nothing written after can be read with yours.": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "Encrypted workspaces can be read only by your devices and the people you share them with.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Encrypting: {done} of {n} pages · {files}.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ],
+  "one": "Encrypting: {done} of {n} page · {files}."
+ },
+ "Encrypting: {done} of {n} pages.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ],
+  "one": "Encrypting: {done} of {n} page."
+ },
+ "End": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "End date": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "End time": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "End-to-end encrypted": {
+  "files": [
+   "lib/workspaces/NewWorkspace.svelte"
+  ]
+ },
+ "End-to-end encryption": {
+  "files": [
+   "lib/security/Conversion.svelte",
+   "lib/security/Security.svelte"
+  ]
+ },
+ "End-to-end encryption needs a Drusite server: sign in under Account & sync first.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "End-to-end encryption: your keys, your recovery key, and the devices that hold them.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "English": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Eraser": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Error": {
+  "files": [
+   "lib/database/CellValue.svelte"
+  ]
+ },
+ "Euro": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Every change": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Every member has it.": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Every page as a Markdown file in a folder on this computer, kept in step both ways: edit the files in any editor, or let an agent work on them, and the changes come back. Deleting a file moves its page to the trash. The files are plain text, outside Drusite's encryption, and only on this computer.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Every page you can read here, as Markdown and CSV in Notion's layout, made on this device, so it works for encrypted workspaces too. Notion and Drusite can import it.": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Every page you can read here, as Markdown and CSV in Notion's layout, made on this device. Notion and Drusite can import it.": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Every workspace": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Everyone in the workspace can use it, on every page.": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Everyone in the workspace sees them, on every device.": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Everyone in {name} sees every page in its Workspace section. Pages in Private, and pages shared only with some people, stay with them.": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Everyone in {workspace}": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Everything in a page: its title, headings, text, tables and canvases.": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Exact date": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Expand": {
+  "files": [
+   "lib/PageTree.svelte"
+  ]
+ },
+ "Expand in sidebar": {
+  "files": [
+   "App.svelte",
+   "lib/PageTree.svelte"
+  ]
+ },
+ "Expand to full page": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Expired": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Expired {date}": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Expires after (days)": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Expires {date}": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Export": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Export anything you want first.": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "Export as PNG": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Export as SVG": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Export selection as PNG": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Exporting…": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Export…": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Extra instructions for summaries": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Feb": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "File or image": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "Files & media": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Filter": {
+  "files": [
+   "editor/slash.ts",
+   "lib/database/Database.svelte",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Filter ({n})": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "Filter fonts": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Filter installed fonts": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Fingers draw too": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Fingers pan, pen draws": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Finish signing in to {server} in the browser, then come back here.": {
+  "files": [
+   "lib/Account.svelte"
+  ]
+ },
+ "Fit to width": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Flags": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Fold": {
+  "files": [
+   "editor/blocks.ts"
+  ]
+ },
+ "Folder": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Fonts": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Fonts are kept in your account, so every device you sign in on shows the same. Sign in to a Drusite server to choose them.": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Food": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "For an agent that can't sign in with a browser, such as a bot on a server: it sends the token to your server's {path}.": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "For an end-to-end encrypted workspace, the token carries the workspace's key.": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "For calls on headphones: the other side is recorded too, with your microphone.": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "For clients configured in YAML, such as Hermes Agent's config.yaml.": {
+  "files": [
+   "lib/TokenReveal.svelte"
+  ]
+ },
+ "For clients configured with an mcpServers file (Claude Desktop, Cursor, VS Code, Windsurf and others).": {
+  "files": [
+   "lib/TokenReveal.svelte"
+  ]
+ },
+ "For events in your connected calendars: Join and transcribe opens the call and starts transcribing into its meeting notes.": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "For meeting reminders, and when a new device asks for your keys while Drusite isn't in front.": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "For the journal's calendar.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Forget token": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "Format": {
+  "files": [
+   "editor/selection-toolbar.ts",
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Formatting": {
+  "files": [
+   "lib/PhoneToolbar.svelte"
+  ]
+ },
+ "Formula": {
+  "files": [
+   "lib/database/PropertyForm.svelte",
+   "lib/database/util.ts"
+  ]
+ },
+ "Frame": {
+  "files": [
+   "lib/canvas/Board.svelte",
+   "lib/canvas/CanvasBlock.svelte",
+   "lib/canvas/draw.ts",
+   "lib/canvas/export.ts",
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "Frame name": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Frame {name}, {n} items": {
+  "files": [
+   "lib/canvas/shapes.ts"
+  ],
+  "one": "Frame {name}, {n} item"
+ },
+ "Frame {n}": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Frames": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "French": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Full release notes": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Full-page database": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "Gallery": {
+  "files": [
+   "lib/database/Database.svelte",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "General": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "German": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Get pre-releases": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Gives {type}": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Go to the recording": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Go to this month": {
+  "files": [
+   "lib/JournalViews.svelte"
+  ]
+ },
+ "Good": {
+  "files": [
+   "journal/mood.ts"
+  ]
+ },
+ "Google Calendar needs your server's admin to register an app first. Until then, Google's and Outlook's secret iCal addresses work with By address.": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Google and Microsoft calendars need your server's admin to register an app first. Until then, Google's and Outlook's secret iCal addresses work with By address.": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Got it": {
+  "files": [
+   "lib/meeting/MeetingStart.svelte"
+  ]
+ },
+ "Gradients": {
+  "files": [
+   "lib/page/CoverPicker.svelte"
+  ]
+ },
+ "Gray": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Great": {
+  "files": [
+   "journal/mood.ts"
+  ]
+ },
+ "Green": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Group": {
+  "files": [
+   "lib/canvas/Board.svelte",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Group by": {
+  "files": [
+   "lib/database/ViewSettings.svelte",
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Group of {name}": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Guest": {
+  "files": [
+   "lib/database/PeopleList.svelte",
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Hand": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Header column": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Header row": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Heading": {
+  "files": [
+   "lib/PhoneToolbar.svelte"
+  ]
+ },
+ "Heading 1": {
+  "files": [
+   "editor/editor.ts",
+   "editor/slash.ts"
+  ]
+ },
+ "Heading 2": {
+  "files": [
+   "editor/editor.ts",
+   "editor/slash.ts"
+  ]
+ },
+ "Heading 3": {
+  "files": [
+   "editor/editor.ts",
+   "editor/slash.ts"
+  ]
+ },
+ "Hide empty groups": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Hide keyboard": {
+  "files": [
+   "lib/PhoneToolbar.svelte"
+  ]
+ },
+ "Hide {name}": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Highlighter": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Highlighter stroke": {
+  "files": [
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "Hindi": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "How Drusite looks: the theme on this device, and your fonts on every device.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "How typing in a page behaves on this device.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "I've saved it": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "ID": {
+  "files": [
+   "lib/database/PropertyForm.svelte",
+   "lib/database/util.ts"
+  ]
+ },
+ "Icon": {
+  "files": [
+   "lib/workspaces/General.svelte",
+   "lib/workspaces/NewWorkspace.svelte"
+  ]
+ },
+ "Icon name": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Icons": {
+  "files": [
+   "lib/Settings.svelte",
+   "lib/workspaces/Icons.svelte"
+  ]
+ },
+ "Icons saved for every page and callout in this workspace.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "If this build isn't signed with an Apple Developer ID, macOS may ask again for Keychain and microphone access after updating.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Image": {
+  "files": [
+   "lib/canvas/Board.svelte",
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "Import": {
+  "files": [
+   "lib/NotionImport.svelte",
+   "lib/Settings.svelte"
+  ]
+ },
+ "Import a Notion export": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "Import a folder": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Import a folder…": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Import from Notion's API": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "Imported from Markdown by {who}": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Imported from Notion by {who}": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Imported {pages} and {files}.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Imported {pages}, {databases} with {rows}, and {files}.": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "Importing…": {
+  "files": [
+   "lib/NotionImport.svelte",
+   "lib/Settings.svelte"
+  ]
+ },
+ "In Notion: ⋯ › Export › Markdown & CSV, with subpages. Works offline. Notion's export has no views, formulas or rollups.": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "In a phone's browser, recording stops if you switch apps or lock the phone.": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "In many places the law asks for their consent. The audio is saved with this page, and sent to the model you chose to be transcribed.": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "In many places the law requires their consent.": {
+  "files": [
+   "lib/meeting/MeetingStart.svelte"
+  ]
+ },
+ "In progress": {
+  "files": [
+   "lib/database/CellEditor.svelte",
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "In shared ones, the other members see that your safety code changed, and give you access again once they accept it.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "In the Trash": {
+  "files": [
+   "editor/pages.ts"
+  ]
+ },
+ "In your account: every device, key kept on your server": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "In {n} min": {
+  "files": [
+   "lib/notify/MeetingCard.svelte",
+   "panel/panel.ts"
+  ],
+  "one": "In {n} min"
+ },
+ "Include subpages": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Include time": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "Indent": {
+  "files": [
+   "lib/PhoneToolbar.svelte"
+  ]
+ },
+ "Inline code": {
+  "files": [
+   "editor/selection-toolbar.ts"
+  ]
+ },
+ "Insert above": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Insert below": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Insert left": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Insert right": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Install a font…": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Install and restart": {
+  "files": [
+   "App.svelte",
+   "lib/About.svelte"
+  ]
+ },
+ "Install it with your package manager. (The AppImage updates itself.)": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Installed fonts": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Installed {fonts}.": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Interface": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Invitation link for {email}": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Invite": {
+  "files": [
+   "lib/Share.svelte",
+   "lib/workspaces/Members.svelte",
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Invite link": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Invite people": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Isn't available any more": {
+  "files": [
+   "lib/ai/catalog.ts"
+  ]
+ },
+ "It goes from everyone's list at once. You can restore it for 30 days; after that it's gone for good.": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "It has earlier sign-ins too: remove them at the same time, so your keys are replaced once.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "It has run out already; this takes it off the list.": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "It keeps nothing afterwards.": {
+  "files": [
+   "lib/security/ServerAi.svelte"
+  ]
+ },
+ "It signed in to your account and asks for the keys to your encrypted workspaces.": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "It starts empty. Pages you make in it stay in it, with their own search, journal and Markdown folder.": {
+  "files": [
+   "lib/workspaces/NewWorkspace.svelte"
+  ]
+ },
+ "It stops working at once, and the workspace keys it could open are replaced.": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "It stops working at once.": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "It takes effect on the agent's next call. To change its workspaces or expiry, create a new token.": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "It's sent to the model you choose to transcribe, and a summary is written by {summarizer} when you ask for one.": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "It's sent to the model you choose to transcribe.": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "It's sent to {model} to transcribe, and a summary is written by {summarizer} when you ask for one.": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "It's sent to {model} to transcribe.": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "It's shown only once: Drusite keeps only a fingerprint of it, so it can't show it again.": {
+  "files": [
+   "lib/TokenReveal.svelte"
+  ]
+ },
+ "It's the one key that opens your encrypted workspaces if every device is gone.": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "Italian": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Italic": {
+  "files": [
+   "editor/selection-toolbar.ts",
+   "lib/PhoneToolbar.svelte"
+  ]
+ },
+ "Items on this canvas": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Its AI, agents and meeting jobs will stop working here, unless you let its AI read pages when asked.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "Its name there": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Its values go from every row too.": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Jan": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Japanese": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Join": {
+  "files": [
+   "lib/calendar/Agenda.svelte"
+  ]
+ },
+ "Join and transcribe": {
+  "files": [
+   "lib/notify/MeetingCard.svelte",
+   "panel/panel.ts"
+  ]
+ },
+ "Join only": {
+  "files": [
+   "lib/notify/MeetingCard.svelte",
+   "panel/panel.ts"
+  ]
+ },
+ "Join · {host}": {
+  "files": [
+   "lib/database/RowProperties.svelte"
+  ]
+ },
+ "Journal": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Journal entries": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "Journal entries are included.": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Journal entries are left out.": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Journal entries go under": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Journals": {
+  "files": [
+   "App.svelte",
+   "lib/JournalViews.svelte"
+  ]
+ },
+ "Jul": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Jun": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Keep it": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Keep it somewhere safe, such as a password manager. Anyone with it, and your sign-in, can read them.": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "Keep running when the window is closed": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Keeps property types, formulas, rollups and relations. Make an internal integration at notion.so/my-integrations, share your pages with it, and paste its token.": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "Kept in your account, a provider works on every device and its key is kept on your server, encrypted.": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Kept in your account: every device you sign in on shows the same.": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Kept on this device, its key stays here and never syncs, and only this device can use it.": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Key ending {hint}": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Kind of icon": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Korean": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Krona": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Language": {
+  "files": [
+   "lib/Settings.svelte",
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Language & region": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Language: {language}": {
+  "files": [
+   "editor/codeblock.ts"
+  ]
+ },
+ "Languages": {
+  "files": [
+   "editor/codeblock.ts"
+  ]
+ },
+ "Last 12 months": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Last 28 days": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Last 7 days": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Last 90 days": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Last change: {changes}.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Last day": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Last edited by": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Last edited time": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Last used {when}": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Later": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Latest date": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Layout": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Leave": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Leave workspace": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Leave {name}": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Let agents on this computer connect": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "Let search engines index it (not while it has a password).": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Let search engines index it.": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Let your server's AI read pages when asked": {
+  "files": [
+   "lib/security/ServerAi.svelte"
+  ]
+ },
+ "Lets answers use journal entries. For this account, on every device.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Library": {
+  "files": [
+   "lib/workspaces/Icons.svelte"
+  ]
+ },
+ "Light": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Light fill": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Light, dark, or whatever this device is set to.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Limit": {
+  "files": [
+   "editor/query.ts",
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Line": {
+  "files": [
+   "lib/canvas/Board.svelte",
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "Link": {
+  "files": [
+   "editor/linkedit.ts",
+   "editor/links.ts",
+   "editor/selection-toolbar.ts"
+  ]
+ },
+ "Link address or page": {
+  "files": [
+   "editor/linkedit.ts"
+  ]
+ },
+ "Link expires": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Link for {email}": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Link text": {
+  "files": [
+   "editor/linkedit.ts"
+  ]
+ },
+ "Link to page": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "Linked view of database": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "List": {
+  "files": [
+   "editor/editor.ts",
+   "lib/database/Database.svelte",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Listing…": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "Loading your fonts…": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Loading…": {
+  "files": [
+   "lib/database/Database.svelte",
+   "lib/database/PeopleList.svelte",
+   "lib/history/VersionHistory.svelte",
+   "lib/updates/UpdatesPanel.svelte",
+   "lib/workspaces/Members.svelte",
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Lock": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Lock canvas": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Lock database": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Lock page": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Locked": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Look for new calendars": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Lost every device and your recovery key?": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "MCP configuration": {
+  "files": [
+   "lib/TokenReveal.svelte"
+  ]
+ },
+ "Made {date}": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Main": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Make a new link": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Make a new one": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Make a new recovery key": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Make or open another workspace first.": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Make someone else an owner (Workspace settings → Members), or delete the workspace, first.": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "Make workspace": {
+  "files": [
+   "lib/workspaces/NewWorkspace.svelte"
+  ]
+ },
+ "Make “{name}” the default": {
+  "files": [
+   "lib/ai/ModelMenu.svelte"
+  ]
+ },
+ "Manage": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Manage models…": {
+  "files": [
+   "lib/ai/ModelMenu.svelte"
+  ]
+ },
+ "Mar": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Mark as verified": {
+  "files": [
+   "lib/security/SafetyCodes.svelte"
+  ]
+ },
+ "Markdown": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Markdown folder": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Matching emoji": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Max": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "May": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Median": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Medium": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Meeting": {
+  "files": [
+   "lib/notify/Background.svelte",
+   "lib/notify/MeetingCard.svelte",
+   "lib/notify/reminders.svelte.ts"
+  ]
+ },
+ "Meeting notes": {
+  "files": [
+   "editor/blocks.ts",
+   "editor/slash.ts"
+  ]
+ },
+ "Meeting notes for {who}": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Meeting reminder": {
+  "files": [
+   "lib/notify/MeetingCard.svelte"
+  ]
+ },
+ "Meeting reminder: {title}": {
+  "files": [
+   "lib/notify/MeetingCard.svelte"
+  ]
+ },
+ "Meeting reminders": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Meeting reminders are scheduled with Android ahead of time, so they come even when Drusite is closed (on time when Drusite may set exact alarms; otherwise within a few minutes). Requests from a new device come while Drusite is open or was just used: Android stops apps in the background, and Drusite doesn't send your account's activity through Google's push service.": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Meeting reminders are scheduled with iOS ahead of time, so they come even when Drusite is closed. Requests from a new device come only while Drusite is open: without a push service, iOS doesn't let an app look for them in the background, and Drusite doesn't send your account's activity through Apple's. The new device says to open Drusite here.": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Meeting reminders, requests from new devices, and running in the background, on this device.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Meetings": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Members": {
+  "files": [
+   "lib/Settings.svelte",
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Mention": {
+  "files": [
+   "editor/mention.ts"
+  ]
+ },
+ "Microsoft calendars need your server's admin to register an app first. Until then, Google's and Outlook's secret iCal addresses work with By address.": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Min": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Model": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Model ID": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "Model ID, e.g. {example}": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "Model name": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "Models of {provider}": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "Models that answer questions about your notes.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Models: {provider}": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "Monospace": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Month": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Mood": {
+  "files": [
+   "lib/MoodPicker.svelte",
+   "lib/Properties.svelte"
+  ]
+ },
+ "Mood over the last {n} days, averaging {average} out of 5": {
+  "files": [
+   "lib/JournalViews.svelte"
+  ],
+  "one": "Mood over the last day, averaging {average} out of 5"
+ },
+ "Mood over time": {
+  "files": [
+   "lib/JournalViews.svelte"
+  ]
+ },
+ "More": {
+  "files": [
+   "lib/canvas/Board.svelte",
+   "lib/meeting/MeetingControls.svelte",
+   "lib/notify/MeetingCard.svelte",
+   "panel/panel.ts"
+  ]
+ },
+ "More actions": {
+  "files": [
+   "editor/codeblock.ts"
+  ]
+ },
+ "More tools": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Moss": {
+  "files": [
+   "lib/page/covers.ts"
+  ]
+ },
+ "Move down": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Move left": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Move pages to the trash (you can restore them)": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Move right": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Move to Private": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Move to Trash": {
+  "files": [
+   "App.svelte",
+   "lib/PageTree.svelte"
+  ]
+ },
+ "Move to Workspace": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Move up": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Move {name} down": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Move {name} up": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Moved": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "Moved a block": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Moved {n} items": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ],
+  "one": "Moved {n} item"
+ },
+ "Moved “{title}” to the trash": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Multi-select": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Name": {
+  "files": [
+   "lib/Agents.svelte",
+   "lib/Ai.svelte",
+   "lib/database/ViewSettings.svelte",
+   "lib/security/AgentTokens.svelte",
+   "lib/workspaces/NewWorkspace.svelte"
+  ]
+ },
+ "Name (optional)": {
+  "files": [
+   "lib/ai/ProviderModels.svelte",
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Name and icon": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Name of {icon}": {
+  "files": [
+   "lib/workspaces/Icons.svelte"
+  ]
+ },
+ "Name this version": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Nature": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Neither Drusite nor your server can recover it, and it won't be shown again.": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "Never used": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "New": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "New canvas": {
+  "files": [
+   "lib/PageTree.svelte"
+  ]
+ },
+ "New chat": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "New entries start from": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "New journal entries can start from this page (Settings → Journal)": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "New link": {
+  "files": [
+   "lib/Share.svelte",
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "New meeting": {
+  "files": [
+   "App.svelte",
+   "lib/meeting/MeetingStart.svelte"
+  ]
+ },
+ "New on {day}": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "New page": {
+  "files": [
+   "App.svelte",
+   "lib/PageTree.svelte",
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "New page “{title}”": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "New password": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "New property": {
+  "files": [
+   "lib/Properties.svelte",
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "New task board": {
+  "files": [
+   "lib/PageTree.svelte"
+  ]
+ },
+ "New token for {agent}": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "New view": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "New workspace": {
+  "files": [
+   "lib/workspaces/NewWorkspace.svelte",
+   "lib/workspaces/Switcher.svelte"
+  ]
+ },
+ "Next change": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "Next change ({keys})": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "Next month": {
+  "files": [
+   "lib/JournalViews.svelte",
+   "lib/database/Database.svelte"
+  ]
+ },
+ "Night": {
+  "files": [
+   "lib/page/covers.ts"
+  ]
+ },
+ "No": {
+  "files": [
+   "lib/Properties.svelte"
+  ]
+ },
+ "No AI models yet": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "No access": {
+  "files": [
+   "lib/canvas/Board.svelte",
+   "lib/canvas/Preview.svelte",
+   "lib/canvas/shapes.ts",
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "No agents connected yet.": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "No calendars connected": {
+  "files": [
+   "lib/calendar/Agenda.svelte"
+  ]
+ },
+ "No changes to the text": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "No changes yet. Versions appear here as the page is edited.": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "No chat model on this device.": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "No chat model on your server or in your account.": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "No chat models yet. Add a provider below.": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "No chats yet.": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "No database has that name.": {
+  "files": [
+   "editor/mention.ts"
+  ]
+ },
+ "No device is asking for your keys. When one does, it shows here and in the sidebar until it's approved or rejected.": {
+  "files": [
+   "lib/security/ApprovalRequests.svelte"
+  ]
+ },
+ "No emoji or icon called that.": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "No frames yet. Draw one with the Frame tool (F).": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "No icons yet. Upload one here, or in any icon picker's Upload tab with “Add to workspace icon library” ticked.": {
+  "files": [
+   "lib/workspaces/Icons.svelte"
+  ]
+ },
+ "No installed font matches “{filter}”.": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "No language found": {
+  "files": [
+   "editor/codeblock.ts"
+  ]
+ },
+ "No limit": {
+  "files": [
+   "editor/query.ts",
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "No microphone was found. Plug one in, or choose another in your system's sound settings.": {
+  "files": [
+   "lib/meeting/recorder.ts"
+  ]
+ },
+ "No model": {
+  "files": [
+   "lib/ai/ModelMenu.svelte"
+  ]
+ },
+ "No model matches “{query}”.": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "No model matches.": {
+  "files": [
+   "lib/ai/ModelMenu.svelte"
+  ]
+ },
+ "No models listed yet": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "No models shown": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "No models yet.": {
+  "files": [
+   "lib/ai/ModelMenu.svelte"
+  ]
+ },
+ "No named versions yet. Hover a version and choose the bookmark to name it.": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "No one matches. Type an email to add someone.": {
+  "files": [
+   "lib/database/PeopleList.svelte"
+  ]
+ },
+ "No one with access matches “{query}”.": {
+  "files": [
+   "lib/database/PeopleList.svelte"
+  ]
+ },
+ "No one yet.": {
+  "files": [
+   "lib/database/PeopleList.svelte"
+  ]
+ },
+ "No one yet. Type an email to add someone.": {
+  "files": [
+   "lib/database/PeopleList.svelte"
+  ]
+ },
+ "No page has that name.": {
+  "files": [
+   "editor/mention.ts"
+  ]
+ },
+ "No page or person has that name.": {
+  "files": [
+   "editor/mention.ts"
+  ]
+ },
+ "No pages match.": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "No pages yet": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "No provider here transcribes audio. OpenAI, Mistral, Google and most self-hosted Whisper servers do.": {
+  "files": [
+   "lib/Ai.svelte",
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "No sound": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "No sound from {device}. Check it isn't muted.": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "No time or person was recorded": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "No tokens yet.": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "No transcription model": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "No updates yet.": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "No value": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "No views in the last 12 months.": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "No views in the last {n} days.": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ],
+  "one": "No views in the last {n} day."
+ },
+ "None": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "None yet. Add .woff2, .woff, .ttf or .otf files, up to {size} each; add a family's bold and italic files too.": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Not installed: {reasons}": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Not now": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte",
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "Not now keeps it in Settings → Security, where any device with your keys can approve or reject it until {time}.": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "Not signed in": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Not signed in to a server.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Not syncing": {
+  "files": [
+   "lib/Account.svelte"
+  ]
+ },
+ "Not used": {
+  "files": [
+   "lib/ai/catalog.ts"
+  ]
+ },
+ "Notes": {
+  "files": [
+   "editor/blocks.ts",
+   "lib/Outline.svelte",
+   "lib/OutlineSheet.svelte",
+   "lib/Settings.svelte"
+  ]
+ },
+ "Notes already on your devices stay there until you sign out or remove the app.": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "Nothing from this day in earlier years yet.": {
+  "files": [
+   "lib/JournalViews.svelte"
+  ]
+ },
+ "Nothing here transcribes audio yet": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Nothing in the next two weeks.": {
+  "files": [
+   "lib/calendar/Agenda.svelte",
+   "lib/calendar/Upcoming.svelte"
+  ]
+ },
+ "Nothing is shared with them until you accept the new code, after checking it with them.": {
+  "files": [
+   "lib/security/SafetyCodes.svelte"
+  ]
+ },
+ "Nothing matches “{query}”.": {
+  "files": [
+   "lib/Search.svelte",
+   "lib/ui/PickList.svelte"
+  ]
+ },
+ "Nothing matches.": {
+  "files": [
+   "lib/ui/Select.svelte"
+  ]
+ },
+ "Nothing written yet.": {
+  "files": [
+   "editor/pages.ts"
+  ]
+ },
+ "Nothing yet.": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "Notifications": {
+  "files": [
+   "lib/Settings.svelte",
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Notifications are blocked": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Notifications are on": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Notifications aren't allowed yet": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Notion integration token": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "Nov": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Now": {
+  "files": [
+   "lib/notify/MeetingCard.svelte",
+   "panel/panel.ts"
+  ]
+ },
+ "Number": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Number format": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Number with commas": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Numbered list": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "OK": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Objects": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Oct": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Off": {
+  "files": [
+   "lib/Settings.svelte",
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Off unless an owner turns it on.": {
+  "files": [
+   "lib/security/ServerAi.svelte"
+  ]
+ },
+ "Off unless you turn it on. Choosing again makes a new link; the old one stops working.": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Off. Your server can read this workspace, so its AI, agents and meeting jobs work here.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "Off: this server has no embedding model, so search matches words only.": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Offline; changes wait on this device": {
+  "files": [
+   "lib/Account.svelte"
+  ]
+ },
+ "Okay": {
+  "files": [
+   "journal/mood.ts"
+  ]
+ },
+ "On": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "On a dark background": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "On a light background": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "On this computer": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "On this day": {
+  "files": [
+   "lib/JournalViews.svelte"
+  ]
+ },
+ "On this device only": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "On. Only your devices, the people you share with, and agent tokens you make can read this workspace.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "One week ago": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "One week from now": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Only if you've lost every device that had your keys and your recovery key.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Only its owners can change this.": {
+  "files": [
+   "lib/security/ServerAi.svelte"
+  ]
+ },
+ "Only named": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Only named versions": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Only people who can edit see version history.": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Only the people listed below have it.": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Only the workspace's editors and owners can publish pages.": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Only these email domains": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Only you can see it": {
+  "files": [
+   "lib/PageTree.svelte"
+  ]
+ },
+ "Only you can see this page": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Only you can see this page, so these are your own views.": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Only you can see “{title}”.": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Only your devices and the people you share with can read it. Your server's AI can't.": {
+  "files": [
+   "lib/workspaces/NewWorkspace.svelte"
+  ]
+ },
+ "Open": {
+  "files": [
+   "lib/Search.svelte",
+   "lib/canvas/CanvasBlock.svelte",
+   "lib/database/Database.svelte",
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Open Drusite on a device that already has your keys: it lists this request until it's approved or rejected, or until {time}.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Open Drusite on a device that already has your keys: it lists this request until it's approved or rejected.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Open again": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Open as full page": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "Open at login": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Open in version history": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Open sidebar": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Open sidebar ({shortcut})": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Open what came in": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "Open your encrypted workspaces": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Open {name}": {
+  "files": [
+   "editor/links.ts",
+   "editor/pages.ts"
+  ]
+ },
+ "Open {name} (database)": {
+  "files": [
+   "editor/pages.ts"
+  ]
+ },
+ "Open {title}": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "OpenAI-compatible": {
+  "files": [
+   "lib/ai/catalog.ts"
+  ]
+ },
+ "Opening…": {
+  "files": [
+   "lib/Account.svelte"
+  ]
+ },
+ "Opens your encrypted workspaces if every device is lost.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Option": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Option name": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Option {n}": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Options": {
+  "files": [
+   "lib/Share.svelte",
+   "lib/database/CellEditor.svelte",
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Orange": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Other CalDAV": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Other pages": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "Otherwise only owners can.": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Outdent": {
+  "files": [
+   "lib/PhoneToolbar.svelte"
+  ]
+ },
+ "Outline": {
+  "files": [
+   "App.svelte",
+   "lib/Outline.svelte",
+   "lib/OutlineSheet.svelte",
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Outlook and Microsoft 365": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Owner": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Page": {
+  "files": [
+   "editor/slash.ts",
+   "lib/canvas/Board.svelte",
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "Page actions": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Page content": {
+  "files": [
+   "editor/editor.ts"
+  ]
+ },
+ "Page cover": {
+  "files": [
+   "lib/page/CoverPicker.svelte"
+  ]
+ },
+ "Page description": {
+  "files": [
+   "lib/page/PageDescription.svelte"
+  ]
+ },
+ "Page gone": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Page icon": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Page options": {
+  "files": [
+   "lib/PageTree.svelte"
+  ]
+ },
+ "Page title": {
+  "files": [
+   "lib/PageEditor.svelte"
+  ]
+ },
+ "Pages": {
+  "files": [
+   "App.svelte",
+   "editor/linkedit.ts",
+   "editor/mention.ts",
+   "editor/query.ts",
+   "lib/Fonts.svelte",
+   "lib/PageTree.svelte",
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "Pages inside it go with it. Someone removed loses it on their devices the next time they connect.": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Pages that link here": {
+  "files": [
+   "lib/page/Backlinks.svelte"
+  ]
+ },
+ "Password": {
+  "files": [
+   "lib/Share.svelte",
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Password set": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Paste a link or search pages": {
+  "files": [
+   "editor/linkedit.ts"
+  ]
+ },
+ "Paste a link…": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "Pause": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Paused": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Paused for a call": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Pen": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Pen stroke": {
+  "files": [
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "People": {
+  "files": [
+   "editor/mention.ts",
+   "lib/database/PeopleList.svelte",
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "People in the workspace": {
+  "files": [
+   "lib/updates/ViewsChart.svelte"
+  ]
+ },
+ "People outside {name} can be given single pages.": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "People who can edit {workspace} see when you last viewed a page.": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "People with access": {
+  "files": [
+   "lib/database/PeopleList.svelte"
+  ]
+ },
+ "Percent": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Percent checked": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Percent empty": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Percent not empty": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Percent unchecked": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Person": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Phone": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Pick a mood on your entries to see it here.": {
+  "files": [
+   "lib/JournalViews.svelte"
+  ]
+ },
+ "Pink": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Places": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Plain text": {
+  "files": [
+   "editor/languages.ts"
+  ]
+ },
+ "Polish": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Portuguese": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Pound": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Pre-releases": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Prefix": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Press / to insert blocks": {
+  "files": [
+   "editor/editor.ts"
+  ]
+ },
+ "Press Summarize for a summary of the notes and transcript": {
+  "files": [
+   "editor/editor.ts"
+  ]
+ },
+ "Preview": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Previous change": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "Previous change ({keys})": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "Previous month": {
+  "files": [
+   "lib/JournalViews.svelte",
+   "lib/database/Database.svelte"
+  ]
+ },
+ "Private": {
+  "files": [
+   "App.svelte",
+   "lib/PageTree.svelte"
+  ]
+ },
+ "Private pages": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Properties": {
+  "files": [
+   "lib/database/RowProperties.svelte",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Property": {
+  "files": [
+   "editor/query.ts",
+   "lib/database/PropertyForm.svelte",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Property name": {
+  "files": [
+   "lib/database/PropertyHead.svelte"
+  ]
+ },
+ "Property type": {
+  "files": [
+   "lib/database/PropertyHead.svelte"
+  ]
+ },
+ "Property value": {
+  "files": [
+   "lib/Properties.svelte"
+  ]
+ },
+ "Provider": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Public link": {
+  "files": [
+   "lib/Share.svelte",
+   "lib/updates/ViewsChart.svelte"
+  ]
+ },
+ "Publish": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Publish pages to the web": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Publish to web": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Published to web": {
+  "files": [
+   "App.svelte",
+   "lib/PageTree.svelte"
+  ]
+ },
+ "Publishing a page of an end-to-end encrypted workspace puts a readable copy of that page on your server: that's what publishing means.": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Publishing gives the server a readable copy of what the link shows. Unpublishing deletes it.": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Purple": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Put a page on the canvas": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Put in a property:": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Question": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Quote": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "Random": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Range": {
+  "files": [
+   "lib/JournalViews.svelte",
+   "lib/database/util.ts",
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Read and edit": {
+  "files": [
+   "lib/Agents.svelte",
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Read and edit (+ journal)": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "Read and edit (+ {extras})": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Read and edit, up to your own role": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Read only": {
+  "files": [
+   "lib/Agents.svelte",
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Read, add and edit pages": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "Readers need a password to open it.": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Reading from Notion: {done} of {total} ({what})…": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "Reading from Notion: {done} of {total}…": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "Real": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Recent": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Recently edited by": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Record a meeting": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Record the computer's sound": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Recording": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Recording on another device": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Recording paused": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Recording {time}": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Recovery key": {
+  "files": [
+   "lib/security/RecoveryWords.svelte",
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Recovery key not checked. Make a new one if you didn't save it.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Rect": {
+  "files": [
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "Rectangle": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Red": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Redo": {
+  "files": [
+   "lib/PhoneToolbar.svelte",
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Redo (⇧⌘Z)": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Refresh": {
+  "files": [
+   "lib/calendar/Agenda.svelte"
+  ]
+ },
+ "Refresh list": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "Regenerate": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Regular": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Reject": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte",
+   "lib/security/ApprovalRequests.svelte"
+  ]
+ },
+ "Reject and sign it out": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "Rejected on {device}. Ask again if that was a mistake.": {
+  "files": [
+   "lib/security/Asking.svelte"
+  ]
+ },
+ "Rejected {device}": {
+  "files": [
+   "lib/security/Asking.svelte"
+  ]
+ },
+ "Rejected. Ask again if that was a mistake.": {
+  "files": [
+   "lib/security/Asking.svelte"
+  ]
+ },
+ "Related": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Related database": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Related to": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Relation": {
+  "files": [
+   "lib/database/PropertyForm.svelte",
+   "lib/database/util.ts"
+  ]
+ },
+ "Release notes": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Release page": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Remind me before meetings": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Remove": {
+  "files": [
+   "lib/Ai.svelte",
+   "lib/Fonts.svelte",
+   "lib/Properties.svelte",
+   "lib/database/PropertyForm.svelte",
+   "lib/page/CoverPicker.svelte",
+   "lib/page/IconPicker.svelte",
+   "lib/security/AgentTokens.svelte",
+   "lib/security/Security.svelte",
+   "lib/workspaces/Icons.svelte",
+   "lib/workspaces/Members.svelte",
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Remove all {n}": {
+  "files": [
+   "lib/security/Security.svelte"
+  ],
+  "one": "Remove all {n}"
+ },
+ "Remove all {n} files": {
+  "files": [
+   "lib/Fonts.svelte"
+  ],
+  "one": "Remove {n} file"
+ },
+ "Remove anyway": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Remove condition": {
+  "files": [
+   "editor/query.ts",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Remove family…": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Remove from this device": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Remove link": {
+  "files": [
+   "editor/linkedit.ts",
+   "editor/links.ts"
+  ]
+ },
+ "Remove sort": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Remove them": {
+  "files": [
+   "lib/security/Security.svelte"
+  ],
+  "one": "Remove it"
+ },
+ "Remove this device's copy. It stays nowhere else: it isn't on a server.": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Remove this device's copy. It stays on your server.": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Remove {agent}?": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Remove {font}": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Remove {font} {style}": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Remove {icon}": {
+  "files": [
+   "lib/workspaces/Icons.svelte"
+  ]
+ },
+ "Remove {name}": {
+  "files": [
+   "lib/Properties.svelte",
+   "lib/database/CellEditor.svelte",
+   "lib/database/PeopleList.svelte",
+   "lib/database/PropertyForm.svelte",
+   "lib/workspaces/Members.svelte",
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Removed {font}. Text that used it is back to the default.": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Removing an icon takes it out of the library only: pages and callouts that use it keep it.": {
+  "files": [
+   "lib/workspaces/Icons.svelte"
+  ]
+ },
+ "Rename": {
+  "files": [
+   "lib/Ask.svelte",
+   "lib/workspaces/Icons.svelte"
+  ]
+ },
+ "Rename or unname": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Rename {icon}": {
+  "files": [
+   "lib/workspaces/Icons.svelte"
+  ]
+ },
+ "Rename “{name}”": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Renamed from": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Reposition": {
+  "files": [
+   "lib/page/PageHeader.svelte"
+  ]
+ },
+ "Research assistant": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Resize sidebar": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Resize {label}": {
+  "files": [
+   "lib/ui/RightPanel.svelte"
+  ]
+ },
+ "Restore": {
+  "files": [
+   "lib/Trash.svelte",
+   "lib/history/VersionHistory.svelte",
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Restore the version from {time}?": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Restore this version": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Restore this version?": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Restored the version from {when}": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Results": {
+  "files": [
+   "lib/Search.svelte"
+  ]
+ },
+ "Resume": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Resume transcribing": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Review": {
+  "files": [
+   "lib/security/ApprovalRequests.svelte"
+  ]
+ },
+ "Revoke": {
+  "files": [
+   "lib/security/AgentTokens.svelte",
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Revoke {agent}?": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Role": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Role of {name}": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Rollup": {
+  "files": [
+   "lib/database/PropertyForm.svelte",
+   "lib/database/util.ts"
+  ]
+ },
+ "Rotate": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Rotate the token for {agent}?": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Rotate token": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Row options": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Row {n}": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Row {n} options": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Run it in a terminal where Claude Code is installed.": {
+  "files": [
+   "lib/TokenReveal.svelte"
+  ]
+ },
+ "Running in the background": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Runs on this device: keep Drusite open until it's done.": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Rupee": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Russian": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Safety code": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Safety code changed": {
+  "files": [
+   "lib/security/SafetyCodes.svelte"
+  ]
+ },
+ "Safety codes": {
+  "files": [
+   "lib/security/SafetyCodes.svelte"
+  ]
+ },
+ "Same as chat": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Sand": {
+  "files": [
+   "lib/page/covers.ts"
+  ]
+ },
+ "Save": {
+  "files": [
+   "editor/linkedit.ts",
+   "lib/Ai.svelte",
+   "lib/Share.svelte",
+   "lib/database/PropertyForm.svelte",
+   "lib/history/VersionHistory.svelte",
+   "lib/page/IconPicker.svelte",
+   "lib/security/AgentTokens.svelte",
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Save as a file": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "Save position": {
+  "files": [
+   "lib/page/PageHeader.svelte"
+  ]
+ },
+ "Save your recovery key": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "Saved": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Saved ({hint}); type to replace": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Saving the recording…": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Saving…": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Sea": {
+  "files": [
+   "lib/page/covers.ts"
+  ]
+ },
+ "Search": {
+  "files": [
+   "App.svelte",
+   "lib/Search.svelte",
+   "lib/database/Database.svelte",
+   "lib/ui/PickList.svelte"
+  ]
+ },
+ "Search by meaning": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Search emoji": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Search engines": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Search for a language": {
+  "files": [
+   "editor/codeblock.ts"
+  ]
+ },
+ "Search for a page…": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "Search for a person": {
+  "files": [
+   "lib/database/PeopleList.svelte"
+  ]
+ },
+ "Search for a person…": {
+  "files": [
+   "lib/database/PeopleList.svelte"
+  ]
+ },
+ "Search for a type": {
+  "files": [
+   "lib/database/PropertyHead.svelte"
+  ]
+ },
+ "Search for an option…": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "Search languages": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Search models": {
+  "files": [
+   "lib/ai/ModelMenu.svelte",
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "Search pages": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Search this database": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "Search time zones": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Search titles and text in every page.": {
+  "files": [
+   "lib/Search.svelte"
+  ]
+ },
+ "Search your pages": {
+  "files": [
+   "lib/Search.svelte"
+  ]
+ },
+ "Search {n} models": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ],
+  "one": "Search {n} model"
+ },
+ "Search, or type an email…": {
+  "files": [
+   "lib/database/PeopleList.svelte"
+  ]
+ },
+ "Searching your notes…": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Search…": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "Security": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Select": {
+  "files": [
+   "lib/Search.svelte",
+   "lib/canvas/Board.svelte",
+   "lib/database/util.ts"
+  ]
+ },
+ "Selected version": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Send to back": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Send {email} this link. It works once, for that address, for 7 days.": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Sep": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Serif": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Server": {
+  "files": [
+   "lib/About.svelte",
+   "lib/Account.svelte",
+   "lib/ai/catalog.ts"
+  ]
+ },
+ "Server address": {
+  "files": [
+   "lib/Account.svelte",
+   "lib/TokenReveal.svelte",
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Server: {server}": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "Set in the server's config": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Set time zone automatically": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Set up encryption": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Set up encryption in Settings → Security first.": {
+  "files": [
+   "lib/workspaces/NewWorkspace.svelte"
+  ]
+ },
+ "Set up on another device": {
+  "files": [
+   "lib/ai/catalog.ts"
+  ]
+ },
+ "Setting up makes your keys, and a recovery key for if every device is lost.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Settings": {
+  "files": [
+   "App.svelte",
+   "lib/Settings.svelte"
+  ]
+ },
+ "Settings sections": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Settings · Journal · New page": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Settings › Apps › Drusite › Permissions › Microphone": {
+  "files": [
+   "lib/meeting/recorder.ts"
+  ]
+ },
+ "Settings › Drusite › Microphone": {
+  "files": [
+   "lib/meeting/recorder.ts"
+  ]
+ },
+ "Settings › Privacy & security › Microphone, and turn on “Let desktop apps access your microphone”": {
+  "files": [
+   "lib/meeting/recorder.ts"
+  ]
+ },
+ "Shape options": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Share": {
+  "files": [
+   "App.svelte",
+   "lib/Share.svelte"
+  ]
+ },
+ "Share a read-only link anyone can open.": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Share to web": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Shared with me": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Shared with me pages": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Shared with some people": {
+  "files": [
+   "App.svelte",
+   "lib/PageTree.svelte"
+  ]
+ },
+ "Show": {
+  "files": [
+   "lib/canvas/CanvasBlock.svelte"
+  ]
+ },
+ "Show as": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Show by": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Show code": {
+  "files": [
+   "lib/security/SafetyCodes.svelte"
+  ]
+ },
+ "Show on the other database too": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Show original": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Show page outline": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Show the words again": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "Show unique values": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Show your view history": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Show {name}": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Shrink to a panel": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Sidebar": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Sign in": {
+  "files": [
+   "lib/Account.svelte",
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Sign in to a Drusite server (Account & sync) to connect your calendars.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Sign in to a Drusite server to add providers to your account.": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Sign in to a Drusite server to keep your notes in sync between your devices. Signing in opens the server's sign-in page in your browser.": {
+  "files": [
+   "lib/Account.svelte"
+  ]
+ },
+ "Sign in to a Drusite server to see them.": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Sign in to a Drusite server to share {name} with other people.": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Sign in to keep your notes in sync with your other devices.": {
+  "files": [
+   "lib/Account.svelte"
+  ]
+ },
+ "Sign in to sync": {
+  "files": [
+   "App.svelte",
+   "lib/Ask.svelte"
+  ]
+ },
+ "Sign in to {service} in your browser. This updates once you have.": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Sign out": {
+  "files": [
+   "App.svelte",
+   "lib/Account.svelte"
+  ]
+ },
+ "Signed in": {
+  "files": [
+   "lib/Account.svelte"
+  ]
+ },
+ "Signed in through a browser": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Signed in to your account": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "Signed out everywhere, with your agents and their tokens.": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "Signing in…": {
+  "files": [
+   "lib/Account.svelte"
+  ]
+ },
+ "Signing out keeps your notes on this device.": {
+  "files": [
+   "lib/Account.svelte"
+  ]
+ },
+ "Signing out removes your notes from this browser. They stay on the server and your other devices.": {
+  "files": [
+   "lib/Account.svelte"
+  ]
+ },
+ "Since {time}, approved from another device": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Since {time}, kept when keys were replaced": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Since {time}, opened with the recovery key": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Since {time}, set up encryption": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Skip": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "Sky": {
+  "files": [
+   "lib/page/covers.ts"
+  ]
+ },
+ "Slate": {
+  "files": [
+   "lib/page/covers.ts"
+  ]
+ },
+ "Smileys": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Snooze 5 min": {
+  "files": [
+   "panel/panel.ts"
+  ]
+ },
+ "Snooze 5 minutes": {
+  "files": [
+   "lib/notify/MeetingCard.svelte"
+  ]
+ },
+ "Solid fill": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Someone": {
+  "files": [
+   "lib/history/words.ts",
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Someone you share with can compare this with what their device shows for you, to know it's really you.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Something went wrong.": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Something went wrong. Try again, and if it keeps happening, restart Drusite.": {
+  "files": [
+   "core/errors.ts"
+  ]
+ },
+ "Sort": {
+  "files": [
+   "lib/database/Database.svelte",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Sort by": {
+  "files": [
+   "editor/query.ts",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Sort by (a property, or title)": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "Source code": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Source {n}: {title}": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Sources": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Spanish": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Stable": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Standard": {
+  "files": [
+   "lib/workspaces/NewWorkspace.svelte"
+  ]
+ },
+ "Start": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "Start again": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte",
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Start again to open them with another device or your recovery key.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Start date": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "Start over": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Start over with new keys?": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Start recording": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Start time": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "Start transcribing": {
+  "files": [
+   "App.svelte",
+   "lib/meeting/MeetingControls.svelte",
+   "lib/meeting/MeetingStart.svelte"
+  ]
+ },
+ "Start transcribing, and the transcript appears here": {
+  "files": [
+   "editor/editor.ts"
+  ]
+ },
+ "Starts in {where} when you log in, without opening a window.": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Status": {
+  "files": [
+   "lib/Account.svelte",
+   "lib/database/util.ts"
+  ]
+ },
+ "Sticky note": {
+  "files": [
+   "lib/canvas/Board.svelte",
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "Still indexing {n} pages.": {
+  "files": [
+   "lib/Ask.svelte"
+  ],
+  "one": "Still indexing {n} page."
+ },
+ "Stop": {
+  "files": [
+   "lib/Ask.svelte",
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Stop using as template": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Straight": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Strikethrough": {
+  "files": [
+   "editor/selection-toolbar.ts"
+  ]
+ },
+ "Style": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Subscribe": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Subscribe to a calendar": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Sum": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Summaries": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Summarize": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Summarize the notes and transcript": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Summarize with": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Summarizing…": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Summary": {
+  "files": [
+   "editor/blocks.ts",
+   "lib/Outline.svelte",
+   "lib/OutlineSheet.svelte"
+  ]
+ },
+ "Swedish": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Swiss franc": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Symbols": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Sync: {status}": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Synced": {
+  "files": [
+   "lib/Account.svelte"
+  ]
+ },
+ "System Settings › Privacy & Security › Microphone": {
+  "files": [
+   "lib/meeting/recorder.ts"
+  ]
+ },
+ "System UI": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Table": {
+  "files": [
+   "editor/slash.ts",
+   "editor/table.ts",
+   "lib/database/Database.svelte",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Table options": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
+ "Tamil": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Task board": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "Tell everyone in the meeting that you're recording.": {
+  "files": [
+   "lib/meeting/MeetingStart.svelte"
+  ]
+ },
+ "Tell everyone you're recording": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Telugu": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Template": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Test connection": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Test connection: {name}": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Testing…": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Text": {
+  "files": [
+   "editor/slash.ts",
+   "lib/canvas/Board.svelte",
+   "lib/canvas/shapes.ts",
+   "lib/database/util.ts"
+  ]
+ },
+ "Text size {size}": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "That page is gone": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "That page isn't here any more: it may have been deleted on another device.": {
+  "files": [
+   "core/errors.ts"
+  ]
+ },
+ "That page was closed before the change was saved. Open it and try again.": {
+  "files": [
+   "core/errors.ts"
+  ]
+ },
+ "That part of the page changed while you were editing it. Try again.": {
+  "files": [
+   "core/errors.ts"
+  ]
+ },
+ "That picture is over 8 MB. Choose a smaller one.": {
+  "files": [
+   "lib/page/covers.ts"
+  ]
+ },
+ "The address changed, so the saved key was removed: a key goes only to the address it was saved for. Type it again if this provider needs one.": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "The address has a space in it.": {
+  "files": [
+   "core/address.ts"
+  ]
+ },
+ "The address has no server name after https://.": {
+  "files": [
+   "core/address.ts"
+  ]
+ },
+ "The address is missing a colon after {scheme}. Did you mean {fixed}?": {
+  "files": [
+   "core/address.ts"
+  ]
+ },
+ "The address needs two slashes after {scheme}:. Did you mean {fixed}?": {
+  "files": [
+   "core/address.ts"
+  ]
+ },
+ "The audio is saved with the meeting's page and synced to your server. It's sent to the model you choose to be transcribed, and to write a summary when you ask for one.": {
+  "files": [
+   "lib/meeting/MeetingStart.svelte"
+  ]
+ },
+ "The audio is saved with the meeting's page.": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "The canvas at this version": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "The clipboard isn't available here. Select the text and copy it instead.": {
+  "files": [
+   "lib/TokenReveal.svelte"
+  ]
+ },
+ "The codes didn't match, so the request ended. Ask again.": {
+  "files": [
+   "lib/security/Asking.svelte"
+  ]
+ },
+ "The codes match: approve": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "The current link will stop working.": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "The database (or page) that holds an entry per day.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "The database is locked": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "The end is before the start.": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "The language Drusite speaks on this device, and the time zone it tells time in.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "The link is shown once, when it's made. Choose the role again for a new one.": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "The link stops working after a day you pick.": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "The microphone couldn't start: {message}": {
+  "files": [
+   "lib/meeting/recorder.ts"
+  ]
+ },
+ "The microphone is busy: another app may be using it.": {
+  "files": [
+   "lib/meeting/recorder.ts"
+  ]
+ },
+ "The old one stops working at once, and the workspace keys it could open are replaced, so give the agent the new one.": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "The old one stops working at once, so give the agent the new one.": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "The old recovery key stops working. Save the new one when it's shown.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "The one this device is set to.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "The page goes back to how it was then. This is saved as a new change, so the current version stays in history and you can go back to it.": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "The page was reloaded from its last saved state, so that last change wasn't kept. Try it again.": {
+  "files": [
+   "core/errors.ts"
+  ]
+ },
+ "The pages inside are published too, as a small site.": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "The picture couldn't be kept.": {
+  "files": [
+   "lib/page/covers.ts"
+  ]
+ },
+ "The quick brown fox jumps over the lazy dog.": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "The recording couldn't be saved.": {
+  "files": [
+   "lib/meeting/session.svelte.ts"
+  ]
+ },
+ "The server can't read this workspace, but it can see which pages are opened, and when.": {
+  "files": [
+   "lib/security/ServerAi.svelte"
+  ]
+ },
+ "The server this device syncs your notes with.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "The server's list couldn't be read: {problem}": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "The server's models": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "The sidebar and page list, settings, menus and dialogs.": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "The summary failed": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "The token stays on this device.": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "The token stays on this device; one is kept now.": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "The trash is empty.": {
+  "files": [
+   "lib/Trash.svelte"
+  ]
+ },
+ "The web app, served by your server. It updates when your server does.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Their access": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Their devices delete their copy the next time they connect. A device that stays offline keeps what it already had.": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Their keys were replaced without being signed by their old ones.": {
+  "files": [
+   "lib/security/SafetyCodes.svelte"
+  ]
+ },
+ "Theme": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "There's no recording to transcribe. Start transcribing, or upload one.": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "These {n} sign-ins of {device} are signed out, and your keys are replaced once, so none of them can read anything written from now on.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ],
+  "one": "This {n} sign-in of {device} is signed out, and your keys are replaced once, so it can't read anything written from now on."
+ },
+ "They lose access to it.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "They'll be asked the next time they open it.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "Thick": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Thin": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "This account has no encryption keys any more.": {
+  "files": [
+   "lib/security/flow.ts"
+  ]
+ },
+ "This app's version, your server's, and updates.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "This browser can't notify": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "This browser can't record. Upload a recording instead.": {
+  "files": [
+   "lib/meeting/recorder.ts"
+  ]
+ },
+ "This can't be undone.": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "This canvas is still on its way from the server…": {
+  "files": [
+   "lib/canvas/CanvasPage.svelte"
+  ]
+ },
+ "This computer": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "This copy of Drusite can't update itself. Install the download over it.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "This desktop has no {where}: closing the window quits.": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "This device": {
+  "files": [
+   "lib/ai/catalog.ts",
+   "lib/security/Security.svelte"
+  ]
+ },
+ "This device can't notify": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "This device signed in, but doesn't have your keys yet.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "This device started checking it before Drusite restarted. Start again to compare a new code.": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "This device was removed from your keys on another device. Open them again to go on.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "This file isn't available.": {
+  "files": [
+   "editor/editor.ts"
+  ]
+ },
+ "This is how the page is now.": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "This link has expired. Change the date or turn expiry off to bring it back.": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "This opens your end-to-end encrypted workspaces if every device is gone.": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "This page": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "This page is in the Trash.": {
+  "files": [
+   "editor/pages.ts"
+  ]
+ },
+ "This page is still on its way from the server…": {
+  "files": [
+   "lib/PageEditor.svelte"
+  ]
+ },
+ "This page was deleted.": {
+  "files": [
+   "editor/pages.ts"
+  ]
+ },
+ "This provider didn't list any models. Add them by their ID.": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "This server searches words only, not meaning.": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "This view's filter has nested groups (from Notion). It still applies.": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "This workspace": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "This workspace doesn't allow guests: only its members can be added.": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "This workspace is end-to-end encrypted, so Ask and search by meaning use the models on this device.": {
+  "files": [
+   "lib/security/ServerAi.svelte"
+  ]
+ },
+ "This workspace's name, and the workspaces on this device.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Through your server": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "Time zone": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Times show in this zone, wherever this device is.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Title": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "To change this, use the Drusite app on a computer or phone. The browser can't convert a workspace.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "To give one access again, create a token for it in Settings → Agents once encryption is on: the token carries the workspace's key.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "To make one, open a page or a database's row and choose ⋯ → Use as template.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "To-do": {
+  "files": [
+   "editor/editor.ts",
+   "lib/PhoneToolbar.svelte",
+   "lib/database/CellEditor.svelte",
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "To-do list": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "Today": {
+  "files": [
+   "App.svelte",
+   "editor/mention.ts",
+   "lib/JournalViews.svelte",
+   "lib/calendar/feed.svelte.ts",
+   "lib/database/Database.svelte",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Today at {time}": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "Today · {date}": {
+  "files": [
+   "lib/calendar/Agenda.svelte"
+  ]
+ },
+ "Toggle": {
+  "files": [
+   "editor/editor.ts",
+   "editor/slash.ts"
+  ]
+ },
+ "Token": {
+  "files": [
+   "lib/TokenReveal.svelte"
+  ]
+ },
+ "Token created": {
+  "files": [
+   "lib/TokenReveal.svelte",
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Tokens": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Tomorrow": {
+  "files": [
+   "editor/mention.ts",
+   "lib/calendar/feed.svelte.ts",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Tomorrow · {date}": {
+  "files": [
+   "lib/calendar/Agenda.svelte"
+  ]
+ },
+ "Transcribe": {
+  "files": [
+   "lib/notify/MeetingCard.svelte",
+   "panel/panel.ts"
+  ]
+ },
+ "Transcribe a recording or write notes first": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Transcribe it": {
+  "files": [
+   "lib/meeting/Unfinished.svelte"
+  ]
+ },
+ "Transcribe only": {
+  "files": [
+   "lib/notify/MeetingCard.svelte",
+   "panel/panel.ts"
+  ]
+ },
+ "Transcribe with": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Transcribing failed": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Transcribing…": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Transcript": {
+  "files": [
+   "editor/blocks.ts",
+   "lib/Outline.svelte",
+   "lib/OutlineSheet.svelte"
+  ]
+ },
+ "Transcription": {
+  "files": [
+   "lib/Ai.svelte",
+   "lib/ai/catalog.ts"
+  ]
+ },
+ "Transcription settings": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Trash": {
+  "files": [
+   "App.svelte",
+   "lib/Trash.svelte"
+  ]
+ },
+ "Triangle": {
+  "files": [
+   "lib/canvas/Board.svelte",
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "Try again": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte",
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Turkish": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Turn into": {
+  "files": [
+   "editor/codeblock.ts",
+   "editor/selection-toolbar.ts",
+   "lib/PhoneToolbar.svelte"
+  ]
+ },
+ "Turn into (now mixed)": {
+  "files": [
+   "editor/selection-toolbar.ts"
+  ]
+ },
+ "Turn into (now {kind})": {
+  "files": [
+   "editor/selection-toolbar.ts"
+  ]
+ },
+ "Turn into page": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "Turn into table": {
+  "files": [
+   "editor/codeblock.ts"
+  ]
+ },
+ "Turn off": {
+  "files": [
+   "lib/Settings.svelte",
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "Turn off end-to-end encryption": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "Turn off end-to-end encryption?": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "Turn on": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "Turn on end-to-end encryption": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "Turn on end-to-end encryption?": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "Turn them on for Drusite in your browser's site settings. Until then, reminders and requests show only inside Drusite.": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Turn them on for Drusite in your system's settings. Until then, reminders and requests show only inside Drusite.": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Turns meeting audio into text.": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Type": {
+  "files": [
+   "lib/database/PropertyHead.svelte"
+  ]
+ },
+ "Type an address, or the name of a page.": {
+  "files": [
+   "editor/linkedit.ts"
+  ]
+ },
+ "Type the provider's address, such as https://example.com/v1.": {
+  "files": [
+   "core/address.ts"
+  ]
+ },
+ "Type the workspace's name to delete it": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Type these words from it.": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "Type to filter": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "Type {email} to confirm": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "Typing {paren}, {bracket} or {quote} adds its closing partner, and typing the closer steps over it. Markdown like {italic} formats when you type its closing star, either way.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "URL": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "US dollar": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Ukrainian": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Unchecked": {
+  "files": [
+   "lib/database/ViewSettings.svelte",
+   "lib/database/util.ts"
+  ]
+ },
+ "Underline": {
+  "files": [
+   "editor/selection-toolbar.ts"
+  ]
+ },
+ "Undo": {
+  "files": [
+   "App.svelte",
+   "lib/Agents.svelte",
+   "lib/PhoneToolbar.svelte",
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Undo (⌘Z)": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Undone": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "Ungroup": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Unlock": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Unlock to make changes": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Unmark": {
+  "files": [
+   "lib/security/SafetyCodes.svelte"
+  ]
+ },
+ "Unname": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Unpublish": {
+  "files": [
+   "lib/Share.svelte"
+  ]
+ },
+ "Untitled": {
+  "files": [
+   "App.svelte",
+   "editor/names.ts",
+   "editor/query.ts",
+   "lib/Ask.svelte",
+   "lib/JournalViews.svelte",
+   "lib/PageEditor.svelte",
+   "lib/PageTree.svelte",
+   "lib/Search.svelte",
+   "lib/Settings.svelte",
+   "lib/Share.svelte",
+   "lib/Trash.svelte",
+   "lib/canvas/Board.svelte",
+   "lib/canvas/CanvasBlock.svelte",
+   "lib/canvas/CanvasPage.svelte",
+   "lib/canvas/Preview.svelte",
+   "lib/database/CellEditor.svelte",
+   "lib/database/CellValue.svelte",
+   "lib/database/Database.svelte",
+   "lib/database/PropertyForm.svelte",
+   "lib/history/VersionHistory.svelte",
+   "lib/history/VersionPage.svelte",
+   "lib/page/Backlinks.svelte",
+   "lib/updates/UpdatesPanel.svelte",
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Untitled chat": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Up to date with your server.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Up to date.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Upcoming events": {
+  "files": [
+   "App.svelte",
+   "lib/calendar/Agenda.svelte",
+   "lib/calendar/Upcoming.svelte"
+  ]
+ },
+ "Update available": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Updated to {version}.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Updates": {
+  "files": [
+   "lib/About.svelte",
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Updates & analytics": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Updates and analytics": {
+  "files": [
+   "App.svelte",
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Updates come from the App Store, or TestFlight for test builds.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Updates for all pages come from your server.": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Upload": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Upload a picture": {
+  "files": [
+   "lib/page/CoverPicker.svelte",
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Upload a recording": {
+  "files": [
+   "lib/meeting/MeetingStart.svelte"
+  ]
+ },
+ "Upload a recording…": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Uploading the recording…": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Upload…": {
+  "files": [
+   "lib/workspaces/Icons.svelte"
+  ]
+ },
+ "Use British spelling": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Use as template": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Use for": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "Use system setting": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Use system setting ({language})": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Use your recovery key": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Use {address}": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "User name": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Uses this device's time zone, and follows it when you travel.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Using Obtainium? It updates Drusite for you.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Using the kept token": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "Using {model}.": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Value": {
+  "files": [
+   "editor/query.ts",
+   "lib/Properties.svelte",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Verified": {
+  "files": [
+   "lib/security/SafetyCodes.svelte"
+  ]
+ },
+ "Version history": {
+  "files": [
+   "App.svelte",
+   "lib/history/VersionHistory.svelte",
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Version name": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Versions": {
+  "files": [
+   "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Video call": {
+  "files": [
+   "lib/notify/reminders.svelte.ts"
+  ]
+ },
+ "View": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "View all": {
+  "files": [
+   "lib/calendar/Upcoming.svelte"
+  ]
+ },
+ "View name": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "View settings": {
+  "files": [
+   "lib/database/Database.svelte",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "View {n} more": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ],
+  "one": "View {n} more"
+ },
+ "Viewer": {
+  "files": [
+   "lib/workspaces/Members.svelte",
+   "lib/workspaces/Switcher.svelte"
+  ]
+ },
+ "Viewers": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Views": {
+  "files": [
+   "lib/database/Database.svelte",
+   "lib/updates/UpdatesPanel.svelte",
+   "lib/updates/ViewsChart.svelte"
+  ]
+ },
+ "Views per day": {
+  "files": [
+   "lib/updates/ViewsChart.svelte"
+  ]
+ },
+ "Views per week": {
+  "files": [
+   "lib/updates/ViewsChart.svelte"
+  ]
+ },
+ "Waiting for another device": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Waiting for another device to approve this one. Open Drusite on a device that has your keys.": {
+  "files": [
+   "lib/security/Asking.svelte"
+  ]
+ },
+ "Waiting for it to show its code…": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "Waiting for the device to ask again, with a new code…": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "Waiting for {device} to show its code…": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "Waiting to join": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Was {kind}": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "Web browser": {
+  "files": [
+   "lib/security/flow.ts"
+  ]
+ },
+ "Week": {
+  "files": [
+   "lib/database/ViewSettings.svelte",
+   "lib/updates/ViewsChart.svelte"
+  ]
+ },
+ "Week of {date}": {
+  "files": [
+   "lib/updates/ViewsChart.svelte"
+  ]
+ },
+ "Weeks start on": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "What Drusite's menus, buttons and messages are in, on this device. Changing it opens Drusite again.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "What a new Ask chat starts with. Each chat can switch.": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "What agents changed": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "What it already has stays on it.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "What it may do": {
+  "files": [
+   "lib/Agents.svelte",
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "What they already have stays on them.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "What this device can do": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "What you wrote there stays with its other members.": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "What's new": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "When": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "When it starts": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "When it starts and every few hours, Drusite asks GitHub whether there's a newer version. Nothing about you or your notes is sent.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "When to remind": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Where entries go and what they start from. These sync, so every device you sign in on has them.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Which pages": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "Which updates": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Who can read it": {
+  "files": [
+   "lib/workspaces/NewWorkspace.svelte"
+  ]
+ },
+ "Who may share": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Who's in this workspace, and inviting people.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Whole canvas": {
+  "files": [
+   "lib/canvas/CanvasBlock.svelte"
+  ]
+ },
+ "Wider than 1500 pixels works best. You can move it to show the part you want.": {
+  "files": [
+   "lib/page/CoverPicker.svelte"
+  ]
+ },
+ "With Drusite running in {where}, reminders and requests come whether or not its window is open.": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Won": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Word {n}": {
+  "files": [
+   "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "Work": {
+  "files": [
+   "lib/workspaces/NewWorkspace.svelte"
+  ]
+ },
+ "Working…": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Workspace": {
+  "files": [
+   "App.svelte",
+   "lib/Settings.svelte",
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Workspace icons": {
+  "files": [
+   "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Workspace pages": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "Workspace settings": {
+  "files": [
+   "lib/workspaces/Switcher.svelte"
+  ]
+ },
+ "Workspace: {name}": {
+  "files": [
+   "lib/workspaces/Switcher.svelte"
+  ]
+ },
+ "Workspaces": {
+  "files": [
+   "lib/workspaces/Switcher.svelte"
+  ]
+ },
+ "Workspaces it may use": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Workspaces you make encrypted can then be read only by your devices and the people you share them with.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Wrap cells": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Wrap lines": {
+  "files": [
+   "editor/codeblock.ts"
+  ]
+ },
+ "Write notes, or press / to insert blocks": {
+  "files": [
+   "editor/editor.ts"
+  ]
+ },
+ "Write something, or press / to insert blocks": {
+  "files": [
+   "editor/editor.ts"
+  ]
+ },
+ "Write the summary again": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Write the summary again?": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Writes meeting summaries.": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Writing…": {
+  "files": [
+   "lib/Ask.svelte"
+  ]
+ },
+ "Year": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Yellow": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Yen": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Yes": {
+  "files": [
+   "lib/Properties.svelte"
+  ]
+ },
+ "Yes, empty the trash": {
+  "files": [
+   "lib/Trash.svelte"
+  ]
+ },
+ "Yesterday": {
+  "files": [
+   "editor/mention.ts",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Yesterday at {time}": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "You": {
+  "files": [
+   "lib/history/words.ts",
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "You can check it here instead, or reject it.": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "You can leave this screen; Drusite keeps waiting.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "You don't have access to this page": {
+  "files": [
+   "lib/canvas/CanvasBlock.svelte"
+  ]
+ },
+ "You get a new recovery key.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "You leave {workspaces}.": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "You were removed from {name}, so this device deleted its copy.": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "You'll compare a six-digit code on both devices.": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "You'll sign in there, and Nextcloud gives Drusite a password of its own, which you can revoke in Nextcloud's settings.": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "You're offline.": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "You're offline. Check again once you're connected.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "You're the last owner of {workspaces}, and other people are in it.": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "Your AI providers, Ask chats and keys are deleted.": {
+  "files": [
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "Your Nextcloud's address": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Your calendars couldn't be read.": {
+  "files": [
+   "lib/calendar/Upcoming.svelte"
+  ]
+ },
+ "Your default, {name}, isn't available here ({reason}).": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Your devices delete their copy the next time they sync. An owner can invite you again.": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "Your devices do it while they're open, and nothing you write meanwhile is lost.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "Your fonts couldn't be loaded: {problem}": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "Your key will be sent unencrypted. Use https:// unless this is on your own network.": {
+  "files": [
+   "core/address.ts"
+  ]
+ },
+ "Your keys were replaced on another device in a way this device can't check.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Your models couldn't be loaded. Check your connection, then try again.": {
+  "files": [
+   "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Your notes are in this browser only.": {
+  "files": [
+   "lib/Account.svelte"
+  ]
+ },
+ "Your notes are on this device only.": {
+  "files": [
+   "lib/Account.svelte"
+  ]
+ },
+ "Your other device shows a code.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Your own": {
+  "files": [
+   "lib/page/CoverPicker.svelte"
+  ]
+ },
+ "Your pages as Markdown files on this computer.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Your private pages, and encrypted workspaces only you were in, can't be opened again.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Your providers": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Your recovery key": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Your request ran out before another device approved it. Ask again.": {
+  "files": [
+   "lib/security/Asking.svelte"
+  ]
+ },
+ "Your safety code": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Your server": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Your server can read it, so its AI, agents and meeting jobs work.": {
+  "files": [
+   "lib/workspaces/NewWorkspace.svelte"
+  ]
+ },
+ "Your server doesn't connect calendars yet; it needs Drusite 1.3 or newer.": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Your server doesn't count views.": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "Your server has no AI models set up. You can still add your own below.": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "Your server opens the workspace only while the agent uses it, and keeps no readable copy.": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Your server reads the pages it needs for Ask, search by meaning and meeting notes, when you use them.": {
+  "files": [
+   "lib/security/ServerAi.svelte"
+  ]
+ },
+ "Your server runs Drusite {server}, which is older than this app. Canvases need it updated to {version} or later.": {
+  "files": [
+   "lib/updates-check.ts"
+  ]
+ },
+ "Your server runs {version}, older than this app. Some features need its admin to update it.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Your server runs {version}. Update this app to get everything it offers.": {
+  "files": [
+   "lib/About.svelte"
+  ]
+ },
+ "Your server stores them, but can't read them.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "Your server will be able to read this workspace again, with its AI, search and meeting jobs.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "Your server will be able to read {workspace} again, with its AI, search and meeting jobs.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "Your server will no longer be able to read this workspace.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "Your server will no longer be able to read {workspace}.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ]
+ },
+ "Your server's MCP address, for an agent on any computer. One that can sign in through a browser (OAuth) needs only this, and asks you what it may do. One that can't uses a token from below.": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "Your server's admin has turned calendars off.": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Your upcoming events show in the sidebar, and each opens meeting notes of its own. Calendars are read, never changed. Your server fetches events when a device asks and keeps none of them; what it signs in with is kept encrypted in your account.": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Your upcoming events, and meeting notes from them.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Yuan": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Zoom in": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Zoom out": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Zoom to 100%": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "Zoom to fit": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "a bulleted item": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "a callout": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "a canvas": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "a checkbox": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "a code block": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "a database": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "a date": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "a divider": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "a heading {level}": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "a meeting section": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "a number": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "a numbered item": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "a page": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "a paragraph": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "a person": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "a point": {
+  "files": [
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "a query": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "a quote": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "a ticked to-do": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "a to-do": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "a toggle": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "a value": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "a workspace": {
+  "files": [
+   "lib/security/AgentTokens.svelte",
+   "lib/security/DeleteAccount.svelte"
+  ]
+ },
+ "added by hand": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "already a member": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "an attachment": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "an unknown time": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "another device": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte",
+   "lib/security/ApprovalRequests.svelte"
+  ]
+ },
+ "asked {ago}": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "blue": {
+  "files": [
+   "lib/canvas/draw.ts"
+  ]
+ },
+ "by {property}": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "by {property} (newest first)": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "can edit": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "contains": {
+  "files": [
+   "editor/query.ts",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "does not contain": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "e.g. TASK": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "empty": {
+  "files": [
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "ends with": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "first {n}": {
+  "files": [
+   "editor/query.ts"
+  ],
+  "one": "first {n}"
+ },
+ "gray": {
+  "files": [
+   "lib/canvas/draw.ts"
+  ]
+ },
+ "green": {
+  "files": [
+   "lib/canvas/draw.ts"
+  ]
+ },
+ "invitation sent": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "is": {
+  "files": [
+   "editor/query.ts",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "is after": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "is before": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "is empty": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "is not": {
+  "files": [
+   "editor/query.ts",
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "is not empty": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "is not set": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "is on or after": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "is on or before": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "is set": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "is this week": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "is within the next week": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "is within the past week": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "joined {date}": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "journal": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "just now": {
+  "files": [
+   "lib/Agents.svelte",
+   "lib/security/AgentTokens.svelte",
+   "lib/security/requests.svelte.ts",
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "last used {when}": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "list of {type}": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "no": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "not used yet": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "ntn_… or secret_…": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ]
+ },
+ "orange": {
+  "files": [
+   "lib/canvas/draw.ts"
+  ]
+ },
+ "pink": {
+  "files": [
+   "lib/canvas/draw.ts"
+  ]
+ },
+ "publish": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "purple": {
+  "files": [
+   "lib/canvas/draw.ts"
+  ]
+ },
+ "reads only": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "red": {
+  "files": [
+   "lib/canvas/draw.ts"
+  ]
+ },
+ "removed": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "send them this link (it works once, for 7 days)": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "starts with": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "text": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "the file couldn't be read": {
+  "files": [
+   "lib/meeting/recorder.ts"
+  ]
+ },
+ "the menu bar": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "the microphone": {
+  "files": [
+   "lib/meeting/recorder.ts"
+  ]
+ },
+ "the system tray": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "this agent": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "this device": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "this workspace": {
+  "files": [
+   "App.svelte",
+   "lib/Settings.svelte",
+   "lib/Share.svelte"
+  ]
+ },
+ "through the server": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "through the server, which opens this workspace only while the agent uses it": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "trash": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "under a minute": {
+  "files": [
+   "lib/meeting/Unfinished.svelte"
+  ]
+ },
+ "until {date}": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "until {time}": {
+  "files": [
+   "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "webcal://… or https://….ics": {
+  "files": [
+   "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "yellow": {
+  "files": [
+   "lib/canvas/draw.ts"
+  ]
+ },
+ "yes": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "your browser's settings for this site": {
+  "files": [
+   "lib/meeting/recorder.ts"
+  ]
+ },
+ "{added} added · {changed} changed · {removed} removed": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ]
+ },
+ "{agent} for {who}": {
+  "files": [
+   "lib/history/words.ts",
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "{at} / {n} changes": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ],
+  "one": "{at} / {n} change"
+ },
+ "{date} at {time}": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "{date}, has an entry": {
+  "files": [
+   "lib/JournalViews.svelte"
+  ]
+ },
+ "{date}, has an entry, {mood}": {
+  "files": [
+   "lib/JournalViews.svelte"
+  ]
+ },
+ "{date}, {time}": {
+  "files": [
+   "lib/meeting/Unfinished.svelte"
+  ]
+ },
+ "{day} {month}": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "{day} {month} {year}": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "{day} {time}": {
+  "files": [
+   "lib/calendar/feed.svelte.ts"
+  ]
+ },
+ "{device} (since {time}) is signed out, and your keys are replaced so it can't read anything written from now on.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "{device} (this device)": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "{device} ({platform})": {
+  "files": [
+   "lib/security/requests.svelte.ts"
+  ]
+ },
+ "{device} asked at {time}. Approve it or reject it in Drusite.": {
+  "files": [
+   "lib/security/requests.svelte.ts"
+  ]
+ },
+ "{device} shows a code.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
+ "{file}: it's larger than {size}.": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "{font} files": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "{hours} h {minutes} min": {
+  "files": [
+   "lib/meeting/Unfinished.svelte"
+  ]
+ },
+ "{item} (selected)": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
+ "{link} · Drusite doesn't open this kind of link": {
+  "files": [
+   "editor/links.ts"
+  ]
+ },
+ "{model}. Set by your server's owner; changing it re-indexes every page.": {
+  "files": [
+   "lib/Ai.svelte"
+  ]
+ },
+ "{model}: use for": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "{names} and {n} more": {
+  "files": [
+   "lib/calendar/Agenda.svelte"
+  ],
+  "one": "{names} and {n} more"
+ },
+ "{names} haven't set up encryption.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ],
+  "one": "{names} hasn't set up encryption."
+ },
+ "{name} (opening…)": {
+  "files": [
+   "lib/workspaces/Switcher.svelte"
+  ]
+ },
+ "{name} (this device)": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "{name} (you)": {
+  "files": [
+   "lib/history/words.ts",
+   "lib/updates/UpdatesPanel.svelte",
+   "lib/workspaces/Members.svelte",
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "{name} (your account)": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "{name} (your server)": {
+  "files": [
+   "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "{name} was deleted by its owner, so this device deleted its copy.": {
+  "files": [
+   "App.svelte"
+  ]
+ },
+ "{name}'s agent token": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "{name}, {n} entries": {
+  "files": [
+   "lib/PageTree.svelte"
+  ],
+  "one": "{name}, {n} entry"
+ },
+ "{name}: {value}": {
+  "files": [
+   "lib/database/Database.svelte",
+   "lib/database/RowProperties.svelte"
+  ]
+ },
+ "{n} B": {
+  "files": [
+   "editor/attachments.ts"
+  ]
+ },
+ "{n} KB": {
+  "files": [
+   "editor/attachments.ts"
+  ]
+ },
+ "{n} MB": {
+  "files": [
+   "editor/attachments.ts"
+  ]
+ },
+ "{n} agents are connected through your server: {names}.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ],
+  "one": "{n} agent is connected through your server: {names}."
+ },
+ "{n} backlinks": {
+  "files": [
+   "lib/page/Backlinks.svelte"
+  ],
+  "one": "{n} backlink"
+ },
+ "{n} changes": {
+  "files": [
+   "lib/history/VersionPage.svelte"
+  ],
+  "one": "{n} change"
+ },
+ "{n} couldn't be read: {problems}": {
+  "files": [
+   "lib/Settings.svelte"
+  ],
+  "one": "{n} couldn't be read: {problems}"
+ },
+ "{n} databases": {
+  "files": [
+   "lib/NotionImport.svelte",
+   "lib/workspaces/General.svelte"
+  ],
+  "one": "{n} database"
+ },
+ "{n} days": {
+  "files": [
+   "lib/JournalViews.svelte"
+  ],
+  "one": "{n} day"
+ },
+ "{n} days ago": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ],
+  "one": "{n} day ago"
+ },
+ "{n} days left": {
+  "files": [
+   "lib/Trash.svelte"
+  ],
+  "one": "{n} day left"
+ },
+ "{n} days with a mood · average {average} of 5": {
+  "files": [
+   "lib/JournalViews.svelte"
+  ],
+  "one": "{n} day with a mood · average {average} of 5"
+ },
+ "{n} devices are asking for your keys": {
+  "files": [
+   "App.svelte"
+  ],
+  "one": "A device is asking for your keys"
+ },
+ "{n} earlier sign-ins of this device still hold your keys.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ],
+  "one": "An earlier sign-in of this device still holds your keys."
+ },
+ "{n} edited files read": {
+  "files": [
+   "lib/Settings.svelte"
+  ],
+  "one": "{n} edited file read"
+ },
+ "{n} families": {
+  "files": [
+   "lib/Fonts.svelte"
+  ],
+  "one": "{n} family"
+ },
+ "{n} files": {
+  "files": [
+   "lib/Fonts.svelte",
+   "lib/NotionImport.svelte",
+   "lib/Settings.svelte",
+   "lib/workspaces/General.svelte"
+  ],
+  "one": "{n} file"
+ },
+ "{n} files to go": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ],
+  "one": "{n} file to go"
+ },
+ "{n} files weren't on this device yet: export again in a moment to include them.": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ],
+  "one": "{n} file wasn't on this device yet: export again in a moment to include it."
+ },
+ "{n} files written": {
+  "files": [
+   "lib/Settings.svelte"
+  ],
+  "one": "{n} file written"
+ },
+ "{n} h": {
+  "files": [
+   "lib/meeting/Unfinished.svelte"
+  ],
+  "one": "{n} h"
+ },
+ "{n} h ago": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ],
+  "one": "{n} h ago"
+ },
+ "{n} hours ago": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ],
+  "one": "{n} hour ago"
+ },
+ "{n} links or embeds pointed at nothing.": {
+  "files": [
+   "lib/Settings.svelte"
+  ],
+  "one": "{n} link or embed pointed at nothing."
+ },
+ "{n} min": {
+  "files": [
+   "lib/meeting/Unfinished.svelte"
+  ],
+  "one": "{n} min"
+ },
+ "{n} min ago": {
+  "files": [
+   "lib/Agents.svelte",
+   "lib/security/AgentTokens.svelte"
+  ],
+  "one": "{n} min ago"
+ },
+ "{n} minutes ago": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ],
+  "one": "{n} minute ago"
+ },
+ "{n} minutes before": {
+  "files": [
+   "lib/notify/NotifySettings.svelte"
+  ],
+  "one": "{n} minute before"
+ },
+ "{n} models shown": {
+  "files": [
+   "lib/Ai.svelte"
+  ],
+  "one": "{n} model shown"
+ },
+ "{n} moved to the trash": {
+  "files": [
+   "lib/Settings.svelte"
+  ],
+  "one": "{n} moved to the trash"
+ },
+ "{n} new pages": {
+  "files": [
+   "lib/Settings.svelte"
+  ],
+  "one": "{n} new page"
+ },
+ "{n} pages": {
+  "files": [
+   "lib/NotionImport.svelte",
+   "lib/Settings.svelte",
+   "lib/Trash.svelte",
+   "lib/database/PropertyForm.svelte",
+   "lib/workspaces/General.svelte"
+  ],
+  "one": "{n} page"
+ },
+ "{n} private or shared pages are waiting for their people's devices.": {
+  "files": [
+   "lib/security/Conversion.svelte"
+  ],
+  "one": "{n} private or shared page is waiting for its people's devices."
+ },
+ "{n} rows": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ],
+  "one": "{n} row"
+ },
+ "{n} selected": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ],
+  "one": "{n} selected"
+ },
+ "{n} styles": {
+  "files": [
+   "lib/Fonts.svelte"
+  ],
+  "one": "{n} style"
+ },
+ "{n} things couldn't be carried over as they were": {
+  "files": [
+   "lib/NotionImport.svelte"
+  ],
+  "one": "{n} thing couldn't be carried over as it was"
+ },
+ "{n} through the public link": {
+  "files": [
+   "lib/updates/ViewsChart.svelte"
+  ],
+  "one": "{n} through the public link"
+ },
+ "{n} views": {
+  "files": [
+   "lib/updates/ViewsChart.svelte"
+  ],
+  "one": "{n} view"
+ },
+ "{n} years ago": {
+  "files": [
+   "lib/JournalViews.svelte"
+  ],
+  "one": "{n} year ago"
+ },
+ "{pages}, {databases}, {files}.": {
+  "files": [
+   "lib/workspaces/General.svelte"
+  ]
+ },
+ "{problem} You can still add models by their ID.": {
+  "files": [
+   "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "{property} < {value}": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "{property} > {value}": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "{property} contains {value}": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "{property} is not set": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "{property} is not {value}": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "{property} is set": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "{property} is {value}": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "{property} ≤ {value}": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "{property} ≥ {value}": {
+  "files": [
+   "editor/query.ts"
+  ]
+ },
+ "{role} of one page": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "{shape}, {color}": {
+  "files": [
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "{shape}: {text}": {
+  "files": [
+   "lib/canvas/shapes.ts"
+  ]
+ },
+ "{shown} of {n} shown": {
+  "files": [
+   "lib/database/Database.svelte"
+  ],
+  "one": "{shown} of {n} shown"
+ },
+ "{weight} italic": {
+  "files": [
+   "lib/Fonts.svelte"
+  ]
+ },
+ "{who} created {page}": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "{who} edited {page}": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "{who} imported {page}": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "{who} restored a version of {page}": {
+  "files": [
+   "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "{who} restored the version from {time}": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "{who} · via Markdown folder": {
+  "files": [
+   "lib/history/words.ts"
+  ]
+ },
+ "“{address}” isn't a web address. Addresses look like https://example.com/v1.": {
+  "files": [
+   "core/address.ts"
+  ]
+ }
+}

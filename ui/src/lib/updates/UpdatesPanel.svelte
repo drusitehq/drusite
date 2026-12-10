@@ -8,6 +8,7 @@
   import type { CoreClient } from "../../core/client";
   import type { AccountStatus, HistoryVersion, PageId, PageInfo, VersionView } from "../../core/types";
   import { authorLine, versionTime } from "../history/words";
+  import { locale, plural, t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import Select from "../ui/Select.svelte";
   import ViewsChart from "./ViewsChart.svelte";
@@ -71,11 +72,11 @@
   const signedIn = $derived(account.phase !== "signedOut" && !!account.server);
   const offline = $derived(account.phase === "offline");
   const words = (e: unknown) => (reportError(e));
-  const titleOf = (id: string) => pages.find((p) => p.id === id)?.title || "Untitled";
+  const titleOf = (id: string) => pages.find((p) => p.id === id)?.title || t("Untitled");
 
-  function setTab(t: "updates" | "analytics") {
-    tab = t;
-    localStorage.setItem(TAB_KEY, t);
+  function setTab(to: "updates" | "analytics") {
+    tab = to;
+    localStorage.setItem(TAB_KEY, to);
   }
 
   async function loadPage() {
@@ -128,11 +129,35 @@
 
   function ago(ms: number): string {
     const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
-    const n = (v: number, one: string) => `${v} ${one}${v === 1 ? "" : "s"} ago`;
-    if (s < 60) return "just now";
-    if (s < 3600) return n(Math.round(s / 60), "minute");
-    if (s < 86400) return n(Math.round(s / 3600), "hour");
-    return n(Math.round(s / 86400), "day");
+    if (s < 60) return t("just now");
+    if (s < 3600) return plural(Math.round(s / 60), "{n} minute ago", "{n} minutes ago");
+    if (s < 86400) return plural(Math.round(s / 3600), "{n} hour ago", "{n} hours ago");
+    return plural(Math.round(s / 86400), "{n} day ago", "{n} days ago");
+  }
+
+  /** A translated sentence cut at its `{placeholders}`: each piece's text, and the placeholder's name. */
+  function pieces(text: string, values: Record<string, string>): { text: string; name: string | null }[] {
+    return text
+      .split(/(\{\w+\})/)
+      .filter(Boolean)
+      .map((piece) => {
+        const name = /^\{(\w+)\}$/.exec(piece)?.[1];
+        return name && name in values ? { text: values[name]!, name } : { text: piece, name: null };
+      });
+  }
+
+  /** "You created “Plans”": who did what to the page, as one sentence. */
+  function updateLine(v: HistoryVersion): string {
+    switch (v.kind.type) {
+      case "created":
+        return t("{who} created {page}");
+      case "restore":
+        return t("{who} restored a version of {page}");
+      case "import":
+        return t("{who} imported {page}");
+      default:
+        return t("{who} edited {page}");
+    }
   }
 
   /** What a version did, in a few words, and its first changes. */
@@ -144,8 +169,8 @@
       const del = b.spans.filter((s) => s.op === "del").map((s) => s.text).join("");
       if (ins) out.push({ text: ins, op: "ins" });
       else if (del) out.push({ text: del, op: "del" });
-      else if (b.status === "moved") out.push({ text: "Moved a block", op: "note" });
-      else out.push({ text: "Changed a block", op: "note" });
+      else if (b.status === "moved") out.push({ text: t("Moved a block"), op: "note" });
+      else out.push({ text: t("Changed a block"), op: "note" });
     }
     return out;
   }
@@ -169,13 +194,13 @@
   });
 </script>
 
-<section class="updates" aria-label="Updates and analytics">
+<section class="updates" aria-label={t("Updates and analytics")}>
   <header class="updates-head">
-    <div class="updates-tabs" role="tablist" aria-label="Updates and analytics">
-      <button role="tab" class="share-tab" aria-selected={tab === "updates"} onclick={() => setTab("updates")}>Updates</button>
-      <button role="tab" class="share-tab" aria-selected={tab === "analytics"} onclick={() => setTab("analytics")}>Analytics</button>
+    <div class="updates-tabs" role="tablist" aria-label={t("Updates and analytics")}>
+      <button role="tab" class="share-tab" aria-selected={tab === "updates"} onclick={() => setTab("updates")}>{t("Updates")}</button>
+      <button role="tab" class="share-tab" aria-selected={tab === "analytics"} onclick={() => setTab("analytics")}>{t("Analytics")}</button>
     </div>
-    <button class="icon-btn" aria-label="Close" onclick={onclose}><Icon name="x" size={18} /></button>
+    <button class="icon-btn" aria-label={t("Close")} onclick={onclose}><Icon name="x" size={18} /></button>
   </header>
 
   {#if problem}<p class="share-problem" role="status"><Icon name="info" size={14} />{problem}</p>{/if}
@@ -185,16 +210,16 @@
       <Select
         value={scope}
         options={[
-          { value: "page", label: "This page" },
-          { value: "all", label: "All pages" },
+          { value: "page", label: t("This page") },
+          { value: "all", label: t("All pages") },
         ]}
         onchange={(v) => (scope = v as "page" | "all")}
-        label="Which updates"
+        label={t("Which updates")}
       />
     </div>
     {#if scope === "page"}
       {#if versions.length <= 1 && versions[0]?.kind.type !== "earlier"}
-        <p class="updates-empty">No updates yet.</p>
+        <p class="updates-empty">{t("No updates yet.")}</p>
       {/if}
       <ul class="updates-list">
         {#each versions as v (v.id)}
@@ -203,15 +228,13 @@
             <span class="member-avatar" aria-hidden="true">{(v.author?.name[0] ?? "·").toUpperCase()}</span>
             <div class="update-main">
               <div class="update-line">
-                <strong>{v.author?.you ? "You" : (v.author?.name ?? "Someone")}</strong>
-                {v.kind.type === "created" ? "created" : v.kind.type === "restore" ? "restored a version of" : v.kind.type === "import" ? "imported" : "edited"}
-                <strong>{title || "Untitled"}</strong>
+                {#each pieces(updateLine(v), { who: v.author?.you ? t("You") : (v.author?.name ?? t("Someone")), page: title || t("Untitled") }) as p, i (i)}{#if p.name}<strong>{p.text}</strong>{:else}{p.text}{/if}{/each}
               </div>
-              <div class="update-meta">{v.kind.type === "earlier" ? "Before history was recorded" : versionTime(v.at)} · {authorLine(v)}</div>
+              <div class="update-meta">{v.kind.type === "earlier" ? t("Before history was recorded") : versionTime(v.at)} · {authorLine(v)}</div>
               {#if view && view.changes > 0}
                 {@const bits = changed(view)}
                 <div class="update-excerpt">
-                  {#if view.oldTitle !== null}<p><span class="muted">Renamed from</span> {view.oldTitle || "Untitled"}</p>{/if}
+                  {#if view.oldTitle !== null}<p><span class="muted">{t("Renamed from")}</span> {view.oldTitle || t("Untitled")}</p>{/if}
                   {#each bits.slice(0, 3) as b, i (i)}
                     <p>{#if b.op === "ins"}<ins>{b.text}</ins>{:else if b.op === "del"}<del>{b.text}</del>{:else}<span class="muted">{b.text}</span>{/if}</p>
                   {/each}
@@ -220,22 +243,25 @@
                   {/each}
                 </div>
                 {#if bits.length > 3}
-                  <button class="btn ghost small" onclick={() => onhistory(page)}>View {bits.length - 3} more</button>
+                  <button class="btn ghost small" onclick={() => onhistory(page)}>{plural(bits.length - 3, "View {n} more", "View {n} more")}</button>
                 {/if}
               {/if}
             </div>
-            <button class="icon-btn" aria-label="Open in version history" title="Version history" onclick={() => onhistory(page)}>
+            <button class="icon-btn" aria-label={t("Open in version history")} title={t("Version history")} onclick={() => onhistory(page)}>
               <Icon name="file-clock" size={16} />
             </button>
           </li>
         {/each}
       </ul>
     {:else if !signedIn || offline}
-      <p class="updates-empty">Updates for all pages come from your server. {signedIn ? "You're offline." : "Sign in to a Drusite server to see them."}</p>
+      <p class="updates-empty">
+        {t("Updates for all pages come from your server.")}
+        {signedIn ? t("You're offline.") : t("Sign in to a Drusite server to see them.")}
+      </p>
     {:else if feed === null}
-      <p class="updates-empty">Loading…</p>
+      <p class="updates-empty">{t("Loading…")}</p>
     {:else if feed.length === 0}
-      <p class="updates-empty">No updates yet.</p>
+      <p class="updates-empty">{t("No updates yet.")}</p>
     {:else}
       <ul class="updates-list">
         {#each feed as u, i (i)}
@@ -243,9 +269,10 @@
             <span class="member-avatar" aria-hidden="true">{(u.who.name[0] ?? "·").toUpperCase()}</span>
             <div class="update-main">
               <div class="update-line">
-                <strong>{u.who.agent ? `${u.who.agent} for ${u.who.name}` : u.who.you ? "You" : u.who.name}</strong>
-                edited
-                <button class="link-button" onclick={() => onopen(u.page as PageId)}>{titleOf(u.page)}</button>
+                {#each pieces(t("{who} edited {page}"), { who: u.who.agent ? t("{agent} for {who}", { agent: u.who.agent, who: u.who.name }) : u.who.you ? t("You") : u.who.name, page: titleOf(u.page) }) as p, i (i)}{#if p.name === "who"}<strong
+                      >{p.text}</strong
+                    >{:else if p.name === "page"}<button class="link-button" onclick={() => onopen(u.page as PageId)}>{p.text}</button
+                    >{:else}{p.text}{/if}{/each}
               </div>
               <div class="update-meta">{ago(u.who.at)}</div>
             </div>
@@ -256,72 +283,79 @@
   {:else if !signedIn}
     <div class="empty settings-empty">
       <Icon name="chart-column" size={28} />
-      <span>Analytics need your server: views are counted there. Updates for this page still work.</span>
+      <span>{t("Analytics need your server: views are counted there. Updates for this page still work.")}</span>
     </div>
   {:else if !analytics}
-    {#if !problem}<p class="updates-empty">Loading…</p>{/if}
+    {#if !problem}<p class="updates-empty">{t("Loading…")}</p>{/if}
   {:else if !analytics.enabled}
-    <p class="updates-empty">Your server doesn't count views.</p>
+    <p class="updates-empty">{t("Your server doesn't count views.")}</p>
   {:else}
     <div class="analytics-section">
       <div class="analytics-head">
-        <h3 class="set-title">Views <span class="muted">({analytics.total + analytics.publicTotal} total)</span></h3>
+        <h3 class="set-title">
+          {t("Views")}
+          <span class="muted">{t("({total} total)", { total: (analytics.total + analytics.publicTotal).toLocaleString(locale()) })}</span>
+        </h3>
         <Select
           value={range}
           options={[
-            { value: "7", label: "Last 7 days" },
-            { value: "28", label: "Last 28 days" },
-            { value: "90", label: "Last 90 days" },
-            { value: "365", label: "Last 12 months" },
+            { value: "7", label: t("Last 7 days") },
+            { value: "28", label: t("Last 28 days") },
+            { value: "90", label: t("Last 90 days") },
+            { value: "365", label: t("Last 12 months") },
           ]}
           onchange={(v) => ((range = v), void loadAnalytics())}
-          label="Range"
+          label={t("Range")}
         />
       </div>
       {#if analytics.total + analytics.publicTotal === 0}
-        <p class="updates-empty">No views in the {range === "365" ? "last 12 months" : `last ${range} days`}.</p>
+        <p class="updates-empty">
+          {range === "365"
+            ? t("No views in the last 12 months.")
+            : plural(Number(range), "No views in the last {n} day.", "No views in the last {n} days.")}
+        </p>
       {:else}
         <ViewsChart days={analytics.days} range={Number(range)} />
       {/if}
       {#if analytics.onlyYou}
-        <p class="share-note">Only you can see this page, so these are your own views.</p>
+        <p class="share-note">{t("Only you can see this page, so these are your own views.")}</p>
       {/if}
     </div>
 
     {#if analytics.viewers !== null && !analytics.onlyYou}
       <div class="analytics-section">
-        <h3 class="set-title">Viewers</h3>
+        <h3 class="set-title">{t("Viewers")}</h3>
         <div class="set-row">
           <div class="set-row-text">
-            <span class="set-label">Show your view history</span>
-            <span class="set-desc">People who can edit {workspace} see when you last viewed a page.</span>
+            <span class="set-label">{t("Show your view history")}</span>
+            <span class="set-desc">{t("People who can edit {workspace} see when you last viewed a page.", { workspace })}</span>
           </div>
           <Select
             value={analytics.showViews ? "allow" : "deny"}
             options={[
-              { value: "allow", label: "Allow" },
-              { value: "deny", label: "Don't allow" },
+              { value: "allow", label: t("Allow") },
+              { value: "deny", label: t("Don't allow") },
             ]}
             onchange={setShow}
-            label="Show your view history"
+            label={t("Show your view history")}
           />
         </div>
         {#each analytics.viewers as v (v.email)}
-          <div class="who-row"><span class="member-avatar" aria-hidden="true">{v.name[0]?.toUpperCase()}</span><span class="who-name">{v.name}{v.you ? " (you)" : ""}</span><span class="muted">{ago(v.at)}</span></div>
+          <div class="who-row"><span class="member-avatar" aria-hidden="true">{v.name[0]?.toUpperCase()}</span><span class="who-name">{v.you ? t("{name} (you)", { name: v.name }) : v.name}</span><span class="muted">{ago(v.at)}</span></div>
         {/each}
       </div>
     {/if}
 
     <div class="analytics-section">
-      <h3 class="set-title">Editors</h3>
+      <h3 class="set-title">{t("Editors")}</h3>
       {#if analytics.createdBy}
-        <p class="who-label">Created by</p>
-        <div class="who-row"><span class="member-avatar" aria-hidden="true">{analytics.createdBy.name[0]?.toUpperCase()}</span><span class="who-name">{analytics.createdBy.you ? "You" : analytics.createdBy.name}</span><span class="muted">{ago(analytics.createdBy.at)}</span></div>
+        <p class="who-label">{t("Created by")}</p>
+        <div class="who-row"><span class="member-avatar" aria-hidden="true">{analytics.createdBy.name[0]?.toUpperCase()}</span><span class="who-name">{analytics.createdBy.you ? t("You") : analytics.createdBy.name}</span><span class="muted">{ago(analytics.createdBy.at)}</span></div>
       {/if}
       {#if analytics.editedBy.length > 0}
-        <p class="who-label">Recently edited by</p>
+        <p class="who-label">{t("Recently edited by")}</p>
         {#each analytics.editedBy as e, i (i)}
-          <div class="who-row"><span class="member-avatar" aria-hidden="true">{e.name[0]?.toUpperCase()}</span><span class="who-name">{e.agent ? `${e.agent} for ${e.name}` : e.you ? "You" : e.name}</span><span class="muted">{ago(e.at)}</span></div>
+          <div class="who-row"><span class="member-avatar" aria-hidden="true">{e.name[0]?.toUpperCase()}</span><span class="who-name">{e.agent ? t("{agent} for {who}", { agent: e.agent, who: e.name }) : e.you ? t("You") : e.name}</span><span class="muted">{ago(e.at)}</span></div>
         {/each}
       {/if}
     </div>

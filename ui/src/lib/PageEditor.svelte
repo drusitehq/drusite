@@ -17,6 +17,7 @@
   import PageDescription from "./page/PageDescription.svelte";
   import { autosize, oneLine } from "./ui/autosize";
   import PageHeader from "./page/PageHeader.svelte";
+  import { t } from "./i18n/i18n";
 
   let {
     client,
@@ -296,10 +297,10 @@
     use:autosize={draft}
     class="page-title"
     rows="1"
-    placeholder="Untitled"
-    aria-label="Page title"
+    placeholder={t("Untitled")}
+    aria-label={t("Page title")}
     readonly={locked || entry}
-    title={entry ? "A journal entry is named after its day" : undefined}
+    title={entry ? t("A journal entry is named after its day") : undefined}
     bind:value={draft}
     oninput={rename}
     onkeydown={titleKey}
@@ -328,7 +329,7 @@
     <Database {client} database={existing} {pages} onopen={onselect} {onerror} />
   {/if}
   {#if arriving}
-    <p class="page-arriving">This page is still on its way from the server…</p>
+    <p class="page-arriving">{t("This page is still on its way from the server…")}</p>
   {/if}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div

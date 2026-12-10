@@ -7,6 +7,7 @@
 
 import type { CoreClient } from "../../core/client";
 import type { Command, E2eeStatus } from "../../core/types";
+import { t } from "../i18n/i18n";
 
 /** The server's record of the account's keys (`GET api/v1/account/keys`), as far as the UI reads it. */
 export interface ServerKeys {
@@ -61,7 +62,7 @@ export function platformName(platform: string | undefined): string | null {
     ios: "iPhone",
     ipados: "iPad",
     android: "Android",
-    web: "Web browser",
+    web: t("Web browser"),
   };
   return (platform && names[platform]) || null;
 }
@@ -197,7 +198,7 @@ export async function release(client: CoreClient, id: string): Promise<Approval>
 /** The asking device, once another device answered: reveals its nonce and answers the code to show. */
 export async function revealCode(client: CoreClient, approval: Approval): Promise<string> {
   const keys = await client.api<{ keys: { signingPublic: string } | null }>("GET", "api/v1/account/keys");
-  if (!keys.keys) throw new Error("This account has no encryption keys any more.");
+  if (!keys.keys) throw new Error(t("This account has no encryption keys any more."));
   const r = await client.e2ee(
     { type: "e2eeReveal", approval: JSON.stringify(approval), accountSigning: keys.keys.signingPublic },
     "e2eeCode",

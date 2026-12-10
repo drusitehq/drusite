@@ -12,6 +12,7 @@
   import type { PageId, Person } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import { hint, showHint } from "../ui/hint";
+  import { t } from "../i18n/i18n";
   import { type Candidate, type Directory, known, samePerson, whoCanOpen } from "./people";
 
   let {
@@ -61,9 +62,9 @@
   /** With no server to ask, an email typed in: "Ada <ada@example.org>", or the address. */
   const typed = $derived.by((): Person | null => {
     if (!directory || directory.server) return null;
-    const t = query.trim();
-    const m = /^(.*?)\s*<([^<>\s]+@[^<>\s]+\.[^<>\s]+)>$/.exec(t);
-    const email = m ? m[2]! : /^[^<>\s]+@[^<>\s]+\.[^<>\s]+$/.test(t) ? t : null;
+    const text = query.trim();
+    const m = /^(.*?)\s*<([^<>\s]+@[^<>\s]+\.[^<>\s]+)>$/.exec(text);
+    const email = m ? m[2]! : /^[^<>\s]+@[^<>\s]+\.[^<>\s]+$/.test(text) ? text : null;
     if (!email || offered.some((c) => samePerson(c.person.id, email)) || current.some((p) => samePerson(p.id, email))) return null;
     return { id: email, name: m?.[1]?.trim() || email.split("@")[0]!, email };
   });
@@ -114,9 +115,9 @@
     try {
       await navigator.clipboard.writeText(text);
       if (copyButton) {
-        hint(copyButton, "Copied");
+        hint(copyButton, t("Copied"));
         showHint(copyButton);
-        setTimeout(() => copyButton && hint(copyButton, "Copy all"), 1200);
+        setTimeout(() => copyButton && hint(copyButton, t("Copy all")), 1200);
       }
     } catch {
       // No clipboard here (an old browser, or not allowed): nothing to say.
@@ -127,7 +128,7 @@
 {#snippet who(c: Candidate)}
   <span class="person-avatar people-avatar" aria-hidden="true">{initial(c.person)}</span>
   <span class="people-who">
-    <span class="people-name">{c.person.name}{#if c.you}{" "}<span class="people-tag">(you)</span>{/if}{#if c.guest}{" "}<span class="people-tag">· Guest</span>{/if}</span>
+    <span class="people-name">{c.person.name}{#if c.you}{" "}<span class="people-tag">{t("(you)")}</span>{/if}{#if c.guest}{" "}<span class="people-tag">· {t("Guest")}</span>{/if}</span>
     {#if second(c.person)}<span class="people-email">{second(c.person)}</span>{/if}
   </span>
 {/snippet}
@@ -136,13 +137,13 @@
   <div class="people-head">
     <span class="people-title">{name}{#if current.length}<span class="people-count">{current.length}</span>{/if}</span>
     {#if current.length}
-      <button class="icon-btn" bind:this={copyButton} use:tip={"Copy all"} onclick={copy}><Icon name="copy" size={15} /></button>
+      <button class="icon-btn" bind:this={copyButton} use:tip={t("Copy all")} onclick={copy}><Icon name="copy" size={15} /></button>
     {/if}
   </div>
   <input
     class="input cell-input people-input"
-    placeholder={directory && !directory.server ? "Search, or type an email…" : "Search for a person…"}
-    aria-label="Search for a person"
+    placeholder={directory && !directory.server ? t("Search, or type an email…") : t("Search for a person…")}
+    aria-label={t("Search for a person")}
     role="combobox"
     aria-expanded={offered.length > 0 || !!typed}
     aria-controls="{uid}-list"
@@ -161,7 +162,7 @@
           {@const c = directory?.people.find((x) => samePerson(x.person.id, p.id))}
           <li class="people-row">
             {@render who({ person: p, you: !!c?.you, guest: !!c?.guest })}
-            <button class="icon-btn people-remove" aria-label="Remove {p.name}" onclick={() => set(current.filter((x) => x.id !== p.id))}>
+            <button class="icon-btn people-remove" aria-label={t("Remove {name}", { name: p.name })} onclick={() => set(current.filter((x) => x.id !== p.id))}>
               <Icon name="x" size={14} />
             </button>
           </li>
@@ -169,7 +170,7 @@
       </ul>
     {/if}
     {#if offered.length || typed}
-      <p class="people-label" id="{uid}-label">{directory?.server ? "People with access" : "People"}</p>
+      <p class="people-label" id="{uid}-label">{directory?.server ? t("People with access") : t("People")}</p>
       <div class="people-list" role="listbox" id="{uid}-list" aria-labelledby="{uid}-label">
         {#each offered as c, i (c.person.id)}
           <button class="people-row people-pick" class:lit={lit === i} role="option" id="{uid}-{i}" aria-selected="false" tabindex="-1" onclick={() => add(c.person)} onpointermove={() => (lit = i)}>
@@ -177,22 +178,22 @@
           </button>
         {/each}
         {#if typed}
-          {@const t = typed}
-          <button class="people-row people-pick" class:lit={lit === offered.length} role="option" id="{uid}-{offered.length}" aria-selected="false" tabindex="-1" onclick={() => add(t)} onpointermove={() => (lit = offered.length)}>
+          {@const person = typed}
+          <button class="people-row people-pick" class:lit={lit === offered.length} role="option" id="{uid}-{offered.length}" aria-selected="false" tabindex="-1" onclick={() => add(person)} onpointermove={() => (lit = offered.length)}>
             <span class="person-avatar people-avatar" aria-hidden="true"><Icon name="plus" size={14} /></span>
-            <span class="people-who"><span class="people-name">Add {t.email}</span></span>
+            <span class="people-who"><span class="people-name">{t("Add {email}", { email: person.email ?? "" })}</span></span>
           </button>
         {/if}
       </div>
     {/if}
     {#if !directory}
-      <p class="people-empty">Loading…</p>
+      <p class="people-empty">{t("Loading…")}</p>
     {:else if q && !offered.length && !typed}
       <p class="people-empty">
-        {#if directory.server}No one with access matches “{query.trim()}”.{:else}No one matches. Type an email to add someone.{/if}
+        {#if directory.server}{t("No one with access matches “{query}”.", { query: query.trim() })}{:else}{t("No one matches. Type an email to add someone.")}{/if}
       </p>
     {:else if !q && !offered.length && !current.length}
-      <p class="people-empty">{directory.server ? "No one yet." : "No one yet. Type an email to add someone."}</p>
+      <p class="people-empty">{directory.server ? t("No one yet.") : t("No one yet. Type an email to add someone.")}</p>
     {/if}
   </div>
 </div>

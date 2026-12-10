@@ -5,6 +5,8 @@
   import type { IconName } from "../icons/icons";
   import Icon from "../ui/Icon.svelte";
   import { option } from "./util";
+  import { language, t } from "../i18n/i18n";
+  import { showDate } from "./dates";
 
   let {
     prop,
@@ -31,7 +33,7 @@
 </script>
 
 {#if cell?.error}
-  <span class="cell-error" title={cell.error}><Icon name="circle-alert" size={14} /> Error</span>
+  <span class="cell-error" title={cell.error}><Icon name="circle-alert" size={14} /> {t("Error")}</span>
 {:else if prop.kind.type === "checkbox"}
   <input
     type="checkbox"
@@ -69,7 +71,7 @@
         onclick={(e) => {
           e.stopPropagation();
           onopen?.(p.id);
-        }}><Icon name="file-text" size={14} />{p.title || "Untitled"}</button
+        }}><Icon name="file-text" size={14} />{p.title || t("Untitled")}</button
       >
     {/each}
   </span>
@@ -83,6 +85,9 @@
   <a class="cell-link" href="mailto:{v.value}" onclick={(e) => e.stopPropagation()}>{v.value}</a>
 {:else if cell?.computed?.type === "bool"}
   <input type="checkbox" class="checkbox" aria-label={prop.name} checked={cell.computed.value} disabled />
+{:else if v && v.type === "date" && language() !== "en"}
+  <!-- The core writes a date's text in English; in another language it's written here. -->
+  <span class="cell-text" class:wrap>{showDate(v.value)}</span>
 {:else}
   <span class="cell-text" class:wrap class:number={v?.type === "number" || cell?.computed?.type === "number"}>{cell?.text ?? ""}</span>
 {/if}

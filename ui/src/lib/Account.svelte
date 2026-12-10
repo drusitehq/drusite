@@ -42,21 +42,20 @@
     <div class="account-card">
       <span class="account-avatar"><Icon name="cloud-off" size={20} /></span>
       <div class="account-card-text">
-        <strong>Not syncing</strong>
-        <span class="hint">{client.web ? "Your notes are in this browser only." : "Your notes are on this device only."}</span>
+        <strong>{t("Not syncing")}</strong>
+        <span class="hint">{client.web ? t("Your notes are in this browser only.") : t("Your notes are on this device only.")}</span>
       </div>
     </div>
     {#if client.web}
       <!-- The browser version: the server is the one this page came from. -->
-      <p class="set-desc">Sign in to keep your notes in sync with your other devices.</p>
-      <button class="btn primary" disabled={busy} onclick={() => act(() => client.signIn(location.origin))}>Sign in</button>
+      <p class="set-desc">{t("Sign in to keep your notes in sync with your other devices.")}</p>
+      <button class="btn primary" disabled={busy} onclick={() => act(() => client.signIn(location.origin))}>{t("Sign in")}</button>
     {:else}
     <p class="set-desc">
-      Sign in to a Drusite server to keep your notes in sync between your devices. Signing in opens the server's
-      sign-in page in your browser.
+      {t("Sign in to a Drusite server to keep your notes in sync between your devices. Signing in opens the server's sign-in page in your browser.")}
     </p>
     <form class="field" onsubmit={signIn}>
-      <label for="server">Server address</label>
+      <label for="server">{t("Server address")}</label>
       <div class="field-inline">
         <input
           id="server"
@@ -71,55 +70,56 @@
           disabled={busy}
         />
         <button class="btn primary" type="submit" disabled={busy || server.trim() === ""}>
-          {busy ? "Opening…" : "Sign in"}
+          {busy ? t("Opening…") : t("Sign in")}
         </button>
       </div>
     </form>
     {/if}
   {:else if status.phase === "signingIn"}
+    {@const [before, after] = t("Finish signing in to {server} in the browser, then come back here.").split("{server}")}
     <div class="account-card">
       <span class="account-avatar"><Icon name="loader-circle" size={20} class="spin" /></span>
       <div class="account-card-text">
-        <strong>Signing in…</strong>
-        <span class="hint">Finish signing in to <strong>{status.server}</strong> in the browser, then come back here.</span>
+        <strong>{t("Signing in…")}</strong>
+        <span class="hint">{before}<strong>{status.server}</strong>{after}</span>
       </div>
     </div>
-    <button class="btn" disabled={busy} onclick={() => act(() => client.cancelSignIn())}>Cancel</button>
+    <button class="btn" disabled={busy} onclick={() => act(() => client.cancelSignIn())}>{t("Cancel")}</button>
   {:else}
     <div class="account-card">
       <span class="account-avatar filled">{(status.email ?? status.server ?? "?").slice(0, 1).toUpperCase()}</span>
       <div class="account-card-text">
-        <strong>{status.email ?? "Signed in"}</strong>
+        <strong>{status.email ?? t("Signed in")}</strong>
         <span class="hint">{status.server}</span>
       </div>
     </div>
     <div class="set-row">
       <div class="set-row-text">
-        <span class="set-label">Server</span>
+        <span class="set-label">{t("Server")}</span>
       </div>
       <span class="set-value">{status.server}</span>
     </div>
     {#if status.email}
       <div class="set-row">
-        <div class="set-row-text"><span class="set-label">Account</span></div>
+        <div class="set-row-text"><span class="set-label">{t("Account")}</span></div>
         <span class="set-value">{status.email}</span>
       </div>
     {/if}
     <div class="set-row">
-      <div class="set-row-text"><span class="set-label">Status</span></div>
+      <div class="set-row-text"><span class="set-label">{t("Status")}</span></div>
       <span class="set-value"><span class="dot sync-dot {status.phase}"></span> {phaseLabel(status.phase)}</span>
     </div>
     <div class="set-row">
       <div class="set-row-text">
-        <span class="set-label">Sign out</span>
+        <span class="set-label">{t("Sign out")}</span>
         <span class="set-desc">
           {client.web
-            ? "Signing out removes your notes from this browser. They stay on the server and your other devices."
-            : "Signing out keeps your notes on this device."}
+            ? t("Signing out removes your notes from this browser. They stay on the server and your other devices.")
+            : t("Signing out keeps your notes on this device.")}
         </span>
       </div>
       <button class="btn danger" disabled={busy} onclick={() => act(() => client.signOut())}>
-        <Icon name="log-out" size={15} />Sign out
+        <Icon name="log-out" size={15} />{t("Sign out")}
       </button>
     </div>
     {#if status.email}
@@ -135,20 +135,22 @@
 </div>
 
 <script lang="ts" module>
+  import { t } from "./i18n/i18n";
+
   export function phaseLabel(phase: SyncPhase): string {
     switch (phase) {
       case "signedOut":
-        return "Not syncing";
+        return t("Not syncing");
       case "signingIn":
-        return "Signing in…";
+        return t("Signing in…");
       case "connecting":
-        return "Connecting…";
+        return t("Connecting…");
       case "online":
-        return "Synced";
+        return t("Synced");
       case "offline":
-        return "Offline; changes wait on this device";
+        return t("Offline; changes wait on this device");
       case "failed":
-        return "Not syncing";
+        return t("Not syncing");
     }
   }
 </script>

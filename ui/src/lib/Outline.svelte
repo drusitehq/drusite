@@ -8,10 +8,11 @@
   import { OUTLINE_MIN, type OutlineItem, currentHeading, isTucked, jumpTo, outlineOf } from "../editor/outline";
   import Icon from "./ui/Icon.svelte";
   import { outline } from "./outline-state.svelte";
+  import { t } from "./i18n/i18n";
 
   let { editor, body }: { editor: Editor; body: HTMLElement } = $props();
 
-  const NAMES = { summary: "Summary", notes: "Notes", transcript: "Transcript" } as const;
+  const NAMES = { summary: t("Summary"), notes: t("Notes"), transcript: t("Transcript") } as const;
   /** The strip needs this much clear beside the text column. */
   const ROOM = 48;
 
@@ -125,7 +126,7 @@
   <nav
     class="outline"
     class:open
-    aria-label="Outline"
+    aria-label={t("Outline")}
     style:right="{right}px"
     style:top="{topOffset()}px"
     onpointerenter={enter}
@@ -163,7 +164,7 @@
       </div>
     {:else}
       <!-- Reachable with Tab: focusing it opens the list. -->
-      <a href="#outline" class="outline-focus" onclick={(e) => (e.preventDefault(), enter())}>Outline</a>
+      <a href="#outline" class="outline-focus" onclick={(e) => (e.preventDefault(), enter())}>{t("Outline")}</a>
     {/if}
   </nav>
 {/if}

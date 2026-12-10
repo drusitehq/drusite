@@ -8,11 +8,12 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
 
+  import { t } from "./i18n/i18n";
   import Icon from "./ui/Icon.svelte";
   import Modal from "./ui/Modal.svelte";
 
   let {
-    title = "Token created",
+    title = t("Token created"),
     token,
     url,
     summary,
@@ -29,9 +30,9 @@
 
   type Form = "json" | "claude" | "yaml";
   const FORMS: { id: Form; label: string; copy: string }[] = [
-    { id: "json", label: "MCP JSON", copy: "Copy JSON" },
-    { id: "claude", label: "Claude Code", copy: "Copy command" },
-    { id: "yaml", label: "YAML", copy: "Copy YAML" },
+    { id: "json", label: "MCP JSON", copy: t("Copy JSON") },
+    { id: "claude", label: "Claude Code", copy: t("Copy command") },
+    { id: "yaml", label: "YAML", copy: t("Copy YAML") },
   ];
   let form = $state<Form>("json");
   /** Which button just copied, for its "Copied" a moment. */
@@ -56,10 +57,10 @@
   });
   const hint = $derived(
     form === "json"
-      ? "For clients configured with an mcpServers file (Claude Desktop, Cursor, VS Code, Windsurf and others)."
+      ? t("For clients configured with an mcpServers file (Claude Desktop, Cursor, VS Code, Windsurf and others).")
       : form === "claude"
-        ? "Run it in a terminal where Claude Code is installed."
-        : "For clients configured in YAML, such as Hermes Agent's config.yaml.",
+        ? t("Run it in a terminal where Claude Code is installed.")
+        : t("For clients configured in YAML, such as Hermes Agent's config.yaml."),
   );
 
   async function copy(what: string, text: string) {
@@ -91,32 +92,35 @@
   <div class="modal-body" data-testid="token-reveal">
     <div class="reveal-note" role="note">
       <Icon name="key-round" size={16} />
-      <p><strong>Copy this token now.</strong> It's shown only once: Drusite keeps only a fingerprint of it, so it can't show it again.</p>
+      <p>
+        <strong>{t("Copy this token now.")}</strong>
+        {t("It's shown only once: Drusite keeps only a fingerprint of it, so it can't show it again.")}
+      </p>
     </div>
     {#if summary}<p class="reveal-summary" data-testid="token-summary">{summary}</p>{/if}
 
     <div class="reveal-field">
-      <span class="reveal-label" id="reveal-token">Token</span>
+      <span class="reveal-label" id="reveal-token">{t("Token")}</span>
       <div class="reveal-value">
         <code aria-labelledby="reveal-token" data-testid="token-value">{token}</code>
         <button class="btn small" onclick={() => copy("token", token)} data-testid="copy-token" data-autofocus>
-          <Icon name={copied === "token" ? "check" : "copy"} size={14} />{copied === "token" ? "Copied" : "Copy token"}
+          <Icon name={copied === "token" ? "check" : "copy"} size={14} />{copied === "token" ? t("Copied") : t("Copy token")}
         </button>
       </div>
     </div>
 
     <div class="reveal-field">
-      <span class="reveal-label" id="reveal-url">Server address</span>
+      <span class="reveal-label" id="reveal-url">{t("Server address")}</span>
       <div class="reveal-value">
         <code aria-labelledby="reveal-url" data-testid="url-value">{url}</code>
         <button class="btn small" onclick={() => copy("url", url)} data-testid="copy-url">
-          <Icon name={copied === "url" ? "check" : "copy"} size={14} />{copied === "url" ? "Copied" : "Copy address"}
+          <Icon name={copied === "url" ? "check" : "copy"} size={14} />{copied === "url" ? t("Copied") : t("Copy address")}
         </button>
       </div>
     </div>
 
     <div class="reveal-field">
-      <span class="reveal-label" id="reveal-config">MCP configuration</span>
+      <span class="reveal-label" id="reveal-config">{t("MCP configuration")}</span>
       <div class="reveal-tabs" role="tablist" aria-labelledby="reveal-config">
         {#each FORMS as f (f.id)}
           <button
@@ -136,17 +140,17 @@
           <span class="hint">{hint}</span>
           <button class="btn small" onclick={() => copy("config", config)} data-testid="copy-config">
             <Icon name={copied === "config" ? "check" : "copy"} size={14} />{copied === "config"
-              ? "Copied"
+              ? t("Copied")
               : FORMS.find((f) => f.id === form)?.copy}
           </button>
         </div>
       </div>
     </div>
-    <p class="sr-only" aria-live="polite">{copied ? "Copied to the clipboard" : ""}</p>
-    {#if failed}<p class="field-error" role="alert">The clipboard isn't available here. Select the text and copy it instead.</p>{/if}
+    <p class="sr-only" aria-live="polite">{copied ? t("Copied to the clipboard") : ""}</p>
+    {#if failed}<p class="field-error" role="alert">{t("The clipboard isn't available here. Select the text and copy it instead.")}</p>{/if}
   </div>
   <div class="modal-foot">
-    <button class="btn primary" onclick={onclose} data-testid="reveal-done">Done</button>
+    <button class="btn primary" onclick={onclose} data-testid="reveal-done">{t("Done")}</button>
   </div>
 </Modal>
 
