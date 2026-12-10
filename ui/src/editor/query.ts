@@ -37,7 +37,8 @@ export function defaultQueryJson(): string {
   return JSON.stringify(DEFAULT_QUERY);
 }
 
-const COMPARISONS: [Comparison, string][] = [
+/** The comparisons, with their words: made when shown, once the language is in (lib/i18n). */
+const comparisons = (): [Comparison, string][] => [
   ["equals", t("is")],
   ["notEquals", t("is not")],
   ["contains", t("contains")],
@@ -179,7 +180,7 @@ export function queryView(node: Node, view: EditorView, getPos: () => number | u
     const rows = query.conditions.map((c, i) => {
       const prop = el("input", { className: "input", value: c.property, placeholder: t("Property"), ariaLabel: t("Property") });
       const cmp = el("select", { className: "select-native", ariaLabel: t("Comparison") });
-      for (const [k, label] of COMPARISONS) cmp.append(el("option", { value: k, textContent: label, selected: k === c.comparison }));
+      for (const [k, label] of comparisons()) cmp.append(el("option", { value: k, textContent: label, selected: k === c.comparison }));
       const val = el("input", { className: "input", value: c.value ? showValue(c.value) : "", placeholder: t("Value"), ariaLabel: t("Value") });
       const remove = el("button", { className: "icon-btn", type: "button", ariaLabel: t("Remove condition"), title: t("Remove condition") }, icon("x", 14));
       const update = () => {

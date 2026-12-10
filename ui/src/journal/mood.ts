@@ -16,11 +16,11 @@ export interface MoodLevel {
 }
 
 export const MOODS: MoodLevel[] = [
-  { score: 1, label: t("Awful"), icon: "angry" },
-  { score: 2, label: t("Bad"), icon: "frown" },
-  { score: 3, label: t("Okay"), icon: "meh" },
-  { score: 4, label: t("Good"), icon: "smile" },
-  { score: 5, label: t("Great"), icon: "laugh" },
+  { score: 1, get label() { return t("Awful"); }, icon: "angry" },
+  { score: 2, get label() { return t("Bad"); }, icon: "frown" },
+  { score: 3, get label() { return t("Okay"); }, icon: "meh" },
+  { score: 4, get label() { return t("Good"); }, icon: "smile" },
+  { score: 5, get label() { return t("Great"); }, icon: "laugh" },
 ];
 
 export function property(page: PageInfo, name: string): PropertyValue | undefined {

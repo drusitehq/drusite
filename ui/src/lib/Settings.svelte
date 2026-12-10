@@ -28,46 +28,46 @@
   export type Opening = Section | "home";
 
   const SECTIONS: { id: Section; label: string; icon: IconName; group: string; desc: string }[] = [
-    { id: "account", label: t("Account & sync"), icon: "user-round", group: t("Account"), desc: t("The server this device syncs your notes with.") },
+    { id: "account", get label() { return t("Account & sync"); }, icon: "user-round", get group() { return t("Account"); }, get desc() { return t("The server this device syncs your notes with."); } },
     {
       id: "security",
-      label: t("Security"),
+      get label() { return t("Security"); },
       icon: "lock",
-      group: t("Account"),
-      desc: t("End-to-end encryption: your keys, your recovery key, and the devices that hold them."),
+      get group() { return t("Account"); },
+      get desc() { return t("End-to-end encryption: your keys, your recovery key, and the devices that hold them."); },
     },
     {
       id: "notifications",
-      label: t("Notifications"),
+      get label() { return t("Notifications"); },
       icon: "bell",
-      group: t("Account"),
-      desc: t("Meeting reminders, requests from new devices, and running in the background, on this device."),
+      get group() { return t("Account"); },
+      get desc() { return t("Meeting reminders, requests from new devices, and running in the background, on this device."); },
     },
-    { id: "appearance", label: t("Appearance"), icon: "palette", group: t("Account"), desc: t("How Drusite looks: the theme on this device, and your fonts on every device.") },
+    { id: "appearance", get label() { return t("Appearance"); }, icon: "palette", get group() { return t("Account"); }, get desc() { return t("How Drusite looks: the theme on this device, and your fonts on every device."); } },
     {
       id: "region",
-      label: t("Language & region"),
+      get label() { return t("Language & region"); },
       icon: "languages",
-      group: t("Account"),
-      desc: t("The language Drusite speaks on this device, and the time zone it tells time in."),
+      get group() { return t("Account"); },
+      get desc() { return t("The language Drusite speaks on this device, and the time zone it tells time in."); },
     },
-    { id: "workspace", label: t("General"), icon: "building-2", group: t("Workspace"), desc: t("This workspace's name, and the workspaces on this device.") },
-    { id: "members", label: t("Members"), icon: "users", group: t("Workspace"), desc: t("Who's in this workspace, and inviting people.") },
-    { id: "icons", label: t("Icons"), icon: "smile", group: t("Workspace"), desc: t("Icons saved for every page and callout in this workspace.") },
+    { id: "workspace", get label() { return t("General"); }, icon: "building-2", get group() { return t("Workspace"); }, get desc() { return t("This workspace's name, and the workspaces on this device."); } },
+    { id: "members", get label() { return t("Members"); }, icon: "users", get group() { return t("Workspace"); }, get desc() { return t("Who's in this workspace, and inviting people."); } },
+    { id: "icons", get label() { return t("Icons"); }, icon: "smile", get group() { return t("Workspace"); }, get desc() { return t("Icons saved for every page and callout in this workspace."); } },
     {
       id: "journal",
-      label: t("Journal"),
+      get label() { return t("Journal"); },
       icon: "book-open",
-      group: t("Notes"),
-      desc: t("Where entries go and what they start from. These sync, so every device you sign in on has them."),
+      get group() { return t("Notes"); },
+      get desc() { return t("Where entries go and what they start from. These sync, so every device you sign in on has them."); },
     },
-    { id: "editor", label: t("Editor"), icon: "square-pen", group: t("Notes"), desc: t("How typing in a page behaves on this device.") },
-    { id: "markdown", label: t("Markdown folder"), icon: "folder-sync", group: t("Notes"), desc: t("Your pages as Markdown files on this computer.") },
-    { id: "import", label: t("Import"), icon: "folder-input", group: t("Notes"), desc: t("Bring in notes from Notion, or a folder of Markdown notes.") },
-    { id: "ai", label: t("AI"), icon: "sparkles", group: t("Connections"), desc: t("Models that answer questions about your notes.") },
-    { id: "agents", label: t("Agents"), icon: "bot", group: t("Connections"), desc: t("Agents that work with your notes over MCP.") },
-    { id: "calendars", label: t("Calendars"), icon: "calendar", group: t("Connections"), desc: t("Your upcoming events, and meeting notes from them.") },
-    { id: "about", label: t("About"), icon: "info", group: "Drusite", desc: t("This app's version, your server's, and updates.") },
+    { id: "editor", get label() { return t("Editor"); }, icon: "square-pen", get group() { return t("Notes"); }, get desc() { return t("How typing in a page behaves on this device."); } },
+    { id: "markdown", get label() { return t("Markdown folder"); }, icon: "folder-sync", get group() { return t("Notes"); }, get desc() { return t("Your pages as Markdown files on this computer."); } },
+    { id: "import", get label() { return t("Import"); }, icon: "folder-input", get group() { return t("Notes"); }, get desc() { return t("Bring in notes from Notion, or a folder of Markdown notes."); } },
+    { id: "ai", get label() { return t("AI"); }, icon: "sparkles", get group() { return t("Connections"); }, get desc() { return t("Models that answer questions about your notes."); } },
+    { id: "agents", get label() { return t("Agents"); }, icon: "bot", get group() { return t("Connections"); }, get desc() { return t("Agents that work with your notes over MCP."); } },
+    { id: "calendars", get label() { return t("Calendars"); }, icon: "calendar", get group() { return t("Connections"); }, get desc() { return t("Your upcoming events, and meeting notes from them."); } },
+    { id: "about", get label() { return t("About"); }, icon: "info", group: "Drusite", get desc() { return t("This app's version, your server's, and updates."); } },
   ];
 </script>
 
@@ -539,3 +539,4 @@
     </div>
   </section>
 </Modal>
+

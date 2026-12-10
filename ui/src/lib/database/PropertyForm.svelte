@@ -16,7 +16,7 @@
   import Select from "../ui/Select.svelte";
   import Switch from "../ui/Switch.svelte";
   import PropertyHead from "./PropertyHead.svelte";
-  import { COLORS, KIND_LIST, KINDS, NUMBER_FORMATS, ROLLUPS, type KindName, kindIcon, kindLabel, newKind, shortId } from "./util";
+  import { COLORS, kindList, KINDS, NUMBER_FORMATS, ROLLUPS, type KindName, kindIcon, kindLabel, newKind, shortId } from "./util";
 
   let {
     client,
@@ -195,7 +195,7 @@
     <div class="prop-form-body">
       <PropertyHead
         bind:name={def.name}
-        types={KIND_LIST}
+        types={kindList()}
         type={def.kind.type === "title" ? "text" : def.kind.type}
         icon={kindIcon(def.kind)}
         typeLabel={kindLabel(def.kind)}

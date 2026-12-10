@@ -6,7 +6,8 @@ import { dayAt, daysBetween, wallClock } from "../../core/time";
 import type { HistoryVersion } from "../../core/types";
 import { t } from "../i18n/i18n";
 
-const MONTHS = [
+/** The short months' names, made when shown, once the language is in (lib/i18n). */
+const months = () => [
   t("Jan"),
   t("Feb"),
   t("Mar"),
@@ -23,7 +24,7 @@ const MONTHS = [
 
 /** A day and a short month ("19 Sep"), with the year after when it's given: `month` is 1 to 12. */
 export function dayMonth(day: number, month: number, year?: number): string {
-  const parts = { day, month: MONTHS[month - 1]!, year: year ?? "" };
+  const parts = { day, month: months()[month - 1]!, year: year ?? "" };
   return year === undefined ? t("{day} {month}", parts) : t("{day} {month} {year}", parts);
 }
 

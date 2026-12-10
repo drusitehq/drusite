@@ -19,7 +19,7 @@ export interface Language {
 export const PLAIN = "text";
 
 export const LANGUAGES: Language[] = [
-  { id: PLAIN, label: t("Plain text"), aliases: ["plain", "plaintext", "txt", "none", "plain text"], hljs: null },
+  { id: PLAIN, get label() { return t("Plain text"); }, aliases: ["plain", "plaintext", "txt", "none", "plain text"], hljs: null },
   { id: "bash", label: "Shell", aliases: ["sh", "shell", "zsh", "console", "shellsession", "terminal"], hljs: "bash" },
   { id: "c", label: "C", aliases: ["h"], hljs: "c" },
   { id: "cpp", label: "C++", aliases: ["c++", "cc", "hpp", "cxx"], hljs: "cpp" },

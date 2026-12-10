@@ -9,6 +9,7 @@ import { CoreClient, type Transport } from "./core/client";
 import { applyTheme, watchSystemTheme } from "./core/theme";
 import { applyRemembered as applyFonts } from "./core/fonts";
 import { watchSystemInsets } from "./core/insets";
+import { early } from "./lib/i18n/i18n";
 import { loadLanguage } from "./lib/i18n/load";
 import { watchTimeZone } from "./core/time";
 
@@ -59,9 +60,12 @@ async function transport(): Promise<Transport> {
 
 const target = document.getElementById("app");
 if (target) {
-  // The language's words before anything is drawn (lib/i18n): `t` is synchronous. The app's
-  // modules load after them, so even their constants (a menu's labels) are in the language.
+  // The language's words before anything is drawn (lib/i18n): `t` is synchronous. The app's code
+  // has run by now (it's one chunk, which this file imports), so nothing may be translated as a
+  // module loads: a constant's labels are made when they're used (`early` lists any that aren't,
+  // and the browser tests check it's empty).
   const [t] = await Promise.all([transport(), loadLanguage()]);
+  if (import.meta.env.DEV || import.meta.env.VITE_DRUSITE_TEST) (window as { drusiteEarlyWords?: Set<string> }).drusiteEarlyWords = early;
   const { default: App } = await import("./App.svelte");
   const client = new CoreClient(t);
   mount(App, { target, props: { client } });

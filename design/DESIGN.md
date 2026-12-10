@@ -738,6 +738,10 @@ to-do, bold, italic, outdent, indent | undo, redo | hide keyboard. Its buttons a
   has every message with its placeholders.
 - A catalog loads before the app draws and only for its language, so `t` is synchronous and
   costs English nothing. Dates and numbers go through `locale()`, never a hard-coded `"en-US"`.
+- Never call `t` as a module loads: the app's code runs before its words are in, so a constant's
+  labels would stay English. Read them when they're used, with a getter
+  (`get label() { return t("Text"); }`) or a function. `e2e/untranslated.spec.ts` opens every
+  Settings section in Korean and fails on English left on screen or words asked for too soon.
 - A language's code is a canonical BCP 47 tag, as short as says which (`ko`, `pt-BR`,
   `zh-Hans`), and its catalog is `locales/<code>.json`. A device's language matches by language
   and script (`zh-TW` never gets simplified characters); `locale()` keeps the device's region.

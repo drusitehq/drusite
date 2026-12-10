@@ -44,12 +44,12 @@ export interface Format {
 
 /** The formatting a selection can get, in the toolbar's order. */
 export const FORMATS: Format[] = [
-  { name: t("Bold"), icon: "bold", shortcut: `${MOD}B`, run: toggleMark(marks.bold!, null, ALL), mark: marks.bold! },
-  { name: t("Italic"), icon: "italic", shortcut: `${MOD}I`, run: toggleMark(marks.italic!, null, ALL), mark: marks.italic! },
-  { name: t("Underline"), icon: "underline", shortcut: `${MOD}U`, run: toggleMark(marks.underline!, null, ALL), mark: marks.underline! },
-  { name: t("Strikethrough"), icon: "strikethrough", shortcut: `${MOD}⇧X`, run: toggleMark(marks.strikethrough!, null, ALL), mark: marks.strikethrough! },
-  { name: t("Inline code"), icon: "code", shortcut: `${MOD}E`, run: toggleMark(marks.code!, null, ALL), mark: marks.code! },
-  { name: t("Link"), icon: "link", shortcut: `${MOD}K`, run: editLink, mark: marks.link! },
+  { get name() { return t("Bold"); }, icon: "bold", shortcut: `${MOD}B`, run: toggleMark(marks.bold!, null, ALL), mark: marks.bold! },
+  { get name() { return t("Italic"); }, icon: "italic", shortcut: `${MOD}I`, run: toggleMark(marks.italic!, null, ALL), mark: marks.italic! },
+  { get name() { return t("Underline"); }, icon: "underline", shortcut: `${MOD}U`, run: toggleMark(marks.underline!, null, ALL), mark: marks.underline! },
+  { get name() { return t("Strikethrough"); }, icon: "strikethrough", shortcut: `${MOD}⇧X`, run: toggleMark(marks.strikethrough!, null, ALL), mark: marks.strikethrough! },
+  { get name() { return t("Inline code"); }, icon: "code", shortcut: `${MOD}E`, run: toggleMark(marks.code!, null, ALL), mark: marks.code! },
+  { get name() { return t("Link"); }, icon: "link", shortcut: `${MOD}K`, run: editLink, mark: marks.link! },
 ];
 
 /** Whether all the selected text has `type` (or, with nothing selected, typing would add it). */
@@ -71,7 +71,13 @@ export function markActive(state: EditorState, type: MarkType): boolean {
 /** The kinds of block Turn into offers: the slash menu's that hold text. */
 export const TURN_INTO: { label: string; icon: IconName; kind: BlockKind }[] = SLASH_ITEMS.filter(
   (i): i is (typeof SLASH_ITEMS)[number] & { kind: BlockKind } => typeof i.kind === "object",
-).map((i) => ({ label: i.label, icon: i.icon, kind: i.kind }));
+).map((i) => ({
+  get label() {
+    return i.label;
+  },
+  icon: i.icon,
+  kind: i.kind,
+}));
 
 function sameKind(a: BlockKind, b: BlockKind): boolean {
   if (a.type !== b.type) return false;

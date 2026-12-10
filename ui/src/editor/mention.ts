@@ -94,7 +94,8 @@ function rank(title: string, q: string): number | null {
   return null;
 }
 
-const DATES: [string, string, number][] = [
+/** Dates a mention offers, in English and in the app's language: made when shown, once the language is in. */
+const dates = (): [string, string, number][] => [
   ["Today", t("Today"), 0],
   ["Tomorrow", t("Tomorrow"), 1],
   ["Yesterday", t("Yesterday"), -1],
@@ -121,7 +122,7 @@ export function items(s: Pick<PickState, "query" | "mode" | "trigger">, people: 
     .slice(0, 8);
   for (const { p } of pages) out.push({ kind: "page", label: nameOf(p.id), hint: pathOf(p.id).join(" / "), page: p.id });
   if (s.mode === "mention" && s.trigger === "@" && q.length >= 2) {
-    for (const [word, shown, n] of DATES) {
+    for (const [word, shown, n] of dates()) {
       if (word.toLowerCase().startsWith(q) || shown.toLowerCase().startsWith(q)) {
         const day = addDays(today(), n);
         out.push({ kind: "date", label: dayTitle(day), hint: shown, day });

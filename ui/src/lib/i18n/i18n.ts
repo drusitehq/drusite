@@ -50,7 +50,16 @@ export type Catalog = Record<string, string | Plural>;
 const KEY = "drusite.language";
 
 let current = "en";
+let loaded = false;
 let messages: Catalog = {};
+
+/**
+ * Words asked for before any language was put in place, which in another language stay English:
+ * the app's code runs before its words are loaded (main.ts), so `t` mustn't be called as a module
+ * loads. A constant with words in it reads them when it's used: a getter (`get label() { return
+ * t("Text"); }`) or a function. The browser tests check this is empty.
+ */
+export const early = new Set<string>();
 let rules = new Intl.PluralRules("en");
 
 /** The language chosen on this device, or `null` to follow the system's. */
@@ -131,6 +140,7 @@ export function locale(): string {
  */
 export function useLanguage(code: string, catalog: Catalog = {}): void {
   current = code;
+  loaded = true;
   formats = null;
   messages = catalog;
   rules = new Intl.PluralRules(code);
@@ -156,6 +166,7 @@ function fill(text: string, params?: Record<string, string | number>): string {
 
 /** `text` (English, and the key) in the app's language, with its `{placeholders}` filled in. */
 export function t(text: string, params?: Record<string, string | number>): string {
+  if (!loaded) early.add(text);
   const found = messages[text];
   return fill(typeof found === "string" && found ? found : text, params);
 }
@@ -165,6 +176,7 @@ export function t(text: string, params?: Record<string, string | number>): strin
  * the key, `{n}` filled in with the number as the language writes it.
  */
 export function plural(n: number, one: string, other: string, params?: Record<string, string | number>): string {
+  if (!loaded) early.add(other);
   const found = messages[other];
   const all = { n: n.toLocaleString(locale()), ...params };
   if (found && typeof found === "object") {

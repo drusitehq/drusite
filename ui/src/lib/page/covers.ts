@@ -10,16 +10,16 @@ import { t } from "../i18n/i18n";
 /** Gradients a cover can be, drawn by CSS so they need no files. The first is the fallback for a
  *  name this build doesn't know. */
 export const GRADIENTS: { name: string; label: string; css: string }[] = [
-  { name: "amethyst", label: t("Amethyst"), css: "linear-gradient(135deg, #3b1f8f 0%, #6d45e0 55%, #b49cf5 100%)" },
-  { name: "dusk", label: t("Dusk"), css: "linear-gradient(160deg, #1f2a5c 0%, #6a3d8f 50%, #e07a7a 100%)" },
-  { name: "sea", label: t("Sea"), css: "linear-gradient(135deg, #0f4c75 0%, #1b8a9e 55%, #8fd6c9 100%)" },
-  { name: "moss", label: t("Moss"), css: "linear-gradient(135deg, #1f3d2b 0%, #3f7d4e 55%, #b7d69a 100%)" },
-  { name: "sand", label: t("Sand"), css: "linear-gradient(135deg, #c9a27a 0%, #e8cfa8 50%, #f6ead6 100%)" },
-  { name: "ember", label: t("Ember"), css: "linear-gradient(135deg, #5c1a1b 0%, #c2452d 55%, #f2a65a 100%)" },
-  { name: "slate", label: t("Slate"), css: "linear-gradient(135deg, #22262e 0%, #4a5160 55%, #9aa3b2 100%)" },
-  { name: "blush", label: t("Blush"), css: "linear-gradient(135deg, #f6d5e5 0%, #e9b8d8 45%, #c8b6f2 100%)" },
-  { name: "sky", label: t("Sky"), css: "linear-gradient(180deg, #8ec5fc 0%, #c4dcf8 55%, #f3f6fb 100%)" },
-  { name: "night", label: t("Night"), css: "radial-gradient(120% 140% at 20% 0%, #3a2d7a 0%, #141430 60%, #07070f 100%)" },
+  { name: "amethyst", get label() { return t("Amethyst"); }, css: "linear-gradient(135deg, #3b1f8f 0%, #6d45e0 55%, #b49cf5 100%)" },
+  { name: "dusk", get label() { return t("Dusk"); }, css: "linear-gradient(160deg, #1f2a5c 0%, #6a3d8f 50%, #e07a7a 100%)" },
+  { name: "sea", get label() { return t("Sea"); }, css: "linear-gradient(135deg, #0f4c75 0%, #1b8a9e 55%, #8fd6c9 100%)" },
+  { name: "moss", get label() { return t("Moss"); }, css: "linear-gradient(135deg, #1f3d2b 0%, #3f7d4e 55%, #b7d69a 100%)" },
+  { name: "sand", get label() { return t("Sand"); }, css: "linear-gradient(135deg, #c9a27a 0%, #e8cfa8 50%, #f6ead6 100%)" },
+  { name: "ember", get label() { return t("Ember"); }, css: "linear-gradient(135deg, #5c1a1b 0%, #c2452d 55%, #f2a65a 100%)" },
+  { name: "slate", get label() { return t("Slate"); }, css: "linear-gradient(135deg, #22262e 0%, #4a5160 55%, #9aa3b2 100%)" },
+  { name: "blush", get label() { return t("Blush"); }, css: "linear-gradient(135deg, #f6d5e5 0%, #e9b8d8 45%, #c8b6f2 100%)" },
+  { name: "sky", get label() { return t("Sky"); }, css: "linear-gradient(180deg, #8ec5fc 0%, #c4dcf8 55%, #f3f6fb 100%)" },
+  { name: "night", get label() { return t("Night"); }, css: "radial-gradient(120% 140% at 20% 0%, #3a2d7a 0%, #141430 60%, #07070f 100%)" },
 ];
 
 export function gradientCss(name: string): string {

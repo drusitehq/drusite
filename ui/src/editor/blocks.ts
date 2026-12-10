@@ -306,7 +306,7 @@ function control(tag: string, className: string): HTMLElement {
 /** Kinds whose view has more than text. */
 const CUSTOM: ReadonlySet<string> = new Set(["todo", "toggle", "callout", "divider", "query", "attachment", "database", "canvas", "meetingSection", "page"]);
 
-const TAB_TITLES: Record<MeetingPart, string> = { summary: t("Summary"), notes: t("Notes"), transcript: t("Transcript") };
+const TAB_TITLES: Record<MeetingPart, string> = { get summary() { return t("Summary"); }, get notes() { return t("Notes"); }, get transcript() { return t("Transcript"); } };
 const TAB_ICONS: Record<MeetingPart, Parameters<typeof iconSvg>[0]> = {
   summary: "list",
   notes: "square-pen",

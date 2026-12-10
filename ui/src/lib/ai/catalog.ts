@@ -17,14 +17,14 @@ export const KINDS: AiKindInfo[] = [
   { kind: "google", label: "Google Gemini", defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta", needsKey: true, embeds: true },
   { kind: "mistral", label: "Mistral", defaultBaseUrl: "https://api.mistral.ai/v1", needsKey: true, embeds: true },
   { kind: "openRouter", label: "OpenRouter", defaultBaseUrl: "https://openrouter.ai/api/v1", needsKey: true, embeds: true },
-  { kind: "openAiCompatible", label: t("OpenAI-compatible"), defaultBaseUrl: null, needsKey: false, embeds: true },
+  { kind: "openAiCompatible", get label() { return t("OpenAI-compatible"); }, defaultBaseUrl: null, needsKey: false, embeds: true },
 ];
 
 export const USE_LABEL: Record<AiUse, string> = {
-  chat: t("Chat"),
-  embeddings: t("Embeddings"),
-  transcription: t("Transcription"),
-  other: t("Not used"),
+  get chat() { return t("Chat"); },
+  get embeddings() { return t("Embeddings"); },
+  get transcription() { return t("Transcription"); },
+  get other() { return t("Not used"); },
 };
 
 /**
@@ -39,9 +39,9 @@ export function firstShown(listed: AiModel[]): AiModel[] {
 export type Place = "server" | "account" | "device";
 
 export const PLACE_LABEL: Record<Place, string> = {
-  server: t("Server"),
-  account: t("Account"),
-  device: t("This device"),
+  get server() { return t("Server"); },
+  get account() { return t("Account"); },
+  get device() { return t("This device"); },
 };
 
 export interface CatalogModel {
