@@ -71,7 +71,39 @@ test("on a phone the update notice says the whole sentence", async ({ browser })
   const text = toast.locator(".toast-text");
   // The sentence isn't cut short: its box holds all of it.
   expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  // The × stays on the sentence's line, at the end; the actions go under it, side by side.
+  const box = async (name: string) => (await toast.getByRole("button", { name }).boundingBox())!;
+  const later = await box("Later");
+  const sentence = (await text.boundingBox())!;
+  expect(Math.abs(later.y + later.height / 2 - (sentence.y + sentence.height / 2))).toBeLessThan(2);
+  expect(later.x).toBeGreaterThan(sentence.x + sentence.width - 1);
+  const install = await box("Install and restart");
+  expect(install.y).toBeGreaterThan(sentence.y + sentence.height - 1);
+  expect(Math.abs((await box("What's new")).y - install.y)).toBeLessThan(1);
   await context.close();
+});
+
+test("the update notice keeps its × on the line with its buttons, however long the sentence", async ({ page }) => {
+  test.skip(wasm(), "the web app updates with its server");
+  await page.addInitScript(() => ((window as { drusiteFakeRelease?: { version: string } }).drusiteFakeRelease = { version: "9.9.9" }));
+  await openApp(page);
+  const toast = page.locator(".update-toast");
+  await expect(toast).toContainText("Drusite 9.9.9 is available", { timeout: 10_000 });
+  const middle = async (name: string) => {
+    const b = (await toast.getByRole("button", { name }).boundingBox())!;
+    return b.y + b.height / 2;
+  };
+  const level = async () => {
+    const later = await middle("Later");
+    expect(Math.abs(later - (await middle("Install and restart")))).toBeLessThan(1);
+    expect(Math.abs(later - (await middle("What's new")))).toBeLessThan(1);
+  };
+  await level();
+  // A sentence twice the width of the window (a long translation) wraps in its own column.
+  await toast.locator(".toast-text").evaluate((el) => (el.textContent = "Drusite 9.9.9 is available, ".repeat(12)));
+  await level();
+  const t = (await toast.boundingBox())!;
+  expect(t.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
 
 test("iOS asks nothing and offers nothing: the App Store updates it", async ({ browser }) => {

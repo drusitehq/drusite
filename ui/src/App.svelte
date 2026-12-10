@@ -1359,7 +1359,7 @@
 {/if}
 {#if update?.update && (updateToast || updating)}
   {@const u = update.update}
-  <div class="toast update-toast" role="status">
+  <div class="toast toast-rich update-toast" role="status">
     <Icon name={updating ? "loader-circle" : "download"} class={updating ? "spin" : undefined} />
     <span class="toast-text">
       {#if updating}
@@ -1369,12 +1369,14 @@
       {/if}
     </span>
     {#if !updating}
-      <button class="toast-action" onclick={() => ((updateToast = false), void takeUpdate())}>
-        {update.install === "inApp" ? "Install and restart" : update.download ? "Download" : "View"}
-      </button>
-      <button class="toast-action" onclick={() => ((settingsAt = "about"), (updateToast = false))}>What's new</button>
+      <span class="toast-actions">
+        <button class="toast-action" onclick={() => ((updateToast = false), void takeUpdate())}>
+          {update.install === "inApp" ? "Install and restart" : update.download ? "Download" : "View"}
+        </button>
+        <button class="toast-action" onclick={() => ((settingsAt = "about"), (updateToast = false))}>What's new</button>
+      </span>
       <button
-        class="toast-action"
+        class="toast-close"
         aria-label="Later"
         title="Later"
         onclick={() => {

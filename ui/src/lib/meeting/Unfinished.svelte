@@ -126,10 +126,12 @@
 </script>
 
 {#if first}
-  <div class="toast meeting-unfinished" role="status">
+  <div class="toast toast-rich meeting-unfinished" role="status">
     <Icon name="mic" />
     <span class="toast-text">A recording from {when(first.startedAt)} ({length(first.seconds)}) wasn't finished.</span>
-    <button class="toast-action" disabled={busy} onclick={() => transcribe(first)}>Transcribe it</button>
-    <button class="toast-action" disabled={busy} onclick={() => remove(first)}>Delete</button>
+    <span class="toast-actions">
+      <button class="toast-action" disabled={busy} onclick={() => transcribe(first)}>Transcribe it</button>
+      <button class="toast-action" disabled={busy} onclick={() => remove(first)}>Delete</button>
+    </span>
   </div>
 {/if}
