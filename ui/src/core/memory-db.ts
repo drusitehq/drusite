@@ -19,6 +19,7 @@ import type {
   View,
   ViewResult,
 } from "./types";
+import { showDate } from "../lib/database/dates";
 
 /** A duration in words, as the core shows it (lib/database/util.ts has the same). */
 function durationWords(seconds: number): string {
@@ -253,7 +254,7 @@ export class MemDatabases {
       case "multiSelect":
         return v.value.map(opt).join(", ");
       case "date":
-        return v.value.end ? `${v.value.start} → ${v.value.end}` : v.value.start;
+        return showDate(v.value);
       case "checkbox":
         return v.value ? "Yes" : "";
       case "people":
@@ -331,6 +332,8 @@ export class MemDatabases {
             const c = r.cells.find((x) => x.property === s.property);
             if (p && (c?.value?.type === "select" || c?.value?.type === "status")) return p.options.findIndex((o) => o.id === c.value!.value);
             if (c?.value?.type === "number") return c.value.value ?? 0;
+            // Dates by when they start, not by their words.
+            if (c?.value?.type === "date") return c.value.value.start;
             return c?.text.toLowerCase() ?? "";
           };
           const x = key(a);

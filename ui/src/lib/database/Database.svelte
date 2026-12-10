@@ -9,13 +9,14 @@
   import { onMount, tick } from "svelte";
 
   import type { CoreClient } from "../../core/client";
-  import type { PageId, PageInfo, PropertyDef, RowGroup, RowView, Schema, Value, View, ViewResult } from "../../core/types";
+  import type { DateValue, PageId, PageInfo, PropertyDef, RowGroup, RowView, Schema, Value, View, ViewResult } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import PageIcon from "../page/PageIcon.svelte";
   import { gradientCss } from "../page/covers";
   import { attachmentUrl } from "../../editor/attachments";
   import CellEditor from "./CellEditor.svelte";
   import CellValue from "./CellValue.svelte";
+  import { cardTime, showDate } from "./dates";
   import { type Drop, draggable } from "./drag";
   import { warm } from "./people";
   import PropertyForm from "./PropertyForm.svelte";
@@ -279,10 +280,13 @@
     }
     return out;
   });
-  function dayOf(row: RowView): { start: string; end: string } | null {
+  function dateOf(row: RowView): DateValue | null {
     if (!dateProp) return null;
     const c = cellOf(row, dateProp.id);
-    const v = c?.value?.type === "date" ? c.value.value : c?.computed?.type === "date" ? c.computed.value : null;
+    return c?.value?.type === "date" ? c.value.value : c?.computed?.type === "date" ? c.computed.value : null;
+  }
+  function dayOf(row: RowView): { start: string; end: string } | null {
+    const v = dateOf(row);
     if (!v) return null;
     return { start: v.start.slice(0, 10), end: (v.end ?? v.start).slice(0, 10) };
   }
@@ -480,6 +484,8 @@
                   >
                 </div>
                 {#each byDay.get(day) ?? [] as r (r.id)}
+                  {@const v = dateOf(r)}
+                  {@const time = v && cardTime(v, day)}
                   <div
                     class="cal-card"
                     data-card={r.id}
@@ -489,7 +495,8 @@
                     onclick={() => onopen(r.id)}
                     onkeydown={(e) => e.key === "Enter" && onopen(r.id)}
                   >
-                    {r.title || "Untitled"}
+                    <span class="cal-card-title">{r.title || "Untitled"}</span>
+                    {#if time && v}<span class="cal-card-time" title={showDate(v)}>{time}</span>{/if}
                   </div>
                 {/each}
               </div>

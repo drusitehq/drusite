@@ -252,13 +252,32 @@ fn parse_time(t: &str) -> Option<u16> {
     (h < 24 && m < 60).then_some(h * 60 + m)
 }
 
-/// A date value: one moment, or `start → end`.
+/// A date value: one moment, or `start → end`. A range within one day gives the end as a time
+/// alone (`December 9, 2026 10:30 AM → 11:05 AM`), on the start's day.
 pub(crate) fn parse_date(s: &str) -> Option<DateValue> {
     match s.split_once('→') {
-        Some((a, b)) => Some(DateValue {
-            start: parse_moment(a)?,
-            end: Some(parse_moment(b)?),
-        }),
+        Some((a, b)) => {
+            let start = parse_moment(a)?;
+            let end = match parse_moment(b) {
+                Some(end) => end,
+                None => {
+                    // Without the zone Notion may name after it, as `parse_moment` does.
+                    let b = b.trim();
+                    let b = match b.rfind(" (") {
+                        Some(i) if b.ends_with(')') => &b[..i],
+                        _ => b,
+                    };
+                    DateTime {
+                        day: start.day,
+                        minutes: Some(parse_time(b)?),
+                    }
+                }
+            };
+            Some(DateValue {
+                start,
+                end: Some(end),
+            })
+        }
         None => Some(DateValue {
             start: parse_moment(s)?,
             end: None,
@@ -1384,6 +1403,12 @@ mod tests {
         );
         let r = parse_date("December 3, 2026 → December 5, 2026").unwrap();
         assert_eq!(r.end.unwrap().to_string(), "2026-12-05");
+        // A range within one day names the day once.
+        let r = parse_date("December 9, 2026 10:30 AM → 11:05 AM").unwrap();
+        assert_eq!(r.start.to_string(), "2026-12-09T10:30");
+        assert_eq!(r.end.unwrap().to_string(), "2026-12-09T11:05");
+        let r = parse_date("December 9, 2026 10:30 AM (CST) → 1:05 PM (CST)").unwrap();
+        assert_eq!(r.end.unwrap().to_string(), "2026-12-09T13:05");
         assert_eq!(
             parse_number("$1,200.50"),
             Some((1200.5, NumberFormat::Dollar))

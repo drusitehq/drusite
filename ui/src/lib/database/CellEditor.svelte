@@ -11,6 +11,8 @@
   import type { Cell, DateValue, PageId, PropertyDef, RowView, Schema, SelectOption, Value } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import Popover from "../ui/Popover.svelte";
+  import Switch from "../ui/Switch.svelte";
+  import { endsBeforeStart, formOf, moveStart, setWithEnd, setWithTime, valueOf } from "./dates";
   import PeopleList from "./PeopleList.svelte";
   import { COLORS, cellOf, editText, parseTyped, shortId } from "./util";
 
@@ -127,16 +129,16 @@
   // ---- Dates ----
   // svelte-ignore state_referenced_locally
   const date: DateValue | null = cell?.value?.type === "date" ? cell.value.value : null;
-  let startDay = $state(date?.start.slice(0, 10) ?? "");
-  let startTime = $state(date?.start.slice(11, 16) ?? "");
-  let endDay = $state(date?.end?.slice(0, 10) ?? "");
-  let withEnd = $state(!!date?.end);
-  let withTime = $state(!!date?.start.includes("T"));
+  let form = $state(formOf(date));
+  const backwards = $derived(endsBeforeStart(form));
+  const uid = `date-${shortId()}`;
 
   async function saveDate() {
-    if (!startDay) return set(null);
-    const at = (d: string) => (withTime && startTime ? `${d}T${startTime}` : d);
-    await set({ type: "date", value: { start: at(startDay), end: withEnd && endDay ? at(endDay) : null } });
+    // A range that ends before it starts isn't saved: the cell keeps what it had.
+    if (backwards) return;
+    const value = valueOf(form);
+    if (JSON.stringify(value) === JSON.stringify(date)) return;
+    await set(value ? { type: "date", value } : null);
   }
 
   // ---- People ----
@@ -189,7 +191,12 @@
   }
 </script>
 
-<Popover {anchor} label="Edit {prop.name}" onclose={kind.type === "date" ? () => void saveDate().then(onclose) : onclose} width={kind.type === "relation" ? 320 : kind.type === "people" ? 340 : 280}>
+<Popover
+  {anchor}
+  label="Edit {prop.name}"
+  onclose={kind.type === "date" ? () => void saveDate().then(onclose) : onclose}
+  width={kind.type === "relation" ? 320 : kind.type === "people" || (kind.type === "date" && form.withTime) ? 340 : 280}
+>
   {#if kind.type === "title" || kind.type === "text"}
     <textarea class="input cell-input" rows="3" bind:value={text} onkeydown={textKey} onblur={commitText}></textarea>
   {:else if kind.type === "number" || kind.type === "url" || kind.type === "email" || kind.type === "phone"}
@@ -217,14 +224,35 @@
     </div>
   {:else if kind.type === "date"}
     <div class="date-form">
-      <label class="date-row"><span>Start</span><input class="input" type="date" bind:value={startDay} /></label>
-      {#if withTime}<label class="date-row"><span>Time</span><input class="input" type="time" bind:value={startTime} /></label>{/if}
-      {#if withEnd}<label class="date-row"><span>End</span><input class="input" type="date" bind:value={endDay} /></label>{/if}
-      <label class="date-toggle"><input type="checkbox" class="checkbox" bind:checked={withEnd} /> End date</label>
-      <label class="date-toggle"><input type="checkbox" class="checkbox" bind:checked={withTime} /> Include time</label>
+      <!-- One grid, so the end's date and time line up under the start's. -->
+      <div class="date-fields" class:timed={form.withTime}>
+        <span class="date-label" aria-hidden="true">Start</span>
+        <input class="input" type="date" aria-label="Start date" value={form.startDay} oninput={(e) => (form = moveStart(form, { startDay: e.currentTarget.value }))} />
+        {#if form.withTime}
+          <input class="input" type="time" aria-label="Start time" value={form.startTime} oninput={(e) => (form = moveStart(form, { startTime: e.currentTarget.value }))} />
+        {/if}
+        {#if form.withEnd}
+          <span class="date-label" aria-hidden="true">End</span>
+          <input class="input" type="date" aria-label="End date" min={form.startDay || undefined} aria-invalid={backwards} bind:value={form.endDay} />
+          {#if form.withTime}
+            <input class="input" type="time" aria-label="End time" aria-invalid={backwards} bind:value={form.endTime} />
+          {/if}
+        {/if}
+      </div>
+      {#if backwards}<p class="date-error" role="alert"><Icon name="circle-alert" size={14} />The end is before the start.</p>{/if}
+      <div class="date-switches">
+        <div class="date-switch">
+          <label for="{uid}-end">End date</label>
+          <Switch id="{uid}-end" checked={form.withEnd} onchange={(on) => (form = setWithEnd(form, on))} />
+        </div>
+        <div class="date-switch">
+          <label for="{uid}-time">Include time</label>
+          <Switch id="{uid}-time" checked={form.withTime} onchange={(on) => (form = setWithTime(form, on))} />
+        </div>
+      </div>
       <div class="form-actions">
-        <button class="btn small ghost" onclick={() => ((startDay = ""), void saveDate().then(onclose))}>Clear</button>
-        <button class="btn small primary" onclick={() => void saveDate().then(onclose)}>Done</button>
+        <button class="btn small ghost" onclick={() => void set(null).then(onclose)}>Clear</button>
+        <button class="btn small primary" disabled={backwards} onclick={() => void saveDate().then(onclose)}>Done</button>
       </div>
     </div>
   {:else if kind.type === "people"}

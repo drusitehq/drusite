@@ -481,7 +481,9 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   (a press and hold on touch, so a swipe still scrolls): a ghost follows, the column under it gets an
   accent outline, and the card lands before the card under the pointer.
 - **Calendar**: a month of days, Monday first, other months' days on `--bg-sidebar`, today's number
-  on the accent; rows are small cards that drag between days (keeping their time and length).
+  on the accent; rows are small cards that drag between days (keeping their time and length). A
+  row with a time has it under its title in `--text-xs` `--text-2`: `10:30–11:05 AM` on a day it
+  starts and ends, the start alone on the first of several days, `→ 11:05 AM` on the last.
 - **List and gallery**: rows with the shown properties at the right; cards in a grid, 220 px wide.
 - **Chips**: options are 20 px chips on `--tag-<colour>` (ten colours, chosen for Drusite); status chips
   are pills with a dot. People are an initial on `--accent-soft-2` and the name.
@@ -502,6 +504,17 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   and the people already in the database, and an email typed in becomes "Add ada@…". The answer
   is kept for the session, so the list opens at once and offline. Rows are 40 px, 44 px in the
   phone sheet, whose field is 16 px.
+- **A date** (`CellEditor.svelte`, `dates.ts`): a grid of a Start row and, with an end, an End
+  row, each a `--text-2` label, the day and (with a time) the time, so the end's fields sit under
+  the start's; then a hairline and two Switch rows, End date and Include time; then Clear and
+  Done. 280 px, 340 with a time; on phones a sheet whose fields are 16 px and 44 px tall. Include
+  time gives a date 9:00 AM; a new end is an hour after a timed start, or the start's day. Moving
+  the start moves the end with it, keeping the length; an end typed before the start turns the
+  fields' hairlines `--danger`, says "The end is before the start." and isn't saved. Turning the
+  time off drops both times; turning the end off drops the end.
+- **Dates show** as the core writes them: `December 9, 2026`, `December 9, 2026 10:30 AM`, a range
+  with ` → ` between its ends, and a range within one day naming the day once:
+  `December 9, 2026 10:30 AM → 11:05 AM`. The same text in a cell, on cards and on the row's page.
 - **View settings**: tabs for Layout, Properties (shown ones in order, hidden ones greyed), Filter
   (conditions joined by "and"), Sort and Group.
 - **Phones** (Notion mobile's shapes): the board shows one column at a time (82 vw) and snaps between

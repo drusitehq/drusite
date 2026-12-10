@@ -31,6 +31,12 @@ named by ID, never by name, so renaming one keeps every value.
 
 - **Two-way relations** are a pair of properties: one holds the links, the other shows the rows
   that link to it. Setting either side changes the other, so they can never disagree.
+- **Dates** can have an end and a time. Turn on **End date** and **Include time** in a date's
+  editor: the start and the end each get a day and a time, side by side. A new end is an hour
+  after the start; moving the start moves the end with it; an end before the start isn't saved.
+  A range shows in full, with the day once when it starts and ends on it:
+  `December 9, 2026 10:30 AM → 11:05 AM`. A meeting recorded from a calendar event gets the
+  event's start and end this way.
 - **Computed values** (formulas, rollups, created and edited time and person, the mirror side of a
   relation) are never stored. They're worked out when a view is shown, so they're the same on
   every device and never stale.
