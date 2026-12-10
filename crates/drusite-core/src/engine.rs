@@ -856,15 +856,17 @@ impl Core {
                 if self.old_meetings(database) {
                     self.upgrade_meetings(database)?;
                 }
+                self.number_rows(database)?;
                 Ok(Response::View {
                     result: self.query_view(database, view.as_deref(), clock)?,
                 })
             }
             Command::RowCells { row, clock } => {
-                if let Some(db) = self.workspace.database_of(row)
-                    && self.old_meetings(db)
-                {
-                    self.upgrade_meetings(db)?;
+                if let Some(db) = self.workspace.database_of(row) {
+                    if self.old_meetings(db) {
+                        self.upgrade_meetings(db)?;
+                    }
+                    self.number_rows(db)?;
                 }
                 let (schema, row) = match self.row_cells(row, clock)? {
                     Some((s, r)) => (Some(s), Some(r)),

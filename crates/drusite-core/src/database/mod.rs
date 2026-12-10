@@ -567,19 +567,7 @@ impl Core {
         for p in &schema.properties {
             match &p.kind {
                 PropertyKind::UniqueId { .. } => {
-                    let next = self
-                        .workspace
-                        .rows(db)?
-                        .iter()
-                        .filter_map(|r| {
-                            match self.workspace.row(*r, &schema).ok()?.values.get(&p.id) {
-                                Some(Value::UniqueId(n)) => Some(*n),
-                                _ => None,
-                            }
-                        })
-                        .max()
-                        .unwrap_or(0)
-                        + 1;
+                    let next = self.workspace.next_unique_id(db, &p.id)?;
                     self.workspace
                         .set_value(row, &p.id, Some(&Value::UniqueId(next)))?;
                 }
@@ -623,6 +611,21 @@ impl Core {
                 },
             },
         )
+    }
+
+    /// Gives `db`'s rows that have no unique ID one, as a database is shown (`drusite_crdt`'s
+    /// `database` has the rule). Adding the property numbers the rows there already, but one
+    /// added before this app did, or a row made on a device that hadn't seen the property yet,
+    /// is filled in here. Only where this device may change the workspace; another device does
+    /// it otherwise.
+    pub(crate) fn number_rows(&mut self, db: PageId) -> Result<(), ApiError> {
+        if self.workspace.is_guest() || !self.workspace.is_database(db) || !self.may_edit()? {
+            return Ok(());
+        }
+        if self.workspace.number_all_rows(db)? > 0 {
+            self.save_workspace()?;
+        }
+        Ok(())
     }
 
     /// A row page was edited: note when, and by whom.

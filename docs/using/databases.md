@@ -45,6 +45,13 @@ named by ID, never by name, so renaming one keeps every value.
 - **Computed values** (formulas, rollups, created and edited time and person, the mirror side of a
   relation) are never stored. They're worked out when a view is shown, so they're the same on
   every device and never stale.
+- **Unique IDs** number rows 1, 2, 3…, shown with a prefix if you give one (`TASK-12`). Add an ID
+  property, or change one to an ID, and every row already there is numbered in the order the rows
+  were made, oldest first; new rows count on from the last. Rows in the trash are numbered too, so
+  one brought back keeps its number, and no number is given twice. A row that has a number keeps
+  it: a database whose older rows were left empty fills them in the next time it's shown, with
+  the numbers after the highest. Each device counts from the rows it has, so two rows made on two
+  devices while both were offline can share a number.
 
 ## Formulas
 

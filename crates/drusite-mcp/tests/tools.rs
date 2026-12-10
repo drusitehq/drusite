@@ -1359,6 +1359,64 @@ async fn a_database_is_made_with_properties_and_its_schema_and_views_change() {
 }
 
 #[tokio::test]
+async fn an_id_property_numbers_the_rows_already_there() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let made = run(
+        &notes,
+        &a,
+        "create_database",
+        json!({ "title": "Chores", "properties": [{ "name": "Rank", "type": "number" }] }),
+    )
+    .await
+    .unwrap();
+    let db = id_in(&made).to_string();
+    for t in ["Sweep", "Dust", "Mop"] {
+        run(&notes, &a, "add_row", json!({ "database": db, "title": t }))
+            .await
+            .unwrap();
+    }
+    run(
+        &notes,
+        &a,
+        "add_property",
+        json!({ "database": db, "name": "ID", "type": "unique_id", "prefix": "CH" }),
+    )
+    .await
+    .unwrap();
+    run(
+        &notes,
+        &a,
+        "add_row",
+        json!({ "database": db, "title": "Polish" }),
+    )
+    .await
+    .unwrap();
+    let q = run(&notes, &a, "query_database", json!({ "database": db }))
+        .await
+        .unwrap();
+    for (title, id) in [("Sweep", 1), ("Dust", 2), ("Mop", 3), ("Polish", 4)] {
+        let line = q.lines().find(|l| l.contains(title)).unwrap();
+        assert!(line.contains(&format!("CH-{id}")), "{q}");
+    }
+
+    // A property retyped to an ID numbers them too.
+    run(
+        &notes,
+        &a,
+        "update_property",
+        json!({ "database": db, "property": "Rank", "type": "unique_id" }),
+    )
+    .await
+    .unwrap();
+    let q = run(&notes, &a, "query_database", json!({ "database": db }))
+        .await
+        .unwrap();
+    let line = q.lines().find(|l| l.contains("Polish")).unwrap();
+    assert!(line.contains("| 4 |"), "{q}");
+}
+
+#[tokio::test]
 async fn rows_go_to_the_trash_only_if_allowed() {
     let notes = Memory::new();
     let a = agent(true, false);

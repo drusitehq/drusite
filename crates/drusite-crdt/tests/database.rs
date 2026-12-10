@@ -235,6 +235,159 @@ fn relations_added_on_two_devices_are_both_kept() {
     assert_eq!(got, want);
 }
 
+/// The number each row holds for the "uid" property, in `rows`' order.
+fn ids(ws: &Workspace, db: PageId, rows: &[PageId]) -> Vec<Option<u32>> {
+    let s = schema(ws, db);
+    rows.iter()
+        .map(|r| match ws.row(*r, &s).unwrap().values.get("uid") {
+            Some(Value::UniqueId(n)) => Some(*n),
+            _ => None,
+        })
+        .collect()
+}
+
+fn unique_id() -> PropertyDef {
+    prop("uid", "ID", PropertyKind::UniqueId { prefix: None })
+}
+
+/// New rows of `db`, one per title, made a minute apart from `start` (Unix ms).
+fn rows_made(ws: &mut Workspace, db: PageId, start: i64, titles: &[&str]) -> Vec<PageId> {
+    titles
+        .iter()
+        .zip(0..)
+        .map(|(t, i)| {
+            let r = ws.create_page(Some(db), t).unwrap().id();
+            ws.set_row_history(r, Some(start + i * 60_000), None, None, None)
+                .unwrap();
+            r
+        })
+        .collect()
+}
+
+#[test]
+fn an_id_property_added_later_numbers_the_rows_there_oldest_first() {
+    let (mut ws, db, first) = setup();
+    ws.set_row_history(first, Some(1_000_000), None, None, None)
+        .unwrap();
+    let mut rows = vec![first];
+    rows.extend(rows_made(&mut ws, db, 2_000_000, &["b", "c", "d"]));
+    // Out of the order they were made: the numbers follow when, not where.
+    ws.move_page(rows[3], Some(db), 0).unwrap();
+    // One in the trash is numbered too, so it keeps its place when it comes back.
+    ws.trash_page(rows[2], 5).unwrap();
+
+    ws.put_property(db, &unique_id()).unwrap();
+    assert_eq!(
+        ids(&ws, db, &rows),
+        vec![Some(1), Some(2), Some(3), Some(4)]
+    );
+    assert_eq!(ws.next_unique_id(db, "uid").unwrap(), 5);
+
+    // A new row counts on; the trash's row, back, keeps its number.
+    let new = ws.create_page(Some(db), "e").unwrap().id();
+    ws.set_value(new, "uid", Some(&Value::UniqueId(5))).unwrap();
+    ws.restore_page(rows[2]).unwrap();
+    assert_eq!(ids(&ws, db, &[rows[2], new]), vec![Some(3), Some(5)]);
+    // Putting the property again (a rename) changes no number.
+    let mut renamed = unique_id();
+    renamed.name = "Task".into();
+    ws.put_property(db, &renamed).unwrap();
+    assert_eq!(ids(&ws, db, &[rows[0], new]), vec![Some(1), Some(5)]);
+}
+
+#[test]
+fn a_property_changed_to_an_id_numbers_every_row() {
+    let (mut ws, db, first) = setup();
+    ws.set_row_history(first, Some(1_000_000), None, None, None)
+        .unwrap();
+    let mut rows = vec![first];
+    rows.extend(rows_made(&mut ws, db, 2_000_000, &["b", "c"]));
+    ws.set_value(rows[1], "pts", Some(&Value::Number(40.0)))
+        .unwrap();
+    let mut points = schema(&ws, db).property("pts").unwrap().clone();
+    points.kind = PropertyKind::UniqueId {
+        prefix: Some("TASK".into()),
+    };
+    ws.put_property(db, &points).unwrap();
+    let s = schema(&ws, db);
+    let got: Vec<_> = rows
+        .iter()
+        .map(|r| ws.row(*r, &s).unwrap().values.get("pts").cloned())
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            Some(Value::UniqueId(1)),
+            Some(Value::UniqueId(2)),
+            Some(Value::UniqueId(3))
+        ]
+    );
+}
+
+#[test]
+fn rows_without_a_number_get_the_next_ones_and_numbered_rows_keep_theirs() {
+    // As a board whose ID property was added before rows already there were numbered: the
+    // three newest have 1 to 3, the five older ones nothing.
+    let (mut ws, db, first) = setup();
+    ws.set_row_history(first, Some(1_000_000), None, None, None)
+        .unwrap();
+    let mut rows = vec![first];
+    rows.extend(rows_made(
+        &mut ws,
+        db,
+        2_000_000,
+        &["b", "c", "d", "e", "f", "g", "h"],
+    ));
+    ws.put_property(db, &unique_id()).unwrap();
+    for (r, n) in rows.iter().zip(1..) {
+        ws.set_value(*r, "uid", None).unwrap();
+        if n > 5 {
+            ws.set_value(*r, "uid", Some(&Value::UniqueId(n - 5)))
+                .unwrap();
+        }
+    }
+    assert_eq!(ws.number_all_rows(db).unwrap(), 5);
+    assert_eq!(
+        ids(&ws, db, &rows),
+        [4, 5, 6, 7, 8, 1, 2, 3].map(Some).to_vec()
+    );
+    assert_eq!(ws.number_all_rows(db).unwrap(), 0);
+}
+
+#[test]
+fn two_devices_filling_in_numbers_at_once_give_the_same_ones() {
+    let (mut a, db, first) = setup();
+    a.set_row_history(first, Some(1_000_000), None, None, None)
+        .unwrap();
+    let mut rows = vec![first];
+    rows.extend(rows_made(&mut a, db, 2_000_000, &["b", "c"]));
+    let mut b = fork(&a);
+    // Both see the property arrive without numbers (from an app before this one), and fill
+    // them in before they hear from each other.
+    a.put_property(db, &unique_id()).unwrap();
+    for r in &rows {
+        a.set_value(*r, "uid", None).unwrap();
+    }
+    sync(&mut a, &mut b);
+    assert_eq!(b.number_all_rows(db).unwrap(), 3);
+    assert_eq!(a.number_all_rows(db).unwrap(), 3);
+    sync(&mut a, &mut b);
+    assert_eq!(ids(&a, db, &rows), [1, 2, 3].map(Some).to_vec());
+    assert_eq!(ids(&b, db, &rows), ids(&a, db, &rows));
+}
+
+#[test]
+fn a_row_made_on_a_device_that_had_not_seen_the_property_is_numbered_after_the_rest() {
+    let (mut a, db, _) = setup();
+    let mut b = fork(&a);
+    a.put_property(db, &unique_id()).unwrap();
+    let late = b.create_page(Some(db), "Made offline").unwrap().id();
+    sync(&mut a, &mut b);
+    assert_eq!(ids(&a, db, &[late]), vec![None]);
+    assert_eq!(a.number_all_rows(db).unwrap(), 1);
+    assert_eq!(ids(&a, db, &[late]), vec![Some(2)]);
+}
+
 #[test]
 fn bad_ids_and_titles_are_refused() {
     let (mut ws, db, row) = setup();

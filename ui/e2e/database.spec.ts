@@ -133,6 +133,35 @@ test("a property is added, and the table, list and calendar show the rows", asyn
   await expect(page.locator(".cal-grid")).toBeVisible();
 });
 
+test("an ID property added after the rows numbers every one, in the table and on the board", async ({ page }) => {
+  await newBoard(page);
+  await addCard(page, "Not started", "Sow the seeds");
+  await addCard(page, "In progress", "Water the beds");
+  await addCard(page, "Done", "Pick the beans");
+  await page.getByRole("tab", { name: "All tasks" }).click();
+  await page.getByRole("button", { name: "Add a property" }).last().click();
+  await page.getByLabel("Property name").fill("ID");
+  await page.getByRole("button", { name: "Type", exact: true }).click();
+  await page.getByRole("option", { name: "ID", exact: true }).click();
+  await page.getByLabel("Prefix").fill("DRU");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  // The oldest row is 1, and none is left empty.
+  const row = (title: string) => page.locator(".db-table tr", { hasText: title });
+  await expect(row("Sow the seeds")).toContainText("DRU-1");
+  await expect(row("Water the beds")).toContainText("DRU-2");
+  await expect(row("Pick the beans")).toContainText("DRU-3");
+  // On the board too, and a new card counts on from there.
+  await page.getByRole("tab", { name: "Board" }).click();
+  await addCard(page, "Not started", "Stake the peas");
+  for (const [title, id] of [
+    ["Sow the seeds", "DRU-1"],
+    ["Water the beds", "DRU-2"],
+    ["Pick the beans", "DRU-3"],
+    ["Stake the peas", "DRU-4"],
+  ] as const)
+    await expect(page.locator(".card", { hasText: title })).toContainText(id);
+});
+
 test("a property chip goes into a formula where the cursor is, and typing carries on there", async ({ page }) => {
   await newBoard(page);
   await page.getByRole("tab", { name: "All tasks" }).click();

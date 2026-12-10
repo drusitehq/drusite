@@ -173,6 +173,7 @@ export class MemoryCore {
   private readonly dbs = new MemDatabases({
     title: (id) => this.page(id).title,
     rows: (db) => this.page(db).children.filter((c) => !this.trashed(c)),
+    allRows: (db) => this.page(db).children,
     // As the core: the journal database's views leave its templates out.
     inViews: (row) => !(this.isTemplate(row) && this.page(row).parent === this.settings.journalParent),
   });
@@ -1581,10 +1582,13 @@ export class MemoryCore {
       case "database":
         return { type: "database", schema: this.dbs.schema(command.database) };
       case "queryView":
+        // As the core: rows with no unique ID yet get theirs as the database is shown.
+        if (this.dbs.isDatabase(command.database) && this.dbs.numberAllRows(command.database) > 0) this.workspaceChanged();
         return { type: "view", result: this.dbs.query(command.database, command.view) };
       case "rowCells": {
         const parent = this.page(command.row).parent;
         if (parent === null || !this.dbs.isDatabase(parent)) return { type: "rowCells", schema: null, row: null };
+        if (this.dbs.numberAllRows(parent) > 0) this.workspaceChanged();
         return { type: "rowCells", schema: this.dbs.schema(parent), row: this.dbs.row(parent, command.row) };
       }
       case "putProperty": {

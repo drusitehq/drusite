@@ -347,16 +347,7 @@ impl<N: Notes> Tools<'_, N> {
         let schema = ws.schema(db)?;
         for p in &schema.properties {
             if matches!(p.kind, PropertyKind::UniqueId { .. }) {
-                let next = ws
-                    .rows(db)?
-                    .iter()
-                    .filter_map(|r| match ws.row(*r, &schema).ok()?.values.get(&p.id) {
-                        Some(drusite_model::database::Value::UniqueId(n)) => Some(*n),
-                        _ => None,
-                    })
-                    .max()
-                    .unwrap_or(0)
-                    + 1;
+                let next = ws.next_unique_id(db, &p.id)?;
                 ws.set_value(
                     id,
                     &p.id,
