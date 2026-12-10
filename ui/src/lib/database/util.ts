@@ -21,29 +21,46 @@ import type { IconName } from "../icons/icons";
 
 export type KindName = PropertyKind["type"];
 
-/** The kinds a person can pick when adding a property, in Notion's order. */
-export const KINDS: { type: KindName; label: string; icon: IconName }[] = [
-  { type: "text", label: "Text", icon: "type" },
-  { type: "number", label: "Number", icon: "hash" },
-  { type: "select", label: "Select", icon: "circle-dot" },
-  { type: "multiSelect", label: "Multi-select", icon: "tags" },
-  { type: "status", label: "Status", icon: "circle-check-big" },
-  { type: "date", label: "Date", icon: "calendar" },
-  { type: "people", label: "Person", icon: "users" },
-  { type: "files", label: "Files & media", icon: "paperclip" },
-  { type: "checkbox", label: "Checkbox", icon: "square-check" },
-  { type: "url", label: "URL", icon: "link" },
-  { type: "email", label: "Email", icon: "at-sign" },
-  { type: "phone", label: "Phone", icon: "phone" },
-  { type: "formula", label: "Formula", icon: "sigma" },
-  { type: "relation", label: "Relation", icon: "arrow-up-right" },
-  { type: "rollup", label: "Rollup", icon: "chart-column" },
-  { type: "createdTime", label: "Created time", icon: "clock" },
-  { type: "createdBy", label: "Created by", icon: "user" },
-  { type: "editedTime", label: "Last edited time", icon: "clock" },
-  { type: "editedBy", label: "Last edited by", icon: "user" },
-  { type: "uniqueId", label: "ID", icon: "fingerprint" },
+/** Where a kind is listed in the type list: by what fills it in, roughly. */
+export type KindGroup = "basic" | "advanced" | "auto";
+
+/** The kinds a person can pick when adding a property, in Notion's order, in their groups. */
+export const KINDS: { type: KindName; label: string; icon: IconName; group: KindGroup }[] = [
+  { type: "text", label: "Text", icon: "type", group: "basic" },
+  { type: "number", label: "Number", icon: "hash", group: "basic" },
+  { type: "select", label: "Select", icon: "circle-dot", group: "basic" },
+  { type: "multiSelect", label: "Multi-select", icon: "tags", group: "basic" },
+  { type: "status", label: "Status", icon: "circle-check-big", group: "basic" },
+  { type: "date", label: "Date", icon: "calendar", group: "basic" },
+  { type: "people", label: "Person", icon: "users", group: "basic" },
+  { type: "files", label: "Files & media", icon: "paperclip", group: "basic" },
+  { type: "checkbox", label: "Checkbox", icon: "square-check", group: "basic" },
+  { type: "url", label: "URL", icon: "link", group: "basic" },
+  { type: "email", label: "Email", icon: "at-sign", group: "basic" },
+  { type: "phone", label: "Phone", icon: "phone", group: "basic" },
+  // Worked out, or linked to another database.
+  { type: "formula", label: "Formula", icon: "sigma", group: "advanced" },
+  { type: "relation", label: "Relation", icon: "arrow-up-right", group: "advanced" },
+  { type: "rollup", label: "Rollup", icon: "chart-column", group: "advanced" },
+  // Filled in by Drusite.
+  { type: "createdTime", label: "Created time", icon: "clock", group: "auto" },
+  { type: "createdBy", label: "Created by", icon: "user", group: "auto" },
+  { type: "editedTime", label: "Last edited time", icon: "clock", group: "auto" },
+  { type: "editedBy", label: "Last edited by", icon: "user", group: "auto" },
+  { type: "uniqueId", label: "ID", icon: "fingerprint", group: "auto" },
 ];
+
+/** The kinds as the type list shows them (`PickList`), under their groups' names. */
+export const KIND_LIST = (
+  [
+    ["basic", "Basic"],
+    ["advanced", "Advanced"],
+    ["auto", "Automatic"],
+  ] as const
+).map(([group, label]) => ({
+  label,
+  options: KINDS.filter((k) => k.group === group).map((k) => ({ value: k.type, label: k.label, icon: k.icon })),
+}));
 
 export function kindIcon(kind: PropertyKind): IconName {
   if (kind.type === "title") return "type";

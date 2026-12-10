@@ -22,8 +22,9 @@
     search,
   }: {
     value: T;
-    /** `keywords`: more words a search finds the option by. */
-    options: { value: T; label: string; keywords?: string }[];
+    /** `keywords`: more words a search finds the option by. `swatch`: a colour's class
+     * (`tag-blue`), drawn as a small square before the label. */
+    options: { value: T; label: string; keywords?: string; swatch?: string }[];
     onchange: (value: T) => void;
     id?: string;
     /** The accessible name, when no <label for={id}> gives one. */
@@ -83,7 +84,8 @@
 
   $effect(() => {
     if (!open) return;
-    return dismissable(() => [button, list], () => hide(false));
+    // Escape puts the focus back on the button, as a native select's does.
+    return dismissable(() => [button, list], (how) => hide(how === "escape"));
   });
 
   function pick(i: number) {
@@ -126,7 +128,7 @@
   }
 </script>
 
-{#snippet option(o: { value: T; label: string }, i: number)}
+{#snippet option(o: { value: T; label: string; swatch?: string }, i: number)}
   <div
     id="{uid}-{i}"
     class="menu-item"
@@ -138,6 +140,7 @@
     onclick={() => pick(i)}
     onkeydown={() => {}}
   >
+    {#if o.swatch}<span class="swatch {o.swatch}" aria-hidden="true"></span>{/if}
     <span class="menu-item-label">{o.label}</span>
     {#if o.value === value}<span class="menu-item-check"><Icon name="check" size={14} /></span>{/if}
   </div>
@@ -157,6 +160,7 @@
   onclick={() => (open ? hide() : show())}
   onkeydown={buttonKey}
 >
+  {#if current?.swatch}<span class="swatch {current.swatch}" aria-hidden="true"></span>{/if}
   <span class="select-value">{current?.label ?? ""}</span>
   <Icon name="chevron-down" size={14} />
 </button>

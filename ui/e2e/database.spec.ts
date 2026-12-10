@@ -112,7 +112,7 @@ test("a property is added, and the table, list and calendar show the rows", asyn
   await expect(page.locator(".db-table")).toBeVisible();
   await page.getByRole("button", { name: "Add a property" }).last().click();
   await page.getByLabel("Property name").fill("Points");
-  await page.getByRole("button", { name: "Type" }).click();
+  await page.getByRole("button", { name: "Type", exact: true }).click();
   await page.getByRole("option", { name: "Number" }).click();
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.locator(".db-table th", { hasText: "Points" })).toBeVisible();
@@ -138,7 +138,7 @@ test("a property chip goes into a formula where the cursor is, and typing carrie
   await page.getByRole("tab", { name: "All tasks" }).click();
   await page.getByRole("button", { name: "Add a property" }).last().click();
   await page.getByLabel("Property name").fill("Double");
-  await page.getByRole("button", { name: "Type" }).click();
+  await page.getByRole("button", { name: "Type", exact: true }).click();
   await page.getByRole("option", { name: "Formula" }).click();
   const formula = page.getByLabel("Formula");
   await formula.click();

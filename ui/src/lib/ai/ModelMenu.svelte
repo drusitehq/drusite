@@ -85,7 +85,7 @@
 
   $effect(() => {
     if (!open) return;
-    return dismissable(() => [button, sheet], () => hide(false));
+    return dismissable(() => [button, sheet], (how) => hide(how === "escape"));
   });
 
   // After the list changes (typing), keep the highlight on something that's there.

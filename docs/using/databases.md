@@ -29,6 +29,11 @@ named by ID, never by name, so renaming one keeps every value.
   removed. Signed out, or in a workspace only on this device, there's no one to ask, so it
   offers you and the people already in the database, and takes an email address typed in.
 
+- **Adding or changing one**: click a column's name, or **Add a property** (+ at the end of a
+  table, or under a row's title). Name it, then pick its type from the Type row or the icon beside
+  the name: a list grouped into Basic, Advanced and Automatic, which you can type into to filter.
+  What the type needs (its options and their colours, a number's format, a relation's database, a
+  formula) is set below that; Delete property is at the foot of an existing one's form.
 - **Two-way relations** are a pair of properties: one holds the links, the other shows the rows
   that link to it. Setting either side changes the other, so they can never disagree.
 - **Dates** can have an end and a time. Turn on **End date** and **Include time** in a date's

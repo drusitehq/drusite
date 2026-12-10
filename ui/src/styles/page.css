@@ -659,35 +659,16 @@
   color: var(--text-2);
 }
 
-.property-form {
-  display: grid;
-  grid-template-columns: minmax(120px, 1fr) 132px minmax(120px, 1.2fr) auto;
-  gap: var(--space-2);
-  align-items: center;
-  margin: var(--space-1) 0 var(--space-4);
-  padding: var(--space-2);
-  border-radius: var(--radius-md);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-sm);
-  font-size: var(--text-md);
+.property-add[aria-expanded="true"] {
+  background: var(--bg-hover);
+  color: var(--text-2);
 }
+
+/* "Add a property" opens the same form as a database's: see database.css. */
 
 @media (max-width: 700px) {
   .property dt {
     width: 120px;
-  }
-
-  .property-form {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .property-form > .input:first-child {
-    grid-column: 1 / -1;
-  }
-
-  .property-form .button-row {
-    grid-column: 1 / -1;
-    justify-content: flex-end;
   }
 }
 

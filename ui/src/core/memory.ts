@@ -1588,6 +1588,9 @@ export class MemoryCore {
         return { type: "rowCells", schema: this.dbs.schema(parent), row: this.dbs.row(parent, command.row) };
       }
       case "putProperty": {
+        // As the core (drusite-formula): a formula needs one.
+        const kind = command.property.kind;
+        if (kind.type === "formula" && kind.expression.trim() === "") fail("invalid", "the formula is empty");
         const schema = this.dbs.putProperty(command.database, command.property);
         this.workspaceChanged();
         return { type: "database", schema };

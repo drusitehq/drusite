@@ -234,7 +234,8 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 | `.btn` | default (hairline), `.primary` (accent fill), `.ghost` (no fill), `.danger`, `.danger.solid`, `.small`. Hover is `--bg-hover`, pressed is `--bg-active`, disabled is 45% opacity. |
 | `.icon-btn` | Square, `--row` sized, `--text-3` at rest. On hover, `--bg-hover` and `--text-2`. Always has `aria-label`. |
 | `.input` | Filled `--bg-subtle` with a hairline. On focus: `--bg`, an accent hairline and a 3 px `--focus` ring. |
-| `Select.svelte` | A button and a listbox popover. Inline (quiet, in rows) or `boxed` (in forms). Keys: ↑ ↓ Home End, Enter or Space to pick, Esc, and type a letter to jump. The selected option shows a tick. Disabled, its value stays readable and the chevron goes. For a long list, `search` puts a search field over it (as the model menu's): typing filters by every word, ↑ ↓ Enter pick, the list is 360 px with its right edge on the button's, the chosen one centred when it opens, and a bottom sheet on phones. |
+| `Select.svelte` | A button and a listbox popover. Inline (quiet, in rows) or `boxed` (in forms). Keys: ↑ ↓ Home End, Enter or Space to pick, Esc (back to the button), and type a letter to jump. The selected option shows a tick. An option can carry a colour's swatch: a 14 px square of its `--tag-*`, radius 3, with a hairline. Disabled, its value stays readable and the chevron goes. For a long list, `search` puts a search field over it (as the model menu's): typing filters by every word, ↑ ↓ Enter pick, the list is 360 px with its right edge on the button's, the chosen one centred when it opens, and a bottom sheet on phones. |
+| `PickList.svelte` | A listbox opened from a button that's already there (a property's type): 260 px, rows of a 16 px `--text-2` icon and the name, under groups' names (`.menu-label`), the current one ticked. Over 8 rows it has a search box at the top that takes the focus and filters as it's typed into. Keys as a select's; Esc closes it alone and puts the focus back. On phones it's a sheet from the bottom (radius 16, at most 70 vh) over a dimmed backdrop, the list focused rather than the box, so no keyboard comes up over it. |
 | `Switch.svelte` | `role="switch"`, 32×18 (44×26 on touch). The accent means on. |
 | `.checkbox` | 16 px, 3 px radius. Checked: an accent fill with a white tick. |
 | `Menu.svelte` | A popover of `menuitem`s with an icon, label and optional shortcut, and `.danger` for destructive items. A switch row (`checked`: Lock page, Expand in sidebar) is a `menuitemcheckbox` with the switch drawn at its end; choosing it keeps the menu open so the switch is seen to move. It opens with nothing lit, as native menus do; the pointer lights an item, Down lights the first and Up the last. Arrow keys move, Enter runs the lit item, Esc closes and returns focus to the button. |
@@ -292,8 +293,12 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 - The column is 720 px, with 64 px above the title (24 on phones).
 - The title is 40/700, its placeholder "Untitled" in `--text-3`.
 - **Properties** are rows 34 px tall: a 160 px name column (type icon and name in `--text-2`), then the
-  value, with remove (×) on hover. "Add a property" is a quiet `--text-3` row. Its form is a small
-  raised card: name, type (Select), value, then Add and Cancel. Esc cancels.
+  value, with remove (×) on hover. The icons are a database's for the same types (`type`, `hash`,
+  `square-check`, `calendar`). "Add a property" is a quiet `--text-3` row, lit while its form is
+  open. The form is a database property's (§7.11), as a popover under the row (a sheet on phones):
+  the type's icon and the name, the Type row (Text, Number, Checkbox, Date: a type list without
+  groups or search), a **Value** section (a field, or a checkbox for Checkbox), then Cancel and
+  Add. Esc or a click outside cancels; Enter adds.
 - **Journal entries** show the full date (when the title isn't the date) and the mood picker: five
   36 px round buttons, grey at rest, filled with the mood colour when picked.
 
@@ -528,6 +533,31 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
 - **Dates show** as the core writes them: `December 9, 2026`, `December 9, 2026 10:30 AM`, a range
   with ` → ` between its ends, and a range within one day naming the day once:
   `December 9, 2026 10:30 AM → 11:05 AM`. The same text in a cell, on cards and on the row's page.
+- **A property's form** (`PropertyForm.svelte`, its top in `PropertyHead.svelte`) opens from a
+  column's header or "Add a property", as a popover (320 px; 360 for a status, 380 for a formula)
+  or, on phones, a sheet. From the top, all on the 8 px padding, texts at 8 px in from the edges:
+  - **Head**: the type's icon in a `--control` square (hairline, `--text-2`, `--bg-hover` when
+    hovered or open) beside the name's field, which has the focus. The square opens the type list;
+    a database's title, whose type is fixed, shows the icon alone.
+  - **Type**: a `--row` setting row: "Type" in `--text-2` in a 112 px column, then a quiet select
+    filling the rest (the type's icon, its name, a chevron at the edge). It opens the **type list**
+    (`PickList.svelte`): Basic (Text … Phone), Advanced (Formula, Relation, Rollup) and Automatic
+    (Created time … ID), in `util.ts` `KINDS`' order, each with its icon, the current one ticked.
+  - **The type's settings**, a section under a hairline running to the card's edges, named in
+    `.menu-label` type: **Format** (Show as), **Options** (a row each: the colour as a swatch
+    select, the name's field, a status's group in a 120 px column, remove; then "Add an option" as a
+    quiet row with `plus`), **Relation** (Related to, Limit, "Show on the other database too" with a
+    Switch, and its name there), **Rollup** (Relation, Property, Calculate, or why it can't yet),
+    **Formula** (a four-line mono field, checked as it's typed, "Gives a number" or the error in
+    `--danger`, then the properties as chips that go in where the cursor is), **ID** (Prefix). Other
+    types have none. Every setting is a row of the same shape: its name in the 112 px column, its
+    control filling the rest.
+  - **Delete property**, for a property that's there: a `.menu-item.danger` row with `trash-2`,
+    under a hairline. It confirms inline: "Its values go from every row too." and a solid danger
+    "Delete property".
+  - **Foot**, under a hairline, pinned while the rest scrolls: Cancel (ghost) and Add or Save
+    (primary), at the right. Enter in a field adds or saves; Esc or a click outside cancels. Esc
+    with the type list or a setting's select open closes only that.
 - **View settings**: tabs for Layout, Properties (shown ones in order, hidden ones greyed), Filter
   (conditions joined by "and"), Sort and Group.
 - **Phones** (Notion mobile's shapes): the board shows one column at a time (82 vw) and snaps between
@@ -681,7 +711,9 @@ to-do, bold, italic, outdent, indent | undo, redo | hide keyboard. Its buttons a
 - **Focus**: one ring for everything, `:focus-visible` only, 2 px in `--focus` with a 1 px offset.
   Inputs show the ring as a 3 px glow. Never remove it without a replacement.
 - **Keyboard**: everything works without a pointer.
-  - ⌘K opens search, ⌘, opens Settings, ⌘\\ toggles the sidebar, and Esc closes the top layer.
+  - ⌘K opens search, ⌘, opens Settings, ⌘\\ toggles the sidebar, and Esc closes the top layer,
+    and only that: a select's list open in a popover closes, and the popover stays
+    (`dismissable` in `lib/ui/floating.ts` keeps the open layers in order).
   - Tree rows are `treeitem`s and open on Enter.
   - Menus and selects use arrow keys. The slash menu uses arrow keys, Enter and Tab.
 - **Roles**: dialogs are `aria-modal` with a name. Menus are `menu`/`menuitem`, selects are

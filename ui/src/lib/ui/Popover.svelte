@@ -31,18 +31,21 @@
 
   function position() {
     if (!box || phone) return;
-    place = placeBelow(from.getBoundingClientRect(), box.getBoundingClientRect());
+    // Its laid-out size: while it scales in, its box on screen is smaller, and it would be
+    // placed past the window's edge.
+    place = placeBelow(from.getBoundingClientRect(), { width: box.offsetWidth, height: box.offsetHeight });
   }
 
   onMount(() => {
     void tick().then(() => {
       position();
-      const first = box?.querySelector<HTMLElement>("input, textarea, button, [tabindex]");
+      // The field it marks (`data-autofocus`), or its first.
+      const first = box?.querySelector<HTMLElement>("[data-autofocus]") ?? box?.querySelector<HTMLElement>("input, textarea, button, [tabindex]");
       first?.focus({ preventScroll: true });
     });
     // A select's list or a menu opened from inside it is outside it in the DOM (portalled), but
-    // a click there is still a click inside.
-    const undo = dismissable(() => [box, from, ...document.querySelectorAll(".popover:not(.db-popover)")], onclose);
+    // a click there (or on a list's backdrop, on a phone) is still a click inside.
+    const undo = dismissable(() => [box, from, ...document.querySelectorAll(".popover:not(.db-popover), .pick-backdrop")], onclose);
     const observer = new ResizeObserver(position);
     if (box) observer.observe(box);
     // The device's Back closes it.

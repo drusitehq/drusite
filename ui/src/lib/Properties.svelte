@@ -5,9 +5,11 @@
   import { dateOf, dayTitle } from "../journal/dates";
   import { DATE, MOOD, moodOf } from "../journal/mood";
   import type { IconName } from "./icons/icons";
+  import PropertyHead from "./database/PropertyHead.svelte";
+  import { KINDS } from "./database/util";
   import MoodPicker from "./MoodPicker.svelte";
   import Icon from "./ui/Icon.svelte";
-  import Select from "./ui/Select.svelte";
+  import Popover from "./ui/Popover.svelte";
 
   let {
     client,
@@ -83,29 +85,19 @@
     raw = "";
   }
 
-  const TYPES: { value: PropertyValue["type"]; label: string }[] = [
-    { value: "text", label: "Text" },
-    { value: "number", label: "Number" },
-    { value: "checkbox", label: "Checkbox" },
-    { value: "date", label: "Date" },
-  ];
-  const ICON: Record<PropertyValue["type"], IconName> = {
-    text: "text-quote",
-    number: "list-ordered",
-    checkbox: "square-check",
-    date: "calendar-days",
-  };
-
-  let nameInput = $state<HTMLInputElement | null>(null);
-  $effect(() => {
-    if (adding) nameInput?.focus();
+  // A page's own properties are of four types, named and drawn as a database's are.
+  const TYPES = (["text", "number", "checkbox", "date"] as const).map((t) => {
+    const k = KINDS.find((k) => k.type === t)!;
+    return { value: t, label: k.label, icon: k.icon };
   });
+  const ICON = Object.fromEntries(TYPES.map((t) => [t.value, t.icon])) as Record<PropertyValue["type"], IconName>;
+  const LABEL = Object.fromEntries(TYPES.map((t) => [t.value, t.label])) as Record<PropertyValue["type"], string>;
 
-  function formKey(e: KeyboardEvent) {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      adding = false;
-    }
+  let addButton = $state<HTMLButtonElement | null>(null);
+
+  function setType(t: PropertyValue["type"]) {
+    type = t;
+    raw = t === "checkbox" ? "true" : "";
   }
 
   const entryDate = $derived.by(() => {
@@ -159,45 +151,39 @@
 
 {#if headOnly || readOnly}
   <!-- A row adds properties as columns, in its own list; a locked page adds none. -->
-{:else if adding}
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <form class="property-form" aria-label="Add a property" onsubmit={add} onkeydown={formKey}>
-    <input bind:this={nameInput} class="input" placeholder="Property name" aria-label="Property name" bind:value={name} />
-    <Select
-      label="Property type"
-      boxed
-      value={type}
-      options={TYPES}
-      onchange={(t) => {
-        type = t;
-        raw = t === "checkbox" ? "true" : "";
-      }}
-    />
-    {#if type === "checkbox"}
-      <Select
-        label="Property value"
-        boxed
-        value={raw}
-        options={[
-          { value: "true", label: "Yes" },
-          { value: "false", label: "No" },
-        ]}
-        onchange={(v) => (raw = v)}
-      />
-    {:else}
-      <input
-        class="input"
-        type={type === "date" ? "date" : type === "number" ? "number" : "text"}
-        placeholder="Value"
-        aria-label="Property value"
-        bind:value={raw}
-      />
-    {/if}
-    <div class="button-row">
-      <button class="btn primary small" type="submit">Add</button>
-      <button class="btn ghost small" type="button" onclick={() => (adding = false)}>Cancel</button>
-    </div>
-  </form>
 {:else}
-  <button class="property-add" onclick={() => (adding = true)}><Icon name="plus" size={15} />Add a property</button>
+  <button bind:this={addButton} class="property-add" aria-expanded={adding} onclick={() => (adding = !adding)}><Icon name="plus" size={15} />Add a property</button>
+  {#if adding && addButton}
+    <!-- The same form as a database's (PropertyForm), with the value in place of the type's settings. -->
+    <Popover anchor={addButton} label="New property" onclose={() => (adding = false)} width={320}>
+      <form class="prop-form" aria-label="Add a property" onsubmit={add}>
+        <div class="prop-form-body">
+          <PropertyHead bind:name types={[{ options: TYPES }]} {type} icon={ICON[type]} typeLabel={LABEL[type]} ontype={setType} />
+          <div class="prop-section">
+            <div class="prop-section-label">Value</div>
+            {#if type === "checkbox"}
+              <label class="prop-check">
+                <input class="checkbox" type="checkbox" aria-label="Property value" checked={raw === "true"} onchange={(e) => (raw = e.currentTarget.checked ? "true" : "false")} />
+                Checked
+              </label>
+            {:else}
+              <input
+                class="input"
+                type={type === "date" ? "date" : type === "number" ? "number" : "text"}
+                placeholder={type === "number" ? "0" : "Empty"}
+                aria-label="Property value"
+                value={raw}
+                oninput={(e) => (raw = e.currentTarget.value)}
+              />
+              <!-- Not `bind:value`: on a number field that gives a number, where `parse` reads text. -->
+            {/if}
+          </div>
+        </div>
+        <div class="form-actions prop-form-foot">
+          <button class="btn ghost small" type="button" onclick={() => (adding = false)}>Cancel</button>
+          <button class="btn primary small" type="submit">Add</button>
+        </div>
+      </form>
+    </Popover>
+  {/if}
 {/if}
