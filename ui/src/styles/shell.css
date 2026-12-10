@@ -555,6 +555,18 @@ button.crumb:hover {
   margin-left: var(--space-1);
 }
 
+/* "🔒 Locked" after the page's title: a quiet button that unlocks it. */
+.topbar-locked {
+  flex: none;
+  gap: var(--space-1);
+  margin-left: var(--space-1);
+  color: var(--text-2);
+}
+
+.topbar-locked:disabled {
+  opacity: 1;
+}
+
 .topbar-sync {
   display: flex;
   align-items: center;
@@ -646,6 +658,7 @@ button.crumb:hover {
 
   .topbar-expand,
   .topbar-sync-label,
+  .topbar-locked-label,
   .crumb,
   .crumb-sep {
     display: none;

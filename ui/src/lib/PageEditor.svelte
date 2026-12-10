@@ -188,6 +188,13 @@
   // A database's page shows its views, not a document (as a full-page database in Notion).
   // svelte-ignore state_referenced_locally
   const isDatabase = info?.kind === "database";
+  /** Locked (⋯ → Lock page): the page reads as it is, and nothing on it changes. */
+  const locked = $derived(!!info?.locked);
+  // The editor reads `locked` as it changes; this has it look again.
+  $effect(() => {
+    void locked;
+    editorView?.setProps({});
+  });
   // A day not written in yet is a row too when its entry will be one: the journal is a database,
   // or there's no journal yet (the first entry makes one). Its columns show once it's made.
   /** A journal entry: a template in the journal's database isn't one. */
@@ -206,7 +213,7 @@
     let closed = false;
     if (unsaved) {
       // Shown from the draft: the editor makes the entry on the first change.
-      editor = createEditor(mount, client, { id: "" as PageId, title: unsaved.draft.title, blocks: unsaved.draft.blocks, shapes: [] }, onerror, onselect, materialize);
+      editor = createEditor(mount, client, { id: "" as PageId, title: unsaved.draft.title, blocks: unsaved.draft.blocks, shapes: [] }, onerror, onselect, materialize, () => locked);
       editorView = editor.view;
       editorOpen = editor;
       if (!touch) editor.view.focus();
@@ -229,7 +236,7 @@
             return;
           }
           arriving = false;
-          editor = createEditor(mount, client, view, onerror, onselect);
+          editor = createEditor(mount, client, view, onerror, onselect, undefined, () => locked);
           editorView = editor.view;
           editorOpen = editor;
           // A new page starts in its title. Otherwise the cursor goes to the text, except on a
@@ -282,8 +289,8 @@
   });
 </script>
 
-<article class="page" class:journal-page={entry} class:database-page={isDatabase} class:has-cover={!!info?.cover}>
-  <PageHeader {client} {info} {describing} ondescribe={() => (describing = true)} {ensure} {onerror} />
+<article class="page" class:journal-page={entry} class:database-page={isDatabase} class:has-cover={!!info?.cover} class:locked>
+  <PageHeader {client} {info} {describing} readOnly={locked} ondescribe={() => (describing = true)} {ensure} {onerror} />
   <textarea
     bind:this={titleInput}
     use:autosize={draft}
@@ -291,6 +298,7 @@
     rows="1"
     placeholder="Untitled"
     aria-label="Page title"
+    readonly={locked}
     bind:value={draft}
     oninput={rename}
     onkeydown={titleKey}
@@ -298,7 +306,7 @@
     onblur={() => (typing = false)}
   ></textarea>
   {#if info && (info.description || describing)}
-    <PageDescription {client} {info} focus={describing} ondone={() => (describing = false)} onenter={toBody} {ensure} {onerror} />
+    <PageDescription {client} {info} readOnly={locked} focus={describing} ondone={() => (describing = false)} onenter={toBody} {ensure} {onerror} />
   {/if}
   {#if id !== null}
     <Backlinks {client} page={id} {pages} {onselect} />
@@ -306,14 +314,14 @@
   {#if isRow}
     {#if entry}
       <!-- A journal entry in the journal's database: its date and mood, then the other columns. -->
-      <Properties {client} page={info!} {onerror} {ensure} headOnly />
+      <Properties {client} page={info!} {onerror} {ensure} headOnly readOnly={locked} />
     {/if}
     {#if id !== null}
       <!-- A template in the journal's database is no entry: all its columns, as any row's. -->
-      <RowProperties {client} page={id} {pages} onopen={onselect} {onerror} hide={entry ? ["date", "mood"] : []} />
+      <RowProperties {client} page={id} {pages} onopen={onselect} {onerror} hide={entry ? ["date", "mood"] : []} readOnly={locked} />
     {/if}
   {:else if info && !isDatabase}
-    <Properties {client} page={info} {onerror} {ensure} />
+    <Properties {client} page={info} {onerror} {ensure} readOnly={locked} />
   {/if}
   {#if isDatabase}
     <Database {client} database={existing} {pages} onopen={onselect} {onerror} />

@@ -180,6 +180,9 @@ pub(crate) fn look_yaml(ws: &Workspace, page: PageId) -> String {
     if ws.is_template(page).unwrap_or(false) {
         out.push_str("drusite-template: true\n");
     }
+    if ws.locked(page).unwrap_or(false) {
+        out.push_str("drusite-locked: true\n");
+    }
     out
 }
 

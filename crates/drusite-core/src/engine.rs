@@ -589,6 +589,11 @@ impl Core {
                 self.save_workspace()?;
                 Ok(Response::Done)
             }
+            Command::SetPageLocked { page, locked } => {
+                self.workspace.set_locked(page, locked)?;
+                self.save_workspace()?;
+                Ok(Response::Done)
+            }
             Command::SetProperty { page, name, value } => {
                 self.set_page_property(page, &name, value.as_ref())?;
                 Ok(Response::Done)
@@ -950,6 +955,7 @@ impl Core {
             .into_iter()
             .map(|n| PageInfo {
                 template: n.template && self.workspace.node_is_template(&n),
+                locked: n.locked,
                 section: self.section_of(n.id, &access),
                 published: shared.contains(&n.id),
                 id: n.id,

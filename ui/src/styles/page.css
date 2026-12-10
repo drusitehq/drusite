@@ -728,13 +728,18 @@
   transition: background var(--dur-fast), color var(--dur-fast), transform var(--dur-fast);
 }
 
-.mood:hover {
+.mood:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-2);
 }
 
-.mood:active {
+.mood:active:not(:disabled) {
   transform: scale(0.92);
+}
+
+/* A locked entry's mood shows and doesn't change. */
+.mood:disabled {
+  cursor: default;
 }
 
 .mood.picked {

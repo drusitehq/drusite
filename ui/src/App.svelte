@@ -813,9 +813,10 @@
         ? { label: "Start transcribing", icon: "mic", run: () => recordInto(id) }
         : { label: "Record a meeting", icon: "mic", run: () => (newMeeting = { link: null }) },
       ...templateAction(id),
+      ...lockActions(id),
       // Viewers don't get history: it shows text that was deleted, which they never saw.
-      ...(currentWorkspace?.role === "viewer" ? [] : [{ label: "Version history", icon: "file-clock", run: () => (showHistory = id) } as MenuItem]),
-      { label: "Updates & analytics", icon: "activity", run: () => ((showUpdates = true), setAsk(null)) },
+      ...(currentWorkspace?.role === "viewer" ? [] : [{ label: "Version history", icon: "file-clock", group: true, run: () => (showHistory = id) } as MenuItem]),
+      { label: "Updates & analytics", icon: "activity", group: currentWorkspace?.role === "viewer", run: () => ((showUpdates = true), setAsk(null)) },
       ...(signedInHere && !guest && currentWorkspace?.role !== "viewer"
         ? byId.get(id)?.section === "workspace"
           ? [{ label: "Move to Private", icon: "lock", run: () => void moveSection(id, "private") } as MenuItem]
@@ -847,6 +848,25 @@
     ];
   }
 
+  /** Whoever can edit the workspace: not a viewer. */
+  const mayEdit = $derived(currentWorkspace?.role !== "viewer");
+
+  /** What locking a page is called for its kind, as in Notion. */
+  function lockLabel(page: PageInfo): string {
+    return page.kind === "database" ? "Lock database" : page.kind === "canvas" ? "Lock canvas" : "Lock page";
+  }
+
+  function setLocked(id: PageId, on: boolean) {
+    void client.setPageLocked(id, on).catch(show);
+  }
+
+  /** The page menu's Lock page (database, canvas), for anyone who can edit. */
+  function lockActions(id: PageId): MenuItem[] {
+    const page = byId.get(id);
+    if (!page || !mayEdit) return [];
+    return [{ label: lockLabel(page), icon: page.locked ? "lock" : "lock-open", checked: page.locked, group: true, run: () => setLocked(id, !page.locked) }];
+  }
+
   function opened() {
     if (readySent) return;
     readySent = true;
@@ -873,6 +893,7 @@
           description: "",
           day: day.date,
           template: false,
+          locked: false,
         }
       : null,
   );
@@ -1124,6 +1145,15 @@
           {#if info?.template}
             <span class="badge topbar-template" title="New journal entries can start from this page (Settings → Journal)">Template</span>
           {/if}
+          {#if shown && info?.locked}
+            <!-- As Notion's: says it's locked, and unlocks it for whoever can edit. -->
+            <button
+              class="btn ghost small topbar-locked"
+              disabled={!mayEdit}
+              title={mayEdit ? "Unlock to make changes" : "Locked"}
+              onclick={() => shown && setLocked(shown, false)}><Icon name="lock" size={14} /><span class="topbar-locked-label">Locked</span></button
+            >
+          {/if}
         </nav>
       {:else}
         <span class="breadcrumb"></span>
@@ -1206,7 +1236,7 @@
                 {title}
                 {pages}
                 {reveal}
-                readOnly={currentWorkspace?.role === "viewer"}
+                readOnly={currentWorkspace?.role === "viewer" || !!info?.locked}
                 onselect={select}
                 onopened={opened}
                 onerror={show}

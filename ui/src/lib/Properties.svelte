@@ -15,6 +15,7 @@
     onerror,
     headOnly = false,
     ensure,
+    readOnly = false,
   }: {
     client: CoreClient;
     page: PageInfo;
@@ -23,6 +24,8 @@
     headOnly?: boolean;
     /** The page's ID, making it first: a journal day not written in yet has none. */
     ensure?: () => Promise<PageId>;
+    /** A locked page: its properties show, and nothing changes them. */
+    readOnly?: boolean;
   } = $props();
 
   const journal = $derived(page.kind === "journal");
@@ -118,6 +121,7 @@
     {/if}
     <span class="journal-mood-label">Mood</span>
     <MoodPicker
+      disabled={readOnly}
       score={moodOf(page)?.score ?? null}
       onpick={(s) => set(MOOD, s === null ? null : { type: "number", value: s })}
     />
@@ -136,22 +140,25 @@
               type="checkbox"
               checked={p.value.value}
               aria-label={p.name}
+              disabled={readOnly}
               onchange={(e) => set(p.name, { type: "checkbox", value: e.currentTarget.checked })}
             />
           {:else}
             <span class="property-value">{show(p.value)}</span>
           {/if}
-          <button class="icon-btn property-remove" aria-label="Remove {p.name}" title="Remove" onclick={() => set(p.name, null)}>
-            <Icon name="x" size={14} />
-          </button>
+          {#if !readOnly}
+            <button class="icon-btn property-remove" aria-label="Remove {p.name}" title="Remove" onclick={() => set(p.name, null)}>
+              <Icon name="x" size={14} />
+            </button>
+          {/if}
         </dd>
       </div>
     {/each}
   </dl>
 {/if}
 
-{#if headOnly}
-  <!-- A row adds properties as columns, in its own list. -->
+{#if headOnly || readOnly}
+  <!-- A row adds properties as columns, in its own list; a locked page adds none. -->
 {:else if adding}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <form class="property-form" aria-label="Add a property" onsubmit={add} onkeydown={formKey}>

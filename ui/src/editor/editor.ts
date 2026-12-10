@@ -3,7 +3,7 @@
 // Putting the editor together for one open page.
 
 import { history } from "prosemirror-history";
-import { EditorState } from "prosemirror-state";
+import { EditorState, Plugin } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 
 import type { CoreClient } from "../core/client";
@@ -27,7 +27,7 @@ import { MAKE_SUBPAGE, TURN_INTO_PAGE, makeSubpage, mentionView, pagesPlugin, tu
 import { selectionToolbar } from "./selection-toolbar";
 import { slashMenu } from "./slash";
 import { tablePlugin, tableView } from "./table";
-import { type Materialize, PageSync, idPlugin } from "./sync";
+import { FROM_CORE, type Materialize, PageSync, idPlugin } from "./sync";
 
 export { PAGE_LINK } from "./links";
 
@@ -48,6 +48,8 @@ export function createEditor(
   openPage?: (id: PageId) => void,
   /** For a draft (`page` doesn't exist yet): makes it, on the first change. */
   materialize?: Materialize,
+  /** Whether the page is locked (⋯ → Lock page): read as it changes. */
+  locked: () => boolean = () => false,
 ): Editor {
   const sync = new PageSync(client, page.id, onError, materialize ?? null, page.blocks);
   const listeners = new Set<() => void>();
@@ -76,6 +78,7 @@ export function createEditor(
       displayPlugin,
       codeBlocks(),
       drawnCaret(),
+      lockGuard(locked),
     ],
   });
   const view = new EditorView(mount, {
@@ -86,6 +89,8 @@ export function createEditor(
     clipboardTextParser: (text, $context, plain) => pasteMarkdown(text, $context, plain),
     // Pasted blocks go into the block where they're pasted, not over it (`paste.ts`).
     transformPasted: (slice, v) => fitPaste(slice, v.state),
+    // A locked page reads as text: no caret, no typing. Toggles still fold (that's the view's).
+    editable: () => !locked(),
     dispatchTransaction: (tr) => {
       sync.dispatch(tr);
       for (const fn of listeners) fn();
@@ -155,4 +160,15 @@ export function createEditor(
       view.destroy();
     },
   };
+}
+
+/**
+ * Keeps a locked page as it is: no change of its own goes through (a to-do's box, a pasted file,
+ * a menu's command), while changes from the core (another device, an agent, an undo there) still
+ * show.
+ */
+function lockGuard(locked: () => boolean): Plugin {
+  return new Plugin({
+    filterTransaction: (tr) => !tr.docChanged || tr.getMeta(FROM_CORE) === true || !locked(),
+  });
 }

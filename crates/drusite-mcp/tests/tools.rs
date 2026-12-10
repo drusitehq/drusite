@@ -1817,3 +1817,100 @@ async fn agents_write_and_read_tables_as_pipe_tables() {
     let pages = notes.pages.lock().unwrap();
     assert_eq!(pages[&page].blocks().unwrap()[1].id, table);
 }
+
+#[tokio::test]
+async fn a_locked_page_is_left_alone_but_a_locked_database_still_takes_rows() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let plans = notes.add(None, "Plans", &["Buy a kettle"]);
+    notes.ws.lock().unwrap().set_locked(plans, true).unwrap();
+
+    // It reads as locked, and nothing changes it.
+    let md = run(
+        &notes,
+        &a,
+        "read_page",
+        json!({ "page": plans.to_string() }),
+    )
+    .await
+    .unwrap();
+    assert!(md.contains("drusite-locked: true"), "{md}");
+    for (tool, args) in [
+        (
+            "append_to_page",
+            json!({ "page": plans.to_string(), "markdown": "More." }),
+        ),
+        (
+            "rename_page",
+            json!({ "page": plans.to_string(), "title": "Other" }),
+        ),
+        (
+            "set_page_icon",
+            json!({ "page": plans.to_string(), "icon": "🔥" }),
+        ),
+        (
+            "create_page",
+            json!({ "parent": plans.to_string(), "title": "Inside" }),
+        ),
+    ] {
+        let e = run(&notes, &a, tool, args).await.unwrap_err();
+        assert!(
+            matches!(&e, ToolError::Forbidden(m) if m.contains("locked") && m.contains("Lock page")),
+            "{tool}: {e}"
+        );
+    }
+    assert_eq!(notes.texts(plans), ["Buy a kettle"]);
+
+    // Unlocked, it's an ordinary page again.
+    notes.ws.lock().unwrap().set_locked(plans, false).unwrap();
+    run(
+        &notes,
+        &a,
+        "append_to_page",
+        json!({ "page": plans.to_string(), "markdown": "More." }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(notes.texts(plans), ["Buy a kettle", "More."]);
+
+    // A locked database keeps its properties, but rows still come and change.
+    let made = run(
+        &notes,
+        &a,
+        "create_database",
+        json!({ "title": "Tasks", "template": "tasks" }),
+    )
+    .await
+    .unwrap();
+    let db = id_in(&made);
+    notes.ws.lock().unwrap().set_locked(db, true).unwrap();
+    let e = run(
+        &notes,
+        &a,
+        "add_property",
+        json!({ "database": db.to_string(), "name": "Notes", "type": "text" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(&e, ToolError::Forbidden(m) if m.contains("Lock database")),
+        "{e}"
+    );
+    let added = run(
+        &notes,
+        &a,
+        "add_row",
+        json!({ "database": db.to_string(), "title": "Water the seedlings" }),
+    )
+    .await
+    .unwrap();
+    let row = id_in(&added);
+    run(
+        &notes,
+        &a,
+        "update_row",
+        json!({ "row": row.to_string(), "values": { "Priority": "High" } }),
+    )
+    .await
+    .unwrap();
+}

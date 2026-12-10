@@ -3,7 +3,11 @@
   import { MOODS } from "../journal/mood";
   import Icon from "./ui/Icon.svelte";
 
-  let { score, onpick }: { score: number | null; onpick: (score: number | null) => void } = $props();
+  let {
+    score,
+    onpick,
+    disabled = false,
+  }: { score: number | null; onpick: (score: number | null) => void; /** On a locked entry. */ disabled?: boolean } = $props();
 </script>
 
 <div class="mood-picker" role="radiogroup" aria-label="Mood">
@@ -15,6 +19,7 @@
       aria-checked={score === m.score}
       aria-label={m.label}
       title={m.label}
+      {disabled}
       onclick={() => onpick(score === m.score ? null : m.score)}
     >
       <Icon name={m.icon} size={20} />

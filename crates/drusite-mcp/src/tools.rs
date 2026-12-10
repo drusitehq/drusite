@@ -660,8 +660,32 @@ impl<N: Notes> Tools<'_, N> {
         Ok(Located { info, ws, node })
     }
 
-    /// Refuses a change the agent may not make to `node` (or under it, for a new page).
+    /// Refuses a change the agent may not make to `node` (or under it, for a new page),
+    /// including one to a page the person locked.
     pub(crate) fn may_write(
+        &self,
+        info: &WorkspaceInfo,
+        node: Option<&PageNode>,
+    ) -> ToolResult<()> {
+        self.may_add_rows(info, node)?;
+        if let Some(n) = node.filter(|n| n.locked) {
+            let what = match n.kind {
+                PageKind::Database => "Lock database",
+                PageKind::Canvas => "Lock canvas",
+                PageKind::Page | PageKind::Journal => "Lock page",
+            };
+            return Err(ToolError::Forbidden(format!(
+                "{} is locked (\"{what}\" in its ⋯ menu in Drusite); the person can unlock it there",
+                quote(&n.title)
+            )));
+        }
+        Ok(())
+    }
+
+    /// Refuses a change the agent may not make to `node`, but lets a locked database take new
+    /// rows: as in Notion, a database's lock keeps its properties and views as they are, not
+    /// its data (each row has its own lock).
+    pub(crate) fn may_add_rows(
         &self,
         info: &WorkspaceInfo,
         node: Option<&PageNode>,

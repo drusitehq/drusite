@@ -491,9 +491,14 @@ button.chip {
   cursor: pointer;
 }
 
-.th-btn:hover,
+.th-btn:hover:not(:disabled),
 .cell-btn[role="button"]:hover {
   background: var(--bg-hover);
+}
+
+/* A locked database's columns don't open their property's form. */
+.th-btn:disabled {
+  cursor: default;
 }
 
 .th-add {
@@ -1237,9 +1242,14 @@ tr:hover .open-row,
   white-space: nowrap;
 }
 
-.prop-name:hover,
+.prop-name:hover:not(:disabled),
 .prop-value[role="button"]:hover {
   background: var(--bg-hover);
+}
+
+/* On a locked row the names don't open the property's form. */
+.prop-name:disabled {
+  cursor: default;
 }
 
 .prop-value {

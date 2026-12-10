@@ -317,7 +317,7 @@ impl<N: Notes> Tools<'_, N> {
 
     pub(crate) async fn add_row(&self, a: AddRow) -> ToolResult<String> {
         let mut at = self.locate(&a.database).await?;
-        self.may_write(&at.info, Some(&at.node))?;
+        self.may_add_rows(&at.info, Some(&at.node))?;
         let db = at.node.id;
         if !at.ws.is_database(db) {
             return Err(ToolError::Invalid("that page isn't a database".to_owned()));

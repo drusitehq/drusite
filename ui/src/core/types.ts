@@ -774,6 +774,12 @@ placed?: boolean } |
  *  [`Response::Done`].
  */
 { type: "setPageTemplate"; page: PageId; template: boolean } | 
+/**
+ *  Locks a page against changes ("Lock page", "Lock database", "Lock canvas"), or unlocks
+ *  it. A guard against accidents, not a permission: anyone who can edit it can unlock it.
+ *  Answered with [`Response::Done`].
+ */
+{ type: "setPageLocked"; page: PageId; locked: boolean } | 
 /**  Sets a page's property, or removes it (`value` none). */
 { type: "setProperty"; page: PageId; name: string; value: PropertyValue | null } | 
 /**
@@ -1500,6 +1506,11 @@ export type PageInfo = {
 	 *  [`Command::SetPageTemplate`].
 	 */
 	template: boolean,
+	/**
+	 *  Locked against changes: the apps show it read-only and agents leave it alone. Set with
+	 *  [`Command::SetPageLocked`].
+	 */
+	locked: boolean,
 };
 
 /**  What a page is for. */

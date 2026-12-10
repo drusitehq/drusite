@@ -236,7 +236,7 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 | `Select.svelte` | A button and a listbox popover. Inline (quiet, in rows) or `boxed` (in forms). Keys: ↑ ↓ Home End, Enter or Space to pick, Esc, and type a letter to jump. The selected option shows a tick. |
 | `Switch.svelte` | `role="switch"`, 32×18 (44×26 on touch). The accent means on. |
 | `.checkbox` | 16 px, 3 px radius. Checked: an accent fill with a white tick. |
-| `Menu.svelte` | A popover of `menuitem`s with an icon, label and optional shortcut, and `.danger` for destructive items. It opens with nothing lit, as native menus do; the pointer lights an item, Down lights the first and Up the last. Arrow keys move, Enter runs the lit item, Esc closes and returns focus to the button. |
+| `Menu.svelte` | A popover of `menuitem`s with an icon, label and optional shortcut, and `.danger` for destructive items. A switch row (`checked`: Lock page) is a `menuitemcheckbox` with the switch drawn at its end; choosing it keeps the menu open so the switch is seen to move. It opens with nothing lit, as native menus do; the pointer lights an item, Down lights the first and Up the last. Arrow keys move, Enter runs the lit item, Esc closes and returns focus to the button. |
 | `Modal.svelte` | On desktop, a centred card (`sm` 400, `md` 480, `lg` 1040×760, `palette` 640). On phones, a bottom sheet with a grabber (`phone="sheet"`) or the full screen (`phone="full"`). Esc or the backdrop closes it, and focus goes back to where it was. |
 | Toast | Dark pill at the bottom centre (above the tab bar on phones). Icon, message, one action. 6 s. |
 | Empty state | `.empty`: a 28 px `--text-3` icon and one line of `--text-2`. |
@@ -270,7 +270,14 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
   current page is `--bg-active` with `--text`. While dragging, a drop shows an accent line before or
   after a row, or an accent outline inside it.
 - **Top bar**, 44 px, sticky. It holds the breadcrumb (ancestors, then the current page, each one a
-  button), the sync status (dot and label), and "…" (Page actions).
+  button; a page's icon is the sidebar's 16 px, 8 px before its title), the sync status (dot and
+  label), and "…" (Page actions). A locked page has a quiet "Locked" button (`lock`) after its
+  title, which unlocks it (the icon alone on phones).
+- **Lock page / database / canvas**: a switch in the page's "…" (not for viewers). A locked page's
+  title is read-only, the editor isn't editable (folding still works), properties show without
+  their editors, and the icon, cover and description offers go. A locked database hides Add a
+  view and the property +, and disables Filter, Sort, View settings and its column headers; rows
+  still come. A locked canvas is the read-only board.
 - **No pages**: when the last page goes to the trash, nothing is open. The page area shows the empty
   state ("No pages yet", a `file-text` icon) with New page (primary) and Today, centred between the
   bars; the top bar keeps only the sync status and Ask. Only a new install opens on a page: the Welcome page, made once, in its first workspace.

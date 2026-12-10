@@ -410,6 +410,13 @@ pub enum Command {
         page: PageId,
         template: bool,
     },
+    /// Locks a page against changes ("Lock page", "Lock database", "Lock canvas"), or unlocks
+    /// it. A guard against accidents, not a permission: anyone who can edit it can unlock it.
+    /// Answered with [`Response::Done`].
+    SetPageLocked {
+        page: PageId,
+        locked: bool,
+    },
     /// Sets a page's property, or removes it (`value` none).
     SetProperty {
         page: PageId,
@@ -1694,6 +1701,9 @@ pub struct PageInfo {
     /// It's a template: new journal entries can start from it. Set with
     /// [`Command::SetPageTemplate`].
     pub template: bool,
+    /// Locked against changes: the apps show it read-only and agents leave it alone. Set with
+    /// [`Command::SetPageLocked`].
+    pub locked: bool,
 }
 
 /// A page that links to another, and where.

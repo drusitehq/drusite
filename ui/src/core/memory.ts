@@ -88,6 +88,8 @@ interface MemPage {
   description?: string;
   /** Marked "Use as template"; whether it counts is `isTemplate`'s call. */
   template?: boolean;
+  /** Locked against changes (⋯ → Lock page). */
+  locked?: boolean;
 }
 
 /** How long the trash keeps a page, as in the core. */
@@ -244,6 +246,7 @@ export class MemoryCore {
         description: p.description ?? "",
         day: date?.type === "date" ? date.value : null,
         template,
+        locked: !!p.locked,
       });
       for (const c of p.children.filter(shown)) walk(this.page(c));
     };
@@ -1014,6 +1017,10 @@ export class MemoryCore {
         this.workspaceChanged();
         return { type: "done" };
       }
+      case "setPageLocked":
+        this.page(command.page).locked = command.locked;
+        this.workspaceChanged();
+        return { type: "done" };
       case "setPageDescription":
         this.page(command.page).description = command.description
           .replace(/[\u0000-\u0009\u000b-\u001f]/g, "")

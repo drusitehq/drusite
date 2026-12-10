@@ -144,6 +144,11 @@
     return [...m.values()];
   });
   const databases = $derived(pages.filter((p) => p.kind === "database"));
+  /**
+   * Locked (⋯ → Lock database), here or wherever it's shown inline: as in Notion, its properties
+   * and views stay as they are, while rows still come and change (each row has its own lock).
+   */
+  const locked = $derived(!!pages.find((p) => p.id === database)?.locked);
   const byPage = $derived(new Map(pages.map((p) => [p.id, p])));
   /** A row's page entry: its icon and cover. */
   const pageOf = (id: PageId) => byPage.get(id);
@@ -359,7 +364,9 @@
           <Icon name={LAYOUTS.find((l) => l.layout === v.layout)?.icon ?? "table"} size={14} />{v.name}
         </button>
       {/each}
-      <button class="icon-btn db-add-view" aria-label="Add a view" aria-expanded={addingView} onclick={() => (addingView = !addingView)}><Icon name="plus" size={14} /></button>
+      {#if !locked}
+        <button class="icon-btn db-add-view" aria-label="Add a view" aria-expanded={addingView} onclick={() => (addingView = !addingView)}><Icon name="plus" size={14} /></button>
+      {/if}
     </div>
     <div class="db-tools">
       {#if searching}
@@ -384,17 +391,24 @@
         class="icon-btn"
         class:active={filterCount > 0}
         aria-label={filterCount ? `Filter (${filterCount})` : "Filter"}
-        title="Filter"
+        title={locked ? "The database is locked" : "Filter"}
+        disabled={locked}
         onclick={(e) => (settings = { anchor: e.currentTarget, section: "filter" })}><Icon name="list-filter" size={16} /></button
       >
       <button
         class="icon-btn"
         class:active={!!view?.sorts.length}
         aria-label="Sort"
-        title="Sort"
+        title={locked ? "The database is locked" : "Sort"}
+        disabled={locked}
         onclick={(e) => (settings = { anchor: e.currentTarget, section: "sort" })}><Icon name="arrow-up-down" size={16} /></button
       >
-      <button class="icon-btn" aria-label="View settings" title="View settings" onclick={(e) => (settings = { anchor: e.currentTarget, section: "view" })}
+      <button
+        class="icon-btn"
+        aria-label="View settings"
+        title={locked ? "The database is locked" : "View settings"}
+        disabled={locked}
+        onclick={(e) => (settings = { anchor: e.currentTarget, section: "view" })}
         ><Icon name="sliders-horizontal" size={16} /></button
       >
       {#if inline}
@@ -531,10 +545,12 @@
           <tr>
             {#each shown as p (p.id)}
               <th style:width={`${view?.properties.find((x) => x.id === p.id)?.width ?? (p.id === "title" ? 240 : 180)}px`}>
-                <button class="th-btn" onclick={(e) => (propForm = { prop: p, anchor: e.currentTarget })}><Icon name={kindIcon(p.kind)} size={14} />{p.name}</button>
+                <button class="th-btn" disabled={locked} onclick={(e) => (propForm = { prop: p, anchor: e.currentTarget })}><Icon name={kindIcon(p.kind)} size={14} />{p.name}</button>
               </th>
             {/each}
-            <th class="th-add"><button class="icon-btn" aria-label="Add a property" onclick={(e) => (propForm = { prop: null, anchor: e.currentTarget })}><Icon name="plus" size={14} /></button></th>
+            <th class="th-add">
+              {#if !locked}<button class="icon-btn" aria-label="Add a property" onclick={(e) => (propForm = { prop: null, anchor: e.currentTarget })}><Icon name="plus" size={14} /></button>{/if}
+            </th>
           </tr>
         </thead>
         {#each groups as g (g.key)}

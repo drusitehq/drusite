@@ -145,6 +145,7 @@ mod tests {
             cover: None,
             description: String::new(),
             template: false,
+            locked: false,
         }
     }
 

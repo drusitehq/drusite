@@ -350,6 +350,11 @@ export class CoreClient {
     await this.call({ type: "setPageTemplate", page, template }, "done");
   }
 
+  /** Locks a page against changes, or unlocks it (⋯ → Lock page). */
+  async setPageLocked(page: PageId, locked: boolean): Promise<void> {
+    await this.call({ type: "setPageLocked", page, locked }, "done");
+  }
+
   async renamePage(page: PageId, title: string): Promise<void> {
     await this.call({ type: "renamePage", page, title }, "done");
   }

@@ -22,6 +22,7 @@ use crate::page::Page;
 use crate::{Error, MARKER, Result, attrs};
 
 mod database;
+mod flags;
 mod templates;
 pub use database::RowData;
 
@@ -44,6 +45,8 @@ pub struct PageNode {
     /// Marked as a template ("Use as template"), as stored. Whether it counts as one depends on
     /// what the page is: see [`Workspace::is_template`].
     pub template: bool,
+    /// Locked against changes ("Lock page"); see `flags`.
+    pub locked: bool,
 }
 
 /// The tree entry keys of a page's icon and cover (each as JSON), and its description.
@@ -108,8 +111,9 @@ pub struct Entry {
 }
 
 impl Entry {
-    /// Whether history covers `key`. Not: the page's ID and kind, the trash, publishing, or who
-    /// made and last edited a row (which a restore sets anew).
+    /// Whether history covers `key`. Not: the page's ID and kind, the trash, publishing, who
+    /// made and last edited a row (which a restore sets anew), or its lock (restoring a version
+    /// doesn't unlock a page).
     pub fn covers(key: &str) -> bool {
         !matches!(
             key,
@@ -122,6 +126,7 @@ impl Entry {
                 | "createdBy"
                 | "edited"
                 | "editedBy"
+                | flags::LOCKED
         )
     }
 }
@@ -966,6 +971,7 @@ impl Workspace {
                     cover: read_json(&meta, COVER),
                     description: attrs::get_str(&meta, DESCRIPTION).unwrap_or_default(),
                     template: attrs::get_bool(&meta, TEMPLATE),
+                    locked: attrs::get_bool(&meta, flags::LOCKED),
                 });
             }
             Ok(out)
