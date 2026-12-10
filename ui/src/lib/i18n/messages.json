@@ -942,6 +942,7 @@
    "lib/Fonts.svelte",
    "lib/Properties.svelte",
    "lib/Search.svelte",
+   "lib/Settings.svelte",
    "lib/Share.svelte",
    "lib/Trash.svelte",
    "lib/ai/ProviderModels.svelte",
@@ -1873,6 +1874,11 @@
  "Drusite links only to web pages, email addresses and pages here.": {
   "files": [
    "editor/linkedit.ts"
+  ]
+ },
+ "Drusite opens again in {language}, on this device. You can change it back here, in Settings → Language & region.": {
+  "files": [
+   "lib/Settings.svelte"
   ]
  },
  "Drusite recovery key": {
@@ -6229,6 +6235,16 @@
  "Swiss franc": {
   "files": [
    "lib/database/util.ts"
+  ]
+ },
+ "Switch language": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Switch to {language}?": {
+  "files": [
+   "lib/Settings.svelte"
   ]
  },
  "Symbols": {

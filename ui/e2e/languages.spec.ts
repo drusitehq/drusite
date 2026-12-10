@@ -20,22 +20,38 @@ async function open(page: Page) {
 /** A catalog's word for `key`. */
 const word = (catalog: Record<string, unknown>, key: string) => catalog[key] as string;
 
-test("a language chosen in Settings is the app's, and Use system setting goes back", async ({ page }) => {
+test("a language chosen in Settings is the app's, once confirmed, and Use system setting goes back", async ({ page }) => {
   await openApp(page);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("drusite:settings", { detail: "region" })));
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.locator("#language").click();
   await page.getByRole("option", { name: "हिन्दी (Hindi)" }).click();
-  // The app opens again, in Hindi.
+
+  // It asks first, with Cancel focused, so a stray Enter or tap changes nothing.
+  const asking = page.getByRole("dialog", { name: "Switch to हिन्दी?" });
+  await expect(asking).toBeVisible();
+  await expect(asking.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(asking).toBeHidden();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(settings.locator("#language")).toContainText("Use system setting");
+  expect(await page.evaluate(() => localStorage.getItem("drusite.language"))).toBeNull();
+
+  // Confirmed, the app opens again, in Hindi.
+  await settings.locator("#language").click();
+  await page.getByRole("option", { name: "हिन्दी (Hindi)" }).click();
+  await asking.getByRole("button", { name: "Switch language" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "hi");
   await expect(page.getByRole("button", { name: word(hi, "New page"), exact: true })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("drusite.language"))).toBe("hi");
 
-  // And back to the system's (English here).
+  // The way back is labelled in English too, and asks in Hindi.
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("drusite:settings", { detail: "region" })));
+  await expect(page.getByRole("dialog").getByText("(Language)")).toBeVisible();
   await page.getByRole("dialog").locator("#language").click();
   // "Use system setting", first in the list (in Hindi now).
   await page.getByRole("option").first().click();
+  await page.getByRole("button", { name: word(hi, "Switch language") }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.getByRole("button", { name: "New page", exact: true })).toBeVisible();
 });

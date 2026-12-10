@@ -5,7 +5,7 @@
 -->
 <script lang="ts" module>
   import type { IconName } from "./icons/icons";
-  import { locale, plural, t } from "./i18n/i18n";
+  import { language, locale, plural, t } from "./i18n/i18n";
 
   export type Section =
     | "account"
@@ -207,7 +207,8 @@
   }
 
   // Language & region: the language (i18n/i18n), each in its own name with English's beside it,
-  // and "Use system setting" first; choosing one starts the app again in it.
+  // and "Use system setting" first; choosing one asks first, since it starts the app again, and in
+  // words the person may not read.
   const SYSTEM = "system";
   const languages = [
     {
@@ -217,9 +218,14 @@
     // "தமிழ் (Tamil)", "简体中文 (Chinese, Simplified)".
     ...LANGUAGES.map((l) => ({ value: l.code, label: l.code === "en" ? l.native : `${l.native} (${l.name.replace(/ \((.+)\)$/, ", $1")})` })),
   ];
+  /** The language waiting to be confirmed (`SYSTEM`: the system's), or `null`. */
+  let switching = $state<string | null>(null);
+  const switchingTo = $derived(LANGUAGES.find((l) => l.code === (switching === SYSTEM ? systemLanguage() : switching)));
   function pickLanguage(code: string) {
     if (code === (chosenLanguage() ?? SYSTEM)) return;
-    setLanguage(code === SYSTEM ? null : code);
+    // Following the system's language when that's the one the app is in changes nothing on screen.
+    if (code === SYSTEM && systemLanguage() === language()) return setLanguage(null);
+    switching = code;
   }
 
   // Language & region: the time zone (core/time). Every zone, worked out only on its screen.
@@ -368,7 +374,8 @@
           <h3 class="set-title" id="region-language">{t("Language")}</h3>
           <div class="set-row zone-row">
             <div class="set-row-text">
-              <label class="set-label" for="language">{t("Language")}</label>
+              <!-- In English too, so someone in a language they can't read can find the way back. -->
+              <label class="set-label" for="language">{t("Language")}{#if language() !== "en"}&nbsp;<span lang="en">(Language)</span>{/if}</label>
               <span class="set-desc">{t("What Drusite's menus, buttons and messages are in, on this device. Changing it opens Drusite again.")}</span>
             </div>
             <Select id="language" value={chosenLanguage() ?? SYSTEM} options={languages} search={t("Search languages")} onchange={pickLanguage} />
@@ -540,3 +547,14 @@
   </section>
 </Modal>
 
+{#if switching !== null && switchingTo}
+  <Modal title={t("Switch to {language}?", { language: switchingTo.native })} size="sm" onclose={() => (switching = null)}>
+    <div class="modal-body">
+      <p class="set-desc">{t("Drusite opens again in {language}, on this device. You can change it back here, in Settings → Language & region.", { language: switchingTo.native })}</p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" data-autofocus onclick={() => (switching = null)}>{t("Cancel")}</button>
+      <button class="btn primary" onclick={() => setLanguage(switching === SYSTEM ? null : switching)}>{t("Switch language")}</button>
+    </div>
+  </Modal>
+{/if}

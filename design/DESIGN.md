@@ -742,6 +742,8 @@ to-do, bold, italic, outdent, indent | undo, redo | hide keyboard. Its buttons a
   labels would stay English. Read them when they're used, with a getter
   (`get label() { return t("Text"); }`) or a function. `e2e/untranslated.spec.ts` opens every
   Settings section in Korean and fails on English left on screen or words asked for too soon.
+- Changing the language asks first, with Cancel focused: the app opens again in words the person
+  may not read. Its label in Settings also says "(Language)" in English, as a way back.
 - A language's code is a canonical BCP 47 tag, as short as says which (`ko`, `pt-BR`,
   `zh-Hans`), and its catalog is `locales/<code>.json`. A device's language matches by language
   and script (`zh-TW` never gets simplified characters); `locale()` keeps the device's region.
