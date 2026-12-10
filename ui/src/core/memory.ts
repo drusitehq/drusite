@@ -60,6 +60,10 @@ type MarkSet = Partial<Record<MarkKey, string | true>>;
 const KEYS: MarkKey[] = ["bold", "italic", "underline", "strikethrough", "code", "link"];
 const GROWS = new Set<MarkKey>(["bold", "italic", "underline", "strikethrough"]);
 
+/** How long the server's word about a meeting takes to sync back to this device: long enough
+ *  that a UI waiting for it, rather than saying so itself, is seen to wait. */
+const MEETING_SYNC_MS = 2000;
+
 interface MemBlock {
   id: BlockId;
   kind: BlockKind;
@@ -88,6 +92,10 @@ interface MemPage {
   description?: string;
   /** Marked "Use as template"; whether it counts is `isTemplate`'s call. */
   template?: boolean;
+  /** Locked against changes (⋯ → Lock page). */
+  locked?: boolean;
+  /** Its own "Expand in sidebar" choice; absent takes its parent's. */
+  expand?: boolean;
 }
 
 /** How long the trash keeps a page, as in the core. */
@@ -165,6 +173,7 @@ export class MemoryCore {
   private readonly dbs = new MemDatabases({
     title: (id) => this.page(id).title,
     rows: (db) => this.page(db).children.filter((c) => !this.trashed(c)),
+    allRows: (db) => this.page(db).children,
     // As the core: the journal database's views leave its templates out.
     inViews: (row) => !(this.isTemplate(row) && this.page(row).parent === this.settings.journalParent),
   });
@@ -244,6 +253,8 @@ export class MemoryCore {
         description: p.description ?? "",
         day: date?.type === "date" ? date.value : null,
         template,
+        locked: !!p.locked,
+        expand: p.expand ?? null,
       });
       for (const c of p.children.filter(shown)) walk(this.page(c));
     };
@@ -458,6 +469,24 @@ export class MemoryCore {
     if (!/^[a-z0-9_-]+$/.test(name)) fail("invalid", "an icon's name has only letters, digits, _ and -");
     if ([...this.icons.values()].some((i) => i.name === name && i.id !== except)) fail("invalid", `the workspace has an icon called :${name}: already`);
     return name;
+  }
+
+  /** As the core (`drusite_crdt`'s entries): a journal entry's title is its day's, never typed. */
+  private fixedTitle(id: PageId): string | null {
+    const p = this.info().find((x) => x.id === id);
+    return p && p.kind === "journal" && p.day ? dayTitle(p.day) : null;
+  }
+
+  private mayRename(id: PageId, title: string): void {
+    const fixed = this.fixedTitle(id);
+    if (fixed !== null && fixed !== title.trim())
+      fail("invalid", `a journal entry is named after its day ("${fixed}"): change its Date to move it to another day`);
+  }
+
+  /** A new Date renames the entry, as the core does. */
+  private keepEntryTitle(id: PageId): void {
+    const fixed = this.fixedTitle(id);
+    if (fixed !== null) this.page(id).title = fixed;
   }
 
   private workspaceChanged(): void {
@@ -1014,6 +1043,24 @@ export class MemoryCore {
         this.workspaceChanged();
         return { type: "done" };
       }
+      case "setPageLocked":
+        this.page(command.page).locked = command.locked;
+        this.workspaceChanged();
+        return { type: "done" };
+      case "setPageExpand": {
+        // As the core: the page's choice holds for everything inside it, so theirs go.
+        const p = this.page(command.page);
+        p.expand = command.expand;
+        const clear = (id: PageId) => {
+          for (const c of this.page(id).children) {
+            delete this.page(c).expand;
+            clear(c);
+          }
+        };
+        clear(p.id);
+        this.workspaceChanged();
+        return { type: "done" };
+      }
       case "setPageDescription":
         this.page(command.page).description = command.description
           .replace(/[\u0000-\u0009\u000b-\u001f]/g, "")
@@ -1022,6 +1069,7 @@ export class MemoryCore {
         this.workspaceChanged();
         return { type: "done" };
       case "renamePage":
+        this.mayRename(command.page, command.title);
         this.page(command.page).title = command.title;
         this.emit({ type: "pagesChanged", pages: this.info() });
         return { type: "done" };
@@ -1255,9 +1303,23 @@ export class MemoryCore {
         const p = this.page(command.page);
         if (!this.tabText(p, "transcript").length && !this.tabText(p, "notes").length)
           fail("invalid", "There's nothing to summarize yet: transcribe a recording or write some notes first.");
-        this.meetingStatus(command.page, "Summarizing…");
-        const timer = setTimeout(() => this.fakeSummary(command.page, command.summaries), 400);
-        this.transcribing.set(command.page, timer);
+        // A model on this device says Summarizing… at once (`drusite_core::ai::summarize_meeting`).
+        // The server only takes the job: its Summarizing… reaches this device as it syncs back
+        // (in an end-to-end encrypted workspace, when the app next asks, every half minute).
+        const page = command.page;
+        const summarise = () => this.transcribing.set(page, setTimeout(() => this.fakeSummary(page, command.summaries), 400));
+        if (command.summaries.startsWith("device:")) {
+          this.meetingStatus(page, "Summarizing…");
+          summarise();
+        } else {
+          this.transcribing.set(
+            page,
+            setTimeout(() => {
+              this.meetingStatus(page, "Summarizing…");
+              summarise();
+            }, MEETING_SYNC_MS),
+          );
+        }
         return { type: "done" };
       }
       case "stopMeeting": {
@@ -1364,11 +1426,13 @@ export class MemoryCore {
           else if (v.type === "date") this.dbs.setCell(page.id, column, { type: "date", value: { start: v.value, end: null } });
           else if (v.type === "number" && v.value !== null) this.dbs.setCell(page.id, column, { type: "number", value: v.value });
           else fail("invalid", `an entry's ${name} can't hold that`);
+          this.keepEntryTitle(page.id);
           this.workspaceChanged();
           return { type: "done" };
         }
         page.properties = page.properties.filter((p) => p.name !== name);
         if (command.value) page.properties.push({ name, value: command.value });
+        this.keepEntryTitle(page.id);
         this.workspaceChanged();
         return { type: "done" };
       }
@@ -1518,13 +1582,19 @@ export class MemoryCore {
       case "database":
         return { type: "database", schema: this.dbs.schema(command.database) };
       case "queryView":
+        // As the core: rows with no unique ID yet get theirs as the database is shown.
+        if (this.dbs.isDatabase(command.database) && this.dbs.numberAllRows(command.database) > 0) this.workspaceChanged();
         return { type: "view", result: this.dbs.query(command.database, command.view) };
       case "rowCells": {
         const parent = this.page(command.row).parent;
         if (parent === null || !this.dbs.isDatabase(parent)) return { type: "rowCells", schema: null, row: null };
+        if (this.dbs.numberAllRows(parent) > 0) this.workspaceChanged();
         return { type: "rowCells", schema: this.dbs.schema(parent), row: this.dbs.row(parent, command.row) };
       }
       case "putProperty": {
+        // As the core (drusite-formula): a formula needs one.
+        const kind = command.property.kind;
+        if (kind.type === "formula" && kind.expression.trim() === "") fail("invalid", "the formula is empty");
         const schema = this.dbs.putProperty(command.database, command.property);
         this.workspaceChanged();
         return { type: "database", schema };
@@ -1547,8 +1617,12 @@ export class MemoryCore {
         return { type: "database", schema };
       }
       case "setCell":
-        if (command.property === "title") this.page(command.row).title = command.value?.type === "text" ? command.value.value : "";
-        else this.dbs.setCell(command.row, command.property, command.value);
+        if (command.property === "title") {
+          const title = command.value?.type === "text" ? command.value.value : "";
+          this.mayRename(command.row, title);
+          this.page(command.row).title = title;
+        } else this.dbs.setCell(command.row, command.property, command.value);
+        if (command.property === "date") this.keepEntryTitle(command.row);
         this.workspaceChanged();
         return { type: "done" };
       case "createRow": {

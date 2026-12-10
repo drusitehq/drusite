@@ -5,14 +5,15 @@
   import Modal from "./ui/Modal.svelte";
   import { isTucked } from "../editor/outline";
   import { outline } from "./outline-state.svelte";
+  import { t } from "./i18n/i18n";
 
   let { onclose }: { onclose: () => void } = $props();
 
-  const NAMES = { summary: "Summary", notes: "Notes", transcript: "Transcript" } as const;
+  const NAMES = { summary: t("Summary"), notes: t("Notes"), transcript: t("Transcript") } as const;
 </script>
 
-<Modal title="Outline" size="sm" {onclose}>
-  <nav class="outline-sheet" aria-label="Outline">
+<Modal title={t("Outline")} size="sm" {onclose}>
+  <nav class="outline-sheet" aria-label={t("Outline")}>
     {#each outline.items as item, i (item.id)}
       {#if item.section && (i === 0 || outline.items[i - 1]?.section !== item.section)}
         <div class="outline-section">{NAMES[item.section as keyof typeof NAMES]}</div>

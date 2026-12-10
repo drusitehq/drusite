@@ -26,6 +26,7 @@ import type { Mappable } from "prosemirror-transform";
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "prosemirror-view";
 
 import type { BlockKind } from "../core/types";
+import { t } from "../lib/i18n/i18n";
 import { type IconName, iconSvg } from "../lib/icons/icons";
 import { hideHint, hint } from "../lib/ui/hint";
 import { menuRows } from "../lib/ui/menu-rows";
@@ -909,13 +910,13 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
   table.className = "tbl-grid";
   const contentDOM = document.createElement("tbody");
   table.append(contentDOM);
-  const rowHandle = control("button", "tbl-handle tbl-row-handle", "grip-vertical", "Row options");
-  const colHandle = control("button", "tbl-handle tbl-col-handle", "grip-horizontal", "Column options");
-  const addRow = control("button", "tbl-add tbl-add-row", "plus", "Add a row");
-  const addCol = control("button", "tbl-add tbl-add-col", "plus", "Add a column");
+  const rowHandle = control("button", "tbl-handle tbl-row-handle", "grip-vertical", t("Row options"));
+  const colHandle = control("button", "tbl-handle tbl-col-handle", "grip-horizontal", t("Column options"));
+  const addRow = control("button", "tbl-add tbl-add-row", "plus", t("Add a row"));
+  const addCol = control("button", "tbl-add tbl-add-col", "plus", t("Add a column"));
   // The table's own menu (headers, width), where Notion's block handle is: before its first row.
-  const tableHandle = control("button", "tbl-handle tbl-table-handle", "ellipsis", "Table options");
-  tableHandle.setAttribute("aria-label", "Table options");
+  const tableHandle = control("button", "tbl-handle tbl-table-handle", "ellipsis", t("Table options"));
+  tableHandle.setAttribute("aria-label", t("Table options"));
   for (const h of [rowHandle, colHandle, tableHandle]) h.setAttribute("aria-haspopup", "menu");
   // The selected cells' outline: one rectangle around them, over the cells' own borders.
   const outline = document.createElement("div");
@@ -1002,8 +1003,8 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
     rowHandle.style.left = `${Math.max(tBox.left, edge) - box.left - rowHandle.offsetWidth - 2}px`;
     colHandle.style.left = `${c.left - sBox.left + scroll.scrollLeft + c.width / 2 - colHandle.offsetWidth / 2}px`;
     colHandle.style.top = `${top - colHandle.offsetHeight - 2}px`;
-    rowHandle.setAttribute("aria-label", `Row ${target.row + 1} options`);
-    colHandle.setAttribute("aria-label", `Column ${target.col + 1} options`);
+    rowHandle.setAttribute("aria-label", t("Row {n} options", { n: target.row + 1 }));
+    colHandle.setAttribute("aria-label", t("Column {n} options", { n: target.col + 1 }));
   };
   let shown: { row: number; col: number } | null = null;
   let frame = 0;
@@ -1090,30 +1091,30 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
         const items =
           axis === "row"
             ? [
-                toggle("Header row", "headerRow"),
+                toggle(t("Header row"), "headerRow"),
                 sep(),
-                item("Insert above", "arrow-up", (s, p) => ops.insertRow(s, p, index)),
-                item("Insert below", "arrow-down", (s, p) => ops.insertRow(s, p, index + 1)),
-                ...(index > 0 ? [item("Move up", "chevron-up", (s, p) => ops.moveRow(s, p, index, index - 1))] : []),
-                ...(index < count - 1 ? [item("Move down", "chevron-down", (s, p) => ops.moveRow(s, p, index, index + 1))] : []),
-                item("Duplicate", "copy", (s, p) => ops.duplicateRow(s, p, index)),
-                item("Clear contents", "eraser", (s, p) => ops.clearRow(s, p, index)),
-                item(count > 1 ? "Delete row" : "Delete table", "trash-2", (s, p) => (count > 1 ? ops.deleteRow(s, p, index) : ops.deleteTable(s, p)), "danger"),
+                item(t("Insert above"), "arrow-up", (s, p) => ops.insertRow(s, p, index)),
+                item(t("Insert below"), "arrow-down", (s, p) => ops.insertRow(s, p, index + 1)),
+                ...(index > 0 ? [item(t("Move up"), "chevron-up", (s, p) => ops.moveRow(s, p, index, index - 1))] : []),
+                ...(index < count - 1 ? [item(t("Move down"), "chevron-down", (s, p) => ops.moveRow(s, p, index, index + 1))] : []),
+                item(t("Duplicate"), "copy", (s, p) => ops.duplicateRow(s, p, index)),
+                item(t("Clear contents"), "eraser", (s, p) => ops.clearRow(s, p, index)),
+                item(count > 1 ? t("Delete row") : t("Delete table"), "trash-2", (s, p) => (count > 1 ? ops.deleteRow(s, p, index) : ops.deleteTable(s, p)), "danger"),
               ]
             : [
-                toggle("Header column", "headerColumn"),
+                toggle(t("Header column"), "headerColumn"),
                 sep(),
-                item("Insert left", "arrow-left", (s, p) => ops.insertColumn(s, p, index)),
-                item("Insert right", "arrow-right", (s, p) => ops.insertColumn(s, p, index + 1)),
-                ...(index > 0 ? [item("Move left", "chevron-left", (s, p) => ops.moveColumn(s, p, index, index - 1))] : []),
-                ...(index < count - 1 ? [item("Move right", "chevron-right", (s, p) => ops.moveColumn(s, p, index, index + 1))] : []),
-                item("Duplicate", "copy", (s, p) => ops.duplicateColumn(s, p, index)),
-                item("Clear contents", "eraser", (s, p) => ops.clearColumn(s, p, index)),
-                item(count > 1 ? "Delete column" : "Delete table", "trash-2", (s, p) => (count > 1 ? ops.deleteColumn(s, p, index) : ops.deleteTable(s, p)), "danger"),
+                item(t("Insert left"), "arrow-left", (s, p) => ops.insertColumn(s, p, index)),
+                item(t("Insert right"), "arrow-right", (s, p) => ops.insertColumn(s, p, index + 1)),
+                ...(index > 0 ? [item(t("Move left"), "chevron-left", (s, p) => ops.moveColumn(s, p, index, index - 1))] : []),
+                ...(index < count - 1 ? [item(t("Move right"), "chevron-right", (s, p) => ops.moveColumn(s, p, index, index + 1))] : []),
+                item(t("Duplicate"), "copy", (s, p) => ops.duplicateColumn(s, p, index)),
+                item(t("Clear contents"), "eraser", (s, p) => ops.clearColumn(s, p, index)),
+                item(count > 1 ? t("Delete column") : t("Delete table"), "trash-2", (s, p) => (count > 1 ? ops.deleteColumn(s, p, index) : ops.deleteTable(s, p)), "danger"),
               ];
-        return [...items, sep(), item("Delete table", "trash-2", (s, p) => ops.deleteTable(s, p), "danger")].filter(
+        return [...items, sep(), item(t("Delete table"), "trash-2", (s, p) => ops.deleteTable(s, p), "danger")].filter(
           // One "Delete table" is enough.
-          (el, i, all) => !(el.textContent === "Delete table" && all.findIndex((x) => x.textContent === "Delete table") !== i),
+          (el, i, all) => !(el.textContent === t("Delete table") && all.findIndex((x) => x.textContent === t("Delete table")) !== i),
         );
       },
       () => {
@@ -1127,7 +1128,7 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
       axis === "row" ? "start" : "end",
     );
     box.setAttribute("role", "menu");
-    box.setAttribute("aria-label", axis === "row" ? `Row ${index + 1}` : `Column ${index + 1}`);
+    box.setAttribute("aria-label", axis === "row" ? t("Row {n}", { n: index + 1 }) : t("Column {n}", { n: index + 1 }));
     const rows = menuRows(box, () => [...box.querySelectorAll<HTMLElement>(".menu-item")], { focusRows: !touch });
     rows.set(fromKeyboard ? 0 : -1);
   };
@@ -1142,7 +1143,7 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
         const kind = () => (node.attrs as BlockAttrs).kind as TableKind;
         const title = document.createElement("div");
         title.className = "menu-label";
-        title.textContent = "Table";
+        title.textContent = t("Table");
         const toggle = (label: string, icon: IconName, which: "headerRow" | "headerColumn" | "fitWidth") => {
           const row = menuItem(label, icon, () => {
             const p = pos();
@@ -1179,12 +1180,12 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
           );
         return [
           title,
-          toggle("Header row", "panel-top", "headerRow"),
-          toggle("Header column", "panel-top", "headerColumn"),
-          toggle("Fit to width", "move-horizontal", "fitWidth"),
+          toggle(t("Header row"), "panel-top", "headerRow"),
+          toggle(t("Header column"), "panel-top", "headerColumn"),
+          toggle(t("Fit to width"), "move-horizontal", "fitWidth"),
           sep(),
-          act("Duplicate", "copy", (s, p) => ops.duplicateTable(s, p)),
-          act("Delete table", "trash-2", (s, p) => ops.deleteTable(s, p), "danger"),
+          act(t("Duplicate"), "copy", (s, p) => ops.duplicateTable(s, p)),
+          act(t("Delete table"), "trash-2", (s, p) => ops.deleteTable(s, p), "danger"),
         ];
       },
       () => {
@@ -1197,7 +1198,7 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
       "start",
     );
     box.setAttribute("role", "menu");
-    box.setAttribute("aria-label", "Table");
+    box.setAttribute("aria-label", t("Table"));
     const rows = menuRows(box, () => [...box.querySelectorAll<HTMLElement>(".menu-item")], { focusRows: !touch });
     rows.set(fromKeyboard ? 0 : -1);
   };

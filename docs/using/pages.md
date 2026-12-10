@@ -274,6 +274,32 @@ A callout is a note set apart, with an icon before it: type `! ` at the start of
 menu → **Callout**. Click its icon to change it: an emoji, an icon of the workspace's library, or a
 picture of your own, from the same picker a page's icon has.
 
+### Expand in sidebar
+
+Opening a page that's inside others (from a mention, search or a link) unfolds the sidebar down to
+it, so you can see where it is. For a page with many pages inside (the journal, a big project),
+the page's "…" menu, or its row's "…" in the sidebar, → **Expand in sidebar** turns that off: the
+page stays folded when you open something inside it, and its row is the one lit. The choice holds
+for every page inside it, those you make later included; a page inside can then choose otherwise
+for itself and what's inside it, and choosing again on the outer page makes it hold for all of
+them once more. It's on unless you turn it off, and it syncs with the page. Folding and unfolding
+a row by hand is unchanged.
+
+## Locking a page
+
+The page's "…" menu → **Lock page** (**Lock database**, **Lock canvas**) guards it against
+changes made by accident, as in Notion. A locked page reads as it is: its text, title,
+properties, icon, cover and description can't be changed (toggles still fold), and a **Locked**
+button shows by its title in the top bar. That button, or the menu's switch, unlocks it.
+
+- **A locked database** keeps its properties and views as they are: no new view, no filter, sort
+  or view settings changes, and its columns don't open their property's form. Rows still come
+  and change, as in Notion; each row has its own **Lock page**.
+- **A locked canvas** can be looked around but not drawn on.
+- It's a guard, not a permission: anyone who can edit the page can unlock it. The lock syncs with
+  the page, and [agents](agents.md) leave a locked page alone. Restoring an old version doesn't
+  lock or unlock a page.
+
 ## Templates
 
 The page's "…" menu → **Use as template** marks a page, or a database's row, as a template: new

@@ -10,6 +10,7 @@
   import { setQueryHost } from "./editor/query";
   import { setPages, setTrashed } from "./editor/names";
   import { today } from "./journal/dates";
+  import { locale, plural, t } from "./lib/i18n/i18n";
   import { dateOfEntry } from "./journal/mood";
   import { phaseLabel } from "./lib/Account.svelte";
   import AskPanel, { type AskMode } from "./lib/Ask.svelte";
@@ -679,11 +680,11 @@
   /** The account menu, at the foot of the sidebar: who and where, then the app-wide places. */
   function accountItems(): MenuItem[] {
     const items: MenuItem[] = [
-      { label: "Settings", icon: "settings", hint: "⌘,", run: () => (settingsAt = "home") },
-      { label: "Trash", icon: "trash-2", run: () => (showTrash = true) },
+      { label: t("Settings"), icon: "settings", hint: "⌘,", run: () => (settingsAt = "home") },
+      { label: t("Trash"), icon: "trash-2", run: () => (showTrash = true) },
     ];
-    if (account.server) items.push({ label: "Sign out", icon: "log-out", group: true, run: signOut });
-    else items.push({ label: "Sign in to sync", icon: "log-in", group: true, run: () => (settingsAt = "account") });
+    if (account.server) items.push({ label: t("Sign out"), icon: "log-out", group: true, run: signOut });
+    else items.push({ label: t("Sign in to sync"), icon: "log-in", group: true, run: () => (settingsAt = "account") });
     return items;
   }
 
@@ -723,7 +724,7 @@
       const page = pages.find((p) => p.id === id);
       const parent = page?.parent ?? null;
       await client.deletePage(id);
-      trashed = { id, title: page?.title || "Untitled" };
+      trashed = { id, title: page?.title || t("Untitled") };
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => (trashed = null), 6000);
       // The pages inside go to the trash with it, and may include the open one.
@@ -799,30 +800,31 @@
 
   function pageActions(id: PageId): MenuItem[] {
     return [
-      ...(outlineInMenu() ? [{ label: "Outline", icon: "table-of-contents", run: () => (showOutline = true) } as MenuItem] : []),
-      { label: "Add a page inside", icon: "plus", run: () => createPage(id) },
+      ...(outlineInMenu() ? [{ label: t("Outline"), icon: "table-of-contents", run: () => (showOutline = true) } as MenuItem] : []),
+      { label: t("Add a page inside"), icon: "plus", run: () => createPage(id) },
       {
-        label: byId.get(id)?.published ? "Published to web" : "Share to web",
+        label: byId.get(id)?.published ? t("Published to web") : t("Share to web"),
         icon: "globe",
         run: () => (sharing = { anchor: phone() ? null : shareButton }),
       },
-      { label: "Add a database inside", icon: "table", run: () => createDatabase(id, "empty") },
-      { label: "Add a task board inside", icon: "square-kanban", run: () => createDatabase(id, "tasks") },
-      { label: "Add a canvas inside", icon: "presentation", run: () => void createCanvas(id) },
+      { label: t("Add a database inside"), icon: "table", run: () => createDatabase(id, "empty") },
+      { label: t("Add a task board inside"), icon: "square-kanban", run: () => createDatabase(id, "tasks") },
+      { label: t("Add a canvas inside"), icon: "presentation", run: () => void createCanvas(id) },
       isMeeting(id)
-        ? { label: "Start transcribing", icon: "mic", run: () => recordInto(id) }
-        : { label: "Record a meeting", icon: "mic", run: () => (newMeeting = { link: null }) },
+        ? { label: t("Start transcribing"), icon: "mic", run: () => recordInto(id) }
+        : { label: t("Record a meeting"), icon: "mic", run: () => (newMeeting = { link: null }) },
       ...templateAction(id),
+      ...lockActions(id),
       // Viewers don't get history: it shows text that was deleted, which they never saw.
-      ...(currentWorkspace?.role === "viewer" ? [] : [{ label: "Version history", icon: "file-clock", run: () => (showHistory = id) } as MenuItem]),
-      { label: "Updates & analytics", icon: "activity", run: () => ((showUpdates = true), setAsk(null)) },
+      ...(currentWorkspace?.role === "viewer" ? [] : [{ label: t("Version history"), icon: "file-clock", group: true, run: () => (showHistory = id) } as MenuItem]),
+      { label: t("Updates & analytics"), icon: "activity", group: currentWorkspace?.role === "viewer", run: () => ((showUpdates = true), setAsk(null)) },
       ...(signedInHere && !guest && currentWorkspace?.role !== "viewer"
         ? byId.get(id)?.section === "workspace"
-          ? [{ label: "Move to Private", icon: "lock", run: () => void moveSection(id, "private") } as MenuItem]
-          : [{ label: "Move to Workspace", icon: "users", run: () => void moveSection(id, "workspace") } as MenuItem]
+          ? [{ label: t("Move to Private"), icon: "lock", run: () => void moveSection(id, "private") } as MenuItem]
+          : [{ label: t("Move to Workspace"), icon: "users", run: () => void moveSection(id, "workspace") } as MenuItem]
         : []),
-      { label: "Search", icon: "search", hint: "⌘K", run: () => (showSearch = true) },
-      { label: "Move to Trash", icon: "trash-2", danger: true, run: () => deletePage(id) },
+      { label: t("Search"), icon: "search", hint: "⌘K", run: () => (showSearch = true) },
+      { label: t("Move to Trash"), icon: "trash-2", danger: true, run: () => deletePage(id) },
     ];
   }
 
@@ -840,11 +842,48 @@
     const on = !page.template;
     return [
       {
-        label: on ? "Use as template" : "Stop using as template",
+        label: on ? t("Use as template") : t("Stop using as template"),
         icon: "copy",
         run: () => void client.setPageTemplate(id, on).catch(show),
       },
     ];
+  }
+
+  /** Whoever can edit the workspace: not a viewer. */
+  const mayEdit = $derived(currentWorkspace?.role !== "viewer");
+
+  /** What locking a page is called for its kind, as in Notion. */
+  function lockLabel(page: PageInfo): string {
+    return page.kind === "database" ? t("Lock database") : page.kind === "canvas" ? t("Lock canvas") : t("Lock page");
+  }
+
+  /** Whether opening a page inside `id` unfolds it in the sidebar (see `PageTree`). */
+  function expands(id: PageId): boolean {
+    for (let p = byId.get(id); p; p = p.parent ? byId.get(p.parent) : undefined) if (p.expand !== null) return p.expand;
+    return true;
+  }
+
+  function setExpand(id: PageId, on: boolean) {
+    void client.setPageExpand(id, on).catch(show);
+  }
+
+  function setLocked(id: PageId, on: boolean) {
+    void client.setPageLocked(id, on).catch(show);
+  }
+
+  /**
+   * The page menu's switches, for anyone who can edit: Lock page (database, canvas), and Expand in
+   * sidebar on a page with pages inside.
+   */
+  function lockActions(id: PageId): MenuItem[] {
+    const page = byId.get(id);
+    if (!page || !mayEdit) return [];
+    const out: MenuItem[] = [
+      { label: lockLabel(page), icon: page.locked ? "lock" : "lock-open", checked: page.locked, group: true, run: () => setLocked(id, !page.locked) },
+    ];
+    if (page.children.length > 0)
+      out.push({ label: t("Expand in sidebar"), icon: "list-tree", checked: expands(id), run: () => setExpand(id, !expands(id)) });
+    return out;
   }
 
   function opened() {
@@ -873,6 +912,8 @@
           description: "",
           day: day.date,
           template: false,
+          locked: false,
+          expand: null,
         }
       : null,
   );
@@ -921,7 +962,7 @@
   <div class="account-head">
     {@render avatar(32)}
     <div class="account-head-text">
-      <span class="account-head-name">{who ?? "Not signed in"}</span>
+      <span class="account-head-name">{who ?? t("Not signed in")}</span>
       <span class="account-head-sync">{@render syncDot()}<span>{syncLabel}</span></span>
       {#if host && account.email}<span class="account-head-host">{host}</span>{/if}
     </div>
@@ -937,7 +978,7 @@
   class:right-open={askMode === "side" || (showUpdates && !!shown)}
   style:--sidebar-width="{sidebarWidth}px"
 >
-  <aside class="sidebar" aria-label="Sidebar">
+  <aside class="sidebar" aria-label={t("Sidebar")}>
     <div class="sidebar-head">
       {#if workspaces.length > 0}
         <Switcher
@@ -953,24 +994,24 @@
           <span class="workspace-name">Drusite</span>
         </div>
       {/if}
-      <button class="icon-btn sidebar-collapse" aria-label="Close sidebar" title="Close sidebar (⌘\)" onclick={() => (drawer ? (drawer = false) : toggleSidebar())}>
+      <button class="icon-btn sidebar-collapse" aria-label={t("Close sidebar")} title={t("Close sidebar ({shortcut})", { shortcut: "⌘\\" })} onclick={() => (drawer ? (drawer = false) : toggleSidebar())}>
         <Icon name="panel-left-close" />
       </button>
     </div>
     <div class="sidebar-scroll">
       <div class="nav-group">
         <button class="nav-row" aria-keyshortcuts="Meta+K Control+K" onclick={() => ((drawer = false), (showSearch = true))}>
-          <Icon name="search" /><span class="nav-label">Search</span><kbd>⌘K</kbd>
+          <Icon name="search" /><span class="nav-label">{t("Search")}</span><kbd>⌘K</kbd>
         </button>
         <button class="nav-row" aria-keyshortcuts="Meta+J Control+J" aria-pressed={askMode === "overlay" || askMode === "full"} onclick={toggleAsk}>
-          <Icon name="sparkles" /><span class="nav-label">Ask</span><kbd>⌘J</kbd>
+          <Icon name="sparkles" /><span class="nav-label">{t("Ask")}</span><kbd>⌘J</kbd>
         </button>
         <button class="nav-row" class:current={onToday} aria-current={onToday ? "page" : undefined} onclick={() => openDay(today())}>
-          <Icon name="calendar-days" /><span class="nav-label">Today</span>
+          <Icon name="calendar-days" /><span class="nav-label">{t("Today")}</span>
         </button>
         {#if settings.journalParent}
           <button class="nav-row" class:current={journals} aria-current={journals ? "page" : undefined} onclick={() => openJournals()}>
-            <Icon name="notebook-tabs" /><span class="nav-label">Journals</span>
+            <Icon name="notebook-tabs" /><span class="nav-label">{t("Journals")}</span>
           </button>
         {/if}
         <button
@@ -982,13 +1023,13 @@
             else newMeeting = { link: null };
           }}
         >
-          <Icon name="mic" /><span class="nav-label">Meetings</span>
+          <Icon name="mic" /><span class="nav-label">{t("Meetings")}</span>
           <span
             role="button"
             tabindex="-1"
             class="icon-btn nav-row-add"
-            aria-label="New meeting"
-            title="New meeting"
+            aria-label={t("New meeting")}
+            title={t("New meeting")}
             onclick={(e) => {
               e.stopPropagation();
               drawer = false;
@@ -1001,8 +1042,8 @@
       <Upcoming onopen={openEvent} onall={() => openAgenda()} current={agenda} />
       {#if !sectioned}
         <div class="nav-section">
-          <span class="nav-section-label">Pages</span>
-          <button class="icon-btn nav-section-add" aria-label="Add a page" title="Add a page" onclick={() => createPage(null)}>
+          <span class="nav-section-label">{t("Pages")}</span>
+          <button class="icon-btn nav-section-add" aria-label={t("Add a page")} title={t("Add a page")} onclick={() => createPage(null)}>
             <Icon name="plus" size={14} />
           </button>
         </div>
@@ -1010,8 +1051,8 @@
       {#if !guest}
         {#if sectioned}
           <div class="nav-section">
-            <span class="nav-section-label">Workspace</span>
-            <button class="icon-btn nav-section-add" aria-label="Add a page" title="Add a page" onclick={() => createPage(null)}>
+            <span class="nav-section-label">{t("Workspace")}</span>
+            <button class="icon-btn nav-section-add" aria-label={t("Add a page")} title={t("Add a page")} onclick={() => createPage(null)}>
               <Icon name="plus" size={14} />
             </button>
           </div>
@@ -1019,7 +1060,7 @@
         <PageTree
           {pages}
           section={sectioned ? "workspace" : null}
-          label={sectioned ? "Workspace pages" : "Pages"}
+          label={sectioned ? t("Workspace pages") : t("Pages")}
           current={shown}
           unlit={onToday}
           journalParent={settings.journalParent}
@@ -1029,15 +1070,16 @@
           oncreatecanvas={() => createCanvas(null)}
           ondelete={deletePage}
           onmove={movePage}
+          onexpand={mayEdit ? setExpand : undefined}
         />
       {/if}
-      {#each [{ s: "private", label: "Private" }, { s: "shared", label: "Shared with me" }] as part (part.s)}
+      {#each [{ s: "private", label: t("Private"), tree: t("Private pages") }, { s: "shared", label: t("Shared with me"), tree: t("Shared with me pages") }] as part (part.s)}
         {#if pages.some((p) => p.parent === null && p.section === part.s)}
           <div class="nav-section"><span class="nav-section-label">{part.label}</span></div>
           <PageTree
             {pages}
             section={part.s as Section}
-            label="{part.label} pages"
+            label={part.tree}
             newPage={false}
             current={shown}
             unlit={onToday}
@@ -1046,6 +1088,7 @@
             oncreate={createPage}
             ondelete={deletePage}
             onmove={movePage}
+            onexpand={mayEdit ? setExpand : undefined}
           />
         {/if}
       {/each}
@@ -1053,23 +1096,23 @@
     <div class="sidebar-foot">
       {#if approvalsWaiting}
         <button class="update-row approvals-row" onclick={() => ((drawer = false), (settingsAt = "security"))} data-testid="approvals-row">
-          <Icon name="key-round" size={14} /><span>{approvalsWaiting === 1 ? "A device is" : `${approvalsWaiting} devices are`} asking for your keys</span>
+          <Icon name="key-round" size={14} /><span>{plural(approvalsWaiting, "A device is asking for your keys", "{n} devices are asking for your keys")}</span>
         </button>
       {/if}
       {#if update?.update}
-        <button class="update-row" onclick={() => (settingsAt = "about")} aria-label="Drusite {update.update.version} is available: what's new">
-          <Icon name="download" size={14} /><span>Update available</span><span class="update-row-version">{update.update.version}</span>
+        <button class="update-row" onclick={() => (settingsAt = "about")} aria-label={t("Drusite {version} is available: what's new", { version: update.update.version })}>
+          <Icon name="download" size={14} /><span>{t("Update available")}</span><span class="update-row-version">{update.update.version}</span>
         </button>
       {/if}
       <button
         class="account-button"
-        aria-label="Account: {who ?? 'not signed in'}, {syncLabel}"
+        aria-label={who ? t("Account: {who}, {sync}", { who, sync: syncLabel }) : t("Account: not signed in, {sync}", { sync: syncLabel })}
         aria-haspopup="menu"
         aria-expanded={accountMenu !== null}
         onclick={(e) => (accountMenu = accountMenu ? null : e.currentTarget)}
       >
         {@render avatar(20)}
-        <span class="account-name">{who ?? "Not signed in"}</span>
+        <span class="account-name">{who ?? t("Not signed in")}</span>
         {@render syncDot()}
         <Icon name="chevrons-up-down" size={14} />
       </button>
@@ -1079,12 +1122,12 @@
       class="sidebar-resize"
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize sidebar"
+      aria-label={t("Resize sidebar")}
       aria-valuemin={WIDTH.min}
       aria-valuemax={WIDTH.max}
       aria-valuenow={sidebarWidth}
       tabindex="0"
-      title="Drag to resize, click to close"
+      title={t("Drag to resize, click to close")}
       onpointerdown={startResize}
       onkeydown={resizeKey}
     ></div>
@@ -1094,35 +1137,44 @@
 
   <div class="main">
     <header class="topbar">
-      <button class="icon-btn topbar-menu" aria-label="Pages" aria-expanded={drawer} onclick={() => (drawer = !drawer)}>
+      <button class="icon-btn topbar-menu" aria-label={t("Pages")} aria-expanded={drawer} onclick={() => (drawer = !drawer)}>
         <Icon name="menu" size={20} />
       </button>
       {#if collapsed}
-        <button class="icon-btn topbar-expand" aria-label="Open sidebar" title="Open sidebar (⌘\)" onclick={toggleSidebar}>
+        <button class="icon-btn topbar-expand" aria-label={t("Open sidebar")} title={t("Open sidebar ({shortcut})", { shortcut: "⌘\\" })} onclick={toggleSidebar}>
           <Icon name="panel-left-open" />
         </button>
       {/if}
       {#if journals}
-        <nav class="breadcrumb" aria-label="Breadcrumb">
-          <span class="crumb current topbar-title" aria-current="page"><span class="crumb-text">Journals</span></span>
+        <nav class="breadcrumb" aria-label={t("Breadcrumb")}>
+          <span class="crumb current topbar-title" aria-current="page"><span class="crumb-text">{t("Journals")}</span></span>
         </nav>
       {:else if agenda}
-        <nav class="breadcrumb" aria-label="Breadcrumb">
-          <span class="crumb current topbar-title" aria-current="page"><span class="crumb-text">Upcoming events</span></span>
+        <nav class="breadcrumb" aria-label={t("Breadcrumb")}>
+          <span class="crumb current topbar-title" aria-current="page"><span class="crumb-text">{t("Upcoming events")}</span></span>
         </nav>
       {:else if current || day}
-        <nav class="breadcrumb" aria-label="Breadcrumb">
+        <nav class="breadcrumb" aria-label={t("Breadcrumb")}>
           {#each trail as p (p.id)}
             <button class="crumb" onclick={() => select(p.id)}
-              ><PageIcon icon={p.icon} fallback={null} size={14} class="crumb-icon" /><span class="crumb-text">{p.title || "Untitled"}</span></button
+              ><PageIcon icon={p.icon} fallback={null} size={16} class="crumb-icon" /><span class="crumb-text">{p.title || t("Untitled")}</span></button
             >
             <span class="crumb-sep" aria-hidden="true">/</span>
           {/each}
           <span class="crumb current topbar-title" aria-current="page"
-            ><PageIcon icon={info?.icon} fallback={null} size={14} class="crumb-icon" /><span class="crumb-text">{title || "Untitled"}</span></span
+            ><PageIcon icon={info?.icon} fallback={null} size={16} class="crumb-icon" /><span class="crumb-text">{title || t("Untitled")}</span></span
           >
           {#if info?.template}
-            <span class="badge topbar-template" title="New journal entries can start from this page (Settings → Journal)">Template</span>
+            <span class="badge topbar-template" title={t("New journal entries can start from this page (Settings → Journal)")}>{t("Template")}</span>
+          {/if}
+          {#if shown && info?.locked}
+            <!-- As Notion's: says it's locked, and unlocks it for whoever can edit. -->
+            <button
+              class="btn ghost small topbar-locked"
+              disabled={!mayEdit}
+              title={mayEdit ? t("Unlock to make changes") : t("Locked")}
+              onclick={() => shown && setLocked(shown, false)}><Icon name="lock" size={14} /><span class="topbar-locked-label">{t("Locked")}</span></button
+            >
           {/if}
         </nav>
       {:else}
@@ -1130,10 +1182,10 @@
       {/if}
       {#if recording.recorder && recording.page && recording.page !== shown}
         <button class="btn ghost small topbar-recording" onclick={() => recording.page && select(recording.page)}>
-          <span class="meeting-dot" aria-hidden="true"></span>Recording {(recording.tick, recordingClock(recording.recorder.elapsed()))}
+          <span class="meeting-dot" aria-hidden="true"></span>{t("Recording {time}", { time: (recording.tick, recordingClock(recording.recorder.elapsed())) })}
         </button>
       {/if}
-      <button class="topbar-sync" aria-label="Sync: {syncLabel}" title={syncLabel} onclick={() => (settingsAt = "account")}>
+      <button class="topbar-sync" aria-label={t("Sync: {status}", { status: syncLabel })} title={syncLabel} onclick={() => (settingsAt = "account")}>
         {@render syncDot()}<span class="topbar-sync-label">{syncLabel}</span>
       </button>
       {#if shown}
@@ -1143,17 +1195,17 @@
           class:published={info?.published}
           aria-haspopup="dialog"
           aria-expanded={sharing !== null}
-          title={info?.published ? "Published to web" : "Share to web"}
+          title={info?.published ? t("Published to web") : t("Share to web")}
           onclick={(e) => (sharing = sharing ? null : { anchor: e.currentTarget })}
         >
-          {#if info?.published}<Icon name="globe" size={14} />{/if}Share
+          {#if info?.published}<Icon name="globe" size={14} />{/if}{t("Share")}
         </button>
       {/if}
       <button
         class="icon-btn topbar-ask"
         class:active={askMode === "side"}
-        aria-label="Ask about this page"
-        title="Ask about this page"
+        aria-label={t("Ask about this page")}
+        title={t("Ask about this page")}
         aria-pressed={askMode === "side"}
         onclick={toggleAskBeside}
       >
@@ -1162,7 +1214,7 @@
       {#if shown}
         <button
           class="icon-btn topbar-more"
-          aria-label="Page actions"
+          aria-label={t("Page actions")}
           aria-haspopup="menu"
           aria-expanded={pageMenu !== null}
           onclick={(e) => (pageMenu = pageMenu ? null : e.currentTarget)}
@@ -1177,7 +1229,7 @@
         <div class="error" role="alert">
           <Icon name="circle-alert" />
           <span class="error-text">{error}</span>
-          <button class="btn small ghost" onclick={() => (error = null)}>Dismiss</button>
+          <button class="btn small ghost" onclick={() => (error = null)}>{t("Dismiss")}</button>
         </div>
       {/if}
       {#if agenda}
@@ -1186,14 +1238,14 @@
         {/await}
       {:else if journals}
         <article class="page journals-screen" {@attach opened}>
-          <h1 class="page-title journals-title">Journals</h1>
+          <h1 class="page-title journals-title">{t("Journals")}</h1>
           <JournalViews {pages} weekStart={settings.weekStart} onday={openDay} onselect={(p) => select(p.id)} />
         </article>
       {:else if current || day}
         {#if info && info.section !== "workspace"}
           <p class="page-access-line">
-            <Icon name="lock" size={14} />{info.section === "private" ? "Only you can see this page" : "Shared with some people"}
-            {#if signedInHere}<button class="btn ghost small" onclick={() => (sharing = { anchor: phone() ? null : shareButton })}>Share</button>{/if}
+            <Icon name="lock" size={14} />{info.section === "private" ? t("Only you can see this page") : t("Shared with some people")}
+            {#if signedInHere}<button class="btn ghost small" onclick={() => (sharing = { anchor: phone() ? null : shareButton })}>{t("Share")}</button>{/if}
           </p>
         {/if}
         {#key day ? DAY + day.date : current}
@@ -1206,7 +1258,7 @@
                 {title}
                 {pages}
                 {reveal}
-                readOnly={currentWorkspace?.role === "viewer"}
+                readOnly={currentWorkspace?.role === "viewer" || !!info?.locked}
                 onselect={select}
                 onopened={opened}
                 onerror={show}
@@ -1231,10 +1283,10 @@
       {:else if loaded}
         <div class="empty no-pages" {@attach opened}>
           <Icon name="file-text" size={28} />
-          <span>No pages yet</span>
+          <span>{t("No pages yet")}</span>
           <div class="no-pages-actions">
-            <button class="btn primary" onclick={() => createPage(null)}><Icon name="square-pen" />New page</button>
-            <button class="btn" onclick={() => openDay(today())}><Icon name="calendar-days" />Today</button>
+            <button class="btn primary" onclick={() => createPage(null)}><Icon name="square-pen" />{t("New page")}</button>
+            <button class="btn" onclick={() => openDay(today())}><Icon name="calendar-days" />{t("Today")}</button>
           </div>
         </div>
       {/if}
@@ -1256,7 +1308,7 @@
     />
   {/snippet}
   {#if showUpdates && shown}
-    <RightPanel label="Updates and analytics" width={askWidth} min={PANEL.min} max={PANEL.max} onwidth={setAskWidth}>
+    <RightPanel label={t("Updates and analytics")} width={askWidth} min={PANEL.min} max={PANEL.max} onwidth={setAskWidth}>
       {#key shown}
         <UpdatesPanel
           {client}
@@ -1264,7 +1316,7 @@
           {title}
           {pages}
           {account}
-          workspace={currentWorkspace?.name ?? "this workspace"}
+          workspace={currentWorkspace?.name ?? t("this workspace")}
           onopen={select}
           onhistory={(p) => (showHistory = p)}
           onclose={() => (showUpdates = false)}
@@ -1272,7 +1324,7 @@
       {/key}
     </RightPanel>
   {:else if askMode === "side"}
-    <RightPanel label="Ask panel" width={askWidth} min={PANEL.min} max={PANEL.max} onwidth={setAskWidth}>
+    <RightPanel label={t("Ask panel")} width={askWidth} min={PANEL.min} max={PANEL.max} onwidth={setAskWidth}>
       {@render askPanel("side")}
     </RightPanel>
   {:else if askMode}
@@ -1281,19 +1333,19 @@
     </div>
   {/if}
 
-  <nav class="tabbar" aria-label="Main">
-    <button class="tab" aria-label="Pages" onclick={() => (drawer = true)}><Icon name="house" size={22} /><span>Pages</span></button>
-    <button class="tab" onclick={() => openDay(today())}><Icon name="calendar-days" size={22} /><span>Today</span></button>
-    <button class="tab" onclick={() => (showSearch = true)}><Icon name="search" size={22} /><span>Search</span></button>
-    <button class="tab" onclick={() => setAsk("overlay")}><Icon name="sparkles" size={22} /><span>Ask</span></button>
-    <button class="tab" onclick={() => createPage(null)}><Icon name="square-pen" size={22} /><span>New page</span></button>
+  <nav class="tabbar" aria-label={t("Main")}>
+    <button class="tab" aria-label={t("Pages")} onclick={() => (drawer = true)}><Icon name="house" size={22} /><span>{t("Pages")}</span></button>
+    <button class="tab" onclick={() => openDay(today())}><Icon name="calendar-days" size={22} /><span>{t("Today")}</span></button>
+    <button class="tab" onclick={() => (showSearch = true)}><Icon name="search" size={22} /><span>{t("Search")}</span></button>
+    <button class="tab" onclick={() => setAsk("overlay")}><Icon name="sparkles" size={22} /><span>{t("Ask")}</span></button>
+    <button class="tab" onclick={() => createPage(null)}><Icon name="square-pen" size={22} /><span>{t("New page")}</span></button>
   </nav>
 </div>
 
 {#if accountMenu}
   <Menu
     anchor={accountMenu}
-    label="Account"
+    label={t("Account")}
     wide
     header={accountHead}
     onclose={() => (accountMenu = null)}
@@ -1315,7 +1367,7 @@
   {/await}
 {/if}
 {#if pageMenu && shown}
-  <Menu anchor={pageMenu} label="Page actions" onclose={() => (pageMenu = null)} items={pageActions(shown)} />
+  <Menu anchor={pageMenu} label={t("Page actions")} onclose={() => (pageMenu = null)} items={pageActions(shown)} />
 {/if}
 {#if sharing && shown}
   {#key shown}
@@ -1324,7 +1376,7 @@
       page={shown}
       {title}
       invite={signedInHere && !!currentWorkspace?.role}
-      workspace={currentWorkspace?.name ?? "this workspace"}
+      workspace={currentWorkspace?.name ?? t("this workspace")}
       anchor={sharing.anchor}
       phone={sharing.anchor === null}
       onclose={() => (sharing = null)}
@@ -1348,8 +1400,8 @@
 {#if restored}
   <div class="toast" role="status">
     <Icon name="rotate-ccw" />
-    <span class="toast-text">Restored the version from {restored.when}</span>
-    {#if restored.undo}<button class="toast-action" onclick={undoRestore}>Undo</button>{/if}
+    <span class="toast-text">{t("Restored the version from {when}", { when: restored.when })}</span>
+    {#if restored.undo}<button class="toast-action" onclick={undoRestore}>{t("Undo")}</button>{/if}
   </div>
 {/if}
 {#if newWorkspace}
@@ -1359,24 +1411,31 @@
 {/if}
 {#if update?.update && (updateToast || updating)}
   {@const u = update.update}
-  <div class="toast update-toast" role="status">
+  <div class="toast toast-rich update-toast" role="status">
     <Icon name={updating ? "loader-circle" : "download"} class={updating ? "spin" : undefined} />
     <span class="toast-text">
       {#if updating}
-        Downloading Drusite {u.version}{updating.total ? `… ${Math.round((updating.downloaded / updating.total) * 100)}%` : "…"}
+        {updating.total
+          ? t("Downloading Drusite {version}… {percent}", {
+              version: u.version,
+              percent: (updating.downloaded / updating.total).toLocaleString(locale(), { style: "percent", maximumFractionDigits: 0 }),
+            })
+          : t("Downloading Drusite {version}…", { version: u.version })}
       {:else}
-        Drusite {u.version} is available
+        {t("Drusite {version} is available", { version: u.version })}
       {/if}
     </span>
     {#if !updating}
-      <button class="toast-action" onclick={() => ((updateToast = false), void takeUpdate())}>
-        {update.install === "inApp" ? "Install and restart" : update.download ? "Download" : "View"}
-      </button>
-      <button class="toast-action" onclick={() => ((settingsAt = "about"), (updateToast = false))}>What's new</button>
+      <span class="toast-actions">
+        <button class="toast-action" onclick={() => ((updateToast = false), void takeUpdate())}>
+          {update.install === "inApp" ? t("Install and restart") : update.download ? t("Download") : t("View")}
+        </button>
+        <button class="toast-action" onclick={() => ((settingsAt = "about"), (updateToast = false))}>{t("What's new")}</button>
+      </span>
       <button
-        class="toast-action"
-        aria-label="Later"
-        title="Later"
+        class="toast-close"
+        aria-label={t("Later")}
+        title={t("Later")}
         onclick={() => {
           skipUpdate(u.version);
           updateToast = false;
@@ -1389,10 +1448,11 @@
   <div class="toast" role="status">
     <Icon name="info" />
     <span class="toast-text">
-      {lost.reason === "deleted" ? `${lost.name} was deleted by its owner` : `You were removed from ${lost.name}`}, so this device deleted
-      its copy.
+      {lost.reason === "deleted"
+        ? t("{name} was deleted by its owner, so this device deleted its copy.", { name: lost.name })
+        : t("You were removed from {name}, so this device deleted its copy.", { name: lost.name })}
     </span>
-    <button class="toast-action" onclick={() => (lost = null)}>OK</button>
+    <button class="toast-action" onclick={() => (lost = null)}>{t("OK")}</button>
   </div>
 {/if}
 {#if showOutline}
@@ -1407,8 +1467,8 @@
 {#if trashed}
   <div class="toast" role="status">
     <Icon name="trash-2" />
-    <span class="toast-text">Moved “{trashed.title}” to the trash</span>
-    <button class="toast-action" onclick={undoDelete}>Undo</button>
+    <span class="toast-text">{t("Moved “{title}” to the trash", { title: trashed.title })}</span>
+    <button class="toast-action" onclick={undoDelete}>{t("Undo")}</button>
   </div>
 {/if}
 {#if signedInHere}

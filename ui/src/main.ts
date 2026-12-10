@@ -4,12 +4,14 @@ import { mount } from "svelte";
 
 import "prosemirror-view/style/prosemirror.css";
 
-import App from "./App.svelte";
 import "./styles/index.css";
 import { CoreClient, type Transport } from "./core/client";
 import { applyTheme, watchSystemTheme } from "./core/theme";
 import { applyRemembered as applyFonts } from "./core/fonts";
 import { watchSystemInsets } from "./core/insets";
+import { early } from "./lib/i18n/i18n";
+import { loadLanguage } from "./lib/i18n/load";
+import { watchTimeZone } from "./core/time";
 
 // Before the first paint, so a dark-mode user never sees a white flash, and text starts in the
 // fonts this device last knew the account to have.
@@ -18,6 +20,8 @@ watchSystemTheme();
 applyFonts();
 // And clear of the system's bars from the first frame (Android passes them in: core/insets.ts).
 watchSystemInsets();
+// Times follow the device's zone as it moves, unless one was chosen (core/time).
+watchTimeZone();
 
 /**
  * The transport for wherever the UI is running: Tauri's IPC in the app; in a browser, the core as
@@ -56,6 +60,13 @@ async function transport(): Promise<Transport> {
 
 const target = document.getElementById("app");
 if (target) {
-  const client = new CoreClient(await transport());
+  // The language's words before anything is drawn (lib/i18n): `t` is synchronous. The app's code
+  // has run by now (it's one chunk, which this file imports), so nothing may be translated as a
+  // module loads: a constant's labels are made when they're used (`early` lists any that aren't,
+  // and the browser tests check it's empty).
+  const [t] = await Promise.all([transport(), loadLanguage()]);
+  if (import.meta.env.DEV || import.meta.env.VITE_DRUSITE_TEST) (window as { drusiteEarlyWords?: Set<string> }).drusiteEarlyWords = early;
+  const { default: App } = await import("./App.svelte");
+  const client = new CoreClient(t);
   mount(App, { target, props: { client } });
 }

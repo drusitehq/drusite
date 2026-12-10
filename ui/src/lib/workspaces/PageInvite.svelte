@@ -10,6 +10,7 @@
   import type { PageId } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import Select from "../ui/Select.svelte";
+  import { t } from "../i18n/i18n";
 
   let { client, page, title, workspace }: { client: CoreClient; page: PageId; title: string; workspace: string } = $props();
 
@@ -37,8 +38,8 @@
   }
 
   const ROLES = [
-    { value: "editor", label: "Can edit" },
-    { value: "viewer", label: "Can view" },
+    { value: "editor", label: t("Can edit") },
+    { value: "viewer", label: t("Can view") },
   ];
 
   let access = $state<Access | null>(null);
@@ -133,38 +134,38 @@
   {#if access}
     {#if access.canShare}
       <form class="share-invite" onsubmit={invite}>
-        <input class="input" aria-label="Email addresses to share with" placeholder="sam@example.com" bind:value={emails} />
-        <Select value={role} options={ROLES} onchange={(r) => (role = r)} label="Their access" boxed />
-        <button class="btn primary small" type="submit" disabled={!emails.trim()}>Invite</button>
+        <input class="input" aria-label={t("Email addresses to share with")} placeholder="sam@example.com" bind:value={emails} />
+        <Select value={role} options={ROLES} onchange={(r) => (role = r)} label={t("Their access")} boxed />
+        <button class="btn primary small" type="submit" disabled={!emails.trim()}>{t("Invite")}</button>
       </form>
       {#if !access.guestsAllowed}
-        <p class="share-note">This workspace doesn't allow guests: only its members can be added.</p>
+        <p class="share-note">{t("This workspace doesn't allow guests: only its members can be added.")}</p>
       {/if}
       {#each sent.filter((s) => s.link && !s.sent) as s (s.email)}
         <div class="share-link">
-          <input class="input share-url" readonly value={s.link} aria-label="Link for {s.email}" onfocus={(e) => e.currentTarget.select()} />
-          <button class="btn small" onclick={() => copy(s.link!)}>{copied === s.link ? "Copied" : "Copy"}</button>
+          <input class="input share-url" readonly value={s.link} aria-label={t("Link for {email}", { email: s.email })} onfocus={(e) => e.currentTarget.select()} />
+          <button class="btn small" onclick={() => copy(s.link!)}>{copied === s.link ? t("Copied") : t("Copy")}</button>
         </div>
-        <p class="share-note">Send {s.email} this link. It works once, for that address, for 7 days.</p>
+        <p class="share-note">{t("Send {email} this link. It works once, for that address, for 7 days.", { email: s.email })}</p>
       {/each}
     {/if}
 
     <div class="share-row">
       <span class="share-globe" class:on={access.everyone !== null} aria-hidden="true"><Icon name="users" size={18} /></span>
       <div class="share-row-text">
-        <span class="share-label">Everyone in {workspace}</span>
-        <span class="share-desc">{access.everyone === null ? "Only the people listed below have it." : "Every member has it."}</span>
+        <span class="share-label">{t("Everyone in {workspace}", { workspace })}</span>
+        <span class="share-desc">{access.everyone === null ? t("Only the people listed below have it.") : t("Every member has it.")}</span>
       </div>
       {#if access.canShare}
         <Select
           value={access.everyone ?? "none"}
           options={[
-            { value: "editor", label: "Can edit" },
-            { value: "viewer", label: "Can view" },
-            { value: "none", label: "No access" },
+            { value: "editor", label: t("Can edit") },
+            { value: "viewer", label: t("Can view") },
+            { value: "none", label: t("No access") },
           ]}
           onchange={everyone}
-          label="Everyone in {workspace}"
+          label={t("Everyone in {workspace}", { workspace })}
         />
       {/if}
     </div>
@@ -173,12 +174,12 @@
       <div class="share-row share-person">
         <span class="member-avatar" aria-hidden="true">{(p.name[0] ?? "?").toUpperCase()}</span>
         <div class="share-row-text">
-          <span class="share-label">{p.name}{p.you ? " (you)" : ""}{p.guest ? " · Guest" : ""}</span>
+          <span class="share-label">{p.you ? t("{name} (you)", { name: p.name }) : p.name}{p.guest ? ` · ${t("Guest")}` : ""}</span>
           <span class="share-desc">{p.email}</span>
         </div>
         {#if access.canShare && !p.you}
-          <Select value={p.role} options={ROLES} onchange={(r) => setRole(p, r)} label="Access of {p.name}" />
-          <button class="icon-btn" aria-label="Remove {p.name}" title="Remove" onclick={() => remove(p)}><Icon name="user-x" size={16} /></button>
+          <Select value={p.role} options={ROLES} onchange={(r) => setRole(p, r)} label={t("Access of {name}", { name: p.name })} />
+          <button class="icon-btn" aria-label={t("Remove {name}", { name: p.name })} title={t("Remove")} onclick={() => remove(p)}><Icon name="user-x" size={16} /></button>
         {:else}
           <span class="share-desc">{ROLES.find((r) => r.value === p.role)?.label}</span>
         {/if}
@@ -186,12 +187,12 @@
     {/each}
     <p class="share-note">
       {#if access.private}
-        Only you can see “{title || "Untitled"}”.
+        {t("Only you can see “{title}”.", { title: title || t("Untitled") })}
       {:else}
-        Pages inside it go with it. Someone removed loses it on their devices the next time they connect.
+        {t("Pages inside it go with it. Someone removed loses it on their devices the next time they connect.")}
       {/if}
     </p>
   {:else if !problem}
-    <p class="share-note">Loading…</p>
+    <p class="share-note">{t("Loading…")}</p>
   {/if}
 </div>

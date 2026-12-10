@@ -20,6 +20,7 @@ import type { EditorView } from "prosemirror-view";
 import type { CoreClient } from "../core/client";
 import type { PageId, PageInfo } from "../core/types";
 import { addDays, dayTitle, today } from "../journal/dates";
+import { t } from "../lib/i18n/i18n";
 import { iconSvg } from "../lib/icons/icons";
 import { placeByLine, visibleBottom } from "../lib/ui/floating";
 import { attrsOf } from "./convert";
@@ -93,10 +94,11 @@ function rank(title: string, q: string): number | null {
   return null;
 }
 
-const DATES: [string, number][] = [
-  ["Today", 0],
-  ["Tomorrow", 1],
-  ["Yesterday", -1],
+/** Dates a mention offers, in English and in the app's language: made when shown, once the language is in. */
+const dates = (): [string, string, number][] => [
+  ["Today", t("Today"), 0],
+  ["Tomorrow", t("Tomorrow"), 1],
+  ["Yesterday", t("Yesterday"), -1],
 ];
 
 /** The list for a query. */
@@ -120,10 +122,10 @@ export function items(s: Pick<PickState, "query" | "mode" | "trigger">, people: 
     .slice(0, 8);
   for (const { p } of pages) out.push({ kind: "page", label: nameOf(p.id), hint: pathOf(p.id).join(" / "), page: p.id });
   if (s.mode === "mention" && s.trigger === "@" && q.length >= 2) {
-    for (const [word, n] of DATES) {
-      if (word.toLowerCase().startsWith(q)) {
+    for (const [word, shown, n] of dates()) {
+      if (word.toLowerCase().startsWith(q) || shown.toLowerCase().startsWith(q)) {
         const day = addDays(today(), n);
-        out.push({ kind: "date", label: dayTitle(day), hint: word, day });
+        out.push({ kind: "date", label: dayTitle(day), hint: shown, day });
       }
     }
   }
@@ -200,7 +202,7 @@ class PickerView {
     this.dom = document.createElement("div");
     this.dom.className = "popover mention-menu";
     this.dom.setAttribute("role", "listbox");
-    this.dom.setAttribute("aria-label", "Mention");
+    this.dom.setAttribute("aria-label", t("Mention"));
     this.dom.hidden = true;
     this.dom.addEventListener("mousedown", (e) => e.preventDefault());
     this.dom.addEventListener("pointerdown", () => (this.pressed = true));
@@ -287,7 +289,7 @@ class PickerView {
     let section = "";
     this.rows = [];
     this.list.forEach((item, i) => {
-      const name = item.kind === "person" ? "People" : item.kind === "date" ? "Date" : s.mode === "database" ? "Databases" : "Pages";
+      const name = item.kind === "person" ? t("People") : item.kind === "date" ? t("Date") : s.mode === "database" ? t("Databases") : t("Pages");
       if (name !== section) {
         section = name;
         const head = document.createElement("div");
@@ -320,7 +322,7 @@ class PickerView {
       const none = document.createElement("div");
       none.className = "mention-empty";
       none.textContent =
-        s.mode === "database" ? "No database has that name." : s.trigger === "@" ? "No page or person has that name." : "No page has that name.";
+        s.mode === "database" ? t("No database has that name.") : s.trigger === "@" ? t("No page or person has that name.") : t("No page has that name.");
       parts.push(none);
     }
     this.dom.replaceChildren(...parts);

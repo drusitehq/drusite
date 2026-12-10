@@ -7,6 +7,8 @@
 // the same words when something's wrong.
 
 import type { NativeRecorder, NativeStatus } from "../../core/client";
+import { clockAt } from "../../core/time";
+import { t } from "../i18n/i18n";
 
 /** A finished recording: bytes from the browser, or a file the app's recorder wrote. */
 export type Recording = { mime: string; name: string; seconds: number } & ({ bytes: Blob } | { path: string; id: string });
@@ -32,11 +34,9 @@ export interface MeetingRecorder {
   discard(): void;
 }
 
-/** `meeting-2026-11-28-14-05.ext`, from when it started, in local time. */
+/** `meeting-2026-11-28-14-05.ext`, from when it started, on the app's clock (core/time). */
 export function recordingName(started: Date, extension: string): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const d = started;
-  return `meeting-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}-${pad(d.getMinutes())}.${extension}`;
+  return `meeting-${clockAt(started).replace(/[T:]/g, "-")}.${extension}`;
 }
 
 const QUIET = 0.06;
@@ -48,20 +48,20 @@ export function micProblem(e: unknown): string {
   if (name === "NotAllowedError" || name === "SecurityError") {
     const ua = navigator.userAgent;
     const where = /iPhone|iPad/.test(ua)
-      ? "Settings › Drusite › Microphone"
+      ? t("Settings › Drusite › Microphone")
       : /Android/.test(ua)
-        ? "Settings › Apps › Drusite › Permissions › Microphone"
+        ? t("Settings › Apps › Drusite › Permissions › Microphone")
         : /Macintosh/.test(ua) && !("chrome" in window)
-          ? "System Settings › Privacy & Security › Microphone"
+          ? t("System Settings › Privacy & Security › Microphone")
           : /Windows/.test(ua)
-            ? "Settings › Privacy & security › Microphone, and turn on “Let desktop apps access your microphone”"
-            : "your browser's settings for this site";
-    return `Drusite can't use the microphone. Allow it in ${where}.`;
+            ? t("Settings › Privacy & security › Microphone, and turn on “Let desktop apps access your microphone”")
+            : t("your browser's settings for this site");
+    return t("Drusite can't use the microphone. Allow it in {where}.", { where });
   }
-  if (name === "NotFoundError" || name === "OverconstrainedError") return "No microphone was found. Plug one in, or choose another in your system's sound settings.";
-  if (name === "NotReadableError") return "The microphone is busy: another app may be using it.";
-  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") return "This browser can't record. Upload a recording instead.";
-  return `The microphone couldn't start: ${(e as Error).message ?? String(e)}`;
+  if (name === "NotFoundError" || name === "OverconstrainedError") return t("No microphone was found. Plug one in, or choose another in your system's sound settings.");
+  if (name === "NotReadableError") return t("The microphone is busy: another app may be using it.");
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") return t("This browser can't record. Upload a recording instead.");
+  return t("The microphone couldn't start: {message}", { message: (e as Error).message ?? String(e) });
 }
 
 /** The kinds of recording a browser makes, best first: small, and readable by the server. */
@@ -151,7 +151,7 @@ export class BrowserRecorder implements MeetingRecorder {
   }
 
   device(): string {
-    return this.stream?.getAudioTracks()[0]?.label || "the microphone";
+    return this.stream?.getAudioTracks()[0]?.label || t("the microphone");
   }
 
   /** Stops, and gives the recording. */
@@ -192,7 +192,7 @@ export class BrowserRecorder implements MeetingRecorder {
 export class NativeMeetingRecorder implements MeetingRecorder {
   private last: NativeStatus = { recording: true, seconds: 0, level: 0, paused: false };
   private lastAt = Date.now();
-  private name = "the microphone";
+  private name = t("the microphone");
   private quietSince: number | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private started = new Date();
@@ -305,7 +305,7 @@ export function base64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ""));
-    reader.onerror = () => reject(reader.error ?? new Error("the file couldn't be read"));
+    reader.onerror = () => reject(reader.error ?? new Error(t("the file couldn't be read")));
     reader.readAsDataURL(blob);
   });
 }

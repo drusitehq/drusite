@@ -3,7 +3,9 @@
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../core/client";
+  import { formatDate } from "../core/time";
   import type { PageId, TrashItem } from "../core/types";
+  import { plural, t } from "./i18n/i18n";
   import Icon from "./ui/Icon.svelte";
   import Modal from "./ui/Modal.svelte";
 
@@ -31,7 +33,7 @@
   });
 
   const days = (ms: number) => Math.max(0, Math.ceil((ms - Date.now()) / 86_400_000));
-  const when = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  const when = (ms: number) => formatDate(ms, { day: "numeric", month: "short" });
 
   async function run(f: () => Promise<void>) {
     try {
@@ -47,13 +49,13 @@
   }
 </script>
 
-<Modal title="Trash" {onclose}>
+<Modal title={t("Trash")} {onclose}>
   <div class="modal-body">
-    <p class="hint">Deleted pages stay here for 30 days, then they're deleted for good.</p>
+    <p class="hint">{t("Deleted pages stay here for 30 days, then they're deleted for good.")}</p>
     {#if items.length === 0}
       <div class="empty">
         <Icon name="trash-2" size={28} />
-        <span>The trash is empty.</span>
+        <span>{t("The trash is empty.")}</span>
       </div>
     {:else}
       <ul class="list trash-list">
@@ -61,20 +63,20 @@
           <li class="list-row trash-item">
             <Icon name="file-text" class="list-row-icon" />
             <div class="list-row-text trash-title">
-              <span>{item.title || "Untitled"}</span>
+              <span>{item.title || t("Untitled")}</span>
               <small>
-                Deleted {when(item.trashedAt)}{item.subpages > 0
-                  ? ` with ${item.subpages} ${item.subpages === 1 ? "subpage" : "subpages"}`
-                  : ""} · {days(item.deletedAt)} days left
+                {item.subpages > 0
+                  ? plural(item.subpages, "Deleted {date} with {n} subpage", "Deleted {date} with {n} subpages", { date: when(item.trashedAt) })
+                  : t("Deleted {date}", { date: when(item.trashedAt) })} · {plural(days(item.deletedAt), "{n} day left", "{n} days left")}
               </small>
             </div>
-            <button class="icon-btn" aria-label="Restore" title="Restore" onclick={() => restore(item.id)}>
+            <button class="icon-btn" aria-label={t("Restore")} title={t("Restore")} onclick={() => restore(item.id)}>
               <Icon name="rotate-ccw" />
             </button>
             <button
               class="icon-btn danger-hover"
-              aria-label="Delete {item.title || 'Untitled'} forever"
-              title="Delete forever"
+              aria-label={t("Delete {title} forever", { title: item.title || t("Untitled") })}
+              title={t("Delete forever")}
               onclick={() => run(() => client.deleteForever(item.id))}><Icon name="trash-2" /></button
             >
           </li>
@@ -86,20 +88,20 @@
     <div class="modal-foot">
       {#if emptying}
         <p class="modal-foot-text">
-          Delete {items.length === 1 ? "this page" : `all ${items.length} pages`} for good? This can't be undone.
+          {plural(items.length, "Delete this page for good? This can't be undone.", "Delete all {n} pages for good? This can't be undone.")}
         </p>
-        <button class="btn ghost" onclick={() => (emptying = false)}>Cancel</button>
+        <button class="btn ghost" onclick={() => (emptying = false)}>{t("Cancel")}</button>
         <button
           class="btn danger solid"
           onclick={() =>
             run(async () => {
               await client.emptyTrash();
               emptying = false;
-            })}>Yes, empty the trash</button
+            })}>{t("Yes, empty the trash")}</button
         >
       {:else}
-        <span class="modal-foot-text hint">{items.length} {items.length === 1 ? "page" : "pages"}</span>
-        <button class="btn danger" onclick={() => (emptying = true)}>Empty trash</button>
+        <span class="modal-foot-text hint">{plural(items.length, "{n} page", "{n} pages")}</span>
+        <button class="btn danger" onclick={() => (emptying = true)}>{t("Empty trash")}</button>
       {/if}
     </div>
   {/if}

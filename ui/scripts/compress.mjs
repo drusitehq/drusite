@@ -37,14 +37,21 @@ const BUDGET = {
    *  frame needs it from the first paint, so it loads with the app. Raised from 226 000 for
    *  requests from new devices and meeting reminders (1.7.0): the sidebar's row, Settings →
    *  Notifications' entry, the shell's interface and four icons, about 0.2 kB; the rest loads once
-   *  signed in (notify). */
-  js: 227_000,
+   *  signed in (notify). Raised from 227 000 for 1.8's page tools, about 7.3 kB: Lock page and
+   *  Expand in sidebar (switch rows in menus), the structured property form and its type list
+   *  (lib/database/PropertyForm, PropertyHead, lib/ui/PickList), the date editor's end time
+   *  (lib/database/dates.ts), the people picker's list of who has access (lib/database/people.ts)
+   *  and the time zone (core/time.ts, used wherever a time shows); and for translations, about
+   *  5.4 kB: the language machinery (lib/i18n) and every text going through `t`. A language's
+   *  words are a chunk of their own (`language`, below), fetched only for that language. */
+  js: 241_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
   security: 14_000,
-  /** Settings → Agents → Tokens (lib/security/AgentTokens.svelte), loaded only when Agents opens. */
-  agents: 4_000,
+  /** Settings → Agents → Tokens (lib/security/AgentTokens.svelte), loaded only when Agents opens.
+   *  Raised from 4 000 for translations: its text going through `t`, about 0.35 kB. */
+  agents: 4_500,
   /** The icon and cover pickers with the emoji (lib/page/), and Settings → Icons, loaded when one opens. */
   pickers: 26_000,
   /** All upcoming events and Settings → Calendars (lib/calendar/), loaded when one opens. */
@@ -61,6 +68,9 @@ const BUDGET = {
   /** Code blocks' highlighting (editor/highlight.ts, highlight.js and its languages), loaded
    *  when a page first shows a code block. */
   highlight: 33_000,
+  /** One language's words (lib/i18n/locales/), fetched before the app draws, and only by someone
+   *  using that language: the largest one counts. */
+  language: 40_000,
 };
 
 /** The chunks that are the canvas's, by the module each is named after. */
@@ -97,7 +107,11 @@ const FONTS = /^Fonts-[\w-]+\.js$/;
 /** Code blocks' highlighting, a chunk of its own. */
 const HIGHLIGHT = /^highlight-[\w-]+\.js$/;
 
-const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0, meetings: 0, notify: 0, fonts: 0, highlight: 0 };
+/** A language's catalog: Vite names each chunk after its file, the language's code (`ko`, `pt-BR`). */
+const codes = readdirSync(new URL("../src/lib/i18n/locales/", import.meta.url)).map((f) => f.replace(/\.json$/, ""));
+const LANGUAGE = new RegExp(`^(${codes.join("|")})-[\\w-]+\\.js$`);
+
+const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0, meetings: 0, notify: 0, fonts: 0, highlight: 0, language: 0 };
 for (const path of files(root)) {
   if (/\.(br|gz)$/.test(path)) continue;
   if (!/\.(js|css|wasm|html|svg|json)$/.test(path)) continue;
@@ -115,6 +129,7 @@ for (const path of files(root)) {
   else if (NOTIFY.test(path.split("/").pop())) sizes.notify += br.length;
   else if (FONTS.test(path.split("/").pop())) sizes.fonts += br.length;
   else if (HIGHLIGHT.test(path.split("/").pop())) sizes.highlight += br.length;
+  else if (LANGUAGE.test(path.split("/").pop())) sizes.language = Math.max(sizes.language, br.length);
   else if (path.endsWith(".js")) sizes.js += br.length;
 }
 

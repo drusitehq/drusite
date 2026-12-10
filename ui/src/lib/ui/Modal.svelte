@@ -13,6 +13,7 @@
 
   import { openLayer } from "../back";
   import { portal } from "./floating";
+  import { t } from "../i18n/i18n";
   import Icon from "./Icon.svelte";
 
   let {
@@ -105,7 +106,7 @@
         <div class="modal-head">
           <span class="sheet-grabber" aria-hidden="true"></span>
           <h2 id="{uid}-title" class="modal-title">{title}</h2>
-          <button class="icon-btn modal-close" aria-label="Close" onclick={onclose}><Icon name="x" size={18} /></button>
+          <button class="icon-btn modal-close" aria-label={t("Close")} onclick={onclose}><Icon name="x" size={18} /></button>
         </div>
       {/if}
       {@render children()}

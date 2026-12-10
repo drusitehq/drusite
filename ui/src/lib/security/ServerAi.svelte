@@ -10,6 +10,7 @@
 
   import type { CoreClient } from "../../core/client";
   import type { WorkspaceInfo } from "../../core/types";
+  import { t } from "../i18n/i18n";
   import Switch from "../ui/Switch.svelte";
 
   let { client, onerror }: { client: CoreClient; onerror: (e: unknown) => void } = $props();
@@ -56,15 +57,15 @@
   <div class="set-group" data-testid="server-ai">
     <div class="set-row">
       <div class="set-row-text">
-        <label class="set-label" for="server-ai">Let your server's AI read pages when asked</label>
+        <label class="set-label" for="server-ai">{t("Let your server's AI read pages when asked")}</label>
         <span class="set-desc">
           {#if here.serverAi}
-            Your server reads the pages it needs for Ask, search by meaning and meeting notes, when you use them. It keeps nothing
-            afterwards.
+            {t("Your server reads the pages it needs for Ask, search by meaning and meeting notes, when you use them.")}
+            {t("It keeps nothing afterwards.")}
           {:else}
-            This workspace is end-to-end encrypted, so Ask and search by meaning use the models on this device.
+            {t("This workspace is end-to-end encrypted, so Ask and search by meaning use the models on this device.")}
           {/if}
-          {#if here.role !== "owner"}Only its owners can change this.{/if}
+          {#if here.role !== "owner"}{t("Only its owners can change this.")}{/if}
         </span>
       </div>
       <Switch id="server-ai" checked={here.serverAi} disabled={busy || here.role !== "owner"} onchange={change} />
@@ -72,8 +73,11 @@
     {#if counting !== null}
       <div class="set-row">
         <div class="set-row-text">
-          <label class="set-label" for="count-views">Count page views</label>
-          <span class="set-desc">The server can't read this workspace, but it can see which pages are opened, and when. Off unless an owner turns it on.</span>
+          <label class="set-label" for="count-views">{t("Count page views")}</label>
+          <span class="set-desc">
+            {t("The server can't read this workspace, but it can see which pages are opened, and when.")}
+            {t("Off unless an owner turns it on.")}
+          </span>
         </div>
         <Switch id="count-views" checked={counting} disabled={busy || here.role !== "owner"} onchange={count} />
       </div>

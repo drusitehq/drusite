@@ -180,6 +180,9 @@ pub(crate) fn look_yaml(ws: &Workspace, page: PageId) -> String {
     if ws.is_template(page).unwrap_or(false) {
         out.push_str("drusite-template: true\n");
     }
+    if ws.locked(page).unwrap_or(false) {
+        out.push_str("drusite-locked: true\n");
+    }
     out
 }
 
@@ -264,6 +267,7 @@ impl<N: Notes> Tools<'_, N> {
         let mut at = self.locate(&a.page).await?;
         self.may_write(&at.info, Some(&at.node))?;
         let before = at.ws.version();
+        at.ws.may_rename(at.node.id, a.title.trim())?;
         at.ws.set_title(at.node.id, a.title.trim())?;
         self.commit_workspace(
             at.info.id,
@@ -593,6 +597,7 @@ impl<N: Notes> Tools<'_, N> {
         } else {
             let value = a.value.as_deref().map(typed_value);
             at.ws.set_property(id, name, value.as_ref())?;
+            at.ws.keep_entry_title(id)?;
         }
         let what = if a.value.is_some() { "Set" } else { "Cleared" };
         self.commit_workspace(

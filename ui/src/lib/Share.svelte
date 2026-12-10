@@ -10,7 +10,9 @@
   import { onMount, tick } from "svelte";
 
   import type { CoreClient } from "../core/client";
+  import { dayAt, instantAt } from "../core/time";
   import type { PageId, ShareChange, ShareInfo } from "../core/types";
+  import { t } from "./i18n/i18n";
   import Icon from "./ui/Icon.svelte";
   import Modal from "./ui/Modal.svelte";
   import Switch from "./ui/Switch.svelte";
@@ -24,7 +26,7 @@
     anchor = null,
     phone = false,
     invite = false,
-    workspace = "this workspace",
+    workspace = t("this workspace"),
     onclose,
   }: {
     client: CoreClient;
@@ -134,17 +136,13 @@
     }
   }
 
-  /** The end of the chosen day, on this device, as the server takes it. */
+  /** The end of the chosen day, in the app's time zone (core/time), as the server takes it. */
   function endOfDay(date: string): number {
     const [y, m, d] = date.split("-").map(Number);
-    return new Date(y!, m! - 1, d!, 23, 59, 59).getTime();
+    return instantAt(y!, m!, d!, 23, 59, 59);
   }
 
-  function dateInput(ms: number): string {
-    const d = new Date(ms);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  }
+  const dateInput = (ms: number): string => dayAt(ms);
 
   const tomorrow = () => dateInput(Date.now() + 24 * 60 * 60 * 1000);
 
@@ -172,7 +170,7 @@
   async function savePassword(e: SubmitEvent) {
     e.preventDefault();
     if (password.length < MIN_PASSWORD) {
-      problem = `A password needs at least ${MIN_PASSWORD} characters.`;
+      problem = t("A password needs at least {n} characters.", { n: MIN_PASSWORD });
       return;
     }
     await change({ ...empty, password: { type: "set", password } });
@@ -195,61 +193,65 @@
     <div class="share-row share-main">
       <span class="share-globe" class:on={share?.published} aria-hidden="true"><Icon name="globe" size={18} /></span>
       <div class="share-row-text">
-        <label class="share-label" for="{uid}-publish">Publish to web</label>
+        <label class="share-label" for="{uid}-publish">{t("Publish to web")}</label>
         <span class="share-desc">
-          {#if share?.published}Anyone with the link can read “{title || "Untitled"}”.{:else}Share a read-only link anyone can open.{/if}
+          {#if share?.published}{t("Anyone with the link can read “{title}”.", { title: title || t("Untitled") })}{:else}{t(
+            "Share a read-only link anyone can open.",
+          )}{/if}
         </span>
       </div>
-      <Switch id="{uid}-publish" checked={!!share?.published} disabled={!can} onchange={toggle} label="Publish to web" />
+      <Switch id="{uid}-publish" checked={!!share?.published} disabled={!can} onchange={toggle} label={t("Publish to web")} />
     </div>
 
     {#if problem}
       <p class="share-problem" role="status"><Icon name="info" size={14} />{problem}</p>
     {:else if share && !share.canPublish && share.available}
-      <p class="share-note">Only the workspace's editors and owners can publish pages.</p>
+      <p class="share-note">{t("Only the workspace's editors and owners can publish pages.")}</p>
     {/if}
     {#if encrypted && share?.canPublish}
       <p class="share-note">
-        <Icon name="lock" size={14} />Publishing gives the server a readable copy of what the link shows. Unpublishing deletes it.
+        <Icon name="lock" size={14} />{t("Publishing gives the server a readable copy of what the link shows. Unpublishing deletes it.")}
       </p>
     {/if}
 
     {#if share?.published && share.url}
       {#if share.expired}
-        <p class="share-problem" role="status"><Icon name="circle-alert" size={14} />This link has expired. Change the date or turn expiry off to bring it back.</p>
+        <p class="share-problem" role="status"><Icon name="circle-alert" size={14} />{t("This link has expired. Change the date or turn expiry off to bring it back.")}</p>
       {/if}
       <div class="share-link">
-        <input id="{uid}-url" class="input share-url" readonly value={share.url} aria-label="Public link" onfocus={(e) => e.currentTarget.select()} />
+        <input id="{uid}-url" class="input share-url" readonly value={share.url} aria-label={t("Public link")} onfocus={(e) => e.currentTarget.select()} />
         <button class="btn primary small share-copy" onclick={copy}>
-          <Icon name={copied ? "check" : "copy"} size={14} />{copied ? "Copied" : "Copy link"}
+          <Icon name={copied ? "check" : "copy"} size={14} />{copied ? t("Copied") : t("Copy link")}
         </button>
       </div>
 
-      <div class="share-options" role="group" aria-label="Options">
+      <div class="share-options" role="group" aria-label={t("Options")}>
         <div class="share-row">
           <div class="share-row-text">
-            <label class="share-label" for="{uid}-subpages">Include subpages</label>
-            <span class="share-desc">The pages inside are published too, as a small site.</span>
+            <label class="share-label" for="{uid}-subpages">{t("Include subpages")}</label>
+            <span class="share-desc">{t("The pages inside are published too, as a small site.")}</span>
           </div>
           <Switch id="{uid}-subpages" checked={share.includeSubpages} disabled={!can} onchange={(v) => change({ ...empty, includeSubpages: v })} />
         </div>
         <div class="share-row">
           <div class="share-row-text">
-            <label class="share-label" for="{uid}-index">Search engines</label>
-            <span class="share-desc">Let search engines index it{share.hasPassword ? " (not while it has a password)" : ""}.</span>
+            <label class="share-label" for="{uid}-index">{t("Search engines")}</label>
+            <span class="share-desc"
+              >{share.hasPassword ? t("Let search engines index it (not while it has a password).") : t("Let search engines index it.")}</span
+            >
           </div>
           <Switch id="{uid}-index" checked={share.allowIndexing} disabled={!can} onchange={(v) => change({ ...empty, allowIndexing: v })} />
         </div>
         <div class="share-row">
           <div class="share-row-text">
-            <label class="share-label" for="{uid}-expiry">Link expires</label>
-            <span class="share-desc">The link stops working after a day you pick.</span>
+            <label class="share-label" for="{uid}-expiry">{t("Link expires")}</label>
+            <span class="share-desc">{t("The link stops working after a day you pick.")}</span>
           </div>
           <Switch id="{uid}-expiry" checked={share.expiresAt !== null} disabled={!can} onchange={setExpiry} />
         </div>
         {#if share.expiresAt !== null}
           <div class="share-sub">
-            <label class="share-sub-label" for="{uid}-date">Last day</label>
+            <label class="share-sub-label" for="{uid}-date">{t("Last day")}</label>
             <input
               id="{uid}-date"
               class="input share-date"
@@ -263,8 +265,8 @@
         {/if}
         <div class="share-row">
           <div class="share-row-text">
-            <label class="share-label" for="{uid}-pw">Password</label>
-            <span class="share-desc">Readers need a password to open it.</span>
+            <label class="share-label" for="{uid}-pw">{t("Password")}</label>
+            <span class="share-desc">{t("Readers need a password to open it.")}</span>
           </div>
           <Switch id="{uid}-pw" checked={share.hasPassword || settingPassword} disabled={!can} onchange={setPasswordSwitch} />
         </div>
@@ -277,14 +279,14 @@
                 type="password"
                 autocomplete="new-password"
                 maxlength={256}
-                placeholder={share.hasPassword ? "New password" : "Password"}
-                aria-label="Password"
+                placeholder={share.hasPassword ? t("New password") : t("Password")}
+                aria-label={t("Password")}
                 bind:value={password}
               />
-              <button class="btn small" type="submit" disabled={busy}>Save</button>
+              <button class="btn small" type="submit" disabled={busy}>{t("Save")}</button>
             {:else}
-              <span class="share-desc share-lock"><Icon name="lock" size={14} />Password set</span>
-              <button class="btn small ghost" type="button" onclick={() => setPasswordSwitch(true)}>Change</button>
+              <span class="share-desc share-lock"><Icon name="lock" size={14} />{t("Password set")}</span>
+              <button class="btn small ghost" type="button" onclick={() => setPasswordSwitch(true)}>{t("Change")}</button>
             {/if}
           </form>
         {/if}
@@ -293,12 +295,12 @@
       {#if can}
         <div class="share-foot">
           {#if confirmNewLink}
-            <span class="share-desc">The current link will stop working.</span>
-            <button class="btn small ghost" onclick={() => (confirmNewLink = false)}>Cancel</button>
-            <button class="btn small" onclick={newLink}>Make a new link</button>
+            <span class="share-desc">{t("The current link will stop working.")}</span>
+            <button class="btn small ghost" onclick={() => (confirmNewLink = false)}>{t("Cancel")}</button>
+            <button class="btn small" onclick={newLink}>{t("Make a new link")}</button>
           {:else}
-            <button class="btn small ghost" onclick={() => (confirmNewLink = true)}><Icon name="refresh-cw" size={14} />New link</button>
-            <button class="btn small ghost danger" onclick={() => toggle(false)}>Unpublish</button>
+            <button class="btn small ghost" onclick={() => (confirmNewLink = true)}><Icon name="refresh-cw" size={14} />{t("New link")}</button>
+            <button class="btn small ghost danger" onclick={() => toggle(false)}>{t("Unpublish")}</button>
           {/if}
         </div>
       {/if}
@@ -308,9 +310,9 @@
 
 {#snippet tabs()}
   {#if invite}
-    <div class="share-tabs" role="tablist" aria-label="Share">
-      <button role="tab" class="share-tab" aria-selected={tab === "invite"} onclick={() => (tab = "invite")}>Invite</button>
-      <button role="tab" class="share-tab" aria-selected={tab === "publish"} onclick={() => (tab = "publish")}>Publish</button>
+    <div class="share-tabs" role="tablist" aria-label={t("Share")}>
+      <button role="tab" class="share-tab" aria-selected={tab === "invite"} onclick={() => (tab = "invite")}>{t("Invite")}</button>
+      <button role="tab" class="share-tab" aria-selected={tab === "publish"} onclick={() => (tab = "publish")}>{t("Publish")}</button>
     </div>
   {/if}
   {#if tab === "invite" && invite}
@@ -321,7 +323,7 @@
 {/snippet}
 
 {#if phone}
-  <Modal title="Share" onclose={onclose} phone="sheet" size="sm" class="share-sheet">
+  <Modal title={t("Share")} onclose={onclose} phone="sheet" size="sm" class="share-sheet">
     {@render tabs()}
   </Modal>
 {:else}
@@ -333,7 +335,7 @@
       bind:this={pop}
       class="popover share-popover"
       role="dialog"
-      aria-label="Share"
+      aria-label={t("Share")}
       tabindex="-1"
       style:top="{place.top}px"
       style:left="{place.left}px"
@@ -344,7 +346,7 @@
         }
       }}
     >
-      <div class="share-head">Share</div>
+      <div class="share-head">{t("Share")}</div>
       {@render tabs()}
     </div>
   </div>

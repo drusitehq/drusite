@@ -10,8 +10,10 @@
 // the core by its path. In the browser, the browser records, and the bytes go over as base64.
 
 import type { CoreClient } from "../../core/client";
+import { clockAt, formatDate, formatTime } from "../../core/time";
 import type { PageId } from "../../core/types";
 import { type Catalog, defaultRef, findModel, forUse } from "../ai/catalog";
+import { t } from "../i18n/i18n";
 import { base64, BrowserRecorder, type MeetingRecorder, NativeMeetingRecorder, type Recording } from "./recorder";
 
 export interface Choice {
@@ -121,13 +123,14 @@ export function savedChoice(catalog: Catalog): Choice {
 
 let timer: ReturnType<typeof setInterval> | null = null;
 
-/** `Meeting, 7 Dec 2026, 14:05` and its local `YYYY-MM-DDTHH:MM`, for a meeting made now. */
+/**
+ * `Meeting, 7 Dec 2026, 14:05` and its `YYYY-MM-DDTHH:MM`, for a meeting made now (or that
+ * started then), on the app's clock (core/time).
+ */
 export function meetingTitle(now = new Date()): { title: string; at: string } {
-  const date = now.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-  const time = now.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const at = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  return { title: `Meeting, ${date}, ${time}`, at };
+  const date = formatDate(now, { day: "numeric", month: "short", year: "numeric" });
+  const time = formatTime(now, { hour: "2-digit", minute: "2-digit" });
+  return { title: `Meeting, ${date}, ${time}`, at: clockAt(now) };
 }
 
 /**
@@ -143,7 +146,7 @@ export async function startRecording(
   choice: Choice,
   computerSound = false,
 ): Promise<PageId> {
-  if (session.recorder) throw new Error("A meeting is already being recorded. Stop it first.");
+  if (session.recorder) throw new Error(t("A meeting is already being recorded. Stop it first."));
   const native = client.recorder;
   let recorder: MeetingRecorder;
   const known = typeof target === "function" ? null : target;
@@ -223,7 +226,7 @@ export async function process(client: CoreClient, page: PageId, file: Recording 
       !(file instanceof File) && "path" in file
         ? await client.attachMeetingRecording(page, file.path, name, mime)
         : await client.attachMeetingAudio(page, name, mime, await base64(file instanceof File ? file : file.bytes));
-    if (kind.type !== "attachment") throw new Error("The recording couldn't be saved.");
+    if (kind.type !== "attachment") throw new Error(t("The recording couldn't be saved."));
     await transcribe(client, page, { blob: kind.blob, name: kind.name, mime: kind.mime }, choice);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
@@ -264,7 +267,19 @@ export async function transcribe(
 }
 
 /** Starts writing a meeting's summary from its transcript and notes, in place of the Summary
- *  tab's. A page on its way to the server is waited for. */
-export async function summarize(client: CoreClient, page: PageId, summaries: string): Promise<void> {
-  await untilSynced(summaries.startsWith("device:"), () => client.summarizeMeeting(page, summaries));
+ *  tab's. A page on its way to the server is waited for. The meeting says Summarizing… at once,
+ *  as Uploading does for a transcript: the server's own word only arrives as it syncs back (in an
+ *  end-to-end encrypted workspace, when the app next asks, every half minute), and until then
+ *  the bar would offer Summarize again, each press starting it over. `was` is what the meeting
+ *  said before, put back if it can't start. */
+export async function summarize(client: CoreClient, page: PageId, summaries: string, was: string | null): Promise<void> {
+  // A model on this device says so itself, at once, and puts back what was there if stopped.
+  const here = summaries.startsWith("device:");
+  if (!here) await client.setMeetingStatus(page, "Summarizing…");
+  try {
+    await untilSynced(here, () => client.summarizeMeeting(page, summaries));
+  } catch (e) {
+    if (!here) await client.setMeetingStatus(page, was).catch(() => {});
+    throw e;
+  }
 }

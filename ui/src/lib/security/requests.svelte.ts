@@ -15,6 +15,8 @@
 
 import type { CoreClient, NativeShell } from "../../core/client";
 import { reportError } from "../../core/errors";
+import { formatTime } from "../../core/time";
+import { locale, t } from "../i18n/i18n";
 import * as flow from "./flow";
 
 type Outcome = { kind: "approved" | "rejected" | "cancelled" | "expired" | "mismatch"; name: string | null };
@@ -40,20 +42,21 @@ function save(key: string, ids: string[]): void {
 
 /** "Mac", "Pixel 9 (Android)": a request's device as the person knows it. */
 export function deviceLabel(r: flow.Approval): string {
-  const name = r.deviceName || "A device";
+  const name = r.deviceName || t("A device");
   const platform = flow.platformName(r.platform);
-  return platform && !name.toLowerCase().includes(platform.toLowerCase()) ? `${name} (${platform})` : name;
+  return platform && !name.toLowerCase().includes(platform.toLowerCase()) ? t("{device} ({platform})", { device: name, platform }) : name;
 }
 
 /** "just now", "3 minutes ago". */
 export function ago(iso: string, now = Date.now()): string {
   const minutes = Math.round((now - new Date(iso).getTime()) / 60_000);
-  if (minutes < 1) return "just now";
-  return new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(-minutes, "minute");
+  if (minutes < 1) return t("just now");
+  return new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(-minutes, "minute");
 }
 
+/** "3:45 PM", on the app's clock (core/time). */
 export function clock(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return formatTime(iso, { hour: "numeric", minute: "2-digit" });
 }
 
 class Requests {
@@ -209,8 +212,8 @@ class Requests {
           ?.notify({
             id: `approval:${r.id}`,
             kind: "approval",
-            title: "A new device wants your keys",
-            body: `${deviceLabel(r)} asked at ${clock(r.createdAt)}. Approve it or reject it in Drusite.`,
+            title: t("A new device wants your keys"),
+            body: t("{device} asked at {time}. Approve it or reject it in Drusite.", { device: deviceLabel(r), time: clock(r.createdAt) }),
             data: "",
           })
           .catch(() => {});
@@ -254,7 +257,7 @@ class Requests {
     } else if (r.state === "denied" && r.reason === "restart") {
       // Another device is checking it instead: this one's code was out, so it asks again.
       // (The ended request names the device that was checking it, not the one taking over.)
-      this.note = "Another device is checking it now, so this one asked again: compare the new code.";
+      this.note = t("Another device is checking it now, so this one asked again: compare the new code.");
       this.myCode = null;
       this.codeFor = null;
       this.mine = await flow.askForKeys(client, this.platform);

@@ -10,6 +10,7 @@ import type { EditorView, NodeView } from "prosemirror-view";
 
 import { CoreError, type CoreClient } from "../core/client";
 import type { BlockKind } from "../core/types";
+import { locale, t } from "../lib/i18n/i18n";
 import { iconSvg } from "../lib/icons/icons";
 import { attrsOf } from "./convert";
 import { blockType } from "./schema";
@@ -72,9 +73,10 @@ async function load(blob: string, mime: string): Promise<string> {
 }
 
 export function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  const n = (x: number, digits: number) => x.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+  if (bytes < 1024) return t("{n} B", { n: n(bytes, 0) });
+  if (bytes < 1024 * 1024) return t("{n} KB", { n: n(bytes / 1024, 0) });
+  return t("{n} MB", { n: n(bytes / 1024 / 1024, 1) });
 }
 
 /** Keeps files on the device and puts an attachment block for each after `pos`'s block. */
@@ -138,7 +140,7 @@ function control(tag: string, className: string): HTMLElement {
 export function attachmentView(node: Node, setAttrs: (n: Node) => void, dom: HTMLElement, contentDOM: HTMLElement): NodeView {
   const shown = control("div", "attachment-file");
   contentDOM.classList.add("attachment-caption");
-  contentDOM.dataset.placeholder = "Add a caption";
+  contentDOM.dataset.placeholder = t("Add a caption");
   let current = "";
 
   const render = (kind: Attachment) => {

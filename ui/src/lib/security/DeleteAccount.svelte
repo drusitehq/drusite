@@ -7,6 +7,7 @@
   import { reportError } from "../../core/errors";
   import type { CoreClient } from "../../core/client";
   import type { WorkspaceInfo } from "../../core/types";
+  import { t } from "../i18n/i18n";
   import Modal from "../ui/Modal.svelte";
 
   let { client, email }: { client: CoreClient; email: string } = $props();
@@ -38,7 +39,7 @@
     }
   }
 
-  const named = (ids: string[]) => ids.map((id) => names.get(id) || "a workspace").join(", ");
+  const named = (ids: string[]) => ids.map((id) => names.get(id) || t("a workspace")).join(", ");
 
   async function go() {
     busy = true;
@@ -58,44 +59,51 @@
 
 <div class="set-row">
   <div class="set-row-text">
-    <span class="set-label">Delete account</span>
-    <span class="set-desc">Deletes your account on this server, your keys, and the workspaces only you are in.</span>
+    <span class="set-label">{t("Delete account")}</span>
+    <span class="set-desc">{t("Deletes your account on this server, your keys, and the workspaces only you are in.")}</span>
   </div>
-  <button class="btn danger" onclick={open} data-testid="delete-account">Delete account…</button>
+  <button class="btn danger" onclick={open} data-testid="delete-account">{t("Delete account…")}</button>
 </div>
 {#if problem && !plan}<p class="field-error" role="status">{problem}</p>{/if}
 
 {#if plan}
-  <Modal title="Delete your account?" size="sm" onclose={() => (plan = null)}>
+  <Modal title={t("Delete your account?")} size="sm" onclose={() => (plan = null)}>
     <div class="modal-body approval">
       {#if plan.lastOwner.length}
         <p class="set-desc">
-          You're the last owner of {named(plan.lastOwner)}, and other people are in it. Make someone else an owner (Workspace
-          settings → Members), or delete the workspace, first.
+          {t("You're the last owner of {workspaces}, and other people are in it.", { workspaces: named(plan.lastOwner) })}
+          {t("Make someone else an owner (Workspace settings → Members), or delete the workspace, first.")}
         </p>
-        <div class="button-row form-actions"><button class="btn" onclick={() => (plan = null)}>Close</button></div>
+        <div class="button-row form-actions"><button class="btn" onclick={() => (plan = null)}>{t("Close")}</button></div>
       {:else}
-        <p class="set-desc">This can't be undone.</p>
+        <p class="set-desc">{t("This can't be undone.")}</p>
         <ul class="set-desc">
-          {#if plan.deleted.length}<li>Deleted for good: {named(plan.deleted)}, with every page, file and version in it.</li>{/if}
+          {#if plan.deleted.length}<li>{t("Deleted for good: {workspaces}, with every page, file and version in it.", { workspaces: named(plan.deleted) })}</li>{/if}
           {#if plan.left.length}
             <li>
-              You leave {named(plan.left)}. What you wrote there stays with its other members. Encrypted ones get new keys, so
-              nothing written after can be read with yours.
+              {t("You leave {workspaces}.", { workspaces: named(plan.left) })}
+              {t("What you wrote there stays with its other members.")}
+              {t("Encrypted ones get new keys, so nothing written after can be read with yours.")}
             </li>
           {/if}
-          <li>Signed out everywhere, with your agents and their tokens. Your AI providers, Ask chats and keys are deleted.</li>
-          <li>Notes already on your devices stay there until you sign out or remove the app. Export anything you want first.</li>
+          <li>
+            {t("Signed out everywhere, with your agents and their tokens.")}
+            {t("Your AI providers, Ask chats and keys are deleted.")}
+          </li>
+          <li>
+            {t("Notes already on your devices stay there until you sign out or remove the app.")}
+            {t("Export anything you want first.")}
+          </li>
         </ul>
-        <label class="set-label" for="confirm-email">Type {email} to confirm</label>
+        <label class="set-label" for="confirm-email">{t("Type {email} to confirm", { email })}</label>
         <input id="confirm-email" class="input" type="email" autocomplete="off" bind:value={typed} />
         {#if problem}<p class="field-error" role="status">{problem}</p>{/if}
         <div class="button-row form-actions">
-          <button class="btn ghost" onclick={() => (plan = null)}>Cancel</button>
+          <button class="btn ghost" onclick={() => (plan = null)}>{t("Cancel")}</button>
           <button
             class="btn danger solid"
             disabled={busy || typed.trim().toLowerCase() !== email.toLowerCase()}
-            onclick={go}>Delete my account</button
+            onclick={go}>{t("Delete my account")}</button
           >
         </div>
       {/if}

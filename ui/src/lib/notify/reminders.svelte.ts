@@ -9,6 +9,7 @@
 
 import type { ShellReminder } from "../../core/client";
 import { type CalEvent, time } from "../calendar/feed.svelte";
+import { t } from "../i18n/i18n";
 
 const KEYS = { on: "drusite.notify.meetings", lead: "drusite.notify.lead" };
 
@@ -58,14 +59,14 @@ export function provider(url: string | null): "zoom" | "meet" | "teams" | "webex
 
 export const PROVIDER_NAMES = { zoom: "Zoom", meet: "Google Meet", teams: "Microsoft Teams", webex: "Webex", "": "" } as const;
 
-/** "10:00 – 10:30 AM · Zoom": the start's AM or PM left out when the end's is the same. */
+/** "10:00 → 10:30 AM · Zoom": the start's AM or PM left out when the end's is the same. */
 export function span(e: CalEvent): string {
   const p = PROVIDER_NAMES[provider(e.meetingUrl)];
   const start = time(e.start);
   const end = time(e.end);
-  const half = (t: string) => / ?([AP]M)$/i.exec(t)?.[1];
+  const half = (s: string) => / ?([AP]M)$/i.exec(s)?.[1];
   const from = half(start) && half(start) === half(end) ? start.replace(/ ?[AP]M$/i, "") : start;
-  return `${from} – ${end}${p ? ` · ${p}` : e.meetingUrl ? " · Video call" : ""}`;
+  return `${from} → ${end}${p ? ` · ${p}` : e.meetingUrl ? ` · ${t("Video call")}` : ""}`;
 }
 
 /** How many reminders a platform is given at once: iOS keeps at most 64 waiting. */
@@ -84,7 +85,7 @@ export function remindersFor(events: CalEvent[], prefs: { on: boolean; lead: num
       const start = new Date(e.start).getTime();
       return {
         id: e.id,
-        title: e.title || "Meeting",
+        title: e.title || t("Meeting"),
         body: span(e),
         at: Math.max(start - prefs.lead * 60_000, now),
         start,

@@ -17,6 +17,7 @@ import { Plugin, PluginKey, type EditorState, TextSelection } from "prosemirror-
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "prosemirror-view";
 
 import type { BlockKind } from "../core/types";
+import { t } from "../lib/i18n/i18n";
 import { type IconName, iconSvg } from "../lib/icons/icons";
 import { clampX, visibleBottom, visibleTop } from "../lib/ui/floating";
 import { hideHint, hint, showHint } from "../lib/ui/hint";
@@ -259,15 +260,15 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
   bar.className = "code-toolbar";
   bar.contentEditable = "false";
   bar.setAttribute("role", "toolbar");
-  bar.setAttribute("aria-label", "Code block");
+  bar.setAttribute("aria-label", t("Code block"));
   const lang = document.createElement("button");
   lang.type = "button";
   lang.className = "code-lang";
   lang.tabIndex = -1;
   lang.setAttribute("aria-haspopup", "listbox");
-  const copy = button("copy", "Copy code");
-  const wrap = button("wrap-text", "Wrap lines");
-  const more = button("ellipsis", "More actions");
+  const copy = button("copy", t("Copy code"));
+  const wrap = button("wrap-text", t("Wrap lines"));
+  const more = button("ellipsis", t("More actions"));
   more.setAttribute("aria-haspopup", "menu");
   // On a pipe table kept as code (language `table`, as older versions imported one).
   const toTable = document.createElement("button");
@@ -275,7 +276,7 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
   toTable.className = "code-to-table";
   toTable.tabIndex = -1;
   toTable.innerHTML = iconSvg("grid-3x3", 14);
-  toTable.append("Turn into table");
+  toTable.append(t("Turn into table"));
   toTable.hidden = true;
   toTable.addEventListener("click", () => {
     const pos = getPos();
@@ -317,10 +318,10 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
     const chosen = languageOf(kind.language);
     const auto = kind.language.trim() === "";
     const found = detected ? languageOf(detected) : null;
-    const label = auto ? (found && found.id !== PLAIN ? `Auto · ${found.label}` : "Auto") : (chosen?.label ?? kind.language);
+    const label = auto ? (found && found.id !== PLAIN ? t("Auto · {language}", { language: found.label }) : t("Auto")) : (chosen?.label ?? kind.language);
     lang.replaceChildren(document.createTextNode(label));
     lang.insertAdjacentHTML("beforeend", iconSvg("chevron-down", 13));
-    lang.setAttribute("aria-label", `Language: ${label}`);
+    lang.setAttribute("aria-label", t("Language: {language}", { language: label }));
     toTable.hidden = kind.language.trim().toLowerCase() !== "table" || !pipeTable(node.textContent);
     wrap.setAttribute("aria-pressed", String(!!kind.wrap));
     wrap.classList.toggle("on", !!kind.wrap);
@@ -334,8 +335,8 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
     const search = document.createElement("input");
     search.className = "input";
     search.type = "text";
-    search.placeholder = "Search for a language";
-    search.setAttribute("aria-label", "Search for a language");
+    search.placeholder = t("Search for a language");
+    search.setAttribute("aria-label", t("Search for a language"));
     search.autocomplete = "off";
     search.setAttribute("autocapitalize", "off");
     search.setAttribute("autocorrect", "off");
@@ -343,10 +344,10 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
     const list = document.createElement("div");
     list.className = "code-lang-list";
     list.setAttribute("role", "listbox");
-    list.setAttribute("aria-label", "Languages");
+    list.setAttribute("aria-label", t("Languages"));
     const none = document.createElement("div");
     none.className = "menu-empty";
-    none.textContent = "No language found";
+    none.textContent = t("No language found");
     const box = popover(lang, "code-lang-menu", (close) => {
       const choose = (id: string) => {
         close();
@@ -357,7 +358,7 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
         const q = search.value.trim().toLowerCase();
         const found = detected ? languageOf(detected) : null;
         const options: { id: string; label: string }[] = [
-          { id: "", label: found && found.id !== PLAIN ? `Auto-detect (${found.label})` : "Auto-detect" },
+          { id: "", label: found && found.id !== PLAIN ? t("Auto-detect ({language})", { language: found.label }) : t("Auto-detect") },
           ...LANGUAGES.map((l) => ({ id: l.id, label: l.label })),
         ].filter((o) => !q || o.label.toLowerCase().includes(q) || languageOf(q)?.id === o.id);
         const current = languageOf(kind.language)?.id ?? kind.language;
@@ -390,12 +391,12 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
   copy.addEventListener("click", () => {
     void copyText(node.textContent).then(() => {
       copy.innerHTML = iconSvg("check", 15);
-      hint(copy, "Copied");
+      hint(copy, t("Copied"));
       if (copy.matches(":hover, :focus-visible")) showHint(copy);
       clearTimeout(copied);
       copied = setTimeout(() => {
         copy.innerHTML = iconSvg("copy", 15);
-        hint(copy, "Copy code");
+        hint(copy, t("Copy code"));
       }, 1500);
     });
   });
@@ -411,7 +412,7 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
       // A pipe table kept as code (as older versions read one): the table it is.
       const table = pipeTable(node.textContent)
         ? [
-            menuItem("Turn into table", "grid-3x3", () => {
+            menuItem(t("Turn into table"), "grid-3x3", () => {
               close();
               const pos = getPos();
               const tr = pos === undefined ? null : turnIntoTable(view.state, pos);
@@ -420,12 +421,12 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
             }),
           ]
         : [];
-      const turn = menuItem("Turn into", "repeat-2", () => {
+      const turn = menuItem(t("Turn into"), "repeat-2", () => {
         close();
         openTurnInto(anchor, kind, (next) => setKind(next.type === "todo" ? { type: "todo", checked: false } : next), backToText);
       });
       turn.insertAdjacentHTML("beforeend", iconSvg("chevron-right", 14));
-      const dup = menuItem("Duplicate", "copy", () => {
+      const dup = menuItem(t("Duplicate"), "copy", () => {
         close();
         const pos = getPos();
         if (pos === undefined) return;
@@ -437,7 +438,7 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
         backToText();
       });
       const del = menuItem(
-        "Delete",
+        t("Delete"),
         "trash-2",
         () => {
           close();

@@ -19,6 +19,7 @@ import type { EditorView } from "prosemirror-view";
 
 import type { CoreClient } from "../core/client";
 import type { PageId } from "../core/types";
+import { t } from "../lib/i18n/i18n";
 import { type IconName, iconSvg } from "../lib/icons/icons";
 import { placeBelow } from "../lib/ui/floating";
 import { hideHint, hint, showHint } from "../lib/ui/hint";
@@ -157,16 +158,16 @@ class LinkPopover {
     this.dom = document.createElement("div");
     this.dom.className = "popover link-popover";
     this.dom.setAttribute("role", "group");
-    this.dom.setAttribute("aria-label", "Link");
+    this.dom.setAttribute("aria-label", t("Link"));
     this.dom.hidden = true;
     this.open = document.createElement("button");
     this.open.type = "button";
     this.open.className = "link-open";
     this.address = document.createElement("span");
     this.address.className = "link-address";
-    this.copy = iconButton("copy", "Copy link");
-    this.edit = iconButton("pencil", "Edit link");
-    this.unlink = iconButton("unlink", "Remove link");
+    this.copy = iconButton("copy", t("Copy link"));
+    this.edit = iconButton("pencil", t("Edit link"));
+    this.unlink = iconButton("unlink", t("Remove link"));
     this.dom.append(this.open, this.copy, this.edit, this.unlink);
     // Keep the editor's focus and cursor while the popover is used.
     this.dom.addEventListener("mousedown", (e) => e.preventDefault());
@@ -192,11 +193,11 @@ class LinkPopover {
       const page = linkedPage(s.href);
       void copyText(page ? nameOf(page) : s.href.trim()).then(() => {
         this.copy.innerHTML = iconSvg("check", 15);
-        hint(this.copy, "Copied");
+        hint(this.copy, t("Copied"));
         if (this.copy.matches(":hover, :focus-visible")) showHint(this.copy);
         setTimeout(() => {
           this.copy.innerHTML = iconSvg("copy", 15);
-          hint(this.copy, "Copy link");
+          hint(this.copy, t("Copy link"));
         }, 1200);
       });
     });
@@ -288,17 +289,17 @@ class LinkPopover {
     const page = linkedPage(s.href);
     const person = s.href.startsWith(PERSON_LINK);
     const opens = page ? !!this.opener.page && pageState(page) === "here" : isWebLink(s.href);
-    const label = page ? nameOf(page) : person ? "A person in this workspace" : s.href.trim() || "(no address)";
+    const label = page ? nameOf(page) : person ? t("A person in this workspace") : s.href.trim() || t("(no address)");
     this.address.textContent = label;
     this.open.replaceChildren();
     this.open.insertAdjacentHTML("afterbegin", iconSvg(page ? "file-text" : person ? "user" : "globe", 14));
     this.open.append(this.address);
     this.open.title = page || person ? "" : s.href;
     this.open.disabled = !opens;
-    this.open.setAttribute("aria-label", opens ? `Open ${label}` : label);
+    this.open.setAttribute("aria-label", opens ? t("Open {name}", { name: label }) : label);
     const refused = !opens && !page && !person;
     this.dom.classList.toggle("refused", refused);
-    if (refused) this.address.textContent += " · Drusite doesn't open this kind of link";
+    if (refused) this.address.textContent = t("{link} · Drusite doesn't open this kind of link", { link: label });
     this.copy.hidden = person;
     this.dom.hidden = false;
   }

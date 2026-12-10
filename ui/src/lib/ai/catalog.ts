@@ -8,6 +8,7 @@
 
 import type { CoreClient } from "../../core/client";
 import type { AccountAi, AiKindInfo, AiModel, AiProvider, AiUse } from "../../core/types";
+import { t } from "../i18n/i18n";
 
 /** The kinds of provider, as the core describes them (the browser build has none of its own). */
 export const KINDS: AiKindInfo[] = [
@@ -16,14 +17,14 @@ export const KINDS: AiKindInfo[] = [
   { kind: "google", label: "Google Gemini", defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta", needsKey: true, embeds: true },
   { kind: "mistral", label: "Mistral", defaultBaseUrl: "https://api.mistral.ai/v1", needsKey: true, embeds: true },
   { kind: "openRouter", label: "OpenRouter", defaultBaseUrl: "https://openrouter.ai/api/v1", needsKey: true, embeds: true },
-  { kind: "openAiCompatible", label: "OpenAI-compatible", defaultBaseUrl: null, needsKey: false, embeds: true },
+  { kind: "openAiCompatible", get label() { return t("OpenAI-compatible"); }, defaultBaseUrl: null, needsKey: false, embeds: true },
 ];
 
 export const USE_LABEL: Record<AiUse, string> = {
-  chat: "Chat",
-  embeddings: "Embeddings",
-  transcription: "Transcription",
-  other: "Not used",
+  get chat() { return t("Chat"); },
+  get embeddings() { return t("Embeddings"); },
+  get transcription() { return t("Transcription"); },
+  get other() { return t("Not used"); },
 };
 
 /**
@@ -38,9 +39,9 @@ export function firstShown(listed: AiModel[]): AiModel[] {
 export type Place = "server" | "account" | "device";
 
 export const PLACE_LABEL: Record<Place, string> = {
-  server: "Server",
-  account: "Account",
-  device: "This device",
+  get server() { return t("Server"); },
+  get account() { return t("Account"); },
+  get device() { return t("This device"); },
 };
 
 export interface CatalogModel {
@@ -139,6 +140,6 @@ export function defaultRef(c: Catalog, feature: "chat" | "summaries" | "transcri
 export function unavailable(c: Catalog, ref: string | null): string | null {
   if (!ref || findModel(c.groups, ref)) return null;
   const parts = parseRef(ref);
-  if (parts?.place === "device" && !c.device.some((p) => p.id === parts.provider)) return "Set up on another device";
-  return "Isn't available any more";
+  if (parts?.place === "device" && !c.device.some((p) => p.id === parts.provider)) return t("Set up on another device");
+  return t("Isn't available any more");
 }

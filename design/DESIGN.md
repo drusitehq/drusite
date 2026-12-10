@@ -153,7 +153,7 @@ A **4 px scale**: `--space-1` 4, `-2` 8, `-3` 12, `-4` 16, `-5` 20, `-6` 24, `-8
 **Radius:** `--radius-xs` 3 (inline code), `-sm` 6 (rows, buttons, inputs), `-md` 8 (cards, callouts,
 code blocks), `-lg` 12 (popovers, modals), `-xl` 16 (phone sheets), `-full` (pills, dots, the switch).
 
-**Icons:** 16 px in UI rows, 14 px in tight hover buttons, 18–20 px in the phone top bar and toolbar,
+**Icons:** 16 px in UI rows, 14 px in tight hover buttons, 18 to 20 px in the phone top bar and toolbar,
 22 px in the tab bar, 28 px in empty states.
 
 ## 5. Elevation, motion, layers
@@ -205,6 +205,7 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 | A journal entry | `calendar-days` |
 | A page / a page with subpages | `file` / `file-text` |
 | Settings / Trash | `settings` / `trash-2` |
+| Language & region (Settings) | `languages` |
 | New page (tab bar) / add | `square-pen` / `plus` |
 | Row menu / page actions | `ellipsis` |
 | Fold, expand | `chevron-right`, turned 90° when open |
@@ -233,10 +234,11 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 | `.btn` | default (hairline), `.primary` (accent fill), `.ghost` (no fill), `.danger`, `.danger.solid`, `.small`. Hover is `--bg-hover`, pressed is `--bg-active`, disabled is 45% opacity. |
 | `.icon-btn` | Square, `--row` sized, `--text-3` at rest. On hover, `--bg-hover` and `--text-2`. Always has `aria-label`. |
 | `.input` | Filled `--bg-subtle` with a hairline. On focus: `--bg`, an accent hairline and a 3 px `--focus` ring. |
-| `Select.svelte` | A button and a listbox popover. Inline (quiet, in rows) or `boxed` (in forms). Keys: ↑ ↓ Home End, Enter or Space to pick, Esc, and type a letter to jump. The selected option shows a tick. |
+| `Select.svelte` | A button and a listbox popover. Inline (quiet, in rows) or `boxed` (in forms). Keys: ↑ ↓ Home End, Enter or Space to pick, Esc (back to the button), and type a letter to jump. The selected option shows a tick. An option can carry a colour's swatch: a 14 px square of its `--tag-*`, radius 3, with a hairline. Disabled, its value stays readable and the chevron goes. For a long list, `search` puts a search field over it (as the model menu's): typing filters by every word, ↑ ↓ Enter pick, the list is 360 px with its right edge on the button's, the chosen one centred when it opens, and a bottom sheet on phones. |
+| `PickList.svelte` | A listbox opened from a button that's already there (a property's type): 260 px, rows of a 16 px `--text-2` icon and the name, under groups' names (`.menu-label`), the current one ticked. Over 8 rows it has a search box at the top that takes the focus and filters as it's typed into. Keys as a select's; Esc closes it alone and puts the focus back. On phones it's a sheet from the bottom (radius 16, at most 70 vh) over a dimmed backdrop, the list focused rather than the box, so no keyboard comes up over it. |
 | `Switch.svelte` | `role="switch"`, 32×18 (44×26 on touch). The accent means on. |
 | `.checkbox` | 16 px, 3 px radius. Checked: an accent fill with a white tick. |
-| `Menu.svelte` | A popover of `menuitem`s with an icon, label and optional shortcut, and `.danger` for destructive items. It opens with nothing lit, as native menus do; the pointer lights an item, Down lights the first and Up the last. Arrow keys move, Enter runs the lit item, Esc closes and returns focus to the button. |
+| `Menu.svelte` | A popover of `menuitem`s with an icon, label and optional shortcut, and `.danger` for destructive items. A switch row (`checked`: Lock page, Expand in sidebar) is a `menuitemcheckbox` with the switch drawn at its end; choosing it keeps the menu open so the switch is seen to move. It opens with nothing lit, as native menus do; the pointer lights an item, Down lights the first and Up the last. Arrow keys move, Enter runs the lit item, Esc closes and returns focus to the button. |
 | `Modal.svelte` | On desktop, a centred card (`sm` 400, `md` 480, `lg` 1040×760, `palette` 640). On phones, a bottom sheet with a grabber (`phone="sheet"`) or the full screen (`phone="full"`). Esc or the backdrop closes it, and focus goes back to where it was. |
 | Toast | Dark pill at the bottom centre (above the tab bar on phones). Icon, message, one action. 6 s. |
 | Empty state | `.empty`: a 28 px `--text-3` icon and one line of `--text-2`. |
@@ -247,7 +249,7 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
   - the **workspace switcher** (`lib/workspaces/Switcher.svelte`): the workspace's mark (its emoji, or
     its initial on `--accent-soft-2`, radius 5) and name with `chevrons-up-down`, a 28 px quiet
     button; it opens a menu of the workspaces (the open one ticked, a role after one you don't own,
-    ⌘⇧1–9 as hints), then New workspace and Workspace settings. Beside it, a "close sidebar" button
+    ⌘⇧1 to 9 as hints), then New workspace and Workspace settings. Beside it, a "close sidebar" button
     (⌘\\ toggles it);
   - Search (⌘K), Ask (⌘J), Today, and Journals once there is a journal;
   - one row is lit at a time, the most specific place: Journals on its screen, Today on today's
@@ -261,7 +263,7 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
     Trash, a line, and Sign out (or "Sign in to sync", which opens Settings at Account). The same
     button and menu are at the foot of the phone drawer.
 - **Resizing**: the sidebar's right edge (6 px, `col-resize`) shows a 2 px `--border-strong` line on
-  hover. Dragging it sets the width (200–480 px, kept per device); a drag stops at the narrowest and
+  hover. Dragging it sets the width (200 to 480 px, kept per device); a drag stops at the narrowest and
   never closes the sidebar. A click without a drag closes it, as in Notion. With the focus on the edge, ← and →
   step 16 px. Closing and opening animate the column unless reduced motion is on. When closed, the
   top bar shows an "open sidebar" button.
@@ -270,7 +272,18 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
   current page is `--bg-active` with `--text`. While dragging, a drop shows an accent line before or
   after a row, or an accent outline inside it.
 - **Top bar**, 44 px, sticky. It holds the breadcrumb (ancestors, then the current page, each one a
-  button), the sync status (dot and label), and "…" (Page actions).
+  button; a page's icon is the sidebar's 16 px, 8 px before its title), the sync status (dot and
+  label), and "…" (Page actions). A locked page has a quiet "Locked" button (`lock`) after its
+  title, which unlocks it (the icon alone on phones).
+- **Expand in sidebar**: opening a page unfolds its ancestors' rows, except under a page whose
+  "Expand in sidebar" is off (its own choice, else the nearest above it, else on). Then the
+  outermost folded ancestor's row is the one lit. The switch is in the page's "…" and the row's
+  "…", on pages with pages inside.
+- **Lock page / database / canvas**: a switch in the page's "…" (not for viewers). A locked page's
+  title is read-only, the editor isn't editable (folding still works), properties show without
+  their editors, and the icon, cover and description offers go. A locked database hides Add a
+  view and the property +, and disables Filter, Sort, View settings and its column headers; rows
+  still come. A locked canvas is the read-only board.
 - **No pages**: when the last page goes to the trash, nothing is open. The page area shows the empty
   state ("No pages yet", a `file-text` icon) with New page (primary) and Today, centred between the
   bars; the top bar keeps only the sync status and Ask. Only a new install opens on a page: the Welcome page, made once, in its first workspace.
@@ -280,8 +293,12 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 - The column is 720 px, with 64 px above the title (24 on phones).
 - The title is 40/700, its placeholder "Untitled" in `--text-3`.
 - **Properties** are rows 34 px tall: a 160 px name column (type icon and name in `--text-2`), then the
-  value, with remove (×) on hover. "Add a property" is a quiet `--text-3` row. Its form is a small
-  raised card: name, type (Select), value, then Add and Cancel. Esc cancels.
+  value, with remove (×) on hover. The icons are a database's for the same types (`type`, `hash`,
+  `square-check`, `calendar`). "Add a property" is a quiet `--text-3` row, lit while its form is
+  open. The form is a database property's (§7.11), as a popover under the row (a sheet on phones):
+  the type's icon and the name, the Type row (Text, Number, Checkbox, Date: a type list without
+  groups or search), a **Value** section (a field, or a checkbox for Checkbox), then Cancel and
+  Add. Esc or a click outside cancels; Enter adds.
 - **Journal entries** show the full date (when the title isn't the date) and the mood picker: five
   36 px round buttons, grey at rest, filled with the mood colour when picked.
 
@@ -312,7 +329,7 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 - **Attachments**: images at radius 6. Files are a hairline card with a paperclip, the name and size.
 - **Page outline** (`lib/Outline.svelte`, `editor/outline.ts`): on a page with three or more
   headings, a column of 2 px dashes by the right edge of the page area, 24 px under the top bar:
-  16, 12 and 8 px wide for H1–H3, `--text-3`, the heading you're reading `--text` and 2 px longer,
+  16, 12 and 8 px wide for H1 to H3, `--text-3`, the heading you're reading `--text` and 2 px longer,
   headings in a folded toggle or a hidden meeting tab at half opacity. Hover or focus opens a
   240 px card (`--bg-elevated`, `--shadow-md`, radius 12, at most 70 vh) of the headings, indented
   12 px a level, the current one `--accent-text`, folded ones `--text-3` with a `chevron-right`,
@@ -330,7 +347,10 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
   returns to what was open before. The **Journal** in the tree, where entries are saved, is a
   database (a calendar and an "All entries" table) and opens as one.
 - **The Journal database**: Date and Mood columns, which the journal finds by their fixed IDs
-  (`date`, `mood`) and which can't be deleted; any other column can be added. Unlike other
+  (`date`, `mood`) and which can't be deleted; any other column can be added. An entry's title is its
+  day's ("Tuesday, 8 December 2026"), kept by the core: the title field is read-only (its tooltip
+  says why), the table's title cell opens the entry instead of editing it, and a new Date renames
+  it. A template in the journal takes any name. Unlike other
   databases, its rows are listed under it in the tree. An entry's page shows its date and the mood
   picker, then the database's other columns.
 - **Calendar**: round day cells up to 40 px. Today is filled with the accent. A day with an entry is
@@ -343,7 +363,7 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 ### 7.6 Search, trash, toasts
 
 - **Search (⌘K)**: a 640 px palette, 12 vh from the top. It has an 18 px input with a search icon,
-  then results: icon, title, "— Parent", and a snippet with highlights in `--accent-soft-2`. A footer
+  then results: icon, title, "· Parent", and a snippet with highlights in `--accent-soft-2`. A footer
   shows the keys. On phones it fills the screen, with a Cancel button.
 - **Trash**: a modal. Rows have an icon, title and meta, and restore and delete-forever icon buttons.
   The footer holds a count and "Empty trash", and confirms inline.
@@ -351,13 +371,24 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 ### 7.7 Settings (`Settings.svelte`, `settings.css`)
 
 - **Desktop**: a 1040×760 modal. On the left, a 232 px nav on `--bg-sidebar`, with groups **Account**
-  (Account & sync, Appearance), **Workspace** (General, Members), **Notes** (Journal, Markdown folder,
+  (Account & sync, Security, Notifications, Appearance, Language & region), **Workspace** (General, Members), **Notes** (Journal, Markdown folder,
   Import) and **Connections** (AI, Agents). Members needs the server; signed out it's the empty state
   "Sign in to a Drusite server to share … with other people." The section page is on the right: a 22/600 title, a one-line description, then **groups**.
   - A group has a 16/500 title over a hairline.
   - A **row** is a label (14/500) and description (13, `--text-2`) on the left, with the control on
     the right: a quiet Select, a Switch or a button.
   - Forms that open inside a section (a provider, an agent) are a `.form-card`.
+- **Language & region** (`languages` icon), after Appearance: groups by subject. **Language**
+  first: a quiet Select with a search field, "Use system setting (हिन्दी)" then each language in
+  its own name with English's after it ("தமிழ் (Tamil)"); choosing one opens the app again in it
+  (`ui/src/lib/i18n/`, kept per device in `localStorage["drusite.language"]`). Then **Time zone**. "Set time zone automatically" (a Switch, on by default:
+  the device's zone, followed as it moves), then "Time zone", a quiet Select with a search field
+  over ~400 zones, each "(UTC+05:30) Kolkata, Asia", west to east, up to 340 px wide (a line of
+  its own on phones). While automatic it's disabled and shows the device's zone: the value stays
+  `--text-2`, only the chevron goes. Turning automatic off keeps the zone in use until another is
+  picked. Kept per device in `localStorage["drusite.timeZone"]` (`ui/src/core/time.ts`):
+  absent for automatic, or an IANA name. Every time shown from an instant goes through that
+  module; calendar dates (`YYYY-MM-DD`) and date-times typed without a zone are never shifted.
 - **AI** (`Ai.svelte`): Default models (Chat, Summaries, Transcription, each a boxed model menu;
   Extra instructions for summaries; Search by meaning, read-only), Your server (its providers and
   models, "Set in the server's config"), and Your providers: each row names where it's kept
@@ -383,7 +414,7 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
   - From the page's own top-bar button (`sparkles`, "Ask about this page"), as in AFFiNE: a right
     panel beside the page (`RightPanel.svelte`, the container for any later panel), 400 px to start,
     `--bg` with a hairline on its left, the full height of the window. Its left edge drags (or takes
-    ←/→) to resize it, 300–720 px, never leaving the page under 360 px, and the width is kept. It
+    ←/→) to resize it, 300 to 720 px, never leaving the page under 360 px, and the width is kept. It
     stays open per device, and asks about the open page.
   - From the sidebar's "Ask" row or ⌘J: over the page at the right (`--bg-elevated`, `--shadow-lg`),
     asking all the notes. Its `maximize-2` button fills the page beside the sidebar for long chats
@@ -470,7 +501,9 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   (a press and hold on touch, so a swipe still scrolls): a ghost follows, the column under it gets an
   accent outline, and the card lands before the card under the pointer.
 - **Calendar**: a month of days, Monday first, other months' days on `--bg-sidebar`, today's number
-  on the accent; rows are small cards that drag between days (keeping their time and length).
+  on the accent; rows are small cards that drag between days (keeping their time and length). A
+  row with a time has it under its title in `--text-xs` `--text-2`: `10:30 → 11:05 AM` on a day it
+  starts and ends, the start alone on the first of several days, `→ 11:05 AM` on the last.
 - **List and gallery**: rows with the shown properties at the right; cards in a grid, 220 px wide.
 - **Chips**: options are 20 px chips on `--tag-<colour>` (ten colours, chosen for Drusite); status chips
   are pills with a dot. People are an initial on `--accent-soft-2` and the name.
@@ -478,6 +511,55 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   options where Enter makes a new one; a date with an optional end and time; people; the related
   database's rows. A property's form has its name, type, and what the type needs; a formula is
   checked as it's typed ("Gives a number", or the error in `--danger`).
+- **People** (`PeopleList.svelte`, `people.ts`), as Notion's person picker: the property's name and
+  count with Copy, a search field, the people chosen (24 px initial, name, email in `--text-3`,
+  × on hover), then "People with access" (`--text-xs`, `--text-3`): everyone who can open the
+  database, listed before anything is typed, you first marked "(you)", guests "· Guest", the rest
+  by name. Typing filters by name or email; ↑ ↓ light a row (`--bg-hover`, the pointer lights
+  the same one), Enter or a click picks it. The list is the server's: the workspace's members when
+  every member has the database, otherwise the people it's shared with, viewers included; nobody
+  can be made up, and "No one with access matches “…”" says so. People already in a cell who
+  have lost access stay there and can be removed, but aren't offered. Without a server to ask
+  (signed out, a workspace only on this device, offline before the first answer) it offers you
+  and the people already in the database, and an email typed in becomes "Add ada@…". The answer
+  is kept for the session, so the list opens at once and offline. Rows are 40 px, 44 px in the
+  phone sheet, whose field is 16 px.
+- **A date** (`CellEditor.svelte`, `dates.ts`): a grid of a Start row and, with an end, an End
+  row, each a `--text-2` label, the day and (with a time) the time, so the end's fields sit under
+  the start's; then a hairline and two Switch rows, End date and Include time; then Clear and
+  Done. 280 px, 340 with a time; on phones a sheet whose fields are 16 px and 44 px tall. Include
+  time gives a date 9:00 AM; a new end is an hour after a timed start, or the start's day. Moving
+  the start moves the end with it, keeping the length; an end typed before the start turns the
+  fields' hairlines `--danger`, says "The end is before the start." and isn't saved. Turning the
+  time off drops both times; turning the end off drops the end.
+- **Dates show** as the core writes them: `December 9, 2026`, `December 9, 2026 10:30 AM`, a range
+  with ` → ` between its ends, and a range within one day naming the day once:
+  `December 9, 2026 10:30 AM → 11:05 AM`. The same text in a cell, on cards and on the row's page.
+- **A property's form** (`PropertyForm.svelte`, its top in `PropertyHead.svelte`) opens from a
+  column's header or "Add a property", as a popover (320 px; 360 for a status, 380 for a formula)
+  or, on phones, a sheet. From the top, all on the 8 px padding, texts at 8 px in from the edges:
+  - **Head**: the type's icon in a `--control` square (hairline, `--text-2`, `--bg-hover` when
+    hovered or open) beside the name's field, which has the focus. The square opens the type list;
+    a database's title, whose type is fixed, shows the icon alone.
+  - **Type**: a `--row` setting row: "Type" in `--text-2` in a 112 px column, then a quiet select
+    filling the rest (the type's icon, its name, a chevron at the edge). It opens the **type list**
+    (`PickList.svelte`): Basic (Text … Phone), Advanced (Formula, Relation, Rollup) and Automatic
+    (Created time … ID), in `util.ts` `KINDS`' order, each with its icon, the current one ticked.
+  - **The type's settings**, a section under a hairline running to the card's edges, named in
+    `.menu-label` type: **Format** (Show as), **Options** (a row each: the colour as a swatch
+    select, the name's field, a status's group in a 120 px column, remove; then "Add an option" as a
+    quiet row with `plus`), **Relation** (Related to, Limit, "Show on the other database too" with a
+    Switch, and its name there), **Rollup** (Relation, Property, Calculate, or why it can't yet),
+    **Formula** (a four-line mono field, checked as it's typed, "Gives a number" or the error in
+    `--danger`, then the properties as chips that go in where the cursor is), **ID** (Prefix). Other
+    types have none. Every setting is a row of the same shape: its name in the 112 px column, its
+    control filling the rest.
+  - **Delete property**, for a property that's there: a `.menu-item.danger` row with `trash-2`,
+    under a hairline. It confirms inline: "Its values go from every row too." and a solid danger
+    "Delete property".
+  - **Foot**, under a hairline, pinned while the rest scrolls: Cancel (ghost) and Add or Save
+    (primary), at the right. Enter in a field adds or saves; Esc or a click outside cancels. Esc
+    with the type list or a setting's select open closes only that.
 - **View settings**: tabs for Layout, Properties (shown ones in order, hidden ones greyed), Filter
   (conditions joined by "and"), Sort and Group.
 - **Phones** (Notion mobile's shapes): the board shows one column at a time (82 vw) and snaps between
@@ -589,7 +671,7 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
 - **Phones**: a bottom bar of 44 px tools padded by the safe area; the style bar sits above it.
 - **A canvas in a page**: a bordered box (`--border`, radius 8) with the board fitted in it, read
   only; Open and the frame choice appear on hover (always on touch); its bottom edge drags its
-  height (200–1200 px).
+  height (200 to 1200 px).
 - **History** draws a version's board with added shapes outlined in `--accent`, changed ones in
   `--warning`, and deleted ones at 40% with a `--danger` outline.
 
@@ -631,7 +713,9 @@ to-do, bold, italic, outdent, indent | undo, redo | hide keyboard. Its buttons a
 - **Focus**: one ring for everything, `:focus-visible` only, 2 px in `--focus` with a 1 px offset.
   Inputs show the ring as a 3 px glow. Never remove it without a replacement.
 - **Keyboard**: everything works without a pointer.
-  - ⌘K opens search, ⌘, opens Settings, ⌘\\ toggles the sidebar, and Esc closes the top layer.
+  - ⌘K opens search, ⌘, opens Settings, ⌘\\ toggles the sidebar, and Esc closes the top layer,
+    and only that: a select's list open in a popover closes, and the popover stays
+    (`dismissable` in `lib/ui/floating.ts` keeps the open layers in order).
   - Tree rows are `treeitem`s and open on Enter.
   - Menus and selects use arrow keys. The slash menu uses arrow keys, Enter and Tab.
 - **Roles**: dialogs are `aria-modal` with a name. Menus are `menu`/`menuitem`, selects are
@@ -643,7 +727,39 @@ to-do, bold, italic, outdent, indent | undo, redo | hide keyboard. Its buttons a
   than placeholders.
 - **Motion**: honour `prefers-reduced-motion`.
 
-## 10. Writing CSS
+## 10. Words and languages
+
+- Text in the code is English, and English is its key: `t("Add a property")`,
+  `t("Moved “{title}” to the trash", { title })`, `plural(n, "{n} page", "{n} pages")`
+  (`ui/src/lib/i18n/i18n.ts`). Never glue a sentence from pieces or build English grammar in code;
+  whole sentences, with placeholders.
+- After changing text, `node scripts/messages.mjs` rewrites `messages.json`, the list translators
+  work from; `npm test` fails until it's current and until every catalog (`locales/<code>.json`)
+  has every message with its placeholders.
+- A catalog loads before the app draws and only for its language, so `t` is synchronous and
+  costs English nothing. Dates and numbers go through `locale()`, never a hard-coded `"en-US"`.
+- Never call `t` as a module loads: the app's code runs before its words are in, so a constant's
+  labels would stay English. Read them when they're used, with a getter
+  (`get label() { return t("Text"); }`) or a function. `e2e/untranslated.spec.ts` opens every
+  Settings section in Korean and fails on English left on screen or words asked for too soon.
+- Changing the language asks first, with Cancel focused: the app opens again in words the person
+  may not read. Its label in Settings also says "(Language)" in English, as a way back.
+- A language's code is a canonical BCP 47 tag, as short as says which (`ko`, `pt-BR`,
+  `zh-Hans`), and its catalog is `locales/<code>.json`. A device's language matches by language
+  and script (`zh-TW` never gets simplified characters); `locale()` keeps the device's region.
+  Plurals have exactly the language's CLDR categories. The tests check all three.
+- `<html lang>` is the app's language, so fonts pick the right glyphs and Korean breaks lines
+  between words (`word-break: keep-all`, `base.css`).
+- Layouts must hold longer words: German and Malayalam run a third longer than English, and Indic
+  scripts are taller. Nothing that holds text has a fixed width without an ellipsis or wrapping.
+- What people write, a journal entry's name, and messages from the server aren't translated.
+- **No em or en dashes** (U+2014, U+2013) in anything the app shows, in any language: a sentence takes a
+  comma, a colon or a full stop; a range takes "to" or `→` (`10:30 → 11:05 AM`); a name and its
+  place take `·` ("Notes · Projects") or a comma ("Kolkata, Asia"); a name and its translation
+  take parentheses ("தமிழ் (Tamil)"); an empty value says "Empty". The catalogs' test checks every
+  translation.
+
+## 11. Writing CSS
 
 - New values go in `tokens.css` first. Components use only `var(--…)`.
 - Put each rule in the stylesheet for its surface (see the table at the top). Shared pieces go in

@@ -6,9 +6,11 @@
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
+  import { formatDate } from "../../core/time";
   import type { AccountStatus, WorkspaceInfo } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import WorkspaceMark from "./WorkspaceMark.svelte";
+  import { plural, t } from "../i18n/i18n";
 
   let {
     client,
@@ -49,8 +51,14 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       const r = out.report;
       exported =
-        `${r.pages} pages, ${r.databases} databases, ${r.files} files.` +
-        (r.missing.length ? ` ${r.missing.length} files weren't on this device yet: export again in a moment to include them.` : "");
+        t("{pages}, {databases}, {files}.", {
+          pages: plural(r.pages, "{n} page", "{n} pages"),
+          databases: plural(r.databases, "{n} database", "{n} databases"),
+          files: plural(r.files, "{n} file", "{n} files"),
+        }) +
+        (r.missing.length
+          ? ` ${plural(r.missing.length, "{n} file wasn't on this device yet: export again in a moment to include it.", "{n} files weren't on this device yet: export again in a moment to include them.")}`
+          : "");
     } catch (e) {
       onerror(e);
     } finally {
@@ -120,64 +128,64 @@
 </script>
 
 <div class="set-group">
-  <h3 class="set-title">This workspace</h3>
+  <h3 class="set-title">{t("This workspace")}</h3>
   <form class="set-row workspace-name-row" onsubmit={save}>
     <div class="set-row-text">
-      <label class="set-label" for="ws-name">Name and icon</label>
-      <span class="set-desc">Everyone in the workspace sees them, on every device.</span>
+      <label class="set-label" for="ws-name">{t("Name and icon")}</label>
+      <span class="set-desc">{t("Everyone in the workspace sees them, on every device.")}</span>
     </div>
     <div class="workspace-name-controls">
       <WorkspaceMark name={name || "?"} {icon} size={28} />
-      <input id="ws-icon" class="input workspace-icon-input" aria-label="Icon" bind:value={icon} maxlength="8" placeholder="🗂️" />
+      <input id="ws-icon" class="input workspace-icon-input" aria-label={t("Icon")} bind:value={icon} maxlength="8" placeholder="🗂️" />
       <input id="ws-name" class="input" bind:value={name} maxlength="80" required disabled={!owner} />
-      <button class="btn small" type="submit" disabled={!owner || !name.trim()}>{saved ? "Saved" : "Save"}</button>
+      <button class="btn small" type="submit" disabled={!owner || !name.trim()}>{saved ? t("Saved") : t("Save")}</button>
     </div>
   </form>
   {#if problem}<p class="form-error" role="alert">{problem}</p>{/if}
   <div class="set-row">
     <div class="set-row-text">
-      <span class="set-label">Export</span>
+      <span class="set-label">{t("Export")}</span>
       <span class="set-desc">
-        Every page you can read here, as Markdown and CSV in Notion's layout, made on this device{current?.encrypted
-          ? ", so it works for encrypted workspaces too"
-          : ""}. Notion and Drusite can import it.
+        {current?.encrypted
+          ? t("Every page you can read here, as Markdown and CSV in Notion's layout, made on this device, so it works for encrypted workspaces too. Notion and Drusite can import it.")
+          : t("Every page you can read here, as Markdown and CSV in Notion's layout, made on this device. Notion and Drusite can import it.")}
       </span>
       {#if exported}<span class="set-desc" role="status">{exported}</span>{/if}
     </div>
     <button class="btn small" disabled={exporting} onclick={exportZip} data-testid="export-workspace">
-      <Icon name="download" size={15} />{exporting ? "Exporting…" : "Export…"}
+      <Icon name="download" size={15} />{exporting ? t("Exporting…") : t("Export…")}
     </button>
   </div>
   {#if signedIn && current?.role && current.role !== "owner"}
     <div class="set-row">
       <div class="set-row-text">
-        <span class="set-label">Leave {current.name}</span>
-        <span class="set-desc">Your devices delete their copy the next time they sync. An owner can invite you again.</span>
+        <span class="set-label">{t("Leave {name}", { name: current.name })}</span>
+        <span class="set-desc">{t("Your devices delete their copy the next time they sync. An owner can invite you again.")}</span>
       </div>
       {#if leaving}
         <span class="inline-confirm">
-          <button class="btn small ghost" onclick={() => (leaving = false)}>Cancel</button>
-          <button class="btn small danger solid" onclick={leave}>Leave</button>
+          <button class="btn small ghost" onclick={() => (leaving = false)}>{t("Cancel")}</button>
+          <button class="btn small danger solid" onclick={leave}>{t("Leave")}</button>
         </span>
       {:else}
-        <button class="btn small danger" onclick={() => (leaving = true)}>Leave workspace</button>
+        <button class="btn small danger" onclick={() => (leaving = true)}>{t("Leave workspace")}</button>
       {/if}
     </div>
   {/if}
   {#if signedIn && owner && current?.role}
     <div class="set-row">
       <div class="set-row-text">
-        <span class="set-label">Delete {current.name}</span>
-        <span class="set-desc">It goes from everyone's list at once. You can restore it for 30 days; after that it's gone for good.</span>
+        <span class="set-label">{t("Delete {name}", { name: current.name })}</span>
+        <span class="set-desc">{t("It goes from everyone's list at once. You can restore it for 30 days; after that it's gone for good.")}</span>
       </div>
       {#if deleting}
         <span class="inline-confirm">
-          <input class="input" aria-label="Type the workspace's name to delete it" placeholder={current.name} bind:value={confirmDelete} />
-          <button class="btn small ghost" onclick={() => ((deleting = false), (confirmDelete = ""))}>Cancel</button>
-          <button class="btn small danger solid" disabled={confirmDelete !== current.name} onclick={deleteWorkspace}>Delete</button>
+          <input class="input" aria-label={t("Type the workspace's name to delete it")} placeholder={current.name} bind:value={confirmDelete} />
+          <button class="btn small ghost" onclick={() => ((deleting = false), (confirmDelete = ""))}>{t("Cancel")}</button>
+          <button class="btn small danger solid" disabled={confirmDelete !== current.name} onclick={deleteWorkspace}>{t("Delete")}</button>
         </span>
       {:else}
-        <button class="btn small danger" disabled={workspaces.filter((w) => w.here).length < 2} title={workspaces.filter((w) => w.here).length < 2 ? "Make or open another workspace first." : ""} onclick={() => (deleting = true)}>Delete workspace</button>
+        <button class="btn small danger" disabled={workspaces.filter((w) => w.here).length < 2} title={workspaces.filter((w) => w.here).length < 2 ? t("Make or open another workspace first.") : ""} onclick={() => (deleting = true)}>{t("Delete workspace")}</button>
       {/if}
     </div>
   {/if}
@@ -185,18 +193,18 @@
 
 {#if workspaces.some((w) => w.here && !w.current)}
   <div class="set-group">
-    <h3 class="set-title">Also on this device</h3>
+    <h3 class="set-title">{t("Also on this device")}</h3>
     {#each workspaces.filter((w) => w.here && !w.current) as w (w.id)}
       <div class="set-row">
         <div class="set-row-text">
           <span class="set-label"><WorkspaceMark name={w.name} icon={w.icon} size={16} /> {w.name}</span>
-          <span class="set-desc">Remove this device's copy. It stays {w.role ? "on your server" : "nowhere else: it isn't on a server"}.</span>
+          <span class="set-desc">{w.role ? t("Remove this device's copy. It stays on your server.") : t("Remove this device's copy. It stays nowhere else: it isn't on a server.")}</span>
           {#if removing?.id === w.id}<span class="form-error">{removing.message}</span>{/if}
         </div>
         {#if removing?.id === w.id}
-          <button class="btn small danger solid" onclick={() => removeHere(w, true)}>Remove anyway</button>
+          <button class="btn small danger solid" onclick={() => removeHere(w, true)}>{t("Remove anyway")}</button>
         {:else}
-          <button class="btn small" onclick={() => removeHere(w, false)}>Remove from this device</button>
+          <button class="btn small" onclick={() => removeHere(w, false)}>{t("Remove from this device")}</button>
         {/if}
       </div>
     {/each}
@@ -205,14 +213,14 @@
 
 {#if deleted.length > 0}
   <div class="set-group">
-    <h3 class="set-title">Deleted workspaces</h3>
+    <h3 class="set-title">{t("Deleted workspaces")}</h3>
     {#each deleted as d (d.id)}
       <div class="set-row">
         <div class="set-row-text">
           <span class="set-label">{d.name}</span>
-          <span class="set-desc">Deleted for good on {new Date(d.deletedForGoodAt).toLocaleDateString()}.</span>
+          <span class="set-desc">{t("Deleted for good on {date}.", { date: formatDate(d.deletedForGoodAt) })}</span>
         </div>
-        <button class="btn small" onclick={() => restore(d.id)}><Icon name="rotate-ccw" size={14} />Restore</button>
+        <button class="btn small" onclick={() => restore(d.id)}><Icon name="rotate-ccw" size={14} />{t("Restore")}</button>
       </div>
     {/each}
   </div>

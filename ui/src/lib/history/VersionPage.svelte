@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
 
   import type { BlockKind, ShapeId, VersionBlock, VersionView } from "../../core/types";
+  import { locale, plural, t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import type { Mark } from "../canvas/draw";
 
@@ -53,15 +54,37 @@
   function kindName(k: BlockKind): string {
     switch (k.type) {
       case "heading":
-        return `a heading ${k.level.slice(1)}`;
+        return t("a heading {level}", { level: k.level.slice(1) });
       case "bulleted":
-        return "a bulleted item";
+        return t("a bulleted item");
       case "numbered":
-        return "a numbered item";
+        return t("a numbered item");
       case "todo":
-        return k.checked ? "a ticked to-do" : "a to-do";
+        return k.checked ? t("a ticked to-do") : t("a to-do");
+      case "paragraph":
+        return t("a paragraph");
+      case "quote":
+        return t("a quote");
+      case "code":
+        return t("a code block");
+      case "divider":
+        return t("a divider");
+      case "callout":
+        return t("a callout");
+      case "toggle":
+        return t("a toggle");
+      case "query":
+        return t("a query");
+      case "database":
+        return t("a database");
+      case "attachment":
+        return t("an attachment");
+      case "meetingSection":
+        return t("a meeting section");
+      case "canvas":
+        return t("a canvas");
       default:
-        return `a ${k.type === "paragraph" ? "paragraph" : k.type}`;
+        return (k as { type: string }).type;
     }
   }
 
@@ -73,10 +96,10 @@
 <div class="version-page" bind:this={body}>
   <h1 class="version-title">
     {#if version.oldTitle !== null}
-      <del data-change>{version.oldTitle || "Untitled"}</del>
-      <ins>{version.title || "Untitled"}</ins>
+      <del data-change>{version.oldTitle || t("Untitled")}</del>
+      <ins>{version.title || t("Untitled")}</ins>
     {:else}
-      {version.title || "Untitled"}
+      {version.title || t("Untitled")}
     {/if}
   </h1>
   {#if version.fields.length > 0}
@@ -86,7 +109,7 @@
           <dt>{f.name}</dt>
           <dd>
             {#if f.old}<del>{f.old}</del>{/if}
-            {#if f.new}<ins>{f.new}</ins>{:else}<span class="version-muted">removed</span>{/if}
+            {#if f.new}<ins>{f.new}</ins>{:else}<span class="version-muted">{t("removed")}</span>{/if}
           </dd>
         </div>
       {/each}
@@ -95,12 +118,15 @@
   {#if canvasPreview}
     {#await canvasPreview then { default: Preview }}
       <div class="version-canvas" data-change={shapeMarks.size ? "changed" : undefined}>
-        <Preview shapes={version.shapes.map((v) => v.shape)} marks={shapeMarks} label="The canvas at this version" />
+        <Preview shapes={version.shapes.map((v) => v.shape)} marks={shapeMarks} label={t("The canvas at this version")} />
       </div>
       {#if shapeMarks.size}
         <p class="version-muted version-canvas-key">
-          {[...shapeMarks.values()].filter((m) => m === "added").length} added · {[...shapeMarks.values()].filter((m) => m === "changed").length} changed ·
-          {[...shapeMarks.values()].filter((m) => m === "removed").length} removed
+          {t("{added} added · {changed} changed · {removed} removed", {
+            added: [...shapeMarks.values()].filter((m) => m === "added").length.toLocaleString(locale()),
+            changed: [...shapeMarks.values()].filter((m) => m === "changed").length.toLocaleString(locale()),
+            removed: [...shapeMarks.values()].filter((m) => m === "removed").length.toLocaleString(locale()),
+          })}
         </p>
       {/if}
     {/await}
@@ -112,7 +138,7 @@
         class:todo-done={b.kind.type === "todo" && b.kind.checked}
         style:--indent={b.indent}
         data-change={b.status === "same" ? undefined : b.status}
-        title={b.wasKind ? `Was ${kindName(b.wasKind)}` : b.status === "moved" ? "Moved" : undefined}
+        title={b.wasKind ? t("Was {kind}", { kind: kindName(b.wasKind) }) : b.status === "moved" ? t("Moved") : undefined}
       >
         {#if b.kind.type === "todo"}<input type="checkbox" class="checkbox" checked={b.kind.checked} disabled />{/if}
         {#if b.kind.type === "divider"}<hr />{/if}
@@ -121,18 +147,20 @@
             {#if s.op === "ins"}<ins>{s.text}</ins>{:else if s.op === "del"}<del>{s.text}</del>{:else}{s.text}{/if}
           {/each}
         </svelte:element>
-        {#if b.status === "moved"}<span class="version-note">Moved</span>{/if}
+        {#if b.status === "moved"}<span class="version-note">{t("Moved")}</span>{/if}
       </div>
     {/each}
   </div>
 </div>
 
-<div class="version-nav" role="group" aria-label="Changes">
+<div class="version-nav" role="group" aria-label={t("Changes")}>
   {#if total > 0}
-    <span class="version-count">{at >= 0 ? `${at + 1} / ${total} changes` : `${total} ${total === 1 ? "change" : "changes"}`}</span>
-    <button class="icon-btn" aria-label="Previous change" title="Previous change (⌥↑)" onclick={() => go(-1)}><Icon name="chevron-up" size={14} /></button>
-    <button class="icon-btn" aria-label="Next change" title="Next change (⌥↓)" onclick={() => go(1)}><Icon name="chevron-down" size={14} /></button>
+    <span class="version-count">{at >= 0
+        ? plural(total, "{at} / {n} change", "{at} / {n} changes", { at: (at + 1).toLocaleString(locale()) })
+        : plural(total, "{n} change", "{n} changes")}</span>
+    <button class="icon-btn" aria-label={t("Previous change")} title={t("Previous change ({keys})", { keys: "⌥↑" })} onclick={() => go(-1)}><Icon name="chevron-up" size={14} /></button>
+    <button class="icon-btn" aria-label={t("Next change")} title={t("Next change ({keys})", { keys: "⌥↓" })} onclick={() => go(1)}><Icon name="chevron-down" size={14} /></button>
   {:else}
-    <span class="version-count">No changes to the text</span>
+    <span class="version-count">{t("No changes to the text")}</span>
   {/if}
 </div>

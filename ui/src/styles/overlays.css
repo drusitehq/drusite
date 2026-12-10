@@ -345,6 +345,84 @@
   background: rgb(255 255 255 / 0.1);
 }
 
+/* A toast with a sentence, a few actions and maybe a ×: "Drusite 1.7.2 is available · Install
+   and restart · What's new · ×", "A recording from 14:05 wasn't finished · Transcribe it ·
+   Delete". A toast is centred from the middle of the screen, so it would only be as wide as half
+   of it: it takes its content's width instead, up to the screen's. The parts sit in a grid, so
+   the × is always on the first line at the end, the actions stay together, and a long sentence
+   (or a long translation) wraps in its own column rather than pushing a button onto a line of
+   its own. On a phone the actions go under the sentence, lined up with its start. */
+.toast-rich {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "icon text actions close";
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+  width: max-content;
+  /* No wider than the text column: a longer sentence wraps rather than spanning the window. */
+  max-width: min(var(--page-width), calc(100vw - 2 * var(--space-4)));
+}
+
+.toast-rich > .icon {
+  grid-area: icon;
+}
+
+.toast-rich > .toast-text {
+  grid-area: text;
+  white-space: normal;
+}
+
+.toast-actions {
+  grid-area: actions;
+  display: flex;
+  gap: var(--space-1);
+}
+
+.toast-close {
+  grid-area: close;
+  display: grid;
+  place-items: center;
+  width: var(--row);
+  height: var(--row);
+  border-radius: var(--radius-sm);
+  color: #a9a5b3;
+}
+
+.toast-close:hover {
+  background: rgb(255 255 255 / 0.1);
+  color: #f4f2f8;
+}
+
+/* Without a ×, the actions take its place at the end of the line. */
+.toast-rich:not(:has(> .toast-close)) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "icon text actions";
+}
+
+@media (max-width: 700px) {
+  .toast-rich {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "icon text close"
+      ". actions actions";
+    width: calc(100vw - 2 * var(--space-4));
+    max-width: none;
+  }
+
+  .toast-rich:not(:has(> .toast-close)) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "icon text"
+      ". actions";
+  }
+
+  /* The first action's label starts where the sentence does. */
+  .toast-rich .toast-actions {
+    margin-left: calc(-1 * var(--space-2));
+  }
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;

@@ -17,8 +17,10 @@
 
   import type { CoreClient } from "../core/client";
   import { reportError } from "../core/errors";
+  import { dayAt, formatDate, formatTime } from "../core/time";
   import type { AskSource, AskStatus, BlockId, ConversationSummary, PageId, Settings } from "../core/types";
   import { today } from "../journal/dates";
+  import { plural, t } from "./i18n/i18n";
   import { blocks, citedIn, type Inline } from "./ask/render";
   import Icon from "./ui/Icon.svelte";
   import Menu from "./ui/Menu.svelte";
@@ -334,12 +336,11 @@
   }
 
   function when(ms: number): string {
-    const d = new Date(ms);
-    const now = new Date();
-    if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-    const days = Math.round((now.getTime() - d.getTime()) / 86_400_000);
-    if (days < 7) return d.toLocaleDateString(undefined, { weekday: "short" });
-    return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const now = Date.now();
+    if (dayAt(ms) === dayAt(now)) return formatTime(ms, { hour: "numeric", minute: "2-digit" });
+    const days = Math.round((now - ms) / 86_400_000);
+    if (days < 7) return formatDate(ms, { weekday: "short" });
+    return formatDate(ms, { month: "short", day: "numeric" });
   }
 
   function source(m: Shown, n: number): AskSource | undefined {
@@ -361,8 +362,8 @@
   function rowItems(id: string) {
     const current = list.find((c) => c.id === id)?.title ?? "";
     return [
-      { label: "Rename", icon: "square-pen" as const, run: () => startRename(id, current) },
-      { label: "Delete", icon: "trash-2" as const, danger: true, run: () => (confirming = id) },
+      { label: t("Rename"), icon: "square-pen" as const, run: () => startRename(id, current) },
+      { label: t("Delete"), icon: "trash-2" as const, danger: true, run: () => (confirming = id) },
     ];
   }
 
@@ -389,8 +390,8 @@
         <button
           class="ask-cite"
           class:missing={s.missing}
-          title={s.missing ? "That page is gone" : s.title || "Untitled"}
-          aria-label="Source {p.n}: {s.title || 'Untitled'}"
+          title={s.missing ? t("That page is gone") : s.title || t("Untitled")}
+          aria-label={t("Source {n}: {title}", { n: p.n, title: s.title || t("Untitled") })}
           disabled={s.missing}
           onclick={() => cite(s)}>{p.n}</button
         >
@@ -407,27 +408,27 @@
   {/each}
 {/snippet}
 
-<section class="ask ask-{mode}" aria-label="Ask your notes" style:--ask-keyboard="{keyboard}px">
+<section class="ask ask-{mode}" aria-label={t("Ask your notes")} style:--ask-keyboard="{keyboard}px">
   <header class="ask-head">
     <span class="ask-title">
-      {#if view === "history"}Chats{:else}{title || "Ask your notes"}{/if}
+      {#if view === "history"}{t("Chats")}{:else}{title || t("Ask your notes")}{/if}
     </span>
-    <button class="icon-btn" aria-label="Chats" title="Chats" aria-pressed={view === "history"} onclick={showHistory}>
+    <button class="icon-btn" aria-label={t("Chats")} title={t("Chats")} aria-pressed={view === "history"} onclick={showHistory}>
       <Icon name="history" />
     </button>
-    <button class="icon-btn" aria-label="New chat" title="New chat" onclick={newChat}>
+    <button class="icon-btn" aria-label={t("New chat")} title={t("New chat")} onclick={newChat}>
       <Icon name="square-pen" />
     </button>
     {#if mode === "overlay"}
-      <button class="icon-btn ask-expand" aria-label="Expand to full page" title="Expand to full page" onclick={() => onmode("full")}>
+      <button class="icon-btn ask-expand" aria-label={t("Expand to full page")} title={t("Expand to full page")} onclick={() => onmode("full")}>
         <Icon name="maximize-2" />
       </button>
     {:else if mode === "full"}
-      <button class="icon-btn ask-expand" aria-label="Shrink to a panel" title="Shrink to a panel" onclick={() => onmode("overlay")}>
+      <button class="icon-btn ask-expand" aria-label={t("Shrink to a panel")} title={t("Shrink to a panel")} onclick={() => onmode("overlay")}>
         <Icon name="minimize-2" />
       </button>
     {/if}
-    <button class="icon-btn" aria-label="Close Ask" title="Close (Esc)" onclick={onclose}>
+    <button class="icon-btn" aria-label={t("Close Ask")} title={t("Close (Esc)")} onclick={onclose}>
       <Icon name="x" />
     </button>
   </header>
@@ -437,17 +438,17 @@
       {#if list.length === 0}
         <div class="empty">
           <Icon name="history" size={28} />
-          <p>No chats yet.</p>
+          <p>{t("No chats yet.")}</p>
         </div>
       {:else}
-        <ul class="ask-list" aria-label="Chats">
+        <ul class="ask-list" aria-label={t("Chats")}>
           {#each list as c (c.id)}
             <li class="ask-list-row" class:current={c.id === conversation}>
               {#if renaming === c.id}
                 <input
                   id="rename-{c.id}"
                   class="input ask-rename"
-                  aria-label="Chat name"
+                  aria-label={t("Chat name")}
                   maxlength="120"
                   bind:value={renameText}
                   onkeydown={(e) => {
@@ -460,18 +461,18 @@
                   onblur={() => void rename(c.id)}
                 />
               {:else if confirming === c.id}
-                <span class="ask-confirm">Delete “{c.title}”?</span>
-                <button class="btn small danger solid" onclick={() => remove(c.id)}>Delete</button>
-                <button class="btn small ghost" onclick={() => (confirming = null)}>Cancel</button>
+                <span class="ask-confirm">{t("Delete “{title}”?", { title: c.title })}</span>
+                <button class="btn small danger solid" onclick={() => remove(c.id)}>{t("Delete")}</button>
+                <button class="btn small ghost" onclick={() => (confirming = null)}>{t("Cancel")}</button>
               {:else}
                 <button class="ask-list-open" onclick={() => open(c.id)}>
                   <Icon name="message-square-text" />
-                  <span class="ask-list-title">{c.title || "Untitled chat"}</span>
+                  <span class="ask-list-title">{c.title || t("Untitled chat")}</span>
                   <span class="ask-list-when">{when(c.updatedAt)}</span>
                 </button>
                 <button
                   class="icon-btn ask-list-more"
-                  aria-label="Chat options"
+                  aria-label={t("Chat options")}
                   aria-haspopup="menu"
                   onclick={(e) => (rowMenu = { anchor: e.currentTarget, id: c.id })}
                 >
@@ -488,30 +489,30 @@
       {#if unavailable}
         <div class="ask-empty">
           <Icon name="sparkles" size={28} />
-          <p class="ask-empty-title">{status?.reason === "no_chat_model" ? "No AI models yet" : "Ask your notes isn't available"}</p>
+          <p class="ask-empty-title">{status?.reason === "no_chat_model" ? t("No AI models yet") : t("Ask your notes isn't available")}</p>
           <p class="ask-empty-text">{status?.message}</p>
           {#if status?.reason === "not_signed_in"}
-            <button class="btn primary" onclick={() => onsettings("account")}>Sign in to sync</button>
+            <button class="btn primary" onclick={() => onsettings("account")}>{t("Sign in to sync")}</button>
           {:else if status?.reason === "no_chat_model"}
-            <button class="btn primary" onclick={() => onsettings("ai")}>Add a provider</button>
+            <button class="btn primary" onclick={() => onsettings("ai")}>{t("Add a provider")}</button>
           {/if}
         </div>
       {:else if messages.length === 0}
         <div class="ask-empty">
           <Icon name="sparkles" size={28} />
-          <p class="ask-empty-title">Ask a question about your notes</p>
+          <p class="ask-empty-title">{t("Ask a question about your notes")}</p>
           <p class="ask-empty-text">
-            {#if scope}Answers come from this page and the pages inside it.{:else}Answers come from your pages.{/if}
+            {#if scope}{t("Answers come from this page and the pages inside it.")}{:else}{t("Answers come from your pages.")}{/if}
           </p>
           <p class="ask-empty-text">
-            {#if settings.askJournal}Journal entries are included.{:else}Journal entries are left out.{/if}
-            <button class="link-btn" onclick={() => onsettings("journal")}>Change</button>
+            {#if settings.askJournal}{t("Journal entries are included.")}{:else}{t("Journal entries are left out.")}{/if}
+            <button class="link-btn" onclick={() => onsettings("journal")}>{t("Change")}</button>
           </p>
           {#if status && !status.semantic}
-            <p class="ask-empty-note">This server searches words only, not meaning.</p>
+            <p class="ask-empty-note">{t("This server searches words only, not meaning.")}</p>
           {/if}
           {#if status && status.indexing > 0}
-            <p class="ask-empty-note">Still indexing {status.indexing} {status.indexing === 1 ? "page" : "pages"}.</p>
+            <p class="ask-empty-note">{plural(status.indexing, "Still indexing {n} page.", "Still indexing {n} pages.")}</p>
           {/if}
         </div>
       {:else}
@@ -527,7 +528,7 @@
                 {#if m.streaming && m.text === ""}
                   <p class="ask-phase" role="status">
                     <Icon name="loader-circle" size={14} />
-                    {phase === "writing" ? "Writing…" : "Searching your notes…"}
+                    {phase === "writing" ? t("Writing…") : t("Searching your notes…")}
                   </p>
                 {/if}
                 <div class="ask-answer" aria-live={m.streaming ? "polite" : "off"}>
@@ -550,12 +551,12 @@
                   <p class="ask-answer-model">{m.model}</p>
                 {/if}
                 {#if !m.streaming && cited(m).length > 0}
-                  <div class="ask-sources" aria-label="Sources">
+                  <div class="ask-sources" aria-label={t("Sources")}>
                     {#each cited(m) as s (s.n)}
                       <button class="ask-source" disabled={s.missing} onclick={() => cite(s)}>
                         <span class="ask-source-n">{s.n}</span>
                         <Icon name="file-text" size={14} />
-                        <span class="ask-source-title">{s.missing ? "Page gone" : s.title || "Untitled"}</span>
+                        <span class="ask-source-title">{s.missing ? t("Page gone") : s.title || t("Untitled")}</span>
                       </button>
                     {/each}
                   </div>
@@ -583,24 +584,24 @@
         class="ask-input"
         rows="1"
         maxlength="4000"
-        placeholder={messages.length ? "Ask a follow-up…" : scope ? "Ask about this page…" : "Ask anything about your notes…"}
-        aria-label="Question"
+        placeholder={messages.length ? t("Ask a follow-up…") : scope ? t("Ask about this page…") : t("Ask anything about your notes…")}
+        aria-label={t("Question")}
         disabled={unavailable}
         onkeydown={key}
       ></textarea>
       <div class="ask-compose-bar">
         {#if status?.pageScope && page}
           {#if scoped}
-            <span class="ask-scope" title="Answers come from this page and the pages inside it">
+            <span class="ask-scope" title={t("Answers come from this page and the pages inside it")}>
               <Icon name="file-text" size={14} />
-              <span class="ask-scope-title">{pageTitle || "Untitled"}</span>
-              <button type="button" class="ask-scope-clear" aria-label="Ask all your notes" title="Ask all your notes" onclick={() => (scoped = false)}>
+              <span class="ask-scope-title">{pageTitle || t("Untitled")}</span>
+              <button type="button" class="ask-scope-clear" aria-label={t("Ask all your notes")} title={t("Ask all your notes")} onclick={() => (scoped = false)}>
                 <Icon name="x" size={12} />
               </button>
             </span>
           {:else}
             <button type="button" class="ask-scope-add" onclick={() => (scoped = true)}>
-              <Icon name="file-text" size={14} />Ask this page
+              <Icon name="file-text" size={14} />{t("Ask this page")}
             </button>
           {/if}
         {/if}
@@ -612,7 +613,7 @@
             valueName={chosenName ?? status?.model ?? null}
             defaultRef={defaultChat}
             note={chosenProblem}
-            label="Model"
+            label={t("Model")}
             onpick={(ref) => {
               chosen = ref;
               chosenName = null;
@@ -622,11 +623,11 @@
           />
         {/if}
         {#if request}
-          <button type="button" class="icon-btn ask-send" aria-label="Stop" title="Stop" onclick={stop}>
+          <button type="button" class="icon-btn ask-send" aria-label={t("Stop")} title={t("Stop")} onclick={stop}>
             <Icon name="square" />
           </button>
         {:else}
-          <button type="submit" class="icon-btn ask-send" aria-label="Ask" title="Ask (Enter)" disabled={!question.trim() || unavailable}>
+          <button type="submit" class="icon-btn ask-send" aria-label={t("Ask")} title={t("Ask (Enter)")} disabled={!question.trim() || unavailable}>
             <Icon name="arrow-up" />
           </button>
         {/if}
@@ -636,5 +637,5 @@
 </section>
 
 {#if rowMenu}
-  <Menu anchor={rowMenu.anchor} label="Chat options" onclose={() => (rowMenu = null)} items={rowItems(rowMenu.id)} />
+  <Menu anchor={rowMenu.anchor} label={t("Chat options")} onclose={() => (rowMenu = null)} items={rowItems(rowMenu.id)} />
 {/if}

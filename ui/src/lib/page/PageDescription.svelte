@@ -8,6 +8,7 @@
 
   import type { CoreClient } from "../../core/client";
   import type { PageId, PageInfo } from "../../core/types";
+  import { t } from "../i18n/i18n";
   import { autosize } from "../ui/autosize";
 
   let {
@@ -81,8 +82,8 @@
   use:autosize={draft}
   class="page-description"
   rows="1"
-  placeholder="Add a description"
-  aria-label="Page description"
+  placeholder={t("Add a description")}
+  aria-label={t("Page description")}
   maxlength="2000"
   readonly={readOnly}
   bind:value={draft}

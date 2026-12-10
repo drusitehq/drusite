@@ -13,6 +13,9 @@
     hint?: string;
     /** A line above it, starting a new group. */
     group?: boolean;
+    /** A switch ("Lock page"): on or off, drawn at the row's end. Turning it keeps the menu
+     * open, so the switch is seen to move. */
+    checked?: boolean;
     run: () => void;
   }
 </script>
@@ -76,6 +79,7 @@
   function run(i: number) {
     const item = items[i];
     if (!item) return;
+    if (item.checked !== undefined) return item.run();
     onclose();
     item.run();
   }
@@ -112,7 +116,8 @@
         class="menu-item"
         class:active={i === active}
         class:danger={item.danger}
-        role="menuitem"
+        role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+        aria-checked={item.checked}
         tabindex="-1"
         onpointerenter={() => (active = i)}
         onpointerleave={() => (active = -1)}
@@ -121,6 +126,7 @@
         {#if item.icon}<Icon name={item.icon} />{/if}
         <span class="menu-item-label">{item.label}</span>
         {#if item.hint}<kbd>{item.hint}</kbd>{/if}
+        {#if item.checked !== undefined}<span class="switch menu-switch" class:on={item.checked} aria-hidden="true"></span>{/if}
       </button>
     {/each}
   </div>

@@ -10,6 +10,7 @@
   import CellValue from "./CellValue.svelte";
   import PropertyForm from "./PropertyForm.svelte";
   import { cellOf, editable, kindIcon } from "./util";
+  import { t } from "../i18n/i18n";
 
   let {
     client,
@@ -18,6 +19,7 @@
     onopen,
     onerror,
     hide = [],
+    readOnly = false,
   }: {
     client: CoreClient;
     page: PageId;
@@ -26,7 +28,13 @@
     onerror: (e: unknown) => void;
     /** Properties shown some other way (a journal entry's date and mood). */
     hide?: string[];
+    /** A locked row: its values show (links still open), and nothing changes them. */
+    readOnly?: boolean;
   } = $props();
+  /** Whether a property's value can be changed here. */
+  const changeable = (p: PropertyDef) => !readOnly && editable(p);
+  /** The row's database is locked: its properties (the columns) stay as they are. */
+  const schemaLocked = $derived(readOnly || !!pages.find((p) => p.id === schema?.database)?.locked);
 
   let schema = $state<Schema | null>(null);
   let row = $state<RowView | null>(null);
@@ -72,7 +80,7 @@
       return null;
     }
     if (p.id === "event") return { label: title || host, icon: "calendar" };
-    if (p.id === "call") return { label: `Join · ${host}`, icon: "external-link" };
+    if (p.id === "call") return { label: t("Join · {host}", { host }), icon: "external-link" };
     return null;
   }
 
@@ -82,21 +90,21 @@
 
 {#if schema && row}
   {@const r = row}
-  <div class="props row-props" role="list" aria-label="Properties">
+  <div class="props row-props" role="list" aria-label={t("Properties")}>
     {#each shownProps as p (p.id)}
       <div class="prop-row" role="listitem">
-        <button class="prop-name" onclick={(e) => (propForm = { prop: p, anchor: e.currentTarget })}><Icon name={kindIcon(p.kind)} size={16} /><span>{p.name}</span></button>
+        <button class="prop-name" disabled={schemaLocked} onclick={(e) => (propForm = { prop: p, anchor: e.currentTarget })}><Icon name={kindIcon(p.kind)} size={16} /><span>{p.name}</span></button>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <div
           class="prop-value cell-btn"
-          role={editable(p) && p.kind.type !== "checkbox" ? "button" : undefined}
-          tabindex={editable(p) && p.kind.type !== "checkbox" ? 0 : undefined}
-          aria-label={editable(p) && p.kind.type !== "checkbox" ? `${p.name}: ${cellOf(r, p.id)?.text || "Empty"}` : undefined}
+          role={changeable(p) && p.kind.type !== "checkbox" ? "button" : undefined}
+          tabindex={changeable(p) && p.kind.type !== "checkbox" ? 0 : undefined}
+          aria-label={changeable(p) && p.kind.type !== "checkbox" ? t("{name}: {value}", { name: p.name, value: cellOf(r, p.id)?.text || t("Empty") }) : undefined}
           onclick={(e) => {
-            if (p.kind.type !== "checkbox" && editable(p)) editing = { prop: p, anchor: e.currentTarget };
+            if (p.kind.type !== "checkbox" && changeable(p)) editing = { prop: p, anchor: e.currentTarget };
           }}
           onkeydown={(e) => {
-            if (e.key === "Enter" && p.kind.type !== "checkbox" && editable(p)) editing = { prop: p, anchor: e.currentTarget };
+            if (e.key === "Enter" && p.kind.type !== "checkbox" && changeable(p)) editing = { prop: p, anchor: e.currentTarget };
           }}
         >
           {#if cellOf(r, p.id)?.text || cellOf(r, p.id)?.value || cellOf(r, p.id)?.error || p.kind.type === "checkbox"}
@@ -107,15 +115,17 @@
               wrap
               max={p.kind.type === "people" ? 3 : Infinity}
               link={linkOf(p)}
-              ontoggle={p.kind.type === "checkbox" ? (v) => void client.setCell(r.id, p.id, { type: "checkbox", value: v }).then(load).catch(onerror) : undefined}
+              ontoggle={p.kind.type === "checkbox" && !readOnly ? (v) => void client.setCell(r.id, p.id, { type: "checkbox", value: v }).then(load).catch(onerror) : undefined}
             />
           {:else}
-            <span class="prop-empty">Empty</span>
+            <span class="prop-empty">{t("Empty")}</span>
           {/if}
         </div>
       </div>
     {/each}
-    <button class="prop-add" onclick={(e) => (propForm = { prop: null, anchor: e.currentTarget })}><Icon name="plus" size={16} />Add a property</button>
+    {#if !schemaLocked}
+      <button class="prop-add" onclick={(e) => (propForm = { prop: null, anchor: e.currentTarget })}><Icon name="plus" size={16} />{t("Add a property")}</button>
+    {/if}
   </div>
 {/if}
 

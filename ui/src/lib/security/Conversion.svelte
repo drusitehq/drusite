@@ -10,6 +10,7 @@
 
   import type { CoreClient } from "../../core/client";
   import type { WorkspaceInfo } from "../../core/types";
+  import { plural, t } from "../i18n/i18n";
   import Modal from "../ui/Modal.svelte";
 
   let { client, onerror }: { client: CoreClient; onerror: (e: unknown) => void } = $props();
@@ -65,69 +66,97 @@
 
   const done = $derived(status ? status.documents - status.documentsLeft : 0);
   // Converting needs a device that keeps the workspace whole and runs in the background.
-  const browserOnly = "To change this, use the Drusite app on a computer or phone. The browser can't convert a workspace.";
+  const browserOnly = t("To change this, use the Drusite app on a computer or phone. The browser can't convert a workspace.");
+
+  /** How far converting has got, in a sentence. */
+  const progressText = $derived.by(() => {
+    if (!status?.converting) return "";
+    const n = status.documents;
+    if (status.filesLeft) {
+      const files = plural(status.filesLeft, "{n} file to go", "{n} files to go");
+      return status.converting === "encrypting"
+        ? plural(n, "Encrypting: {done} of {n} page · {files}.", "Encrypting: {done} of {n} pages · {files}.", { done, files })
+        : plural(n, "Decrypting: {done} of {n} page · {files}.", "Decrypting: {done} of {n} pages · {files}.", { done, files });
+    }
+    return status.converting === "encrypting"
+      ? plural(n, "Encrypting: {done} of {n} page.", "Encrypting: {done} of {n} pages.", { done })
+      : plural(n, "Decrypting: {done} of {n} page.", "Decrypting: {done} of {n} pages.", { done });
+  });
 </script>
 
 {#if here?.role && status}
   <div class="set-group" data-testid="encryption">
-    <h3 class="set-title">End-to-end encryption</h3>
+    <h3 class="set-title">{t("End-to-end encryption")}</h3>
     {#if status.converting}
       <p class="set-desc">
-        {status.converting === "encrypting" ? "Encrypting" : "Decrypting"}: {done} of {status.documents} pages
-        {#if status.filesLeft}· {status.filesLeft} files to go{/if}. Your devices do it while they're open, and nothing you write
-        meanwhile is lost.
+        {progressText}
+        {t("Your devices do it while they're open, and nothing you write meanwhile is lost.")}
       </p>
       {#if status.treesLeft}
-        <p class="set-desc">{status.treesLeft} private or shared pages are waiting for their people's devices.</p>
+        <p class="set-desc">
+          {plural(
+            status.treesLeft,
+            "{n} private or shared page is waiting for its people's devices.",
+            "{n} private or shared pages are waiting for their people's devices.",
+          )}
+        </p>
       {/if}
     {:else if status.encryption === "encrypted"}
-      <p class="set-desc">On. Only your devices, the people you share with, and agent tokens you make can read this workspace.</p>
+      <p class="set-desc">{t("On. Only your devices, the people you share with, and agent tokens you make can read this workspace.")}</p>
       {#if here.role === "owner" && client.web}<p class="set-desc">{browserOnly}</p>
       {:else if here.role === "owner"}<div class="set-actions">
-          <button class="btn danger" onclick={() => ask("off")}>Turn off end-to-end encryption</button>
+          <button class="btn danger" onclick={() => ask("off")}>{t("Turn off end-to-end encryption")}</button>
         </div>{/if}
     {:else}
-      <p class="set-desc">Off. Your server can read this workspace, so its AI, agents and meeting jobs work here.</p>
+      <p class="set-desc">{t("Off. Your server can read this workspace, so its AI, agents and meeting jobs work here.")}</p>
       {#if here.role === "owner" && client.web}<p class="set-desc">{browserOnly}</p>
       {:else if here.role === "owner"}<div class="set-actions">
-          <button class="btn" onclick={() => ask("on")}>Turn on end-to-end encryption</button>
+          <button class="btn" onclick={() => ask("on")}>{t("Turn on end-to-end encryption")}</button>
         </div>{/if}
     {/if}
   </div>
 {/if}
 
 {#if asking && status}
-  <Modal title={asking === "on" ? "Turn on end-to-end encryption?" : "Turn off end-to-end encryption?"} size="sm" onclose={() => (asking = null)}>
+  <Modal title={asking === "on" ? t("Turn on end-to-end encryption?") : t("Turn off end-to-end encryption?")} size="sm" onclose={() => (asking = null)}>
     <div class="modal-body approval">
       {#if asking === "on"}
         <p class="set-desc">
-          Your server will no longer be able to read {here?.name ?? "this workspace"}. Its AI, agents and meeting jobs will stop working
-          here, unless you let its AI read pages when asked.
+          {here?.name
+            ? t("Your server will no longer be able to read {workspace}.", { workspace: here.name })
+            : t("Your server will no longer be able to read this workspace.")}
+          {t("Its AI, agents and meeting jobs will stop working here, unless you let its AI read pages when asked.")}
         </p>
         {#if status.agents.length}
           <p class="set-desc">
-            {status.agents.length === 1 ? "1 agent is" : `${status.agents.length} agents are`} connected through your server: {status.agents
-              .map((a) => a.name)
-              .join(", ")}.
+            {plural(status.agents.length, "{n} agent is connected through your server: {names}.", "{n} agents are connected through your server: {names}.", {
+              names: status.agents.map((a) => a.name).join(", "),
+            })}
           </p>
           <p class="set-desc">
-            They lose access to it. To give one access again, create a token for it in Settings → Agents once encryption is on: the
-            token carries the workspace's key.
+            {t("They lose access to it.")}
+            {t("To give one access again, create a token for it in Settings → Agents once encryption is on: the token carries the workspace's key.")}
           </p>
         {/if}
         {#if status.withoutKeys.length}
           <p class="set-desc">
-            {status.withoutKeys.map((p) => p.name).join(", ")}
-            {status.withoutKeys.length === 1 ? "hasn't" : "haven't"} set up encryption. They'll be asked the next time they open it.
+            {plural(status.withoutKeys.length, "{names} hasn't set up encryption.", "{names} haven't set up encryption.", {
+              names: status.withoutKeys.map((p) => p.name).join(", "),
+            })}
+            {t("They'll be asked the next time they open it.")}
           </p>
         {/if}
-        <p class="set-desc">Backups your server made before today can still be read with its master key until they expire.</p>
+        <p class="set-desc">{t("Backups your server made before today can still be read with its master key until they expire.")}</p>
       {:else}
-        <p class="set-desc">Your server will be able to read {here?.name ?? "this workspace"} again, with its AI, search and meeting jobs.</p>
+        <p class="set-desc">
+          {here?.name
+            ? t("Your server will be able to read {workspace} again, with its AI, search and meeting jobs.", { workspace: here.name })
+            : t("Your server will be able to read this workspace again, with its AI, search and meeting jobs.")}
+        </p>
       {/if}
       <div class="button-row form-actions">
-        <button class="btn ghost" onclick={() => (asking = null)}>Cancel</button>
-        <button class="btn {asking === 'on' ? 'primary' : 'danger solid'}" disabled={busy} onclick={go}>{asking === "on" ? "Turn on" : "Turn off"}</button>
+        <button class="btn ghost" onclick={() => (asking = null)}>{t("Cancel")}</button>
+        <button class="btn {asking === 'on' ? 'primary' : 'danger solid'}" disabled={busy} onclick={go}>{asking === "on" ? t("Turn on") : t("Turn off")}</button>
       </div>
     </div>
   </Modal>

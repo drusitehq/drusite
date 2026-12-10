@@ -5,8 +5,12 @@
 
 import type { Shape } from "../../core/types";
 import { type ById, type Point, box, route, strokePoints } from "./geometry";
+import { t } from "../i18n/i18n";
 import { type Paint, noteFill } from "./draw";
 import { boundsOf } from "./shapes";
+
+/** A frame's label when it has no name. */
+const unnamedFrame = () => t("Frame");
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const n = (v: number) => Math.round(v * 100) / 100;
@@ -92,7 +96,7 @@ export function toSvg(
       }
       case "frame":
         out.push(`<rect x="${n(b.x)}" y="${n(b.y)}" width="${n(b.w)}" height="${n(b.h)}" rx="6" fill="${p.bg}" stroke="${p.border}"/>`);
-        out.push(`<text x="${n(b.x)}" y="${n(b.y - 6)}" font-family="${esc(p.font)}" font-size="13" font-weight="500" fill="${p.text2}">${esc(s.name || "Frame")}</text>`);
+        out.push(`<text x="${n(b.x)}" y="${n(b.y - 6)}" font-family="${esc(p.font)}" font-size="13" font-weight="500" fill="${p.text2}">${esc(s.name || unnamedFrame())}</text>`);
         break;
       case "image": {
         const img = s.blob ? images.get(s.blob) : undefined;

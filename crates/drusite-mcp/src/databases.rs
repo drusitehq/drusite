@@ -142,6 +142,8 @@ pub(crate) fn set_row_values(
         // The far side of a two-way relation lives on the other rows.
         ws.set_value(row, &id, value.as_ref())?;
     }
+    // A journal entry is named after its day, so a new Date renames it.
+    ws.keep_entry_title(row)?;
     Ok(())
 }
 
@@ -317,7 +319,7 @@ impl<N: Notes> Tools<'_, N> {
 
     pub(crate) async fn add_row(&self, a: AddRow) -> ToolResult<String> {
         let mut at = self.locate(&a.database).await?;
-        self.may_write(&at.info, Some(&at.node))?;
+        self.may_add_rows(&at.info, Some(&at.node))?;
         let db = at.node.id;
         if !at.ws.is_database(db) {
             return Err(ToolError::Invalid("that page isn't a database".to_owned()));
@@ -345,16 +347,7 @@ impl<N: Notes> Tools<'_, N> {
         let schema = ws.schema(db)?;
         for p in &schema.properties {
             if matches!(p.kind, PropertyKind::UniqueId { .. }) {
-                let next = ws
-                    .rows(db)?
-                    .iter()
-                    .filter_map(|r| match ws.row(*r, &schema).ok()?.values.get(&p.id) {
-                        Some(drusite_model::database::Value::UniqueId(n)) => Some(*n),
-                        _ => None,
-                    })
-                    .max()
-                    .unwrap_or(0)
-                    + 1;
+                let next = ws.next_unique_id(db, &p.id)?;
                 ws.set_value(
                     id,
                     &p.id,
@@ -427,6 +420,7 @@ impl<N: Notes> Tools<'_, N> {
             let t = text(&t.value);
             let t = t.trim();
             if t != ws.title(id)? {
+                ws.may_rename(id, t)?;
                 ws.set_title(id, t)?;
             }
         }

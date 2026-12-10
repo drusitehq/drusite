@@ -19,6 +19,7 @@ import type {
   View,
   ViewResult,
 } from "./types";
+import { showDate } from "../lib/database/dates";
 
 /** A duration in words, as the core shows it (lib/database/util.ts has the same). */
 function durationWords(seconds: number): string {
@@ -61,6 +62,8 @@ export function shortId(): string {
 export interface DbHost {
   title(id: PageId): string;
   rows(db: PageId): PageId[];
+  /** Its rows, those in the trash too. */
+  allRows(db: PageId): PageId[];
   /** Whether a view lists the row: a template in the journal's database is no entry. */
   inViews(row: PageId): boolean;
 }
@@ -188,7 +191,42 @@ export class MemDatabases {
       db.properties.push(p);
       for (const v of db.views) v.properties.push({ id: p.id, width: null });
     }
+    // Rows already there get their numbers, as in Notion.
+    if (p.kind.type === "uniqueId") this.numberRows(id, p.id);
     return this.schema(id);
+  }
+
+  /** The number a row holds for a unique-ID property, if it holds one. */
+  private uniqueIdOf(row: PageId, prop: string): number | null {
+    const v = this.values.get(row)?.get(prop);
+    return v?.type === "uniqueId" ? v.value : null;
+  }
+
+  /** The number a new row gets: one past the highest any row holds, the trash's included. */
+  private nextUniqueId(db: PageId, prop: string): number {
+    return Math.max(0, ...this.host.allRows(db).map((r) => this.uniqueIdOf(r, prop) ?? 0)) + 1;
+  }
+
+  /**
+   * As the core (`drusite_crdt`'s `database`): rows with no number for a unique-ID property get
+   * one, oldest first, after the highest given; rows with one keep it; the trash's rows count.
+   * The memory core's IDs count up, so their order is the order rows were made. Answers how
+   * many it numbered.
+   */
+  numberRows(db: PageId, prop: string): number {
+    let next = this.nextUniqueId(db, prop);
+    const missing = this.host
+      .allRows(db)
+      .filter((r) => this.uniqueIdOf(r, prop) === null)
+      .sort();
+    for (const r of missing) this.setCell(r, prop, { type: "uniqueId", value: next++ });
+    return missing.length;
+  }
+
+  /** Numbers the rows of `db` that have none, for each of its unique-ID properties. */
+  numberAllRows(db: PageId): number {
+    const props = this.dbs.get(db)?.properties.filter((p) => p.kind.type === "uniqueId") ?? [];
+    return props.reduce((n, p) => n + this.numberRows(db, p.id), 0);
   }
 
   deleteProperty(id: PageId, prop: string): Schema {
@@ -229,6 +267,8 @@ export class MemDatabases {
   }
 
   rowCreated(db: PageId, row: PageId): void {
+    for (const p of this.dbs.get(db)?.properties ?? [])
+      if (p.kind.type === "uniqueId") this.setCell(row, p.id, { type: "uniqueId", value: this.nextUniqueId(db, p.id) });
     const status = this.dbs.get(db)?.properties.find((p) => p.kind.type === "status");
     const first = status?.options.find((o) => o.group === "toDo") ?? status?.options[0];
     if (status && first && !this.values.get(row)?.has(status.id)) this.setCell(row, status.id, { type: "status", value: first.id });
@@ -253,7 +293,7 @@ export class MemDatabases {
       case "multiSelect":
         return v.value.map(opt).join(", ");
       case "date":
-        return v.value.end ? `${v.value.start} → ${v.value.end}` : v.value.start;
+        return showDate(v.value);
       case "checkbox":
         return v.value ? "Yes" : "";
       case "people":
@@ -263,7 +303,7 @@ export class MemDatabases {
       case "relation":
         return v.value.map((r) => this.host.title(r)).join(", ");
       case "uniqueId":
-        return String(v.value);
+        return p.kind.type === "uniqueId" && p.kind.prefix ? `${p.kind.prefix}-${v.value}` : String(v.value);
     }
   }
 
@@ -331,6 +371,8 @@ export class MemDatabases {
             const c = r.cells.find((x) => x.property === s.property);
             if (p && (c?.value?.type === "select" || c?.value?.type === "status")) return p.options.findIndex((o) => o.id === c.value!.value);
             if (c?.value?.type === "number") return c.value.value ?? 0;
+            // Dates by when they start, not by their words.
+            if (c?.value?.type === "date") return c.value.value.start;
             return c?.text.toLowerCase() ?? "";
           };
           const x = key(a);

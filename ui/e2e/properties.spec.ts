@@ -51,6 +51,8 @@ test.describe("a page", () => {
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await expect(page.getByText("Sam", { exact: true })).toBeVisible();
     await expectBlocks(page, [first, second]);
+    // Remove shows on hover (the form was a popover over the page, not where the row is now).
+    await page.locator(".property", { hasText: "Owner" }).hover();
     await page.getByRole("button", { name: "Remove Owner" }).click();
     await expect(page.getByText("Sam", { exact: true })).toHaveCount(0);
     await expectBlocks(page, [first, second]);

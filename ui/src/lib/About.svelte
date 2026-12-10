@@ -14,6 +14,7 @@
   import { APP_VERSION } from "../version";
   import Icon from "./ui/Icon.svelte";
   import Switch from "./ui/Switch.svelte";
+  import { locale, t } from "./i18n/i18n";
   import { found, isIos, isWeb, openRelease, prefs, serverStanding } from "./updates-check";
 
   let { client, account }: { client: CoreClient; account: AccountStatus } = $props();
@@ -51,7 +52,7 @@
 
   async function run() {
     if (!online) {
-      problem = "You're offline. Check again once you're connected.";
+      problem = t("You're offline. Check again once you're connected.");
       return;
     }
     checking = true;
@@ -92,7 +93,8 @@
   }
 
   function size(bytes: number): string {
-    return bytes > 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.round(bytes / 1000)} KB`;
+    const one = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+    return bytes > 1_000_000 ? `${(bytes / 1_000_000).toLocaleString(locale(), one)} MB` : `${Math.round(bytes / 1000).toLocaleString(locale())} KB`;
   }
 
   onMount(() => {
@@ -126,23 +128,23 @@
       <span class="set-label">Drusite {APP_VERSION}</span>
       <span class="set-desc">
         {#if updated}
-          Updated to {APP_VERSION}.
+          {t("Updated to {version}.", { version: APP_VERSION })}
         {:else if isWeb}
-          The web app, served by your server. It updates when your server does.
+          {t("The web app, served by your server. It updates when your server does.")}
         {:else if isIos}
-          Updates come from the App Store, or TestFlight for test builds.
+          {t("Updates come from the App Store, or TestFlight for test builds.")}
         {:else}
-          {pre ? "Pre-releases" : "Stable"}{platform ? ` · ${platform}` : ""}
+          {pre ? t("Pre-releases") : t("Stable")}{platform ? ` · ${platform}` : ""}
         {/if}
       </span>
     </div>
   </div>
   <div class="set-row">
     <div class="set-row-text">
-      <span class="set-label">Server</span>
+      <span class="set-label">{t("Server")}</span>
       <span class="set-desc">
         {#if !server}
-          Not signed in to a server.
+          {t("Not signed in to a server.")}
         {:else if !account.serverVersion}
           {server}
         {:else}
@@ -152,11 +154,11 @@
       {#if server && account.serverVersion}
         <span class="set-desc about-standing standing-{standing}" role="status">
           {#if standing === "same"}
-            Up to date with your server.
+            {t("Up to date with your server.")}
           {:else if standing === "older"}
-            Your server runs {account.serverVersion}, older than this app. Some features need its admin to update it.
+            {t("Your server runs {version}, older than this app. Some features need its admin to update it.", { version: account.serverVersion })}
           {:else if standing === "newer"}
-            Your server runs {account.serverVersion}. Update this app to get everything it offers.
+            {t("Your server runs {version}. Update this app to get everything it offers.", { version: account.serverVersion })}
           {/if}
         </span>
       {/if}
@@ -166,26 +168,26 @@
 
 {#if !isWeb && !isIos}
   <div class="set-group">
-    <h3 class="set-title">Updates</h3>
+    <h3 class="set-title">{t("Updates")}</h3>
     <div class="set-row">
       <div class="set-row-text">
-        <span class="set-label">Check for updates</span>
+        <span class="set-label">{t("Check for updates")}</span>
         <span class="set-desc">
           {#if checking}
-            Checking GitHub…
+            {t("Checking GitHub…")}
           {:else if problem}
             <span class="about-problem">{problem}</span>
           {:else if check && !check.update}
-            Drusite {check.current} is the latest version.
+            {t("Drusite {version} is the latest version.", { version: check.current })}
           {:else if check?.update}
-            Drusite {check.update.version} is available.
+            {t("Drusite {version} is available.", { version: check.update.version })}
           {:else}
-            Asks GitHub whether a newer Drusite is out.
+            {t("Asks GitHub whether a newer Drusite is out.")}
           {/if}
         </span>
       </div>
       <button class="btn" disabled={checking || installing} onclick={run}>
-        {#if checking}<Icon name="loader-circle" class="spin" />{:else}<Icon name="refresh-cw" />{/if}Check for updates
+        {#if checking}<Icon name="loader-circle" class="spin" />{:else}<Icon name="refresh-cw" />{/if}{t("Check for updates")}
       </button>
     </div>
 
@@ -199,44 +201,44 @@
           {#if check.install === "inApp"}
             <button class="btn primary" disabled={installing} onclick={install}>
               {#if installing}
-                <Icon name="loader-circle" class="spin" />{percent === null ? "Downloading…" : `Downloading… ${percent}%`}
+                <Icon name="loader-circle" class="spin" />{percent === null ? t("Downloading…") : t("Downloading… {percent}%", { percent })}
               {:else}
-                <Icon name="download" />Install and restart
+                <Icon name="download" />{t("Install and restart")}
               {/if}
             </button>
           {:else if check.install === "download"}
             {#if check.download}
               <button class="btn primary" onclick={() => openRelease(client, check!.download!.url)}>
-                <Icon name="download" />Download {size(check.download.size)}
+                <Icon name="download" />{t("Download {size}", { size: size(check.download.size) })}
               </button>
             {/if}
           {/if}
-          <button class="btn" onclick={() => openRelease(client, u.url)}><Icon name="external-link" />{notes.more || !notes.head ? "Full release notes" : "Release page"}</button>
+          <button class="btn" onclick={() => openRelease(client, u.url)}><Icon name="external-link" />{notes.more || !notes.head ? t("Full release notes") : t("Release page")}</button>
         </div>
         {#if check.install === "download" && platform === "Android"}
-          <p class="set-desc">Using Obtainium? It updates Drusite for you.</p>
+          <p class="set-desc">{t("Using Obtainium? It updates Drusite for you.")}</p>
         {:else if check.install === "download" && platform === "Linux"}
-          <p class="set-desc">Install it with your package manager. (The AppImage updates itself.)</p>
+          <p class="set-desc">{t("Install it with your package manager. (The AppImage updates itself.)")}</p>
         {:else if check.install === "download"}
-          <p class="set-desc">This copy of Drusite can't update itself. Install the download over it.</p>
+          <p class="set-desc">{t("This copy of Drusite can't update itself. Install the download over it.")}</p>
         {/if}
         {#if check.install === "inApp" && mac}
-          <p class="set-desc">If this build isn't signed with an Apple Developer ID, macOS may ask again for Keychain and microphone access after updating.</p>
+          <p class="set-desc">{t("If this build isn't signed with an Apple Developer ID, macOS may ask again for Keychain and microphone access after updating.")}</p>
         {/if}
       </div>
     {/if}
 
     <div class="set-row">
       <div class="set-row-text">
-        <label class="set-label" for="updates-auto">Check automatically</label>
-        <span class="set-desc">When it starts and every few hours, Drusite asks GitHub whether there's a newer version. Nothing about you or your notes is sent.</span>
+        <label class="set-label" for="updates-auto">{t("Check automatically")}</label>
+        <span class="set-desc">{t("When it starts and every few hours, Drusite asks GitHub whether there's a newer version. Nothing about you or your notes is sent.")}</span>
       </div>
       <Switch id="updates-auto" checked={auto} onchange={setAuto} />
     </div>
     <div class="set-row">
       <div class="set-row-text">
-        <label class="set-label" for="updates-pre">Get pre-releases</label>
-        <span class="set-desc">Alphas, betas and release candidates as well as stable releases. Nothing ever goes back to an older version.</span>
+        <label class="set-label" for="updates-pre">{t("Get pre-releases")}</label>
+        <span class="set-desc">{t("Alphas, betas and release candidates as well as stable releases. Nothing ever goes back to an older version.")}</span>
       </div>
       <Switch id="updates-pre" checked={pre} onchange={setPre} />
     </div>
@@ -245,8 +247,8 @@
 
 <div class="set-group">
   <div class="about-links">
-    <button class="btn ghost small" onclick={() => openRelease(client, `${REPO_URL}/releases`)}><Icon name="external-link" />Release notes</button>
-    <button class="btn ghost small" onclick={() => openRelease(client, `${REPO_URL}/`)}><Icon name="code" />Source code</button>
+    <button class="btn ghost small" onclick={() => openRelease(client, `${REPO_URL}/releases`)}><Icon name="external-link" />{t("Release notes")}</button>
+    <button class="btn ghost small" onclick={() => openRelease(client, `${REPO_URL}/`)}><Icon name="code" />{t("Source code")}</button>
     <span class="set-desc">AGPL-3.0-or-later</span>
   </div>
 </div>

@@ -196,6 +196,7 @@ impl Core {
                 })
             }
             Command::RenamePage { page, title } => {
+                self.workspace.may_rename(page, &title)?;
                 self.workspace.set_title(page, &title)?;
                 self.save_workspace()?;
                 self.row_touched(page);
@@ -589,6 +590,16 @@ impl Core {
                 self.save_workspace()?;
                 Ok(Response::Done)
             }
+            Command::SetPageLocked { page, locked } => {
+                self.workspace.set_locked(page, locked)?;
+                self.save_workspace()?;
+                Ok(Response::Done)
+            }
+            Command::SetPageExpand { page, expand } => {
+                self.workspace.set_expands(page, expand)?;
+                self.save_workspace()?;
+                Ok(Response::Done)
+            }
             Command::SetProperty { page, name, value } => {
                 self.set_page_property(page, &name, value.as_ref())?;
                 Ok(Response::Done)
@@ -845,15 +856,17 @@ impl Core {
                 if self.old_meetings(database) {
                     self.upgrade_meetings(database)?;
                 }
+                self.number_rows(database)?;
                 Ok(Response::View {
                     result: self.query_view(database, view.as_deref(), clock)?,
                 })
             }
             Command::RowCells { row, clock } => {
-                if let Some(db) = self.workspace.database_of(row)
-                    && self.old_meetings(db)
-                {
-                    self.upgrade_meetings(db)?;
+                if let Some(db) = self.workspace.database_of(row) {
+                    if self.old_meetings(db) {
+                        self.upgrade_meetings(db)?;
+                    }
+                    self.number_rows(db)?;
                 }
                 let (schema, row) = match self.row_cells(row, clock)? {
                     Some((s, r)) => (Some(s), Some(r)),
@@ -950,6 +963,8 @@ impl Core {
             .into_iter()
             .map(|n| PageInfo {
                 template: n.template && self.workspace.node_is_template(&n),
+                locked: n.locked,
+                expand: n.expand,
                 section: self.section_of(n.id, &access),
                 published: shared.contains(&n.id),
                 id: n.id,

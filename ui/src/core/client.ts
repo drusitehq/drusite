@@ -4,6 +4,7 @@
 // reaches the core (Tauri's IPC on desktop and mobile, a direct call into WebAssembly in the
 // browser) is a `Transport`, chosen once at startup. Nothing else in the UI knows which.
 
+import { clockAt, utcOffset } from "./time";
 import type {
   AccountAi,
   CalendarEvent,
@@ -68,14 +69,10 @@ import type {
   Clock,
 } from "./types";
 
-/** The person's clock, for formulas and "today" in filters. */
+/** The person's clock, for formulas and "today" in filters: in the app's time zone (core/time). */
 export function clock(): Clock {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return {
-    now: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
-    utcOffset: -d.getTimezoneOffset(),
-  };
+  const now = Date.now();
+  return { now: clockAt(now), utcOffset: utcOffset(now) };
 }
 
 export type * from "./types";
@@ -158,7 +155,7 @@ export interface ShellAction {
 export interface ShellReminder {
   id: string;
   title: string;
-  /** "10:00 – 10:30 AM · Zoom". */
+  /** "10:00 → 10:30 AM · Zoom". */
   body: string;
   /** When to show it, and when the meeting starts: milliseconds since 1970. */
   at: number;
@@ -348,6 +345,16 @@ export class CoreClient {
   /** Marks a page as a template ("Use as template"), or takes the mark away. */
   async setPageTemplate(page: PageId, template: boolean): Promise<void> {
     await this.call({ type: "setPageTemplate", page, template }, "done");
+  }
+
+  /** Locks a page against changes, or unlocks it (⋯ → Lock page). */
+  async setPageLocked(page: PageId, locked: boolean): Promise<void> {
+    await this.call({ type: "setPageLocked", page, locked }, "done");
+  }
+
+  /** Sets "Expand in sidebar" for a page and everything inside it. */
+  async setPageExpand(page: PageId, expand: boolean): Promise<void> {
+    await this.call({ type: "setPageExpand", page, expand }, "done");
   }
 
   async renamePage(page: PageId, title: string): Promise<void> {

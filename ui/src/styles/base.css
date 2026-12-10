@@ -25,6 +25,11 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Korean breaks a line between words, as it's written, not inside one. */
+:lang(ko) {
+  word-break: keep-all;
+}
+
 ::selection {
   background: var(--selection);
 }

@@ -84,6 +84,9 @@ export default defineConfig(({ mode }) => ({
           // The floating panel loads nothing of the app's.
           if (id.includes("/src/panel/")) return undefined;
           if (id.includes("/src/lib/canvas/") || id.includes("/src/core/web/") || id.includes("/src/core/memory")) return undefined;
+          // Each language's words, a chunk of its own named after it, fetched only for that
+          // language (lib/i18n/load.ts).
+          if (id.includes("/src/lib/i18n/locales/")) return undefined;
           // Settings → Agents → Tokens: its own chunk, loaded only when Agents opens.
           if (id.endsWith("/src/lib/security/AgentTokens.svelte")) return undefined;
           // Settings → Appearance → Fonts: its own chunk, loaded only when Appearance opens.

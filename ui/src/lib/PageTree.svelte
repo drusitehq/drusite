@@ -8,8 +8,9 @@
   import Icon from "./ui/Icon.svelte";
   import PageIcon from "./page/PageIcon.svelte";
   import Menu, { type MenuItem } from "./ui/Menu.svelte";
-  import { today } from "../journal/dates";
+  import { monthOfYear, today } from "../journal/dates";
   import { groupJournal, groupsOf, type JournalGroups } from "../journal/groups";
+  import { locale, plural, t } from "./i18n/i18n";
 
   let {
     pages,
@@ -22,8 +23,9 @@
     oncreatecanvas,
     ondelete,
     onmove,
+    onexpand,
     section = null,
-    label = "Pages",
+    label = t("Pages"),
     newPage = true,
   }: {
     pages: PageInfo[];
@@ -45,6 +47,8 @@
     oncreatecanvas?: () => void;
     ondelete: (id: PageId) => void;
     onmove: (id: PageId, parent: PageId | null, index: number) => void;
+    /** Sets "Expand in sidebar" for a page and everything inside it; none for viewers. */
+    onexpand?: (id: PageId, on: boolean) => void;
   } = $props();
 
   const byId = $derived(new Map(pages.map((p) => [p.id, p])));
@@ -61,8 +65,25 @@
       return [];
     }
   }
+  /**
+   * Whether opening a page inside `id` unfolds its row: its own "Expand in sidebar" choice, else
+   * the nearest one above it, else yes (the core's `Workspace::expands`).
+   */
+  function expands(id: PageId): boolean {
+    for (let p = byId.get(id); p; p = p.parent ? byId.get(p.parent) : undefined) if (p.expand !== null) return p.expand;
+    return true;
+  }
   $effect(() => {
-    for (let p = current && byId.get(current)?.parent; p; p = byId.get(p)?.parent) expanded.add(p);
+    for (let p = current && byId.get(current)?.parent; p; p = byId.get(p)?.parent) if (expands(p)) expanded.add(p);
+  });
+  /**
+   * The row lit for the open page: its own, or, while a folded page above it hides it (one that
+   * doesn't expand in the sidebar), the outermost such page, which is where it is in the tree.
+   */
+  const lit = $derived.by(() => {
+    const above: PageId[] = [];
+    for (let p = current && byId.get(current)?.parent; p; p = byId.get(p)?.parent) above.unshift(p);
+    return above.find((p) => !expanded.has(p)) ?? current;
   });
   $effect(() => {
     // Forget pages that are gone, once the tree has loaded.
@@ -99,7 +120,7 @@
   $effect(() => {
     // The open entry's year and month open, as the open page's ancestors do.
     const page = current ? byId.get(current) : undefined;
-    if (!page || page.kind !== "journal" || page.parent !== journalParent || !page.day) return;
+    if (!page || page.kind !== "journal" || page.parent !== journalParent || !page.day || !journalParent || !expands(journalParent)) return;
     const keys = groupsOf(page.day);
     untrack(() => {
       for (const key of keys ?? []) if (!isOpen(key)) groupOpen.set(key, true);
@@ -116,14 +137,24 @@
   function rowMenu(id: PageId): MenuItem[] {
     return [
       {
-        label: "Add a page inside",
+        label: t("Add a page inside"),
         icon: "plus",
         run: () => {
           expanded.add(id);
           oncreate(id);
         },
       },
-      { label: "Move to Trash", icon: "trash-2", danger: true, run: () => ondelete(id) },
+      ...(onexpand && (byId.get(id)?.children.length ?? 0) > 0
+        ? [
+            {
+              label: t("Expand in sidebar"),
+              icon: "list-tree",
+              checked: expands(id),
+              run: () => onexpand(id, !expands(id)),
+            } as MenuItem,
+          ]
+        : []),
+      { label: t("Move to Trash"), icon: "trash-2", danger: true, run: () => ondelete(id) },
     ];
   }
 
@@ -222,14 +253,14 @@
     <li>
       <div
         class="tree-row"
-        class:current={id === current && !unlit}
+        class:current={id === lit && !unlit}
         class:drop={dropTarget !== null && dropTarget !== "root" && dropTarget.id === id && dropTarget.zone === "inside"}
         class:drop-before={dropTarget !== null && dropTarget !== "root" && dropTarget.id === id && dropTarget.zone === "before"}
         class:drop-after={dropTarget !== null && dropTarget !== "root" && dropTarget.id === id && dropTarget.zone === "after"}
         style:--depth={depth}
         draggable="true"
         role="treeitem"
-        aria-selected={id === current && !unlit}
+        aria-selected={id === lit && !unlit}
         tabindex="0"
         ondragstart={(e) => {
           dragging = id;
@@ -246,7 +277,7 @@
       >
         <button
           class="tree-caret"
-          aria-label={expanded.has(id) ? "Collapse" : "Expand"}
+          aria-label={expanded.has(id) ? t("Collapse") : t("Expand")}
           aria-expanded={kids(page).length > 0 ? expanded.has(id) : undefined}
           disabled={kids(page).length === 0}
           onclick={(e) => {
@@ -258,17 +289,17 @@
           <PageIcon icon={page.icon} kind={page.kind} fallback={iconOf(page)} class="tree-page-icon" />
           {#if kids(page).length > 0}<Icon name="chevron-right" class="tree-chevron" />{/if}
         </button>
-        <span class="tree-title">{page.title || "Untitled"}</span>
+        <span class="tree-title">{page.title || t("Untitled")}</span>
         {#if page.section !== "workspace" && (page.parent === null || byId.get(page.parent)?.section === "workspace")}
-          <span class="tree-published" title={page.section === "private" ? "Only you can see it" : "Shared with some people"} aria-label={page.section === "private" ? "Private" : "Shared with some people"} role="img"><Icon name="lock" size={12} /></span>
+          <span class="tree-published" title={page.section === "private" ? t("Only you can see it") : t("Shared with some people")} aria-label={page.section === "private" ? t("Private") : t("Shared with some people")} role="img"><Icon name="lock" size={12} /></span>
         {/if}
         {#if page.published}
-          <span class="tree-published" title="Published to web" aria-label="Published to web" role="img"><Icon name="globe" size={12} /></span>
+          <span class="tree-published" title={t("Published to web")} aria-label={t("Published to web")} role="img"><Icon name="globe" size={12} /></span>
         {/if}
         <button
           class="icon-btn tree-action"
-          title="Delete, and more"
-          aria-label="Page options"
+          title={t("Delete, and more")}
+          aria-label={t("Page options")}
           aria-haspopup="menu"
           aria-expanded={menu?.id === id}
           onclick={(e) => {
@@ -278,8 +309,8 @@
         >
         <button
           class="icon-btn tree-action"
-          title="Add a page inside"
-          aria-label="Add a page inside"
+          title={t("Add a page inside")}
+          aria-label={t("Add a page inside")}
           onclick={(e) => {
             e.stopPropagation();
             expanded.add(id);
@@ -310,7 +341,7 @@
       class="tree-row tree-group"
       style:--depth={depth}
       role="treeitem"
-      aria-label="{name}, {count} {count === 1 ? 'entry' : 'entries'}"
+      aria-label={plural(count, "{name}, {n} entry", "{name}, {n} entries", { name })}
       aria-expanded={open}
       aria-selected="false"
       tabindex="0"
@@ -325,7 +356,7 @@
       }}
     >
       <span class="tree-caret" aria-hidden="true" aria-expanded={open}><Icon name="chevron-right" class="tree-chevron" /></span>
-      <span class="tree-title">{label} <span class="tree-count">· {count}</span></span>
+      <span class="tree-title">{label} <span class="tree-count">· {count.toLocaleString(locale())}</span></span>
     </div>
     {#if open}
       <ul role="group">
@@ -344,7 +375,7 @@
             {@render node(entry, depth + 2)}
           {/each}
         {/snippet}
-        {@render group(month.key, month.label, `${month.label} ${year.year}`, month.entries.length, depth + 1, entries)}
+        {@render group(month.key, month.label, monthOfYear(year.year, month.month - 1), month.entries.length, depth + 1, entries)}
       {/each}
     {/snippet}
     {@render group(year.key, year.key, year.key, year.count, depth, months)}
@@ -368,13 +399,13 @@
       ondragover={(e) => over(e, "root")}
       ondrop={drop}
     >
-      <button class="new-page" onclick={() => oncreate(null)}><Icon name="plus" />New page</button>
-      {#if oncreatetasks}<button class="new-page" onclick={() => oncreatetasks()}><Icon name="square-kanban" />New task board</button>{/if}
-      {#if oncreatecanvas}<button class="new-page" onclick={() => oncreatecanvas()}><Icon name="presentation" />New canvas</button>{/if}
+      <button class="new-page" onclick={() => oncreate(null)}><Icon name="plus" />{t("New page")}</button>
+      {#if oncreatetasks}<button class="new-page" onclick={() => oncreatetasks()}><Icon name="square-kanban" />{t("New task board")}</button>{/if}
+      {#if oncreatecanvas}<button class="new-page" onclick={() => oncreatecanvas()}><Icon name="presentation" />{t("New canvas")}</button>{/if}
     </div>
   {/if}
 </nav>
 
 {#if menu}
-  <Menu anchor={menu.anchor} label="Page options" onclose={() => (menu = null)} items={rowMenu(menu.id)} />
+  <Menu anchor={menu.anchor} label={t("Page options")} onclose={() => (menu = null)} items={rowMenu(menu.id)} />
 {/if}

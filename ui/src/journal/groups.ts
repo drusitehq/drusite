@@ -4,7 +4,7 @@
 // are only how the sidebar shows the entries; they aren't pages, and nothing is stored for them.
 
 import type { PageId, PageInfo } from "../core/types";
-import { MONTHS } from "./dates";
+import { monthName } from "./dates";
 
 export type MonthGroup = {
   /** `YYYY-MM`. */
@@ -62,7 +62,7 @@ export function groupJournal(children: PageId[], byId: ReadonlyMap<PageId, PageI
     const key = `${y}-${m}`;
     let month = year.months.at(-1);
     if (!month || month.key !== key) {
-      month = { key, month: Number(m), label: MONTHS[Number(m) - 1] ?? m!, entries: [] };
+      month = { key, month: Number(m), label: Number(m) >= 1 && Number(m) <= 12 ? monthName(Number(m) - 1) : m!, entries: [] };
       year.months.push(month);
     }
     month.entries.push(id);

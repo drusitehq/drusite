@@ -91,22 +91,35 @@ export function placeBelow(anchor: DOMRect, size: { width: number; height: numbe
   return { top, left, minWidth: matchWidth ? anchor.width : undefined };
 }
 
+/** How something dismissable was closed: Escape, or a pointer going down outside it. */
+export type Dismissed = "escape" | "outside";
+
+/** What's open and dismissable, the newest last. Escape closes only the newest: a select's list
+ *  open in a property's form closes, and the form stays. */
+const layers: ((how: Dismissed) => void)[] = [];
+
+function escape(e: KeyboardEvent) {
+  const top = layers.at(-1);
+  if (e.key !== "Escape" || !top) return;
+  e.stopPropagation();
+  top("escape");
+}
+
 /** Closes something when a pointer goes down outside `nodes`, or on Escape. Returns the undo. */
-export function dismissable(nodes: () => (Element | null | undefined)[], close: () => void): () => void {
+export function dismissable(nodes: () => (Element | null | undefined)[], close: (how: Dismissed) => void): () => void {
   const down = (e: PointerEvent) => {
-    if (!nodes().some((n) => n?.contains(e.target as Node))) close();
+    if (!nodes().some((n) => n?.contains(e.target as Node))) close("outside");
   };
-  const key = (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      close();
-    }
-  };
+  // Its own function, so the same `close` opened twice is two layers.
+  const layer = (how: Dismissed) => close(how);
+  layers.push(layer);
+  if (layers.length === 1) document.addEventListener("keydown", escape, true);
   document.addEventListener("pointerdown", down, true);
-  document.addEventListener("keydown", key, true);
   return () => {
     document.removeEventListener("pointerdown", down, true);
-    document.removeEventListener("keydown", key, true);
+    const at = layers.indexOf(layer);
+    if (at >= 0) layers.splice(at, 1);
+    if (layers.length === 0) document.removeEventListener("keydown", escape, true);
   };
 }
 

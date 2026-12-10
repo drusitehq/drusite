@@ -242,7 +242,7 @@ pub const TOOLS: &[ToolSpec] = &[
     ToolSpec {
         name: "set_page_cover",
         title: "Set a page's cover",
-        description: "Gives a page a cover (a banner above its title): a gradient by name or a picture already on the page (`drusite:file/<id>`); `position` moves a picture up or down (0–100); null takes the cover away.",
+        description: "Gives a page a cover (a banner above its title): a gradient by name or a picture already on the page (`drusite:file/<id>`); `position` moves a picture up or down (0 to 100); null takes the cover away.",
         read_only: false,
         destructive: false,
         schema: schema::<crate::pages::SetPageCover>,
@@ -660,8 +660,32 @@ impl<N: Notes> Tools<'_, N> {
         Ok(Located { info, ws, node })
     }
 
-    /// Refuses a change the agent may not make to `node` (or under it, for a new page).
+    /// Refuses a change the agent may not make to `node` (or under it, for a new page),
+    /// including one to a page the person locked.
     pub(crate) fn may_write(
+        &self,
+        info: &WorkspaceInfo,
+        node: Option<&PageNode>,
+    ) -> ToolResult<()> {
+        self.may_add_rows(info, node)?;
+        if let Some(n) = node.filter(|n| n.locked) {
+            let what = match n.kind {
+                PageKind::Database => "Lock database",
+                PageKind::Canvas => "Lock canvas",
+                PageKind::Page | PageKind::Journal => "Lock page",
+            };
+            return Err(ToolError::Forbidden(format!(
+                "{} is locked (\"{what}\" in its ⋯ menu in Drusite); the person can unlock it there",
+                quote(&n.title)
+            )));
+        }
+        Ok(())
+    }
+
+    /// Refuses a change the agent may not make to `node`, but lets a locked database take new
+    /// rows: as in Notion, a database's lock keeps its properties and views as they are, not
+    /// its data (each row has its own lock).
+    pub(crate) fn may_add_rows(
         &self,
         info: &WorkspaceInfo,
         node: Option<&PageNode>,
@@ -1142,6 +1166,7 @@ impl<N: Notes> Tools<'_, N> {
         if let Some(t) = &title
             && *t != at.node.title
         {
+            ws.may_rename(id, t)?;
             ws.set_title(id, t)?;
         }
         if let Some(props) = &properties {
@@ -1281,6 +1306,8 @@ pub(crate) fn set_properties(
             ws.set_property(page, &w.name, Some(&w.value))?;
         }
     }
+    // A journal entry is named after its day, so a new Date renames it.
+    ws.keep_entry_title(page)?;
     Ok(())
 }
 

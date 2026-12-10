@@ -5,10 +5,24 @@
 // `--tag-*` for light fills), so dark mode needs nothing here.
 
 import type { Shape, ShapeId } from "../../core/types";
+import { t } from "../i18n/i18n";
 import { type ById, type Camera, type Point, type Rect, box, origin, route, strokePoints } from "./geometry";
 
 export const COLORS = ["default", "gray", "red", "orange", "yellow", "green", "blue", "purple", "pink"] as const;
 export type ColorName = (typeof COLORS)[number];
+
+/** Each colour's name, as people hear it. */
+export const COLOR_NAMES: Record<ColorName, string> = {
+  default: t("Default colour"),
+  gray: t("gray"),
+  red: t("red"),
+  orange: t("orange"),
+  yellow: t("yellow"),
+  green: t("green"),
+  blue: t("blue"),
+  purple: t("purple"),
+  pink: t("pink"),
+};
 
 export interface Paint {
   ink: Record<string, string>;
@@ -242,7 +256,7 @@ function one(ctx: CanvasRenderingContext2D, s: Shape, all: ById, p: Paint, st: D
       ctx.fillStyle = p.text2;
       ctx.font = `500 ${size}px ${p.font}`;
       ctx.textBaseline = "bottom";
-      ctx.fillText(s.name || "Frame", b.x, b.y - 6 / st.camera.zoom, Math.max(40, b.w));
+      ctx.fillText(s.name || t("Frame"), b.x, b.y - 6 / st.camera.zoom, Math.max(40, b.w));
       break;
     }
     case "image": {

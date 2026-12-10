@@ -14,6 +14,8 @@ Settings belong to one of four places, and that decides who changes them and whe
 | Setting | Scope | Where |
 |---|---|---|
 | Theme, page outline on or off | This device | Settings → Appearance |
+| [Language](#language): the device's, or one you choose | This device | Settings → Language & region |
+| [Time zone](#time-zone): the device's, or one you choose | This device | Settings → Language & region |
 | Auto-closing Markdown and brackets | This device | Settings → Editor |
 | The Markdown folder | This device, per workspace | Settings → Markdown folder |
 | Agents on this computer (local MCP) | This device | Settings → Agents |
@@ -36,6 +38,37 @@ Settings belong to one of four places, and that decides who changes them and whe
 
 Your AI providers are never shared with the other people in a workspace, and their keys never
 leave your account (or, for a device's providers, the device).
+
+## Language
+
+Drusite speaks English, India's languages (हिन्दी Hindi, বাংলা Bengali, मराठी Marathi, తెలుగు
+Telugu, தமிழ் Tamil, ગુજરાતી Gujarati, ಕನ್ನಡ Kannada, മലയാളം Malayalam, ਪੰਜਾਬੀ Punjabi and ଓଡ଼ିଆ
+Odia), Español, Français, Deutsch, Português do Brasil, 日本語, 한국어 and 简体中文. It starts in
+your device's language when it has it, and English otherwise: a device in Portugal's Portuguese
+gets Brazil's, and one in Traditional Chinese gets English. Dates and numbers follow your device's
+region, so British English writes 8 December and American English December 8. To choose another, pick it under **Language** in
+Settings → Language & region; Drusite opens again in it. The choice is this device's: a phone and
+a laptop can differ.
+
+The language covers Drusite's menus, buttons, settings and messages, and how dates and numbers
+are written. What you write is yours and stays as you wrote it, and so do a journal entry's name
+("Tuesday, 8 December 2026"), the names Drusite gives the databases it makes, and messages that
+come from your server.
+
+## Time zone
+
+Drusite tells time in your device's time zone, and follows it when you travel. To keep one zone
+wherever the device is, turn off **Set time zone automatically** in Settings → Language & region
+and pick a zone: search by city, region or offset ("Kolkata", "new york", "GMT+5:30").
+
+The zone moves everything that happened at a moment: calendar events and meeting reminders,
+version history and Updates, the trash's dates, Ask's chat times, and which day **Today** opens.
+Formulas and "today" in database filters use it too. Dates with no time, such as a database
+date or a journal day, are what they say in any zone, and so is a time typed into a date
+property: it's kept as typed.
+
+It's a choice for this device only. Agents and the Markdown folder don't go through it: where
+they read a formula, it's worked out in UTC.
 
 ## What the server decides
 

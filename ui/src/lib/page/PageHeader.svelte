@@ -8,6 +8,7 @@
   import type { CoreClient } from "../../core/client";
   import type { PageCover, PageIcon, PageId, PageInfo } from "../../core/types";
   import { attachmentUrl } from "../../editor/attachments";
+  import { t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import { GRADIENTS, gradientCss } from "./covers";
   import PageIconView from "./PageIcon.svelte";
@@ -186,16 +187,16 @@
       />
     {/if}
     {#if moving}
-      <span class="page-cover-hint" role="status">Drag the picture, or use the arrow keys, to move it</span>
+      <span class="page-cover-hint" role="status">{t("Drag the picture, or use the arrow keys, to move it")}</span>
     {/if}
     {#if !readOnly}
       <div class="page-cover-actions" class:shown={moving}>
         {#if moving}
-          <button class="btn small" onclick={saveMove}>Save position</button>
-          <button class="btn small" onclick={cancelMove}>Cancel</button>
+          <button class="btn small" onclick={saveMove}>{t("Save position")}</button>
+          <button class="btn small" onclick={cancelMove}>{t("Cancel")}</button>
         {:else}
-          <button class="btn small" aria-haspopup="dialog" onclick={(e) => (coverPicker = coverPicker ? null : e.currentTarget)}>Change cover</button>
-          {#if cover.image.type === "image"}<button class="btn small" onclick={startMoving}>Reposition</button>{/if}
+          <button class="btn small" aria-haspopup="dialog" onclick={(e) => (coverPicker = coverPicker ? null : e.currentTarget)}>{t("Change cover")}</button>
+          {#if cover.image.type === "image"}<button class="btn small" onclick={startMoving}>{t("Reposition")}</button>{/if}
         {/if}
       </div>
     {/if}
@@ -206,7 +207,7 @@
   {#if icon}
     <button
       class="page-head-icon"
-      aria-label="Change icon"
+      aria-label={t("Change icon")}
       aria-haspopup="dialog"
       disabled={readOnly}
       onclick={(e) => (iconPicker = iconPicker ? null : e.currentTarget)}
@@ -217,13 +218,13 @@
   {#if offers}
     <div class="page-head-actions">
       {#if !icon}
-        <button class="btn small ghost" onclick={addIcon}><Icon name="smile" size={15} />Add icon</button>
+        <button class="btn small ghost" onclick={addIcon}><Icon name="smile" size={15} />{t("Add icon")}</button>
       {/if}
       {#if !cover}
-        <button class="btn small ghost" onclick={addCover}><Icon name="image" size={15} />Add cover</button>
+        <button class="btn small ghost" onclick={addCover}><Icon name="image" size={15} />{t("Add cover")}</button>
       {/if}
       {#if info && !info.description && !describing}
-        <button class="btn small ghost" onclick={() => ondescribe?.()}><Icon name="text" size={15} />Add description</button>
+        <button class="btn small ghost" onclick={() => ondescribe?.()}><Icon name="text" size={15} />{t("Add description")}</button>
       {/if}
     </div>
   {/if}

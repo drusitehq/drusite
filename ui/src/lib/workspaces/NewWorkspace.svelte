@@ -6,6 +6,7 @@
   import { reportError } from "../../core/errors";
   import type { CoreClient } from "../../core/client";
   import Modal from "../ui/Modal.svelte";
+  import { t } from "../i18n/i18n";
 
   import { onMount } from "svelte";
 
@@ -43,39 +44,39 @@
   }
 </script>
 
-<Modal title="New workspace" size="sm" {onclose}>
+<Modal title={t("New workspace")} size="sm" {onclose}>
   <form class="workspace-form" onsubmit={make}>
     <label class="field">
-      <span>Name</span>
+      <span>{t("Name")}</span>
       <!-- svelte-ignore a11y_autofocus -->
-      <input class="input" bind:value={name} maxlength="80" placeholder="Work" required autofocus />
+      <input class="input" bind:value={name} maxlength="80" placeholder={t("Work")} required autofocus />
     </label>
     <label class="field">
-      <span>Icon <span class="muted">(an emoji, optional)</span></span>
+      <span>{t("Icon")} <span class="muted">{t("(an emoji, optional)")}</span></span>
       <input class="input workspace-icon-input" bind:value={icon} maxlength="8" placeholder="🗂️" />
     </label>
-    <div class="choices" role="radiogroup" aria-label="Who can read it">
+    <div class="choices" role="radiogroup" aria-label={t("Who can read it")}>
       <label class="choice">
         <input type="radio" name="workspace-kind" checked={!encrypted} onchange={() => (encrypted = false)} />
-        <span><strong>Standard</strong><br /><span class="muted">Your server can read it, so its AI, agents and meeting jobs work.</span></span>
+        <span><strong>{t("Standard")}</strong><br /><span class="muted">{t("Your server can read it, so its AI, agents and meeting jobs work.")}</span></span>
       </label>
       <label class="choice">
         <input type="radio" name="workspace-kind" checked={encrypted} disabled={!canEncrypt} onchange={() => (encrypted = true)} />
         <span>
-          <strong>End-to-end encrypted</strong><br />
+          <strong>{t("End-to-end encrypted")}</strong><br />
           <span class="muted">
             {canEncrypt === false
-              ? "Set up encryption in Settings → Security first."
-              : "Only your devices and the people you share with can read it. Your server's AI can't."}
+              ? t("Set up encryption in Settings → Security first.")
+              : t("Only your devices and the people you share with can read it. Your server's AI can't.")}
           </span>
         </span>
       </label>
     </div>
-    <p class="form-note">It starts empty. Pages you make in it stay in it, with their own search, journal and Markdown folder.</p>
+    <p class="form-note">{t("It starts empty. Pages you make in it stay in it, with their own search, journal and Markdown folder.")}</p>
     {#if problem}<p class="form-error" role="alert">{problem}</p>{/if}
     <div class="form-actions">
-      <button type="button" class="btn ghost" onclick={onclose}>Cancel</button>
-      <button type="submit" class="btn primary" disabled={busy || !name.trim()}>Make workspace</button>
+      <button type="button" class="btn ghost" onclick={onclose}>{t("Cancel")}</button>
+      <button type="submit" class="btn primary" disabled={busy || !name.trim()}>{t("Make workspace")}</button>
     </div>
   </form>
 </Modal>

@@ -318,24 +318,6 @@
   box-shadow: 0 -1px 0 var(--divider);
 }
 
-/* "Drusite 1.6.4 is available · Install and restart · What's new · ×". As the unfinished
-   recording's notice (meeting.css): as wide as its content, and on a phone its buttons go under
-   the sentence rather than cutting it to "Drusite 1…". */
-.update-toast {
-  width: max-content;
-  flex-wrap: wrap;
-  row-gap: var(--space-1);
-}
-
-.update-toast .toast-text {
-  flex: 1 1 180px;
-  white-space: normal;
-}
-
-.update-toast .toast-action:first-of-type {
-  margin-left: auto;
-}
-
 /* "Update available": a newer Drusite, until it's installed (App.svelte). */
 .update-row {
   display: flex;
@@ -530,11 +512,14 @@
 }
 
 /* A row, so the page's icon is centred on the title whatever the font, rather than nudged by a
-   fixed amount (an emoji sat 3px low). The title, not the crumb, is what ends in an ellipsis. */
+   fixed amount (an emoji sat 3px low). The title, not the crumb, is what ends in an ellipsis.
+   The icon is the sidebar's size and as far from the title as there: a gap, not a margin on the
+   icon, since an emoji's glyph is wider than its box in WebKit and ate a 4px margin whole. */
 .crumb {
   flex: 0 1 auto;
   display: inline-flex;
   align-items: center;
+  gap: var(--space-2);
   min-width: 0;
   max-width: 200px;
   padding: var(--space-0) var(--space-1);
@@ -568,6 +553,18 @@ button.crumb:hover {
 .topbar-template {
   flex: none;
   margin-left: var(--space-1);
+}
+
+/* "🔒 Locked" after the page's title: a quiet button that unlocks it. */
+.topbar-locked {
+  flex: none;
+  gap: var(--space-1);
+  margin-left: var(--space-1);
+  color: var(--text-2);
+}
+
+.topbar-locked:disabled {
+  opacity: 1;
 }
 
 .topbar-sync {
@@ -661,13 +658,14 @@ button.crumb:hover {
 
   .topbar-expand,
   .topbar-sync-label,
+  .topbar-locked-label,
   .crumb,
   .crumb-sep {
     display: none;
   }
 
   .crumb.current {
-    display: block;
+    display: flex;
     max-width: none;
     flex: 1;
     font-weight: var(--weight-semibold);

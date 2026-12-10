@@ -24,6 +24,7 @@
     type InstalledFont,
   } from "../core/fonts";
   import type { AccountStatus } from "../core/types";
+  import { locale, plural, t } from "./i18n/i18n";
   import Icon from "./ui/Icon.svelte";
   import Select from "./ui/Select.svelte";
 
@@ -81,8 +82,15 @@
   let open = $state<Record<string, boolean>>({});
   let confirming = $state<string | null>(null);
 
+  /** The built-in choices' names, in the app's language. */
+  const BUILT_IN_LABEL: Record<string, string> = {
+    default: t("Default"),
+    system: t("System UI"),
+    serif: t("Serif"),
+    mono: t("Monospace"),
+  };
   const options = $derived([
-    ...BUILT_IN,
+    ...BUILT_IN.map((b) => ({ ...b, label: BUILT_IN_LABEL[b.value] ?? b.label })),
     ...families.map((f) => ({ value: choiceOf(f), label: f })),
   ]);
 
@@ -101,12 +109,14 @@
   }
 
   function size(bytes: number): string {
-    return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${Number((bytes / (1024 * 1024)).toFixed(1))} MB`;
+    return bytes < 1024 * 1024
+      ? `${Math.max(1, Math.round(bytes / 1024)).toLocaleString(locale())} KB`
+      : `${(bytes / (1024 * 1024)).toLocaleString(locale(), { maximumFractionDigits: 1 })} MB`;
   }
 
   function style(f: InstalledFont): string {
-    const weight = f.weight === 400 ? "Regular" : f.weight === 700 ? "Bold" : String(f.weight);
-    return `${weight}${f.italic ? " italic" : ""}`;
+    const weight = f.weight === 400 ? t("Regular") : f.weight === 700 ? t("Bold") : f.weight.toLocaleString(locale());
+    return f.italic ? t("{weight} italic", { weight }) : weight;
   }
 
   function describe(f: InstalledFont): string {
@@ -114,7 +124,7 @@
   }
 
   function summary(g: Family): string {
-    return `${g.files.length} styles · ${size(g.bytes)}`;
+    return `${plural(g.files.length, "{n} style", "{n} styles")} · ${size(g.bytes)}`;
   }
 
   async function filesChosen() {
@@ -128,7 +138,7 @@
     const added: string[] = [];
     for (const file of files) {
       if (file.size > overview.limits.maxBytes) {
-        refused.push(`${file.name}: it's larger than ${size(overview.limits.maxBytes)}.`);
+        refused.push(t("{file}: it's larger than {size}.", { file: file.name, size: size(overview.limits.maxBytes) }));
         continue;
       }
       try {
@@ -141,8 +151,8 @@
     await load();
     busy = false;
     const parts = [];
-    if (added.length) parts.push(`Installed ${[...new Set(added)].join(", ")}.`);
-    if (refused.length) parts.push(`Not installed: ${refused.join(" ")}`);
+    if (added.length) parts.push(t("Installed {fonts}.", { fonts: [...new Set(added)].join(", ") }));
+    if (refused.length) parts.push(t("Not installed: {reasons}", { reasons: refused.join(" ") }));
     note = parts.join(" ") || null;
   }
 
@@ -159,24 +169,34 @@
     await load();
     busy = false;
     const fell = overview && !overview.fonts.some((g) => g.family === family);
-    if (fell) note = `Removed ${family}. Text that used it is back to the default.`;
+    if (fell) note = t("Removed {font}. Text that used it is back to the default.", { font: family });
   }
 
   const KINDS: { kind: keyof FontChoices; label: string; desc: string; sample: string }[] = [
-    { kind: "interface", label: "Interface", desc: "The sidebar and page list, settings, menus and dialogs.", sample: "Settings · Journal · New page" },
-    { kind: "pages", label: "Pages", desc: "Everything in a page: its title, headings, text, tables and canvases.", sample: "The quick brown fox jumps over the lazy dog." },
-    { kind: "code", label: "Code", desc: "Code blocks and inline code. Default is a monospace font.", sample: "let answer = 42;" },
+    {
+      kind: "interface",
+      label: t("Interface"),
+      desc: t("The sidebar and page list, settings, menus and dialogs."),
+      sample: t("Settings · Journal · New page"),
+    },
+    {
+      kind: "pages",
+      label: t("Pages"),
+      desc: t("Everything in a page: its title, headings, text, tables and canvases."),
+      sample: t("The quick brown fox jumps over the lazy dog."),
+    },
+    { kind: "code", label: t("Code"), desc: t("Code blocks and inline code. Default is a monospace font."), sample: "let answer = 42;" },
   ];
 </script>
 
-<div class="set-group" role="group" aria-label="Fonts" data-testid="fonts">
-  <h3 class="set-title">Fonts</h3>
+<div class="set-group" role="group" aria-label={t("Fonts")} data-testid="fonts">
+  <h3 class="set-title">{t("Fonts")}</h3>
   {#if !signedIn}
-    <p class="set-desc">Fonts are kept in your account, so every device you sign in on shows the same. Sign in to a Drusite server to choose them.</p>
+    <p class="set-desc">{t("Fonts are kept in your account, so every device you sign in on shows the same. Sign in to a Drusite server to choose them.")}</p>
   {:else if problem}
-    <p class="hint" role="alert">Your fonts couldn't be loaded: {problem}</p>
+    <p class="hint" role="alert">{t("Your fonts couldn't be loaded: {problem}", { problem })}</p>
   {:else if overview}
-    <p class="set-desc">Kept in your account: every device you sign in on shows the same.</p>
+    <p class="set-desc">{t("Kept in your account: every device you sign in on shows the same.")}</p>
     {#each KINDS as k (k.kind)}
       {@const choice = overview.choices[k.kind]}
       <div class="set-row">
@@ -190,21 +210,22 @@
     {/each}
 
     <div class="fonts-head">
-      <h4 class="set-label" id="fonts-installed">Installed fonts</h4>
+      <h4 class="set-label" id="fonts-installed">{t("Installed fonts")}</h4>
       {#if grouped.length}
-        <span class="fonts-count">{grouped.length} {grouped.length === 1 ? "family" : "families"} · {overview.fonts.length}
-          {overview.fonts.length === 1 ? "file" : "files"}</span>
+        <span class="fonts-count"
+          >{plural(grouped.length, "{n} family", "{n} families")} · {plural(overview.fonts.length, "{n} file", "{n} files")}</span
+        >
       {/if}
       <input bind:this={fileInput} class="file-picker" type="file" accept={ACCEPT} multiple onchange={filesChosen} />
       <button class="btn small fonts-add" disabled={busy} onclick={() => fileInput?.click()}>
-        {#if busy}<Icon name="loader-circle" size={14} class="spin" />Working…{:else}<Icon name="plus" size={14} />Install a font…{/if}
+        {#if busy}<Icon name="loader-circle" size={14} class="spin" />{t("Working…")}{:else}<Icon name="plus" size={14} />{t("Install a font…")}{/if}
       </button>
     </div>
     {#if note}<p class="set-desc fonts-note" role="status">{note}</p>{/if}
     {#if grouped.length >= FILTER_FROM}
       <div class="fonts-filter">
         <Icon name="search" size={15} />
-        <input class="input" type="search" bind:value={filter} placeholder="Filter fonts" aria-label="Filter installed fonts" autocomplete="off" spellcheck="false" />
+        <input class="input" type="search" bind:value={filter} placeholder={t("Filter fonts")} aria-label={t("Filter installed fonts")} autocomplete="off" spellcheck="false" />
       </div>
     {/if}
     {#if grouped.length}
@@ -219,7 +240,7 @@
                   <span class="font-family-name">{g.name}</span>
                   <small>{describe(one)} · <span class="font-file-name">{one.fileName}</span></small>
                 </div>
-                <button class="btn small ghost danger" disabled={busy} onclick={() => uninstall(g.name, [one])} aria-label="Remove {g.name}">Remove</button>
+                <button class="btn small ghost danger" disabled={busy} onclick={() => uninstall(g.name, [one])} aria-label={t("Remove {font}", { font: g.name })}>{t("Remove")}</button>
               </div>
             {:else}
               <button class="font-family-row font-family-toggle" aria-expanded={!!open[g.name]} onclick={() => (open = { ...open, [g.name]: !open[g.name] })}>
@@ -231,22 +252,22 @@
                 <Icon name="chevron-right" size={16} class="font-family-chevron" />
               </button>
               {#if open[g.name]}
-                <ul class="font-files" aria-label="{g.name} files">
+                <ul class="font-files" aria-label={t("{font} files", { font: g.name })}>
                   {#each g.files as f (f.id)}
                     <li class="font-file" data-testid="installed-font">
                       <div class="font-family-text">
                         <span>{style(f)}</span>
                         <small>{f.format.toUpperCase()} · {size(f.size)} · <span class="font-file-name">{f.fileName}</span></small>
                       </div>
-                      <button class="btn small ghost danger" disabled={busy} onclick={() => uninstall(g.name, [f])} aria-label="Remove {g.name} {style(f)}">Remove</button>
+                      <button class="btn small ghost danger" disabled={busy} onclick={() => uninstall(g.name, [f])} aria-label={t("Remove {font} {style}", { font: g.name, style: style(f) })}>{t("Remove")}</button>
                     </li>
                   {/each}
                   <li class="font-family-actions">
                     {#if confirming === g.name}
-                      <button class="btn small ghost" onclick={() => (confirming = null)}>Cancel</button>
-                      <button class="btn small danger" disabled={busy} onclick={() => uninstall(g.name, g.files)}>Remove all {g.files.length} files</button>
+                      <button class="btn small ghost" onclick={() => (confirming = null)}>{t("Cancel")}</button>
+                      <button class="btn small danger" disabled={busy} onclick={() => uninstall(g.name, g.files)}>{plural(g.files.length, "Remove {n} file", "Remove all {n} files")}</button>
                     {:else}
-                      <button class="btn small ghost danger" disabled={busy} onclick={() => (confirming = g.name)}>Remove family…</button>
+                      <button class="btn small ghost danger" disabled={busy} onclick={() => (confirming = g.name)}>{t("Remove family…")}</button>
                     {/if}
                   </li>
                 </ul>
@@ -254,13 +275,15 @@
             {/if}
           </li>
         {:else}
-          <li class="hint font-families-none">No installed font matches “{filter.trim()}”.</li>
+          <li class="hint font-families-none">{t("No installed font matches “{filter}”.", { filter: filter.trim() })}</li>
         {/each}
       </ul>
     {:else}
-      <p class="hint">None yet. Add .woff2, .woff, .ttf or .otf files, up to {size(overview.limits.maxBytes)} each; add a family's bold and italic files too.</p>
+      <p class="hint">
+        {t("None yet. Add .woff2, .woff, .ttf or .otf files, up to {size} each; add a family's bold and italic files too.", { size: size(overview.limits.maxBytes) })}
+      </p>
     {/if}
   {:else}
-    <p class="hint">Loading your fonts…</p>
+    <p class="hint">{t("Loading your fonts…")}</p>
   {/if}
 </div>

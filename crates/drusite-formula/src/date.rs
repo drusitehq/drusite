@@ -244,10 +244,16 @@ fn show_one(d: DateTime) -> String {
 }
 
 /// A date as Notion shows it in a cell: `November 27, 2026`, `November 27, 2026 1:05 PM`, or
-/// a range with ` → ` between its ends.
+/// a range with ` → ` between its ends. A range within one day names the day once:
+/// `November 27, 2026 1:05 PM → 2:00 PM`. (The UI's `lib/database/dates.ts` shows them the same.)
 pub fn show_date(d: &DateValue) -> String {
     match d.end {
-        Some(end) if end != d.start => format!("{} → {}", show_one(d.start), show_one(end)),
+        Some(end) if end != d.start => match (d.start.minutes, end.minutes) {
+            (Some(_), Some(_)) if end.day == d.start.day => {
+                format!("{} → {}", show_one(d.start), format(end, "h:mm A"))
+            }
+            _ => format!("{} → {}", show_one(d.start), show_one(end)),
+        },
         _ => show_one(d.start),
     }
 }
@@ -281,6 +287,41 @@ mod tests {
         assert_eq!(
             format(dt("2026-11-27T13:05"), "h:mm A [at] Do"),
             "1:05 PM at 27th"
+        );
+    }
+
+    #[test]
+    fn ranges_show_both_ends_and_one_day_once() {
+        let show = |start: &str, end: Option<&str>| {
+            show_date(&DateValue {
+                start: dt(start),
+                end: end.map(dt),
+            })
+        };
+        assert_eq!(show("2026-12-09", None), "December 9, 2026");
+        assert_eq!(show("2026-12-09T10:30", None), "December 9, 2026 10:30 AM");
+        // Within one day, the day once and the end's time.
+        assert_eq!(
+            show("2026-12-09T10:30", Some("2026-12-09T11:05")),
+            "December 9, 2026 10:30 AM → 11:05 AM"
+        );
+        assert_eq!(
+            show("2026-12-09T23:00", Some("2026-12-10T01:00")),
+            "December 9, 2026 11:00 PM → December 10, 2026 1:00 AM"
+        );
+        assert_eq!(
+            show("2026-12-03", Some("2026-12-05")),
+            "December 3, 2026 → December 5, 2026"
+        );
+        // An end the same as the start is one moment.
+        assert_eq!(
+            show("2026-12-09T10:30", Some("2026-12-09T10:30")),
+            "December 9, 2026 10:30 AM"
+        );
+        // A time on one end only names both days.
+        assert_eq!(
+            show("2026-12-09T10:30", Some("2026-12-09")),
+            "December 9, 2026 10:30 AM → December 9, 2026"
         );
     }
 }

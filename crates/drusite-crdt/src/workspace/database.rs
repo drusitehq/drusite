@@ -15,6 +15,15 @@
 //!
 //! So a rename on one device and a new value on another both stay; two devices changing the
 //! same field of the same thing keep the last writer's.
+//!
+//! A unique-ID property numbers rows 1, 2, 3…, as Notion's does. There's no counter to merge:
+//! the next number is one past the highest any row holds, the trash's rows included, so a
+//! restored row never shares its number with one made while it was away. Rows that have no
+//! number (made before the property was, or on a device that hadn't seen it yet) get one in the
+//! order they were made, oldest first, ties by row ID: the same numbers on every device that
+//! sees the same rows, so two devices filling them in at once write the same values. A row that
+//! has a number keeps it; nothing renumbers. A template is a row like any other here, as it is
+//! in its database's views.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -366,7 +375,12 @@ impl Workspace {
             }
             self.commit_all();
             Ok(())
-        })
+        })?;
+        // Rows already there get their numbers, as in Notion.
+        if matches!(def.kind, PropertyKind::UniqueId { .. }) {
+            self.number_rows(db, &def.id)?;
+        }
+        Ok(())
     }
 
     /// Adds or changes one option of a property, leaving the others alone.
@@ -466,6 +480,111 @@ impl Workspace {
     /// A database's rows, in their own order, leaving out those in the trash.
     pub fn rows(&self, db: PageId) -> Result<Vec<PageId>> {
         Ok(self.children_of(self.slot(db)?, loro::TreeParentId::Node(self.node(db)?)))
+    }
+
+    /// A database's rows, those in the trash too, in their own order.
+    fn all_rows(&self, db: PageId) -> Result<Vec<PageId>> {
+        self.guard.run(|| {
+            let slot = self.slot(db)?;
+            let tree = self.tree_at(slot);
+            Ok(tree
+                .children(loro::TreeParentId::Node(self.node(db)?))
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|n| self.page_of(slot, n))
+                .collect())
+        })
+    }
+
+    /// The number `row` holds for unique-ID property `prop`, if it holds one.
+    fn unique_id_of(&self, row: PageId, prop: &str) -> Option<u32> {
+        let meta = self
+            .tree_for(row)
+            .ok()?
+            .get_meta(self.node(row).ok()?)
+            .ok()?;
+        match from_json(&meta.get(&format!("v:{prop}"))?)? {
+            Value::UniqueId(n) => Some(n),
+            _ => None,
+        }
+    }
+
+    /// When `row` was made, in Unix milliseconds: as an import set it, or from its ID.
+    fn made_at(&self, row: PageId) -> i64 {
+        let set = self
+            .tree_for(row)
+            .ok()
+            .zip(self.node(row).ok())
+            .and_then(|(tree, node)| tree.get_meta(node).ok())
+            .map_or(0, |meta| attrs::get_int(&meta, "created"));
+        if set != 0 {
+            return set;
+        }
+        row.as_uuid().get_timestamp().map_or(0, |t| {
+            let (s, n) = t.to_unix();
+            i64::try_from(s).unwrap_or(0) * 1000 + i64::from(n / 1_000_000)
+        })
+    }
+
+    /// The number a new row of `db` gets for unique-ID property `prop`: one past the highest any
+    /// row holds, the trash's included, so no number is given twice.
+    pub fn next_unique_id(&self, db: PageId, prop: &str) -> Result<u32> {
+        let rows = self.all_rows(db)?;
+        self.guard.run(|| {
+            Ok(rows
+                .iter()
+                .filter_map(|r| self.unique_id_of(*r, prop))
+                .max()
+                .unwrap_or(0)
+                .saturating_add(1))
+        })
+    }
+
+    /// Gives every row of `db` that has no number for unique-ID property `prop` one, oldest
+    /// first, after the highest already given; rows with a number keep it. The trash's rows
+    /// are numbered too, so restoring one keeps its place in the count. Answers how many rows
+    /// it numbered.
+    pub fn number_rows(&mut self, db: PageId, prop: &str) -> Result<usize> {
+        check_id(prop)?;
+        let rows = self.all_rows(db)?;
+        let mut next = 0;
+        let mut missing = Vec::new();
+        self.guard.run(|| {
+            for r in rows {
+                match self.unique_id_of(r, prop) {
+                    Some(n) => next = next.max(n),
+                    None => missing.push((self.made_at(r), r)),
+                }
+            }
+            Ok(())
+        })?;
+        if missing.is_empty() {
+            return Ok(0);
+        }
+        missing.sort();
+        let key = format!("v:{prop}");
+        self.guard.run(|| {
+            for (_, row) in &missing {
+                next = next.saturating_add(1);
+                let meta = self.tree_for(*row)?.get_meta(self.node(*row)?)?;
+                meta.insert(&key, to_json(&Value::UniqueId(next))?.as_str())?;
+            }
+            self.commit_all();
+            Ok(())
+        })?;
+        Ok(missing.len())
+    }
+
+    /// Numbers the rows of `db` that have no number for any of its unique-ID properties (see
+    /// [`Self::number_rows`]). Answers how many numbers it gave.
+    pub fn number_all_rows(&mut self, db: PageId) -> Result<usize> {
+        let mut given = 0;
+        for p in self.schema(db)?.properties {
+            if matches!(p.kind, PropertyKind::UniqueId { .. }) {
+                given += self.number_rows(db, &p.id)?;
+            }
+        }
+        Ok(given)
     }
 
     /// A row's values, read against its database's `schema` (values whose kind no longer

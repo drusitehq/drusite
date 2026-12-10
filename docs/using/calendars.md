@@ -28,6 +28,8 @@ them, never changes them.
 
 The sidebar shows the next three events of the next two weeks, with when they are. **View all**
 lists everything in those two weeks, by day, with **Join** beside events that have a video call.
+Times are in your device's time zone, or the one chosen in Settings → Language & region
+([Time zone](settings.md#time-zone)); an all-day event stays on its date wherever you are.
 
 ## Meeting notes from an event
 

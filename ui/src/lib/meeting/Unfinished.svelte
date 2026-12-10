@@ -10,11 +10,13 @@
   import { onMount } from "svelte";
 
   import type { CoreClient, UnfinishedRecording } from "../../core/client";
+  import { dayAt, formatDate, formatTime, today } from "../../core/time";
   import type { PageId } from "../../core/types";
   import { defaultRef, loadCatalog } from "../ai/catalog";
+  import { plural, t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import { recordingName } from "./recorder";
-  import { type Choice, process, type RecordingMeta, session } from "./session.svelte";
+  import { type Choice, meetingTitle, process, type RecordingMeta, session } from "./session.svelte";
 
   let {
     client,
@@ -41,18 +43,17 @@
 
   /** "14:05", or "27 Nov, 14:05" on another day. */
   function when(ms: number): string {
-    const d = new Date(ms);
-    const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-    if (d.toDateString() === new Date().toDateString()) return time;
-    return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${time}`;
+    const time = formatTime(ms, { hour: "2-digit", minute: "2-digit" });
+    if (dayAt(ms) === today()) return time;
+    return t("{date}, {time}", { date: formatDate(ms, { day: "numeric", month: "short" }), time });
   }
 
   /** "32 min", "1 h 5 min", "under a minute". */
   function length(seconds: number): string {
     const m = Math.round(seconds / 60);
-    if (m < 1) return "under a minute";
-    if (m < 60) return `${m} min`;
-    return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+    if (m < 1) return t("under a minute");
+    if (m < 60) return plural(m, "{n} min", "{n} min");
+    return m % 60 ? t("{hours} h {minutes} min", { hours: Math.floor(m / 60), minutes: m % 60 }) : plural(Math.floor(m / 60), "{n} h", "{n} h");
   }
 
   function meta(r: UnfinishedRecording): Partial<RecordingMeta> {
@@ -73,13 +74,8 @@
         // Deleted since: a new meeting takes it.
       }
     }
-    const d = new Date(r.startedAt);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const at = m.at ?? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    const title =
-      m.title ??
-      `Meeting, ${d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}, ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
-    return (await client.startMeeting(title, at)).id;
+    const made = meetingTitle(new Date(r.startedAt));
+    return (await client.startMeeting(m.title ?? made.title, m.at ?? made.at)).id;
   }
 
   async function choiceFor(m: Partial<RecordingMeta>): Promise<Choice> {
@@ -87,7 +83,7 @@
     const catalog = await loadCatalog(client);
     const transcription = defaultRef(catalog, "transcription");
     const summaries = defaultRef(catalog, "summaries");
-    if (!transcription || !summaries) throw new Error("Choose a transcription model and a chat model in Settings › AI, then try again.");
+    if (!transcription || !summaries) throw new Error(t("Choose a transcription model and a chat model in Settings › AI, then try again."));
     return { transcription, summaries, language: null };
   }
 
@@ -126,10 +122,12 @@
 </script>
 
 {#if first}
-  <div class="toast meeting-unfinished" role="status">
+  <div class="toast toast-rich meeting-unfinished" role="status">
     <Icon name="mic" />
-    <span class="toast-text">A recording from {when(first.startedAt)} ({length(first.seconds)}) wasn't finished.</span>
-    <button class="toast-action" disabled={busy} onclick={() => transcribe(first)}>Transcribe it</button>
-    <button class="toast-action" disabled={busy} onclick={() => remove(first)}>Delete</button>
+    <span class="toast-text">{t("A recording from {when} ({length}) wasn't finished.", { when: when(first.startedAt), length: length(first.seconds) })}</span>
+    <span class="toast-actions">
+      <button class="toast-action" disabled={busy} onclick={() => transcribe(first)}>{t("Transcribe it")}</button>
+      <button class="toast-action" disabled={busy} onclick={() => remove(first)}>{t("Delete")}</button>
+    </span>
   </div>
 {/if}

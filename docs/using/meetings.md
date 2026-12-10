@@ -49,7 +49,8 @@ is kept).
 ## Summarizing
 
 Nothing is summarized by itself. On the **Summary** tab, **Summarize** writes a few paragraphs,
-**Decisions**, and **Action items** as to-dos, from the transcript and your notes. Once there's a
+**Decisions**, and **Action items** as to-dos, from the transcript and your notes. The tab bar says
+**Summarizing…** as soon as you press it, with **Stop**, or why it couldn't start. Once there's a
 summary the button says **Regenerate**, which asks first: a new summary replaces this one, with any
 changes you made to it. Your notes and the transcript are never changed.
 

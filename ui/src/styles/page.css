@@ -248,10 +248,6 @@
   opacity: 0.7;
 }
 
-.crumb .crumb-icon {
-  margin-right: var(--space-1);
-}
-
 /* ---- The icon and cover pickers ---- */
 
 .icon-picker,
@@ -663,35 +659,16 @@
   color: var(--text-2);
 }
 
-.property-form {
-  display: grid;
-  grid-template-columns: minmax(120px, 1fr) 132px minmax(120px, 1.2fr) auto;
-  gap: var(--space-2);
-  align-items: center;
-  margin: var(--space-1) 0 var(--space-4);
-  padding: var(--space-2);
-  border-radius: var(--radius-md);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-sm);
-  font-size: var(--text-md);
+.property-add[aria-expanded="true"] {
+  background: var(--bg-hover);
+  color: var(--text-2);
 }
+
+/* "Add a property" opens the same form as a database's: see database.css. */
 
 @media (max-width: 700px) {
   .property dt {
     width: 120px;
-  }
-
-  .property-form {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .property-form > .input:first-child {
-    grid-column: 1 / -1;
-  }
-
-  .property-form .button-row {
-    grid-column: 1 / -1;
-    justify-content: flex-end;
   }
 }
 
@@ -732,13 +709,18 @@
   transition: background var(--dur-fast), color var(--dur-fast), transform var(--dur-fast);
 }
 
-.mood:hover {
+.mood:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-2);
 }
 
-.mood:active {
+.mood:active:not(:disabled) {
   transform: scale(0.92);
+}
+
+/* A locked entry's mood shows and doesn't change. */
+.mood:disabled {
+  cursor: default;
 }
 
 .mood.picked {

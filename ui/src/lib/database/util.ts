@@ -16,33 +16,53 @@ import type {
   SelectOption,
   Value,
 } from "../../core/types";
+import { today } from "../../core/time";
+import { t } from "../i18n/i18n";
 import type { IconName } from "../icons/icons";
 
 export type KindName = PropertyKind["type"];
 
-/** The kinds a person can pick when adding a property, in Notion's order. */
-export const KINDS: { type: KindName; label: string; icon: IconName }[] = [
-  { type: "text", label: "Text", icon: "type" },
-  { type: "number", label: "Number", icon: "hash" },
-  { type: "select", label: "Select", icon: "circle-dot" },
-  { type: "multiSelect", label: "Multi-select", icon: "tags" },
-  { type: "status", label: "Status", icon: "circle-check-big" },
-  { type: "date", label: "Date", icon: "calendar" },
-  { type: "people", label: "Person", icon: "users" },
-  { type: "files", label: "Files & media", icon: "paperclip" },
-  { type: "checkbox", label: "Checkbox", icon: "square-check" },
-  { type: "url", label: "URL", icon: "link" },
-  { type: "email", label: "Email", icon: "at-sign" },
-  { type: "phone", label: "Phone", icon: "phone" },
-  { type: "formula", label: "Formula", icon: "sigma" },
-  { type: "relation", label: "Relation", icon: "arrow-up-right" },
-  { type: "rollup", label: "Rollup", icon: "chart-column" },
-  { type: "createdTime", label: "Created time", icon: "clock" },
-  { type: "createdBy", label: "Created by", icon: "user" },
-  { type: "editedTime", label: "Last edited time", icon: "clock" },
-  { type: "editedBy", label: "Last edited by", icon: "user" },
-  { type: "uniqueId", label: "ID", icon: "fingerprint" },
+/** Where a kind is listed in the type list: by what fills it in, roughly. */
+export type KindGroup = "basic" | "advanced" | "auto";
+
+/** The kinds a person can pick when adding a property, in Notion's order, in their groups. */
+export const KINDS: { type: KindName; label: string; icon: IconName; group: KindGroup }[] = [
+  { type: "text", get label() { return t("Text"); }, icon: "type", group: "basic" },
+  { type: "number", get label() { return t("Number"); }, icon: "hash", group: "basic" },
+  { type: "select", get label() { return t("Select"); }, icon: "circle-dot", group: "basic" },
+  { type: "multiSelect", get label() { return t("Multi-select"); }, icon: "tags", group: "basic" },
+  { type: "status", get label() { return t("Status"); }, icon: "circle-check-big", group: "basic" },
+  { type: "date", get label() { return t("Date"); }, icon: "calendar", group: "basic" },
+  { type: "people", get label() { return t("Person"); }, icon: "users", group: "basic" },
+  { type: "files", get label() { return t("Files & media"); }, icon: "paperclip", group: "basic" },
+  { type: "checkbox", get label() { return t("Checkbox"); }, icon: "square-check", group: "basic" },
+  { type: "url", get label() { return t("URL"); }, icon: "link", group: "basic" },
+  { type: "email", get label() { return t("Email"); }, icon: "at-sign", group: "basic" },
+  { type: "phone", get label() { return t("Phone"); }, icon: "phone", group: "basic" },
+  // Worked out, or linked to another database.
+  { type: "formula", get label() { return t("Formula"); }, icon: "sigma", group: "advanced" },
+  { type: "relation", get label() { return t("Relation"); }, icon: "arrow-up-right", group: "advanced" },
+  { type: "rollup", get label() { return t("Rollup"); }, icon: "chart-column", group: "advanced" },
+  // Filled in by Drusite.
+  { type: "createdTime", get label() { return t("Created time"); }, icon: "clock", group: "auto" },
+  { type: "createdBy", get label() { return t("Created by"); }, icon: "user", group: "auto" },
+  { type: "editedTime", get label() { return t("Last edited time"); }, icon: "clock", group: "auto" },
+  { type: "editedBy", get label() { return t("Last edited by"); }, icon: "user", group: "auto" },
+  { type: "uniqueId", get label() { return t("ID"); }, icon: "fingerprint", group: "auto" },
 ];
+
+/** The kinds as the type list shows them (`PickList`), under their groups' names. */
+export const kindList = () =>
+  (
+    [
+      ["basic", t("Basic")],
+      ["advanced", t("Advanced")],
+      ["auto", t("Automatic")],
+    ] as const
+  ).map(([group, label]) => ({
+    label,
+    options: KINDS.filter((k) => k.group === group).map((k) => ({ value: k.type, label: k.label, icon: k.icon })),
+  }));
 
 export function kindIcon(kind: PropertyKind): IconName {
   if (kind.type === "title") return "type";
@@ -51,7 +71,7 @@ export function kindIcon(kind: PropertyKind): IconName {
 }
 
 export function kindLabel(kind: PropertyKind): string {
-  if (kind.type === "title") return "Title";
+  if (kind.type === "title") return t("Title");
   return KINDS.find((k) => k.type === kind.type)?.label ?? kind.type;
 }
 
@@ -86,47 +106,47 @@ export const LAYOUTS: { layout: Layout; label: string; icon: IconName }[] = [
 export const COLORS: Color[] = ["default", "gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"];
 
 export const NUMBER_FORMATS: { value: NumberFormat; label: string }[] = [
-  { value: "number", label: "Number" },
-  { value: "number_with_commas", label: "Number with commas" },
-  { value: "percent", label: "Percent" },
-  { value: "duration", label: "Duration" },
-  { value: "dollar", label: "US dollar" },
-  { value: "euro", label: "Euro" },
-  { value: "pound", label: "Pound" },
-  { value: "yen", label: "Yen" },
-  { value: "rupee", label: "Rupee" },
-  { value: "won", label: "Won" },
-  { value: "yuan", label: "Yuan" },
-  { value: "canadian_dollar", label: "Canadian dollar" },
-  { value: "australian_dollar", label: "Australian dollar" },
-  { value: "franc", label: "Swiss franc" },
-  { value: "real", label: "Real" },
-  { value: "krona", label: "Krona" },
+  { value: "number", get label() { return t("Number"); } },
+  { value: "number_with_commas", get label() { return t("Number with commas"); } },
+  { value: "percent", get label() { return t("Percent"); } },
+  { value: "duration", get label() { return t("Duration"); } },
+  { value: "dollar", get label() { return t("US dollar"); } },
+  { value: "euro", get label() { return t("Euro"); } },
+  { value: "pound", get label() { return t("Pound"); } },
+  { value: "yen", get label() { return t("Yen"); } },
+  { value: "rupee", get label() { return t("Rupee"); } },
+  { value: "won", get label() { return t("Won"); } },
+  { value: "yuan", get label() { return t("Yuan"); } },
+  { value: "canadian_dollar", get label() { return t("Canadian dollar"); } },
+  { value: "australian_dollar", get label() { return t("Australian dollar"); } },
+  { value: "franc", get label() { return t("Swiss franc"); } },
+  { value: "real", get label() { return t("Real"); } },
+  { value: "krona", get label() { return t("Krona"); } },
 ];
 
 export const ROLLUPS: { value: RollupFunction; label: string }[] = [
-  { value: "show_original", label: "Show original" },
-  { value: "show_unique", label: "Show unique values" },
-  { value: "count_all", label: "Count all" },
-  { value: "count_values", label: "Count values" },
-  { value: "count_unique_values", label: "Count unique values" },
-  { value: "count_empty", label: "Count empty" },
-  { value: "count_not_empty", label: "Count not empty" },
-  { value: "percent_empty", label: "Percent empty" },
-  { value: "percent_not_empty", label: "Percent not empty" },
-  { value: "sum", label: "Sum" },
-  { value: "average", label: "Average" },
-  { value: "median", label: "Median" },
-  { value: "min", label: "Min" },
-  { value: "max", label: "Max" },
-  { value: "range", label: "Range" },
-  { value: "earliest_date", label: "Earliest date" },
-  { value: "latest_date", label: "Latest date" },
-  { value: "date_range", label: "Date range" },
-  { value: "checked", label: "Checked" },
-  { value: "unchecked", label: "Unchecked" },
-  { value: "percent_checked", label: "Percent checked" },
-  { value: "percent_unchecked", label: "Percent unchecked" },
+  { value: "show_original", get label() { return t("Show original"); } },
+  { value: "show_unique", get label() { return t("Show unique values"); } },
+  { value: "count_all", get label() { return t("Count all"); } },
+  { value: "count_values", get label() { return t("Count values"); } },
+  { value: "count_unique_values", get label() { return t("Count unique values"); } },
+  { value: "count_empty", get label() { return t("Count empty"); } },
+  { value: "count_not_empty", get label() { return t("Count not empty"); } },
+  { value: "percent_empty", get label() { return t("Percent empty"); } },
+  { value: "percent_not_empty", get label() { return t("Percent not empty"); } },
+  { value: "sum", get label() { return t("Sum"); } },
+  { value: "average", get label() { return t("Average"); } },
+  { value: "median", get label() { return t("Median"); } },
+  { value: "min", get label() { return t("Min"); } },
+  { value: "max", get label() { return t("Max"); } },
+  { value: "range", get label() { return t("Range"); } },
+  { value: "earliest_date", get label() { return t("Earliest date"); } },
+  { value: "latest_date", get label() { return t("Latest date"); } },
+  { value: "date_range", get label() { return t("Date range"); } },
+  { value: "checked", get label() { return t("Checked"); } },
+  { value: "unchecked", get label() { return t("Unchecked"); } },
+  { value: "percent_checked", get label() { return t("Percent checked"); } },
+  { value: "percent_unchecked", get label() { return t("Percent unchecked"); } },
 ];
 
 /** A short random ID, as the core makes them. */
@@ -234,11 +254,9 @@ export function editText(cell: Cell | undefined, kind?: PropertyKind): string {
   }
 }
 
-/** Today as YYYY-MM-DD, the person's own day. */
+/** Today as YYYY-MM-DD, the person's own day, in the app's time zone. */
 export function todayIso(): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return today();
 }
 
 export const PHONE = () => window.matchMedia?.("(max-width: 700px)").matches ?? false;

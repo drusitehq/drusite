@@ -20,11 +20,38 @@ Text, number, select, multi-select, status, date, person, files, checkbox, URL, 
 relation, rollup, formula, unique ID, and created and last edited time and person. Properties are
 named by ID, never by name, so renaming one keeps every value.
 
+- **People** (Assignee on a task board, say) are picked from the people who can open the
+  database, as in Notion: signed in to a server, every member of the workspace when the whole
+  workspace has the database, or only the people it's shared with (guests too) when it's private
+  or shared with some. Viewers are listed with editors. Click the cell to see them, you first;
+  type to filter by name or email. Names can't be typed in: to assign someone new, share the
+  database with them first. Someone who loses access stays in the cells they were in until
+  removed. Signed out, or in a workspace only on this device, there's no one to ask, so it
+  offers you and the people already in the database, and takes an email address typed in.
+
+- **Adding or changing one**: click a column's name, or **Add a property** (+ at the end of a
+  table, or under a row's title). Name it, then pick its type from the Type row or the icon beside
+  the name: a list grouped into Basic, Advanced and Automatic, which you can type into to filter.
+  What the type needs (its options and their colours, a number's format, a relation's database, a
+  formula) is set below that; Delete property is at the foot of an existing one's form.
 - **Two-way relations** are a pair of properties: one holds the links, the other shows the rows
   that link to it. Setting either side changes the other, so they can never disagree.
+- **Dates** can have an end and a time. Turn on **End date** and **Include time** in a date's
+  editor: the start and the end each get a day and a time, side by side. A new end is an hour
+  after the start; moving the start moves the end with it; an end before the start isn't saved.
+  A range shows in full, with the day once when it starts and ends on it:
+  `December 9, 2026 10:30 AM → 11:05 AM`. A meeting recorded from a calendar event gets the
+  event's start and end this way.
 - **Computed values** (formulas, rollups, created and edited time and person, the mirror side of a
   relation) are never stored. They're worked out when a view is shown, so they're the same on
   every device and never stale.
+- **Unique IDs** number rows 1, 2, 3…, shown with a prefix if you give one (`TASK-12`). Add an ID
+  property, or change one to an ID, and every row already there is numbered in the order the rows
+  were made, oldest first; new rows count on from the last. Rows in the trash are numbered too, so
+  one brought back keeps its number, and no number is given twice. A row that has a number keeps
+  it: a database whose older rows were left empty fills them in the next time it's shown, with
+  the numbers after the highest. Each device counts from the rows it has, so two rows made on two
+  devices while both were offline can share a number.
 
 ## Formulas
 

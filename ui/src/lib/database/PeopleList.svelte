@@ -1,40 +1,79 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  A people cell's popover, as Notion's "Event participants": the property's name and how many,
-  Copy (everyone's emails, or names where there's no email), a field to add a person or an
-  email, and one row per person with their name and email, which scrolls when there are many.
+  A people cell's popover, as Notion's person picker: the property's name and how many, Copy
+  (everyone's emails, or names where there's no email), a search field, the people chosen (each
+  with remove), then everyone else who can open the database to pick from, you first. The list is
+  the server's (people.ts), so nobody can be made up; with no server to ask, an email can be typed.
 -->
 <script lang="ts">
-  import type { Person } from "../../core/types";
+  import { onMount } from "svelte";
+
+  import type { CoreClient } from "../../core/client";
+  import type { PageId, Person } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import { hint, showHint } from "../ui/hint";
+  import { t } from "../i18n/i18n";
+  import { type Candidate, type Directory, known, samePerson, whoCanOpen } from "./people";
 
   let {
+    client,
+    database,
     name,
-    current,
-    people = [],
+    current: given,
     onset,
   }: {
+    client: CoreClient;
+    /** The database the cell is in: who can open it can be picked. */
+    database: PageId;
     /** The property's name. */
     name: string;
     current: Person[];
-    /** People seen in this database, to pick from. */
-    people?: Person[];
     onset: (people: Person[]) => void;
   } = $props();
 
+  // The cell's people as they stand here: the row the popover opened on isn't read again until
+  // it closes.
+  // svelte-ignore state_referenced_locally
+  let current = $state<Person[]>(given);
+  // svelte-ignore state_referenced_locally
+  let directory = $state<Directory | null>(known(database));
   let query = $state("");
+  /** The offered person the keys have lit, by index; none until the keys or typing light one. */
+  let lit = $state(-1);
   let copyButton = $state<HTMLButtonElement | null>(null);
+  const uid = `people-${Math.random().toString(36).slice(2, 8)}`;
 
-  const candidates = $derived(
-    query.trim()
-      ? people.filter(
-          (p) =>
-            !current.some((c) => c.id === p.id) &&
-            (p.name.toLowerCase().includes(query.trim().toLowerCase()) || (p.email ?? "").toLowerCase().includes(query.trim().toLowerCase())),
-        )
-      : [],
+  onMount(() => {
+    // The last answer shows at once; a fresh one replaces it.
+    void whoCanOpen(client, database).then(
+      (d) => (directory = d),
+      () => {},
+    );
+  });
+
+  const q = $derived(query.trim().toLowerCase());
+  const offered = $derived(
+    (directory?.people ?? []).filter(
+      (c) =>
+        !current.some((p) => samePerson(p.id, c.person.id)) &&
+        (!q || c.person.name.toLowerCase().includes(q) || (c.person.email ?? "").toLowerCase().includes(q)),
+    ),
   );
+  /** With no server to ask, an email typed in: "Ada <ada@example.org>", or the address. */
+  const typed = $derived.by((): Person | null => {
+    if (!directory || directory.server) return null;
+    const text = query.trim();
+    const m = /^(.*?)\s*<([^<>\s]+@[^<>\s]+\.[^<>\s]+)>$/.exec(text);
+    const email = m ? m[2]! : /^[^<>\s]+@[^<>\s]+\.[^<>\s]+$/.test(text) ? text : null;
+    if (!email || offered.some((c) => samePerson(c.person.id, email)) || current.some((p) => samePerson(p.id, email))) return null;
+    return { id: email, name: m?.[1]?.trim() || email.split("@")[0]!, email };
+  });
+
+  $effect(() => {
+    // Typing lights the first match, so Enter picks it.
+    void q;
+    lit = q ? 0 : -1;
+  });
 
   function tip(node: HTMLElement, label: string) {
     hint(node, label);
@@ -47,18 +86,28 @@
 
   function add(p: Person) {
     query = "";
-    if (!current.some((c) => c.id.toLowerCase() === p.id.toLowerCase())) onset([...current, p]);
+    lit = -1;
+    if (!current.some((c) => samePerson(c.id, p.id))) set([...current, p]);
   }
 
-  function addTyped() {
-    const t = query.trim();
-    if (!t) return;
-    if (candidates[0]) return add(candidates[0]);
-    // "Ada <ada@example.org>", an address, or a name.
-    const m = /^(.*?)\s*<([^>\s]+@[^>\s]+)>$/.exec(t);
-    const email = m ? m[2]! : t.includes("@") && !/\s/.test(t) ? t : null;
-    const label = m ? m[1]!.trim() || email! : t;
-    add({ id: email ?? label, name: label, email });
+  function set(list: Person[]) {
+    current = list;
+    onset(list);
+  }
+
+  function keys(e: KeyboardEvent) {
+    const count = offered.length + (typed ? 1 : 0);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!count) return;
+      lit = e.key === "ArrowDown" ? (lit + 1) % count : lit <= 0 ? count - 1 : lit - 1;
+      document.getElementById(`${uid}-${lit}`)?.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const c = offered[lit];
+      if (c) add(c.person);
+      else if (typed && (lit === offered.length || lit < 0)) add(typed);
+    }
   }
 
   async function copy() {
@@ -66,9 +115,9 @@
     try {
       await navigator.clipboard.writeText(text);
       if (copyButton) {
-        hint(copyButton, "Copied");
+        hint(copyButton, t("Copied"));
         showHint(copyButton);
-        setTimeout(() => copyButton && hint(copyButton, "Copy all"), 1200);
+        setTimeout(() => copyButton && hint(copyButton, t("Copy all")), 1200);
       }
     } catch {
       // No clipboard here (an old browser, or not allowed): nothing to say.
@@ -76,52 +125,75 @@
   }
 </script>
 
+{#snippet who(c: Candidate)}
+  <span class="person-avatar people-avatar" aria-hidden="true">{initial(c.person)}</span>
+  <span class="people-who">
+    <span class="people-name">{c.person.name}{#if c.you}{" "}<span class="people-tag">{t("(you)")}</span>{/if}{#if c.guest}{" "}<span class="people-tag">· {t("Guest")}</span>{/if}</span>
+    {#if second(c.person)}<span class="people-email">{second(c.person)}</span>{/if}
+  </span>
+{/snippet}
+
 <div class="people-pop">
   <div class="people-head">
     <span class="people-title">{name}{#if current.length}<span class="people-count">{current.length}</span>{/if}</span>
     {#if current.length}
-      <button class="icon-btn" bind:this={copyButton} use:tip={"Copy all"} onclick={copy}><Icon name="copy" size={15} /></button>
+      <button class="icon-btn" bind:this={copyButton} use:tip={t("Copy all")} onclick={copy}><Icon name="copy" size={15} /></button>
     {/if}
   </div>
   <input
     class="input cell-input people-input"
-    placeholder="Add a person or an email…"
+    placeholder={directory && !directory.server ? t("Search, or type an email…") : t("Search for a person…")}
+    aria-label={t("Search for a person")}
+    role="combobox"
+    aria-expanded={offered.length > 0 || !!typed}
+    aria-controls="{uid}-list"
+    aria-activedescendant={lit >= 0 ? `${uid}-${lit}` : undefined}
     bind:value={query}
     autocomplete="off"
     autocorrect="off"
     autocapitalize="off"
     spellcheck="false"
-    onkeydown={(e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        addTyped();
-      }
-    }}
+    onkeydown={keys}
   />
-  {#if query.trim()}
-    <div class="option-list">
-      {#each candidates as p (p.id)}
-        <button class="option-row" onclick={() => add(p)}><span class="person-avatar" aria-hidden="true">{initial(p)}</span>{p.name}</button>
-      {/each}
-      {#if !candidates.length}<button class="option-row create" onclick={addTyped}>Add “{query.trim()}”</button>{/if}
-    </div>
-  {/if}
-  {#if current.length}
-    <ul class="people-list" aria-label={name}>
-      {#each current as p (p.id)}
-        <li class="people-row">
-          <span class="person-avatar people-avatar" aria-hidden="true">{initial(p)}</span>
-          <span class="people-who">
-            <span class="people-name">{p.name}</span>
-            {#if second(p)}<span class="people-email">{second(p)}</span>{/if}
-          </span>
-          <button class="icon-btn people-remove" aria-label="Remove {p.name}" onclick={() => onset(current.filter((c) => c.id !== p.id))}>
-            <Icon name="x" size={14} />
+  <div class="people-body">
+    {#if current.length}
+      <ul class="people-list" aria-label={name}>
+        {#each current as p (p.id)}
+          {@const c = directory?.people.find((x) => samePerson(x.person.id, p.id))}
+          <li class="people-row">
+            {@render who({ person: p, you: !!c?.you, guest: !!c?.guest })}
+            <button class="icon-btn people-remove" aria-label={t("Remove {name}", { name: p.name })} onclick={() => set(current.filter((x) => x.id !== p.id))}>
+              <Icon name="x" size={14} />
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if offered.length || typed}
+      <p class="people-label" id="{uid}-label">{directory?.server ? t("People with access") : t("People")}</p>
+      <div class="people-list" role="listbox" id="{uid}-list" aria-labelledby="{uid}-label">
+        {#each offered as c, i (c.person.id)}
+          <button class="people-row people-pick" class:lit={lit === i} role="option" id="{uid}-{i}" aria-selected="false" tabindex="-1" onclick={() => add(c.person)} onpointermove={() => (lit = i)}>
+            {@render who(c)}
           </button>
-        </li>
-      {/each}
-    </ul>
-  {:else if !query.trim()}
-    <p class="people-empty">No one yet.</p>
-  {/if}
+        {/each}
+        {#if typed}
+          {@const person = typed}
+          <button class="people-row people-pick" class:lit={lit === offered.length} role="option" id="{uid}-{offered.length}" aria-selected="false" tabindex="-1" onclick={() => add(person)} onpointermove={() => (lit = offered.length)}>
+            <span class="person-avatar people-avatar" aria-hidden="true"><Icon name="plus" size={14} /></span>
+            <span class="people-who"><span class="people-name">{t("Add {email}", { email: person.email ?? "" })}</span></span>
+          </button>
+        {/if}
+      </div>
+    {/if}
+    {#if !directory}
+      <p class="people-empty">{t("Loading…")}</p>
+    {:else if q && !offered.length && !typed}
+      <p class="people-empty">
+        {#if directory.server}{t("No one with access matches “{query}”.", { query: query.trim() })}{:else}{t("No one matches. Type an email to add someone.")}{/if}
+      </p>
+    {:else if !q && !offered.length && !current.length}
+      <p class="people-empty">{directory.server ? t("No one yet.") : t("No one yet. Type an email to add someone.")}</p>
+    {/if}
+  </div>
 </div>

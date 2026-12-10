@@ -8,6 +8,7 @@
 <script lang="ts">
   import type { CoreClient } from "../../core/client";
   import type { PageIcon } from "../../core/types";
+  import { t } from "../i18n/i18n";
   import { CoreError } from "../../core/client";
   import { friendlyError } from "../../core/errors";
   import Icon from "../ui/Icon.svelte";
@@ -24,7 +25,7 @@
     onpick,
     onclose,
     onerror,
-    label = "Page icon",
+    label = t("Page icon"),
     removable = true,
   }: {
     client: CoreClient;
@@ -62,6 +63,19 @@
       return [];
     }
   }
+
+  /** The emoji groups' names (`emoji.ts` has them in English), as they're shown. */
+  const GROUPS: Record<string, string> = {
+    Smileys: t("Smileys"),
+    People: t("People"),
+    Nature: t("Nature"),
+    Food: t("Food"),
+    Places: t("Places"),
+    Activities: t("Activities"),
+    Objects: t("Objects"),
+    Symbols: t("Symbols"),
+    Flags: t("Flags"),
+  };
 
   const names = new Map(EMOJI.flatMap((g) => g.emoji));
   const recents = recent().filter((e) => names.has(e));
@@ -113,7 +127,7 @@
     if (!file) return;
     problem = null;
     if (!file.type.startsWith("image/")) {
-      problem = "Choose a picture: a PNG, JPEG, GIF, WebP or SVG file.";
+      problem = t("Choose a picture: a PNG, JPEG, GIF, WebP or SVG file.");
       return;
     }
     if (chosen) URL.revokeObjectURL(chosen.url);
@@ -173,26 +187,26 @@
 
 <Popover {anchor} {label} width={372} {onclose}>
   <div class="icon-picker">
-    <div class="picker-tabs" role="tablist" aria-label="Kind of icon">
-      <button role="tab" class="picker-tab" aria-selected={tab === "emoji"} onclick={() => (tab = "emoji")}>Emoji</button>
-      <button role="tab" class="picker-tab" aria-selected={tab === "upload"} onclick={() => (tab = "upload")}>Upload</button>
+    <div class="picker-tabs" role="tablist" aria-label={t("Kind of icon")}>
+      <button role="tab" class="picker-tab" aria-selected={tab === "emoji"} onclick={() => (tab = "emoji")}>{t("Emoji")}</button>
+      <button role="tab" class="picker-tab" aria-selected={tab === "upload"} onclick={() => (tab = "upload")}>{t("Upload")}</button>
       <span class="picker-tabs-end">
-        {#if tab === "emoji"}<button class="btn small ghost" onclick={random}>Random</button>{/if}
-        {#if icon && removable}<button class="btn small ghost danger" onclick={() => onpick(null)}>Remove</button>{/if}
+        {#if tab === "emoji"}<button class="btn small ghost" onclick={random}>{t("Random")}</button>{/if}
+        {#if icon && removable}<button class="btn small ghost danger" onclick={() => onpick(null)}>{t("Remove")}</button>{/if}
       </span>
     </div>
     {#if tab === "emoji"}
       <div class="picker-search">
         <Icon name="search" size={14} />
-        <input bind:this={search} class="picker-search-input" type="search" placeholder="Search emoji" aria-label="Search emoji" bind:value={query} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+        <input bind:this={search} class="picker-search-input" type="search" placeholder={t("Search emoji")} aria-label={t("Search emoji")} bind:value={query} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
       </div>
       <div class="emoji-scroll">
         {#if foundIcons.length}
           <div class="emoji-group emoji-group-row">
-            <h4 class="emoji-group-name">Workspace</h4>
-            {#if !found}<button class="emoji-group-action" onclick={openLibrarySettings}>Manage</button>{/if}
+            <h4 class="emoji-group-name">{t("Workspace")}</h4>
+            {#if !found}<button class="emoji-group-action" onclick={openLibrarySettings}>{t("Manage")}</button>{/if}
           </div>
-          <div class="emoji-grid" role="group" aria-label="Workspace icons">
+          <div class="emoji-grid" role="group" aria-label={t("Workspace icons")}>
             {#each foundIcons as i (i.id)}
               <button class="emoji-cell custom-cell" title=":{i.name}:" aria-label=":{i.name}:" onclick={() => onpick({ type: "image", file: i.file })}>
                 <PageIconView icon={{ type: "image", file: i.file }} size={26} />
@@ -202,37 +216,37 @@
         {/if}
         {#if found}
           {#if found.length}
-            {@render grid(found, "Matching emoji")}
+            {@render grid(found, t("Matching emoji"))}
           {:else if !foundIcons.length}
-            <p class="picker-empty">No emoji or icon called that.</p>
+            <p class="picker-empty">{t("No emoji or icon called that.")}</p>
           {/if}
         {:else}
           {#if recents.length}
-            <h4 class="emoji-group">Recent</h4>
-            {@render grid(recents.map((e) => [e, names.get(e) ?? e]), "Recent")}
+            <h4 class="emoji-group">{t("Recent")}</h4>
+            {@render grid(recents.map((e) => [e, names.get(e) ?? e]), t("Recent"))}
           {/if}
           {#each EMOJI as g (g.name)}
-            <h4 class="emoji-group">{g.name}</h4>
-            {@render grid(g.emoji, g.name)}
+            <h4 class="emoji-group">{GROUPS[g.name] ?? g.name}</h4>
+            {@render grid(g.emoji, GROUPS[g.name] ?? g.name)}
           {/each}
         {/if}
       </div>
     {:else if chosen}
       <form class="picker-upload icon-upload" onsubmit={save}>
-        <div class="icon-preview" aria-label="Preview">
-          <span class="icon-preview-label">Preview</span>
+        <div class="icon-preview" aria-label={t("Preview")}>
+          <span class="icon-preview-label">{t("Preview")}</span>
           <div class="icon-preview-pair">
-            <span class="icon-preview-tile light"><img src={chosen.url} alt="On a light background" /></span>
-            <span class="icon-preview-tile dark"><img src={chosen.url} alt="On a dark background" /></span>
+            <span class="icon-preview-tile light"><img src={chosen.url} alt={t("On a light background")} /></span>
+            <span class="icon-preview-tile dark"><img src={chosen.url} alt={t("On a dark background")} /></span>
           </div>
         </div>
         <label class="icon-upload-check">
           <input type="checkbox" class="checkbox" bind:checked={toLibrary} />
-          Add to workspace icon library
+          {t("Add to workspace icon library")}
         </label>
         {#if toLibrary}
           <label class="icon-upload-name">
-            <span class="icon-upload-name-label">Icon name</span>
+            <span class="icon-upload-name-label">{t("Icon name")}</span>
             <span class="icon-upload-name-field">
               <span aria-hidden="true">:</span>
               <input
@@ -249,22 +263,22 @@
               />
               <span aria-hidden="true">:</span>
             </span>
-            <span id="icon-name-hint" class="picker-hint">Everyone in the workspace can use it, on every page.</span>
+            <span id="icon-name-hint" class="picker-hint">{t("Everyone in the workspace can use it, on every page.")}</span>
           </label>
         {/if}
         {#if problem}<p class="picker-problem" role="alert">{problem}</p>{/if}
         <div class="icon-upload-actions">
-          <button type="button" class="btn small ghost" onclick={back}>Back</button>
+          <button type="button" class="btn small ghost" onclick={back}>{t("Back")}</button>
           <button type="submit" class="btn small primary" disabled={busy || (toLibrary && !iconName.trim())}>
-            {#if busy}<Icon name="loader-circle" size={14} class="spin" />Saving…{:else}Save{/if}
+            {#if busy}<Icon name="loader-circle" size={14} class="spin" />{t("Saving…")}{:else}{t("Save")}{/if}
           </button>
         </div>
       </form>
     {:else}
       <div class="picker-upload">
         <input bind:this={fileInput} type="file" accept="image/*" hidden onchange={choose} />
-        <button class="btn" onclick={() => fileInput.click()}><Icon name="upload" size={14} />Upload a picture</button>
-        <p class="picker-hint">A square picture works best; it's shown up to 280 pixels across.</p>
+        <button class="btn" onclick={() => fileInput.click()}><Icon name="upload" size={14} />{t("Upload a picture")}</button>
+        <p class="picker-hint">{t("A square picture works best; it's shown up to 280 pixels across.")}</p>
         {#if problem}<p class="picker-problem" role="alert">{problem}</p>{/if}
       </div>
     {/if}

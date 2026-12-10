@@ -587,3 +587,97 @@ fn search_finds_rows_by_their_values() {
     assert!(hits(&mut core, "high").is_empty());
     assert_eq!(hits(&mut core, "low").len(), 1);
 }
+
+/// Each row's ID as the database's first view shows it, in `rows`' order.
+fn shown_ids(core: &mut Core, db: PageId, rows: &[PageId]) -> Vec<String> {
+    let v = view(core, db, None);
+    rows.iter().map(|r| cell_text(&v, *r, "ID")).collect()
+}
+
+#[test]
+fn an_id_property_added_later_numbers_the_rows_already_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = core(dir.path());
+    let tasks = database(&mut core, "Tasks", Template::Tasks);
+    let rows: Vec<PageId> = ["Sow", "Water", "Weed", "Harvest"]
+        .iter()
+        .map(|t| row(&mut core, tasks, t, Vec::new()))
+        .collect();
+    // One in the trash is numbered too, so it keeps its place in the count when it's back.
+    core.handle(Command::DeletePage { page: rows[2] }).unwrap();
+
+    let id = prop(
+        "ID",
+        PropertyKind::UniqueId {
+            prefix: Some("DRU".into()),
+        },
+    );
+    put(&mut core, tasks, id, None);
+    let live = [rows[0], rows[1], rows[3]];
+    assert_eq!(
+        shown_ids(&mut core, tasks, &live),
+        ["DRU-1", "DRU-2", "DRU-4"]
+    );
+    // New rows count on from the last; the trash's row comes back with its own number.
+    let new = row(&mut core, tasks, "Compost", Vec::new());
+    core.handle(Command::RestorePage { page: rows[2] }).unwrap();
+    assert_eq!(
+        shown_ids(&mut core, tasks, &[rows[2], new]),
+        ["DRU-3", "DRU-5"]
+    );
+
+    // A property changed to an ID numbers the rows too.
+    let points = prop(
+        "Points",
+        PropertyKind::Number {
+            format: Default::default(),
+        },
+    );
+    put(&mut core, tasks, points.clone(), None);
+    let mut retyped = points;
+    retyped.kind = PropertyKind::UniqueId { prefix: None };
+    put(&mut core, tasks, retyped, None);
+    let v = view(&mut core, tasks, None);
+    let mut all = rows.clone();
+    all.push(new);
+    let got: Vec<String> = all.iter().map(|r| cell_text(&v, *r, "Points")).collect();
+    assert_eq!(got, ["1", "2", "3", "4", "5"]);
+}
+
+#[test]
+fn a_database_whose_older_rows_have_no_id_fills_them_in_when_shown() {
+    // As a board whose ID property came before rows already there were numbered: the newest
+    // three have 1 to 3 and the older ones are empty.
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = core(dir.path());
+    let tasks = database(&mut core, "Tasks", Template::Tasks);
+    let rows: Vec<PageId> = (0..8)
+        .map(|i| row(&mut core, tasks, &format!("Task {i}"), Vec::new()))
+        .collect();
+    let id = prop(
+        "ID",
+        PropertyKind::UniqueId {
+            prefix: Some("DRU".into()),
+        },
+    );
+    put(&mut core, tasks, id.clone(), None);
+    for (r, n) in rows.iter().zip(0u32..) {
+        core.handle(Command::SetCell {
+            row: *r,
+            property: id.id.clone(),
+            value: (n >= 5).then(|| Value::UniqueId(n - 4)),
+        })
+        .unwrap();
+    }
+    // Shown, every row has one: the numbered rows keep theirs, the others count on from the
+    // highest, oldest first.
+    assert_eq!(
+        shown_ids(&mut core, tasks, &rows),
+        [
+            "DRU-4", "DRU-5", "DRU-6", "DRU-7", "DRU-8", "DRU-1", "DRU-2", "DRU-3"
+        ]
+    );
+    // They're kept, not made up each time: a new row counts on after them.
+    let new = row(&mut core, tasks, "Next", Vec::new());
+    assert_eq!(shown_ids(&mut core, tasks, &[new]), ["DRU-9"]);
+}

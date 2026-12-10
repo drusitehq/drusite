@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import type { PageInfo } from "../core/types";
-  import { MONTHS, WEEKDAYS, addDays, dateOf, monthGrid, today } from "../journal/dates";
-  import { MOODS, dateOfEntry, moodOf } from "../journal/mood";
+  import { addDays, dateOf, monthGrid, monthOfYear, today, weekdayName } from "../journal/dates";
+  import { MOODS, dateOfEntry, moodOf, type MoodLevel } from "../journal/mood";
+  import { locale, plural, t } from "./i18n/i18n";
   import { ICONS } from "./icons/icons";
   import Icon from "./ui/Icon.svelte";
   import Select from "./ui/Select.svelte";
@@ -39,7 +40,14 @@
   });
 
   const weeks = $derived(monthGrid(year, month, weekStart));
-  const heads = $derived(Array.from({ length: 7 }, (_, i) => WEEKDAYS[(i + weekStart) % 7]!.slice(0, 3)));
+  const heads = $derived(Array.from({ length: 7 }, (_, i) => weekdayName((i + weekStart) % 7, true)));
+
+  /** A day in the calendar, for a screen reader: its date, and whether it has an entry and a mood. */
+  function dayLabel(day: string, entry: PageInfo | undefined, mood: MoodLevel | undefined): string {
+    const date = dateOf(day).toLocaleDateString(locale(), { dateStyle: "full" });
+    if (!entry) return date;
+    return mood ? t("{date}, has an entry, {mood}", { date, mood: mood.label }) : t("{date}, has an entry", { date });
+  }
 
   function step(n: number) {
     const d = new Date(year, month + n, 1);
@@ -71,20 +79,23 @@
     return out.sort((a, b) => a.x - b.x);
   });
   const average = $derived(points.length ? points.reduce((s, p) => s + p.score, 0) / points.length : null);
+
+  /** The average mood as the language writes it, to one decimal place. */
+  const averageText = $derived(average?.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) ?? "");
 </script>
 
-<section class="journal-views" aria-label="Journals">
+<section class="journal-views" aria-label={t("Journals")}>
   <div class="jv-calendar">
     <div class="jv-head">
-      <h3>{MONTHS[month]} {year}</h3>
+      <h3>{monthOfYear(year, month)}</h3>
       <div class="jv-nav">
-        <button class="btn small ghost" aria-label="Go to this month" onclick={() => {
+        <button class="btn small ghost" aria-label={t("Go to this month")} onclick={() => {
           const d = dateOf(now);
           year = d.getFullYear();
           month = d.getMonth();
-        }}>Today</button>
-        <button class="icon-btn" aria-label="Previous month" onclick={() => step(-1)}><Icon name="chevron-left" /></button>
-        <button class="icon-btn" aria-label="Next month" onclick={() => step(1)}><Icon name="chevron-right" /></button>
+        }}>{t("Today")}</button>
+        <button class="icon-btn" aria-label={t("Previous month")} onclick={() => step(-1)}><Icon name="chevron-left" /></button>
+        <button class="icon-btn" aria-label={t("Next month")} onclick={() => step(1)}><Icon name="chevron-right" /></button>
       </div>
     </div>
     <table>
@@ -104,7 +115,7 @@
                     class:has-entry={entry}
                     class:today={day === now}
                     disabled={day > now && !entry}
-                    aria-label="{dateOf(day).toLocaleDateString(undefined, { dateStyle: 'full' })}{entry ? ', has an entry' : ''}{mood ? `, ${mood.label}` : ''}"
+                    aria-label={dayLabel(day, entry, mood)}
                     onclick={() => onday(day)}
                   >
                     {Number(day.slice(8))}
@@ -119,9 +130,9 @@
   </div>
 
   <div class="jv-side">
-    <div class="jv-head"><h3>On this day</h3></div>
+    <div class="jv-head"><h3>{t("On this day")}</h3></div>
     {#if onThisDay.length === 0}
-      <p class="hint jv-empty">Nothing from this day in earlier years yet.</p>
+      <p class="hint jv-empty">{t("Nothing from this day in earlier years yet.")}</p>
     {:else}
       <ul class="jv-list">
         {#each onThisDay as e (e.page.id)}
@@ -130,8 +141,8 @@
             <button onclick={() => onselect(e.page)}>
               <Icon name="calendar-days" />
               <span class="jv-entry">
-                <span class="jv-entry-title">{e.page.title || "Untitled"}</span>
-                <span class="jv-ago">{e.years} {e.years === 1 ? "year" : "years"} ago</span>
+                <span class="jv-entry-title">{e.page.title || t("Untitled")}</span>
+                <span class="jv-ago">{plural(e.years, "{n} year ago", "{n} years ago")}</span>
               </span>
               {#if mood}<span class="jv-entry-mood mood-{mood.score}" role="img" aria-label={mood.label}><Icon name={mood.icon} /></span>{/if}
             </button>
@@ -143,22 +154,22 @@
 
   <div class="jv-mood">
     <div class="jv-head">
-      <h3>Mood over time</h3>
+      <h3>{t("Mood over time")}</h3>
       <Select
-        label="Range"
+        label={t("Range")}
         value={range}
         options={[
-          { value: 30, label: "30 days" },
-          { value: 90, label: "90 days" },
-          { value: 365, label: "A year" },
+          { value: 30, label: plural(30, "{n} day", "{n} days") },
+          { value: 90, label: plural(90, "{n} day", "{n} days") },
+          { value: 365, label: t("A year") },
         ]}
         onchange={(r) => (range = r)}
       />
     </div>
     {#if points.length === 0}
-      <p class="hint">Pick a mood on your entries to see it here.</p>
+      <p class="hint">{t("Pick a mood on your entries to see it here.")}</p>
     {:else}
-      <svg class="jv-chart" viewBox="-30 -8 {W + 38} {H + 16}" role="img" aria-label="Mood over the last {range} days, averaging {average?.toFixed(1)} out of 5">
+      <svg class="jv-chart" viewBox="-30 -8 {W + 38} {H + 16}" role="img" aria-label={plural(range, "Mood over the last day, averaging {average} out of 5", "Mood over the last {n} days, averaging {average} out of 5", { average: averageText })}>
         {#each MOODS as m (m.score)}
           <line class="jv-grid" x1="0" x2={W} y1={H - ((m.score - 1) / 4) * H} y2={H - ((m.score - 1) / 4) * H} />
           <svg
@@ -181,7 +192,7 @@
           <circle class="jv-dot mood-{p.score}" cx={p.x} cy={p.y} r="4"><title>{p.day}</title></circle>
         {/each}
       </svg>
-      <p class="hint">{points.length} {points.length === 1 ? "day" : "days"} with a mood · average {average?.toFixed(1)} of 5</p>
+      <p class="hint">{plural(points.length, "{n} day with a mood · average {average} of 5", "{n} days with a mood · average {average} of 5", { average: averageText })}</p>
     {/if}
   </div>
 </section>

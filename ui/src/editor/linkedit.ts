@@ -15,6 +15,7 @@ import type { Command, EditorState } from "prosemirror-state";
 import { TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
+import { t } from "../lib/i18n/i18n";
 import { iconSvg } from "../lib/icons/icons";
 import { placeBelow } from "../lib/ui/floating";
 import { attrsOf } from "./convert";
@@ -63,12 +64,12 @@ export function linkAround(state: EditorState, pos: number): LinkRange | null {
  */
 export function normalizeHref(raw: string): { href: string } | { error: string } {
   const text = raw.trim();
-  if (text === "") return { error: "Type an address, or the name of a page." };
+  if (text === "") return { error: t("Type an address, or the name of a page.") };
   if (linkedPage(text)) return { href: text };
   if (/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(text)) return { href: `mailto:${text}` };
   const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : /^[^\s/]+\.[^\s/]{2,}(\/\S*)?$/.test(text) ? `https://${text}` : text;
   if (isWebLink(withScheme)) return { href: withScheme };
-  return { error: "Drusite links only to web pages, email addresses and pages here." };
+  return { error: t("Drusite links only to web pages, email addresses and pages here.") };
 }
 
 /** Links `from`–`to` to `href`, showing `text` (the text there now, if not given), and puts the cursor after it. */
@@ -200,27 +201,30 @@ class LinkEditor {
     this.dom = document.createElement("form");
     this.dom.className = "popover link-editor";
     this.dom.setAttribute("role", "dialog");
-    this.dom.setAttribute("aria-label", "Link");
+    this.dom.setAttribute("aria-label", t("Link"));
     this.dom.hidden = true;
-    this.address = input("Paste a link or search pages", "Link address or page");
+    this.address = input(t("Paste a link or search pages"), t("Link address or page"));
     this.address.spellcheck = false;
     // An address isn't a word: no capital, no correction (iOS's would change `kub` to `kin`).
     this.address.setAttribute("autocapitalize", "off");
     this.address.setAttribute("autocorrect", "off");
-    this.text = input("Link text", "Link text");
+    this.text = input(t("Link text"), t("Link text"));
     this.results = div("link-editor-results");
     this.results.setAttribute("role", "listbox");
-    this.results.setAttribute("aria-label", "Pages");
+    this.results.setAttribute("aria-label", t("Pages"));
     this.error = div("link-editor-error");
     this.error.setAttribute("role", "alert");
     this.remove = document.createElement("button");
     this.remove.type = "button";
     this.remove.className = "btn link-editor-remove";
-    this.remove.innerHTML = `${iconSvg("unlink", 14)}<span>Remove link</span>`;
+    this.remove.innerHTML = iconSvg("unlink", 14);
+    const removeLabel = document.createElement("span");
+    removeLabel.textContent = t("Remove link");
+    this.remove.append(removeLabel);
     const save = document.createElement("button");
     save.type = "submit";
     save.className = "btn primary";
-    save.textContent = "Save";
+    save.textContent = t("Save");
     const actions = div("link-editor-actions");
     actions.append(this.remove, save);
     this.dom.append(this.address, this.results, this.text, this.error, actions);

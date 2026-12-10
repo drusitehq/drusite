@@ -7,6 +7,7 @@
 
   import type { CoreClient } from "../../core/client";
   import type { HistoryVersion, PageId, VersionView } from "../../core/types";
+  import { t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import Modal from "../ui/Modal.svelte";
   import Select from "../ui/Select.svelte";
@@ -34,11 +35,11 @@
 
   const WINDOW_KEY = "drusite.historyWindow";
   const WINDOWS = [
-    { value: "0", label: "Every change" },
-    { value: "60", label: "1 minute" },
-    { value: "600", label: "10 minutes" },
-    { value: "3600", label: "1 hour" },
-    { value: "86400", label: "1 day" },
+    { value: "0", label: t("Every change") },
+    { value: "60", label: t("1 minute") },
+    { value: "600", label: t("10 minutes") },
+    { value: "3600", label: t("1 hour") },
+    { value: "86400", label: t("1 day") },
   ];
 
   function storedWindow(): string {
@@ -130,7 +131,7 @@
       onrestored(versionTime(chosen.at), undo);
       onclose();
     } catch (e) {
-      problem = `Couldn't restore that version. ${reportError(e)} Nothing was changed.`;
+      problem = t("Couldn't restore that version. {reason} Nothing was changed.", { reason: reportError(e) });
     } finally {
       restoring = false;
       confirming = false;
@@ -173,41 +174,41 @@
 
   const restoreBlocked = $derived(
     !canEdit
-      ? "Only people who can edit see version history."
+      ? t("Only people who can edit see version history.")
       : chosen?.current
-        ? "This is how the page is now."
+        ? t("This is how the page is now.")
         : null,
   );
 </script>
 
-<Modal label="Version history" size="lg" phone="full" class="history" {onclose}>
+<Modal label={t("Version history")} size="lg" phone="full" class="history" {onclose}>
   <div class="history-frame" class:phone-version={phoneShowsVersion}>
-    <aside class="history-list" aria-label="Versions">
+    <aside class="history-list" aria-label={t("Versions")}>
       <div class="history-list-head">
         <div class="history-heading">
-          <span class="history-kicker">Version history</span>
-          <span class="history-page-title">{title || "Untitled"}</span>
+          <span class="history-kicker">{t("Version history")}</span>
+          <span class="history-page-title">{title || t("Untitled")}</span>
         </div>
-        <button class="icon-btn history-close-phone" aria-label="Close" onclick={onclose}><Icon name="x" size={18} /></button>
+        <button class="icon-btn history-close-phone" aria-label={t("Close")} onclick={onclose}><Icon name="x" size={18} /></button>
       </div>
       <div class="history-controls">
         <label class="history-group">
-          <span>Group by</span>
-          <Select value={window_} options={WINDOWS} onchange={pickWindow} label="Group by" />
+          <span>{t("Group by")}</span>
+          <Select value={window_} options={WINDOWS} onchange={pickWindow} label={t("Group by")} />
         </label>
         <label class="history-named">
-          <span>Only named</span>
-          <Switch checked={onlyNamed} onchange={(on) => (onlyNamed = on)} label="Only named versions" />
+          <span>{t("Only named")}</span>
+          <Switch checked={onlyNamed} onchange={(on) => (onlyNamed = on)} label={t("Only named versions")} />
         </label>
       </div>
       {#if loading && versions.length === 0}
-        <p class="history-empty">Loading…</p>
+        <p class="history-empty">{t("Loading…")}</p>
       {:else if versions.length === 0 || (versions.length === 1 && versions[0]?.kind.type !== "earlier" && !onlyNamed)}
-        <p class="history-empty">No changes yet. Versions appear here as the page is edited.</p>
+        <p class="history-empty">{t("No changes yet. Versions appear here as the page is edited.")}</p>
       {:else if listed.length === 0}
-        <p class="history-empty">No named versions yet. Hover a version and choose the bookmark to name it.</p>
+        <p class="history-empty">{t("No named versions yet. Hover a version and choose the bookmark to name it.")}</p>
       {/if}
-      <ul class="history-rows" role="listbox" aria-label="Versions">
+      <ul class="history-rows" role="listbox" aria-label={t("Versions")}>
         {#each listed as v (v.id)}
           <li
             class="history-row"
@@ -226,9 +227,9 @@
             <div class="history-row-main">
               {#if v.named}<span class="history-row-name">{v.named.name}</span>{/if}
               <span class="history-row-time">
-                {v.kind.type === "earlier" ? "Earlier changes, before history was recorded" : versionTime(v.at)}
+                {v.kind.type === "earlier" ? t("Earlier changes, before history was recorded") : versionTime(v.at)}
               </span>
-              {#if v.current}<span class="history-chip">Current version</span>{/if}
+              {#if v.current}<span class="history-chip">{t("Current version")}</span>{/if}
               <span class="history-row-who">
                 {#if v.author}<span class="history-avatar" aria-hidden="true">{(v.author.name[0] ?? "?").toUpperCase()}</span>{/if}
                 {authorLine(v)}
@@ -238,8 +239,8 @@
               <button
                 class="icon-btn history-bookmark"
                 class:on={!!v.named}
-                aria-label={v.named ? `Rename “${v.named.name}”` : "Name this version"}
-                title={v.named ? "Rename or unname" : "Name this version"}
+                aria-label={v.named ? t("Rename “{name}”", { name: v.named.name }) : t("Name this version")}
+                title={v.named ? t("Rename or unname") : t("Name this version")}
                 onclick={(e) => {
                   e.stopPropagation();
                   startNaming(v);
@@ -255,14 +256,14 @@
                 <input
                   class="input"
                   maxlength="80"
-                  placeholder="Name this version"
-                  aria-label="Version name"
+                  placeholder={t("Name this version")}
+                  aria-label={t("Version name")}
                   bind:value={draftName}
                   onkeydown={(e) => nameKey(e, v)}
                   autofocus
                 />
-                <button class="btn small primary" onclick={() => saveName(v, draftName)}>Save</button>
-                {#if v.named}<button class="btn small ghost" onclick={() => saveName(v, null)}>Unname</button>{/if}
+                <button class="btn small primary" onclick={() => saveName(v, draftName)}>{t("Save")}</button>
+                {#if v.named}<button class="btn small ghost" onclick={() => saveName(v, null)}>{t("Unname")}</button>{/if}
               </div>
             {/if}
           </li>
@@ -270,20 +271,20 @@
       </ul>
     </aside>
 
-    <section class="history-version" aria-label="Selected version">
+    <section class="history-version" aria-label={t("Selected version")}>
       <header class="history-version-head">
-        <button class="icon-btn history-back" aria-label="Back to versions" onclick={() => (phoneShowsVersion = false)}>
+        <button class="icon-btn history-back" aria-label={t("Back to versions")} onclick={() => (phoneShowsVersion = false)}>
           <Icon name="chevron-left" size={18} />
         </button>
         <div class="history-version-title">
           {#if chosen}
-            <span>{chosen.named?.name ?? (chosen.kind.type === "earlier" ? "Earlier changes" : versionTime(chosen.at))}</span>
-            {#if chosen.current}<span class="history-chip">Current version</span>{/if}
+            <span>{chosen.named?.name ?? (chosen.kind.type === "earlier" ? t("Earlier changes") : versionTime(chosen.at))}</span>
+            {#if chosen.current}<span class="history-chip">{t("Current version")}</span>{/if}
           {/if}
         </div>
         <label class="history-compare">
-          <span>Compare with current</span>
-          <Switch checked={compareCurrent} onchange={(on) => (compareCurrent = on)} label="Compare with current" />
+          <span>{t("Compare with current")}</span>
+          <Switch checked={compareCurrent} onchange={(on) => (compareCurrent = on)} label={t("Compare with current")} />
         </label>
         <button
           class="btn primary small"
@@ -291,22 +292,22 @@
           title={restoreBlocked ?? ""}
           onclick={() => (confirming = true)}
         >
-          <Icon name="rotate-ccw" size={14} />Restore this version
+          <Icon name="rotate-ccw" size={14} />{t("Restore this version")}
         </button>
-        <button class="icon-btn history-close" aria-label="Close" onclick={onclose}><Icon name="x" size={18} /></button>
+        <button class="icon-btn history-close" aria-label={t("Close")} onclick={onclose}><Icon name="x" size={18} /></button>
       </header>
       {#if problem}
         <p class="history-problem" role="alert"><Icon name="info" size={14} />{problem}</p>
       {/if}
       {#if confirming && chosen}
-        <div class="history-confirm" role="alertdialog" aria-label="Restore this version?">
+        <div class="history-confirm" role="alertdialog" aria-label={t("Restore this version?")}>
           <p>
-            <strong>Restore the version from {versionTime(chosen.at)}?</strong> The page goes back to how it was then.
-            This is saved as a new change, so the current version stays in history and you can go back to it.
+            <strong>{t("Restore the version from {time}?", { time: versionTime(chosen.at) })}</strong>
+            {t("The page goes back to how it was then. This is saved as a new change, so the current version stays in history and you can go back to it.")}
           </p>
           <div class="history-confirm-actions">
-            <button class="btn ghost small" onclick={() => (confirming = false)}>Cancel</button>
-            <button class="btn primary small" disabled={restoring} onclick={restore}>Restore</button>
+            <button class="btn ghost small" onclick={() => (confirming = false)}>{t("Cancel")}</button>
+            <button class="btn primary small" disabled={restoring} onclick={restore}>{t("Restore")}</button>
           </div>
         </div>
       {/if}

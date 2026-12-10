@@ -5,6 +5,8 @@
 // follow.
 
 import type { PageId, Shape, ShapeId, ShapeKind, ShapeStyle } from "../../core/types";
+import { plural, t } from "../i18n/i18n";
+import { COLOR_NAMES, type ColorName } from "./draw";
 import { type ById, type Point, type Rect, between, bounds, box, frameOf, inside, origin, union } from "./geometry";
 
 export type Tool =
@@ -232,32 +234,40 @@ export function readingOrder(shapes: readonly Shape[], all: ById): Shape[] {
 /** What a screen reader hears for a shape. */
 export function describe(s: Shape, all: ById, title: (p: PageId) => string | null): string {
   const text = (s.text ?? "").trim();
-  const color = s.style.color && s.style.color !== "default" ? `, ${s.style.color}` : "";
+  const c = s.style.color && s.style.color !== "default" ? (COLOR_NAMES[s.style.color as ColorName] ?? s.style.color) : "";
+  /** A shape's name, then its colour, then its text. */
+  const named = (shape: string, text: string) => {
+    const coloured = c ? t("{shape}, {color}", { shape, color: c }) : shape;
+    return text ? t("{shape}: {text}", { shape: coloured, text }) : coloured;
+  };
   switch (s.kind) {
     case "note":
-      return `Sticky note${color}: ${text || "empty"}`;
+      return named(t("Sticky note"), text || t("empty"));
     case "text":
-      return `Text: ${text || "empty"}`;
+      return t("{shape}: {text}", { shape: t("Text"), text: text || t("empty") });
     case "frame": {
       const n = [...all.values()].filter((x) => x.frame === s.id).length;
-      return `Frame ${s.name || "Frame"}, ${n} item${n === 1 ? "" : "s"}`;
+      return plural(n, "Frame {name}, {n} item", "Frame {name}, {n} items", { name: s.name || t("Frame") });
     }
     case "connector": {
       const name = (id: ShapeId | null | undefined) => {
-        const t = id ? all.get(id) : undefined;
-        return t ? (t.text?.trim() || t.name || t.kind) : "a point";
+        const x = id ? all.get(id) : undefined;
+        return x ? (x.text?.trim() || x.name || x.kind) : t("a point");
       };
-      return `Connector from ${name(s.from?.shape)} to ${name(s.to?.shape)}${text ? `: ${text}` : ""}`;
+      const line = t("Connector from {from} to {to}", { from: name(s.from?.shape), to: name(s.to?.shape) });
+      return text ? t("{shape}: {text}", { shape: line, text }) : line;
     }
     case "ink":
-      return s.style.highlight ? "Highlighter stroke" : "Pen stroke";
+      return s.style.highlight ? t("Highlighter stroke") : t("Pen stroke");
     case "line":
-      return "Line";
+      return t("Line");
     case "image":
-      return `Image${s.name ? `: ${s.name}` : ""}`;
+      return s.name ? t("{shape}: {text}", { shape: t("Image"), text: s.name }) : t("Image");
     case "page":
-      return `Page: ${(s.page && title(s.page)) || "No access"}`;
-    default:
-      return `${s.kind[0]!.toUpperCase()}${s.kind.slice(1)}${color}${text ? `: ${text}` : ""}`;
+      return t("{shape}: {text}", { shape: t("Page"), text: (s.page && title(s.page)) || t("No access") });
+    default: {
+      const shape: Partial<Record<ShapeKind, string>> = { rect: t("Rect"), ellipse: t("Ellipse"), diamond: t("Diamond"), triangle: t("Triangle") };
+      return named(shape[s.kind] ?? `${s.kind[0]!.toUpperCase()}${s.kind.slice(1)}`, text);
+    }
   }
 }

@@ -13,6 +13,7 @@
   import type { CoreClient } from "../../core/client";
   import type { PageId } from "../../core/types";
   import { type Catalog, findModel, forUse, loadCatalog } from "../ai/catalog";
+  import { t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import Modal from "../ui/Modal.svelte";
   import MeetingSettings from "./MeetingSettings.svelte";
@@ -93,20 +94,20 @@
   }
 </script>
 
-<Modal title={consented ? "New meeting" : "Before you record"} onclose={onclose} size="sm" class="meeting-start">
+<Modal title={consented ? t("New meeting") : t("Before you record")} onclose={onclose} size="sm" class="meeting-start">
   {#if !consented}
     <div class="modal-body meeting-consent">
       <p>
-        <strong>Tell everyone in the meeting that you're recording.</strong> In many places the law requires their consent.
+        <strong>{t("Tell everyone in the meeting that you're recording.")}</strong> {t("In many places the law requires their consent.")}
       </p>
-      <p>The audio is saved with the meeting's page and synced to your server. It's sent to the model you choose to be transcribed, and to write a summary when you ask for one.</p>
+      <p>{t("The audio is saved with the meeting's page and synced to your server. It's sent to the model you choose to be transcribed, and to write a summary when you ask for one.")}</p>
       <div class="button-row form-actions">
         <button
           class="btn primary"
           onclick={() => {
             prefs.consent();
             consented = true;
-          }}>Got it</button
+          }}>{t("Got it")}</button
         >
       </div>
     </div>
@@ -114,10 +115,10 @@
     <div class="modal-body meeting-start-body">
       <div class="meeting-ways">
         <button class="btn primary meeting-way" disabled={busy || !ready} onclick={record}>
-          <Icon name="mic" size={18} />Start transcribing
+          <Icon name="mic" size={18} />{t("Start transcribing")}
         </button>
         <button class="btn meeting-way" disabled={busy || !ready} onclick={() => fileInput?.click()}>
-          <Icon name="upload" size={18} />Upload a recording
+          <Icon name="upload" size={18} />{t("Upload a recording")}
         </button>
         <input
           bind:this={fileInput}

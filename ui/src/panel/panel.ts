@@ -5,6 +5,12 @@
 // button goes back through the app's `shell` command. Plain TypeScript, so the panel loads none
 // of the app.
 
+import { plural, t } from "../lib/i18n/i18n";
+import { loadLanguage } from "../lib/i18n/load";
+
+// In the app's language: the device's choice is in the same storage.
+await loadLanguage();
+
 type Content = { id: string; title: string; body: string; start: number; provider: string; link: boolean };
 
 const internals = (window as unknown as { __TAURI_INTERNALS__?: { invoke: (cmd: string, args: unknown) => Promise<unknown> } })
@@ -20,11 +26,15 @@ const $ = (id: string) => document.getElementById(id)!;
 $("panel-title").textContent = content.title;
 $("panel-body").textContent = content.body;
 const main = $("panel-main") as HTMLButtonElement;
-main.textContent = content.link ? "Join and transcribe" : "Transcribe";
+// The page's own labels, in English in panel.html, in the app's language.
+for (const id of ["panel-more", "panel-menu"]) $(id).setAttribute("aria-label", t("More"));
+$("panel-close").setAttribute("aria-label", t("Dismiss"));
+$("panel-close").title = t("Dismiss");
+main.textContent = content.link ? t("Join and transcribe") : t("Transcribe");
 
 function soon() {
   const left = content.start - Date.now();
-  $("panel-soon").textContent = left > 60_000 ? `In ${Math.round(left / 60_000)} min` : "Now";
+  $("panel-soon").textContent = left > 60_000 ? plural(Math.round(left / 60_000), "In {n} min", "In {n} min") : t("Now");
 }
 soon();
 setInterval(soon, 15_000);
@@ -37,9 +47,9 @@ $("panel-close").addEventListener("click", () => act("dismiss"));
 const panel = $("panel");
 const menu = $("panel-menu");
 const items: [string, string][] = [
-  ...(content.link ? ([["transcribe", "Transcribe only"], ["join", "Join only"]] as [string, string][]) : []),
-  ["snooze", "Snooze 5 min"],
-  ["dismiss", "Dismiss"],
+  ...(content.link ? ([["transcribe", t("Transcribe only")], ["join", t("Join only")]] as [string, string][]) : []),
+  ["snooze", t("Snooze 5 min")],
+  ["dismiss", t("Dismiss")],
 ];
 for (const [action, label] of items) {
   const b = document.createElement("button");
@@ -53,7 +63,7 @@ for (const [action, label] of items) {
 const back = document.createElement("button");
 back.type = "button";
 back.className = "panel-item back";
-back.setAttribute("aria-label", "Back");
+back.setAttribute("aria-label", t("Back"));
 back.textContent = "‹";
 menu.prepend(back);
 

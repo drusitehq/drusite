@@ -270,7 +270,7 @@ test("the Journal is a database: entries are its rows, listed in the tree, with 
   await expect(props.getByText("Mood", { exact: true })).toHaveCount(0);
   await props.getByRole("button", { name: "Add a property" }).click();
   await page.getByLabel("Property name").fill("Sleep");
-  await page.getByRole("button", { name: "Type" }).click();
+  await page.getByRole("button", { name: "Type", exact: true }).click();
   await page.getByRole("option", { name: "Number" }).click();
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(props.getByRole("button", { name: "Sleep: Empty" })).toBeVisible();

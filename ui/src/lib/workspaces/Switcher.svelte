@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- The workspace switcher, at the top of the sidebar: the open workspace, and a menu of the
-     others, New workspace and Workspace settings. ⌘⇧1–9 open the first nine. -->
+     others, New workspace and Workspace settings. ⌘⇧1 to 9 open the first nine. -->
 <script lang="ts">
   import { onMount } from "svelte";
 
@@ -9,6 +9,7 @@
   import Icon from "../ui/Icon.svelte";
   import Menu, { type MenuItem } from "../ui/Menu.svelte";
   import WorkspaceMark from "./WorkspaceMark.svelte";
+  import { t } from "../i18n/i18n";
 
   let {
     client,
@@ -29,7 +30,7 @@
   let opening = $state<string | null>(null);
 
   const current = $derived(workspaces.find((w) => w.current) ?? null);
-  const ROLES: Record<string, string> = { owner: "", editor: "Editor", viewer: "Viewer" };
+  const ROLES: Record<string, string> = { owner: "", editor: t("Editor"), viewer: t("Viewer") };
 
   async function open(w: WorkspaceInfo) {
     if (w.current) return;
@@ -49,15 +50,15 @@
   function items(): MenuItem[] {
     return [
       ...workspaces.map((w, i) => ({
-        label: w.id === opening ? `${w.name} (opening…)` : w.name,
+        label: w.id === opening ? t("{name} (opening…)", { name: w.name }) : w.name,
         // A lock for an end-to-end encrypted workspace (docs/phase11.md §2), with a dot while its
         // owner lets the server's AI read pages when asked (§6).
         icon: w.current ? ("check" as const) : w.encrypted ? (w.serverAi ? ("lock-keyhole" as const) : ("lock" as const)) : ("building-2" as const),
         hint: [w.role ? (ROLES[w.role] ?? "") : "", i < 9 ? `⌘⇧${i + 1}` : ""].filter(Boolean).join("  "),
         run: () => void open(w),
       })),
-      { label: "New workspace", icon: "plus" as const, group: true, run: onnew },
-      { label: "Workspace settings", icon: "settings" as const, run: onsettings },
+      { label: t("New workspace"), icon: "plus" as const, group: true, run: onnew },
+      { label: t("Workspace settings"), icon: "settings" as const, run: onsettings },
     ];
   }
 
@@ -80,7 +81,7 @@
   class="workspace workspace-switcher"
   aria-haspopup="menu"
   aria-expanded={anchor !== null}
-  aria-label="Workspace: {current?.name ?? 'Drusite'}"
+  aria-label={t("Workspace: {name}", { name: current?.name ?? "Drusite" })}
   onclick={(e) => (anchor = anchor ? null : e.currentTarget)}
 >
   <WorkspaceMark name={current?.name ?? "Drusite"} icon={current?.icon ?? ""} />
@@ -88,5 +89,5 @@
   <Icon name="chevrons-up-down" size={14} />
 </button>
 {#if anchor}
-  <Menu {anchor} label="Workspaces" wide items={items()} onclose={() => (anchor = null)} />
+  <Menu {anchor} label={t("Workspaces")} wide items={items()} onclose={() => (anchor = null)} />
 {/if}

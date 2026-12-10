@@ -154,6 +154,35 @@ test("Summarize waits for something to summarize", async ({ page }) => {
   await expect(page.locator(".editor")).not.toContainText("Summarized by");
 });
 
+test("a summary that can't start says why, and the meeting is as it was", async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() =>
+    window.drusiteMemoryCore!.handle({ type: "startMeeting", title: "Planning", at: "2026-12-08T10:00" }),
+  );
+  await page.getByRole("navigation", { name: "Pages" }).getByText("Meetings").click();
+  await page.locator(".database").getByRole("button", { name: "Open" }).first().click({ force: true });
+  const tabs = page.getByRole("tablist", { name: "Meeting notes" });
+  await tabs.getByRole("tab", { name: "Notes" }).click();
+  await page.locator('.editor .meeting-empty[data-meeting-hint="notes"]').click();
+  await page.keyboard.type("Ask about the budget");
+  await tabs.getByRole("tab", { name: "Summary" }).click();
+  // The server turns it away.
+  await page.evaluate(() => {
+    const core = window.drusiteMemoryCore!;
+    const handle = core.handle.bind(core);
+    core.handle = (command) => {
+      if (command.type === "summarizeMeeting") return Promise.reject({ code: "invalid", message: "Memory isn't available any more." });
+      return handle(command);
+    };
+  });
+  const bar = page.locator(".meeting-controls");
+  await bar.getByRole("button", { name: "Summarize", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Memory isn't available any more.");
+  await expect(bar.getByRole("button", { name: "Summarize", exact: true })).toBeEnabled();
+  await expect(bar.getByRole("status")).toBeHidden();
+  await expect(page.getByRole("list", { name: "Properties" }).getByText("Summarizing", { exact: true })).toBeHidden();
+});
+
 test("extra instructions for summaries are kept", async ({ page }) => {
   await openApp(page);
   // Settings › AI keeps extra instructions for summaries.

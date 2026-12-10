@@ -578,40 +578,40 @@
 
 /* The page's only block, while it's empty. */
 .editor .empty-hint::before {
-  content: "Write something, or press / to insert blocks";
+  content: var(--hint-page, "Write something, or press / to insert blocks");
 }
 
 .editor.ProseMirror-focused .is-empty-current.block-paragraph::before,
 .editor.ProseMirror-focused .is-empty-current.block-callout > .block-text::before {
-  content: "Press / to insert blocks";
+  content: var(--hint-line, "Press / to insert blocks");
 }
 
 .editor[contenteditable="true"] h1.is-empty::before {
-  content: "Heading 1";
+  content: var(--hint-h1, "Heading 1");
 }
 
 .editor[contenteditable="true"] h2.is-empty::before {
-  content: "Heading 2";
+  content: var(--hint-h2, "Heading 2");
 }
 
 .editor[contenteditable="true"] h3.is-empty::before {
-  content: "Heading 3";
+  content: var(--hint-h3, "Heading 3");
 }
 
 .editor[contenteditable="true"] :is(.block-bulleted, .block-numbered).is-empty::before {
-  content: "List";
+  content: var(--hint-list, "List");
 }
 
 .editor[contenteditable="true"] .block-todo.is-empty > .block-text::before {
-  content: "To-do";
+  content: var(--hint-todo, "To-do");
 }
 
 .editor[contenteditable="true"] .block-toggle.is-empty > .block-text::before {
-  content: "Toggle";
+  content: var(--hint-toggle, "Toggle");
 }
 
 .editor[contenteditable="true"] .block-quote.is-empty::before {
-  content: "Empty quote";
+  content: var(--hint-quote, "Empty quote");
 }
 
 .block.revealed {
@@ -677,7 +677,7 @@
 }
 
 .attachment-missing::after {
-  content: "This file isn't available.";
+  content: var(--hint-file-missing, "This file isn't available.");
 }
 
 .attachment-caption {
@@ -934,15 +934,15 @@
 }
 
 .editor .block.block-paragraph.meeting-empty[data-meeting-hint="summary"]::before {
-  content: "Press Summarize for a summary of the notes and transcript";
+  content: var(--hint-summary, "Press Summarize for a summary of the notes and transcript");
 }
 
 .editor .block.block-paragraph.meeting-empty[data-meeting-hint="notes"]::before {
-  content: "Write notes, or press / to insert blocks";
+  content: var(--hint-notes, "Write notes, or press / to insert blocks");
 }
 
 .editor .block.block-paragraph.meeting-empty[data-meeting-hint="transcript"]::before {
-  content: "Start transcribing, and the transcript appears here";
+  content: var(--hint-transcript, "Start transcribing, and the transcript appears here");
 }
 
 .editor .meeting-tab {

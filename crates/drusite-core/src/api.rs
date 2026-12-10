@@ -410,6 +410,20 @@ pub enum Command {
         page: PageId,
         template: bool,
     },
+    /// Locks a page against changes ("Lock page", "Lock database", "Lock canvas"), or unlocks
+    /// it. A guard against accidents, not a permission: anyone who can edit it can unlock it.
+    /// Answered with [`Response::Done`].
+    SetPageLocked {
+        page: PageId,
+        locked: bool,
+    },
+    /// Sets "Expand in sidebar" for a page and everything inside it: whether opening a page
+    /// inside it opens its row in the sidebar. The pages inside lose their own choices and take
+    /// this one. Answered with [`Response::Done`].
+    SetPageExpand {
+        page: PageId,
+        expand: bool,
+    },
     /// Sets a page's property, or removes it (`value` none).
     SetProperty {
         page: PageId,
@@ -1694,6 +1708,12 @@ pub struct PageInfo {
     /// It's a template: new journal entries can start from it. Set with
     /// [`Command::SetPageTemplate`].
     pub template: bool,
+    /// Locked against changes: the apps show it read-only and agents leave it alone. Set with
+    /// [`Command::SetPageLocked`].
+    pub locked: bool,
+    /// Its own "Expand in sidebar" choice, if it made one; a page without one takes its
+    /// parent's, and the default is on. Set with [`Command::SetPageExpand`].
+    pub expand: Option<bool>,
 }
 
 /// A page that links to another, and where.

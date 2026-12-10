@@ -6,6 +6,7 @@
 import { mount, unmount } from "svelte";
 
 import type { BlockKind, PageIcon } from "../core/types";
+import { t } from "../lib/i18n/i18n";
 import { attachmentUrl } from "./attachments";
 import { queryHost } from "./query";
 
@@ -71,7 +72,7 @@ export async function pickCalloutIcon(anchor: HTMLElement, kind: Callout, onpick
       client: host.client,
       anchor,
       icon: calloutIcon(kind),
-      label: "Callout icon",
+      label: t("Callout icon"),
       removable: false,
       onpick: (icon: PageIcon | null) => {
         if (icon) onpick(icon);

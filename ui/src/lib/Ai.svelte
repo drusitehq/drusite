@@ -12,6 +12,7 @@
   import ModelMenu from "./ai/ModelMenu.svelte";
   import ProviderModels from "./ai/ProviderModels.svelte";
   import { type Catalog, defaultRef, findModel, firstShown, forUse, KINDS, loadCatalog, PLACE_LABEL, unavailable } from "./ai/catalog";
+  import { locale, plural, t } from "./i18n/i18n";
   import Icon from "./ui/Icon.svelte";
   import Select from "./ui/Select.svelte";
 
@@ -68,9 +69,9 @@
   // ---- Default models ----
 
   const FEATURES: { feature: AiTask; title: string; hint: string }[] = [
-    { feature: "chat", title: "Chat", hint: "What a new Ask chat starts with. Each chat can switch." },
-    { feature: "summaries", title: "Summaries", hint: "Writes meeting summaries." },
-    { feature: "transcription", title: "Transcription", hint: "Turns meeting audio into text." },
+    { feature: "chat", title: t("Chat"), hint: t("What a new Ask chat starts with. Each chat can switch.") },
+    { feature: "summaries", title: t("Summaries"), hint: t("Writes meeting summaries.") },
+    { feature: "transcription", title: t("Transcription"), hint: t("Turns meeting audio into text.") },
   ];
 
   async function choose(feature: AiTask, ref: string | null) {
@@ -89,7 +90,9 @@
     if (!chosen || !why) return null;
     const using = findModel(catalog.groups, defaultRef(catalog, feature))?.model.name;
     const name = chosen.slice(chosen.indexOf("/") + 1);
-    return `Your default, ${name}, isn't available here (${why.toLowerCase()}).${using ? ` Using ${using}.` : ""}`;
+    const reason = why.charAt(0).toLocaleLowerCase(locale()) + why.slice(1);
+    const note = t("Your default, {name}, isn't available here ({reason}).", { name, reason });
+    return using ? `${note} ${t("Using {model}.", { model: using })}` : note;
   }
 
   // ---- Adding or changing a provider ----
@@ -152,7 +155,7 @@
       if (e.place === "account") {
         const r = await client.saveAccountAiProvider(fields);
         saved = r.provider;
-        if (r.keyDropped) formNote = "The address changed, so the saved key was removed: a key goes only to the address it was saved for. Type it again if this provider needs one.";
+        if (r.keyDropped) formNote = t("The address changed, so the saved key was removed: a key goes only to the address it was saved for. Type it again if this provider needs one.");
       } else {
         saved = await client.saveAiProvider(fields);
       }
@@ -212,17 +215,19 @@
   }
 
   function seconds(ms: number): string {
-    return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+    return ms < 1000
+      ? `${ms.toLocaleString(locale())} ms`
+      : `${(ms / 1000).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
   }
 
   const count = (p: AiProvider) => {
     const n = (p.models ?? []).length;
-    return n === 0 ? "No models shown" : n === 1 ? "1 model shown" : `${n} models shown`;
+    return n === 0 ? t("No models shown") : plural(n, "{n} model shown", "{n} models shown");
   };
 </script>
 
-<div class="set-group" role="group" aria-label="Default models">
-  <h3 class="set-title">Default models</h3>
+<div class="set-group" role="group" aria-label={t("Default models")}>
+  <h3 class="set-title">{t("Default models")}</h3>
   {#if catalog}
     {#each FEATURES as { feature, title, hint } (feature)}
       {@const use = feature === "transcription" ? "transcription" : "chat"}
@@ -237,8 +242,8 @@
           {#if groups.length === 0}
             <span class="set-desc" data-testid="ai-none-{feature}">
               {feature === "transcription"
-                ? "No provider here transcribes audio. OpenAI, Mistral, Google and most self-hosted Whisper servers do."
-                : "No chat models yet. Add a provider below."}
+                ? t("No provider here transcribes audio. OpenAI, Mistral, Google and most self-hosted Whisper servers do.")
+                : t("No chat models yet. Add a provider below.")}
             </span>
           {:else}
             <ModelMenu
@@ -246,12 +251,12 @@
               boxed
               label={title}
               value={feature === "summaries" && !catalog.account.choices.summaries ? null : defaultRef(catalog, feature)}
-              valueName={feature === "summaries" && !catalog.account.choices.summaries ? "Same as chat" : null}
+              valueName={feature === "summaries" && !catalog.account.choices.summaries ? t("Same as chat") : null}
               defaultRef={null}
               onpick={(ref) => choose(feature, ref)}
             />
             {#if feature === "summaries" && catalog.account.choices.summaries}
-              <button class="btn small ghost" onclick={() => choose("summaries", null)}>Same as chat</button>
+              <button class="btn small ghost" onclick={() => choose("summaries", null)}>{t("Same as chat")}</button>
             {/if}
           {/if}
         </div>
@@ -259,52 +264,53 @@
     {/each}
     <div class="set-row ai-default-row">
       <div class="set-row-text">
-        <label class="set-label" for="ai-instructions">Extra instructions for summaries</label>
-        <span class="set-desc">Added to what the summary model is asked, for every meeting.</span>
+        <label class="set-label" for="ai-instructions">{t("Extra instructions for summaries")}</label>
+        <span class="set-desc">{t("Added to what the summary model is asked, for every meeting.")}</span>
       </div>
       <textarea
         id="ai-instructions"
         class="input ai-instructions"
         rows="2"
         maxlength="1000"
-        placeholder="Use British spelling"
+        placeholder={t("Use British spelling")}
         bind:value={instructions}
         onblur={() => client.setSetting({ type: "meetingInstructions", value: instructions.trim() || null }).catch(onerror)}
       ></textarea>
     </div>
     <div class="set-row">
       <div class="set-row-text">
-        <span class="set-label">Search by meaning</span>
+        <span class="set-label">{t("Search by meaning")}</span>
         <span class="set-desc" data-testid="ai-server-embeddings">
-          {#if !status}Checking…{:else if !status.signedIn}{status.message}{:else if status.semantic}{status.embeddingModel ??
-              "On"}. Set by your server's owner; changing it re-indexes every page.{:else}Off: this server has no embedding model, so
-            search matches words only.{/if}
+          {#if !status}{t("Checking…")}{:else if !status.signedIn}{status.message}{:else if status.semantic}{t(
+              "{model}. Set by your server's owner; changing it re-indexes every page.",
+              { model: status.embeddingModel ?? t("On") },
+            )}{:else}{t("Off: this server has no embedding model, so search matches words only.")}{/if}
         </span>
       </div>
     </div>
   {:else}
-    <p class="set-desc">Checking…</p>
+    <p class="set-desc">{t("Checking…")}</p>
   {/if}
 </div>
 
-<div class="set-group" role="group" aria-label="Your server">
-  <h3 class="set-title">Your server</h3>
+<div class="set-group" role="group" aria-label={t("Your server")}>
+  <h3 class="set-title">{t("Your server")}</h3>
   {#if catalog}
     {#if !catalog.account.signedIn || catalog.account.message}
       <p class="set-desc">{catalog.account.message}</p>
     {:else if catalog.account.server.length === 0}
-      <p class="set-desc">Your server has no AI models set up. You can still add your own below.</p>
+      <p class="set-desc">{t("Your server has no AI models set up. You can still add your own below.")}</p>
     {:else}
-      <ul class="list ai-providers" aria-label="The server's models">
+      <ul class="list ai-providers" aria-label={t("The server's models")}>
         {#each catalog.account.server as p (p.id)}
           <li class="ai-provider">
             <div class="list-row">
               <Icon name="cloud" class="list-row-icon" />
               <div class="list-row-text">
                 <span>{p.name} <small class="ai-place">{PLACE_LABEL.server}</small></span>
-                <small>{label(p.kind)} · Set in the server's config</small>
+                <small>{label(p.kind)} · {t("Set in the server's config")}</small>
                 <small class="ai-server-models" data-testid="ai-server-models-{p.id}">
-                  {p.models.length ? p.models.map((m) => m.name ?? m.id).join(", ") : "No models listed yet"}
+                  {p.models.length ? p.models.map((m) => m.name ?? m.id).join(", ") : t("No models listed yet")}
                 </small>
               </div>
             </div>
@@ -315,16 +321,17 @@
   {/if}
 </div>
 
-<div class="set-group" role="group" aria-label="Your providers">
-  <h3 class="set-title">Your providers</h3>
+<div class="set-group" role="group" aria-label={t("Your providers")}>
+  <h3 class="set-title">{t("Your providers")}</h3>
   <p class="set-desc">
-    A vendor's API, or your own models through an OpenAI-compatible endpoint (LiteLLM, Ollama, vLLM, LM Studio and others).
-    {#if canAccount}Kept in your account, a provider works on every device and its key is kept on your server, encrypted.{/if}
-    {#if canDevice}Kept on this device, its key stays here and never syncs, and only this device can use it.{:else}A browser
-      can't keep providers of its own: add one to your account instead.{/if}
+    {t("A vendor's API, or your own models through an OpenAI-compatible endpoint (LiteLLM, Ollama, vLLM, LM Studio and others).")}
+    {#if canAccount}{t("Kept in your account, a provider works on every device and its key is kept on your server, encrypted.")}{/if}
+    {#if canDevice}{t("Kept on this device, its key stays here and never syncs, and only this device can use it.")}{:else}{t(
+        "A browser can't keep providers of its own: add one to your account instead.",
+      )}{/if}
   </p>
   {#if kept.length}
-    <ul class="ai-cards ai-providers" aria-label="AI providers">
+    <ul class="ai-cards ai-providers" aria-label={t("AI providers")}>
       {#each kept as k (k.provider.id)}
         {@const p = k.provider}
         {@const r = results[p.id]}
@@ -336,20 +343,20 @@
           </div>
           <p class="ai-card-summary">{label(p.kind)}{p.baseUrl ? ` · ${p.baseUrl}` : ""}</p>
           <p class="ai-card-meta">
-            {#if p.keyHint}<span>Key ending {p.keyHint.replace(/^[.…]+/, "")}</span><span aria-hidden="true">{" · "}</span>{/if}
+            {#if p.keyHint}<span>{t("Key ending {hint}", { hint: p.keyHint.replace(/^[.…]+/, "") })}</span><span aria-hidden="true">{" · "}</span>{/if}
             <button class="link-btn ai-models-toggle" aria-expanded={!!opened[p.id]} onclick={() => (opened = { ...opened, [p.id]: !opened[p.id] })}>
               {count(p)}
             </button>
           </p>
           <div class="ai-card-actions">
             <button class="btn small ghost" disabled={r?.running} onclick={() => test(k)}>
-              {#if r?.running}<Icon name="loader-circle" size={14} class="spin" />Testing…{:else}<Icon name="activity" size={14} />Test connection{/if}
+              {#if r?.running}<Icon name="loader-circle" size={14} class="spin" />{t("Testing…")}{:else}<Icon name="activity" size={14} />{t("Test connection")}{/if}
             </button>
-            <button class="btn small ghost" onclick={() => edit(k)}><Icon name="sliders-horizontal" size={14} />Edit</button>
-            <button class="btn small ghost danger" onclick={() => remove(k)}>Remove</button>
+            <button class="btn small ghost" onclick={() => edit(k)}><Icon name="sliders-horizontal" size={14} />{t("Edit")}</button>
+            <button class="btn small ghost danger" onclick={() => remove(k)}>{t("Remove")}</button>
           </div>
           {#if r && r.steps.length}
-            <ul class="ai-check" aria-label="Test connection: {p.name}">
+            <ul class="ai-check" aria-label={t("Test connection: {name}", { name: p.name })}>
               {#each r.steps as s (s.what)}
                 <li class:ai-ok={s.ok} class:ai-fail={!s.ok}>
                   <Icon name={s.ok ? "circle-check" : "circle-x"} size={15} />
@@ -368,16 +375,16 @@
   {#if formNote}<p class="set-desc" role="status">{formNote}</p>{/if}
 
   {#if editing}
-    <form class="form-card ai-form" onsubmit={save} aria-label={editing.id ? "Change provider" : "Add a provider"}>
+    <form class="form-card ai-form" onsubmit={save} aria-label={editing.id ? t("Change provider") : t("Add a provider")}>
       {#if !editing.id && canAccount && canDevice}
         <fieldset class="field ai-keep">
-          <legend>Keep it</legend>
-          <label><input type="radio" bind:group={editing.place} value="account" /> In your account: every device, key kept on your server</label>
-          <label><input type="radio" bind:group={editing.place} value="device" /> On this device only</label>
+          <legend>{t("Keep it")}</legend>
+          <label><input type="radio" bind:group={editing.place} value="account" /> {t("In your account: every device, key kept on your server")}</label>
+          <label><input type="radio" bind:group={editing.place} value="device" /> {t("On this device only")}</label>
         </fieldset>
       {/if}
       <div class="field">
-        <label for="ai-kind">Provider</label>
+        <label for="ai-kind">{t("Provider")}</label>
         <Select
           id="ai-kind"
           boxed
@@ -388,11 +395,11 @@
         />
       </div>
       <div class="field">
-        <label for="ai-name">Name</label>
+        <label for="ai-name">{t("Name")}</label>
         <input id="ai-name" class="input" bind:value={editing.name} maxlength="80" placeholder={editingInfo?.label} />
       </div>
       <div class="field">
-        <label for="ai-url">{editingInfo?.defaultBaseUrl ? "Address (optional)" : "Address"}</label>
+        <label for="ai-url">{editingInfo?.defaultBaseUrl ? t("Address (optional)") : t("Address")}</label>
         <input
           id="ai-url"
           class="input"
@@ -411,7 +418,7 @@
             {addressProblem.message}
             {#if addressProblem.suggestion}
               <button type="button" class="link-btn" onclick={() => editing && addressProblem?.suggestion && (editing.baseUrl = addressProblem.suggestion)}>
-                Use {addressProblem.suggestion}
+                {t("Use {address}", { address: addressProblem.suggestion })}
               </button>
             {/if}
           {:else if addressWarning}
@@ -420,7 +427,7 @@
         </p>
       </div>
       <div class="field">
-        <label for="ai-key">{editingInfo?.needsKey ? "API key" : "API key (if it needs one)"}</label>
+        <label for="ai-key">{editingInfo?.needsKey ? t("API key") : t("API key (if it needs one)")}</label>
         <input
           id="ai-key"
           class="input"
@@ -429,18 +436,18 @@
           autocomplete="off"
           spellcheck="false"
           required={!!editingInfo?.needsKey && !editing.keyHint}
-          placeholder={editing.keyHint ? `Saved (${editing.keyHint}); type to replace` : ""}
+          placeholder={editing.keyHint ? t("Saved ({hint}); type to replace", { hint: editing.keyHint }) : ""}
         />
       </div>
       {#if formError}<p class="field-error" role="alert">{formError}</p>{/if}
       <div class="button-row form-actions">
-        <button class="btn ghost" type="button" onclick={() => (editing = null)}>Cancel</button>
-        <button class="btn primary" type="submit" disabled={busy || !!addressProblem}>Save</button>
+        <button class="btn ghost" type="button" onclick={() => (editing = null)}>{t("Cancel")}</button>
+        <button class="btn primary" type="submit" disabled={busy || !!addressProblem}>{t("Save")}</button>
       </div>
     </form>
   {:else if canAccount || canDevice}
-    <button class="btn" onclick={add}><Icon name="plus" size={15} />Add a provider…</button>
+    <button class="btn" onclick={add}><Icon name="plus" size={15} />{t("Add a provider…")}</button>
   {:else if catalog}
-    <p class="set-desc">Sign in to a Drusite server to add providers to your account.</p>
+    <p class="set-desc">{t("Sign in to a Drusite server to add providers to your account.")}</p>
   {/if}
 </div>

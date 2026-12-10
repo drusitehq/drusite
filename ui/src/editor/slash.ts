@@ -10,6 +10,7 @@ import { Plugin, PluginKey, type EditorState, TextSelection, type Transaction } 
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 
 import type { BlockKind } from "../core/types";
+import { t } from "../lib/i18n/i18n";
 import { type IconName, iconSvg } from "../lib/icons/icons";
 import { clampX, visibleBottom, visibleTop } from "../lib/ui/floating";
 import { PICK_FILES } from "./attachments";
@@ -23,7 +24,10 @@ import { blockType } from "./schema";
 import { emptyTable } from "./table";
 
 interface Item {
+  /** Its name, in the app's language. */
   label: string;
+  /** Its name in English, which a search also finds it by. */
+  en: string;
   icon: IconName;
   /** The Markdown shortcut that makes the same block, shown on the right. */
   hint?: string;
@@ -47,30 +51,30 @@ interface Item {
 }
 
 export const SLASH_ITEMS: Item[] = [
-  { label: "Text", icon: "type", keywords: "paragraph plain", kind: { type: "paragraph" } },
-  { label: "Heading 1", icon: "heading-1", hint: "#", keywords: "h1 title", kind: { type: "heading", level: "h1" } },
-  { label: "Heading 2", icon: "heading-2", hint: "##", keywords: "h2 subtitle", kind: { type: "heading", level: "h2" } },
-  { label: "Heading 3", icon: "heading-3", hint: "###", keywords: "h3", kind: { type: "heading", level: "h3" } },
-  { label: "Bulleted list", icon: "list", hint: "-", keywords: "bullet unordered ul", kind: { type: "bulleted" } },
-  { label: "Numbered list", icon: "list-ordered", hint: "1.", keywords: "ordered ol number", kind: { type: "numbered" } },
-  { label: "To-do list", icon: "square-check", hint: "[]", keywords: "todo task checkbox check", kind: { type: "todo", checked: false } },
-  { label: "Toggle", icon: "list-collapse", keywords: "fold collapse disclosure", kind: { type: "toggle" } },
-  { label: "Quote", icon: "text-quote", hint: ">", keywords: "blockquote citation", kind: { type: "quote" } },
-  { label: "Callout", icon: "message-square-text", hint: "!", keywords: "note tip info aside", kind: { type: "callout", icon: "💡" } },
-  { label: "Code", icon: "code", hint: "```", keywords: "snippet pre monospace", kind: { type: "code", language: "" } },
-  { label: "Divider", icon: "minus", hint: "---", keywords: "rule line hr separator", kind: "divider" },
-  { label: "Table", icon: "grid-3x3", keywords: "table grid cells rows columns simple", kind: "table" },
-  { label: "Page", icon: "file-text", keywords: "subpage sub-page new page child", kind: "subpage" },
-  { label: "Link to page", icon: "arrow-up-right", keywords: "link page reference mention", kind: "linkPage" },
-  { label: "Turn into page", icon: "file-text", keywords: "convert subpage move into page", kind: "turnIntoPage" },
-  { label: "Filter", icon: "list-filter", keywords: "query journal view", kind: "filter" },
-  { label: "Database", icon: "table", keywords: "table inline database view rows", kind: "database" },
-  { label: "Full-page database", icon: "table-properties", keywords: "table database full page rows", kind: "fullDatabase" },
-  { label: "Linked view of database", icon: "table-properties", keywords: "linked view database existing embed", kind: "linkedDatabase" },
-  { label: "Canvas", icon: "presentation", keywords: "canvas whiteboard board edgeless draw sticky notes diagram", kind: "canvas" },
-  { label: "Task board", icon: "square-kanban", keywords: "tasks kanban board status", kind: "tasks" },
-  { label: "File or image", icon: "paperclip", keywords: "attachment upload image picture photo", kind: "file" },
-  { label: "Meeting notes", icon: "circle-dot", keywords: "meeting record transcribe transcript audio call", kind: "meeting" },
+  { get label() { return t("Text"); }, en: "Text", icon: "type", keywords: "paragraph plain", kind: { type: "paragraph" } },
+  { get label() { return t("Heading 1"); }, en: "Heading 1", icon: "heading-1", hint: "#", keywords: "h1 title", kind: { type: "heading", level: "h1" } },
+  { get label() { return t("Heading 2"); }, en: "Heading 2", icon: "heading-2", hint: "##", keywords: "h2 subtitle", kind: { type: "heading", level: "h2" } },
+  { get label() { return t("Heading 3"); }, en: "Heading 3", icon: "heading-3", hint: "###", keywords: "h3", kind: { type: "heading", level: "h3" } },
+  { get label() { return t("Bulleted list"); }, en: "Bulleted list", icon: "list", hint: "-", keywords: "bullet unordered ul", kind: { type: "bulleted" } },
+  { get label() { return t("Numbered list"); }, en: "Numbered list", icon: "list-ordered", hint: "1.", keywords: "ordered ol number", kind: { type: "numbered" } },
+  { get label() { return t("To-do list"); }, en: "To-do list", icon: "square-check", hint: "[]", keywords: "todo task checkbox check", kind: { type: "todo", checked: false } },
+  { get label() { return t("Toggle"); }, en: "Toggle", icon: "list-collapse", keywords: "fold collapse disclosure", kind: { type: "toggle" } },
+  { get label() { return t("Quote"); }, en: "Quote", icon: "text-quote", hint: ">", keywords: "blockquote citation", kind: { type: "quote" } },
+  { get label() { return t("Callout"); }, en: "Callout", icon: "message-square-text", hint: "!", keywords: "note tip info aside", kind: { type: "callout", icon: "💡" } },
+  { get label() { return t("Code"); }, en: "Code", icon: "code", hint: "```", keywords: "snippet pre monospace", kind: { type: "code", language: "" } },
+  { get label() { return t("Divider"); }, en: "Divider", icon: "minus", hint: "---", keywords: "rule line hr separator", kind: "divider" },
+  { get label() { return t("Table"); }, en: "Table", icon: "grid-3x3", keywords: "table grid cells rows columns simple", kind: "table" },
+  { get label() { return t("Page"); }, en: "Page", icon: "file-text", keywords: "subpage sub-page new page child", kind: "subpage" },
+  { get label() { return t("Link to page"); }, en: "Link to page", icon: "arrow-up-right", keywords: "link page reference mention", kind: "linkPage" },
+  { get label() { return t("Turn into page"); }, en: "Turn into page", icon: "file-text", keywords: "convert subpage move into page", kind: "turnIntoPage" },
+  { get label() { return t("Filter"); }, en: "Filter", icon: "list-filter", keywords: "query journal view", kind: "filter" },
+  { get label() { return t("Database"); }, en: "Database", icon: "table", keywords: "table inline database view rows", kind: "database" },
+  { get label() { return t("Full-page database"); }, en: "Full-page database", icon: "table-properties", keywords: "table database full page rows", kind: "fullDatabase" },
+  { get label() { return t("Linked view of database"); }, en: "Linked view of database", icon: "table-properties", keywords: "linked view database existing embed", kind: "linkedDatabase" },
+  { get label() { return t("Canvas"); }, en: "Canvas", icon: "presentation", keywords: "canvas whiteboard board edgeless draw sticky notes diagram", kind: "canvas" },
+  { get label() { return t("Task board"); }, en: "Task board", icon: "square-kanban", keywords: "tasks kanban board status", kind: "tasks" },
+  { get label() { return t("File or image"); }, en: "File or image", icon: "paperclip", keywords: "attachment upload image picture photo", kind: "file" },
+  { get label() { return t("Meeting notes"); }, en: "Meeting notes", icon: "circle-dot", keywords: "meeting record transcribe transcript audio call", kind: "meeting" },
 ];
 
 /**
@@ -116,7 +120,10 @@ export function matches(query: string): Item[] {
   const q = query.toLowerCase();
   if (q === "") return SLASH_ITEMS;
   return SLASH_ITEMS.filter(
-    (i) => i.label.toLowerCase().includes(q) || i.keywords.includes(q) || i.label.toLowerCase().replace(/[^a-z0-9]/g, "").startsWith(q),
+    // The shown name, and the English one too, so "/heading" works in any language.
+    (i) =>
+      [i.label, i.en].some((name) => name.toLowerCase().includes(q) || name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").startsWith(q)) ||
+      i.keywords.includes(q),
   );
 }
 
@@ -222,7 +229,7 @@ class MenuView {
     this.dom = document.createElement("div");
     this.dom.className = "popover slash-menu";
     this.dom.setAttribute("role", "listbox");
-    this.dom.setAttribute("aria-label", "Blocks");
+    this.dom.setAttribute("aria-label", t("Blocks"));
     this.dom.hidden = true;
     // Keep the editor's focus and selection while the menu is used with a pointer.
     this.dom.addEventListener("mousedown", (e) => e.preventDefault());
@@ -387,7 +394,7 @@ class MenuView {
   private render(s: SlashState) {
     const head = document.createElement("div");
     head.className = "menu-label";
-    head.textContent = s.query ? "Blocks" : "Basic blocks";
+    head.textContent = s.query ? t("Blocks") : t("Basic blocks");
     this.rows = this.items.map((item, i) => {
       const row = document.createElement("div");
       row.className = "menu-item";
@@ -411,7 +418,12 @@ class MenuView {
     this.list = list;
     const close = document.createElement("div");
     close.className = "menu-item slash-close";
-    close.innerHTML = `<span class="menu-item-label">Close menu</span><kbd>esc</kbd>`;
+    const closeLabel = document.createElement("span");
+    closeLabel.className = "menu-item-label";
+    closeLabel.textContent = t("Close menu");
+    const esc = document.createElement("kbd");
+    esc.textContent = "esc";
+    close.append(closeLabel, esc);
     this.dom.replaceChildren(list, close);
     this.shown = s.query;
     this.highlight(s.index);
@@ -431,7 +443,7 @@ class MenuView {
 function filterHint(): HTMLElement {
   const hint = document.createElement("span");
   hint.className = "slash-hint";
-  hint.textContent = "Type to filter";
+  hint.textContent = t("Type to filter");
   hint.setAttribute("aria-hidden", "true");
   hint.contentEditable = "false";
   return hint;

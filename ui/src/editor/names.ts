@@ -6,6 +6,7 @@
 // redraw when it changes. The app keeps it up to date (`setPages`, `setTrashed`).
 
 import type { PageId, PageInfo } from "../core/types";
+import { t } from "../lib/i18n/i18n";
 
 let pages = new Map<string, PageInfo>();
 let trashed = new Map<string, string>();
@@ -50,8 +51,8 @@ export function pageState(id: string): "here" | "trash" | "gone" {
 /** A page's title for showing: "Untitled" for none, "Deleted page" for one that's gone. */
 export function nameOf(id: string): string {
   const title = pages.get(id)?.title ?? trashed.get(id);
-  if (title === undefined) return "Deleted page";
-  return title.trim() || "Untitled";
+  if (title === undefined) return t("Deleted page");
+  return title.trim() || t("Untitled");
 }
 
 /** A page's ancestors' titles, outermost first, for telling pages of the same name apart. */
@@ -61,7 +62,7 @@ export function pathOf(id: string): string[] {
   for (let n = 0; at !== null && n < 50; n++) {
     const p = pages.get(at);
     if (!p) break;
-    out.unshift(p.title.trim() || "Untitled");
+    out.unshift(p.title.trim() || t("Untitled"));
     at = p.parent;
   }
   return out;

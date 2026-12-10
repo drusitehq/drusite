@@ -162,6 +162,43 @@ test("a meeting recorded natively, through a call, is transcribed into its page"
   await expect(bar.getByRole("button", { name: "Resume transcribing" })).toBeVisible();
 });
 
+test("a recorded meeting is summarized on the first click", async ({ page }) => {
+  await fakeRecorder(page);
+  await openApp(page);
+  const sheet = await startSheet(page);
+  await sheet.getByRole("button", { name: "Start transcribing" }).click();
+  const bar = page.locator(".meeting-controls");
+  await expect(page.getByRole("status", { name: "Recording" })).toBeVisible();
+  await bar.getByRole("button", { name: "Stop" }).click();
+  await expect(page.locator(".editor")).toContainText("Speaker 1: Shall we start?");
+  const props = page.getByRole("list", { name: "Properties" });
+  await expect(props.getByText("Transcribed", { exact: true })).toBeVisible();
+  await page.getByRole("tablist", { name: "Meeting notes" }).getByRole("tab", { name: "Summary" }).click();
+
+  // Counts what's asked of the core.
+  await page.evaluate(() => {
+    const core = window.drusiteMemoryCore!;
+    const handle = core.handle.bind(core);
+    const w = window as unknown as { summaries: number };
+    w.summaries = 0;
+    core.handle = (command) => {
+      if (command.type === "summarizeMeeting") w.summaries += 1;
+      return handle(command);
+    };
+  });
+  // One click: the bar says it's summarizing at once, well before the server's own word about it
+  // syncs back (the in-memory core holds that back, as a real server's takes a moment), and
+  // Summarize isn't there to press again.
+  await bar.getByRole("button", { name: "Summarize", exact: true }).click();
+  await expect(bar.getByRole("status")).toContainText("Summarizing…", { timeout: 1000 });
+  await expect(bar.getByRole("button", { name: "Summarize", exact: true })).toBeHidden({ timeout: 1000 });
+  await expect(props.getByText("Summarizing", { exact: true })).toBeVisible({ timeout: 1000 });
+  await expect(page.locator(".editor")).toContainText("Summarized by memory");
+  await expect(props.getByText("Done", { exact: true })).toBeVisible();
+  await expect(bar.getByRole("status")).toBeHidden();
+  expect(await page.evaluate(() => (window as unknown as { summaries: number }).summaries)).toBe(1);
+});
+
 test("a calendar meeting records into itself, from its button and from ⋯", async ({ page }) => {
   await fakeRecorder(page);
   await openApp(page);

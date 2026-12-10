@@ -1359,6 +1359,64 @@ async fn a_database_is_made_with_properties_and_its_schema_and_views_change() {
 }
 
 #[tokio::test]
+async fn an_id_property_numbers_the_rows_already_there() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let made = run(
+        &notes,
+        &a,
+        "create_database",
+        json!({ "title": "Chores", "properties": [{ "name": "Rank", "type": "number" }] }),
+    )
+    .await
+    .unwrap();
+    let db = id_in(&made).to_string();
+    for t in ["Sweep", "Dust", "Mop"] {
+        run(&notes, &a, "add_row", json!({ "database": db, "title": t }))
+            .await
+            .unwrap();
+    }
+    run(
+        &notes,
+        &a,
+        "add_property",
+        json!({ "database": db, "name": "ID", "type": "unique_id", "prefix": "CH" }),
+    )
+    .await
+    .unwrap();
+    run(
+        &notes,
+        &a,
+        "add_row",
+        json!({ "database": db, "title": "Polish" }),
+    )
+    .await
+    .unwrap();
+    let q = run(&notes, &a, "query_database", json!({ "database": db }))
+        .await
+        .unwrap();
+    for (title, id) in [("Sweep", 1), ("Dust", 2), ("Mop", 3), ("Polish", 4)] {
+        let line = q.lines().find(|l| l.contains(title)).unwrap();
+        assert!(line.contains(&format!("CH-{id}")), "{q}");
+    }
+
+    // A property retyped to an ID numbers them too.
+    run(
+        &notes,
+        &a,
+        "update_property",
+        json!({ "database": db, "property": "Rank", "type": "unique_id" }),
+    )
+    .await
+    .unwrap();
+    let q = run(&notes, &a, "query_database", json!({ "database": db }))
+        .await
+        .unwrap();
+    let line = q.lines().find(|l| l.contains("Polish")).unwrap();
+    assert!(line.contains("| 4 |"), "{q}");
+}
+
+#[tokio::test]
 async fn rows_go_to_the_trash_only_if_allowed() {
     let notes = Memory::new();
     let a = agent(true, false);
@@ -1816,4 +1874,154 @@ async fn agents_write_and_read_tables_as_pipe_tables() {
     );
     let pages = notes.pages.lock().unwrap();
     assert_eq!(pages[&page].blocks().unwrap()[1].id, table);
+}
+
+#[tokio::test]
+async fn a_locked_page_is_left_alone_but_a_locked_database_still_takes_rows() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let plans = notes.add(None, "Plans", &["Buy a kettle"]);
+    notes.ws.lock().unwrap().set_locked(plans, true).unwrap();
+
+    // It reads as locked, and nothing changes it.
+    let md = run(
+        &notes,
+        &a,
+        "read_page",
+        json!({ "page": plans.to_string() }),
+    )
+    .await
+    .unwrap();
+    assert!(md.contains("drusite-locked: true"), "{md}");
+    for (tool, args) in [
+        (
+            "append_to_page",
+            json!({ "page": plans.to_string(), "markdown": "More." }),
+        ),
+        (
+            "rename_page",
+            json!({ "page": plans.to_string(), "title": "Other" }),
+        ),
+        (
+            "set_page_icon",
+            json!({ "page": plans.to_string(), "icon": "🔥" }),
+        ),
+        (
+            "create_page",
+            json!({ "parent": plans.to_string(), "title": "Inside" }),
+        ),
+    ] {
+        let e = run(&notes, &a, tool, args).await.unwrap_err();
+        assert!(
+            matches!(&e, ToolError::Forbidden(m) if m.contains("locked") && m.contains("Lock page")),
+            "{tool}: {e}"
+        );
+    }
+    assert_eq!(notes.texts(plans), ["Buy a kettle"]);
+
+    // Unlocked, it's an ordinary page again.
+    notes.ws.lock().unwrap().set_locked(plans, false).unwrap();
+    run(
+        &notes,
+        &a,
+        "append_to_page",
+        json!({ "page": plans.to_string(), "markdown": "More." }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(notes.texts(plans), ["Buy a kettle", "More."]);
+
+    // A locked database keeps its properties, but rows still come and change.
+    let made = run(
+        &notes,
+        &a,
+        "create_database",
+        json!({ "title": "Tasks", "template": "tasks" }),
+    )
+    .await
+    .unwrap();
+    let db = id_in(&made);
+    notes.ws.lock().unwrap().set_locked(db, true).unwrap();
+    let e = run(
+        &notes,
+        &a,
+        "add_property",
+        json!({ "database": db.to_string(), "name": "Notes", "type": "text" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(&e, ToolError::Forbidden(m) if m.contains("Lock database")),
+        "{e}"
+    );
+    let added = run(
+        &notes,
+        &a,
+        "add_row",
+        json!({ "database": db.to_string(), "title": "Water the seedlings" }),
+    )
+    .await
+    .unwrap();
+    let row = id_in(&added);
+    run(
+        &notes,
+        &a,
+        "update_row",
+        json!({ "row": row.to_string(), "values": { "Priority": "High" } }),
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_journal_entry_keeps_its_days_name() {
+    let notes = Memory::new();
+    let journal_page = notes.add(None, "Journal", &["All my days"]);
+    notes
+        .ws
+        .lock()
+        .unwrap()
+        .set_setting(
+            "journal.parent",
+            Some(drusite_crdt::SettingValue::Text(journal_page.to_string())),
+        )
+        .unwrap();
+    let a = agent(true, true);
+    let said = run(
+        &notes,
+        &a,
+        "write_journal",
+        json!({ "date": "2026-12-01", "markdown": "Rain." }),
+    )
+    .await
+    .unwrap();
+    let entry = id_in(&said);
+    assert_eq!(node(&notes, entry).title, "Tuesday, 1 December 2026");
+
+    // Renaming it is refused, however it's asked.
+    for (tool, args) in [
+        (
+            "rename_page",
+            json!({ "page": entry.to_string(), "title": "Rain" }),
+        ),
+        (
+            "update_page",
+            json!({ "page": entry.to_string(), "title": "Rain" }),
+        ),
+    ] {
+        let e = run(&notes, &a, tool, args).await.unwrap_err();
+        assert!(e.to_string().contains("named after its day"), "{tool}: {e}");
+    }
+    assert_eq!(node(&notes, entry).title, "Tuesday, 1 December 2026");
+
+    // A new day renames it.
+    run(
+        &notes,
+        &a,
+        "set_page_property",
+        json!({ "page": entry.to_string(), "name": "Date", "value": "2026-12-03" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(node(&notes, entry).title, "Thursday, 3 December 2026");
 }
