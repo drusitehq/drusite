@@ -1,3 +1,39 @@
+## 1.8.0
+
+**Lock a page, choose what opens in the sidebar, Drusite in 18 languages, your own time zone, end
+times on dates, and a new form for properties.**
+
+- **Lock a page, database or canvas,** as in Notion: ⋯ → Lock page. A locked page can't be edited
+  (its text, title, properties, icon and cover) until it's unlocked, from the **Locked** button in
+  the top bar. A locked database keeps its properties and views but still takes new rows. Agents
+  can't change a locked page either.
+- **Expand in sidebar,** in a page's ⋯ menu: whether opening a page inside it unfolds it in the
+  sidebar. Pages inside follow it, new ones too, unless one chooses otherwise.
+- **Languages.** Drusite speaks English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada,
+  Malayalam, Punjabi, Odia, Spanish, French, German, Portuguese (Brazil), Japanese, Korean and
+  Chinese (Simplified). It starts in your device's language when it has it; choose another under
+  Settings → Language & region, which asks before switching. Dates and numbers follow your
+  region. What you write is never translated.
+- **Time zones.** Drusite follows your device's time zone as you travel, or one you choose under
+  Settings → Language & region.
+- **Dates have an end time.** The date editor sets a start and an end, each with a date and a time.
+- **A new form for properties:** the type list is grouped and searchable, and each type's settings
+  have their own sections. Pages can have number properties too.
+- **Journal entries keep their day's name.** Changing an entry's Date renames it; it can't be
+  renamed by hand.
+- **ID properties number the rows that were already there,** oldest first, and fill in rows that
+  were missing a number, without renumbering any.
+- **Fixed: People properties** list everyone who can open the database, and only them.
+- **Fixed: Summarize needed several clicks** after a meeting. It now starts on the first.
+- **Fixed: the update notice's ×** stays on the line with its buttons, and a page's icon in the top
+  bar sits as far from its title as in the sidebar.
+- **Security:** the server's email library (lettre) is past five advisories, among them header and
+  SMTP command injection, and a signing library (p521) past a key leak.
+
+**Upgrading:** update the server (`ghcr.io/drusitehq/drusite-server:1.8.0`, or `1.8`, `1` or
+`latest`) for the email fixes and so agents respect locks, then every device: an older app doesn't
+know a page is locked, and can still change it.
+
 ## 1.7.1
 
 **Security fixes in the server image, and page icons that sit level with their titles in the top
