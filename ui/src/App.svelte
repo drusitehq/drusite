@@ -856,15 +856,33 @@
     return page.kind === "database" ? "Lock database" : page.kind === "canvas" ? "Lock canvas" : "Lock page";
   }
 
+  /** Whether opening a page inside `id` unfolds it in the sidebar (see `PageTree`). */
+  function expands(id: PageId): boolean {
+    for (let p = byId.get(id); p; p = p.parent ? byId.get(p.parent) : undefined) if (p.expand !== null) return p.expand;
+    return true;
+  }
+
+  function setExpand(id: PageId, on: boolean) {
+    void client.setPageExpand(id, on).catch(show);
+  }
+
   function setLocked(id: PageId, on: boolean) {
     void client.setPageLocked(id, on).catch(show);
   }
 
-  /** The page menu's Lock page (database, canvas), for anyone who can edit. */
+  /**
+   * The page menu's switches, for anyone who can edit: Lock page (database, canvas), and Expand in
+   * sidebar on a page with pages inside.
+   */
   function lockActions(id: PageId): MenuItem[] {
     const page = byId.get(id);
     if (!page || !mayEdit) return [];
-    return [{ label: lockLabel(page), icon: page.locked ? "lock" : "lock-open", checked: page.locked, group: true, run: () => setLocked(id, !page.locked) }];
+    const out: MenuItem[] = [
+      { label: lockLabel(page), icon: page.locked ? "lock" : "lock-open", checked: page.locked, group: true, run: () => setLocked(id, !page.locked) },
+    ];
+    if (page.children.length > 0)
+      out.push({ label: "Expand in sidebar", icon: "list-tree", checked: expands(id), run: () => setExpand(id, !expands(id)) });
+    return out;
   }
 
   function opened() {
@@ -894,6 +912,7 @@
           day: day.date,
           template: false,
           locked: false,
+          expand: null,
         }
       : null,
   );
@@ -1050,6 +1069,7 @@
           oncreatecanvas={() => createCanvas(null)}
           ondelete={deletePage}
           onmove={movePage}
+          onexpand={mayEdit ? setExpand : undefined}
         />
       {/if}
       {#each [{ s: "private", label: "Private" }, { s: "shared", label: "Shared with me" }] as part (part.s)}
@@ -1067,6 +1087,7 @@
             oncreate={createPage}
             ondelete={deletePage}
             onmove={movePage}
+            onexpand={mayEdit ? setExpand : undefined}
           />
         {/if}
       {/each}

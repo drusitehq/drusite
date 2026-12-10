@@ -418,6 +418,7 @@ impl Site {
                             description: String::new(),
                             template: false,
                             locked: false,
+                            expand: None,
                         },
                     )
                 })

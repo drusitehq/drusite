@@ -780,6 +780,12 @@ placed?: boolean } |
  *  Answered with [`Response::Done`].
  */
 { type: "setPageLocked"; page: PageId; locked: boolean } | 
+/**
+ *  Sets "Expand in sidebar" for a page and everything inside it: whether opening a page
+ *  inside it opens its row in the sidebar. The pages inside lose their own choices and take
+ *  this one. Answered with [`Response::Done`].
+ */
+{ type: "setPageExpand"; page: PageId; expand: boolean } | 
 /**  Sets a page's property, or removes it (`value` none). */
 { type: "setProperty"; page: PageId; name: string; value: PropertyValue | null } | 
 /**
@@ -1511,6 +1517,11 @@ export type PageInfo = {
 	 *  [`Command::SetPageLocked`].
 	 */
 	locked: boolean,
+	/**
+	 *  Its own "Expand in sidebar" choice, if it made one; a page without one takes its
+	 *  parent's, and the default is on. Set with [`Command::SetPageExpand`].
+	 */
+	expand: boolean | null,
 };
 
 /**  What a page is for. */

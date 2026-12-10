@@ -274,6 +274,17 @@ A callout is a note set apart, with an icon before it: type `! ` at the start of
 menu → **Callout**. Click its icon to change it: an emoji, an icon of the workspace's library, or a
 picture of your own, from the same picker a page's icon has.
 
+### Expand in sidebar
+
+Opening a page that's inside others (from a mention, search or a link) unfolds the sidebar down to
+it, so you can see where it is. For a page with many pages inside (the journal, a big project),
+the page's "…" menu, or its row's "…" in the sidebar, → **Expand in sidebar** turns that off: the
+page stays folded when you open something inside it, and its row is the one lit. The choice holds
+for every page inside it, those you make later included; a page inside can then choose otherwise
+for itself and what's inside it, and choosing again on the outer page makes it hold for all of
+them once more. It's on unless you turn it off, and it syncs with the page. Folding and unfolding
+a row by hand is unchanged.
+
 ## Locking a page
 
 The page's "…" menu → **Lock page** (**Lock database**, **Lock canvas**) guards it against

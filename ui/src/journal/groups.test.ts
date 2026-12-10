@@ -21,6 +21,7 @@ function page(id: string, day: string | null, kind: PageKind = "journal"): PageI
     day,
     template: false,
     locked: false,
+    expand: null,
   };
 }
 

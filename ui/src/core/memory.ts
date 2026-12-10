@@ -90,6 +90,8 @@ interface MemPage {
   template?: boolean;
   /** Locked against changes (⋯ → Lock page). */
   locked?: boolean;
+  /** Its own "Expand in sidebar" choice; absent takes its parent's. */
+  expand?: boolean;
 }
 
 /** How long the trash keeps a page, as in the core. */
@@ -247,6 +249,7 @@ export class MemoryCore {
         day: date?.type === "date" ? date.value : null,
         template,
         locked: !!p.locked,
+        expand: p.expand ?? null,
       });
       for (const c of p.children.filter(shown)) walk(this.page(c));
     };
@@ -1021,6 +1024,20 @@ export class MemoryCore {
         this.page(command.page).locked = command.locked;
         this.workspaceChanged();
         return { type: "done" };
+      case "setPageExpand": {
+        // As the core: the page's choice holds for everything inside it, so theirs go.
+        const p = this.page(command.page);
+        p.expand = command.expand;
+        const clear = (id: PageId) => {
+          for (const c of this.page(id).children) {
+            delete this.page(c).expand;
+            clear(c);
+          }
+        };
+        clear(p.id);
+        this.workspaceChanged();
+        return { type: "done" };
+      }
       case "setPageDescription":
         this.page(command.page).description = command.description
           .replace(/[\u0000-\u0009\u000b-\u001f]/g, "")

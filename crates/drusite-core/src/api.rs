@@ -417,6 +417,13 @@ pub enum Command {
         page: PageId,
         locked: bool,
     },
+    /// Sets "Expand in sidebar" for a page and everything inside it: whether opening a page
+    /// inside it opens its row in the sidebar. The pages inside lose their own choices and take
+    /// this one. Answered with [`Response::Done`].
+    SetPageExpand {
+        page: PageId,
+        expand: bool,
+    },
     /// Sets a page's property, or removes it (`value` none).
     SetProperty {
         page: PageId,
@@ -1704,6 +1711,9 @@ pub struct PageInfo {
     /// Locked against changes: the apps show it read-only and agents leave it alone. Set with
     /// [`Command::SetPageLocked`].
     pub locked: bool,
+    /// Its own "Expand in sidebar" choice, if it made one; a page without one takes its
+    /// parent's, and the default is on. Set with [`Command::SetPageExpand`].
+    pub expand: Option<bool>,
 }
 
 /// A page that links to another, and where.

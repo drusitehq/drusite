@@ -594,6 +594,11 @@ impl Core {
                 self.save_workspace()?;
                 Ok(Response::Done)
             }
+            Command::SetPageExpand { page, expand } => {
+                self.workspace.set_expands(page, expand)?;
+                self.save_workspace()?;
+                Ok(Response::Done)
+            }
             Command::SetProperty { page, name, value } => {
                 self.set_page_property(page, &name, value.as_ref())?;
                 Ok(Response::Done)
@@ -956,6 +961,7 @@ impl Core {
             .map(|n| PageInfo {
                 template: n.template && self.workspace.node_is_template(&n),
                 locked: n.locked,
+                expand: n.expand,
                 section: self.section_of(n.id, &access),
                 published: shared.contains(&n.id),
                 id: n.id,

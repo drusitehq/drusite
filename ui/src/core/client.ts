@@ -355,6 +355,11 @@ export class CoreClient {
     await this.call({ type: "setPageLocked", page, locked }, "done");
   }
 
+  /** Sets "Expand in sidebar" for a page and everything inside it. */
+  async setPageExpand(page: PageId, expand: boolean): Promise<void> {
+    await this.call({ type: "setPageExpand", page, expand }, "done");
+  }
+
   async renamePage(page: PageId, title: string): Promise<void> {
     await this.call({ type: "renamePage", page, title }, "done");
   }

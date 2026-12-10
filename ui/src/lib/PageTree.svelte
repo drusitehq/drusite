@@ -22,6 +22,7 @@
     oncreatecanvas,
     ondelete,
     onmove,
+    onexpand,
     section = null,
     label = "Pages",
     newPage = true,
@@ -45,6 +46,8 @@
     oncreatecanvas?: () => void;
     ondelete: (id: PageId) => void;
     onmove: (id: PageId, parent: PageId | null, index: number) => void;
+    /** Sets "Expand in sidebar" for a page and everything inside it; none for viewers. */
+    onexpand?: (id: PageId, on: boolean) => void;
   } = $props();
 
   const byId = $derived(new Map(pages.map((p) => [p.id, p])));
@@ -61,8 +64,25 @@
       return [];
     }
   }
+  /**
+   * Whether opening a page inside `id` unfolds its row: its own "Expand in sidebar" choice, else
+   * the nearest one above it, else yes (the core's `Workspace::expands`).
+   */
+  function expands(id: PageId): boolean {
+    for (let p = byId.get(id); p; p = p.parent ? byId.get(p.parent) : undefined) if (p.expand !== null) return p.expand;
+    return true;
+  }
   $effect(() => {
-    for (let p = current && byId.get(current)?.parent; p; p = byId.get(p)?.parent) expanded.add(p);
+    for (let p = current && byId.get(current)?.parent; p; p = byId.get(p)?.parent) if (expands(p)) expanded.add(p);
+  });
+  /**
+   * The row lit for the open page: its own, or, while a folded page above it hides it (one that
+   * doesn't expand in the sidebar), the outermost such page, which is where it is in the tree.
+   */
+  const lit = $derived.by(() => {
+    const above: PageId[] = [];
+    for (let p = current && byId.get(current)?.parent; p; p = byId.get(p)?.parent) above.unshift(p);
+    return above.find((p) => !expanded.has(p)) ?? current;
   });
   $effect(() => {
     // Forget pages that are gone, once the tree has loaded.
@@ -99,7 +119,7 @@
   $effect(() => {
     // The open entry's year and month open, as the open page's ancestors do.
     const page = current ? byId.get(current) : undefined;
-    if (!page || page.kind !== "journal" || page.parent !== journalParent || !page.day) return;
+    if (!page || page.kind !== "journal" || page.parent !== journalParent || !page.day || !journalParent || !expands(journalParent)) return;
     const keys = groupsOf(page.day);
     untrack(() => {
       for (const key of keys ?? []) if (!isOpen(key)) groupOpen.set(key, true);
@@ -123,6 +143,16 @@
           oncreate(id);
         },
       },
+      ...(onexpand && (byId.get(id)?.children.length ?? 0) > 0
+        ? [
+            {
+              label: "Expand in sidebar",
+              icon: "list-tree",
+              checked: expands(id),
+              run: () => onexpand(id, !expands(id)),
+            } as MenuItem,
+          ]
+        : []),
       { label: "Move to Trash", icon: "trash-2", danger: true, run: () => ondelete(id) },
     ];
   }
@@ -222,14 +252,14 @@
     <li>
       <div
         class="tree-row"
-        class:current={id === current && !unlit}
+        class:current={id === lit && !unlit}
         class:drop={dropTarget !== null && dropTarget !== "root" && dropTarget.id === id && dropTarget.zone === "inside"}
         class:drop-before={dropTarget !== null && dropTarget !== "root" && dropTarget.id === id && dropTarget.zone === "before"}
         class:drop-after={dropTarget !== null && dropTarget !== "root" && dropTarget.id === id && dropTarget.zone === "after"}
         style:--depth={depth}
         draggable="true"
         role="treeitem"
-        aria-selected={id === current && !unlit}
+        aria-selected={id === lit && !unlit}
         tabindex="0"
         ondragstart={(e) => {
           dragging = id;
