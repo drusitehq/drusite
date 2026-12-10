@@ -1166,6 +1166,7 @@ impl<N: Notes> Tools<'_, N> {
         if let Some(t) = &title
             && *t != at.node.title
         {
+            ws.may_rename(id, t)?;
             ws.set_title(id, t)?;
         }
         if let Some(props) = &properties {
@@ -1305,6 +1306,8 @@ pub(crate) fn set_properties(
             ws.set_property(page, &w.name, Some(&w.value))?;
         }
     }
+    // A journal entry is named after its day, so a new Date renames it.
+    ws.keep_entry_title(page)?;
     Ok(())
 }
 

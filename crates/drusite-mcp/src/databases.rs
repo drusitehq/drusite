@@ -142,6 +142,8 @@ pub(crate) fn set_row_values(
         // The far side of a two-way relation lives on the other rows.
         ws.set_value(row, &id, value.as_ref())?;
     }
+    // A journal entry is named after its day, so a new Date renames it.
+    ws.keep_entry_title(row)?;
     Ok(())
 }
 
@@ -427,6 +429,7 @@ impl<N: Notes> Tools<'_, N> {
             let t = text(&t.value);
             let t = t.trim();
             if t != ws.title(id)? {
+                ws.may_rename(id, t)?;
                 ws.set_title(id, t)?;
             }
         }

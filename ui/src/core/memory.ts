@@ -470,6 +470,24 @@ export class MemoryCore {
     return name;
   }
 
+  /** As the core (`drusite_crdt`'s entries): a journal entry's title is its day's, never typed. */
+  private fixedTitle(id: PageId): string | null {
+    const p = this.info().find((x) => x.id === id);
+    return p && p.kind === "journal" && p.day ? dayTitle(p.day) : null;
+  }
+
+  private mayRename(id: PageId, title: string): void {
+    const fixed = this.fixedTitle(id);
+    if (fixed !== null && fixed !== title.trim())
+      fail("invalid", `a journal entry is named after its day ("${fixed}"): change its Date to move it to another day`);
+  }
+
+  /** A new Date renames the entry, as the core does. */
+  private keepEntryTitle(id: PageId): void {
+    const fixed = this.fixedTitle(id);
+    if (fixed !== null) this.page(id).title = fixed;
+  }
+
   private workspaceChanged(): void {
     this.emit({ type: "pagesChanged", pages: this.info() });
     this.emit({ type: "settingsChanged", settings: this.currentSettings() });
@@ -1050,6 +1068,7 @@ export class MemoryCore {
         this.workspaceChanged();
         return { type: "done" };
       case "renamePage":
+        this.mayRename(command.page, command.title);
         this.page(command.page).title = command.title;
         this.emit({ type: "pagesChanged", pages: this.info() });
         return { type: "done" };
@@ -1406,11 +1425,13 @@ export class MemoryCore {
           else if (v.type === "date") this.dbs.setCell(page.id, column, { type: "date", value: { start: v.value, end: null } });
           else if (v.type === "number" && v.value !== null) this.dbs.setCell(page.id, column, { type: "number", value: v.value });
           else fail("invalid", `an entry's ${name} can't hold that`);
+          this.keepEntryTitle(page.id);
           this.workspaceChanged();
           return { type: "done" };
         }
         page.properties = page.properties.filter((p) => p.name !== name);
         if (command.value) page.properties.push({ name, value: command.value });
+        this.keepEntryTitle(page.id);
         this.workspaceChanged();
         return { type: "done" };
       }
@@ -1589,8 +1610,12 @@ export class MemoryCore {
         return { type: "database", schema };
       }
       case "setCell":
-        if (command.property === "title") this.page(command.row).title = command.value?.type === "text" ? command.value.value : "";
-        else this.dbs.setCell(command.row, command.property, command.value);
+        if (command.property === "title") {
+          const title = command.value?.type === "text" ? command.value.value : "";
+          this.mayRename(command.row, title);
+          this.page(command.row).title = title;
+        } else this.dbs.setCell(command.row, command.property, command.value);
+        if (command.property === "date") this.keepEntryTitle(command.row);
         this.workspaceChanged();
         return { type: "done" };
       case "createRow": {

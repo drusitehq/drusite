@@ -162,6 +162,8 @@
 
   function editCell(row: RowView, prop: PropertyDef, anchor: HTMLElement) {
     if (prop.kind.type === "checkbox") return;
+    // A journal entry is named after its day: its title opens it rather than editing.
+    if (prop.id === "title" && pageOf(row.id)?.day) return onopen(row.id);
     if (!editable(prop) && !cellOf(row, prop.id)?.error) return;
     editing = { row, prop, anchor };
   }

@@ -22,6 +22,7 @@ use crate::page::Page;
 use crate::{Error, MARKER, Result, attrs};
 
 mod database;
+mod entries;
 mod flags;
 mod templates;
 pub use database::RowData;

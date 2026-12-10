@@ -439,6 +439,7 @@ impl Core {
                     Some(Value::Text(s)) => s.clone(),
                     _ => String::new(),
                 };
+                self.workspace.may_rename(row, &title)?;
                 self.workspace.set_title(row, &title)?;
             }
             PropertyKind::Relation {
@@ -492,6 +493,10 @@ impl Core {
                     return Err(invalid("no such option"));
                 }
                 self.workspace.set_value(row, prop, value.as_ref())?;
+                // A journal entry is named after its day, so a new Date renames it.
+                if prop == drusite_model::journal::DATE_COLUMN {
+                    self.workspace.keep_entry_title(row)?;
+                }
             }
             _ => return Err(invalid("that property is computed, not set")),
         }

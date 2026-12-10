@@ -326,6 +326,8 @@ impl Core {
             && self.workspace.kind(page)? == PageKind::Journal;
         if !row {
             self.workspace.set_property(page, name, value)?;
+            // A journal entry is named after its day, so a new Date renames it.
+            self.workspace.keep_entry_title(page)?;
             return self.save_workspace();
         }
         let value = match value {
@@ -476,14 +478,27 @@ mod tests {
         let parent = settings(&mut f.core).journal_parent.unwrap();
         assert_eq!(listed(&mut f.core, parent).day, None);
 
-        // A new title leaves the day; a new Date moves it.
-        f.core
+        // An entry is named after its day: it can't be renamed (but its own name is fine)...
+        let e = f
+            .core
             .handle(Command::RenamePage {
                 page: entry.id,
                 title: "Rain".into(),
             })
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Invalid, "{}", e.message);
+        assert!(e.message.contains("named after its day"), "{}", e.message);
+        f.core
+            .handle(Command::RenamePage {
+                page: entry.id,
+                title: "Thursday, 26 November 2026".into(),
+            })
             .unwrap();
-        assert_eq!(listed(&mut f.core, entry.id).day, Some(day("2026-11-26")));
+        assert_eq!(
+            listed(&mut f.core, entry.id).title,
+            "Thursday, 26 November 2026"
+        );
+        // ...and a new Date moves it and renames it.
         f.core
             .handle(Command::SetProperty {
                 page: entry.id,
@@ -491,7 +506,23 @@ mod tests {
                 value: Some(PropertyValue::Date(day("2025-02-03"))),
             })
             .unwrap();
-        assert_eq!(listed(&mut f.core, entry.id).day, Some(day("2025-02-03")));
+        let moved = listed(&mut f.core, entry.id);
+        assert_eq!(moved.day, Some(day("2025-02-03")));
+        assert_eq!(moved.title, "Monday, 3 February 2025");
+    }
+
+    #[test]
+    fn a_template_in_the_journal_keeps_any_name() {
+        let mut f = fixture();
+        let (entry, _) = open_day(&mut f.core, "2026-11-26");
+        mark(&mut f.core, entry.id, true);
+        f.core
+            .handle(Command::RenamePage {
+                page: entry.id,
+                title: "Daily template".into(),
+            })
+            .unwrap();
+        assert_eq!(listed(&mut f.core, entry.id).title, "Daily template");
     }
 
     #[test]

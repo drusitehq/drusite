@@ -695,11 +695,16 @@ impl Core {
                     .trim_end_matches(".md")
                     .to_owned()
             });
-            if old_stem.as_deref() != Some(stem.as_str()) {
+            // A journal entry keeps its day's name, whatever its file is called: the file goes
+            // back to it on the next round.
+            if old_stem.as_deref() != Some(stem.as_str())
+                && self.workspace.fixed_title(id)?.is_none()
+            {
                 self.workspace.set_title(id, &stem)?;
             }
         } else if md.front.title != base_front.as_ref().and_then(|f| f.title.clone())
             && let Some(title) = &md.front.title
+            && self.workspace.fixed_title(id)?.is_none()
         {
             self.workspace.set_title(id, title)?;
         }

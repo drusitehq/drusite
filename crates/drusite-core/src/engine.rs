@@ -196,6 +196,7 @@ impl Core {
                 })
             }
             Command::RenamePage { page, title } => {
+                self.workspace.may_rename(page, &title)?;
                 self.workspace.set_title(page, &title)?;
                 self.save_workspace()?;
                 self.row_touched(page);

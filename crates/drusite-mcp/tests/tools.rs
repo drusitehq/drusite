@@ -1914,3 +1914,56 @@ async fn a_locked_page_is_left_alone_but_a_locked_database_still_takes_rows() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn a_journal_entry_keeps_its_days_name() {
+    let notes = Memory::new();
+    let journal_page = notes.add(None, "Journal", &["All my days"]);
+    notes
+        .ws
+        .lock()
+        .unwrap()
+        .set_setting(
+            "journal.parent",
+            Some(drusite_crdt::SettingValue::Text(journal_page.to_string())),
+        )
+        .unwrap();
+    let a = agent(true, true);
+    let said = run(
+        &notes,
+        &a,
+        "write_journal",
+        json!({ "date": "2026-12-01", "markdown": "Rain." }),
+    )
+    .await
+    .unwrap();
+    let entry = id_in(&said);
+    assert_eq!(node(&notes, entry).title, "Tuesday, 1 December 2026");
+
+    // Renaming it is refused, however it's asked.
+    for (tool, args) in [
+        (
+            "rename_page",
+            json!({ "page": entry.to_string(), "title": "Rain" }),
+        ),
+        (
+            "update_page",
+            json!({ "page": entry.to_string(), "title": "Rain" }),
+        ),
+    ] {
+        let e = run(&notes, &a, tool, args).await.unwrap_err();
+        assert!(e.to_string().contains("named after its day"), "{tool}: {e}");
+    }
+    assert_eq!(node(&notes, entry).title, "Tuesday, 1 December 2026");
+
+    // A new day renames it.
+    run(
+        &notes,
+        &a,
+        "set_page_property",
+        json!({ "page": entry.to_string(), "name": "Date", "value": "2026-12-03" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(node(&notes, entry).title, "Thursday, 3 December 2026");
+}

@@ -341,7 +341,10 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
   returns to what was open before. The **Journal** in the tree, where entries are saved, is a
   database (a calendar and an "All entries" table) and opens as one.
 - **The Journal database**: Date and Mood columns, which the journal finds by their fixed IDs
-  (`date`, `mood`) and which can't be deleted; any other column can be added. Unlike other
+  (`date`, `mood`) and which can't be deleted; any other column can be added. An entry's title is its
+  day's ("Tuesday, 8 December 2026"), kept by the core: the title field is read-only (its tooltip
+  says why), the table's title cell opens the entry instead of editing it, and a new Date renames
+  it. A template in the journal takes any name. Unlike other
   databases, its rows are listed under it in the tree. An entry's page shows its date and the mood
   picker, then the database's other columns.
 - **Calendar**: round day cells up to 40 px. Today is filled with the accent. A day with an entry is

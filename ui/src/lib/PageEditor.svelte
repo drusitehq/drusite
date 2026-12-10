@@ -298,7 +298,8 @@
     rows="1"
     placeholder="Untitled"
     aria-label="Page title"
-    readonly={locked}
+    readonly={locked || entry}
+    title={entry ? "A journal entry is named after its day" : undefined}
     bind:value={draft}
     oninput={rename}
     onkeydown={titleKey}

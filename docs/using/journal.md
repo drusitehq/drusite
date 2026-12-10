@@ -9,6 +9,11 @@ The journal is a database with one entry per day.
 - Each entry has a **Date** and a **Mood**; pick the mood with the picker at the top of the entry.
   Every other column is yours to add, like any database's. Date and Mood can be renamed but not
   deleted, because Today, the mood picker, Journals and agents read them.
+- An entry is **named after its day** ("Tuesday, 8 December 2026"), so you can always find a day
+  by its name: its title can't be typed over, on its page, in the Journal's table, by an agent
+  or from the Markdown folder. Change its **Date** to move it to another day, and its name
+  follows. A [template](#templates) in the journal isn't an entry and takes any name. Entries
+  renamed before this rule keep their names until their Date changes.
 
 A workspace has a journal once you first write in it. In a workspace shared with others, a new
 journal starts in **Private**, so only you see it; move it like any page if you want to share it.
@@ -59,8 +64,8 @@ entries it holds, and years or months without entries aren't shown.
   sidebar remembers it on this device, as it does for pages.
 - Opening an entry, from Today, Journals, search or a link, opens its year and month in the
   sidebar.
-- An entry's group comes from its **Date**, not its title: rename an entry and it stays put;
-  change its Date and it moves to that month.
+- An entry's group comes from its **Date**: change its Date and it moves to that month (and
+  takes that day's name).
 - Years and months aren't pages. You can't drop a page onto one, and you can't drag an entry
   to another month or into another entry; change its Date instead.
 - Entries without a Date are listed after the years.
