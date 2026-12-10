@@ -60,6 +60,10 @@ type MarkSet = Partial<Record<MarkKey, string | true>>;
 const KEYS: MarkKey[] = ["bold", "italic", "underline", "strikethrough", "code", "link"];
 const GROWS = new Set<MarkKey>(["bold", "italic", "underline", "strikethrough"]);
 
+/** How long the server's word about a meeting takes to sync back to this device: long enough
+ *  that a UI waiting for it, rather than saying so itself, is seen to wait. */
+const MEETING_SYNC_MS = 2000;
+
 interface MemBlock {
   id: BlockId;
   kind: BlockKind;
@@ -1279,9 +1283,23 @@ export class MemoryCore {
         const p = this.page(command.page);
         if (!this.tabText(p, "transcript").length && !this.tabText(p, "notes").length)
           fail("invalid", "There's nothing to summarize yet: transcribe a recording or write some notes first.");
-        this.meetingStatus(command.page, "Summarizing…");
-        const timer = setTimeout(() => this.fakeSummary(command.page, command.summaries), 400);
-        this.transcribing.set(command.page, timer);
+        // A model on this device says Summarizing… at once (`drusite_core::ai::summarize_meeting`).
+        // The server only takes the job: its Summarizing… reaches this device as it syncs back
+        // (in an end-to-end encrypted workspace, when the app next asks, every half minute).
+        const page = command.page;
+        const summarise = () => this.transcribing.set(page, setTimeout(() => this.fakeSummary(page, command.summaries), 400));
+        if (command.summaries.startsWith("device:")) {
+          this.meetingStatus(page, "Summarizing…");
+          summarise();
+        } else {
+          this.transcribing.set(
+            page,
+            setTimeout(() => {
+              this.meetingStatus(page, "Summarizing…");
+              summarise();
+            }, MEETING_SYNC_MS),
+          );
+        }
         return { type: "done" };
       }
       case "stopMeeting": {

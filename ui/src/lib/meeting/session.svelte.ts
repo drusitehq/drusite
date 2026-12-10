@@ -264,7 +264,19 @@ export async function transcribe(
 }
 
 /** Starts writing a meeting's summary from its transcript and notes, in place of the Summary
- *  tab's. A page on its way to the server is waited for. */
-export async function summarize(client: CoreClient, page: PageId, summaries: string): Promise<void> {
-  await untilSynced(summaries.startsWith("device:"), () => client.summarizeMeeting(page, summaries));
+ *  tab's. A page on its way to the server is waited for. The meeting says Summarizing… at once,
+ *  as Uploading does for a transcript: the server's own word only arrives as it syncs back (in an
+ *  end-to-end encrypted workspace, when the app next asks, every half minute), and until then
+ *  the bar would offer Summarize again, each press starting it over. `was` is what the meeting
+ *  said before, put back if it can't start. */
+export async function summarize(client: CoreClient, page: PageId, summaries: string, was: string | null): Promise<void> {
+  // A model on this device says so itself, at once, and puts back what was there if stopped.
+  const here = summaries.startsWith("device:");
+  if (!here) await client.setMeetingStatus(page, "Summarizing…");
+  try {
+    await untilSynced(here, () => client.summarizeMeeting(page, summaries));
+  } catch (e) {
+    if (!here) await client.setMeetingStatus(page, was).catch(() => {});
+    throw e;
+  }
 }

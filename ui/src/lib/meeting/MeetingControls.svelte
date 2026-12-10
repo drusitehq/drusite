@@ -63,6 +63,8 @@
   let choice = $state<Choice | null>(null);
   let canComputer = $state(false);
   let busy = $state(false);
+  /** Summarize was pressed and hasn't started yet. */
+  let asking = $state(false);
 
   let startButton = $state<HTMLButtonElement | null>(null);
   let settingsButton = $state<HTMLButtonElement | null>(null);
@@ -190,28 +192,35 @@
     }
   }
 
+  /** What the meeting says when nothing runs, from what its tabs hold. */
+  function settled(): string | null {
+    return tabs.filled.summary ? "Done" : tabs.filled.transcript ? "Transcribed" : null;
+  }
+
   function discard() {
-    discardRecording(client, tabs.filled.summary ? "Done" : tabs.filled.transcript ? "Transcribed" : null);
+    discardRecording(client, settled());
   }
 
   async function summarizeNow(confirmed = false) {
-    if (!catalog) catalog = await loadCatalog(client).catch(() => null);
-    if (!catalog) return;
-    choice ??= savedChoice(catalog);
-    if (!choice.summaries) {
-      settingsNote = "Choose a model to write the summary with.";
-      return openAt("settings", settingsButton);
-    }
-    if (tabs.filled.summary && !confirmed) return openAt("replace", summaryButton);
-    open = null;
-    busy = true;
+    // Busy from the press on, so another press (the models still loading) doesn't start it twice.
+    if (asking) return;
+    asking = true;
     try {
+      if (!catalog) catalog = await loadCatalog(client);
+      choice ??= savedChoice(catalog);
+      if (!choice.summaries) {
+        settingsNote = "Choose a model to write the summary with.";
+        return openAt("settings", settingsButton);
+      }
+      if (tabs.filled.summary && !confirmed) return openAt("replace", summaryButton);
+      open = null;
       tabs.show("summary");
-      await summarize(client, page, choice.summaries);
+      // It says Summarizing… before this returns, so the bar shows it working from here on.
+      await summarize(client, page, choice.summaries, settled());
     } catch (e) {
       onerror(e);
     } finally {
-      busy = false;
+      asking = false;
     }
   }
 
@@ -302,12 +311,12 @@
         <Icon name="circle-alert" size={14} />
         <span class="meeting-progress" title={failure}>{summaryFailed ? "The summary failed" : "Transcribing failed"}</span>
       </div>
-      <button class="btn small" disabled={busy} onclick={again}>Try again</button>
+      <button class="btn small" disabled={busy || asking} onclick={again}>Try again</button>
     {:else if tabs.shown === "summary"}
       <button
         class="btn small ghost meeting-summarize"
         bind:this={summaryButton}
-        disabled={busy}
+        disabled={busy || asking}
         aria-disabled={nothingToSummarize}
         aria-label={tabs.filled.summary ? "Regenerate" : "Summarize"}
         use:tip={nothingToSummarize ? "Transcribe a recording or write notes first" : tabs.filled.summary ? "Write the summary again" : "Summarize the notes and transcript"}
@@ -316,7 +325,12 @@
           if (!nothingToSummarize) void summarizeNow();
         }}
       >
-        <Icon name={tabs.filled.summary ? "refresh-cw" : "sparkles"} size={14} />{tabs.filled.summary ? "Regenerate" : "Summarize"}
+        {#if asking}
+          <Icon name="loader-circle" size={14} class="spin" />
+        {:else}
+          <Icon name={tabs.filled.summary ? "refresh-cw" : "sparkles"} size={14} />
+        {/if}
+        {tabs.filled.summary ? "Regenerate" : "Summarize"}
       </button>
     {/if}
     <button
