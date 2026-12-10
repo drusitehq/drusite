@@ -1066,6 +1066,7 @@
           journalParent={settings.journalParent}
           onselect={select}
           oncreate={createPage}
+          oncreatedatabase={() => createDatabase(null, "empty")}
           oncreatetasks={() => createDatabase(null, "tasks")}
           oncreatecanvas={() => createCanvas(null)}
           ondelete={deletePage}

@@ -58,6 +58,26 @@ test("a task board: cards are added to columns and dragged between them", async 
   expect(statuses).toEqual(["In progress: Water the beds", "Done: Sow the seeds"]);
 });
 
+test("New database in the sidebar makes an empty database at the top level", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "New database" }).click();
+  await expect(page.getByRole("tab", { name: "Table" })).toHaveAttribute("aria-selected", "true");
+  const made = await page.evaluate(async () => {
+    const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+    const pages = await core.handle({ type: "listPages" });
+    if (pages.type !== "pages") return null;
+    const db = pages.pages.find((p) => p.kind === "database")!;
+    const schema = await core.handle({ type: "database", database: db.id });
+    return {
+      parent: db.parent,
+      properties: schema.type === "database" ? schema.schema.properties.map((p) => p.kind.type) : [],
+      views: schema.type === "database" ? schema.schema.views.map((v) => v.layout) : [],
+    };
+  });
+  // Only a title and a table: not the task board's status, due date, priority and assignee.
+  expect(made).toEqual({ parent: null, properties: ["title"], views: ["table"] });
+});
+
 test("on a phone-width screen, holding a card at the edge scrolls the board to the next column", async ({ page }) => {
   await newBoard(page);
   await addCard(page, "Not started", "Sow the seeds");
