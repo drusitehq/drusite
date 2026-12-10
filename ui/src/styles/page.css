@@ -248,10 +248,6 @@
   opacity: 0.7;
 }
 
-.crumb .crumb-icon {
-  margin-right: var(--space-1);
-}
-
 /* ---- The icon and cover pickers ---- */
 
 .icon-picker,

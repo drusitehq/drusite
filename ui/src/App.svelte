@@ -1114,12 +1114,12 @@
         <nav class="breadcrumb" aria-label="Breadcrumb">
           {#each trail as p (p.id)}
             <button class="crumb" onclick={() => select(p.id)}
-              ><PageIcon icon={p.icon} fallback={null} size={14} class="crumb-icon" /><span class="crumb-text">{p.title || "Untitled"}</span></button
+              ><PageIcon icon={p.icon} fallback={null} size={16} class="crumb-icon" /><span class="crumb-text">{p.title || "Untitled"}</span></button
             >
             <span class="crumb-sep" aria-hidden="true">/</span>
           {/each}
           <span class="crumb current topbar-title" aria-current="page"
-            ><PageIcon icon={info?.icon} fallback={null} size={14} class="crumb-icon" /><span class="crumb-text">{title || "Untitled"}</span></span
+            ><PageIcon icon={info?.icon} fallback={null} size={16} class="crumb-icon" /><span class="crumb-text">{title || "Untitled"}</span></span
           >
           {#if info?.template}
             <span class="badge topbar-template" title="New journal entries can start from this page (Settings → Journal)">Template</span>

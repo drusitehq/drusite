@@ -29,6 +29,19 @@ test("a page gets an icon, a cover and a description, and loses them", async ({ 
   await expect(change).toContainText("🏔️");
   await expect(page.locator(".tree-row.current .tree-page-icon")).toHaveText("🏔️");
   await expect(page.locator(".breadcrumb .crumb.current")).toContainText("🏔️");
+  // The top bar's icon is the sidebar's size, as far from the title and level with it.
+  const spacing = (icon: string, title: string) =>
+    page.evaluate(
+      ([i, t]) => {
+        const a = document.querySelector(i!)!.getBoundingClientRect();
+        const b = document.querySelector(t!)!.getBoundingClientRect();
+        return { size: Math.round(a.width), gap: Math.round(b.left - a.right), off: Math.abs(Math.round((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2)) };
+      },
+      [icon, title],
+    );
+  const crumb = await spacing(".crumb.current .page-icon", ".crumb.current .crumb-text");
+  expect(crumb).toEqual(await spacing(".tree-row.current .tree-page-icon", ".tree-row.current .tree-title"));
+  expect(crumb.off).toBe(0);
 
   // A cover: Add cover puts a gradient there; Change cover takes a picture instead.
   await article.hover();
