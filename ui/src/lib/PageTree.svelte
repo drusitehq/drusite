@@ -19,6 +19,7 @@
     journalParent = null,
     onselect,
     oncreate,
+    oncreatedatabase,
     oncreatetasks,
     oncreatecanvas,
     ondelete,
@@ -42,6 +43,8 @@
     journalParent?: PageId | null;
     onselect: (id: PageId) => void;
     oncreate: (parent: PageId | null) => void;
+    /** Makes an empty top-level database. */
+    oncreatedatabase?: () => void;
     /** Makes a top-level task board. */
     oncreatetasks?: () => void;
     oncreatecanvas?: () => void;
@@ -400,6 +403,7 @@
       ondrop={drop}
     >
       <button class="new-page" onclick={() => oncreate(null)}><Icon name="plus" />{t("New page")}</button>
+      {#if oncreatedatabase}<button class="new-page" onclick={() => oncreatedatabase()}><Icon name="table-properties" />{t("New database")}</button>{/if}
       {#if oncreatetasks}<button class="new-page" onclick={() => oncreatetasks()}><Icon name="square-kanban" />{t("New task board")}</button>{/if}
       {#if oncreatecanvas}<button class="new-page" onclick={() => oncreatecanvas()}><Icon name="presentation" />{t("New canvas")}</button>{/if}
     </div>
