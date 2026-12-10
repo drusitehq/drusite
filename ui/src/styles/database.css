@@ -129,11 +129,21 @@ button.chip {
   white-space: nowrap;
 }
 
-/* A people cell's popover (PeopleList.svelte), as Notion's event participants. */
+/* A people cell's popover (PeopleList.svelte), as Notion's person picker. */
 .people-pop {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  min-height: 0;
+}
+
+/* The people chosen and the people to pick scroll as one, inside the popover's height. */
+.people-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .people-head {
@@ -159,12 +169,23 @@ button.chip {
 }
 
 .people-list {
-  max-height: min(320px, 50vh);
+  display: flex;
+  flex-direction: column;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
   list-style: none;
-  overscroll-behavior: contain;
+}
+
+.people-label {
+  margin: var(--space-2) 0 var(--space-1);
+  padding: 0 var(--space-2);
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+
+.people-body > .people-label:first-child {
+  margin-top: 0;
 }
 
 .people-row {
@@ -178,6 +199,26 @@ button.chip {
 
 .people-row:hover {
   background: var(--bg-hover);
+}
+
+/* Someone to pick: the whole row is the button. The pointer and the keys light the same one
+   (`lit`), so no hover: two rows lit at once read as two choices. */
+.people-pick {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.people-pick.lit {
+  background: var(--bg-hover);
+}
+
+.people-tag {
+  color: var(--text-2);
 }
 
 .people-avatar {
@@ -1294,6 +1335,15 @@ tr:hover .open-row,
 /* ---- Phones: Notion mobile's shapes ---- */
 
 @media (max-width: 700px) {
+  /* The person picker's sheet: rows a thumb can hit, and a field iOS won't zoom into. */
+  .people-row {
+    min-height: 44px;
+  }
+
+  .people-input {
+    font-size: 16px;
+  }
+
   .db-bar {
     flex-wrap: wrap;
     row-gap: 0;

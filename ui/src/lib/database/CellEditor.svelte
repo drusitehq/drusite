@@ -8,7 +8,7 @@
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
-  import type { Cell, DateValue, PageId, Person, PropertyDef, RowView, Schema, SelectOption, Value } from "../../core/types";
+  import type { Cell, DateValue, PageId, PropertyDef, RowView, Schema, SelectOption, Value } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import Popover from "../ui/Popover.svelte";
   import PeopleList from "./PeopleList.svelte";
@@ -20,7 +20,6 @@
     prop,
     row,
     anchor,
-    people = [],
     onclose,
     onerror,
     onopen,
@@ -30,8 +29,6 @@
     prop: PropertyDef;
     row: RowView;
     anchor: HTMLElement;
-    /** People seen in this database, to pick from. */
-    people?: Person[];
     onclose: () => void;
     onerror: (e: unknown) => void;
     onopen?: (page: PageId) => void;
@@ -231,7 +228,7 @@
       </div>
     </div>
   {:else if kind.type === "people"}
-    <PeopleList name={prop.name} {current} {people} onset={(list) => void set(list.length ? { type: "people", value: list } : null)} />
+    <PeopleList {client} database={schema.database} name={prop.name} {current} onset={(list) => void set(list.length ? { type: "people", value: list } : null)} />
   {:else if kind.type === "relation"}
     <input class="input cell-input" placeholder="Search for a page…" bind:value={query} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
     <div class="option-list" role="listbox" aria-label="Pages" aria-multiselectable={!kind.single}>

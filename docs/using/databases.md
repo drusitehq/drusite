@@ -20,6 +20,15 @@ Text, number, select, multi-select, status, date, person, files, checkbox, URL, 
 relation, rollup, formula, unique ID, and created and last edited time and person. Properties are
 named by ID, never by name, so renaming one keeps every value.
 
+- **People** (Assignee on a task board, say) are picked from the people who can open the
+  database, as in Notion: signed in to a server, every member of the workspace when the whole
+  workspace has the database, or only the people it's shared with (guests too) when it's private
+  or shared with some. Viewers are listed with editors. Click the cell to see them, you first;
+  type to filter by name or email. Names can't be typed in: to assign someone new, share the
+  database with them first. Someone who loses access stays in the cells they were in until
+  removed. Signed out, or in a workspace only on this device, there's no one to ask, so it
+  offers you and the people already in the database, and takes an email address typed in.
+
 - **Two-way relations** are a pair of properties: one holds the links, the other shows the rows
   that link to it. Setting either side changes the other, so they can never disagree.
 - **Computed values** (formulas, rollups, created and edited time and person, the mirror side of a

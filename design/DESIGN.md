@@ -489,6 +489,19 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   options where Enter makes a new one; a date with an optional end and time; people; the related
   database's rows. A property's form has its name, type, and what the type needs; a formula is
   checked as it's typed ("Gives a number", or the error in `--danger`).
+- **People** (`PeopleList.svelte`, `people.ts`), as Notion's person picker: the property's name and
+  count with Copy, a search field, the people chosen (24 px initial, name, email in `--text-3`,
+  × on hover), then "People with access" (`--text-xs`, `--text-3`): everyone who can open the
+  database, listed before anything is typed, you first marked "(you)", guests "· Guest", the rest
+  by name. Typing filters by name or email; ↑ ↓ light a row (`--bg-hover`, the pointer lights
+  the same one), Enter or a click picks it. The list is the server's: the workspace's members when
+  every member has the database, otherwise the people it's shared with, viewers included; nobody
+  can be made up, and "No one with access matches “…”" says so. People already in a cell who
+  have lost access stay there and can be removed, but aren't offered. Without a server to ask
+  (signed out, a workspace only on this device, offline before the first answer) it offers you
+  and the people already in the database, and an email typed in becomes "Add ada@…". The answer
+  is kept for the session, so the list opens at once and offline. Rows are 40 px, 44 px in the
+  phone sheet, whose field is 16 px.
 - **View settings**: tabs for Layout, Properties (shown ones in order, hidden ones greyed), Filter
   (conditions joined by "and"), Sort and Group.
 - **Phones** (Notion mobile's shapes): the board shows one column at a time (82 vw) and snaps between

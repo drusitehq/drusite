@@ -9,7 +9,7 @@
   import { onMount, tick } from "svelte";
 
   import type { CoreClient } from "../../core/client";
-  import type { PageId, PageInfo, Person, PropertyDef, RowGroup, RowView, Schema, Value, View, ViewResult } from "../../core/types";
+  import type { PageId, PageInfo, PropertyDef, RowGroup, RowView, Schema, Value, View, ViewResult } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
   import PageIcon from "../page/PageIcon.svelte";
   import { gradientCss } from "../page/covers";
@@ -17,6 +17,7 @@
   import CellEditor from "./CellEditor.svelte";
   import CellValue from "./CellValue.svelte";
   import { type Drop, draggable } from "./drag";
+  import { warm } from "./people";
   import PropertyForm from "./PropertyForm.svelte";
   import ViewSettings from "./ViewSettings.svelte";
   import { LAYOUTS, cellOf, editable, kindIcon, shortId, todayIso } from "./util";
@@ -138,10 +139,10 @@
     for (const g of result?.groups ?? []) for (const r of g.rows) if (!seen.has(r.id) && found(r)) (seen.add(r.id), out.push(r));
     return out;
   });
-  const people = $derived.by((): Person[] => {
-    const m = new Map<string, Person>();
-    for (const r of allRows) for (const c of r.cells) if (c.value?.type === "people") for (const p of c.value.value) m.set(p.id, p);
-    return [...m.values()];
+  // Who a people property offers comes from the server: asked once a people property shows, so
+  // the first popover opens on the list.
+  $effect(() => {
+    if (schema?.properties.some((p) => p.kind.type === "people")) warm(client, database);
   });
   const databases = $derived(pages.filter((p) => p.kind === "database"));
   /**
@@ -612,7 +613,6 @@
     prop={editing.prop}
     row={editing.row}
     anchor={editing.anchor}
-    {people}
     onclose={() => ((editing = null), void load())}
     {onerror}
     {onopen}
