@@ -737,7 +737,13 @@ to-do, bold, italic, outdent, indent | undo, redo | hide keyboard. Its buttons a
   work from; `npm test` fails until it's current and until every catalog (`locales/<code>.json`)
   has every message with its placeholders.
 - A catalog loads before the app draws and only for its language, so `t` is synchronous and
-  costs English nothing. Dates and numbers go through `locale()`.
+  costs English nothing. Dates and numbers go through `locale()`, never a hard-coded `"en-US"`.
+- A language's code is a canonical BCP 47 tag, as short as says which (`ko`, `pt-BR`,
+  `zh-Hans`), and its catalog is `locales/<code>.json`. A device's language matches by language
+  and script (`zh-TW` never gets simplified characters); `locale()` keeps the device's region.
+  Plurals have exactly the language's CLDR categories. The tests check all three.
+- `<html lang>` is the app's language, so fonts pick the right glyphs and Korean breaks lines
+  between words (`word-break: keep-all`, `base.css`).
 - Layouts must hold longer words: German and Malayalam run a third longer than English, and Indic
   scripts are taller. Nothing that holds text has a fixed width without an ellipsis or wrapping.
 - What people write, a journal entry's name, and messages from the server aren't translated.

@@ -43,8 +43,10 @@ leave your account (or, for a device's providers, the device).
 
 Drusite speaks English, India's languages (हिन्दी Hindi, বাংলা Bengali, मराठी Marathi, తెలుగు
 Telugu, தமிழ் Tamil, ગુજરાતી Gujarati, ಕನ್ನಡ Kannada, മലയാളം Malayalam, ਪੰਜਾਬੀ Punjabi and ଓଡ଼ିଆ
-Odia), Español, Français, Deutsch, Português, 日本語 and 简体中文. It starts in your device's
-language when it has it, and English otherwise. To choose another, pick it under **Language** in
+Odia), Español, Français, Deutsch, Português do Brasil, 日本語, 한국어 and 简体中文. It starts in
+your device's language when it has it, and English otherwise: a device in Portugal's Portuguese
+gets Brazil's, and one in Traditional Chinese gets English. Dates and numbers follow your device's
+region, so British English writes 8 December and American English December 8. To choose another, pick it under **Language** in
 Settings → Language & region; Drusite opens again in it. The choice is this device's: a phone and
 a laptop can differ.
 

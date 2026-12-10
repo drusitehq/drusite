@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import { type Message, collect } from "./collect";
-import { LANGUAGES, type Catalog, locale, plural, t, useLanguage } from "./i18n";
+import { LANGUAGES, type Catalog, locale, matchLanguage, plural, t, useLanguage } from "./i18n";
 import messagesJson from "./messages.json";
 
 const messages = messagesJson as Record<string, Message>;
@@ -31,6 +31,52 @@ describe("t and plural", () => {
     expect(plural(3, "{n} page", "{n} pages")).toBe("3 पेज");
     expect(locale()).toBe("hi");
     useLanguage("en");
+  });
+});
+
+describe("locales (BCP 47)", () => {
+  it("every language's code is a canonical tag", () => {
+    for (const { code } of LANGUAGES) expect(Intl.getCanonicalLocales(code)).toEqual([code]);
+  });
+
+  it("a device's language finds Drusite's by language and script, its own region first", () => {
+    expect(matchLanguage("ko-KR")).toBe("ko");
+    expect(matchLanguage("ko")).toBe("ko");
+    expect(matchLanguage("pt-BR")).toBe("pt-BR");
+    expect(matchLanguage("pt-PT")).toBe("pt-BR");
+    expect(matchLanguage("zh-CN")).toBe("zh-Hans");
+    expect(matchLanguage("zh-Hans-SG")).toBe("zh-Hans");
+    expect(matchLanguage("zh-TW")).toBeNull();
+    expect(matchLanguage("zh-Hant")).toBeNull();
+    expect(matchLanguage("en-GB")).toBe("en");
+    expect(matchLanguage("hi-IN")).toBe("hi");
+    expect(matchLanguage("not a tag")).toBeNull();
+  });
+
+  it("dates and numbers follow the device's region for the app's language", () => {
+    const languages = Object.getOwnPropertyDescriptor(Navigator.prototype, "languages")!;
+    Object.defineProperty(navigator, "languages", { configurable: true, get: () => ["pt-PT", "en-GB"] });
+    try {
+      useLanguage("pt-BR");
+      expect(locale()).toBe("pt-PT");
+      useLanguage("ko");
+      expect(locale()).toBe("ko");
+      useLanguage("en");
+      expect(locale()).toBe("en-GB");
+    } finally {
+      Object.defineProperty(navigator, "languages", languages);
+      delete (navigator as { languages?: unknown }).languages;
+      useLanguage("en");
+    }
+  });
+
+  it("every plural has exactly its language's CLDR categories", () => {
+    for (const [file, catalog] of Object.entries(catalogs)) {
+      const code = file.replace(/^.*\/|\.json$/g, "");
+      const categories = new Intl.PluralRules(code).resolvedOptions().pluralCategories.slice().sort();
+      for (const [key, value] of Object.entries(catalog))
+        if (typeof value === "object") expect(Object.keys(value).sort(), `${code}: ${key}`).toEqual(categories);
+    }
   });
 });
 

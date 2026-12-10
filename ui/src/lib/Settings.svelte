@@ -5,7 +5,7 @@
 -->
 <script lang="ts" module>
   import type { IconName } from "./icons/icons";
-  import { language, plural, t } from "./i18n/i18n";
+  import { locale, plural, t } from "./i18n/i18n";
 
   export type Section =
     | "account"
@@ -182,7 +182,7 @@
   const page = (v: string): PageId | null => (v === "" ? null : (v as PageId));
 
   /** A weekday's name in the app's language: 0 is Sunday. */
-  const weekday = (i: number) => new Date(2024, 0, 7 + i).toLocaleDateString(language(), { weekday: "long" });
+  const weekday = (i: number) => new Date(2024, 0, 7 + i).toLocaleDateString(locale(), { weekday: "long" });
 
   /** A translated sentence cut at its `{placeholders}`, each filled in from `code` and shown as code. */
   function withCode(text: string, code: Record<string, string>): { text: string; code: boolean }[] {

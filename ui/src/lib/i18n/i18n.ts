@@ -10,7 +10,11 @@
 // device's languages Drusite has), or one chosen in Settings → Language & region. Choosing one
 // starts the app again in it, so every screen (the editor's own DOM included) is drawn anew.
 
-/** A language Drusite has: its code (BCP 47), its name in English, and in itself. */
+/**
+ * A language Drusite has: its code (a BCP 47 tag, as short as says which: `ko` is Korean as
+ * written in South Korea, `pt-BR` Brazil's Portuguese, `zh-Hans` Chinese in simplified
+ * characters), its name in English, and in itself.
+ */
 export interface Language {
   code: string;
   name: string;
@@ -33,9 +37,10 @@ export const LANGUAGES: readonly Language[] = [
   { code: "es", name: "Spanish", native: "Español" },
   { code: "fr", name: "French", native: "Français" },
   { code: "de", name: "German", native: "Deutsch" },
-  { code: "pt", name: "Portuguese", native: "Português" },
+  { code: "pt-BR", name: "Portuguese (Brazil)", native: "Português do Brasil" },
   { code: "ja", name: "Japanese", native: "日本語" },
-  { code: "zh", name: "Chinese (Simplified)", native: "简体中文" },
+  { code: "ko", name: "Korean", native: "한국어" },
+  { code: "zh-Hans", name: "Chinese (Simplified)", native: "简体中文" },
 ];
 
 /** A translation that depends on a number: one form per plural category the language has. */
@@ -58,12 +63,43 @@ export function chosenLanguage(): string | null {
   }
 }
 
+/** The device's languages, most wanted first (BCP 47 tags). */
+function deviceTags(): readonly string[] {
+  if (typeof navigator === "undefined") return [];
+  return navigator.languages?.length ? navigator.languages : navigator.language ? [navigator.language] : [];
+}
+
+/** `tag` with its likely script and region filled in (`zh-TW` is `zh-Hant-TW`), or `null` if it isn't one. */
+function full(tag: string): Intl.Locale | null {
+  try {
+    return new Intl.Locale(tag).maximize();
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `a` and `b` are the same language in the same script: `pt-PT` and `pt-BR` are, `zh-TW` and `zh-Hans` aren't. */
+function sameLanguage(a: Intl.Locale | null, b: Intl.Locale | null): boolean {
+  return !!a && !!b && a.language === b.language && a.script === b.script;
+}
+
+/**
+ * The language Drusite has for the device's `tag`: its own region's if there is one, else the
+ * same language in the same script (a Portuguese device gets Brazil's, a Traditional Chinese one
+ * none), else `null`.
+ */
+export function matchLanguage(tag: string): string | null {
+  const want = full(tag);
+  const offered = LANGUAGES.map((l) => ({ code: l.code, at: full(l.code) }));
+  const same = offered.filter((o) => sameLanguage(o.at, want));
+  return (same.find((o) => o.at!.region === want!.region) ?? same[0])?.code ?? null;
+}
+
 /** The first of the device's languages Drusite has, else English. */
 export function systemLanguage(): string {
-  const wanted = typeof navigator === "undefined" ? [] : (navigator.languages ?? [navigator.language]);
-  for (const tag of wanted) {
-    const code = tag?.toLowerCase().split(/[-_]/)[0];
-    if (code && LANGUAGES.some((l) => l.code === code)) return code;
+  for (const tag of deviceTags()) {
+    const code = tag && matchLanguage(tag);
+    if (code) return code;
   }
   return "en";
 }
@@ -73,15 +109,20 @@ export function language(): string {
   return current;
 }
 
+let formats: string | null = null;
+
 /**
- * The locale to format dates and numbers in: the app's language; in English, the device's own
- * English (so British English writes 8 December and American December 8), never another
- * language's month names in an English app.
+ * The locale to format dates and numbers in: the device's own tag for the app's language, so its
+ * region's customs hold (British English writes 8 December and American December 8, Portugal's
+ * Portuguese its own dates in a Brazilian app), else the app's language; never another language's
+ * month names.
  */
 export function locale(): string {
-  if (current !== "en") return current;
-  const wanted = typeof navigator === "undefined" ? [] : (navigator.languages ?? [navigator.language]);
-  return wanted.find((tag) => /^en(-|$)/i.test(tag ?? "")) ?? "en";
+  if (formats === null) {
+    const here = full(current);
+    formats = deviceTags().find((tag) => sameLanguage(full(tag), here)) ?? current;
+  }
+  return formats;
 }
 
 /**
@@ -90,6 +131,7 @@ export function locale(): string {
  */
 export function useLanguage(code: string, catalog: Catalog = {}): void {
   current = code;
+  formats = null;
   messages = catalog;
   rules = new Intl.PluralRules(code);
   if (typeof document !== "undefined") document.documentElement.lang = code;
@@ -124,7 +166,7 @@ export function t(text: string, params?: Record<string, string | number>): strin
  */
 export function plural(n: number, one: string, other: string, params?: Record<string, string | number>): string {
   const found = messages[other];
-  const all = { n: n.toLocaleString(current), ...params };
+  const all = { n: n.toLocaleString(locale()), ...params };
   if (found && typeof found === "object") {
     const form = found[rules.select(n)] ?? found.other;
     if (form) return fill(form, all);

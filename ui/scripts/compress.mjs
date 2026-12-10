@@ -107,8 +107,9 @@ const FONTS = /^Fonts-[\w-]+\.js$/;
 /** Code blocks' highlighting, a chunk of its own. */
 const HIGHLIGHT = /^highlight-[\w-]+\.js$/;
 
-/** A language's catalog: Vite names each chunk after its file, the language's code. */
-const LANGUAGE = /^(hi|bn|mr|te|ta|gu|kn|ml|pa|or|es|fr|de|pt|ja|zh)-[\w-]+\.js$/;
+/** A language's catalog: Vite names each chunk after its file, the language's code (`ko`, `pt-BR`). */
+const codes = readdirSync(new URL("../src/lib/i18n/locales/", import.meta.url)).map((f) => f.replace(/\.json$/, ""));
+const LANGUAGE = new RegExp(`^(${codes.join("|")})-[\\w-]+\\.js$`);
 
 const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0, meetings: 0, notify: 0, fonts: 0, highlight: 0, language: 0 };
 for (const path of files(root)) {

@@ -7,6 +7,7 @@
 import { type Page, expect, test } from "@playwright/test";
 
 import hi from "../src/lib/i18n/locales/hi.json" with { type: "json" };
+import ko from "../src/lib/i18n/locales/ko.json" with { type: "json" };
 import { openApp } from "./helpers";
 
 /** Opens the app on a fresh core, in whatever language it starts in (`openApp` reads English). */
@@ -39,12 +40,26 @@ test("a language chosen in Settings is the app's, and Use system setting goes ba
   await expect(page.getByRole("button", { name: "New page", exact: true })).toBeVisible();
 });
 
-test("the device's language is used when Drusite has it", async ({ browser }) => {
-  const context = await browser.newContext({ locale: "hi-IN" });
+for (const { device, code, catalog } of [
+  { device: "hi-IN", code: "hi", catalog: hi },
+  { device: "ko-KR", code: "ko", catalog: ko },
+]) {
+  test(`the device's language is used when Drusite has it: ${device}`, async ({ browser }) => {
+    const context = await browser.newContext({ locale: device });
+    const page = await context.newPage();
+    await open(page);
+    await expect(page.locator("html")).toHaveAttribute("lang", code);
+    await expect(page.getByRole("button", { name: word(catalog, "New page"), exact: true })).toBeVisible();
+    await context.close();
+  });
+}
+
+test("a language Drusite has only in another script isn't used: Traditional Chinese opens in English", async ({ browser }) => {
+  const context = await browser.newContext({ locale: "zh-TW" });
   const page = await context.newPage();
   await open(page);
-  await expect(page.locator("html")).toHaveAttribute("lang", "hi");
-  await expect(page.getByRole("button", { name: word(hi, "New page"), exact: true })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.getByRole("button", { name: "New page", exact: true })).toBeVisible();
   await context.close();
 });
 
@@ -69,7 +84,7 @@ async function fits(page: Page, where: string) {
   expect(over, where).toEqual([]);
 }
 
-for (const code of ["de", "ml", "ta", "ja"]) {
+for (const code of ["de", "ml", "ta", "ja", "ko"]) {
   for (const size of [
     { name: "desktop", width: 1280, height: 800 },
     { name: "phone", width: 390, height: 844 },
