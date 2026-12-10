@@ -155,7 +155,7 @@ export interface ShellAction {
 export interface ShellReminder {
   id: string;
   title: string;
-  /** "10:00 – 10:30 AM · Zoom". */
+  /** "10:00 → 10:30 AM · Zoom". */
   body: string;
   /** When to show it, and when the meeting starts: milliseconds since 1970. */
   at: number;

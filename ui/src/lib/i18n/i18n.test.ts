@@ -34,6 +34,33 @@ describe("t and plural", () => {
   });
 });
 
+describe("no em or en dashes in anything the app shows (DESIGN.md §10)", () => {
+  const dash = /[\u2013\u2014]/;
+  it("in English, the code's text and its comments aside", () => {
+    const shown: string[] = [];
+    for (const [path, text] of Object.entries(sources)) {
+      if (/\.test\.ts$|\/i18n\//.test(path)) continue;
+      // Comments may say what they like; a regex splitting on dashes isn't text.
+      const code = text
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/<!--[\s\S]*?-->/g, "")
+        .split("\n")
+        .map((line) => line.replace(/(^|\s)\/\/.*$/, ""))
+        .filter((line) => dash.test(line) && !/split\(\/\[/.test(line));
+      for (const line of code) shown.push(`${path}: ${line.trim()}`);
+    }
+    expect(shown).toEqual([]);
+  });
+
+  it("in every catalog", () => {
+    const found: string[] = [];
+    for (const [file, catalog] of Object.entries(catalogs))
+      for (const [key, value] of Object.entries(catalog))
+        for (const form of typeof value === "string" ? [value] : Object.values(value)) if (dash.test(form!)) found.push(`${file}: ${key} → ${form}`);
+    expect(found).toEqual([]);
+  });
+});
+
 describe("the catalogs", () => {
   it("messages.json is current: run `node scripts/messages.mjs` after changing text", () => {
     const found = collect(Object.entries(sources).map(([path, text]) => [path.replace(/^\/src\//, ""), text]));

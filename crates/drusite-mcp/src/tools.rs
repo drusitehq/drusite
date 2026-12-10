@@ -242,7 +242,7 @@ pub const TOOLS: &[ToolSpec] = &[
     ToolSpec {
         name: "set_page_cover",
         title: "Set a page's cover",
-        description: "Gives a page a cover (a banner above its title): a gradient by name or a picture already on the page (`drusite:file/<id>`); `position` moves a picture up or down (0–100); null takes the cover away.",
+        description: "Gives a page a cover (a banner above its title): a gradient by name or a picture already on the page (`drusite:file/<id>`); `position` moves a picture up or down (0 to 100); null takes the cover away.",
         read_only: false,
         destructive: false,
         schema: schema::<crate::pages::SetPageCover>,

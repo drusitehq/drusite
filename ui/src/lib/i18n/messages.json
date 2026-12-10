@@ -2040,7 +2040,8 @@
   "files": [
    "lib/Properties.svelte",
    "lib/database/Database.svelte",
-   "lib/database/RowProperties.svelte"
+   "lib/database/RowProperties.svelte",
+   "lib/updates/UpdatesPanel.svelte"
   ]
  },
  "Empty canvas": {

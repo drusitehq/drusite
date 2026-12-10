@@ -377,12 +377,12 @@ export function offsetText(minutes: number): string {
 /** A zone as the picker names it, and the words a search finds it by. */
 export type ZoneOption = { value: string; label: string; keywords: string; offset: number };
 
-/** "Asia/Kolkata" → "Asia — Kolkata"; "America/Argentina/Buenos_Aires" → "America — Buenos Aires, Argentina". */
+/** "Asia/Kolkata" → "Kolkata, Asia"; "America/Argentina/Buenos_Aires" → "Buenos Aires, Argentina, America". */
 function place(name: string): string {
   const parts = name.split("/").map((p) => p.replace(/_/g, " "));
   if (parts.length === 1) return parts[0]!;
   const [region, ...rest] = parts;
-  return `${region === "Indian" ? "Indian Ocean" : region} — ${rest.reverse().join(", ")}`;
+  return `${rest.reverse().join(", ")}, ${region === "Indian" ? "Indian Ocean" : region}`;
 }
 
 /** "GMT+5:30", "GMT-6", "GMT": the short way of writing an offset, for searching. */

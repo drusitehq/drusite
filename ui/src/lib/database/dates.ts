@@ -61,8 +61,8 @@ export function cardTime(v: DateValue, day: string): string | null {
     const a = clock(from);
     const b = clock(until);
     // The start's AM or PM is left out when the end's is the same, as the meeting reminders do.
-    if (language() !== "en") return `${a}–${b}`;
-    return `${a.slice(-2) === b.slice(-2) ? a.slice(0, -3) : a}–${b}`;
+    if (language() !== "en") return `${a} → ${b}`;
+    return `${a.slice(-2) === b.slice(-2) ? a.slice(0, -3) : a} → ${b}`;
   }
   if (startsHere) return clock(from);
   if (endsHere && until) return `→ ${clock(until)}`;

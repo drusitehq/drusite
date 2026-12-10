@@ -89,7 +89,7 @@
               <span class="agenda-text">
                 <span class="agenda-name">{e.title}</span>
                 <small>
-                  {e.calendarName}{#if !e.allDay}{" · "}{time(e.start)}–{time(e.end)}{/if}{#if people(e)}{" · "}{people(e)}{/if}
+                  {e.calendarName}{#if !e.allDay}{" · "}{time(e.start)} → {time(e.end)}{/if}{#if people(e)}{" · "}{people(e)}{/if}
                 </small>
               </span>
             </button>

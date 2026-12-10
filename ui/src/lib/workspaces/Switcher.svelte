@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- The workspace switcher, at the top of the sidebar: the open workspace, and a menu of the
-     others, New workspace and Workspace settings. ⌘⇧1–9 open the first nine. -->
+     others, New workspace and Workspace settings. ⌘⇧1 to 9 open the first nine. -->
 <script lang="ts">
   import { onMount } from "svelte";
 

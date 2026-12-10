@@ -64,9 +64,9 @@ test("the device's time zone is used until another is chosen", async ({ page }) 
   const search = page.getByRole("combobox", { name: "Search time zones" });
   await expect(search).toBeFocused();
   await search.fill("GMT+5:30");
-  await expect(page.getByRole("option")).toContainText(["(UTC+05:30) Asia — Kolkata"]);
+  await expect(page.getByRole("option")).toContainText(["(UTC+05:30) Kolkata, Asia"]);
   await search.fill("new york");
-  await expect(page.getByRole("option")).toHaveText(["(UTC−04:00) America — New York"]);
+  await expect(page.getByRole("option")).toHaveText(["(UTC−04:00) New York, America"]);
   await search.fill("nowhere at all");
   await expect(page.getByRole("option")).toHaveCount(0);
   await expect(page.getByText("Nothing matches.")).toBeVisible();
@@ -101,13 +101,13 @@ test("a chosen zone moves calendar events and history times", async ({ page }) =
   expect(await history()).toMatch(/Today at 08:0\d/);
 
   // Chicago, five hours behind in June.
-  await chooseZone(page, "chicago", "(UTC−05:00) America — Chicago");
+  await chooseZone(page, "chicago", "(UTC−05:00) Chicago, America");
   await expect(review).toContainText("Today 6:30 PM");
   expect(await history()).toMatch(/Today at 03:0\d/);
   expect(await page.evaluate(() => localStorage.getItem("drusite.timeZone"))).toBe("America/Chicago");
 
   // Kolkata, five and a half ahead: the review is early tomorrow morning there.
-  await chooseZone(page, "kolkata", "(UTC+05:30) Asia — Kolkata");
+  await chooseZone(page, "kolkata", "(UTC+05:30) Kolkata, Asia");
   await expect(review).toContainText("Tomorrow 5:00 AM");
   expect(await history()).toMatch(/Today at 13:3\d/);
 
@@ -116,7 +116,7 @@ test("a chosen zone moves calendar events and history times", async ({ page }) =
   await expect(page.locator(".editor")).toBeVisible();
   const sheet = await openSettings(page, "Language & region");
   await expect(sheet.getByRole("switch", { name: "Set time zone automatically" })).toHaveAttribute("aria-checked", "false");
-  await expect(sheet.getByRole("button", { name: "Time zone", exact: true })).toHaveText("(UTC+05:30) Asia — Kolkata");
+  await expect(sheet.getByRole("button", { name: "Time zone", exact: true })).toHaveText("(UTC+05:30) Kolkata, Asia");
 });
 
 test("Today is today in the chosen zone", async ({ page }) => {
@@ -127,7 +127,7 @@ test("Today is today in the chosen zone", async ({ page }) => {
   await todayRow.click();
   await expect(page.getByLabel("Page title")).toHaveValue("Wednesday, 10 June 2026");
 
-  await chooseZone(page, "kolkata", "(UTC+05:30) Asia — Kolkata");
+  await chooseZone(page, "kolkata", "(UTC+05:30) Kolkata, Asia");
   await todayRow.click();
   await expect(page.getByLabel("Page title")).toHaveValue("Thursday, 11 June 2026");
 });

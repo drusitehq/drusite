@@ -23,8 +23,8 @@ describe("showing a date", () => {
 
   it("gives a calendar card the times of its day", () => {
     const meeting = { start: "2026-12-09T10:30", end: "2026-12-09T11:05" };
-    expect(cardTime(meeting, "2026-12-09")).toBe("10:30–11:05 AM");
-    expect(cardTime({ start: "2026-12-09T11:30", end: "2026-12-09T13:00" }, "2026-12-09")).toBe("11:30 AM–1:00 PM");
+    expect(cardTime(meeting, "2026-12-09")).toBe("10:30 → 11:05 AM");
+    expect(cardTime({ start: "2026-12-09T11:30", end: "2026-12-09T13:00" }, "2026-12-09")).toBe("11:30 AM → 1:00 PM");
     expect(cardTime({ start: "2026-12-09T10:30", end: null }, "2026-12-09")).toBe("10:30 AM");
     const overnight = { start: "2026-12-09T23:00", end: "2026-12-11T01:00" };
     expect(cardTime(overnight, "2026-12-09")).toBe("11:00 PM");

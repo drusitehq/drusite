@@ -1089,7 +1089,7 @@ mod tests {
     /// What `ui/src/core/tauri.ts` sends, as the UI makes it (lib/notify/reminders.svelte.ts).
     #[test]
     fn the_uis_calls_read() {
-        let schedule = r#"{"type":"schedule","reminders":[{"id":"cal:1","title":"Weekly sync","body":"10:00 – 10:30 AM · Zoom","at":1796752800000,"start":1796752920000,"provider":"zoom","link":true,"data":"{}"}]}"#;
+        let schedule = r#"{"type":"schedule","reminders":[{"id":"cal:1","title":"Weekly sync","body":"10:00 → 10:30 AM · Zoom","at":1796752800000,"start":1796752920000,"provider":"zoom","link":true,"data":"{}"}]}"#;
         assert!(
             matches!(
                 serde_json::from_str::<Call>(schedule),

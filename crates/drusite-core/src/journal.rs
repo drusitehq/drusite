@@ -1069,8 +1069,8 @@ mod tests {
     fn placeholders() {
         let d: Day = "2026-11-26".parse().unwrap();
         assert_eq!(
-            fill_in("{{weekday}} {{date}} — {{title}}", d),
-            "Thursday 2026-11-26 — Thursday, 26 November 2026"
+            fill_in("{{weekday}} {{date}}: {{title}}", d),
+            "Thursday 2026-11-26: Thursday, 26 November 2026"
         );
         assert_eq!(fill_in("{{nope}}", d), "{{nope}}");
     }

@@ -214,7 +214,8 @@
       value: SYSTEM,
       label: t("Use system setting ({language})", { language: LANGUAGES.find((l) => l.code === systemLanguage())?.native ?? "English" }),
     },
-    ...LANGUAGES.map((l) => ({ value: l.code, label: l.code === "en" ? l.native : `${l.native} — ${l.name}` })),
+    // "தமிழ் (Tamil)", "简体中文 (Chinese, Simplified)".
+    ...LANGUAGES.map((l) => ({ value: l.code, label: l.code === "en" ? l.native : `${l.native} (${l.name.replace(/ \((.+)\)$/, ", $1")})` })),
   ];
   function pickLanguage(code: string) {
     if (code === (chosenLanguage() ?? SYSTEM)) return;

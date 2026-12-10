@@ -128,15 +128,15 @@ describe("the list of zones", () => {
   it("names each with its offset, west to east", () => {
     const options = zoneOptions([], at("2026-01-15T00:00:00Z"));
     const kolkata = options.find((o) => o.value === KOLKATA)!;
-    expect(kolkata.label).toBe("(UTC+05:30) Asia — Kolkata");
+    expect(kolkata.label).toBe("(UTC+05:30) Kolkata, Asia");
     expect(kolkata.keywords).toContain("GMT+5:30");
-    expect(options.find((o) => o.value === CHICAGO)!.label).toBe("(UTC−06:00) America — Chicago");
+    expect(options.find((o) => o.value === CHICAGO)!.label).toBe("(UTC−06:00) Chicago, America");
     const offsets = options.map((o) => o.offset);
     expect(offsets).toEqual([...offsets].sort((a, b) => a - b));
   });
 
   it("uses the offset of the moment, daylight saving included", () => {
-    expect(zoneOptions([], at("2026-07-15T00:00:00Z")).find((o) => o.value === CHICAGO)!.label).toBe("(UTC−05:00) America — Chicago");
+    expect(zoneOptions([], at("2026-07-15T00:00:00Z")).find((o) => o.value === CHICAGO)!.label).toBe("(UTC−05:00) Chicago, America");
   });
 
   it("lists zones by their current names, once, with UTC", () => {

@@ -24,7 +24,7 @@ test("a language chosen in Settings is the app's, and Use system setting goes ba
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("drusite:settings", { detail: "region" })));
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.locator("#language").click();
-  await page.getByRole("option", { name: "हिन्दी — Hindi" }).click();
+  await page.getByRole("option", { name: "हिन्दी (Hindi)" }).click();
   // The app opens again, in Hindi.
   await expect(page.locator("html")).toHaveAttribute("lang", "hi");
   await expect(page.getByRole("button", { name: word(hi, "New page"), exact: true })).toBeVisible();

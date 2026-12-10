@@ -239,7 +239,7 @@
                     <p>{#if b.op === "ins"}<ins>{b.text}</ins>{:else if b.op === "del"}<del>{b.text}</del>{:else}<span class="muted">{b.text}</span>{/if}</p>
                   {/each}
                   {#each view.fields.slice(0, 2) as f (f.name)}
-                    <p><span class="muted">{f.name}:</span> {f.old ?? "—"} → {f.new ?? "—"}</p>
+                    <p><span class="muted">{f.name}:</span> {f.old ?? t("Empty")} → {f.new ?? t("Empty")}</p>
                   {/each}
                 </div>
                 {#if bits.length > 3}

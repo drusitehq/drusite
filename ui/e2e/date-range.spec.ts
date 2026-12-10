@@ -134,7 +134,7 @@ test("a date range with times is edited, shown in full, and opens with both time
   }
   await expect(month).toHaveText("December 2026");
   const card = page.locator(".cal-card", { hasText: "Planning" });
-  await expect(card.locator(".cal-card-time")).toHaveText("10:30–11:05 AM");
+  await expect(card.locator(".cal-card-time")).toHaveText("10:30 → 11:05 AM");
 
   await card.click();
   await expect(page.getByLabel("Page title")).toHaveValue("Planning");
