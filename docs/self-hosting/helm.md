@@ -77,7 +77,7 @@ change per environment can come from `env` instead (`DRUSITE__AUTH__SELF_SIGNUP`
 
 ```bash
 helm install drusite oci://ghcr.io/drusitehq/charts/drusite \
-  --version 1.3.3 -n drusite -f values.yaml
+  --version 1.8.0 -n drusite -f values.yaml
 kubectl -n drusite rollout status deploy/drusite
 ```
 
@@ -92,7 +92,7 @@ kubectl -n drusite exec deploy/drusite -- drusite-server account create you@exam
 
 ```bash
 helm upgrade drusite oci://ghcr.io/drusitehq/charts/drusite \
-  --version 1.3.3 -n drusite -f values.yaml
+  --version 1.8.0 -n drusite -f values.yaml
 ```
 
 The chart's version is the server's: chart 1.3.3 runs server 1.3.3 unless `image.tag` says

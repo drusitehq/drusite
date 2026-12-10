@@ -31,7 +31,8 @@ usage: cargo xtask budgets [all|keystroke|canvas|ram] [options]
        cargo xtask launch [--app <path>]
 
 bindings       writes the UI's TypeScript types for the Core API (--check: fail if stale)
-bump           sets one version everywhere (Cargo.toml, tauri.conf.json, the Helm chart, Cargo.lock)
+bump           sets one version everywhere (Cargo.toml, tauri.conf.json, the Helm chart, Cargo.lock,
+               the README and the Helm guides)
 docs           writes the generated reference pages in docs/reference/ (config, CLI), then checks
                every page against the code (--check: only check, as CI does)
 launch         starts the desktop app on a new data folder with the system's key store, twice,

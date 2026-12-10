@@ -5,7 +5,7 @@ version. Nobody builds a release on their own machine.
 
 ```bash
 git switch -c release-1.3.0
-cargo xtask bump 1.3.0     # one version everywhere: Cargo.toml, tauri.conf.json, the Helm chart, the README's downloads
+cargo xtask bump 1.3.0     # one version everywhere: Cargo.toml, tauri.conf.json, the Helm chart, the README, the Helm guides
 git commit -sS -am "Release 1.3.0" && git push -u origin release-1.3.0   # then open the PR
 ```
 

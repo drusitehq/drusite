@@ -38,7 +38,7 @@ docker compose up -d
 **Helm**:
 
 ```bash
-helm upgrade drusite oci://ghcr.io/drusitehq/charts/drusite --version 1.3.3 -n drusite -f values.yaml
+helm upgrade drusite oci://ghcr.io/drusitehq/charts/drusite --version 1.8.0 -n drusite -f values.yaml
 ```
 
 The server applies new database migrations when it starts, before it listens. With several
