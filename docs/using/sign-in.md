@@ -24,7 +24,7 @@ If you don't have an account, the server's owner can make one, or invite you to 
 
 ## Your account page
 
-Your server's `/account` page (Settings → Account & sync links to it) is where you:
+Your server's `/account` page, such as `https://notes.example.com/account`, is where you:
 
 - add or remove passkeys, set or change a password, and set up an authenticator app;
 - see the devices signed in to your account, and sign any of them out;

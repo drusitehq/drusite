@@ -51,11 +51,11 @@ edits there first. The server is where devices meet, and where the work that nee
 | `drusite-mcp` | The MCP tools, shared by the server and the desktop app |
 | `drusite-dpop` | Proof-of-possession tokens (DPoP) for devices |
 | `drusite-server` | The server binary |
-| `drusite-app` | The Tauri 2 shell: the Core API over Tauri |
-| `tauri-plugin-drusite` | Platform code: keys in the Keychain or Android's keystore, signing in through the system browser, recording |
+| `drusite-app` | The Tauri 2 shell: the Core API over Tauri; meeting reminders, and on computers the menu bar or tray and running in the background |
+| `tauri-plugin-drusite` | Platform code: keys in the Keychain or Android's keystore, signing in through the system browser, recording, the system's notifications (no push service) |
 | `drusite-wasm` | The browser adapter: the core as WebAssembly |
 | `xtask` | Repository tooling: performance budgets, bindings, version bumps, the docs |
-| `ui/` | The frontend (TypeScript and Svelte 5), which reaches the core only through `ui/src/core/client.ts` |
+| `ui/` | The frontend (TypeScript and Svelte 5), which reaches the core only through `ui/src/core/client.ts`; its translations are in `ui/src/lib/i18n` |
 
 ## The server
 

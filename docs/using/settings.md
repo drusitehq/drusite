@@ -16,7 +16,7 @@ Settings belong to one of four places, and that decides who changes them and whe
 | Theme, page outline on or off | This device | Settings → Appearance |
 | [Language](#language): the device's, or one you choose | This device | Settings → Language & region |
 | [Time zone](#time-zone): the device's, or one you choose | This device | Settings → Language & region |
-| Auto-closing Markdown and brackets | This device | Settings → Editor |
+| Auto-closing brackets and quotes | This device | Settings → Editor |
 | The Markdown folder | This device, per workspace | Settings → Markdown folder |
 | Agents on this computer (local MCP) | This device | Settings → Agents |
 | AI providers kept on this device, and their keys | This device | Settings → AI |

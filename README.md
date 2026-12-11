@@ -33,6 +33,9 @@ server stores what it can't read.
   for good (at most, if you allow it, they move pages to the trash), and every change can be undone.
 - **A journal, a canvas, publishing to the web, and a Markdown folder** that keeps your pages as
   plain files on your computer, both ways.
+- **In 18 languages**, following your device's language and time zone or the ones you choose:
+  English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Punjabi, Odia,
+  Spanish, French, German, Portuguese (Brazil), Japanese, Korean and Chinese (Simplified).
 
 | A database as a board | The canvas |
 |---|---|

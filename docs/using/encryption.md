@@ -60,9 +60,9 @@ then, those changes wait on the new device, and appear by themselves once it has
 
 ## Losing a device
 
-In Settings → Security → Devices, **Remove** the lost device. Your other device then replaces
-your keys and the keys of every workspace you're in. The lost device keeps what it already had,
-but can't read anything written afterwards.
+In Settings → Security → Devices with your keys, **Remove** the lost device. Your other device then
+replaces your keys and the keys of every workspace you're in. The lost device keeps what it already
+had, but can't read anything written afterwards.
 
 A phone you reinstalled, or signed out of and back into, keeps its earlier sign-in in the list
 under the same name until you remove it. Security marks those as **an earlier sign-in** and shows

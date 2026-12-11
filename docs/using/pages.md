@@ -8,6 +8,9 @@ images, inline databases and task boards, canvases, filters over a database, mee
 pages. Type `/` for the block menu. Pages nest: a page can hold pages, as deep as you like (see
 [Pages inside pages](#pages-inside-pages)).
 
+A page's own properties, from **Add a property** under its title, are text, number, checkbox or
+date. A database's rows can have [every type](databases.md#properties).
+
 An empty block says what it is, where its text will start, as in Notion: a heading says **Heading
 1**, a list item **List**, a to-do **To-do**, a toggle **Toggle** and a quote **Empty quote**. An
 empty line or callout says **Press / to insert blocks** while the cursor is in it. A code block
@@ -107,7 +110,7 @@ right:
   it by name, or go back to **Auto-detect**. `` ```python `` at the start of a line sets it too,
   and fences' other names work (`sh`, `yml`, `ts`).
 - **Copy** copies the code.
-- **Wrap** wraps long lines rather than scrolling them sideways. It stays with the block and
+- **Wrap lines** wraps long lines rather than scrolling them sideways. It stays with the block and
   syncs, but it isn't Markdown, so an export or the Markdown folder leaves it out.
 - **⋯**: **Turn into** another kind of block (the text is kept), **Duplicate**, **Delete**.
 
@@ -185,6 +188,8 @@ Markdown writes it as a GFM pipe table.
 | Alt+F10 | Into the formatting toolbar, a code block's toolbar, or a table row's handle |
 | ⌘Z, ⌘⇧Z | Undo, redo |
 | ⌘J | Ask |
+| ⌘\ | Show or hide the sidebar |
+| ⌘, | Settings |
 
 ## Pages inside pages
 
@@ -236,6 +241,17 @@ A page that other pages link to says so under its title: **2 backlinks**. Click 
 of those pages, with the line that links. Links, mentions and **Link to page** lines all count; a
 line to a subpage in its own parent doesn't.
 
+### Expand in sidebar
+
+Opening a page that's inside others (from a mention, search or a link) unfolds the sidebar down to
+it, so you can see where it is. For a page with many pages inside (the journal, a big project),
+the page's "…" menu, or its row's "…" in the sidebar, → **Expand in sidebar** (there once the
+page has pages inside) turns that off: the page stays folded when you open something inside it,
+and its row is the one lit. The choice holds for every page inside it, those you make later
+included; a page inside can then choose otherwise for itself and what's inside it, and choosing
+again on the outer page makes it hold for all of them once more. It's on unless you turn it off,
+and it syncs with the page. Folding and unfolding a row by hand is unchanged.
+
 ## Icon, cover and description
 
 Hover above a page's title for **Add icon**, **Add cover** and **Add description** (on a phone,
@@ -273,17 +289,6 @@ library. A page or callout that uses a removed icon keeps showing it.
 A callout is a note set apart, with an icon before it: type `! ` at the start of a line, or `/`
 menu → **Callout**. Click its icon to change it: an emoji, an icon of the workspace's library, or a
 picture of your own, from the same picker a page's icon has.
-
-### Expand in sidebar
-
-Opening a page that's inside others (from a mention, search or a link) unfolds the sidebar down to
-it, so you can see where it is. For a page with many pages inside (the journal, a big project),
-the page's "…" menu, or its row's "…" in the sidebar, → **Expand in sidebar** turns that off: the
-page stays folded when you open something inside it, and its row is the one lit. The choice holds
-for every page inside it, those you make later included; a page inside can then choose otherwise
-for itself and what's inside it, and choosing again on the outer page makes it hold for all of
-them once more. It's on unless you turn it off, and it syncs with the page. Folding and unfolding
-a row by hand is unchanged.
 
 ## Locking a page
 

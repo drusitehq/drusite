@@ -14,7 +14,7 @@ the web app's cookie.
 | Path | |
 |---|---|
 | `GET /healthz`, `GET /readyz` | [Health checks](../self-hosting/observability.md#health-checks) |
-| `GET /api/v1/version` | `{"version": "1.3.3", "protocol": 2}`; stable |
+| `GET /api/v1/version` | `{"version": "1.8.0", "protocol": 2}`; stable |
 | `GET /api/v1/auth/methods` | The sign-in methods that are on |
 | `/p/<token>` | A [published page](../self-hosting/publish.md), when published pages have no host of their own |
 | `/robots.txt` | For crawlers |
@@ -29,7 +29,7 @@ the web app's cookie.
 | `/api/v1/auth/oidc/<id>/start`, `/api/v1/auth/oidc/<id>/callback` | Single sign-on; the callback is the redirect URI to give your provider |
 | `/api/v1/auth/recover` | Recovery and first sign-in links |
 | `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`, `/oauth/consent` | OAuth 2.1 for the apps and agents, with PKCE, DPoP and resource indicators |
-| `/api/v1/account/…`, `/api/v1/me` | The account: sign-ins, devices, keys for encrypted workspaces, agents, deleting it |
+| `/api/v1/account/…`, `/api/v1/me` | The account: sign-ins, devices, keys for encrypted workspaces (and, through `…/keys/earlier`, the earlier versions' keys, sealed), requests from new devices waiting for approval (`…/approvals`: each kept until it's approved, rejected, cancelled or runs out, after 30 minutes), agents, deleting it |
 
 ## Sync
 
@@ -51,7 +51,7 @@ Attachments go over plain HTTP beside it, under `/api/v1/workspaces/<id>/…`, b
 | `/api/v1/ask`, `/api/v1/workspaces/<id>/ask` | Ask your notes; answers stream as server-sent events |
 | `/api/v1/ai`, `/api/v1/ai/providers` | AI providers and models: the server's and the account's |
 | `/api/v1/workspaces/<id>/ai-audit` | What was sent to which AI provider, for owners |
-| `/api/v1/workspaces/<id>/meetings…` | Meeting jobs |
+| `/api/v1/workspaces/<id>/meetings…` | Meeting jobs: transcribing a recording (`…/<page>/transcribe`), and a summary when asked (`…/<page>/summarize`) |
 | `/api/v1/calendars`, `…/events`, `…/caldav`, `…/feed`, `…/nextcloud`, `…/oauth/<google\|microsoft>`, `…/oauth/callback`, `…/shown/<calendar>`, `…/accounts/<id>` | Connected calendars: what's connected, connecting one (OAuth, CalDAV, a Nextcloud's login flow, a feed), showing or hiding a calendar, disconnecting; and the events of a range, fetched when asked and never stored |
 | `/api/v1/workspaces/<id>/shares` | Published pages |
 | `/api/v1/workspaces/<id>/views`, `…/updates` | Analytics and the Updates feed |

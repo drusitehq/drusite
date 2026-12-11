@@ -8,11 +8,12 @@ edit them. Two places serve them, and both serve the one copy of the notes there
 | The server's `/mcp` | Standard workspaces, and end-to-end encrypted ones through a token that carries their key | Your server, on by default |
 | The desktop app's local MCP | Whatever the app has open, from the app's own data | The person's computer, while the app is open |
 
-The tools are the same everywhere: 40 of them, for pages (reading, writing, moving, copying, the
-trash, properties, icons, covers and descriptions), parts of pages, databases (rows, properties and
-views), the journal and canvases; [Agents and MCP](../using/agents.md#what-agents-can-do) lists
-them. **Nothing is deleted for good**: `delete_page` and `delete_row` only move pages to the trash,
-and only for an agent allowed to. Every change an
+The tools are the same everywhere: 41 of them, for pages (reading, writing, moving, copying, the
+trash, properties, icons, covers, descriptions and templates), parts of pages, databases (rows,
+properties and views), the journal and canvases; [Agents and MCP](../using/agents.md#what-agents-can-do)
+lists them. **Nothing is deleted for good**: `delete_page` and `delete_row` only move pages to the
+trash, and only for an agent allowed to. **A locked page, database or canvas** can't be changed by
+an agent until a person unlocks it, though a locked database still takes new rows. Every change an
 agent makes is recorded, and people undo it from **Settings → Agents**. How people connect agents
 is in [Agents and MCP](../using/agents.md).
 

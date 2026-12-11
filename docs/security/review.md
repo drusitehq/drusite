@@ -7,11 +7,11 @@ What to look at, in order, and the questions already known. The design is
 
 1. **`crates/drusite-e2ee`** (formats, no I/O): every layout, label and length check; that every
    ciphertext's associated data binds it to where it belongs; the epoch chain; the approval
-   code's commitment; padding. About 2,150 lines, with golden vectors (`vectors/v1.txt`),
-   property tests and fuzz targets.
+   code's commitment; the earlier versions' keys sealed by the root key; padding. About 2,450
+   lines, with golden vectors (`vectors/v1.txt`), property tests and fuzz targets.
 2. **The devices' use of it** in `crates/drusite-core/src/e2ee.rs`: trust on first use and key
-   changes (`pin`), what a device accepts from the server in `KeyWork`, rotation, approving
-   devices, making and rotating agent tokens and wrapping keys to them
+   changes (`pin`), what a device accepts from the server in `KeyWork`, rotation and catching up
+   after one (§6.10), approving devices, making and rotating agent tokens and wrapping keys to them
    (`make_agent_token`, `token_wraps`), and opening entries (`sync/`).
 3. **The server's checks** in `crates/drusite-server/src/sync/sealed.rs`, `sync/keywork.rs` and
    `e2ee.rs`: what it refuses without keys, and that no route hands one person's wraps to

@@ -80,12 +80,13 @@ pub(crate) fn run(root: &Path, version: &str) -> Result<bool> {
         let readme = root.join("README.md");
         let text = std::fs::read_to_string(&readme)?;
         std::fs::write(&readme, readme_downloads(&text, version))?;
-        // And the self-hosting guides' Helm commands, so copying one installs this release.
-        for guide in ["docs/self-hosting/helm.md", "docs/self-hosting/upgrades.md"] {
-            let path = root.join(guide);
+        // And the docs that name the current release, so the site says which version it's for
+        // and copying a command installs this release.
+        for page in DOCS_NAMING_THE_RELEASE {
+            let path = root.join(page);
             if path.exists() {
                 let text = std::fs::read_to_string(&path)?;
-                std::fs::write(&path, chart_versions(&text, version))?;
+                std::fs::write(&path, doc_versions(&text, version))?;
             }
         }
     }
@@ -136,21 +137,85 @@ fn readme_downloads(text: &str, version: &str) -> String {
         .collect()
 }
 
-/// `text` with every `--version 1.2.3` (a Helm command's chart version) moved to `version`.
-fn chart_versions(text: &str, version: &str) -> String {
-    const FLAG: &str = "--version ";
+/// The docs pages that name the current release: the docs' home page ("These docs are for
+/// **Drusite 1.8**"), and the self-hosting and API pages' commands and examples. Until 1.8.0 only
+/// the Helm commands moved, so the home page said 1.3 for five releases.
+const DOCS_NAMING_THE_RELEASE: [&str; 7] = [
+    "docs/README.md",
+    "docs/self-hosting/README.md",
+    "docs/self-hosting/docker-compose.md",
+    "docs/self-hosting/helm.md",
+    "docs/self-hosting/upgrades.md",
+    "docs/self-hosting/observability.md",
+    "docs/reference/api.md",
+];
+
+/// What comes before a full version (1.2.3) that names the current release in those pages: a
+/// Helm command's `--version 1.2.3`, `DRUSITE_VERSION=1.2.3`, the chart's address, "chart 1.2.3
+/// runs server 1.2.3", `{"version":"1.2.3"}` from `/api/v1/version`, and "tagged with its
+/// version (`1.2.3`)".
+const BEFORE_A_VERSION: [&str; 8] = [
+    "--version ",
+    "DRUSITE_VERSION=",
+    "charts/drusite:",
+    "chart ",
+    "server ",
+    "\"version\":\"",
+    "\"version\": \"",
+    "its version (`",
+];
+
+/// What comes before a minor version (1.2) that names the current release: "These docs are for
+/// **Drusite 1.2**", and "moves `1.2`, `1` and `latest`".
+const BEFORE_A_MINOR: [&str; 2] = ["**Drusite ", "moves `"];
+
+/// `text` with every version after one of [`BEFORE_A_VERSION`] moved to `version`, and every
+/// minor version after one of [`BEFORE_A_MINOR`] to its minor. Anything else that looks like a
+/// version (what changed in 1.6.2, say) stays.
+fn doc_versions(text: &str, version: &str) -> String {
+    let minor = version.split('.').take(2).collect::<Vec<_>>().join(".");
+    let text = after(text, &BEFORE_A_VERSION, |word| {
+        valid(word).then_some(version)
+    });
+    after(&text, &BEFORE_A_MINOR, |word| {
+        valid_minor(word).then_some(minor.as_str())
+    })
+}
+
+/// A version's first two parts alone, such as 1.2.
+fn valid_minor(v: &str) -> bool {
+    let parts: Vec<&str> = v.split('.').collect();
+    parts.len() == 2
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// `text` with the word after each of `prefixes` replaced by what `with` gives for it, if it
+/// gives anything. A word is the run of letters, digits, `.`, `-` and `+` after the prefix, less
+/// a full stop that ends a sentence.
+fn after<'a>(text: &str, prefixes: &[&str], with: impl Fn(&str) -> Option<&'a str>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(at) = rest.find(FLAG) {
-        let (head, tail) = rest.split_at(at + FLAG.len());
+    loop {
+        let next = prefixes
+            .iter()
+            .filter_map(|p| rest.find(p).map(|at| (at, p.len())))
+            .min();
+        let Some((at, len)) = next else { break };
+        let (head, tail) = rest.split_at(at + len);
         out.push_str(head);
-        let end = tail.find(|c: char| c.is_whitespace()).unwrap_or(tail.len());
-        out.push_str(if valid(&tail[..end]) {
-            version
-        } else {
-            &tail[..end]
-        });
-        rest = &tail[end..];
+        let end = tail
+            .find(|c: char| !(c.is_ascii_alphanumeric() || ".-+".contains(c)))
+            .unwrap_or(tail.len());
+        let word = tail[..end].trim_end_matches('.');
+        match with(word) {
+            Some(new) => {
+                out.push_str(new);
+                rest = &tail[word.len()..];
+            }
+            None => rest = tail,
+        }
     }
     out.push_str(rest);
     out
@@ -192,7 +257,7 @@ mod tests {
     #[test]
     fn helm_commands_install_the_new_release() {
         let text = "helm install drusite oci://x/drusite \\\n  --version 1.3.3 -n drusite\nhelm upgrade d oci://x --version 1.3.3 -n d\ncurl --version $V\n";
-        let out = chart_versions(text, "1.8.0");
+        let out = doc_versions(text, "1.8.0");
         assert_eq!(out.matches("--version 1.8.0 ").count(), 2);
         assert!(
             out.contains("curl --version $V"),
@@ -208,6 +273,32 @@ mod tests {
         assert!(
             out.contains("Drusite is a notes app."),
             "prose about Drusite stays"
+        );
+    }
+
+    #[test]
+    fn the_docs_naming_the_release_move_and_history_stays() {
+        let text = "These docs are for **Drusite 1.3**. Since 1.6.2 keys are sealed.\n\
+            echo DRUSITE_VERSION=1.3.3 > .env\n\
+            The chart's version is the server's: chart 1.3.3 runs server 1.3.3 unless\n\
+            cosign verify ghcr.io/drusitehq/charts/drusite:1.3.3 \\\n\
+            | `/api/v1/version` | `{\"version\":\"1.3.3\",\"protocol\":2}` |\n\
+            | `GET /api/v1/version` | `{\"version\": \"1.3.3\", \"protocol\": 2}` |\n\
+            Each release is tagged with its version (`1.3.3`). A release also moves `1.3`, `1` and `latest`\n\
+            Patch releases (1.2.0 → 1.2.1). Apps before 1.6.4 ask for both. An older server says so.\n\
+            Nothing named **Drusite apps** moves, nor a server 1.3.3.\n";
+        let out = doc_versions(text, "1.8.0");
+        assert!(out.contains("for **Drusite 1.8**. Since 1.6.2 keys"));
+        assert!(out.contains("DRUSITE_VERSION=1.8.0 > .env"));
+        assert!(out.contains("chart 1.8.0 runs server 1.8.0 unless"));
+        assert!(out.contains("charts/drusite:1.8.0 \\"));
+        assert!(out.contains("{\"version\":\"1.8.0\",\"protocol\":2}"));
+        assert!(out.contains("{\"version\": \"1.8.0\", \"protocol\": 2}"));
+        assert!(out.contains("its version (`1.8.0`). A release also moves `1.8`, `1`"));
+        assert!(out.contains("Patch releases (1.2.0 → 1.2.1). Apps before 1.6.4 ask"));
+        assert!(
+            out.contains("**Drusite apps** moves, nor a server 1.8.0."),
+            "a full stop ends the version"
         );
     }
 }
