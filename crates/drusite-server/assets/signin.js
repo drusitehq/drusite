@@ -420,7 +420,7 @@ function agentTokenForm() {
     h("label", { class: "choice" }, h("input", { type: "checkbox", name: "journal" }), " Edit journal entries too"),
     h("label", { class: "choice" }, h("input", { type: "checkbox", name: "publish" }), " Publish pages to the web"),
     h("label", { class: "choice" }, h("input", { type: "checkbox", name: "delete" }), " Move pages to the trash (they can be restored)"),
-    h("p", { class: "muted" }, "End-to-end encrypted workspaces need a token made in the Drusite app (Settings → Agents → Make a token), which holds their key. A token made here can't read them."),
+    h("p", { class: "muted" }, "End-to-end encrypted workspaces need a token made in the Drusite app (Settings → Agents → Create token), which holds their key. A token made here can't read them."),
     field("days", "Lasts this many days", "number", { required: true, min: 1, max: 365, value: 90 }),
     h("button", { type: "submit" }, "Make a token"));
   out.append(form);

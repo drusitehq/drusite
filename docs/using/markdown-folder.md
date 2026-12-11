@@ -20,6 +20,10 @@ The page tree becomes folders. A page with subpages is a file, `Parent.md`, besi
   one in the file and one in the app, both stay.
 - **A new `.md` file** becomes a new page.
 - **Deleting a file** moves its page to the trash.
+- **A [locked](pages.md#locking-a-page) page** takes nothing from its file, as in the app: an
+  edited, renamed or moved file stays as it is, Settings → Markdown folder says why, and the change
+  comes in once you unlock the page. A deleted file is put back. A new file inside a locked page
+  waits the same way, but a locked database still takes new rows.
 - Drusite checks the folder when it changes and every half minute in case it missed something.
 
 History shows edits that came from the folder as "via Markdown folder".

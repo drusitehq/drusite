@@ -407,7 +407,7 @@ impl ServerNotes {
 /// Why an agent can't open an encrypted workspace through this server.
 const NO_TOKEN_KEY: &str = "this workspace is end-to-end encrypted, and this sign-in doesn't \
     carry its key: its person can make a token for it in the Drusite app (Settings → Agents → \
-    Make a token)";
+    Create token)";
 
 impl Notes for ServerNotes {
     async fn workspaces(&self, agent: &Agent) -> ToolResult<Vec<WorkspaceInfo>> {

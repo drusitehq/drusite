@@ -140,7 +140,7 @@ fn readme_downloads(text: &str, version: &str) -> String {
 /// The docs pages that name the current release: the docs' home page ("These docs are for
 /// **Drusite 1.8**"), and the self-hosting and API pages' commands and examples. Until 1.8.0 only
 /// the Helm commands moved, so the home page said 1.3 for five releases.
-const DOCS_NAMING_THE_RELEASE: [&str; 7] = [
+const DOCS_NAMING_THE_RELEASE: [&str; 8] = [
     "docs/README.md",
     "docs/self-hosting/README.md",
     "docs/self-hosting/docker-compose.md",
@@ -148,13 +148,14 @@ const DOCS_NAMING_THE_RELEASE: [&str; 7] = [
     "docs/self-hosting/upgrades.md",
     "docs/self-hosting/observability.md",
     "docs/reference/api.md",
+    "docs/self-hosting/releases.md",
 ];
 
 /// What comes before a full version (1.2.3) that names the current release in those pages: a
 /// Helm command's `--version 1.2.3`, `DRUSITE_VERSION=1.2.3`, the chart's address, "chart 1.2.3
-/// runs server 1.2.3", `{"version":"1.2.3"}` from `/api/v1/version`, and "tagged with its
-/// version (`1.2.3`)".
-const BEFORE_A_VERSION: [&str; 8] = [
+/// runs server 1.2.3", `{"version":"1.2.3"}` from `/api/v1/version`, "tagged with its version
+/// (`1.2.3`)", and the update channels' "Exactly one version … | `1.2.3`".
+const BEFORE_A_VERSION: [&str; 9] = [
     "--version ",
     "DRUSITE_VERSION=",
     "charts/drusite:",
@@ -163,11 +164,13 @@ const BEFORE_A_VERSION: [&str; 8] = [
     "\"version\":\"",
     "\"version\": \"",
     "its version (`",
+    "when you choose | `",
 ];
 
 /// What comes before a minor version (1.2) that names the current release: "These docs are for
-/// **Drusite 1.2**", and "moves `1.2`, `1` and `latest`".
-const BEFORE_A_MINOR: [&str; 2] = ["**Drusite ", "moves `"];
+/// **Drusite 1.2**", "moves `1.2`, `1` and `latest`", and the update channels' "Every patch of
+/// 1.2 | `1.2`" (a table cell that is a minor version alone).
+const BEFORE_A_MINOR: [&str; 4] = ["**Drusite ", "moves `", "patch of ", "| `"];
 
 /// `text` with every version after one of [`BEFORE_A_VERSION`] moved to `version`, and every
 /// minor version after one of [`BEFORE_A_MINOR`] to its minor. Anything else that looks like a
@@ -286,7 +289,9 @@ mod tests {
             | `GET /api/v1/version` | `{\"version\": \"1.3.3\", \"protocol\": 2}` |\n\
             Each release is tagged with its version (`1.3.3`). A release also moves `1.3`, `1` and `latest`\n\
             Patch releases (1.2.0 → 1.2.1). Apps before 1.6.4 ask for both. An older server says so.\n\
-            Nothing named **Drusite apps** moves, nor a server 1.3.3.\n";
+            Nothing named **Drusite apps** moves, nor a server 1.3.3.\n\
+            | Every patch of 1.3 | `1.3` |\n\
+            | Exactly one version, upgraded when you choose | `1.3.0` (or pin a digest) |\n";
         let out = doc_versions(text, "1.8.0");
         assert!(out.contains("for **Drusite 1.8**. Since 1.6.2 keys"));
         assert!(out.contains("DRUSITE_VERSION=1.8.0 > .env"));
@@ -296,6 +301,8 @@ mod tests {
         assert!(out.contains("{\"version\": \"1.8.0\", \"protocol\": 2}"));
         assert!(out.contains("its version (`1.8.0`). A release also moves `1.8`, `1`"));
         assert!(out.contains("Patch releases (1.2.0 → 1.2.1). Apps before 1.6.4 ask"));
+        assert!(out.contains("| Every patch of 1.8 | `1.8` |"));
+        assert!(out.contains("when you choose | `1.8.0` (or pin"));
         assert!(
             out.contains("**Drusite apps** moves, nor a server 1.8.0."),
             "a full stop ends the version"
