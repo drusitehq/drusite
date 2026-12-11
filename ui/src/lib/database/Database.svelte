@@ -9,7 +9,7 @@
   import { onMount, tick } from "svelte";
 
   import type { CoreClient } from "../../core/client";
-  import type { DateValue, Layout, PageId, PageInfo, PropertyDef, RowGroup, RowView, Schema, Value, View, ViewResult } from "../../core/types";
+  import type { DateValue, Layout, PageId, PageInfo, Person, PropertyDef, RowGroup, RowView, Schema, Value, View, ViewResult } from "../../core/types";
   import { locale, plural, t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import PageIcon from "../page/PageIcon.svelte";
@@ -21,7 +21,7 @@
   import CellValue from "./CellValue.svelte";
   import { cardTime, showDate } from "./dates";
   import { type Drop, draggable } from "./drag";
-  import { warm } from "./people";
+  import { type Directory, known, samePerson, whoCanOpen } from "./people";
   import PropertyForm from "./PropertyForm.svelte";
   import ViewSettings from "./ViewSettings.svelte";
   import { LAYOUTS, cellOf, editable, kindIcon, shortId, todayIso } from "./util";
@@ -154,11 +154,27 @@
     for (const g of result?.groups ?? []) for (const r of g.rows) if (!seen.has(r.id) && found(r)) (seen.add(r.id), out.push(r));
     return out;
   });
-  // Who a people property offers comes from the server: asked once a people property shows, so
-  // the first popover opens on the list.
+  // Who a people property offers comes from the server: asked once a people property (or Created
+  // by, Last edited by) shows, so the first popover opens on the list, and the people in cells
+  // show by their names as members.
+  // svelte-ignore state_referenced_locally
+  let directory = $state<Directory | null>(known(database));
+  let asked = false;
   $effect(() => {
-    if (schema?.properties.some((p) => p.kind.type === "people")) warm(client, database);
+    if (asked || !schema?.properties.some((p) => p.kind.type === "people" || p.kind.type === "createdBy" || p.kind.type === "editedBy")) return;
+    asked = true;
+    void whoCanOpen(client, database).then(
+      (d) => (directory = d),
+      () => {},
+    );
   });
+  /** A person in a cell by their name as a member of the workspace; kept as it is when they
+   *  aren't one (someone from an import), and an agent as itself. */
+  const who = (p: Person): Person => {
+    if (p.agent) return p;
+    const c = directory?.people.find((x) => samePerson(x.person.id, p.id) || (!!p.email && samePerson(x.person.id, p.email)));
+    return c?.person.name ? { ...p, name: c.person.name } : p;
+  };
   const databases = $derived(pages.filter((p) => p.kind === "database"));
   /**
    * Locked (⋯ → Lock database), here or wherever it's shown inline: as in Notion, its properties
@@ -178,13 +194,16 @@
     if (prop.kind.type === "checkbox") return;
     // A journal entry is named after its day: its title opens it rather than editing.
     if (prop.id === "title" && pageOf(row.id)?.day) return onopen(row.id);
-    if (!editable(prop) && !cellOf(row, prop.id)?.error) return;
+    // A worked-out value (a formula, a rollup, an ID, when it was made) opens to be read in full.
+    if (!editable(prop) && !cellOf(row, prop.id)?.error && !cellOf(row, prop.id)?.text) return;
     // A cell partly scrolled out of the table comes into it first, as in Notion, so its editor
     // opens over it rather than at the table's edge.
     const cell = anchor.closest("td") ?? anchor;
     cell.scrollIntoView({ block: "nearest", inline: "nearest" });
     editing = { row, prop, anchor };
   }
+  /** Whether a cell opens on a click: to be edited, or (a worked-out value) to be read in full. */
+  const opens = (p: PropertyDef, c: ReturnType<typeof cellOf>) => p.kind.type !== "checkbox" && (editable(p) || !!c?.text || !!c?.error);
   /** Opens a link from a cell where the person reads it: the system's browser or mail app. */
   const openLink = (href: string) => void openWebLink(client, href).catch(onerror);
 
@@ -436,7 +455,7 @@
     {@const c = cellOf(row, p.id)}
     {#if c && (c.text || c.value?.type === "checkbox" || c.error)}
       <div class="card-prop" class:compact>
-        <CellValue prop={p} cell={c} {onopen} onweb={openLink} wrap={!compact} max={p.kind.type === "people" ? 2 : Infinity} ontoggle={p.kind.type === "checkbox" ? (v) => setCell(row.id, p.id, { type: "checkbox", value: v }) : undefined} />
+        <CellValue prop={p} cell={c} {onopen} onweb={openLink} {who} wrap={!compact} max={p.kind.type === "people" ? 2 : Infinity} ontoggle={p.kind.type === "checkbox" ? (v) => setCell(row.id, p.id, { type: "checkbox", value: v }) : undefined} />
       </div>
     {/if}
   {/each}
@@ -688,9 +707,9 @@
                       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
                       <div
                         class="cell-btn"
-                        role={editable(p) && p.kind.type !== "checkbox" ? "button" : undefined}
-                        tabindex={editable(p) && p.kind.type !== "checkbox" ? 0 : undefined}
-                        aria-label={editable(p) && p.kind.type !== "checkbox" ? t("{name}: {value}", { name: p.name, value: c?.text || t("Empty") }) : undefined}
+                        role={opens(p, c) ? "button" : undefined}
+                        tabindex={opens(p, c) ? 0 : undefined}
+                        aria-label={opens(p, c) ? t("{name}: {value}", { name: p.name, value: c?.text || t("Empty") }) : undefined}
                         onclick={(e) => editCell(r, p, e.currentTarget)}
                         onkeydown={(e) => e.key === "Enter" && e.target === e.currentTarget && editCell(r, p, e.currentTarget)}
                       >
@@ -699,6 +718,7 @@
                           cell={c}
                           {onopen}
                           onweb={openLink}
+                          {who}
                           wrap={wrapOf(p)}
                           max={p.kind.type === "people" && !wrapOf(p) ? 2 : Infinity}
                           ontoggle={p.kind.type === "checkbox" ? (v) => setCell(r.id, p.id, { type: "checkbox", value: v }) : undefined}

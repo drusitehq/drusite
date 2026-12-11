@@ -43,6 +43,18 @@ named by ID, never by name, so renaming one keeps every value.
   and a click elsewhere: nothing typed is lost by leaving it. **⇧Enter** starts a new line in
   text. Options, dates, people, relations and files open their own editor below the cell. A cell
   partly scrolled out of the table comes into view first, so its editor is always by it.
+- **Options** (select, multi-select, status) are picked from a list over the cell: what's chosen
+  shows at its top, each with × to take it off (Backspace takes off the last), and typing
+  filters the list or, with **Enter**, makes a new option. A status's options are listed under
+  To-do, In progress and Complete.
+- **Dates** are picked on a calendar under the start and end fields: a click sets the day, and
+  with **End date** on, the first click sets the start and the second the end.
+- **Worked-out values** (formulas, rollups, IDs, created and edited time and person) open over
+  their cell when clicked, to be read in full and copied; they can't be typed over.
+- **Created by** and **Last edited by** show people by their names as members of the workspace.
+  A row an agent added or changed (its values, its title or its page's text) shows the agent
+  itself, by the name you gave it and with the agent's icon, so you can see what an agent did.
+  Agents are never offered in a Person property.
 - **Links**: a URL or email address in a cell opens when you click it (in the system's browser or
   mail app, in the apps); hover the cell for **Edit** to change it. Hovering a value that's text
   (a number, a link, an ID, a date) shows **Copy** too.

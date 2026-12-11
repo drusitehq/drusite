@@ -1901,5 +1901,7 @@
  "Uploading…": "അപ്‌ലോഡ് ചെയ്യുന്നു…",
  "Wrap content": "ഉള്ളടക്കം റാപ്പ് ചെയ്യുക",
  "Wraps its cells": "ഇതിന്റെ സെല്ലുകൾ റാപ്പ് ചെയ്യുന്നു",
- "name@example.com": "name@example.com"
+ "name@example.com": "name@example.com",
+ "Select an option or create one": "ഒരു ഓപ്ഷൻ തിരഞ്ഞെടുക്കുക അല്ലെങ്കിൽ പുതിയത് സൃഷ്ടിക്കുക",
+ "{name} (agent)": "{name} (ഏജന്റ്)"
 }

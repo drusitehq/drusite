@@ -1963,5 +1963,7 @@
  "Uploading…": "Importation…",
  "Wrap content": "Renvoyer à la ligne",
  "Wraps its cells": "Renvoie ses cellules à la ligne",
- "name@example.com": "nom@exemple.fr"
+ "name@example.com": "nom@exemple.fr",
+ "Select an option or create one": "Sélectionnez une option ou créez-en une",
+ "{name} (agent)": "{name} (agent)"
 }

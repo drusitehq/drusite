@@ -190,3 +190,49 @@ export function valueOf(f: DateForm): DateValue | null {
   const end = timed ? `${f.endDay}T${isTime(f.endTime) ? f.endTime : f.startTime}` : f.endDay;
   return { start, end };
 }
+
+// ---- The date editor's calendar ----
+
+/** Which end a click on the calendar sets next: with an end date, the start and then the end, as
+ *  in Notion. */
+export type Picking = "start" | "end";
+
+/** A day clicked on the calendar. Without an end, it's the date (its time kept). With one, the
+ *  first click is the start (the end moving after it if it was before) and the second the end;
+ *  an end clicked before the start makes the two swap, so the range is always in order. */
+export function pickDay(f: DateForm, day: string, picking: Picking): { form: DateForm; next: Picking } {
+  if (!f.withEnd) return { form: { ...f, startDay: day }, next: "start" };
+  if (picking === "start" || !isDay(f.startDay)) {
+    let next: DateForm = { ...f, startDay: day };
+    if (!isDay(next.endDay) || next.endDay < day) next = { ...next, endDay: day };
+    if (endsBeforeStart(next)) next = { ...next, ...newEnd(next) };
+    return { form: next, next: "end" };
+  }
+  if (day < f.startDay) return { form: { ...f, startDay: day, endDay: f.startDay }, next: "start" };
+  let next: DateForm = { ...f, endDay: day };
+  if (endsBeforeStart(next)) next = { ...next, ...newEnd(next) };
+  return { form: next, next: "start" };
+}
+
+/** The weeks a month's calendar shows (`YYYY-MM`), Monday first: every day of the month, and
+ *  the days of the months either side that fill its first and last weeks. */
+export function monthWeeks(month: string): string[][] {
+  const [y = 1970, m = 1] = month.split("-").map(Number);
+  const first = utc(y, m, 1);
+  const lead = (first.getUTCDay() + 6) % 7;
+  const start = toMinutes(`${pad(y, 4)}-${pad(m)}-01`) - lead * DAY;
+  const weeks: string[][] = [];
+  for (let w = 0; w < 6; w++) {
+    const week = Array.from({ length: 7 }, (_, d) => fromMinutes(start + (w * 7 + d) * DAY).day);
+    if (w > 0 && !week.some((d) => d.startsWith(month))) break;
+    weeks.push(week);
+  }
+  return weeks;
+}
+
+/** The month `by` months from `month` (`YYYY-MM`). */
+export function addMonths(month: string, by: number): string {
+  const [y = 1970, m = 1] = month.split("-").map(Number);
+  const n = y * 12 + (m - 1) + by;
+  return `${pad(Math.floor(n / 12), 4)}-${pad((n % 12) + 1)}`;
+}

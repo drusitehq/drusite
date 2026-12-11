@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { cardTime, clock, endsBeforeStart, formOf, fromMinutes, moveStart, setWithEnd, setWithTime, showDate, toMinutes, valueOf } from "./dates";
+import { type DateForm, addMonths, cardTime, clock, endsBeforeStart, formOf, fromMinutes, monthWeeks, moveStart, pickDay, setWithEnd, setWithTime, showDate, toMinutes, valueOf } from "./dates";
 
 describe("showing a date", () => {
   it("reads a clock as the core does", () => {
@@ -107,5 +107,36 @@ describe("the date editor's form", () => {
 
   it("is none without a start day", () => {
     expect(valueOf(formOf(null))).toBeNull();
+  });
+});
+
+describe("the date editor's calendar", () => {
+  const form = (over: Partial<DateForm> = {}): DateForm => ({ startDay: "2026-12-09", startTime: "", endDay: "", endTime: "", withEnd: false, withTime: false, ...over });
+
+  it("without an end, a click is the date, its time kept", () => {
+    expect(pickDay(form({ withTime: true, startTime: "10:30" }), "2026-12-15", "start").form).toMatchObject({ startDay: "2026-12-15", startTime: "10:30" });
+  });
+
+  it("with an end, the first click is the start and the second the end", () => {
+    const one = pickDay(form({ withEnd: true, endDay: "2026-12-10" }), "2026-12-14", "start");
+    expect(one.form).toMatchObject({ startDay: "2026-12-14", endDay: "2026-12-14" });
+    expect(one.next).toBe("end");
+    const two = pickDay(one.form, "2026-12-18", one.next);
+    expect(two.form).toMatchObject({ startDay: "2026-12-14", endDay: "2026-12-18" });
+    expect(two.next).toBe("start");
+  });
+
+  it("an end clicked before the start swaps them", () => {
+    const r = pickDay(form({ withEnd: true, endDay: "2026-12-09" }), "2026-12-02", "end");
+    expect(r.form).toMatchObject({ startDay: "2026-12-02", endDay: "2026-12-09" });
+  });
+
+  it("a month's weeks start on Monday and hold every day of it", () => {
+    const weeks = monthWeeks("2026-12");
+    expect(weeks[0]![0]).toBe("2026-11-30");
+    expect(weeks.flat().filter((d) => d.startsWith("2026-12"))).toHaveLength(31);
+    expect(weeks.every((w) => w.length === 7)).toBe(true);
+    expect(addMonths("2026-12", 1)).toBe("2027-01");
+    expect(addMonths("2026-01", -1)).toBe("2025-12");
   });
 });

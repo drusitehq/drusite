@@ -149,7 +149,7 @@ an agent allowed to edit; the journal, the trash and publishing each need your l
 | `delete_page`, `list_trash`, `restore_page` | Move a page to the trash, see the trash, and bring a page back: only if you allowed the trash |
 | `query_database` | Read a database through one of its views (its filter, sorts and groups are said in words) |
 | `create_database` | Make a database, with its properties, or the tasks template |
-| `add_row`, `update_row`, `set_row_value`, `delete_row` | Add rows, change their values (several, or one), and move a row to the trash |
+| `add_row`, `update_row`, `set_row_value`, `delete_row` | Add rows, change their values (several, or one), and move a row to the trash. A row an agent adds or changes shows that agent in Created by and Last edited by |
 | `add_property`, `update_property`, `delete_property` | A database's properties: add one of any type, rename it, change its type or its options, take it out |
 | `add_view`, `update_view`, `delete_view` | A database's views: table, board, calendar, list or gallery, with a filter, sorts and grouping |
 | `write_journal` | Write in a day's journal entry, made from your [template](journal.md#templates) if the day has none: only if you allowed the journal |

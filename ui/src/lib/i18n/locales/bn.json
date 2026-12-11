@@ -1901,5 +1901,7 @@
  "Uploading…": "আপলোড হচ্ছে…",
  "Wrap content": "কনটেন্ট র‍্যাপ করুন",
  "Wraps its cells": "এর সেলের টেক্সট র‍্যাপ হয়",
- "name@example.com": "name@example.com"
+ "name@example.com": "name@example.com",
+ "Select an option or create one": "একটি অপশন বেছে নিন বা নতুন তৈরি করুন",
+ "{name} (agent)": "{name} (এজেন্ট)"
 }

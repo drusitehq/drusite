@@ -269,6 +269,9 @@ impl<N: Notes> Tools<'_, N> {
         let before = at.ws.version();
         at.ws.may_rename(at.node.id, a.title.trim())?;
         at.ws.set_title(at.node.id, a.title.trim())?;
+        if at.ws.version() != before {
+            self.touch(&mut at.ws, at.node.id)?;
+        }
         self.commit_workspace(
             at.info.id,
             at.ws,
@@ -594,6 +597,9 @@ impl<N: Notes> Tools<'_, N> {
                 value: PropertyValue::Text(a.value.clone().unwrap_or_default()),
             };
             crate::databases::set_row_values(&mut at.ws, id, &[value])?;
+            if at.ws.version() != before {
+                self.touch(&mut at.ws, id)?;
+            }
         } else {
             let value = a.value.as_deref().map(typed_value);
             at.ws.set_property(id, name, value.as_ref())?;

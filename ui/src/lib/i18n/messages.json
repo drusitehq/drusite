@@ -3892,6 +3892,7 @@
  "Next month": {
   "files": [
    "lib/JournalViews.svelte",
+   "lib/database/CellEditor.svelte",
    "lib/database/Database.svelte"
   ]
  },
@@ -4853,6 +4854,7 @@
  "Previous month": {
   "files": [
    "lib/JournalViews.svelte",
+   "lib/database/CellEditor.svelte",
    "lib/database/Database.svelte"
   ]
  },
@@ -5682,6 +5684,11 @@
    "lib/Search.svelte",
    "lib/canvas/Board.svelte",
    "lib/database/util.ts"
+  ]
+ },
+ "Select an option or create one": {
+  "files": [
+   "lib/database/CellEditor.svelte"
   ]
  },
  "Selected version": {
@@ -6843,6 +6850,7 @@
    "editor/mention.ts",
    "lib/JournalViews.svelte",
    "lib/calendar/feed.svelte.ts",
+   "lib/database/CellEditor.svelte",
    "lib/database/Database.svelte",
    "lib/database/ViewSettings.svelte"
   ]
@@ -8618,6 +8626,11 @@
    "lib/security/Conversion.svelte"
   ],
   "one": "{names} hasn't set up encryption."
+ },
+ "{name} (agent)": {
+  "files": [
+   "lib/database/CellValue.svelte"
+  ]
  },
  "{name} (opening…)": {
   "files": [

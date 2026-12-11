@@ -682,10 +682,16 @@ pub struct FileRef {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Person {
-    /// The email, or Notion's user ID when it gave none.
+    /// The email, or Notion's user ID when it gave none; for an agent, `agent:` and its sign-in.
     pub id: String,
     pub name: String,
     pub email: Option<String>,
+    /// An agent (one the person connected over MCP), not a person: only ever in Created by and
+    /// Last edited by, for what an agent made or changed. Left out for a person, so an app from
+    /// before it reads the value as it always did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub agent: bool,
 }
 
 /// A stored value in a row.

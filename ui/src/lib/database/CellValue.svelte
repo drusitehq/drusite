@@ -5,7 +5,8 @@
   apps) rather than starting an edit.
 -->
 <script lang="ts">
-  import type { Cell, PageId, PropertyDef } from "../../core/types";
+  import type { Cell, FileRef, PageId, Person, PropertyDef } from "../../core/types";
+  import { attachmentUrl } from "../../editor/attachments";
   import type { IconName } from "../icons/icons";
   import Icon from "../ui/Icon.svelte";
   import { option } from "./util";
@@ -21,6 +22,7 @@
     max = Infinity,
     link = null,
     onweb,
+    who = (p) => p,
   }: {
     prop: PropertyDef;
     cell: Cell | undefined;
@@ -34,9 +36,23 @@
     link?: { label: string; icon: IconName } | null;
     /** Opens a web or email link (the apps hand it to the system); a plain link without it. */
     onweb?: (href: string) => void;
+    /** A person as the workspace knows them (their name as a member, not as they were kept). */
+    who?: (p: Person) => Person;
   } = $props();
 
   const v = $derived(cell?.value ?? null);
+
+  /** A file's click opens it: a link where the person reads it, a kept file as a download. */
+  async function openFile(e: MouseEvent, f: FileRef) {
+    e.stopPropagation();
+    e.preventDefault();
+    if (f.url) return onweb ? onweb(f.url) : void window.open(f.url, "_blank", "noopener,noreferrer");
+    if (!f.blob) return;
+    const a = document.createElement("a");
+    a.href = await attachmentUrl(f.blob, "");
+    a.download = f.name;
+    a.click();
+  }
 
   /** A link's click opens it, and only it: the cell around it doesn't start an edit. */
   function follow(e: MouseEvent, href: string) {
@@ -46,6 +62,19 @@
     onweb(href);
   }
 </script>
+
+{#snippet person(p: Person)}
+  {#if p.agent}
+    <!-- An agent (Created by, Last edited by): its name, with the agent's icon, as Members shows it. -->
+    <span class="person agent" title={t("{name} (agent)", { name: p.name })}
+      ><span class="person-avatar agent-avatar" aria-hidden="true"><Icon name="bot" size={12} /></span><span class="person-name">{p.name}</span></span
+    >
+  {:else}
+    <span class="person" title={p.email && p.email !== p.name ? p.email : undefined}
+      ><span class="person-avatar" aria-hidden="true">{(p.name || p.email || "?").trim()[0]!.toUpperCase()}</span><span class="person-name">{p.name}</span></span
+    >
+  {/if}
+{/snippet}
 
 {#if cell?.error}
   <span class="cell-error" title={cell.error}><Icon name="circle-alert" size={14} /> {t("Error")}</span>
@@ -71,12 +100,14 @@
       {#if o}<span class="chip tag-{o.color}">{o.name}</span>{/if}
     {/each}
   </span>
-{:else if v && v.type === "people"}
-  <span class="chips people-chips" class:wrap title={v.value.length > max ? v.value.map((p) => p.name).join(", ") : undefined}>
-    {#each v.value.slice(0, max) as p (p.id)}
-      <span class="person"><span class="person-avatar" aria-hidden="true">{(p.name || p.email || "?").trim()[0]!.toUpperCase()}</span><span class="person-name">{p.name}</span></span>
+{:else if (v && v.type === "people") || cell?.computed?.type === "person"}
+  {@const list = (v?.type === "people" ? v.value : cell?.computed?.type === "person" ? [cell.computed.value] : []).map(who)}
+  <span class="chips people-chips" class:wrap title={list.length > max ? list.map((p) => p.name).join(", ") : undefined}>
+    {#each list.slice(0, max) as p (p.id)}
+      {@render person(p)}
     {/each}
-    {#if v.value.length > max}<span class="person-more">+{v.value.length - max}</span>{/if}
+    <!-- How many more, always in sight: the names give up their room first. -->
+    {#if list.length > max}<span class="person-more">+{list.length - max}</span>{/if}
   </span>
 {:else if cell && cell.pages.length}
   <span class="chips" class:wrap>
@@ -86,8 +117,14 @@
         onclick={(e) => {
           e.stopPropagation();
           onopen?.(p.id);
-        }}><Icon name="file-text" size={14} />{p.title || t("Untitled")}</button
+        }}><Icon name="file-text" size={14} /><span class="row-link-title">{p.title || t("Untitled")}</span></button
       >
+    {/each}
+  </span>
+{:else if v && v.type === "files"}
+  <span class="chips" class:wrap>
+    {#each v.value as f, i (i)}
+      <a class="file-chip" href={f.url ?? "#"} title={f.name} rel="noopener noreferrer" onclick={(e) => openFile(e, f)}><Icon name="paperclip" size={12} /><span>{f.name}</span></a>
     {/each}
   </span>
 {:else if v && v.type === "url" && link}

@@ -123,6 +123,7 @@ impl Core {
             id: email.clone(),
             name: email.split('@').next().unwrap_or(&email).to_owned(),
             email: Some(email),
+            agent: false,
         })
     }
 

@@ -638,6 +638,7 @@ pub(crate) fn cell(col: &Column, s: &str, ids: &HashMap<String, PageId>) -> Opti
                     id: n.trim().to_owned(),
                     name: n.trim().to_owned(),
                     email: None,
+                    agent: false,
                 })
                 .collect(),
         ),
@@ -1164,6 +1165,7 @@ impl Core {
                                 id: raw.to_owned(),
                                 name: raw.to_owned(),
                                 email: None,
+                                agent: false,
                             };
                             if matches!(col.kind, PropertyKind::CreatedBy) {
                                 self.workspace

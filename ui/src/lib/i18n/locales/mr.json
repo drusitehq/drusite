@@ -1901,5 +1901,7 @@
  "Uploading…": "अपलोड होत आहे…",
  "Wrap content": "मजकूर रॅप करा",
  "Wraps its cells": "याचे सेल रॅप होतात",
- "name@example.com": "name@example.com"
+ "name@example.com": "name@example.com",
+ "Select an option or create one": "पर्याय निवडा किंवा नवीन तयार करा",
+ "{name} (agent)": "{name} (एजंट)"
 }

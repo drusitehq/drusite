@@ -1839,5 +1839,7 @@
  "Uploading…": "업로드 중…",
  "Wrap content": "내용 줄바꿈",
  "Wraps its cells": "셀을 줄바꿈합니다",
- "name@example.com": "name@example.com"
+ "name@example.com": "name@example.com",
+ "Select an option or create one": "옵션을 선택하거나 새로 만드세요",
+ "{name} (agent)": "{name} (에이전트)"
 }

@@ -2047,6 +2047,14 @@ async fn a_journal_entry_keeps_its_days_name() {
 }
 
 impl Memory {
+    /// A row's created and edited facts, as the workspace holds them.
+    fn row_data(&self, row: PageId) -> drusite_crdt::RowData {
+        let ws = self.ws.lock().unwrap();
+        let db = ws.database_of(row).unwrap();
+        let schema = ws.schema(db).unwrap();
+        ws.row(row, &schema).unwrap()
+    }
+
     /// A file on page `page`, after its blocks, as an attachment the person added.
     fn attach(&self, page: PageId, name: &str, mime: &str, bytes: &[u8]) -> String {
         let blob = blake3_like(bytes);
@@ -2198,4 +2206,69 @@ async fn a_file_of_a_workspace_the_agent_cant_see_is_refused() {
         matches!(refused, Err(ToolError::NotFound(_))),
         "{refused:?}"
     );
+}
+
+/// What an agent adds or changes in a database is by the agent, in Created by and Last edited
+/// by: the person sees which agent it was, not an edit by no one.
+#[tokio::test]
+async fn an_agents_row_edits_are_by_the_agent() {
+    let notes = Memory::new();
+    let mut a = agent(true, false);
+    a.name = "Hermes".into();
+    let made = run(
+        &notes,
+        &a,
+        "create_database",
+        json!({ "title": "Tasks", "template": "tasks" }),
+    )
+    .await
+    .unwrap();
+    let db = id_in(&made).to_string();
+    for (name, kind) in [("Made by", "created_by"), ("Edited by", "last_edited_by")] {
+        run(
+            &notes,
+            &a,
+            "add_property",
+            json!({ "database": db, "name": name, "type": kind }),
+        )
+        .await
+        .unwrap();
+    }
+    let added = run(
+        &notes,
+        &a,
+        "add_row",
+        json!({ "database": db, "title": "Water the seedlings" }),
+    )
+    .await
+    .unwrap();
+    let row = id_in(&added);
+    let data = notes.row_data(row);
+    let by = data.edited_by.expect("edited by");
+    assert!(by.agent, "{by:?}");
+    assert_eq!(by.name, "Hermes");
+    assert_eq!(
+        data.created_by.as_ref().map(|p| p.name.as_str()),
+        Some("Hermes")
+    );
+    let table = run(&notes, &a, "query_database", json!({ "database": db }))
+        .await
+        .unwrap();
+    assert!(table.contains("Hermes"), "{table}");
+
+    // Its page's text, too, is an edit of the row.
+    let mut b = agent(true, false);
+    b.name = "Scout".into();
+    b.grant = uuid::Uuid::from_u128(7);
+    run(
+        &notes,
+        &b,
+        "append_to_page",
+        json!({ "page": row.to_string(), "markdown": "Every morning." }),
+    )
+    .await
+    .unwrap();
+    let data = notes.row_data(row);
+    assert_eq!(data.edited_by.map(|p| p.name), Some("Scout".to_owned()));
+    assert_eq!(data.created_by.map(|p| p.name), Some("Hermes".to_owned()));
 }

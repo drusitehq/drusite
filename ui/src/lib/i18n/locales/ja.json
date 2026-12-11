@@ -1839,5 +1839,7 @@
  "Uploading…": "アップロード中…",
  "Wrap content": "内容を折り返す",
  "Wraps its cells": "セル内で折り返します",
- "name@example.com": "name@example.com"
+ "name@example.com": "name@example.com",
+ "Select an option or create one": "オプションを選択するか作成",
+ "{name} (agent)": "{name}（エージェント）"
 }

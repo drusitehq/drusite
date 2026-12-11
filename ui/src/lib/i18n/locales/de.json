@@ -1901,5 +1901,7 @@
  "Uploading…": "Wird hochgeladen …",
  "Wrap content": "Inhalt umbrechen",
  "Wraps its cells": "Bricht Zellen um",
- "name@example.com": "name@beispiel.de"
+ "name@example.com": "name@beispiel.de",
+ "Select an option or create one": "Option auswählen oder neu erstellen",
+ "{name} (agent)": "{name} (Agent)"
 }

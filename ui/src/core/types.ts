@@ -1595,10 +1595,16 @@ export type PendingView = {
  *  one imported from Notion keeps the name and email Notion had.
  */
 export type Person = {
-	/**  The email, or Notion's user ID when it gave none. */
+	/**  The email, or Notion's user ID when it gave none; for an agent, `agent:` and its sign-in. */
 	id: string,
 	name: string,
 	email: string | null,
+	/**
+	 *  An agent (one the person connected over MCP), not a person: only ever in Created by and
+	 *  Last edited by, for what an agent made or changed. Left out for a person, so an app from
+	 *  before it reads the value as it always did.
+	 */
+	agent?: boolean,
 };
 
 /**  A block and the block shown before it. */

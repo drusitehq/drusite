@@ -1963,5 +1963,7 @@
  "Uploading…": "Enviando…",
  "Wrap content": "Quebrar conteúdo",
  "Wraps its cells": "Quebra o texto das células",
- "name@example.com": "nome@exemplo.com"
+ "name@example.com": "nome@exemplo.com",
+ "Select an option or create one": "Selecione uma opção ou crie uma",
+ "{name} (agent)": "{name} (agente)"
 }

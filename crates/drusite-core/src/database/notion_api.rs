@@ -289,6 +289,7 @@ fn person(u: &J) -> Option<Person> {
         id: email.clone().unwrap_or(id),
         name: u["name"].as_str().unwrap_or("Someone").to_owned(),
         email,
+        agent: false,
     })
 }
 

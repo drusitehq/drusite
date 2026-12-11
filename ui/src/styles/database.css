@@ -6,9 +6,8 @@
 /* ---- Option chips ---- */
 
 .chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
+  /* A block of text (not flex), so a name longer than the room ends in "…". */
+  display: inline-block;
   max-width: 100%;
   height: 20px;
   padding: 0 var(--space-2);
@@ -63,8 +62,11 @@ button.chip {
 }
 
 .status-dot {
+  display: inline-block;
   width: 6px;
   height: 6px;
+  margin-right: var(--space-1);
+  vertical-align: 1px;
   border-radius: var(--radius-full);
   background: currentColor;
   opacity: 0.6;
@@ -74,7 +76,58 @@ button.chip {
   display: inline-flex;
   gap: var(--space-1);
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
+}
+
+/* On one line, each keeps its own width and the cell's edge cuts off the rest, as in Notion,
+   rather than every chip squeezing to a sliver; one longer than the cell ends in "…". */
+.chips > * {
+  flex: none;
+  max-width: 100%;
+}
+
+/* People on one line share it: each name ends in "…" before "+N" leaves the cell. */
+.people-chips:not(.wrap) > .person {
+  flex: 0 1 auto;
+  min-width: 36px;
+}
+
+.people-chips:not(.wrap) > .person-more {
+  flex: none;
+}
+
+/* A file in a cell: its name, as a link to it. */
+.file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--bg-hover);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  text-decoration: none;
+}
+
+.file-chip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-chip .icon {
+  flex: none;
+  color: var(--text-2);
+}
+
+.file-chip:hover {
+  background: var(--bg-active, var(--bg-hover));
+  text-decoration: underline;
 }
 
 .chips.wrap {
@@ -317,6 +370,16 @@ button.chip {
   text-overflow: ellipsis;
 }
 
+.row-link-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-link .icon {
+  flex: none;
+}
+
 .row-link:hover {
   background: var(--bg-hover);
 }
@@ -344,8 +407,9 @@ button.chip {
   overflow-wrap: anywhere;
 }
 
+/* A number lines up on the right in a table's column, as in Notion; on a card or a row's page
+   it reads from the left with the rest. */
 .cell-text.number {
-  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
@@ -513,6 +577,12 @@ button.chip {
 
 .db-table td {
   overflow: hidden;
+}
+
+
+.db-table .cell-text.number {
+  flex: 1;
+  text-align: right;
 }
 
 /* A wrapping column's cells show all of their value, on as many lines as it takes. */
@@ -825,6 +895,17 @@ tr:hover .open-row,
   color: var(--text-2);
 }
 
+/* On a card a long value wraps to three lines at most, then "…": the card stays one to scan,
+   and the row's page has all of it. */
+.card-prop .cell-text.wrap,
+.card-prop .cell-link.wrap {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
 .card-prop.compact {
   display: inline-flex;
 }
@@ -1001,14 +1082,29 @@ tr:hover .open-row,
   flex: none;
 }
 
+/* The title always shows, as Notion's list: it takes the room it needs, ending in "…" past
+   two fifths of the row; the properties take the rest, each at its own width. */
 .db-list-row .row-title {
-  flex: 1;
+  flex: 1 0 auto;
+  max-width: 100%;
+  min-width: min(40%, 240px);
+  width: 0;
 }
 
 .db-list-props {
   display: flex;
+  align-items: center;
   gap: var(--space-2);
+  flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
+}
+
+/* Each property at its own width (a long one ends in "…"); those that don't fit are cut off at
+   the row's end rather than all squeezed to slivers. */
+.db-list-props > .card-prop {
+  flex: none;
+  max-width: 200px;
   overflow: hidden;
 }
 
@@ -1053,6 +1149,8 @@ tr:hover .open-row,
 }
 
 .gallery-new {
+  /* A tile of its own height, not stretched to the tallest card beside it. */
+  align-self: start;
   height: auto;
   min-height: 120px;
   justify-content: center;
@@ -1111,12 +1209,16 @@ tr:hover .open-row,
 /* A text cell's editor, over the cell (Popover's `cover`): the field is the popover, as tall as
    what's typed, its text where the cell's was. */
 .db-cover {
-  --popover-pad: 0px;
-  padding: 0;
   min-width: 0;
   max-width: calc(100vw - 16px);
   overflow: visible;
   transform-origin: top left;
+}
+
+/* A field (or a worked-out value) that is the whole popover: no padding around it. */
+.db-cover:has(> .cell-text-input, > .cell-number-input, > .cell-computed) {
+  --popover-pad: 0px;
+  padding: 0;
 }
 
 .db-cover .cell-text-input,
@@ -1147,6 +1249,20 @@ tr:hover .open-row,
   overflow-wrap: anywhere;
 }
 
+.db-cover .cell-computed {
+  margin: 0;
+  padding: 7px var(--space-2);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.cell-computed.error {
+  color: var(--danger, var(--text));
+}
+
 .file-upload {
   justify-content: center;
 }
@@ -1158,6 +1274,96 @@ tr:hover .open-row,
   line-height: 1.5;
   font-family: var(--font-mono);
   font-size: var(--text-sm);
+}
+
+/* An option list's head: the chosen options, each with ×, and the search after them, in one
+   field that grows to more lines as they need. */
+.option-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--control);
+  padding: 4px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.option-head:focus-within {
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--focus);
+}
+
+.option-picked {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 2px;
+}
+
+.option-picked .chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.option-picked .status-dot {
+  margin-right: 2px;
+}
+
+.option-picked .chip-x {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-xs);
+  color: var(--text-2);
+}
+
+.option-picked .chip-x:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.option-search {
+  flex: 1;
+  min-width: 80px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+}
+
+.option-search::placeholder {
+  color: var(--text-3);
+}
+
+.option-hint,
+.option-section {
+  margin: 0;
+  padding: 0 var(--space-2);
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+.option-section {
+  padding-top: var(--space-1);
+}
+
+.option-row.lit {
+  background: var(--bg-hover);
+}
+
+.option-row .chip {
+  min-width: 0;
+}
+
+.option-check {
+  display: inline-flex;
+  margin-left: auto;
+  color: var(--text-2);
 }
 
 .option-list {
@@ -1223,6 +1429,78 @@ tr:hover .open-row,
 
 .picked:empty {
   display: none;
+}
+
+/* The date editor's calendar: a month of days, the picked ones (and a range between them)
+   marked, today ringed. */
+.date-cal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.date-cal-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.date-cal-month {
+  flex: 1;
+  padding-left: var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.date-cal-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.date-cal-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.date-cal-weekday {
+  text-align: center;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+.date-cal-day {
+  height: 30px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.date-cal-day:hover {
+  background: var(--bg-hover);
+}
+
+.date-cal-day.other {
+  color: var(--text-3);
+}
+
+.date-cal-day.today {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.date-cal-day.between {
+  background: var(--accent-soft);
+}
+
+.date-cal-day.picked {
+  background: var(--accent);
+  color: var(--text-on-accent);
 }
 
 .date-form,
@@ -1741,6 +2019,13 @@ button.prop-form-icon[aria-expanded="true"] {
   .db-bar {
     flex-wrap: wrap;
     row-gap: 0;
+  }
+
+  /* Every view's tab in sight: the tools go to a line of their own when the tabs need the
+     room, and tabs wider than the screen scroll sideways. */
+  .db-tabs {
+    flex: 1 1 auto;
+    min-width: min(100%, max-content);
   }
 
   .db-tools {

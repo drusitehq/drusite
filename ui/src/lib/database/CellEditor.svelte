@@ -15,10 +15,10 @@
   import Switch from "../ui/Switch.svelte";
   import { attachmentUrl } from "../../editor/attachments";
   import { openWebLink } from "../../editor/links";
-  import { endsBeforeStart, formOf, moveStart, setWithEnd, setWithTime, valueOf } from "./dates";
+  import { type Picking, addMonths, endsBeforeStart, formOf, monthWeeks, moveStart, pickDay, setWithEnd, setWithTime, valueOf } from "./dates";
   import PeopleList from "./PeopleList.svelte";
-  import { t } from "../i18n/i18n";
-  import { COLORS, cellOf, editText, parseTyped, shortId } from "./util";
+  import { locale, t } from "../i18n/i18n";
+  import { COLORS, cellOf, editText, parseTyped, shortId, todayIso } from "./util";
 
   let {
     client,
@@ -51,6 +51,10 @@
   let saving = false;
   /** Typed in a field over the cell (Notion's), rather than picked from a list below it. */
   const typed = kind.type === "title" || kind.type === "text" || kind.type === "number" || kind.type === "url" || kind.type === "email" || kind.type === "phone";
+  /** Picked from a list of options (Notion's select menu, which opens over the cell). */
+  const options = kind.type === "select" || kind.type === "multiSelect" || kind.type === "status";
+  /** Worked out (a formula, a rollup, an ID, when and by whom), shown in full to be read. */
+  const computed = ["formula", "rollup", "createdTime", "createdBy", "editedTime", "editedBy", "uniqueId"].includes(kind.type);
   /** Several lines: only text keeps a line break (Shift+Enter); the rest are one line, wrapped to show. */
   const lines = kind.type === "title" || kind.type === "text";
 
@@ -171,12 +175,55 @@
     }
   }
 
+  /** Status options under their groups' names, as Notion lists them; others in one list. */
+  const GROUPS = [
+    { group: "toDo", label: () => t("To-do") },
+    { group: "inProgress", label: () => t("In progress") },
+    { group: "complete", label: () => t("Complete") },
+  ] as const;
+  const sections = $derived(
+    kind.type === "status"
+      ? GROUPS.map((g) => ({ label: g.label(), options: shown.filter((o) => (o.group ?? "toDo") === g.group) })).filter((g) => g.options.length)
+      : [{ label: "", options: shown }],
+  );
+  /** The options in the order they're listed, for the arrow keys. */
+  const listed = $derived(sections.flatMap((g) => g.options));
+  /** The option the arrow keys (or the pointer) have lit; typing lights the first match. */
+  let lit = $state(-1);
+  $effect(() => {
+    void query;
+    lit = query.trim() ? 0 : -1;
+  });
+
+  /** Takes one chosen option off: the × on its chip, or Backspace in an empty search. */
+  async function unpick(id: string) {
+    picked = picked.filter((x) => x !== id);
+    // The search keeps the keyboard: the × that was clicked is gone.
+    searchField?.focus({ preventScroll: true });
+    await set(optionValue(picked));
+  }
+  let searchField = $state<HTMLInputElement | null>(null);
+
   function optionKey(e: KeyboardEvent) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = listed.length;
+      if (!n) return;
+      lit = e.key === "ArrowDown" ? (lit + 1) % n : lit <= 0 ? n - 1 : lit - 1;
+      document.getElementById(`${uid}-o-${lit}`)?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (e.key === "Backspace" && !query && picked.length) {
+      e.preventDefault();
+      void unpick(picked.at(-1)!);
+      return;
+    }
     if (e.key !== "Enter") return;
     e.preventDefault();
-    const first = shown[0];
-    if (query.trim() && !exact) void createOption();
-    else if (first) void pick(first);
+    const at = listed[lit];
+    if (at) void pick(at);
+    else if (query.trim() && !exact) void createOption();
+    else if (listed[0]) void pick(listed[0]);
   }
 
   // ---- Dates ----
@@ -185,6 +232,23 @@
   let form = $state(formOf(date));
   const backwards = $derived(endsBeforeStart(form));
   const uid = `date-${shortId()}`;
+
+  // The calendar under the fields, as Notion's: a month, a click picks a day.
+  const today = todayIso();
+  // svelte-ignore state_referenced_locally
+  let month = $state((form.startDay || today).slice(0, 7));
+  let picking = $state<Picking>("start");
+  const weeks = $derived(monthWeeks(month));
+  const monthName = $derived(new Date(`${month}-01T00:00`).toLocaleDateString(locale(), { month: "long", year: "numeric" }));
+  /** Monday to Sunday, short, as the language writes them (1 January 2024 was a Monday). */
+  const weekdays = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: "narrow" }));
+  const dayLabel = (day: string) => new Date(`${day}T00:00`).toLocaleDateString(locale(), { dateStyle: "full" });
+  const inRange = (day: string) => form.withEnd && !!form.startDay && !!form.endDay && day > form.startDay && day < form.endDay;
+  function clickDay(day: string) {
+    const r = pickDay(form, day, picking);
+    form = r.form;
+    picking = r.next;
+  }
 
   async function saveDate() {
     // A range that ends before it starts isn't saved: the cell keeps what it had.
@@ -199,7 +263,12 @@
 
   // ---- Relations ----
   let targets = $state<{ id: PageId; title: string }[]>([]);
-  const linked = $derived(cell?.value?.type === "relation" ? cell.value.value : []);
+  // What's linked as it changes here (the row it was opened from isn't read again until it closes).
+  // svelte-ignore state_referenced_locally
+  let linked = $state<PageId[]>(cell?.value?.type === "relation" ? cell.value.value : []);
+  /** What was linked when it opened: listed first, and kept in place while it's open. */
+  // svelte-ignore state_referenced_locally
+  const linkedHere = [...linked];
   onMount(() => {
     if (kind.type !== "relation") return;
     void client
@@ -211,9 +280,15 @@
       })
       .catch(onerror);
   });
-  const shownTargets = $derived(targets.filter((target) => (target.title || t("Untitled")).toLowerCase().includes(query.trim().toLowerCase())));
+  /** The pages to pick from, those already linked first (as Notion lists them), then the rest. */
+  const shownTargets = $derived(
+    targets
+      .filter((target) => (target.title || t("Untitled")).toLowerCase().includes(query.trim().toLowerCase()))
+      .sort((a, b) => Number(linkedHere.includes(b.id)) - Number(linkedHere.includes(a.id))),
+  );
   async function toggleLink(id: PageId) {
     const next = linked.includes(id) ? linked.filter((x) => x !== id) : kind.type === "relation" && kind.single ? [id] : [...linked, id];
+    linked = next;
     await set(next.length ? { type: "relation", value: next } : null);
   }
   async function newLinkedRow() {
@@ -290,8 +365,8 @@
   {anchor}
   label={t("Edit {name}", { name: prop.name })}
   onclose={kind.type === "date" ? () => void saveDate().then(onclose) : typed ? () => void commitText() : onclose}
-  cover={typed}
-  width={typed ? (kind.type === "number" ? 160 : 260) : kind.type === "relation" ? 320 : kind.type === "people" || (kind.type === "date" && form.withTime) ? 340 : 280}
+  cover={typed || computed || options}
+  width={typed ? (kind.type === "number" ? 160 : 260) : options ? 300 : kind.type === "relation" ? 320 : kind.type === "people" || (kind.type === "date" && form.withTime) ? 340 : kind.type === "date" ? 300 : 280}
 >
   {#if typed && kind.type !== "number"}
     <textarea
@@ -310,14 +385,49 @@
   {:else if kind.type === "number"}
     <input class="input cell-input cell-number-input" type="text" inputmode="decimal" aria-label={prop.name} bind:value={text} onkeydown={textKey} />
   {:else if kind.type === "select" || kind.type === "multiSelect" || kind.type === "status"}
-    <input class="input cell-input" placeholder={t("Search for an option…")} bind:value={query} onkeydown={optionKey} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
-    <div class="option-list" role="listbox" aria-label={t("Options")} aria-multiselectable={kind.type === "multiSelect"}>
-      {#each shown as o (o.id)}
-        <button class="option-row" role="option" aria-selected={picked.includes(o.id)} onclick={() => pick(o)}>
-          <span class="chip tag-{o.color}">{o.name}</span>
-          {#if kind.type === "status" && o.group}<span class="option-group">{o.group === "toDo" ? t("To-do") : o.group === "inProgress" ? t("In progress") : t("Complete")}</span>{/if}
-          {#if picked.includes(o.id)}<Icon name="check" size={14} />{/if}
-        </button>
+    <!-- As Notion's: what's chosen, each with ×, and the search after it; then the options. -->
+    <div class="option-head">
+      {#each picked as id (id)}
+        {@const o = prop.options.find((x) => x.id === id)}
+        {#if o}
+          <span class="chip tag-{o.color} option-picked" class:status-chip={kind.type === "status"}
+            >{#if kind.type === "status"}<span class="status-dot"></span>{/if}<span class="chip-name">{o.name}</span><button
+              class="chip-x"
+              aria-label={t("Remove {name}", { name: o.name })}
+              onclick={() => unpick(o.id)}><Icon name="x" size={12} /></button
+            ></span
+          >
+        {/if}
+      {/each}
+      <input
+        bind:this={searchField}
+        data-autofocus
+        class="option-search"
+        placeholder={t("Search for an option…")}
+        aria-label={t("Search for an option…")}
+        role="combobox"
+        aria-expanded="true"
+        aria-controls="{uid}-options"
+        aria-activedescendant={lit >= 0 ? `${uid}-o-${lit}` : undefined}
+        bind:value={query}
+        onkeydown={optionKey}
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="off"
+        spellcheck="false"
+      />
+    </div>
+    <p class="option-hint">{t("Select an option or create one")}</p>
+    <div class="option-list" id="{uid}-options" role="listbox" aria-label={t("Options")} aria-multiselectable={kind.type === "multiSelect"}>
+      {#each sections as g (g.label)}
+        {#if g.label}<p class="option-section" role="presentation">{g.label}</p>{/if}
+        {#each g.options as o (o.id)}
+          {@const i = listed.indexOf(o)}
+          <button class="option-row" class:lit={lit === i} id="{uid}-o-{i}" role="option" aria-selected={picked.includes(o.id)} tabindex="-1" onclick={() => pick(o)} onpointermove={() => (lit = i)}>
+            <span class="chip tag-{o.color}" class:status-chip={kind.type === "status"}>{#if kind.type === "status"}<span class="status-dot"></span>{/if}{o.name}</span>
+            {#if picked.includes(o.id)}<span class="option-check"><Icon name="check" size={14} /></span>{/if}
+          </button>
+        {/each}
       {/each}
       {#if query.trim() && !exact}
         <button class="option-row create" onclick={createOption}>{t("Create")} <span class="chip tag-default">{query.trim()}</span></button>
@@ -341,6 +451,38 @@
         {/if}
       </div>
       {#if backwards}<p class="date-error" role="alert"><Icon name="circle-alert" size={14} />{t("The end is before the start.")}</p>{/if}
+      <div class="date-cal">
+        <div class="date-cal-head">
+          <span class="date-cal-month" aria-live="polite">{monthName}</span>
+          <button class="btn small ghost" onclick={() => (month = today.slice(0, 7))}>{t("Today")}</button>
+          <button class="icon-btn" aria-label={t("Previous month")} onclick={() => (month = addMonths(month, -1))}><Icon name="chevron-left" size={16} /></button>
+          <button class="icon-btn" aria-label={t("Next month")} onclick={() => (month = addMonths(month, 1))}><Icon name="chevron-right" size={16} /></button>
+        </div>
+        <div class="date-cal-grid" role="grid" aria-label={monthName}>
+          <div class="date-cal-row" role="row">
+            {#each weekdays as d, i (i)}<span class="date-cal-weekday" role="columnheader">{d}</span>{/each}
+          </div>
+          {#each weeks as week (week[0])}
+            <div class="date-cal-row" role="row">
+              {#each week as day (day)}
+                {@const start = day === form.startDay}
+                {@const end = form.withEnd && day === form.endDay}
+                <button
+                  class="date-cal-day"
+                  class:other={!day.startsWith(month)}
+                  class:today={day === today}
+                  class:picked={start || end}
+                  class:between={inRange(day)}
+                  role="gridcell"
+                  aria-label={dayLabel(day)}
+                  aria-selected={start || end}
+                  onclick={() => clickDay(day)}>{Number(day.slice(8))}</button
+                >
+              {/each}
+            </div>
+          {/each}
+        </div>
+      </div>
       <div class="date-switches">
         <div class="date-switch">
           <label for="{uid}-end">{t("End date")}</label>
@@ -393,6 +535,7 @@
       }}
     />
   {:else}
-    <p class="cell-computed">{cell?.error ?? cell?.text ?? ""}</p>
+    <!-- Worked out, not typed: all of it, to read (and select or copy). -->
+    <p class="cell-computed" class:error={!!cell?.error} tabindex="-1">{cell?.error ?? cell?.text ?? ""}</p>
   {/if}
 </Popover>
