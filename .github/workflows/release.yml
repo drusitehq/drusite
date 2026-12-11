@@ -55,6 +55,8 @@ jobs:
             echo "v$version is released already: nothing to build" >> "$GITHUB_STEP_SUMMARY"
             echo "release=false" >> "$GITHUB_OUTPUT"
           else
+            # Its own notes are there, before anything is built.
+            .github/scripts/release-notes.sh "$version" > /dev/null
             echo "release=true" >> "$GITHUB_OUTPUT"
             # A full release, whatever the version looks like, unless the merged pull request
             # has the pre-release label.
@@ -138,7 +140,9 @@ jobs:
         run: |
           kind=(--latest)
           [ "$PRERELEASE" = true ] && kind=(--prerelease)
+          # This release's own section of the notes, not every release's.
+          .github/scripts/release-notes.sh "${TAG#v}" > "$RUNNER_TEMP/notes.md"
           # Makes the tag too, on the merged commit.
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${kind[@]}" \
             --title "${TAG#v}" --generate-notes \
-            --notes-file .github/release-notes.md
+            --notes-file "$RUNNER_TEMP/notes.md"
