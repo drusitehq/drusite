@@ -86,6 +86,10 @@ On macOS, Windows and Linux, Drusite opens where you left it: the same size and 
 or full screen if it was. That includes restarting after an update. If the screen it was on is no
 longer connected, it opens on one that is, shrunk to fit. It never comes back minimized.
 
+Closing the window leaves Drusite running in the menu bar or the system tray, unless you turn that
+off; it can also open at login. See
+[Running in the background](notifications.md#running-in-the-background-computers).
+
 The size and place are kept in `window-state.json`, in the app's settings folder:
 
 | Platform | Folder |

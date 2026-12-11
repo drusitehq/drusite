@@ -2,7 +2,8 @@
 
 The server and the apps share one version, `major.minor.patch`.
 
-- **Patch releases** (1.2.0 → 1.2.1) are fixes. Upgrade any time, in any order.
+- **Patch releases** (1.2.0 → 1.2.1) are fixes. Upgrade any time; when one needs the server
+  first, its release notes say so.
 - **Minor releases** (1.2 → 1.3) add features. **Upgrade the server first, then the apps.** A
   newer app on an older server says which features need the server updated; an older app on a
   newer server keeps working.
@@ -19,7 +20,7 @@ version bytes, and every 1.x app reads what any 1.x app wrote.
 3. Check the new version accepts your config, without starting it. With Docker Compose:
 
    ```bash
-   DRUSITE_VERSION=1.3.3 docker compose run --rm drusite check-config
+   DRUSITE_VERSION=1.8.0 docker compose run --rm drusite check-config
    ```
 
    Elsewhere, run the new image's `check-config` with the same config and secret files the server
@@ -27,7 +28,7 @@ version bytes, and every 1.x app reads what any 1.x app wrote.
 
 ## Upgrading
 
-**Docker Compose**: set the version in `.env` (`DRUSITE_VERSION=1.3.3`), or leave it at `1` for
+**Docker Compose**: set the version in `.env` (`DRUSITE_VERSION=1.8.0`), or leave it at `1` for
 the newest 1.x, then:
 
 ```bash
@@ -57,6 +58,19 @@ those backups is lost from it.
 Desktop apps update themselves from **Settings → About → Check for updates**; phones and Linux
 packages are updated as [Check for Updates](../using/updates.md) describes. The web app updates
 with the server.
+
+## Releases that need the server first
+
+- **1.8**: the server's email library is past five security advisories, and agents can't change a
+  locked page once the server is on 1.8. Apps before 1.8 don't know a page is locked, and can
+  still change it, so update every device too.
+- **1.7**: apps before 1.7 still ask for and approve new devices, but don't list a request another
+  device is checking, or pick a request up again after a restart.
+- **1.6.4**: apps before 1.6.4 still transcribe and summarize a meeting at once. Once an updated
+  app has opened a meetings database, older apps don't show its Duration and can't set its
+  Attendees or Status.
+- **1.6.2**: update the server, then every device, so a device approved after your keys were
+  replaced reads everything again.
 
 ## Upgrading to 1.0 from a 0.x or 1.0 pre-release
 

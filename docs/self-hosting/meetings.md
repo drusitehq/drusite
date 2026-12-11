@@ -1,13 +1,13 @@
 # Meeting transcription
 
-People record a meeting (or upload a recording) in the apps, and its transcript goes into the
-meeting's page; when they press **Summarize**, a summary with decisions and action items is
-written from the transcript and their notes. Each recording is an attachment of the page. With a
-model from the server's or the person's account providers, transcribing and summarizing each run
-as a **job on the server** (`POST …/meetings/{page}/transcribe`, then `…/summarize`), so the app
-can be closed or the phone locked. With a model kept on the device, they run on the device, which
-must stay open. Apps before 1.6.4 ask for both at once, and still get both. How it looks to people is in
-[Meeting notes](../using/meetings.md).
+People press **Start transcribing** on a meeting's page in the apps (or upload a recording), and
+its transcript goes into the page; when they press **Summarize**, a summary with decisions and
+action items is written from the transcript and their notes. Each recording is an attachment of
+the page. With a model from the server's or the person's account providers, transcribing and
+summarizing each run as a **job on the server** (`POST …/meetings/{page}/transcribe`, then
+`…/summarize`), so the app can be closed or the phone locked. With a model kept on the device, they
+run on the device, which must stay open. Apps before 1.6.4 ask for both at once, and still get
+both. How it looks to people is in [Meeting notes](../using/meetings.md).
 
 ## What it needs
 
@@ -68,5 +68,5 @@ your [proxy's body limit](reverse-proxy.md).
 
 CI runs this path for real: a Speaches server with faster-whisper's tiny model and a small chat
 model on Ollama, both through the OpenAI-compatible connector, transcribing and summarising a
-spoken clip (`crates/drusite-ai/tests/selfhosted.rs`). To check yours, record a short meeting in
-the web app and watch the meeting's tab bar.
+spoken clip (`crates/drusite-ai/tests/selfhosted.rs`). To check yours, open a meeting in the web
+app, press **Start transcribing**, then **Stop** and **Summarize**, and watch the meeting's tab bar.

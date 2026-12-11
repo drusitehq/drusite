@@ -8,8 +8,9 @@ history starts at the import.
 ## From an export
 
 In Notion, **Settings → Export**, with the format **Markdown & CSV** (subpages included). Then in
-Drusite, **Settings → Import → Notion**, and pick the `.zip` (or its `Part-N.zip`s), or the folder
-it unzips to. This works offline, in every app and the web app.
+Drusite, **Settings → Import → Notion → Import a Notion export**, **Choose .zip…**, and pick the
+`.zip` as Notion gave it (a large export's zip of `Part-N.zip`s works too). This works offline, in
+every app and the web app.
 
 Pages keep their tree, links and images; databases come from their CSVs, each row matched to its
 page. A line that only links to a subpage (how Notion writes one into its parent) becomes a line
@@ -43,6 +44,8 @@ places).
 
 ## Markdown
 
-**Settings → Import → Import a folder** brings in a folder of Markdown notes, keeping its folders
-as pages. Pipe tables become tables (and Notion's simple tables, through its API, too). On desktops, the [Markdown folder](markdown-folder.md) keeps a folder and a workspace in
-step both ways.
+On desktops, **Settings → Import → Import a folder** brings in a folder of Markdown notes, such as
+an Obsidian vault, keeping its folders as pages: wikilinks become links, embedded files become
+attachments, and daily notes become journal entries. The folder isn't changed. Pipe tables become
+tables (and Notion's simple tables, through its API, too). The [Markdown folder](markdown-folder.md)
+keeps a folder and a workspace in step both ways.

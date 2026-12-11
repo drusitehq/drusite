@@ -73,8 +73,8 @@ The same app runs on Android and iOS; the generated projects are committed under
 `crates/drusite-app/gen/` and edited by hand in a few places (the sign-in redirect in the Android
 manifest, release signing in `app/build.gradle.kts`, and npm running from `ui/`), so don't
 regenerate them with `tauri android init` or `tauri ios init`. The platform code (device keys in
-StrongBox or the Secure Enclave, the store key, signing in through the system browser) is
-`crates/tauri-plugin-drusite`.
+StrongBox or the Secure Enclave, the store key, signing in through the system browser, recording,
+notifications) is `crates/tauri-plugin-drusite`.
 
 Android needs the SDK, NDK 30 and a JDK (`JAVA_HOME`, `ANDROID_HOME`, `NDK_HOME`), and the Rust
 target `aarch64-linux-android`. Build through `ui/android.sh`, which sets what the vendored OpenSSL
@@ -96,13 +96,18 @@ To sign in from the emulator to a server on your Mac, run the server with
 `public_url = "http://localhost:<port>"` and forward the port (`adb reverse tcp:<port> tcp:<port>`);
 the Simulator reaches `localhost` directly.
 
-Android releases: pushing a tag `v<version>`, matching `version` in
-`crates/drusite-app/tauri.conf.json`, builds a signed APK and attaches it to a GitHub release
-(`.github/workflows/android.yml`). The signing key is fetched from Doppler with a read-only token,
-the repository's one secret (`DOPPLER_TOKEN`); a fork without it builds unsigned APKs.
+Android releases: a release ([Releasing](docs/releasing.md)) builds a signed APK and App Bundle
+and attaches them to the GitHub release (`.github/workflows/android.yml`). The signing key is
+fetched from Doppler with a read-only token, the repository's one secret (`DOPPLER_TOKEN`); a fork
+without it builds unsigned APKs.
 
 After changing the Core API (`crates/drusite-core/src/api.rs`), regenerate the UI's types with
 `cargo xtask bindings` and commit them.
+
+After changing the app's text (a `t("…")` or `plural(…)` in `ui/src`), run
+`node scripts/messages.mjs` from `ui/` and commit `ui/src/lib/i18n/messages.json`. `npm test`
+fails until it's current, and until every catalog in `ui/src/lib/i18n/locales/` has each message,
+its placeholders kept.
 
 Supply chain (Linux in CI):
 

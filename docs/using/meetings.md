@@ -11,7 +11,9 @@ items**, written from the transcript and your notes.
   with the event's time, its attendees and a link to it (and to its video call);
 - **Meetings** in the sidebar, then **+** (**New meeting**);
 - a page's "…" menu → **Record a meeting**, on a page that isn't a meeting;
-- **Meeting notes** in a page's `/` menu, which also links to the meeting from there.
+- **Meeting notes** in a page's `/` menu, which also links to the meeting from there;
+- **Join and transcribe** on a [meeting reminder](notifications.md#meeting-reminders), which opens the
+  call and the event's meeting page, and starts transcribing there.
 
 Made from outside a meeting, a new meeting page is made and opened, and recording starts in it.
 
@@ -43,8 +45,8 @@ Audio Recording the first time).
 If the app stops while recording, the recording is kept: next time it offers to **Transcribe it**
 (into its meeting) or **Delete** it.
 
-Uploads can be `m4a`, `mp3`, `wav`, `flac` or `ogg` audio, or `mp4` or `mov` video (only its sound
-is kept).
+Uploads can be `m4a`, `mp3`, `wav`, `flac`, `ogg` or `opus` audio, or `webm`, `mp4` or `mov` video
+(only its sound is kept).
 
 ## Summarizing
 

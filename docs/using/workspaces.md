@@ -17,8 +17,8 @@ A workspace is a set of pages with its own members, trash and settings: say, *Pe
   only. It's still in your account, and comes back when you open it again. Unsynced changes stop
   this, unless you choose to lose them.
 - **Delete workspace** (owners only) asks you to type its name. It disappears from every member's
-  switcher, and you can restore it for 30 days from **Settings → Account & sync**; after that the
-  server deletes it for good.
+  switcher, and you can restore it for 30 days from **Settings → General → Deleted workspaces**;
+  after that the server deletes it for good.
 
 ## Roles
 
@@ -68,10 +68,11 @@ The sidebar has up to three sections:
 Move a page with a drag, or with its "…" menu (**Move to Private**, **Move to Workspace**). Moving
 to Workspace says first how many pages everyone will see. Pages inside a page go with it.
 
-A page's **Share** button, **Invite** tab, lists who has access: "Everyone in Work", or "Only
-people listed", then each person with **Can edit** or **Can view**. Add someone by email: a
-member gets access at once; someone outside the workspace becomes a **guest**. A lock after a
-page's title marks a page that isn't for everyone.
+A page's **Share** button, **Invite** tab, lists who has access: "Everyone in Work", with **Can
+edit**, **Can view** or **No access** ("Only the people listed below have it."), then each person
+with **Can edit** or **Can view**. Add someone by email: a member gets access at once; someone
+outside the workspace becomes a **guest**. A lock after a page's title marks a page that isn't for
+everyone.
 
 ## Guests
 

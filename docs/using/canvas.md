@@ -4,7 +4,8 @@ A **canvas** is a page you draw on instead of typing down: an endless board you 
 with sticky notes, text, shapes, connectors, ink, images, frames and cards of other pages.
 
 - Make one with **New canvas** in the sidebar, or **Canvas** in a page's `/` menu, which makes a
-  canvas inside the page and shows it there.
+  canvas inside the page and shows it there. **Add a canvas inside**, in a page's "…" menu, makes
+  one inside the page and opens it.
 - A canvas has a title, an icon, properties and history like any page.
 - Making a canvas needs a 1.0 server or newer; on an older one, the app says why.
 
@@ -16,22 +17,23 @@ with sticky notes, text, shapes, connectors, ink, images, frames and cards of ot
 | Hand | H, or hold Space | Drag to pan |
 | Sticky note | N | Click to place one and start typing. Tab makes the next one beside it. |
 | Text | T | Click to type; drag to set the width it wraps at |
-| Shape | R rectangle, O ellipse, D diamond | Drag to draw; type with a shape selected to label it |
+| Shape | R rectangle, O ellipse, D diamond; triangle | Drag to draw; type with a shape selected to label it |
 | Connector | A | Drag from one shape to another; the line follows them. Straight or elbow, with arrowheads and a label. |
 | Line | L | A free line or arrow |
-| Pen | P | Freehand ink, pressure-sensitive with a pen, and a highlighter |
+| Pen | P; ⇧P highlighter | Freehand ink, pressure-sensitive with a pen, and a highlighter |
 | Eraser | E | Deletes whole strokes |
 | Frame | F | A named area; what's inside moves with it. Double-click to rename. |
 | Page | | A card showing another page; double-click to open it |
 | Image | | Pick a file, or drop or paste one onto the board |
 
 With something selected, a style bar sets its colour, fill, stroke, font size and alignment, and
-its "…" menu brings it forward or back, groups, locks, duplicates, copies as PNG or deletes. Copy
+its "…" menu brings it forward or back, groups, locks, duplicates, exports as PNG or deletes. Copy
 and paste work between canvases and between devices; pasting plain text makes a note per
 paragraph.
 
 Zoom from 10% to 800%: ⌘+ and ⌘−, ⌘0 for 100%, ⇧1 to fit everything, ⇧2 to fit the selection.
-The board's "…" menu opens the **Frames** panel, the canvas's outline.
+The board's "…" menu opens the **Frames** panel, the canvas's outline, and exports the board
+(**Export as SVG**, **Export as PNG**).
 
 ## In pages, and pages in it
 
