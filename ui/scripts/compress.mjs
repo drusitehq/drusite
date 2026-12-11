@@ -44,12 +44,14 @@ const BUDGET = {
    *  and the time zone (core/time.ts, used wherever a time shows); and for translations, about
    *  5.4 kB: the language machinery (lib/i18n) and every text going through `t`. A language's
    *  words are a chunk of their own (`language`, below), fetched only for that language. Raised
-   *  from 241 000 for working with a database's values (DRU-12), about 2.6 kB: a cell's editor
+   *  from 241 000 for working with a database's values (DRU-12), about 4.3 kB: a cell's editor
    *  over the cell that grows with what's typed and follows it as the table scrolls (lib/ui/
    *  Popover, floating.ts), resizing and wrapping columns, Copy and Edit on a cell
-   *  (lib/database/CellActions), uploading to a files cell, and resizing a page table's columns
-   *  (editor/table.ts): a database or a table can be on the first page shown. */
-  js: 243_000,
+   *  (lib/database/CellActions), uploading to a files cell, the options editor with what's
+   *  chosen at its top, the date editor's calendar (lib/database/dates.ts), agents in Created by
+   *  and Last edited by, and resizing a page table's columns (editor/table.ts): a database or a
+   *  table can be on the first page shown. */
+  js: 245_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
