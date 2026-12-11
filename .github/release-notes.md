@@ -1,3 +1,20 @@
+## 1.8.3
+
+**A database in a page looks as it does on its own page again, and every button that's only an
+icon says what it does.**
+
+- **Fixed: a database inside a page had rows and headers twice as tall** as the same database on
+  its own page, from 1.8.2. The page's way of laying out text reached into the database, and drew
+  the gaps between a cell's parts as line breaks. Every view in a page now matches its own page.
+- **Hints on every icon button, as in Notion.** Resting the pointer on a button that's only an
+  icon, anywhere in the app, shows what it does in a small dark label, with its shortcut when it
+  has one: a database's search, filter, sort and view settings, a cell's **Copy to clipboard**
+  (then **Copied**) and **Edit**, the canvas's tools, the sidebar and the top bar. Tabbing to one
+  shows it too; a tap on a touch screen doesn't.
+
+**Upgrading:** update every device; the server is unchanged
+(`ghcr.io/drusitehq/drusite-server:1.8.3`, or `1.8`, `1` or `latest`).
+
 ## 1.8.2
 
 **Database values that are easy to read and edit, columns you can resize, and connecting shapes

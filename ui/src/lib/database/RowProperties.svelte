@@ -116,6 +116,7 @@
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <div
           class="prop-value cell-btn"
+          data-no-hint
           role={changeable(p) && p.kind.type !== "checkbox" ? "button" : undefined}
           tabindex={changeable(p) && p.kind.type !== "checkbox" ? 0 : undefined}
           aria-label={changeable(p) && p.kind.type !== "checkbox" ? t("{name}: {value}", { name: p.name, value: cellOf(r, p.id)?.text || t("Empty") }) : undefined}

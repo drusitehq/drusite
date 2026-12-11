@@ -1905,5 +1905,6 @@
  "Select an option or create one": "একটি অপশন বেছে নিন বা নতুন তৈরি করুন",
  "{name} (agent)": "{name} (এজেন্ট)",
  "Add a connected shape": "একটি যুক্ত আকার যোগ করুন",
- "Added a connected shape": "একটি যুক্ত আকার যোগ হয়েছে"
+ "Added a connected shape": "একটি যুক্ত আকার যোগ হয়েছে",
+ "Copy to clipboard": "ক্লিপবোর্ডে কপি করুন"
 }

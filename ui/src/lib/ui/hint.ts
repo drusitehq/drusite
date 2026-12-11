@@ -128,3 +128,67 @@ export function showHint(button: HTMLElement): void {
 export function hideHint(within?: HTMLElement): void {
   if (!within || (owner && within.contains(owner))) hide();
 }
+
+/** `use:tip={label}` on a button: its hint, kept to the label as it changes. */
+export function tip(node: HTMLElement, label: string) {
+  hint(node, label);
+  return { update: (l: string) => hint(node, l) };
+}
+
+/** A shortcut at the end of a title, as "Select (V)" or "Undo (⌘Z)". */
+const KEYS = /^(.*\S)\s+\(([^()]{1,12})\)$/;
+
+/**
+ * Whether `b` shows no words of its own (an icon, or an emoji or a symbol drawn as one): such a
+ * button is all a hint is for. A button with a label beside its icon needs none.
+ */
+function iconOnly(b: HTMLElement): boolean {
+  const text = (b.innerText ?? b.textContent ?? "").replace(/\s+/g, "");
+  return !text || !/[\p{L}\p{N}]{2}/u.test(text);
+}
+
+/** The button under `e`, if it should have a hint and hasn't one yet: its label, from its title or its name. */
+function wanting(target: EventTarget | null): HTMLElement | null {
+  const b = target instanceof Element ? (target.closest('button, [role="button"]') as HTMLElement | null) : null;
+  if (!b || b.closest("[data-no-hint]")) return null;
+  // Not in text being edited; a block inside it that isn't (a database in a page) has its own.
+  const editable = b.parentElement?.closest("[contenteditable]");
+  if (editable && editable.getAttribute("contenteditable") !== "false") return null;
+  // A title Svelte has set again since (Copy → Copied) is the hint's new label.
+  if (b.dataset.hint !== undefined && !b.hasAttribute("title")) return null;
+  const label = (b.getAttribute("title") ?? b.getAttribute("aria-label") ?? "").trim();
+  if (!label || !iconOnly(b)) return null;
+  const m = KEYS.exec(label);
+  if (m) hint(b, m[1]!, m[2]!);
+  else hint(b, label);
+  return b;
+}
+
+let watching = false;
+
+/**
+ * Hints on every button in the app that's only an icon, as in Notion, without each one asking:
+ * from its title (shortcut and all) or, failing that, its accessible name. Buttons that call
+ * `hint` themselves keep theirs.
+ */
+export function hintEverywhere(): void {
+  if (watching) return;
+  watching = true;
+  document.addEventListener(
+    "pointerover",
+    (e) => {
+      if (e.pointerType === "touch") return;
+      const b = wanting(e.target);
+      if (b) want(b);
+    },
+    true,
+  );
+  document.addEventListener(
+    "focusin",
+    (e) => {
+      const b = wanting(e.target);
+      if (b && b.matches(":focus-visible")) want(b);
+    },
+    true,
+  );
+}

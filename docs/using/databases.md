@@ -57,7 +57,8 @@ named by ID, never by name, so renaming one keeps every value.
   Agents are never offered in a Person property.
 - **Links**: a URL or email address in a cell opens when you click it (in the system's browser or
   mail app, in the apps); hover the cell for **Edit** to change it. Hovering a value that's text
-  (a number, a link, an ID, a date) shows **Copy** too.
+  (a number, a link, an ID, a date) shows **Copy to clipboard** too. Like every button in the app
+  that's only an icon, each says what it does when the pointer rests on it.
 - **Files**: **Upload a file** in a files cell's editor keeps the file with the workspace, as a
   page's attachments are; **Paste a link** adds one by its address.
 - **Columns**: a table's columns are 200 px (the title's 280 px) until you drag a column's right
