@@ -1903,5 +1903,7 @@
  "Wraps its cells": "ഇതിന്റെ സെല്ലുകൾ റാപ്പ് ചെയ്യുന്നു",
  "name@example.com": "name@example.com",
  "Select an option or create one": "ഒരു ഓപ്ഷൻ തിരഞ്ഞെടുക്കുക അല്ലെങ്കിൽ പുതിയത് സൃഷ്ടിക്കുക",
- "{name} (agent)": "{name} (ഏജന്റ്)"
+ "{name} (agent)": "{name} (ഏജന്റ്)",
+ "Add a connected shape": "ബന്ധിപ്പിച്ച ആകൃതി ചേർക്കുക",
+ "Added a connected shape": "ബന്ധിപ്പിച്ച ആകൃതി ചേർത്തു"
 }

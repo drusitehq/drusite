@@ -1903,5 +1903,7 @@
  "Wraps its cells": "Bricht Zellen um",
  "name@example.com": "name@beispiel.de",
  "Select an option or create one": "Option auswählen oder neu erstellen",
- "{name} (agent)": "{name} (Agent)"
+ "{name} (agent)": "{name} (Agent)",
+ "Add a connected shape": "Verbundene Form hinzufügen",
+ "Added a connected shape": "Verbundene Form hinzugefügt"
 }

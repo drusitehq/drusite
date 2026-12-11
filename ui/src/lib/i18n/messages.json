@@ -258,6 +258,11 @@
    "editor/query.ts"
   ]
  },
+ "Add a connected shape": {
+  "files": [
+   "lib/canvas/Board.svelte"
+  ]
+ },
  "Add a database inside": {
   "files": [
    "App.svelte"
@@ -367,6 +372,11 @@
  "Add {email}": {
   "files": [
    "lib/database/PeopleList.svelte"
+  ]
+ },
+ "Added a connected shape": {
+  "files": [
+   "lib/canvas/Board.svelte"
   ]
  },
  "Added to what the summary model is asked, for every meeting.": {

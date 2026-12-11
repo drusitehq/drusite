@@ -4,7 +4,7 @@
 // what a point hits, connectors' routes, stacking keys, and the spatial index that keeps
 // drawing and hit-testing to what's in view.
 
-import type { End, Shape, ShapeId } from "../../core/types";
+import type { End, Shape, ShapeId, ShapeKind } from "../../core/types";
 
 export interface Point {
   x: number;
@@ -107,10 +107,8 @@ function local(s: Shape, b: Rect, p: Point): Point {
   return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
 }
 
-/** The point `anchor` (0–1 across) of a shape's box, rotation included. */
-export function anchorPoint(s: Shape, all: ById, anchor: [number, number]): Point {
-  const b = box(s, all);
-  const p = { x: b.x + b.w * anchor[0], y: b.y + b.h * anchor[1] };
+/** `p` (a point in the shape's own, unrotated frame) turned with the shape about its centre. */
+function turned(s: Shape, b: Rect, p: Point): Point {
   if (!s.rot) return p;
   const cx = b.x + b.w / 2;
   const cy = b.y + b.h / 2;
@@ -121,16 +119,147 @@ export function anchorPoint(s: Shape, all: ById, anchor: [number, number]): Poin
   return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
 }
 
-/** Where a connector's end is: on its shape, or where it was left. */
-export function endPoint(end: End, all: ById): Point {
+/** Whether a shape can have a connector's end on it. */
+export const connectable = (s: Shape) => s.kind !== "connector" && s.kind !== "ink" && s.kind !== "line";
+
+/**
+ * The anchor of an end that floats: one on a shape's centre meets the shape's outline on the
+ * side facing the connector's other end, and moves round it as either shape moves. Any other
+ * anchor is a fixed point, taken out to the outline from the centre.
+ */
+export const FLOAT: [number, number] = [0.5, 0.5];
+export const floats = (anchor: readonly [number, number]) => Math.abs(anchor[0] - 0.5) < 1e-6 && Math.abs(anchor[1] - 0.5) < 1e-6;
+
+/** The corners of a shape's outline, when it's a polygon, around a centre of 0, 0 (a box w × h). */
+function polygon(kind: ShapeKind, w: number, h: number): Point[] | null {
+  const a = w / 2;
+  const b = h / 2;
+  if (kind === "diamond")
+    return [
+      { x: 0, y: -b },
+      { x: a, y: 0 },
+      { x: 0, y: b },
+      { x: -a, y: 0 },
+    ];
+  if (kind === "triangle")
+    return [
+      { x: 0, y: -b },
+      { x: a, y: b },
+      { x: -a, y: b },
+    ];
+  return null;
+}
+
+/** Where a ray from the centre of a `w` × `h` shape, going `d`, leaves its outline: an offset from the centre. */
+export function outlineHit(kind: ShapeKind, w: number, h: number, d: Point): Point {
+  const len = Math.hypot(d.x, d.y);
+  if (len < 1e-9 || w <= 0 || h <= 0) return { x: 0, y: 0 };
+  const dx = d.x / len;
+  const dy = d.y / len;
+  const a = w / 2;
+  const b = h / 2;
+  let t: number;
+  if (kind === "ellipse") t = 1 / Math.hypot(dx / a, dy / b);
+  else {
+    const poly = polygon(kind, w, h);
+    if (poly) {
+      t = Infinity;
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i]!;
+        const q = poly[(i + 1) % poly.length]!;
+        // The ray t·d meets p + s·(q − p) for t > 0 and s in 0–1.
+        const ex = q.x - p.x;
+        const ey = q.y - p.y;
+        const den = dx * ey - dy * ex;
+        if (Math.abs(den) < 1e-12) continue;
+        const tt = (p.x * ey - p.y * ex) / den;
+        const ss = (p.x * dy - p.y * dx) / den;
+        if (tt > 0 && ss >= -1e-9 && ss <= 1 + 1e-9) t = Math.min(t, tt);
+      }
+      if (!Number.isFinite(t)) t = 0;
+    } else t = Math.min(Math.abs(dx) < 1e-12 ? Infinity : a / Math.abs(dx), Math.abs(dy) < 1e-12 ? Infinity : b / Math.abs(dy));
+  }
+  return { x: dx * t, y: dy * t };
+}
+
+/** The centre of a shape on the board. */
+export function centre(s: Shape, all: ById): Point {
+  const b = box(s, all);
+  return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+}
+
+/** The point on a shape's outline the way of board point `toward` from its centre, rotation included. */
+export function outlineToward(s: Shape, all: ById, toward: Point): Point {
+  const b = box(s, all);
+  const c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+  // Into the shape's own frame, out to its outline, and back.
+  const q = local(s, b, toward);
+  const o = outlineHit(s.kind, b.w, b.h, { x: q.x - c.x, y: q.y - c.y });
+  return turned(s, b, { x: c.x + o.x, y: c.y + o.y });
+}
+
+/** A fixed anchor's point, out on the shape's outline (a box's side, an ellipse's curve…). */
+export function portPoint(s: Shape, all: ById, anchor: readonly [number, number]): Point {
+  const b = box(s, all);
+  const o = outlineHit(s.kind, b.w, b.h, { x: (anchor[0] - 0.5) * b.w, y: (anchor[1] - 0.5) * b.h });
+  return turned(s, b, { x: b.x + b.w / 2 + o.x, y: b.y + b.h / 2 + o.y });
+}
+
+const D45 = 0.5 - Math.SQRT1_2 / 2;
+
+/** The points of a shape a connector can be fixed to: its sides' middles, and its corners. */
+export function ports(kind: ShapeKind): [number, number][] {
+  const sides: [number, number][] = [
+    [0.5, 0],
+    [1, 0.5],
+    [0.5, 1],
+    [0, 0.5],
+  ];
+  switch (kind) {
+    case "ellipse":
+      return [...sides, [1 - D45, D45], [1 - D45, 1 - D45], [D45, 1 - D45], [D45, D45]];
+    case "diamond":
+      return [...sides, [0.75, 0.25], [0.75, 0.75], [0.25, 0.75], [0.25, 0.25]];
+    case "triangle":
+      return [
+        [0.5, 0],
+        [0.75, 0.5],
+        [1, 1],
+        [0.5, 1],
+        [0, 1],
+        [0.25, 0.5],
+      ];
+    default:
+      return [...sides, [1, 0], [1, 1], [0, 1], [0, 0]];
+  }
+}
+
+/** Where an end is aimed from: its shape's centre when it floats, else its own point. */
+function aimOf(end: End, all: ById): Point {
   const s = end.shape ? all.get(end.shape) : undefined;
-  if (s && s.kind !== "connector") return anchorPoint(s, all, end.anchor);
+  if (s && connectable(s)) return floats(end.anchor) ? centre(s, all) : portPoint(s, all, end.anchor);
   return { x: end.at[0], y: end.at[1] };
 }
 
-/** Which way a connector leaves a shape from `anchor`: out of the nearest side. */
-function exitOf(anchor: [number, number]): Point {
-  const [u, v] = anchor;
+/**
+ * Where a connector's end is: on its shape's outline, or where it was left. A floating end
+ * meets its shape facing `toward` (the other end), or straight out along `axis` for an elbow.
+ */
+export function endPoint(end: End, all: ById, toward?: Point, axis?: Point): Point {
+  const s = end.shape ? all.get(end.shape) : undefined;
+  if (!s || !connectable(s)) return { x: end.at[0], y: end.at[1] };
+  if (!floats(end.anchor)) return portPoint(s, all, end.anchor);
+  const c = centre(s, all);
+  if (axis) return outlineToward(s, all, { x: c.x + axis.x, y: c.y + axis.y });
+  return toward ? outlineToward(s, all, toward) : c;
+}
+
+/** Which way a connector leaves a shape from `p` on it: out of the nearest side of its box. */
+function exitOf(s: Shape, all: ById, p: Point): Point {
+  const b = box(s, all);
+  const q = local(s, b, p);
+  const u = (q.x - b.x) / (b.w || 1);
+  const v = (q.y - b.y) / (b.h || 1);
   const d = [
     { d: u, p: { x: -1, y: 0 } },
     { d: 1 - u, p: { x: 1, y: 0 } },
@@ -143,10 +272,21 @@ function exitOf(anchor: [number, number]): Point {
 /** A connector's route on the board: straight, or at right angles ("elbow"). */
 export function route(s: Shape, all: ById): Point[] {
   if (!s.from || !s.to) return [];
-  const a = endPoint(s.from, all);
-  const b = endPoint(s.to, all);
-  if (s.style.route !== "elbow") return [a, b];
-  const out = s.from.shape && all.has(s.from.shape) ? exitOf(s.from.anchor) : { x: Math.sign(b.x - a.x) || 1, y: 0 };
+  const aimA = aimOf(s.from, all);
+  const aimB = aimOf(s.to, all);
+  if (s.style.route !== "elbow") return [endPoint(s.from, all, aimB), endPoint(s.to, all, aimA)];
+  // An elbow leaves its first shape along one axis and comes into the other along the same.
+  const fromShape = s.from.shape ? all.get(s.from.shape) : undefined;
+  let out: Point;
+  if (fromShape && connectable(fromShape) && !floats(s.from.anchor)) out = exitOf(fromShape, all, portPoint(fromShape, all, s.from.anchor));
+  else {
+    const dx = aimB.x - aimA.x;
+    const dy = aimB.y - aimA.y;
+    out = Math.abs(dx) >= Math.abs(dy) ? { x: Math.sign(dx) || 1, y: 0 } : { x: 0, y: Math.sign(dy) || 1 };
+  }
+  const back = { x: -out.x, y: -out.y };
+  const a = endPoint(s.from, all, aimB, out);
+  const b = endPoint(s.to, all, aimA, back);
   if (out.x !== 0) {
     const mx = (a.x + b.x) / 2;
     return [a, { x: mx, y: a.y }, { x: mx, y: b.y }, b];

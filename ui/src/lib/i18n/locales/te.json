@@ -1903,5 +1903,7 @@
  "Wraps its cells": "దీని సెల్‌లు వ్రాప్ అవుతాయి",
  "name@example.com": "name@example.com",
  "Select an option or create one": "ఒక ఆప్షన్‌ను ఎంచుకోండి లేదా కొత్తది సృష్టించండి",
- "{name} (agent)": "{name} (ఏజెంట్)"
+ "{name} (agent)": "{name} (ఏజెంట్)",
+ "Add a connected shape": "అనుసంధానిత ఆకారాన్ని జోడించండి",
+ "Added a connected shape": "అనుసంధానిత ఆకారం జోడించబడింది"
 }

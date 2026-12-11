@@ -1965,5 +1965,7 @@
  "Wraps its cells": "Ajusta el texto de sus celdas",
  "name@example.com": "nombre@ejemplo.com",
  "Select an option or create one": "Selecciona una opción o crea una",
- "{name} (agent)": "{name} (agente)"
+ "{name} (agent)": "{name} (agente)",
+ "Add a connected shape": "Añadir una forma conectada",
+ "Added a connected shape": "Se añadió una forma conectada"
 }

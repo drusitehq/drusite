@@ -1903,5 +1903,7 @@
  "Wraps its cells": "इसके सेल रैप होते हैं",
  "name@example.com": "name@example.com",
  "Select an option or create one": "कोई विकल्प चुनें या नया बनाएं",
- "{name} (agent)": "{name} (एजेंट)"
+ "{name} (agent)": "{name} (एजेंट)",
+ "Add a connected shape": "जुड़ा हुआ आकार जोड़ें",
+ "Added a connected shape": "जुड़ा हुआ आकार जोड़ा गया"
 }

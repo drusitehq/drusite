@@ -174,6 +174,86 @@
   }
 }
 
+/* The arrows round a selected shape that add a connected one, as draw.io's. */
+.canvas-quick {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  color: var(--accent);
+  opacity: 0.45;
+  pointer-events: none;
+  transform: rotate(var(--turn));
+  transition: opacity 0.12s;
+}
+
+.canvas-quick svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+
+.canvas-quick.on {
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .canvas-quick {
+    width: 28px;
+    height: 28px;
+    margin: -14px 0 0 -14px;
+    opacity: 0.6;
+  }
+}
+
+/* A shape's connection points, while a connector's end is over it; the one it'll take is lit. */
+.canvas-port {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  box-sizing: border-box;
+  background: var(--bg-elevated);
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.canvas-port.lit {
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+/* The shapes to add beside one, connected. */
+.canvas-picker {
+  position: absolute;
+  z-index: var(--z-sticky);
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 2px;
+  padding: 4px;
+  background: var(--bg-elevated);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  transform: translate(0, -50%);
+}
+
+.canvas-picker[data-dir="left"] {
+  transform: translate(-100%, -50%);
+}
+
+.canvas-picker[data-dir="up"] {
+  transform: translate(-50%, -100%);
+}
+
+.canvas-picker[data-dir="down"] {
+  transform: translate(-50%, 0);
+}
+
 /* ---- The toolbar, zoom and style bar ---- */
 
 .canvas-toolbar,
@@ -426,11 +506,18 @@
     display: none;
   }
 
-  /* The board fills the screen between the top bar and the tab bar, whatever the page area
-     around it does. */
-  .canvas-area {
+  /* The canvas page is the screen between the top bar and the tab bar, whatever the page area
+     around it does, and the board takes what's left under its Add icon row: sized itself, the
+     board ran under the tab bar by that row's height, and the tools with it. */
+  .page.canvas-page {
     flex: none;
     height: calc(100dvh - var(--topbar) - var(--tabbar) - var(--inset-top) - var(--inset-bottom));
+    min-height: 0;
+  }
+
+  .canvas-area {
+    flex: 1;
+    min-height: 0;
     border-top: 0;
   }
 }

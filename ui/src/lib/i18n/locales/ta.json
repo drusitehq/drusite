@@ -1903,5 +1903,7 @@
  "Wraps its cells": "இதன் கலங்கள் மடிகின்றன",
  "name@example.com": "name@example.com",
  "Select an option or create one": "ஒரு விருப்பத்தைத் தேர்ந்தெடுக்கவும் அல்லது புதியதை உருவாக்கவும்",
- "{name} (agent)": "{name} (முகவர்)"
+ "{name} (agent)": "{name} (முகவர்)",
+ "Add a connected shape": "இணைந்த வடிவத்தைச் சேர்",
+ "Added a connected shape": "இணைந்த வடிவம் சேர்க்கப்பட்டது"
 }

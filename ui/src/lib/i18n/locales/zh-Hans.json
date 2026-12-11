@@ -1841,5 +1841,7 @@
  "Wraps its cells": "单元格自动换行",
  "name@example.com": "name@example.com",
  "Select an option or create one": "选择一个选项或新建一个",
- "{name} (agent)": "{name}（代理）"
+ "{name} (agent)": "{name}（代理）",
+ "Add a connected shape": "添加相连的形状",
+ "Added a connected shape": "已添加相连的形状"
 }

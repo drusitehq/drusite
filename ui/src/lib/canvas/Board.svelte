@@ -8,7 +8,7 @@
   import { flushSync, onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
-  import type { PageId, PageInfo, Shape, ShapeId, ShapeKind } from "../../core/types";
+  import type { End, PageId, PageInfo, Shape, ShapeId, ShapeKind } from "../../core/types";
   import { attachmentUrl } from "../../editor/attachments";
   import Icon from "./CanvasIcon.svelte";
   import PageIcon from "../page/PageIcon.svelte";
@@ -23,13 +23,19 @@
     type Point,
     type Rect,
     Grid,
+    FLOAT,
     between,
+    bounds,
     box,
+    centre,
     clampZoom,
+    connectable,
     endPoint,
     fit,
     grow,
     overlaps,
+    portPoint,
+    ports,
     route,
     simplify,
     toScreen,
@@ -98,6 +104,10 @@
   let noteColor = $state<ColorName>(NOTE_DEFAULT);
   let selected = $state<Set<ShapeId>>(new Set());
   let hover = $state<ShapeId | null>(null);
+  /** A shape's connection points, shown while a connector's end is over it; `lit` is where it goes. */
+  let portsOn = $state<{ shape: ShapeId; lit: number } | null>(null);
+  /** The shapes to add, connected: beside a quick arrow, or at the loose end of a connector drawn from one. */
+  let picker = $state<{ at: Point; from: ShapeId; dir: Dir; connector: ShapeId | null; drop: Point | null; hovered: boolean } | null>(null);
   let editing = $state<ShapeId | null>(null);
   let marquee = $state<Rect | null>(null);
   let guides = $state<{ x: number[]; y: number[] } | null>(null);
@@ -252,10 +262,13 @@
     | { kind: "create"; shape: Shape; from: Point }
     | { kind: "ink"; shape: Shape; pts: number[] }
     | { kind: "erase"; gone: Set<ShapeId> }
-    | { kind: "connect"; shape: Shape; end: "from" | "to" };
+    | { kind: "connect"; shape: Shape; end: "from" | "to"; quick?: boolean }
+    | { kind: "quick"; from: ShapeId; dir: Dir; start: Point };
 
   const pointers = new Map<number, { x: number; y: number; type: string }>();
   let drag: Drag | null = null;
+  /** Bumped as each gesture ends, for what's hidden while one's under way (the style bar). */
+  let settled = $state(0);
   let penDown = false;
 
   function local(e: PointerEvent | MouseEvent | WheelEvent): Point {
@@ -297,6 +310,7 @@
     host.setPointerCapture?.(e.pointerId);
     host.focus({ preventScroll: true });
     if (editing) finishEditing();
+    if (picker) closePicker();
     const pinch = pinchState();
     if (pinch) {
       // A second finger: whatever the first started becomes a pan and zoom.
@@ -345,9 +359,8 @@
       const s = make(t, w, [0, 0], topZ(shapes));
       s.style.color = color;
       if (t === "connector") {
-        const target = shapeAt(w, (x) => !x.locked && x.kind !== "connector" && x.kind !== "ink" && x.kind !== "line");
-        s.from = target ? { shape: target.id, anchor: nearestAnchor(target, w), at: [w.x, w.y] } : { shape: null, anchor: [0.5, 0.5], at: [w.x, w.y] };
-        s.to = { shape: null, anchor: [0.5, 0.5], at: [w.x, w.y] };
+        s.from = endAt(w, null).end;
+        s.to = { shape: null, anchor: FLOAT, at: [w.x, w.y] };
         s.text = "";
       } else s.points = [0, 0, 0.5, 0, 0, 0.5];
       drag = { kind: "connect", shape: s, end: "to" };
@@ -377,7 +390,7 @@
 
   function selectDown(e: PointerEvent, p: Point, w: Point) {
     const handle = handleAt(p);
-    if (handle) return startHandle(handle);
+    if (handle) return startHandle(handle, p);
     const hit = shapeAt(w);
     if (hit) {
       const group = groupOf(hit);
@@ -393,6 +406,15 @@
       for (const id of selected) {
         const s = doc.get(id);
         if (s) start.set(id, s);
+      }
+      // A connector dragged by itself lets go of the shapes it was on, from where it's drawn;
+      // one dragged with its shapes stays on them.
+      for (const [id, s] of start) {
+        if (s.kind !== "connector") continue;
+        const pts = route(s, all());
+        const loose = (e: End | null, p: Point | undefined): End | null =>
+          e?.shape && !start.has(e.shape) && p ? { shape: null, anchor: FLOAT, at: [p.x, p.y] } : e;
+        start.set(id, { ...s, from: loose(s.from, pts[0]), to: loose(s.to, pts[pts.length - 1]) });
       }
       drag = { kind: "move", from: w, start, moved: false };
       return;
@@ -417,27 +439,46 @@
     return shapes.filter((x) => x.group === s.group).map((x) => x.id);
   }
 
-  /** The middle of the side of `s` nearest `w`: where a connector meets it. */
-  function nearestAnchor(s: Shape, w: Point): [number, number] {
-    const b = box(s, all());
-    const u = (w.x - b.x) / (b.w || 1);
-    const v = (w.y - b.y) / (b.h || 1);
-    const sides: [number, number][] = [
-      [0, 0.5],
-      [1, 0.5],
-      [0.5, 0],
-      [0.5, 1],
-    ];
-    let best = sides[0]!;
-    let bd = Infinity;
-    for (const a of sides) {
-      const d = Math.hypot((a[0] - u) * b.w, (a[1] - v) * b.h);
-      if (d < bd) {
+  /** The connection point of `s` within reach of `w`, if one is. */
+  function portNear(s: Shape, w: Point): number {
+    const reach = (coarse ? 22 : 12) / camera.zoom;
+    let best = -1;
+    let bd = reach;
+    ports(s.kind).forEach((a, i) => {
+      const p = portPoint(s, all(), a);
+      const d = Math.hypot(p.x - w.x, p.y - w.y);
+      if (d <= bd) {
         bd = d;
-        best = a;
+        best = i;
       }
-    }
+    });
     return best;
+  }
+
+  /** A shape under `w` a connector's end can go on (or near enough to one of its points). */
+  function connectTarget(w: Point, skip: ShapeId | null): Shape | null {
+    const ok = (x: Shape) => !x.locked && connectable(x) && x.id !== skip && x.kind !== "frame";
+    const hit = shapeAt(w, ok);
+    if (hit) return hit;
+    // Just outside a shape, by one of its points.
+    for (let i = shown.length - 1; i >= 0; i--) {
+      const x = shown[i]!;
+      if (ok(x) && portNear(x, w) >= 0) return x;
+    }
+    return null;
+  }
+
+  /**
+   * Where a connector's end dropped at `w` goes: on a point of the shape under it when it's near
+   * one, else floating on that shape (meeting it on the side facing the other end), else loose
+   * where it is. `other` is the shape the other end is on: a loose drop on it again is no end.
+   */
+  function endAt(w: Point, other: ShapeId | null, self: ShapeId | null = null): { end: End; target: Shape | null; port: number } {
+    const target = connectTarget(w, self);
+    const port = target ? portNear(target, w) : -1;
+    if (!target || (target.id === other && port < 0)) return { end: { shape: null, anchor: FLOAT, at: [w.x, w.y] }, target: null, port: -1 };
+    const anchor = port >= 0 ? ports(target.kind)[port]! : FLOAT;
+    return { end: { shape: target.id, anchor, at: [w.x, w.y] }, target, port };
   }
 
   function move(e: PointerEvent) {
@@ -445,7 +486,16 @@
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { ...p, type: e.pointerType });
     const w = toWorld(camera, p);
     if (!drag) {
-      if (e.pointerType === "mouse" && effectiveTool === "select") hover = shapeAt(w)?.id ?? null;
+      if (e.pointerType === "mouse" && effectiveTool === "select") {
+        hover = shapeAt(w)?.id ?? null;
+        hoverQuick(p);
+      }
+      if (e.pointerType !== "touch" && effectiveTool === "connector") {
+        // Where a connector would start: the shape's points, lit when one's in reach.
+        const { target, port } = endAt(w, null);
+        hover = target?.id ?? null;
+        portsOn = target ? { shape: target.id, lit: port } : null;
+      }
       return;
     }
     switch (drag.kind) {
@@ -540,6 +590,20 @@
       case "erase":
         erase(w);
         break;
+      case "quick": {
+        // Dragged off its arrow: a connector from the shape, its loose end under the pointer.
+        if (Math.hypot(p.x - drag.start.x, p.y - drag.start.y) < 6) break;
+        const src = doc.get(drag.from);
+        if (!src) break;
+        closePicker();
+        const c = make("connector", w, [0, 0], topZ(shapes));
+        c.from = { shape: src.id, anchor: FLOAT, at: [w.x, w.y] };
+        c.to = { shape: null, anchor: FLOAT, at: [w.x, w.y] };
+        c.text = "";
+        doc.change([c], [], false);
+        drag = { kind: "connect", shape: c, end: "to", quick: true };
+        break;
+      }
       case "connect": {
         const s = drag.shape;
         if (s.kind === "line") {
@@ -555,10 +619,11 @@
           }
           drag.shape = { ...s, points: pts, size: [Math.abs(pts[3]!), Math.abs(pts[4]!)] };
         } else {
-          const target = shapeAt(w, (x) => !x.locked && x.id !== s.id && x.kind !== "connector" && x.kind !== "ink" && x.kind !== "line");
-          const end = target ? { shape: target.id, anchor: nearestAnchor(target, w), at: [w.x, w.y] as [number, number] } : { shape: null, anchor: [0.5, 0.5] as [number, number], at: [w.x, w.y] as [number, number] };
+          const other = (drag.end === "to" ? s.from : s.to)?.shape ?? null;
+          const { end, target, port } = endAt(w, other, s.id);
           drag.shape = { ...s, [drag.end]: end };
           hover = target?.id ?? null;
+          portsOn = target ? { shape: target.id, lit: port } : null;
         }
         doc.change([drag.shape], [], false);
         break;
@@ -605,6 +670,7 @@
       return;
     }
     drag = null;
+    settled++;
     guides = null;
     marquee = null;
     switch (d.kind) {
@@ -666,8 +732,14 @@
         doc.commit([placeInFrame(stroke, all(), frames)]);
         break;
       }
+      case "quick":
+        // A click on an arrow: a copy of the shape that way, connected.
+        clearTimeout(quickTimer);
+        addConnected(d.from, d.dir, null);
+        break;
       case "connect": {
         hover = null;
+        portsOn = null;
         const s = doc.get(d.shape.id) ?? d.shape;
         const len =
           s.kind === "line" ? Math.hypot(s.points?.[3] ?? 0, s.points?.[4] ?? 0) : Math.hypot((s.to?.at[0] ?? 0) - (s.from?.at[0] ?? 0), (s.to?.at[1] ?? 0) - (s.from?.at[1] ?? 0));
@@ -679,6 +751,11 @@
         doc.end();
         selected = new Set([s.id]);
         tool = "select";
+        if (d.quick && s.kind === "connector" && !s.to?.shape && s.from?.shape) {
+          // Dropped on nothing: pick what goes there.
+          const at = local(e);
+          picker = { at, from: s.from.shape, dir: dirToward(s.from.shape, toWorld(camera, at)), connector: s.id, drop: toWorld(camera, at), hovered: false };
+        }
         break;
       }
       case "pan":
@@ -713,6 +790,8 @@
 
   function wheel(e: WheelEvent) {
     e.preventDefault();
+    // The picker stays by its arrow, so it goes when the board moves under it.
+    if (picker) closePicker();
     const p = local(e);
     if (e.ctrlKey || e.metaKey) {
       // A trackpad's pinch, or ⌘-wheel.
@@ -725,7 +804,7 @@
 
   // ---- Handles (selection box corners, rotation, connector ends) ----
 
-  type Handle = { kind: "corner"; corner: [number, number] } | { kind: "rotate" } | { kind: "end"; end: "from" | "to" };
+  type Handle = { kind: "corner"; corner: [number, number] } | { kind: "rotate" } | { kind: "end"; end: "from" | "to" } | { kind: "quick"; dir: Dir };
 
   const single = $derived.by(() => {
     void doc.version;
@@ -739,7 +818,10 @@
     const s = single;
     if (!s) return [] as { h: Handle; at: Point }[];
     if (s.kind === "connector") {
-      return (["from", "to"] as const).filter((k) => s[k]).map((k) => ({ h: { kind: "end", end: k } as Handle, at: toScreen(camera, endPoint(s[k]!, all())) }));
+      // At the ends as drawn: a floating end is on its shape's outline, not its centre.
+      const pts = route(s, all());
+      const at = { from: pts[0], to: pts[pts.length - 1] };
+      return (["from", "to"] as const).filter((k) => s[k]).map((k) => ({ h: { kind: "end", end: k } as Handle, at: toScreen(camera, at[k] ?? endPoint(s[k]!, all())) }));
     }
     if (s.kind === "line") return [];
     const b = box(s, all());
@@ -758,18 +840,54 @@
         [1, 1],
       ] as [number, number][]
     ).map((k) => ({ h: { kind: "corner", corner: k } as Handle, at: toScreen(camera, rot({ x: b.x + b.w * k[0], y: b.y + b.h * k[1] })) }));
-    if (s.kind !== "frame" && s.kind !== "page") out.push({ h: { kind: "rotate" }, at: toScreen(camera, rot({ x: c.x, y: b.y - 24 / camera.zoom })) });
+    // Rotation is off the top-right corner, out of the way of the arrow above.
+    const off = 18 / camera.zoom;
+    if (s.kind !== "frame" && s.kind !== "page") out.push({ h: { kind: "rotate" }, at: toScreen(camera, rot({ x: b.x + b.w + off, y: b.y - off })) });
+    // Shown while it's typed in too: type, then an arrow for the next, and type in that.
+    if (quickable(s)) {
+      const r = bounds(s, all());
+      const tl = toScreen(camera, { x: r.x, y: r.y });
+      const br = toScreen(camera, { x: r.x + r.w, y: r.y + r.h });
+      const g = coarse ? 30 : 24;
+      const mx = (tl.x + br.x) / 2;
+      const my = (tl.y + br.y) / 2;
+      const at: Record<Dir, Point> = { up: { x: mx, y: tl.y - g }, right: { x: br.x + g, y: my }, down: { x: mx, y: br.y + g }, left: { x: tl.x - g, y: my } };
+      for (const dir of DIRS) out.push({ h: { kind: "quick", dir }, at: at[dir] });
+    }
     return out;
   });
 
+  /** The connection points of the shape a connector's end is over, on screen. */
+  const portDots = $derived.by(() => {
+    void camera;
+    void doc.version;
+    const on = portsOn;
+    const s = on ? doc.get(on.shape) : undefined;
+    if (!on || !s) return [] as { at: Point; lit: boolean }[];
+    return ports(s.kind).map((a, i) => ({ at: toScreen(camera, portPoint(s, all(), a)), lit: i === on.lit }));
+  });
+
   function handleAt(p: Point): Handle | null {
-    const r = coarse ? 18 : 8;
-    for (const { h, at } of handles) if (Math.hypot(p.x - at.x, p.y - at.y) <= r) return h;
+    for (const { h, at } of handles) {
+      const r = h.kind === "quick" ? (coarse ? 20 : 13) : coarse ? 18 : 8;
+      if (Math.hypot(p.x - at.x, p.y - at.y) <= r) return h;
+    }
     return null;
   }
 
-  function startHandle(h: Handle) {
+  function startHandle(h: Handle, p: Point) {
     const s = single!;
+    if (h.kind === "quick") {
+      clearTimeout(quickTimer);
+      drag = { kind: "quick", from: s.id, dir: h.dir, start: p };
+      // A long press is the shapes to pick from, as hovering is with a mouse.
+      quickTimer = setTimeout(() => {
+        if (drag?.kind !== "quick") return;
+        drag = null;
+        openPicker(s.id, h.dir, false);
+      }, 450);
+      return;
+    }
     doc.begin([s.id]);
     if (h.kind === "corner") {
       drag = { kind: "resize", id: s.id, corner: h.corner, start: s, startBox: box(s, all()) };
@@ -780,6 +898,138 @@
     } else {
       drag = { kind: "connect", shape: s, end: h.end };
     }
+  }
+
+  // ---- Adding connected shapes (the arrows round a selected shape) ----
+
+  type Dir = "up" | "right" | "down" | "left";
+  const DIRS: Dir[] = ["up", "right", "down", "left"];
+  const STEP: Record<Dir, Point> = { up: { x: 0, y: -1 }, right: { x: 1, y: 0 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 } };
+  /** The space between a shape and the one added beside it. */
+  const GAP = 80;
+  let quickTimer: ReturnType<typeof setTimeout> | undefined;
+  let quickHover = $state<Dir | null>(null);
+
+  /** Whether a shape gets the arrows that add a connected one. */
+  const quickable = (s: Shape) => connectable(s) && s.kind !== "frame" && !readOnly;
+
+  /** Which way from shape `id` board point `w` is, as one of the four arrows. */
+  function dirToward(id: ShapeId, w: Point): Dir {
+    const s = doc.get(id);
+    const c = s ? centre(s, all()) : w;
+    const dx = w.x - c.x;
+    const dy = w.y - c.y;
+    return Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? "right" : "left") : dy >= 0 ? "down" : "up";
+  }
+
+  /** With a mouse, resting on an arrow shows what it can add. */
+  function hoverQuick(p: Point) {
+    const h = handleAt(p);
+    const dir = h?.kind === "quick" ? h.dir : null;
+    if (picker?.hovered && !dir && picker.connector === null) {
+      // Moved well away from the arrow: the shapes go.
+      if (Math.hypot(p.x - picker.at.x, p.y - picker.at.y) > 90) closePicker();
+    }
+    if (dir === quickHover) return;
+    quickHover = dir;
+    clearTimeout(quickTimer);
+    if (dir && single) {
+      const id = single.id;
+      quickTimer = setTimeout(() => openPicker(id, dir, true), 500);
+    }
+  }
+
+  function openPicker(from: ShapeId, dir: Dir, hovered: boolean) {
+    const h = handles.find((x) => x.h.kind === "quick" && x.h.dir === dir);
+    if (!h) return;
+    const d = STEP[dir];
+    picker = { at: { x: h.at.x + d.x * 22, y: h.at.y + d.y * 22 }, from, dir, connector: null, drop: null, hovered };
+  }
+
+  /** The picker's size as drawn, to keep it on the board. */
+  let pickerW = $state(120);
+  let pickerH = $state(82);
+
+  /** Where the picker goes: off its arrow's point `at` the way `dir` points, kept on the board. */
+  function pickerPlace(at: Point, dir: Dir): Point {
+    const m = 8;
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
+    const x = dir === "left" ? clamp(at.x, pickerW + m, width - m) : dir === "right" ? clamp(at.x, m, width - pickerW - m) : clamp(at.x, pickerW / 2 + m, width - pickerW / 2 - m);
+    const y = dir === "up" ? clamp(at.y, pickerH + m, height - m) : dir === "down" ? clamp(at.y, m, height - pickerH - m) : clamp(at.y, pickerH / 2 + m, height - pickerH / 2 - m);
+    return { x, y };
+  }
+
+  function closePicker() {
+    clearTimeout(quickTimer);
+    picker = null;
+  }
+
+  /** The kinds the picker offers, the shape's own first. */
+  const PICKS: { kind: ShapeKind; icon: IconName | CanvasIconName; label: string }[] = [
+    { kind: "rect", icon: "square", label: t("Rectangle") },
+    { kind: "ellipse", icon: "circle", label: t("Ellipse") },
+    { kind: "diamond", icon: "diamond", label: t("Diamond") },
+    { kind: "triangle", icon: "triangle", label: t("Triangle") },
+    { kind: "note", icon: "sticky-note", label: t("Sticky note") },
+    { kind: "text", icon: "type", label: t("Text") },
+  ];
+
+  /**
+   * Adds a shape beside `fromId` (`dir` of it, or centred on `drop`) and connects the two: a
+   * copy of it, or a new `kind`. A connector already drawn (`connector`) gets the new shape at
+   * its loose end; otherwise a new one joins them. One step of undo.
+   */
+  function addConnected(fromId: ShapeId, dir: Dir, kind: ShapeKind | null, connector: ShapeId | null = null, drop: Point | null = null) {
+    closePicker();
+    const src = doc.get(fromId);
+    if (!src || readOnly) return;
+    const k = kind ?? src.kind;
+    const size: [number, number] = k === src.kind ? [src.size[0], src.size[1]] : (SIZES[k] ?? [160, 100]);
+    const b = box(src, all());
+    const c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    const d = STEP[dir];
+    let at: Point;
+    if (drop) at = { x: drop.x - size[0] / 2, y: drop.y - size[1] / 2 };
+    else {
+      // Beside it, centred on it across; further along while something's already there.
+      const along = d.x !== 0 ? b.w / 2 + GAP + size[0] / 2 : b.h / 2 + GAP + size[1] / 2;
+      const step = d.x !== 0 ? size[0] + GAP / 2 : size[1] + GAP / 2;
+      let mid = { x: c.x + d.x * along, y: c.y + d.y * along };
+      for (let i = 0; i < 12; i++) {
+        const r = { x: mid.x - size[0] / 2, y: mid.y - size[1] / 2, w: size[0], h: size[1] };
+        if (!shown.some((x) => x.id !== src.id && x.kind !== "frame" && x.kind !== "connector" && overlaps(grow(r, 8), bounds(x, all())))) break;
+        mid = { x: mid.x + d.x * step, y: mid.y + d.y * step };
+      }
+      at = { x: mid.x - size[0] / 2, y: mid.y - size[1] / 2 };
+    }
+    let n = make(k, at, size, topZ(shapes));
+    if (k === src.kind) {
+      n.style = { ...src.style };
+      if (k === "page") n.page = null;
+    } else if (k === "note") n.style.color = noteColor;
+    else if (k !== "text") n.style.color = color;
+    if (k === "text") n.at = [at.x, at.y + size[1] / 2 - 16];
+    n = placeInFrame(n, all(), frames);
+    const end: End = { shape: n.id, anchor: FLOAT, at: [at.x + size[0] / 2, at.y + size[1] / 2] };
+    const existing = connector ? doc.get(connector) : undefined;
+    let line: Shape;
+    if (existing) line = { ...existing, to: end };
+    else {
+      line = make("connector", c, [0, 0], topZ(shapes));
+      line.from = { shape: src.id, anchor: FLOAT, at: [c.x, c.y] };
+      line.to = end;
+      line.text = "";
+    }
+    // The new shape under the connector, so the arrowhead shows on its edge.
+    line = { ...line, z: between(n.z, null) };
+    doc.commit([n, line]);
+    selected = new Set([n.id]);
+    tool = "select";
+    // Brought into view when it's gone past the edge (a phone's narrow board, mostly).
+    reveal(n);
+    announce(t("Added a connected shape"));
+    // Ready to type in, where there's a keyboard that won't cover it.
+    if (hasText(n.kind) && !coarse) void edit(n.id);
   }
 
   // ---- Text ----
@@ -807,7 +1057,9 @@
     const next: Shape = { ...s, text: ta.value };
     // Notes and text grow to fit what's typed.
     if (s.kind === "note" || s.kind === "text") {
-      const need = ta.scrollHeight / camera.zoom;
+      // The field may be drawn scaled down (see the template): its own height is that much more.
+      const k = coarse ? Math.min(1, fontSize(s) / 16) : 1;
+      const need = (ta.scrollHeight * k) / camera.zoom;
       const min = s.kind === "note" ? 200 : 32;
       if (need > s.size[1] + 1 || (s.kind === "text" && Math.abs(need - s.size[1]) > 1)) next.size = [s.size[0], Math.max(min, need)];
     }
@@ -919,6 +1171,10 @@
       remove();
       return;
     }
+    if (e.key === "Escape" && picker) {
+      closePicker();
+      return;
+    }
     if (e.key === "Escape") {
       selected = new Set();
       tool = "select";
@@ -939,6 +1195,13 @@
       selected = new Set([next.id]);
       reveal(next);
       announce(describe(next, all(), pageTitle));
+      return;
+    }
+    if (e.altKey && e.key.startsWith("Arrow") && single && quickable(single)) {
+      // Alt and an arrow: a copy of the shape that way, connected, as its arrow does.
+      e.preventDefault();
+      const dir: Record<string, Dir> = { ArrowUp: "up", ArrowRight: "right", ArrowDown: "down", ArrowLeft: "left" };
+      addConnected(single.id, dir[e.key]!, null);
       return;
     }
     if (e.key.startsWith("Arrow") && selected.size && !readOnly) {
@@ -1294,6 +1557,8 @@
 
   function choose(t: Tool) {
     tool = t;
+    portsOn = null;
+    closePicker();
     if (t !== "select" && t !== "hand") selected = new Set();
     if (t === "image") {
       pickAt = null;
@@ -1367,14 +1632,19 @@
   const styleBarAt = $derived.by(() => {
     void camera;
     void doc.version;
-    if (!selected.size || readOnly || drag) return null;
+    void settled;
+    // Not over the shapes being picked to add, nor, on a phone, over the shape being typed in:
+    // the keyboard leaves room for little else.
+    if (!selected.size || readOnly || drag || picker || (phone && editing)) return null;
     const r = boundsOf(selectedShapes(), all());
     if (!r) return null;
     const top = toScreen(camera, { x: r.x + r.w / 2, y: r.y });
     const bottom = toScreen(camera, { x: r.x + r.w / 2, y: r.y + r.h });
     const x = Math.min(Math.max(top.x, 180), width - 180);
     // Above the selection when there's room under the zoom controls, below it otherwise.
-    return top.y - 12 > 140 ? { x, y: top.y - 12, above: true } : { x, y: Math.min(bottom.y + 12, height - 140), above: false };
+    // Clear of the arrows that add a connected shape, when they're there.
+    const gap = single && quickable(single) ? 44 : 12;
+    return top.y - gap > 140 ? { x, y: top.y - gap, above: true } : { x, y: Math.min(bottom.y + gap, height - 140), above: false };
   });
   const selKinds = $derived.by(() => {
     void doc.version;
@@ -1385,7 +1655,7 @@
   const anyLine = $derived([...selKinds].some((k) => k === "connector" || k === "line" || k === "ink" || anyGeom));
   const anyConnector = $derived(selKinds.has("connector") || selKinds.has("line"));
   const cursor = $derived(
-    effectiveTool === "hand" ? ((drag as Drag | null)?.kind === "pan" ? "grabbing" : "grab") : effectiveTool === "select" ? (hover ? "move" : "default") : "crosshair",
+    effectiveTool === "hand" ? ((drag as Drag | null)?.kind === "pan" ? "grabbing" : "grab") : effectiveTool === "select" ? (quickHover ? "pointer" : hover ? "move" : "default") : "crosshair",
   );
   const zoomLabel = $derived((Math.round(camera.zoom * 100) / 100).toLocaleString(locale(), { style: "percent" }));
 </script>
@@ -1404,7 +1674,11 @@
   onpointermove={move}
   onpointerup={up}
   onpointercancel={up}
-  onpointerleave={(e) => e.pointerType === "mouse" && !drag && (hover = null)}
+  onpointerleave={(e) => {
+    if (e.pointerType !== "mouse" || drag) return;
+    hover = null;
+    portsOn = null;
+  }}
   ondblclick={dblclick}
   onwheel={wheel}
   onkeydown={key}
@@ -1467,16 +1741,21 @@
     {#if editing && doc.get(editing)}
       {@const s = doc.get(editing)!}
       {@const b = textBox(s)}
+      <!-- On a touch screen the field's text is 16px at least, scaled down to the shape's size:
+           iOS zooms the whole app into a field with smaller text, and stays zoomed. -->
+      {@const k = coarse ? Math.min(1, fontSize(s) / 16) : 1}
+      {@const turn = s.rot && s.kind !== "connector" ? `translate(${b.w / 2}px, ${b.h / 2}px) rotate(${s.rot}rad) translate(${-b.w / 2}px, ${-b.h / 2}px)` : ""}
       <textarea
         bind:this={editor}
         class="canvas-editor kind-{s.kind}"
         style:left="{b.x}px"
         style:top="{b.y}px"
-        style:width="{b.w}px"
-        style:height={s.kind === "text" ? "auto" : `${b.h}px`}
-        style:font-size="{fontSize(s)}px"
+        style:width="{b.w / k}px"
+        style:height={s.kind === "text" ? "auto" : `${b.h / k}px`}
+        style:font-size="{fontSize(s) / k}px"
         style:background={s.kind === "note" && paint ? noteFill(s, paint) : undefined}
-        style:transform={s.rot && s.kind !== "connector" ? `rotate(${s.rot}rad)` : undefined}
+        style:transform-origin="0 0"
+        style:transform={turn || k !== 1 ? `${turn} scale(${k})` : undefined}
         value={s.text ?? ""}
         aria-label={t("Text")}
         oninput={typed}
@@ -1488,7 +1767,24 @@
   </div>
 
   {#each handles as { h, at }, i (i)}
-    <div class="canvas-handle" class:rotate={h.kind === "rotate"} class:end={h.kind === "end"} style:left="{at.x}px" style:top="{at.y}px" aria-hidden="true"></div>
+    {#if h.kind === "quick"}
+      <div
+        class="canvas-quick"
+        class:on={quickHover === h.dir || (picker?.dir === h.dir && picker.connector === null)}
+        data-dir={h.dir}
+        style:left="{at.x}px"
+        style:top="{at.y}px"
+        style:--turn="{DIRS.indexOf(h.dir) * 90 - 90}deg"
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 16 16"><path d="M1.5 6h7.5V2.2L15 8l-6 5.8V10H1.5z" /></svg>
+      </div>
+    {:else}
+      <div class="canvas-handle" class:rotate={h.kind === "rotate"} class:end={h.kind === "end"} style:left="{at.x}px" style:top="{at.y}px" aria-hidden="true"></div>
+    {/if}
+  {/each}
+  {#each portDots as d, i (i)}
+    <div class="canvas-port" class:lit={d.lit} style:left="{d.at.x}px" style:top="{d.at.y}px" aria-hidden="true"></div>
   {/each}
 
   <!-- For screen readers: the board as a list, in reading order. -->
@@ -1531,6 +1827,38 @@
   <button type="button" class="canvas-tool" aria-label={t("Zoom in")} onclick={() => zoomBy(1.25)}><Icon name="zoom-in" /></button>
   <button type="button" class="canvas-tool" aria-label={t("Canvas options")} onclick={(e) => (menuAt = e.currentTarget)}><Icon name="ellipsis" /></button>
 </div>
+
+{#if picker}
+  {@const p = picker}
+  {@const src = doc.get(p.from)}
+  {@const own = PICKS.find((x) => x.kind === src?.kind)}
+  {@const place = pickerPlace(p.at, p.dir)}
+  <div
+    class="canvas-picker"
+    data-dir={p.dir}
+    role="menu"
+    tabindex="-1"
+    aria-label={t("Add a connected shape")}
+    style:left="{place.x}px"
+    style:top="{place.y}px"
+    bind:clientWidth={pickerW}
+    bind:clientHeight={pickerH}
+    onpointerdown={(e) => e.stopPropagation()}
+    onkeydown={(e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closePicker();
+        host.focus({ preventScroll: true });
+      }
+    }}
+  >
+    {#each own ? [own, ...PICKS.filter((x) => x !== own)] : PICKS as pick (pick.kind)}
+      <button type="button" role="menuitem" class="canvas-tool" aria-label={pick.label} title={pick.label} onclick={() => addConnected(p.from, p.dir, pick.kind, p.connector, p.drop)}>
+        <Icon name={pick.icon} size={18} />
+      </button>
+    {/each}
+  </div>
+{/if}
 
 {#if styleBarAt}
   <div class="canvas-style" class:above={styleBarAt.above} role="toolbar" aria-label={t("Style")} style:left="{styleBarAt.x}px" style:top="{styleBarAt.y}px" class:phone>

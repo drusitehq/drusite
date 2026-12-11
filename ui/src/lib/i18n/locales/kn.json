@@ -1903,5 +1903,7 @@
  "Wraps its cells": "ಇದರ ಸೆಲ್‌ಗಳು ವ್ರ್ಯಾಪ್ ಆಗುತ್ತವೆ",
  "name@example.com": "name@example.com",
  "Select an option or create one": "ಆಯ್ಕೆಯನ್ನು ಆರಿಸಿ ಅಥವಾ ಹೊಸದನ್ನು ರಚಿಸಿ",
- "{name} (agent)": "{name} (ಏಜೆಂಟ್)"
+ "{name} (agent)": "{name} (ಏಜೆಂಟ್)",
+ "Add a connected shape": "ಸಂಪರ್ಕಿತ ಆಕಾರವನ್ನು ಸೇರಿಸಿ",
+ "Added a connected shape": "ಸಂಪರ್ಕಿತ ಆಕಾರವನ್ನು ಸೇರಿಸಲಾಗಿದೆ"
 }

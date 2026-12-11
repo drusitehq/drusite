@@ -1903,5 +1903,7 @@
  "Wraps its cells": "તેના સેલ રૅપ થાય છે",
  "name@example.com": "name@example.com",
  "Select an option or create one": "વિકલ્પ પસંદ કરો અથવા નવો બનાવો",
- "{name} (agent)": "{name} (એજન્ટ)"
+ "{name} (agent)": "{name} (એજન્ટ)",
+ "Add a connected shape": "જોડાયેલ આકાર ઉમેરો",
+ "Added a connected shape": "જોડાયેલ આકાર ઉમેર્યો"
 }
