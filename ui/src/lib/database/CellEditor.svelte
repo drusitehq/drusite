@@ -233,6 +233,10 @@
   const backwards = $derived(endsBeforeStart(form));
   const uid = `date-${shortId()}`;
 
+  /** A touch screen: the start field isn't focused when the editor opens, or the phone's own
+   *  date wheel would open over the calendar. */
+  const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+
   // The calendar under the fields, as Notion's: a month, a click picks a day.
   const today = todayIso();
   // svelte-ignore state_referenced_locally
@@ -434,11 +438,11 @@
       {/if}
     </div>
   {:else if kind.type === "date"}
-    <div class="date-form">
+    <div class="date-form" tabindex="-1" data-autofocus={coarse ? true : undefined}>
       <!-- One grid, so the end's date and time line up under the start's. -->
       <div class="date-fields" class:timed={form.withTime}>
         <span class="date-label" aria-hidden="true">{t("Start")}</span>
-        <input class="input" type="date" aria-label={t("Start date")} value={form.startDay} oninput={(e) => (form = moveStart(form, { startDay: e.currentTarget.value }))} />
+        <input class="input" type="date" data-autofocus={coarse ? undefined : true} aria-label={t("Start date")} value={form.startDay} oninput={(e) => (form = moveStart(form, { startDay: e.currentTarget.value }))} />
         {#if form.withTime}
           <input class="input" type="time" aria-label={t("Start time")} value={form.startTime} oninput={(e) => (form = moveStart(form, { startTime: e.currentTarget.value }))} />
         {/if}

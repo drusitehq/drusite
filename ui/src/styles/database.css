@@ -1542,6 +1542,34 @@ tr:hover .open-row,
   font-family: inherit;
 }
 
+/* iOS gives a date or time field a width of its own, wider than a phone's column: it keeps to
+   its column, its value on the left as the other fields'. */
+.date-fields .input[type="date"],
+.date-fields .input[type="time"] {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+  text-align: left;
+}
+
+.date-fields .input::-webkit-date-and-time-value {
+  text-align: left;
+}
+
+/* Without its own look, iOS puts the value at the field's top: in the middle, as the others'. */
+.date-fields .input[type="date"],
+.date-fields .input[type="time"] {
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: var(--control);
+}
+
+.date-form:focus {
+  outline: none;
+}
+
 .date-fields .input[aria-invalid="true"] {
   box-shadow: inset 0 0 0 1px var(--danger);
 }
@@ -2079,6 +2107,11 @@ button.prop-form-icon[aria-expanded="true"] {
   .date-fields .input {
     height: var(--row-touch);
     font-size: var(--text-base);
+  }
+
+  .date-fields .input[type="date"],
+  .date-fields .input[type="time"] {
+    line-height: var(--row-touch);
   }
 
   .date-switch {
