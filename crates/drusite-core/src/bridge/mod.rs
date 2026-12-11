@@ -58,6 +58,15 @@ pub struct Report {
     pub waiting: usize,
 }
 
+/// What became of one changed file.
+enum Read {
+    /// It came into its page, or made one (`created`).
+    In { page: PageId, created: bool },
+    /// It waits, as it is, because of a lock (`why`): it changes its page, or adds a page inside
+    /// one, that's locked. `page` is its page, if it has one, which keeps it.
+    Locked { page: Option<PageId>, why: String },
+}
+
 fn err(e: impl std::fmt::Display) -> ApiError {
     ApiError::new(ErrorCode::Storage, e.to_string())
 }
@@ -518,7 +527,15 @@ impl Core {
             }
             let text = String::from_utf8_lossy(&bytes).into_owned();
             match self.bridge_read(&root, path, &text, record, &records, &seen, &on_disk) {
-                Ok((id, created)) => {
+                // Not remembered as read, so the file isn't written over, and it comes in on
+                // the first round after the page is unlocked.
+                Ok(Read::Locked { page, why }) => {
+                    if let Some(id) = page {
+                        seen.insert(id);
+                    }
+                    report.problems.push(format!("{path}: {why}"));
+                }
+                Ok(Read::In { page: id, created }) => {
                     seen.insert(id);
                     // Remembered at once, so this file is this page's from now on; the empty
                     // facts make the next write put the page's IDs and frontmatter in it.
@@ -557,6 +574,15 @@ impl Core {
                 continue;
             }
             self.store.delete_bridge_file(&r.page)?;
+            // A locked page stays, and its file is written again below.
+            if self.workspace.locked(id).unwrap_or(false) {
+                report.problems.push(format!(
+                    "{}: \"{}\" is locked, so its file is put back",
+                    r.path,
+                    self.workspace.title(id).unwrap_or_default()
+                ));
+                continue;
+            }
             if self.workspace.is_trashed(id).is_ok_and(|t| !t) {
                 self.workspace.trash_page(id, crate::trash::now_ms())?;
                 workspace_changed = true;
@@ -572,8 +598,7 @@ impl Core {
         Ok(report)
     }
 
-    /// Brings one changed file into its page, or makes a page for it. Returns the page, and
-    /// whether it is new.
+    /// Brings one changed file into its page, or makes a page for it, unless a lock keeps it out.
     #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     fn bridge_read(
         &mut self,
@@ -584,7 +609,7 @@ impl Core {
         records: &HashMap<String, BridgeFile>,
         seen: &HashSet<PageId>,
         on_disk: &HashSet<&str>,
-    ) -> Result<(PageId, bool), ApiError> {
+    ) -> Result<Read, ApiError> {
         let nodes = self.workspace.pages()?;
         let paths = layout(&nodes);
         let titles: HashMap<PageId, String> =
@@ -627,6 +652,9 @@ impl Core {
 
         let Some(id) = page else {
             // A new file: a new page where its folder says.
+            if let Some(why) = self.bridge_locked_dir(&dir)? {
+                return Ok(Read::Locked { page: None, why });
+            }
             let parent = self.bridge_parent(&dir)?;
             let title = md.front.title.clone().unwrap_or(stem);
             // A canvas's shapes can't come from Markdown: a copied canvas file is a page of its
@@ -654,8 +682,33 @@ impl Core {
                 let _ = self.workspace.set_template(page.id(), true);
             }
             self.changed(*page.id().as_uuid());
-            return Ok((page.id(), true));
+            return Ok(Read::In {
+                page: page.id(),
+                created: true,
+            });
         };
+
+        // A locked page takes nothing from its file: not its text, title, properties or place.
+        // Nor does a page move inside a locked one.
+        if self.workspace.locked(id)? {
+            let why = format!(
+                "\"{}\" is locked; unlock it in Drusite to bring this file's changes in",
+                self.workspace.title(id)?
+            );
+            return Ok(Read::Locked {
+                page: Some(id),
+                why,
+            });
+        }
+        let own_path = records.get(&id.to_string()).map(|r| r.path.as_str());
+        if own_path != Some(path)
+            && let Some(why) = self.bridge_locked_dir(&dir)?
+        {
+            return Ok(Read::Locked {
+                page: Some(id),
+                why,
+            });
+        }
 
         if self.workspace.is_trashed(id)? {
             // A file brought back for a page in the trash brings the page back too.
@@ -739,7 +792,10 @@ impl Core {
         // The text. A canvas's file is its text to read, never written back: where a note sits
         // can't be said in Markdown, and a merge that guessed would move things.
         if self.workspace.kind(id)? == PageKind::Canvas {
-            return Ok((id, false));
+            return Ok(Read::In {
+                page: id,
+                created: false,
+            });
         }
         let base = match own.map(|r| VersionVector::decode(&r.version)) {
             Some(Ok(v)) => Some(v),
@@ -747,7 +803,46 @@ impl Core {
         };
         let wanted = wanted_of(&md);
         self.bridge_merge(id, base, &wanted)?;
-        Ok((id, false))
+        Ok(Read::In {
+            page: id,
+            created: false,
+        })
+    }
+
+    /// Why a page can't be added in a folder (relative to the bridge's), if it can't: the page
+    /// it would go inside, the deepest the folder already stands for, is locked. A locked
+    /// database still takes new rows, as in the app.
+    fn bridge_locked_dir(&self, dir: &str) -> Result<Option<String>, ApiError> {
+        if dir.is_empty() {
+            return Ok(None);
+        }
+        let nodes = self.workspace.pages()?;
+        let paths = layout(&nodes);
+        let mut inside = None;
+        let mut at = String::new();
+        for part in dir.split('/') {
+            if !at.is_empty() {
+                at.push('/');
+            }
+            at.push_str(part);
+            match paths
+                .iter()
+                .find(|(_, p)| children_dir(p).eq_ignore_ascii_case(&at))
+            {
+                Some((id, _)) => inside = Some(*id),
+                None => break,
+            }
+        }
+        let Some(node) = inside.and_then(|id| nodes.into_iter().find(|n| n.id == id)) else {
+            return Ok(None);
+        };
+        if node.kind == PageKind::Database || !self.workspace.locked(node.id)? {
+            return Ok(None);
+        }
+        Ok(Some(format!(
+            "\"{}\" is locked; unlock it in Drusite to bring this file in",
+            node.title
+        )))
     }
 
     /// The page a folder (relative to the bridge's) stands for, making pages for folders that

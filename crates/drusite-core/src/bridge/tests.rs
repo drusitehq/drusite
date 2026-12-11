@@ -742,3 +742,149 @@ fn a_template_says_so_in_its_frontmatter_both_ways() {
     let monthly = pages.iter().find(|p| p.title == "Monthly").unwrap();
     assert!(monthly.template);
 }
+
+impl Fixture {
+    fn lock(&mut self, page: PageId, locked: bool) {
+        self.core
+            .handle(Command::SetPageLocked { page, locked })
+            .unwrap();
+    }
+
+    /// A round whose problems are expected.
+    fn sync_with_problems(&mut self) -> super::Report {
+        self.core.bridge_sync().unwrap()
+    }
+}
+
+/// A locked page can't be edited, from its file either, as in the app and for agents. The
+/// file's edit isn't lost: the file stays as it is, each round says why it didn't come in, and
+/// it comes in once the page is unlocked.
+#[test]
+fn a_locked_pages_file_waits_until_its_unlocked() {
+    let mut f = fixture();
+    let page = f.page(None, "Recipe", "Two cups of flour");
+    let root = f.root().to_path_buf();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    f.lock(page, true);
+    f.sync();
+
+    let edited = f
+        .read("Recipe.md")
+        .replace("Two cups of flour", "Three cups of flour");
+    f.write("Recipe.md", &edited);
+    for _ in 0..2 {
+        let report = f.sync_with_problems();
+        assert_eq!(report.merged, 0);
+        assert_eq!(report.trashed, 0);
+        assert_eq!(report.written, 0);
+        assert_eq!(
+            report.problems,
+            [
+                "Recipe.md: \"Recipe\" is locked; unlock it in Drusite to bring this file's changes in"
+            ]
+        );
+        assert_eq!(f.texts(page), ["Two cups of flour"]);
+        assert_eq!(f.read("Recipe.md"), edited, "the file keeps its edit");
+    }
+
+    // Renamed or moved in the folder: the same.
+    std::fs::create_dir_all(root.join("Kitchen")).unwrap();
+    std::fs::rename(root.join("Recipe.md"), root.join("Kitchen/Bread.md")).unwrap();
+    let report = f.sync_with_problems();
+    assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
+    assert!(f.titles().contains(&("Recipe".into(), None)));
+    std::fs::rename(root.join("Kitchen/Bread.md"), root.join("Recipe.md")).unwrap();
+    std::fs::remove_dir(root.join("Kitchen")).unwrap();
+
+    f.lock(page, false);
+    assert_eq!(f.sync().merged, 1);
+    assert_eq!(f.texts(page), ["Three cups of flour"]);
+    assert_eq!(f.sync(), super::Report::default());
+}
+
+/// Deleting a locked page's file doesn't move the page to the trash: the file is put back.
+#[test]
+fn deleting_a_locked_pages_file_puts_it_back() {
+    let mut f = fixture();
+    let page = f.page(None, "Keep", "Don't lose this");
+    let root = f.root().to_path_buf();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    f.lock(page, true);
+    f.sync();
+
+    std::fs::remove_file(root.join("Keep.md")).unwrap();
+    let report = f.sync_with_problems();
+    assert_eq!(report.trashed, 0);
+    assert_eq!(report.written, 1);
+    assert_eq!(
+        report.problems,
+        ["Keep.md: \"Keep\" is locked, so its file is put back"]
+    );
+    assert!(f.read("Keep.md").contains("Don't lose this"));
+    let Response::Trash { pages } = f.core.handle(Command::Trash).unwrap() else {
+        panic!()
+    };
+    assert!(pages.is_empty());
+    assert_eq!(f.sync(), super::Report::default());
+}
+
+/// No page can be added inside a locked page from the folder, but a locked database still takes
+/// new rows: its lock keeps its properties and views, not its data.
+#[test]
+fn a_new_file_inside_a_locked_page_waits_but_a_locked_database_takes_rows() {
+    let mut f = fixture();
+    let projects = f.page(None, "Projects", "");
+    let Response::DatabaseCreated { page: db, .. } = f
+        .core
+        .handle(Command::CreateDatabase {
+            parent: None,
+            title: "Tasks".into(),
+            inline: false,
+            template: crate::database::Template::Tasks,
+            placed: false,
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    let root = f.root().to_path_buf();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    f.lock(projects, true);
+    f.lock(db.id, true);
+    f.sync();
+
+    f.write("Projects/Garden.md", "Tomatoes by the wall.\n");
+    f.write("Projects/Sheds/Tools.md", "A spade.\n");
+    f.write("Tasks/Water the seedlings.md", "Every morning.\n");
+    let report = f.sync_with_problems();
+    assert_eq!(report.created, 1, "the row");
+    let mut problems = report.problems.clone();
+    problems.sort();
+    assert_eq!(
+        problems,
+        [
+            "Projects/Garden.md: \"Projects\" is locked; unlock it in Drusite to bring this file in",
+            "Projects/Sheds/Tools.md: \"Projects\" is locked; unlock it in Drusite to bring this file in",
+        ]
+    );
+    let titles = f.titles();
+    assert!(titles.contains(&("Water the seedlings".into(), Some("Tasks".into()))));
+    assert!(
+        !titles
+            .iter()
+            .any(|(t, _)| t == "Garden" || t == "Sheds" || t == "Tools")
+    );
+    assert!(root.join("Projects/Garden.md").exists());
+
+    f.lock(projects, false);
+    assert_eq!(
+        f.sync().created,
+        2,
+        "Garden and Tools (and a page for Sheds, their folder)"
+    );
+    assert!(
+        f.titles()
+            .contains(&("Garden".into(), Some("Projects".into())))
+    );
+    assert!(f.titles().contains(&("Tools".into(), Some("Sheds".into()))));
+}
