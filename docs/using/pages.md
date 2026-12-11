@@ -302,8 +302,8 @@ button shows by its title in the top bar. That button, or the menu's switch, unl
   and change, as in Notion; each row has its own **Lock page**.
 - **A locked canvas** can be looked around but not drawn on.
 - It's a guard, not a permission: anyone who can edit the page can unlock it. The lock syncs with
-  the page, and [agents](agents.md) leave a locked page alone. Restoring an old version doesn't
-  lock or unlock a page.
+  the page, and [agents](agents.md) and the [Markdown folder](markdown-folder.md) leave a locked
+  page alone. Restoring an old version doesn't lock or unlock a page.
 
 ## Templates
 

@@ -15,8 +15,8 @@ the same version.
 | To run | Use the tag |
 |---|---|
 | Every 1.x release as you restart or pull | `1` |
-| Every 1.8.x patch | `1.8` |
-| Exactly one version, upgraded when you choose | `1.8.0` (or pin a digest) |
+| Every patch of 1.8 | `1.8` |
+| Exactly one version, upgraded when you choose | `1.8.1` (or pin a digest) |
 | A pre-release | its own version, such as `1.9.0-beta.1` |
 
 `latest` follows the newest release across major versions; prefer `1`.

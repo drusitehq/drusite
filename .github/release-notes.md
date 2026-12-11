@@ -1,3 +1,20 @@
+## 1.8.1
+
+**A locked page stays locked in the Markdown folder too.**
+
+- **Fixed: the Markdown folder could change a locked page.** Editing, renaming, moving or deleting
+  a locked page's file changed the page, and new files made pages inside it, though the app and
+  agents couldn't. Now a locked page takes nothing from its file: the file stays as you left it,
+  Settings → Markdown folder says why, and the change comes in once you unlock the page. A deleted
+  file is put back. A locked database still takes new rows.
+- **Fixed: the wrong button named for agent tokens.** The server's message to an agent without an
+  encrypted workspace's key, and the account page, said Settings → Agents → **Make a token**; the
+  app's button is **Create token**.
+
+**Upgrading:** update every computer that keeps a Markdown folder. The server only changes the
+wording of those messages (`ghcr.io/drusitehq/drusite-server:1.8.1`, or `1.8`, `1` or `latest`),
+so update it when it suits you.
+
 ## 1.8.0
 
 **Lock a page, choose what opens in the sidebar, Drusite in 18 languages, your own time zone, end

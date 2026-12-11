@@ -14,7 +14,7 @@ the web app's cookie.
 | Path | |
 |---|---|
 | `GET /healthz`, `GET /readyz` | [Health checks](../self-hosting/observability.md#health-checks) |
-| `GET /api/v1/version` | `{"version": "1.8.0", "protocol": 2}`; stable |
+| `GET /api/v1/version` | `{"version": "1.8.1", "protocol": 2}`; stable |
 | `GET /api/v1/auth/methods` | The sign-in methods that are on |
 | `/p/<token>` | A [published page](../self-hosting/publish.md), when published pages have no host of their own |
 | `/robots.txt` | For crawlers |
