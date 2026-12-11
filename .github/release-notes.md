@@ -1,3 +1,39 @@
+## 1.8.2
+
+**Database values that are easy to read and edit, columns you can resize, and connecting shapes
+on a canvas as in draw.io.**
+
+- **Editing a value opens over its cell,** wherever the table is scrolled, and shows all of what's
+  typed as it grows. Escape, Tab or a click elsewhere keeps the change. Select, multi-select and
+  status open a list you can search, with the chosen ones as chips (× or Backspace removes one),
+  arrow keys and Enter; a status's options are grouped under To-do, In progress and Complete.
+  Dates pick a day or a range on a calendar; files upload from the cell; relations list what's
+  linked first; worked-out values (formulas, rollups) open to be read in full.
+- **Resize columns** by dragging their edge, in databases and in a page's tables; each keeps its
+  width. Long values end in "…" at the column's edge, or wrap with **Wrap content** in a column's
+  menu. Links, emails and phone numbers in a cell open, with **Copy** and **Edit** beside them.
+- **Every property looks right:** chips keep their size, numbers line up on the right, people show
+  their names with **+N**, files are links, and the board, list and gallery keep long text to a
+  few lines. On phones every view's tab shows.
+- **Created by and Last edited by** are people, with the member's name, and show when an agent made
+  the change, with an agent's mark. Agents are only there, never in the list of people to pick.
+- **Agents read pictures and files** on the pages they can see (`read_file`), without anyone
+  sharing their screen.
+- **Connecting shapes on a canvas.** A connector dropped on a shape meets it on the side facing the
+  other end, and follows as either moves. While you aim, a shape's connection points show on its
+  outline, the one in reach lit; an end dropped there stays there. Drag an end's handle to move
+  it, or the line to move the connector.
+- **The arrows round a selected shape** add the next one: click for a connected copy that way,
+  rest on one (or hold it on a touch screen) to pick another shape, drag one to another shape to
+  connect them, or to empty space to put a shape there. Alt and an arrow key does it too.
+- **Fixed on phones:** the canvas's tools were under the tab bar on iPhone; typing a shape's label
+  zoomed the whole app in on iOS; the iPhone's own date wheel covered the date editor's calendar.
+
+**Upgrading:** update the server (`ghcr.io/drusitehq/drusite-server:1.8.2`, or `1.8`, `1` or
+`latest`) for agents to read files and be named in Last edited by, and for published canvases to
+draw connectors as the app does. Then every device: apps before 1.8.2 draw the new connectors to
+the middle of their shapes, and don't show a column's width.
+
 ## 1.8.1
 
 **A locked page stays locked in the Markdown folder too.**

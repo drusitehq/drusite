@@ -44,9 +44,12 @@ Other details:
 
 The release also has `latest.json`, which the desktop updater reads, and `SHA256SUMS`.
 
-Its notes are `.github/release-notes.md`, followed by the pull requests GitHub lists since the
-last release. Change the top of that file in each release pull request to say what the release
-brings, and anything people must do to upgrade.
+Its notes are its own section of `.github/release-notes.md` (`## 1.2.3` down to the next
+release's heading, as `.github/scripts/release-notes.sh` reads it), followed by the pull requests
+GitHub lists since the last release. Add the new release's section at the top of that file in each
+release pull request, saying what it brings and anything people must do to upgrade; earlier
+sections stay there, but don't go into the release. A release without its section stops before
+anything is built.
 
 **Upgrading across 1.0.** The server goes first, then the apps: encrypted workspaces need a 1.0
 server and 1.0 apps. Standard workspaces keep working with older apps, on sync protocol 1, until a
