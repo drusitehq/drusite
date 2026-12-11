@@ -1905,5 +1905,6 @@
  "Select an option or create one": "ஒரு விருப்பத்தைத் தேர்ந்தெடுக்கவும் அல்லது புதியதை உருவாக்கவும்",
  "{name} (agent)": "{name} (முகவர்)",
  "Add a connected shape": "இணைந்த வடிவத்தைச் சேர்",
- "Added a connected shape": "இணைந்த வடிவம் சேர்க்கப்பட்டது"
+ "Added a connected shape": "இணைந்த வடிவம் சேர்க்கப்பட்டது",
+ "Copy to clipboard": "கிளிப்போர்டுக்கு நகலெடு"
 }

@@ -426,6 +426,10 @@ button.chip {
 .database {
   margin: var(--space-4) 0 var(--space-6);
   font-size: var(--text-md);
+  /* In a page, the editor's pre-wrap would come down into the views, and every space and line
+     break between a cell's parts would be drawn: rows and headers twice as tall as the same
+     database's on its own page. What keeps its line breaks (a text value, its editor) says so. */
+  white-space: normal;
 }
 
 .page.database-page {

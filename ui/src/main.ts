@@ -12,6 +12,7 @@ import { watchSystemInsets } from "./core/insets";
 import { early } from "./lib/i18n/i18n";
 import { loadLanguage } from "./lib/i18n/load";
 import { watchTimeZone } from "./core/time";
+import { hintEverywhere } from "./lib/ui/hint";
 
 // Before the first paint, so a dark-mode user never sees a white flash, and text starts in the
 // fonts this device last knew the account to have.
@@ -22,6 +23,8 @@ applyFonts();
 watchSystemInsets();
 // Times follow the device's zone as it moves, unless one was chosen (core/time).
 watchTimeZone();
+// Every button that's only an icon says what it does under the pointer, as in Notion.
+hintEverywhere();
 
 /**
  * The transport for wherever the UI is running: Tauri's IPC in the app; in a browser, the core as

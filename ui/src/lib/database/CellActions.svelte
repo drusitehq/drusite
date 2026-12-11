@@ -5,9 +5,12 @@
   it rather than editing it.
 -->
 <script lang="ts">
+  import { tick } from "svelte";
+
   import type { Cell, PropertyDef } from "../../core/types";
   import { t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
+  import { showHint, tip } from "../ui/hint";
 
   let {
     prop,
@@ -37,9 +40,13 @@
 
   async function copy(e: MouseEvent) {
     e.stopPropagation();
+    const button = e.currentTarget as HTMLElement;
     try {
       await navigator.clipboard.writeText(copyable);
       copied = true;
+      // Its hint says so at once, as Notion's does.
+      await tick();
+      showHint(button);
       clearTimeout(timer);
       timer = setTimeout(() => (copied = false), 1500);
     } catch {
@@ -54,7 +61,7 @@
       <button
         class="icon-btn cell-action"
         aria-label={t("Edit {name}", { name: prop.name })}
-        title={t("Edit")}
+        use:tip={t("Edit")}
         onclick={(e) => {
           e.stopPropagation();
           onedit(e.currentTarget as HTMLElement);
@@ -62,7 +69,7 @@
       >
     {/if}
     {#if copyable}
-      <button class="icon-btn cell-action" aria-label={copied ? t("Copied") : t("Copy {name}", { name: prop.name })} title={copied ? t("Copied") : t("Copy")} onclick={copy}
+      <button class="icon-btn cell-action" aria-label={copied ? t("Copied") : t("Copy {name}", { name: prop.name })} use:tip={copied ? t("Copied") : t("Copy to clipboard")} onclick={copy}
         ><Icon name={copied ? "check" : "copy"} size={14} /></button
       >
     {/if}

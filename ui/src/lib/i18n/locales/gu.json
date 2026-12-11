@@ -1905,5 +1905,6 @@
  "Select an option or create one": "વિકલ્પ પસંદ કરો અથવા નવો બનાવો",
  "{name} (agent)": "{name} (એજન્ટ)",
  "Add a connected shape": "જોડાયેલ આકાર ઉમેરો",
- "Added a connected shape": "જોડાયેલ આકાર ઉમેર્યો"
+ "Added a connected shape": "જોડાયેલ આકાર ઉમેર્યો",
+ "Copy to clipboard": "ક્લિપબોર્ડ પર કૉપિ કરો"
 }

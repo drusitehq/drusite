@@ -1905,5 +1905,6 @@
  "Select an option or create one": "कोई विकल्प चुनें या नया बनाएं",
  "{name} (agent)": "{name} (एजेंट)",
  "Add a connected shape": "जुड़ा हुआ आकार जोड़ें",
- "Added a connected shape": "जुड़ा हुआ आकार जोड़ा गया"
+ "Added a connected shape": "जुड़ा हुआ आकार जोड़ा गया",
+ "Copy to clipboard": "क्लिपबोर्ड पर कॉपी करें"
 }

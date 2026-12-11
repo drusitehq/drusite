@@ -700,13 +700,14 @@
                   <td class:wrap={wrapOf(p)}>
                     {#if p.id === "title"}
                       <div class="title-cell">
-                        <button class="cell-btn" onclick={(e) => (touch ? onopen(r.id) : editCell(r, p, e.currentTarget))}>{@render title(r)}</button>
+                        <button class="cell-btn" data-no-hint onclick={(e) => (touch ? onopen(r.id) : editCell(r, p, e.currentTarget))}>{@render title(r)}</button>
                         <button class="btn small ghost open-row" onclick={() => onopen(r.id)}><Icon name="arrow-up-right" size={14} />{t("Open")}</button>
                       </div>
                     {:else}
                       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
                       <div
                         class="cell-btn"
+                        data-no-hint
                         role={opens(p, c) ? "button" : undefined}
                         tabindex={opens(p, c) ? 0 : undefined}
                         aria-label={opens(p, c) ? t("{name}: {value}", { name: p.name, value: c?.text || t("Empty") }) : undefined}

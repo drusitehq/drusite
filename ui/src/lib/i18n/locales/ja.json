@@ -1843,5 +1843,6 @@
  "Select an option or create one": "オプションを選択するか作成",
  "{name} (agent)": "{name}（エージェント）",
  "Add a connected shape": "つながった図形を追加",
- "Added a connected shape": "つながった図形を追加しました"
+ "Added a connected shape": "つながった図形を追加しました",
+ "Copy to clipboard": "クリップボードにコピー"
 }

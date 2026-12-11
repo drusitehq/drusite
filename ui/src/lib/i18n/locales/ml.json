@@ -1905,5 +1905,6 @@
  "Select an option or create one": "ഒരു ഓപ്ഷൻ തിരഞ്ഞെടുക്കുക അല്ലെങ്കിൽ പുതിയത് സൃഷ്ടിക്കുക",
  "{name} (agent)": "{name} (ഏജന്റ്)",
  "Add a connected shape": "ബന്ധിപ്പിച്ച ആകൃതി ചേർക്കുക",
- "Added a connected shape": "ബന്ധിപ്പിച്ച ആകൃതി ചേർത്തു"
+ "Added a connected shape": "ബന്ധിപ്പിച്ച ആകൃതി ചേർത്തു",
+ "Copy to clipboard": "ക്ലിപ്പ്ബോർഡിലേക്ക് പകർത്തുക"
 }

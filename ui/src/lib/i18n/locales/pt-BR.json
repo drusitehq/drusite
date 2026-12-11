@@ -1967,5 +1967,6 @@
  "Select an option or create one": "Selecione uma opção ou crie uma",
  "{name} (agent)": "{name} (agente)",
  "Add a connected shape": "Adicionar uma forma conectada",
- "Added a connected shape": "Forma conectada adicionada"
+ "Added a connected shape": "Forma conectada adicionada",
+ "Copy to clipboard": "Copiar para a área de transferência"
 }

@@ -1411,7 +1411,6 @@
  },
  "Copy": {
   "files": [
-   "lib/database/CellActions.svelte",
    "lib/security/RecoveryWords.svelte",
    "lib/workspaces/Members.svelte",
    "lib/workspaces/PageInvite.svelte"
@@ -1457,6 +1456,11 @@
  "Copy this token now.": {
   "files": [
    "lib/TokenReveal.svelte"
+  ]
+ },
+ "Copy to clipboard": {
+  "files": [
+   "lib/database/CellActions.svelte"
   ]
  },
  "Copy token": {
