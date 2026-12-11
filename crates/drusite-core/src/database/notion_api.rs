@@ -289,6 +289,7 @@ fn person(u: &J) -> Option<Person> {
         id: email.clone().unwrap_or(id),
         name: u["name"].as_str().unwrap_or("Someone").to_owned(),
         email,
+        agent: false,
     })
 }
 
@@ -468,6 +469,7 @@ impl Client {
                             header_row: body["has_column_header"].as_bool().unwrap_or(false),
                             header_column: body["has_row_header"].as_bool().unwrap_or(false),
                             fit_width: false,
+                            widths: Vec::new(),
                         }),
                         drusite_model::table::spans(&cells),
                     );
@@ -762,6 +764,7 @@ impl Core {
             let mut shown = vec![ViewProperty {
                 id: TITLE.into(),
                 width: None,
+                wrap: None,
             }];
             let mut board_by = None;
             let mut ordered: Vec<(&String, &J)> = props.iter().collect();
@@ -960,6 +963,7 @@ impl Core {
                 shown.push(ViewProperty {
                     id: ours,
                     width: None,
+                    wrap: None,
                 });
             }
             // Views: Notion's API doesn't give them. A table, and a board by status or select.

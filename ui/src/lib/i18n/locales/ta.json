@@ -1893,5 +1893,15 @@
  "{who} restored a version of {page}": "{who} {page} இன் ஒரு பதிப்பை மீட்டமைத்தார்",
  "{who} restored the version from {time}": "{who} {time} இன் பதிப்பை மீட்டமைத்தார்",
  "{who} · via Markdown folder": "{who} · Markdown கோப்புறை வழியாக",
- "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}” ஒரு வலை முகவரி அல்ல. முகவரிகள் https://example.com/v1 போல இருக்கும்."
+ "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}” ஒரு வலை முகவரி அல்ல. முகவரிகள் https://example.com/v1 போல இருக்கும்.",
+ "Copy {name}": "{name} ஐ நகலெடு",
+ "Resize column {n}": "நெடுவரிசை {n} அளவை மாற்று",
+ "Resize {name}": "{name} அளவை மாற்று",
+ "Upload a file": "கோப்பைப் பதிவேற்று",
+ "Uploading…": "பதிவேற்றுகிறது…",
+ "Wrap content": "உள்ளடக்கத்தை மடி",
+ "Wraps its cells": "இதன் கலங்கள் மடிகின்றன",
+ "name@example.com": "name@example.com",
+ "Select an option or create one": "ஒரு விருப்பத்தைத் தேர்ந்தெடுக்கவும் அல்லது புதியதை உருவாக்கவும்",
+ "{name} (agent)": "{name} (முகவர்)"
 }

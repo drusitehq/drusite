@@ -4,11 +4,14 @@
   import { onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
-  import type { PageId, PageInfo, PropertyDef, RowView, Schema } from "../../core/types";
+  import type { PageId, PageInfo, Person, PropertyDef, RowView, Schema } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
+  import { openWebLink } from "../../editor/links";
+  import CellActions from "./CellActions.svelte";
   import CellEditor from "./CellEditor.svelte";
   import CellValue from "./CellValue.svelte";
   import PropertyForm from "./PropertyForm.svelte";
+  import { type Directory, known, samePerson, whoCanOpen } from "./people";
   import { cellOf, editable, kindIcon } from "./util";
   import { t } from "../i18n/i18n";
 
@@ -41,11 +44,27 @@
   let editing = $state<{ prop: PropertyDef; anchor: HTMLElement } | null>(null);
   let propForm = $state<{ prop: PropertyDef | null; anchor: HTMLElement } | null>(null);
 
+  /** The workspace's people, for people by their names as members (as in the table). */
+  let directory = $state<Directory | null>(null);
+  const who = (p: Person): Person => {
+    if (p.agent) return p;
+    const c = directory?.people.find((x) => samePerson(x.person.id, p.id) || (!!p.email && samePerson(x.person.id, p.email)));
+    return c?.person.name ? { ...p, name: c.person.name } : p;
+  };
+
   async function load() {
     try {
       const r = await client.rowCells(page);
       schema = r.schema;
       row = r.row;
+      if (!directory && r.schema && r.schema.properties.some((p) => p.kind.type === "people" || p.kind.type === "createdBy" || p.kind.type === "editedBy")) {
+        const db = r.schema.database;
+        directory = known(db);
+        void whoCanOpen(client, db).then(
+          (d) => (directory = d),
+          () => {},
+        );
+      }
     } catch (e) {
       onerror(e);
     }
@@ -112,6 +131,8 @@
               prop={p}
               cell={cellOf(r, p.id)}
               {onopen}
+              {who}
+              onweb={(href) => void openWebLink(client, href).catch(onerror)}
               wrap
               max={p.kind.type === "people" ? 3 : Infinity}
               link={linkOf(p)}
@@ -121,6 +142,16 @@
             <span class="prop-empty">{t("Empty")}</span>
           {/if}
         </div>
+        <CellActions
+          prop={p}
+          cell={cellOf(r, p.id)}
+          onedit={changeable(p)
+            ? (from) => {
+                const at = from.closest(".prop-row")?.querySelector<HTMLElement>(".prop-value");
+                if (at) editing = { prop: p, anchor: at };
+              }
+            : undefined}
+        />
       </div>
     {/each}
     {#if !schemaLocked}

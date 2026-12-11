@@ -391,7 +391,7 @@ pub enum BlockKind {
     /// formatted text. The block's text is the cells, separated as [`table`] describes.
     /// `headerRow` shows the first row as the column headings, `headerColumn` the first
     /// column as the row headings. `fitWidth` stretches it across the page, its columns sharing
-    /// the width; off (and left out) by default, so an app from before it reads the table as
+    /// the width (`widths` then only weighs them); off (and left out) by default, so an app from before it reads the table as
     /// it always did.
     #[serde(rename_all = "camelCase")]
     Table {
@@ -400,6 +400,12 @@ pub enum BlockKind {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         #[specta(optional)]
         fit_width: bool,
+        /// Its columns' widths in pixels, first to last, where they were resized (by dragging a
+        /// column's edge); a column past the end, or at 0, has the default width. Left out when
+        /// none was resized.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[specta(optional)]
+        widths: Vec<u16>,
     },
 }
 

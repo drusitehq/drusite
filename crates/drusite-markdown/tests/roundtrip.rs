@@ -207,9 +207,15 @@ fn kind() -> impl Strategy<Value = BlockKind> {
         1 => ("[0-9a-f]{64}", "[a-zA-Z0-9 ._-]{1,12}\\.png").prop_map(|(blob, name)| {
             BlockKind::Attachment { blob, name, mime: String::new(), size: 0, sealed: None }
         }),
-        2 => (any::<bool>(), any::<bool>(), any::<bool>()).prop_map(|(header_row, header_column, fit_width)| {
-            BlockKind::Table { header_row, header_column, fit_width }
-        }),
+        2 => (any::<bool>(), any::<bool>(), any::<bool>(), prop::collection::vec(prop_oneof![Just(0u16), 48u16..=2000], 0..4)).prop_map(
+            |(header_row, header_column, fit_width, mut widths)| {
+                // Trailing defaults aren't kept: a column past the end has the default width.
+                while widths.last() == Some(&0) {
+                    widths.pop();
+                }
+                BlockKind::Table { header_row, header_column, fit_width, widths }
+            }
+        ),
     ]
 }
 
@@ -440,6 +446,7 @@ fn hand_written_obsidian_reads() {
             header_row: true,
             header_column: false,
             fit_width: false,
+            widths: Vec::new(),
         }
     );
     assert_eq!(drusite_model::table::readable(&b[8].text()), "a | b\n1 | 2");
@@ -519,7 +526,8 @@ fn pipe_tables_keep_their_cells_formatting() {
         BlockKind::Table {
             header_row: true,
             header_column: false,
-            fit_width: false
+            fit_width: false,
+            widths: Vec::new(),
         }
     );
     let rows = drusite_model::table::rows(&t.spans);
@@ -545,6 +553,7 @@ fn pipe_tables_keep_their_cells_formatting() {
             header_row: false,
             header_column: true,
             fit_width: true,
+            widths: vec![180, 0, 320],
         },
         indent: 1,
         spans: t.spans.clone(),
@@ -557,7 +566,7 @@ fn pipe_tables_keep_their_cells_formatting() {
     };
     let out = write(&Frontmatter::default(), &[parent, block.clone()], &Files);
     assert!(
-        out.contains("<!-- table no-header-row header-column fit-width -->"),
+        out.contains("<!-- table no-header-row header-column fit-width widths=180,0,320 -->"),
         "{out}"
     );
     assert!(out.contains("  | `ALPHA_TOKEN` | database URL |"), "{out}");

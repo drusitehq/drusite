@@ -1893,5 +1893,15 @@
  "{who} restored a version of {page}": "{who} એ {page} નું એક વર્ઝન પાછું લાવ્યું",
  "{who} restored the version from {time}": "{who} એ {time} નું વર્ઝન પાછું લાવ્યું",
  "{who} · via Markdown folder": "{who} · Markdown ફોલ્ડર દ્વારા",
- "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}” વેબ સરનામું નથી. સરનામાં https://example.com/v1 જેવાં દેખાય છે."
+ "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}” વેબ સરનામું નથી. સરનામાં https://example.com/v1 જેવાં દેખાય છે.",
+ "Copy {name}": "{name} કૉપિ કરો",
+ "Resize column {n}": "કૉલમ {n} નું કદ બદલો",
+ "Resize {name}": "{name} નું કદ બદલો",
+ "Upload a file": "ફાઇલ અપલોડ કરો",
+ "Uploading…": "અપલોડ થઈ રહ્યું છે…",
+ "Wrap content": "કન્ટેન્ટ રૅપ કરો",
+ "Wraps its cells": "તેના સેલ રૅપ થાય છે",
+ "name@example.com": "name@example.com",
+ "Select an option or create one": "વિકલ્પ પસંદ કરો અથવા નવો બનાવો",
+ "{name} (agent)": "{name} (એજન્ટ)"
 }

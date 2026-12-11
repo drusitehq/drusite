@@ -638,6 +638,7 @@ pub(crate) fn cell(col: &Column, s: &str, ids: &HashMap<String, PageId>) -> Opti
                     id: n.trim().to_owned(),
                     name: n.trim().to_owned(),
                     email: None,
+                    agent: false,
                 })
                 .collect(),
         ),
@@ -1079,6 +1080,7 @@ impl Core {
                 .map(|p| ViewProperty {
                     id: p.clone(),
                     width: None,
+                    wrap: None,
                 })
                 .collect();
             self.workspace.put_view(db, &table)?;
@@ -1163,6 +1165,7 @@ impl Core {
                                 id: raw.to_owned(),
                                 name: raw.to_owned(),
                                 email: None,
+                                agent: false,
                             };
                             if matches!(col.kind, PropertyKind::CreatedBy) {
                                 self.workspace

@@ -61,10 +61,24 @@ pub const TOOLS: &[ToolSpec] = &[
                       properties. Every block ends with its ID as a block reference \
                       (` ^01J…`): cite a block by it, and keep the references when you send the \
                       page back to update_page, so the blocks keep their identity. A table is \
-                      a GFM pipe table, its reference on a line of its own after it.",
+                      a GFM pipe table, its reference on a line of its own after it. Pictures \
+                      and files show as `![caption](<drusite:file/…>)`: open one with \
+                      read_file.",
         read_only: true,
         destructive: false,
         schema: schema::<ReadPage>,
+    },
+    ToolSpec {
+        name: "read_file",
+        title: "Open a picture or file",
+        description: "Opens a picture or file on a page, named as read_page shows it \
+                      (`drusite:file/<id>`, in an image's link or the page's icon or cover). A \
+                      picture (PNG, JPEG, GIF or WebP, up to 5 MB) comes back as an image you \
+                      can see; a text file (plain text, Markdown, CSV, JSON, SVG, code…) as its \
+                      text; anything else as its name, type and size.",
+        read_only: true,
+        destructive: false,
+        schema: schema::<crate::files::ReadFile>,
     },
     ToolSpec {
         name: "read_journal",
@@ -502,6 +516,42 @@ fn args<T: DeserializeOwned>(value: serde_json::Value) -> ToolResult<T> {
     serde_json::from_value(value).map_err(|e| ToolError::Invalid(format!("bad arguments: {e}")))
 }
 
+/// What a tool gives the agent: text, or a picture it can see.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Output {
+    Text(String),
+    /// A picture: its bytes, their media type, and a line about it.
+    Image {
+        data: Vec<u8>,
+        mime: String,
+        about: String,
+    },
+}
+
+impl Output {
+    /// As text only, for a caller that can't show a picture: the line about it.
+    pub fn into_text(self) -> String {
+        match self {
+            Self::Text(t) => t,
+            Self::Image { about, .. } => about,
+        }
+    }
+}
+
+/// Runs tool `name`, with what it gives back as it is: a picture stays a picture.
+pub async fn run<N: Notes>(
+    notes: &N,
+    agent: &Agent,
+    name: &str,
+    arguments: serde_json::Value,
+) -> ToolResult<Output> {
+    if name == "read_file" {
+        let tools = Tools { notes, agent };
+        return tools.read_file(args(arguments)?).await;
+    }
+    call(notes, agent, name, arguments).await.map(Output::Text)
+}
+
 /// Runs tool `name`. The text that comes back is what the agent reads.
 pub async fn call<N: Notes>(
     notes: &N,
@@ -514,6 +564,10 @@ pub async fn call<N: Notes>(
         "list_workspaces" => tools.list_workspaces().await,
         "list_pages" => tools.list_pages(args(arguments)?).await,
         "read_page" => tools.read_page(args(arguments)?).await,
+        "read_file" => tools
+            .read_file(args(arguments)?)
+            .await
+            .map(Output::into_text),
         "read_journal" => tools.read_journal(args(arguments)?).await,
         "search" => tools.search(args(arguments)?).await,
         "create_page" => tools.create_page(args(arguments)?).await,
@@ -1054,7 +1108,7 @@ impl<N: Notes> Tools<'_, N> {
     }
 
     pub(crate) async fn append_to_page(&self, a: AppendToPage) -> ToolResult<String> {
-        let at = self.locate(&a.page).await?;
+        let mut at = self.locate(&a.page).await?;
         self.may_write(&at.info, Some(&at.node))?;
         let mut page = self.notes.page(self.agent, at.info.id, at.node.id).await?;
         let blocks = page.blocks()?;
@@ -1083,7 +1137,7 @@ impl<N: Notes> Tools<'_, N> {
         let before = page.version();
         merge::apply(&mut page, &wanted)?;
         let after = page.version();
-        let change = Change {
+        let mut change = Change {
             pages: vec![(at.node.id, page.export_updates(&before)?)],
             ..Change::default()
         };
@@ -1092,14 +1146,16 @@ impl<N: Notes> Tools<'_, N> {
         } else {
             format!("{added} blocks")
         };
+        let mut effects = vec![Effect::Page {
+            page: at.node.id,
+            before: before.encode(),
+            after: after.encode(),
+        }];
+        self.touch_content(&mut at.ws, at.node.id, &mut change, &mut effects)?;
         let activity = Activity {
             tool: "append_to_page".to_owned(),
             summary: format!("Added {what} to {}", quote(&at.node.title)),
-            effects: vec![Effect::Page {
-                page: at.node.id,
-                before: before.encode(),
-                after: after.encode(),
-            }],
+            effects,
         };
         self.notes
             .commit(self.agent, at.info.id, change, activity)
@@ -1175,6 +1231,9 @@ impl<N: Notes> Tools<'_, N> {
             crate::databases::set_row_values(ws, id, &values)?;
             set_properties(ws, id, &at.node.properties, &own)?;
         }
+        if !change.pages.is_empty() || ws.version() != ws_before {
+            self.touch(ws, id)?;
+        }
         let ws_after = ws.version();
         if ws_after != ws_before {
             change.workspace = Some(ws.export_updates(&ws_before)?);
@@ -1210,6 +1269,51 @@ impl<N: Notes> Tools<'_, N> {
 }
 
 impl<N: Notes> Tools<'_, N> {
+    /// Who the agent's changes are by, in a row's Created by and Last edited by: the agent
+    /// itself, by the name it goes by, so the person sees what an agent changed and which.
+    pub(crate) fn by(&self) -> drusite_model::database::Person {
+        drusite_model::database::Person {
+            id: format!("agent:{}", self.agent.grant),
+            name: self.agent.name.clone(),
+            email: None,
+            agent: true,
+        }
+    }
+
+    /// Notes that the agent changed `page` now, when it's a database's row (Last edited by, and
+    /// Created by for a new one).
+    pub(crate) fn touch(&self, ws: &mut Workspace, page: PageId) -> ToolResult<()> {
+        if ws.database_of(page).is_some() {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+            ws.touch_row(page, now, Some(&self.by()))?;
+        }
+        Ok(())
+    }
+
+    /// A row's page content changed: notes it in the row (Last edited by the agent), and adds
+    /// that to what the call saves and can undo.
+    pub(crate) fn touch_content(
+        &self,
+        ws: &mut Workspace,
+        page: PageId,
+        change: &mut Change,
+        effects: &mut Vec<Effect>,
+    ) -> ToolResult<()> {
+        let before = ws.version();
+        self.touch(ws, page)?;
+        let after = ws.version();
+        if after != before {
+            change.workspace = Some(ws.export_updates(&before)?);
+            effects.push(Effect::Workspace {
+                before: before.encode(),
+                after: after.encode(),
+            });
+        }
+        Ok(())
+    }
+
     /// Saves what a call changed in the workspace document since `before` (titles, the tree,
     /// properties, schemas), and records it as `tool` did `summary`. Says so when nothing
     /// changed.

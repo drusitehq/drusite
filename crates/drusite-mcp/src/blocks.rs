@@ -100,7 +100,7 @@ impl<N: Notes> Tools<'_, N> {
         tool: &str,
         edit: impl FnOnce(&[Block]) -> ToolResult<(Vec<Wanted>, String)>,
     ) -> ToolResult<String> {
-        let at = self.locate(page).await?;
+        let mut at = self.locate(page).await?;
         self.may_write(&at.info, Some(&at.node))?;
         if matches!(at.node.kind, PageKind::Database | PageKind::Canvas) {
             return Err(ToolError::Invalid(format!(
@@ -130,18 +130,20 @@ impl<N: Notes> Tools<'_, N> {
             return Ok("Nothing changed: the page already says that.".to_owned());
         }
         let summary = format!("{what} in {}", quote(&at.node.title));
-        let change = Change {
+        let mut change = Change {
             pages: vec![(at.node.id, doc.export_updates(&before)?)],
             ..Change::default()
         };
+        let mut effects = vec![Effect::Page {
+            page: at.node.id,
+            before: before.encode(),
+            after: after.encode(),
+        }];
+        self.touch_content(&mut at.ws, at.node.id, &mut change, &mut effects)?;
         let activity = Activity {
             tool: tool.to_owned(),
             summary: summary.clone(),
-            effects: vec![Effect::Page {
-                page: at.node.id,
-                before: before.encode(),
-                after: after.encode(),
-            }],
+            effects,
         };
         self.notes
             .commit(self.agent, at.info.id, change, activity)

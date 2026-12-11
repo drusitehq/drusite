@@ -1831,5 +1831,15 @@
  "{who} restored a version of {page}": "{who}: {page} 페이지의 버전을 복원했습니다",
  "{who} restored the version from {time}": "{who}: {time} 버전을 복원했습니다",
  "{who} · via Markdown folder": "{who} · Markdown 폴더를 통해",
- "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "웹 주소가 아닙니다: “{address}”. 주소는 https://example.com/v1 형식입니다."
+ "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "웹 주소가 아닙니다: “{address}”. 주소는 https://example.com/v1 형식입니다.",
+ "Copy {name}": "{name} 복사",
+ "Resize column {n}": "열 {n} 크기 조절",
+ "Resize {name}": "{name} 크기 조절",
+ "Upload a file": "파일 업로드",
+ "Uploading…": "업로드 중…",
+ "Wrap content": "내용 줄바꿈",
+ "Wraps its cells": "셀을 줄바꿈합니다",
+ "name@example.com": "name@example.com",
+ "Select an option or create one": "옵션을 선택하거나 새로 만드세요",
+ "{name} (agent)": "{name} (에이전트)"
 }

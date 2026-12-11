@@ -1011,3 +1011,130 @@ async fn another_host_name_for_mcp_is_refused_unless_configured() {
         }
     }
 }
+
+/// A picture on a page reaches an agent as an image it can see (`read_file`), from the server's
+/// store of the workspace's files; a file that isn't on the page it names isn't given out.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_sees_a_picture_on_a_page() {
+    let Some(server) = common::serve(&[
+        ("DRUSITE__AUTH__PASSWORD__ENABLED", "true"),
+        ("DRUSITE__AUTH__SELF_SIGNUP", "true"),
+    ])
+    .await
+    else {
+        return;
+    };
+    let base = server.url.clone();
+    let mut browser = Browser::new(&base);
+    let (status, _) = browser
+        .post(
+            "/api/v1/auth/password/signup",
+            json!({ "email": "lin@example.com", "password": "correct horse battery" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let user: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind("lin@example.com")
+        .fetch_one(server.state.db().pool())
+        .await
+        .unwrap();
+
+    // The person's Mac puts a picture on a page, and syncs it.
+    let mac = Device::new(&server.state, UserId::from_uuid(user)).await;
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend_from_slice(&[0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0, 0, 1, 0, 0, 0, 1]);
+    let Response::Attachment { kind } = mac.handle(Command::AddAttachment {
+        name: "screenshot.png".into(),
+        mime: "image/png".into(),
+        data: base64::engine::general_purpose::STANDARD.encode(&png),
+    }) else {
+        panic!()
+    };
+    let drusite_model::BlockKind::Attachment { blob, .. } = kind.clone() else {
+        panic!()
+    };
+    let page = mac.page("Bug report", "It shifts when scrolled.");
+    let other = mac.page("Elsewhere", "Nothing here.");
+    mac.handle(Command::OpenPage { page });
+    mac.handle(Command::Edit {
+        page,
+        edits: vec![Edit::InsertBlock { after: None, kind }],
+    });
+    mac.handle(Command::ClosePage { page });
+    mac.connect(&base);
+    let pool = server.state.db().pool().clone();
+    let admin = server.db.admin.pool().clone();
+    for _ in 0..150 {
+        let pages: i64 = sqlx::query_scalar("SELECT count(*) FROM documents WHERE id = ANY($1)")
+            .bind([*page.as_uuid(), *other.as_uuid()].to_vec())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let files: i64 = sqlx::query_scalar("SELECT count(*) FROM attachments")
+            .fetch_one(&admin)
+            .await
+            .unwrap();
+        if pages == 2 && files == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    let (status, made) = browser
+        .post(
+            "/api/v1/account/agent-tokens",
+            json!({ "name": "Looker", "write": false, "days": 30 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let agent = Mcp {
+        url: base.join("mcp").unwrap(),
+        token: made["token"].as_str().unwrap().to_owned(),
+        http: reqwest::Client::new(),
+    };
+    agent.initialize().await;
+
+    // read_page names it; read_file shows it.
+    let link = format!("drusite:file/{blob}");
+    let mut md = String::new();
+    for _ in 0..50 {
+        md = agent
+            .tool("read_page", json!({ "page": page.to_string() }))
+            .await
+            .0;
+        if md.contains(&link) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(md.contains(&link), "{md}");
+    let result = agent
+        .rpc(
+            "tools/call",
+            json!({ "name": "read_file", "arguments": { "file": link, "page": page.to_string() } }),
+        )
+        .await;
+    assert_ne!(result["isError"], true, "{result}");
+    let image = result["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["type"] == "image")
+        .unwrap_or_else(|| panic!("no image in {result}"));
+    assert_eq!(image["mimeType"], "image/png");
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(image["data"].as_str().unwrap())
+            .unwrap(),
+        png
+    );
+
+    // Named on a page it isn't on, it isn't given out.
+    let (text, err) = agent
+        .tool(
+            "read_file",
+            json!({ "file": format!("drusite:file/{blob}"), "page": other.to_string() }),
+        )
+        .await;
+    assert!(err, "{text}");
+}

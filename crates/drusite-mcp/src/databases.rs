@@ -371,6 +371,7 @@ impl<N: Notes> Tools<'_, N> {
         if let Some(v) = &a.values {
             set_row_values(ws, id, &values_of(v))?;
         }
+        self.touch(ws, id)?;
         if let Some(md) = &a.markdown {
             let read = markdown::read(md, &[]);
             let mut wanted = markdown::wanted(&read);
@@ -423,6 +424,9 @@ impl<N: Notes> Tools<'_, N> {
                 ws.may_rename(id, t)?;
                 ws.set_title(id, t)?;
             }
+        }
+        if ws.version() != before {
+            self.touch(ws, id)?;
         }
         let after = ws.version();
         if after == before {
@@ -582,6 +586,7 @@ fn tasks_template(
             .map(|id| ViewProperty {
                 id: (*id).to_owned(),
                 width: None,
+                wrap: None,
             })
             .collect::<Vec<_>>()
     };

@@ -1955,5 +1955,15 @@
  "{who} restored a version of {page}": "{who} restaurou uma versão de {page}",
  "{who} restored the version from {time}": "{who} restaurou a versão de {time}",
  "{who} · via Markdown folder": "{who} · pela pasta de Markdown",
- "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}” não é um endereço da web. Endereços são assim: https://example.com/v1."
+ "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}” não é um endereço da web. Endereços são assim: https://example.com/v1.",
+ "Copy {name}": "Copiar {name}",
+ "Resize column {n}": "Redimensionar a coluna {n}",
+ "Resize {name}": "Redimensionar {name}",
+ "Upload a file": "Enviar um arquivo",
+ "Uploading…": "Enviando…",
+ "Wrap content": "Quebrar conteúdo",
+ "Wraps its cells": "Quebra o texto das células",
+ "name@example.com": "nome@exemplo.com",
+ "Select an option or create one": "Selecione uma opção ou crie uma",
+ "{name} (agent)": "{name} (agente)"
 }

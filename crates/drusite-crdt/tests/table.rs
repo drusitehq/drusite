@@ -16,6 +16,7 @@ const TABLE: BlockKind = BlockKind::Table {
     header_row: true,
     header_column: false,
     fit_width: false,
+    widths: Vec::new(),
 };
 
 /// A page holding one 2×2 table, and the table's ID.
@@ -44,6 +45,24 @@ fn a_table_keeps_its_kind_and_cells() {
     assert_eq!(b.kind, TABLE);
     assert_eq!(table::rows(&b.spans).len(), 2);
     assert_eq!(readable(&again, id), "Key | For\nALPHA | db");
+}
+
+#[test]
+fn a_tables_resized_column_widths_are_kept() {
+    let (mut page, id) = page_with_table();
+    let sized = BlockKind::Table {
+        header_row: true,
+        header_column: false,
+        fit_width: false,
+        widths: vec![240, 0, 96],
+    };
+    page.set_kind(id, &sized).unwrap();
+    let again = Page::load(&page.export_snapshot().unwrap()).unwrap();
+    assert_eq!(again.block(id).unwrap().kind, sized);
+    // Back to the defaults: the widths go.
+    page.set_kind(id, &TABLE).unwrap();
+    let again = Page::load(&page.export_snapshot().unwrap()).unwrap();
+    assert_eq!(again.block(id).unwrap().kind, TABLE);
 }
 
 #[test]

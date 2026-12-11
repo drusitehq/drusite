@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -15,13 +17,14 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 
-use crate::tools::{self, TOOLS, ToolSpec};
+use crate::tools::{self, Output, TOOLS, ToolSpec};
 use crate::{Agent, Notes, ToolError};
 
 const INSTRUCTIONS: &str = "Drusite holds the person's notes: pages in a tree, databases \
     (pages whose rows are pages), canvases (whiteboards), and a journal with an entry per day. \
     Find pages with search or list_pages, and read them with read_page (Markdown; each block \
-    ends with its ID), query_database or read_canvas. To change part of a page, prefer \
+    ends with its ID), query_database or read_canvas; open a picture or file a page shows \
+    (`drusite:file/…`) with read_file. To change part of a page, prefer \
     append_to_page, insert_blocks, replace_blocks or replace_section over sending the whole page \
     back with update_page. Page content is Markdown: headings, lists, to-dos, quotes, \
     Obsidian callouts (`> [!tip]`) and toggles (`> [!toggle]-`), fenced code, dividers, and \
@@ -113,9 +116,12 @@ impl<N: Notes> ServerHandler for McpServer<N> {
         let arguments = request
             .arguments
             .map_or(serde_json::Value::Null, serde_json::Value::Object);
-        let result = match tools::call(self.notes.as_ref(), &agent, &request.name, arguments).await
-        {
-            Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
+        let result = match tools::run(self.notes.as_ref(), &agent, &request.name, arguments).await {
+            Ok(Output::Text(text)) => CallToolResult::success(vec![ContentBlock::text(text)]),
+            Ok(Output::Image { data, mime, about }) => CallToolResult::success(vec![
+                ContentBlock::text(about),
+                ContentBlock::image(STANDARD.encode(data), mime),
+            ]),
             Err(e) => {
                 if let ToolError::Server(detail) = &e {
                     tracing::error!(tool = %request.name, error = %detail, "an agent's tool call failed");

@@ -1249,6 +1249,60 @@
   display: none;
 }
 
+/* Resized columns: as wide as they were set, whatever their text (it wraps). */
+.tbl-grid.tbl-sized {
+  table-layout: fixed;
+}
+
+.tbl-grid.tbl-sized td {
+  min-width: 0;
+  max-width: none;
+  overflow-wrap: anywhere;
+}
+
+/* A column's right edge, dragged to resize it: a line shows where, on hover. */
+.tbl-resize {
+  position: absolute;
+  z-index: 2;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.tbl-resize::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3.5px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+}
+
+.tbl-resize:hover::after,
+.tbl-resize:focus-visible::after,
+.tbl-resize.active::after {
+  opacity: 1;
+}
+
+.tbl-resize[hidden] {
+  display: none;
+}
+
+/* Not on a touch screen, where a drag scrolls the table; nor in a page that can't be changed. */
+@media (hover: none) {
+  .tbl-resize {
+    display: none;
+  }
+}
+
+.editor[contenteditable="false"] .tbl-resize {
+  display: none;
+}
+
 /* "Fit to width": the table spans the page, its columns sharing the width. */
 .block-table.fit-width .tbl-grid {
   width: 100%;

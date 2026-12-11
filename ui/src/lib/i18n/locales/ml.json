@@ -1893,5 +1893,15 @@
  "{who} restored a version of {page}": "{who} {page} എന്നതിന്റെ ഒരു പതിപ്പ് പുനഃസ്ഥാപിച്ചു",
  "{who} restored the version from {time}": "{who} {time} എന്നതിലെ പതിപ്പ് പുനഃസ്ഥാപിച്ചു",
  "{who} · via Markdown folder": "{who} · Markdown ഫോൾഡർ വഴി",
- "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}” ഒരു വെബ് വിലാസമല്ല. വിലാസങ്ങൾ https://example.com/v1 പോലെയാണ്."
+ "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}” ഒരു വെബ് വിലാസമല്ല. വിലാസങ്ങൾ https://example.com/v1 പോലെയാണ്.",
+ "Copy {name}": "{name} പകർത്തുക",
+ "Resize column {n}": "കോളം {n} വലുപ്പം മാറ്റുക",
+ "Resize {name}": "{name} വലുപ്പം മാറ്റുക",
+ "Upload a file": "ഒരു ഫയൽ അപ്‌ലോഡ് ചെയ്യുക",
+ "Uploading…": "അപ്‌ലോഡ് ചെയ്യുന്നു…",
+ "Wrap content": "ഉള്ളടക്കം റാപ്പ് ചെയ്യുക",
+ "Wraps its cells": "ഇതിന്റെ സെല്ലുകൾ റാപ്പ് ചെയ്യുന്നു",
+ "name@example.com": "name@example.com",
+ "Select an option or create one": "ഒരു ഓപ്ഷൻ തിരഞ്ഞെടുക്കുക അല്ലെങ്കിൽ പുതിയത് സൃഷ്ടിക്കുക",
+ "{name} (agent)": "{name} (ഏജന്റ്)"
 }

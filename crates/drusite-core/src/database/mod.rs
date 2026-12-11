@@ -123,6 +123,7 @@ impl Core {
             id: email.clone(),
             name: email.split('@').next().unwrap_or(&email).to_owned(),
             email: Some(email),
+            agent: false,
         })
     }
 
@@ -176,6 +177,7 @@ impl Core {
                 .map(|id| ViewProperty {
                     id: (*id).to_owned(),
                     width: None,
+                    wrap: None,
                 })
                 .collect::<Vec<_>>()
         };
@@ -224,6 +226,7 @@ impl Core {
                 .map(|id| ViewProperty {
                     id: (*id).to_owned(),
                     width: None,
+                    wrap: None,
                 })
                 .collect::<Vec<_>>()
         };
@@ -271,6 +274,7 @@ impl Core {
                     .map(|p| ViewProperty {
                         id: p.id.clone(),
                         width: None,
+                        wrap: None,
                     })
                     .collect();
                 v
@@ -369,6 +373,7 @@ impl Core {
                     v.properties.push(ViewProperty {
                         id: prop.id.clone(),
                         width: None,
+                        wrap: None,
                     });
                     self.workspace.put_view(db, &v)?;
                 }

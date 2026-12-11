@@ -184,6 +184,7 @@ pub fn person(name: Option<&str>, email: Option<&str>) -> Option<crate::database
         id: email.clone().unwrap_or_else(|| shown.clone()),
         name: shown,
         email,
+        agent: false,
     })
 }
 

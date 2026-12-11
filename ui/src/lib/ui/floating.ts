@@ -91,6 +91,44 @@ export function placeBelow(anchor: DOMRect, size: { width: number; height: numbe
   return { top, left, minWidth: matchWidth ? anchor.width : undefined };
 }
 
+/**
+ * `el`'s box, cut to what its scrolling ancestors show of it: a cell of a table scrolled sideways
+ * is partly hidden, and what opens from it lines up with the part that shows. A box scrolled out
+ * of sight entirely is the edge it went past, with no width (or height).
+ */
+export function visibleRect(el: Element): DOMRect {
+  const r = el.getBoundingClientRect();
+  let { left, top, right, bottom } = r;
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const s = getComputedStyle(p);
+    if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+    const c = p.getBoundingClientRect();
+    if (s.overflowX !== "visible") {
+      left = Math.max(left, c.left);
+      right = Math.min(right, c.right);
+    }
+    if (s.overflowY !== "visible") {
+      top = Math.max(top, c.top);
+      bottom = Math.min(bottom, c.bottom);
+    }
+  }
+  // Past the left (or top) edge: that edge. Past the right (or bottom): that one.
+  if (right < left) [left, right] = r.right < left ? [left, left] : [right, right];
+  if (bottom < top) [top, bottom] = r.bottom < top ? [top, top] : [bottom, bottom];
+  return new DOMRect(left, top, right - left, bottom - top);
+}
+
+/**
+ * Over `anchor`, its top-left corner on the anchor's, as Notion opens a cell's editor over the
+ * cell: moved up and left as little as needed to stay on screen.
+ */
+export function placeOver(anchor: DOMRect, size: { width: number; height: number }): Place {
+  const vt = visibleTop() + EDGE;
+  const vb = visibleBottom() - EDGE;
+  const top = Math.max(vt, Math.min(anchor.top, vb - size.height));
+  return { top, left: clampX(anchor.left, size.width) };
+}
+
 /** How something dismissable was closed: Escape, or a pointer going down outside it. */
 export type Dismissed = "escape" | "outside";
 

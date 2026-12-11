@@ -11,8 +11,8 @@ use std::sync::Mutex;
 use drusite_crdt::{Page, Workspace};
 use drusite_markdown::encode_block_id;
 use drusite_mcp::{
-    Access, Activity, Agent, Change, Hit, Notes, ToolError, ToolResult, WorkspaceInfo, call_tool,
-    undo,
+    Access, Activity, Agent, Change, Hit, Notes, Output, ToolError, ToolResult, WorkspaceInfo,
+    call_tool, run_tool, undo,
 };
 use drusite_model::{
     BlockKind, Day, PageId, PageKind, Property, PropertyValue, WorkspaceId, journal,
@@ -24,6 +24,8 @@ struct Memory {
     ws: Mutex<Workspace>,
     pages: Mutex<HashMap<PageId, Page>>,
     log: Mutex<Vec<Activity>>,
+    /// The workspace's files, by attachment ID.
+    files: Mutex<HashMap<String, Vec<u8>>>,
     writable: bool,
 }
 
@@ -37,6 +39,7 @@ impl Memory {
             ws: Mutex::new(Workspace::create().unwrap()),
             pages: Mutex::new(HashMap::new()),
             log: Mutex::new(Vec::new()),
+            files: Mutex::new(HashMap::new()),
             writable: true,
         }
     }
@@ -149,6 +152,22 @@ impl Notes for Memory {
         }
         hits.truncate(limit);
         Ok(hits)
+    }
+
+    async fn file(
+        &self,
+        _: &Agent,
+        ws: WorkspaceId,
+        blob: &str,
+        _: Option<&drusite_model::SealedFile>,
+    ) -> ToolResult<Vec<u8>> {
+        assert_eq!(ws, self.id());
+        self.files
+            .lock()
+            .unwrap()
+            .get(blob)
+            .cloned()
+            .ok_or_else(|| ToolError::NotFound("no such file".to_owned()))
     }
 
     async fn commit(
@@ -809,7 +828,7 @@ async fn every_tool_has_a_unique_name_and_an_object_schema() {
     ] {
         assert!(names.contains(old), "{old} is gone");
     }
-    assert_eq!(names.len(), 41);
+    assert_eq!(names.len(), 42);
 }
 
 #[tokio::test]
@@ -1832,7 +1851,8 @@ async fn agents_write_and_read_tables_as_pipe_tables() {
             BlockKind::Table {
                 header_row: true,
                 header_column: false,
-                fit_width: false
+                fit_width: false,
+                widths: Vec::new(),
             }
         );
         let rows = drusite_model::table::rows(&blocks[1].spans);
@@ -2024,4 +2044,231 @@ async fn a_journal_entry_keeps_its_days_name() {
     .await
     .unwrap();
     assert_eq!(node(&notes, entry).title, "Thursday, 3 December 2026");
+}
+
+impl Memory {
+    /// A row's created and edited facts, as the workspace holds them.
+    fn row_data(&self, row: PageId) -> drusite_crdt::RowData {
+        let ws = self.ws.lock().unwrap();
+        let db = ws.database_of(row).unwrap();
+        let schema = ws.schema(db).unwrap();
+        ws.row(row, &schema).unwrap()
+    }
+
+    /// A file on page `page`, after its blocks, as an attachment the person added.
+    fn attach(&self, page: PageId, name: &str, mime: &str, bytes: &[u8]) -> String {
+        let blob = blake3_like(bytes);
+        let mut pages = self.pages.lock().unwrap();
+        let p = pages.get_mut(&page).unwrap();
+        let last = *p.order().last().unwrap();
+        p.insert_block_after(
+            Some(last),
+            BlockKind::Attachment {
+                blob: blob.clone(),
+                name: name.to_owned(),
+                mime: mime.to_owned(),
+                size: u32::try_from(bytes.len()).unwrap(),
+                sealed: None,
+            },
+        )
+        .unwrap();
+        self.files
+            .lock()
+            .unwrap()
+            .insert(blob.clone(), bytes.to_vec());
+        blob
+    }
+}
+
+/// An attachment ID for `bytes`: 64 hex digits, one per content (the store doesn't check them).
+fn blake3_like(bytes: &[u8]) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    bytes.hash(&mut h);
+    format!("{:064x}", h.finish())
+}
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR picture";
+
+#[tokio::test]
+async fn agents_see_a_pages_pictures_and_read_its_text_files() {
+    let notes = Memory::new();
+    let page = notes.add(None, "Kitchen", &["The new tiles:"]);
+    let picture = notes.attach(page, "tiles.png", "image/png", PNG);
+    let list = notes.attach(page, "list.csv", "text/csv", b"item,cost\ntiles,40\n");
+    let a = agent(false, false);
+
+    // read_page names them, and read_file takes the name as it is.
+    let md = run(&notes, &a, "read_page", json!({ "page": page.to_string() }))
+        .await
+        .unwrap();
+    let link = format!("drusite:file/{picture}");
+    assert!(md.contains(&link), "{md}");
+
+    let got = run_tool(
+        &notes,
+        &a,
+        "read_file",
+        json!({ "file": format!("<{link}>"), "page": page.to_string() }),
+    )
+    .await
+    .unwrap();
+    let Output::Image { data, mime, about } = got else {
+        panic!("not a picture: {got:?}");
+    };
+    assert_eq!(mime, "image/png");
+    assert_eq!(data, PNG);
+    assert!(about.contains("“tiles.png”"), "{about}");
+
+    // Text-only callers get the line about it.
+    let said = run(
+        &notes,
+        &a,
+        "read_file",
+        json!({ "file": link, "page": page.to_string() }),
+    )
+    .await
+    .unwrap();
+    assert!(said.contains("a picture (image/png"), "{said}");
+
+    let csv = run(
+        &notes,
+        &a,
+        "read_file",
+        json!({ "file": format!("drusite:file/{list}"), "page": page.to_string() }),
+    )
+    .await
+    .unwrap();
+    assert!(csv.ends_with("item,cost\ntiles,40\n"), "{csv}");
+}
+
+#[tokio::test]
+async fn only_a_file_on_the_page_can_be_read() {
+    let notes = Memory::new();
+    let page = notes.add(None, "Kitchen", &["Tiles"]);
+    let other = notes.add(None, "Garden", &["Seeds"]);
+    let elsewhere = notes.attach(other, "seeds.png", "image/png", PNG);
+    let a = agent(false, false);
+
+    // A file nobody has.
+    let unknown = run_tool(
+        &notes,
+        &a,
+        "read_file",
+        json!({ "file": format!("drusite:file/{}", "0".repeat(64)), "page": page.to_string() }),
+    )
+    .await;
+    assert!(
+        matches!(unknown, Err(ToolError::NotFound(_))),
+        "{unknown:?}"
+    );
+
+    // One the workspace has, but named with a page it isn't on.
+    let not_here = run_tool(
+        &notes,
+        &a,
+        "read_file",
+        json!({ "file": format!("drusite:file/{elsewhere}"), "page": page.to_string() }),
+    )
+    .await;
+    assert!(
+        matches!(&not_here, Err(ToolError::NotFound(m)) if m.contains("isn't on “Kitchen”")),
+        "{not_here:?}"
+    );
+
+    // Not a file's name at all.
+    let bad = run_tool(
+        &notes,
+        &a,
+        "read_file",
+        json!({ "file": "drusite:file/../secrets", "page": other.to_string() }),
+    )
+    .await;
+    assert!(matches!(bad, Err(ToolError::Invalid(_))), "{bad:?}");
+}
+
+#[tokio::test]
+async fn a_file_of_a_workspace_the_agent_cant_see_is_refused() {
+    let notes = Memory::new();
+    let page = notes.add(None, "Kitchen", &["Tiles"]);
+    let picture = notes.attach(page, "tiles.png", "image/png", PNG);
+    let mut a = agent(false, false);
+    a.access.workspaces = Some(vec![WorkspaceId::from_uuid(uuid::Uuid::from_u128(7))]);
+
+    let refused = run_tool(
+        &notes,
+        &a,
+        "read_file",
+        json!({ "file": format!("drusite:file/{picture}"), "page": page.to_string() }),
+    )
+    .await;
+    assert!(
+        matches!(refused, Err(ToolError::NotFound(_))),
+        "{refused:?}"
+    );
+}
+
+/// What an agent adds or changes in a database is by the agent, in Created by and Last edited
+/// by: the person sees which agent it was, not an edit by no one.
+#[tokio::test]
+async fn an_agents_row_edits_are_by_the_agent() {
+    let notes = Memory::new();
+    let mut a = agent(true, false);
+    a.name = "Hermes".into();
+    let made = run(
+        &notes,
+        &a,
+        "create_database",
+        json!({ "title": "Tasks", "template": "tasks" }),
+    )
+    .await
+    .unwrap();
+    let db = id_in(&made).to_string();
+    for (name, kind) in [("Made by", "created_by"), ("Edited by", "last_edited_by")] {
+        run(
+            &notes,
+            &a,
+            "add_property",
+            json!({ "database": db, "name": name, "type": kind }),
+        )
+        .await
+        .unwrap();
+    }
+    let added = run(
+        &notes,
+        &a,
+        "add_row",
+        json!({ "database": db, "title": "Water the seedlings" }),
+    )
+    .await
+    .unwrap();
+    let row = id_in(&added);
+    let data = notes.row_data(row);
+    let by = data.edited_by.expect("edited by");
+    assert!(by.agent, "{by:?}");
+    assert_eq!(by.name, "Hermes");
+    assert_eq!(
+        data.created_by.as_ref().map(|p| p.name.as_str()),
+        Some("Hermes")
+    );
+    let table = run(&notes, &a, "query_database", json!({ "database": db }))
+        .await
+        .unwrap();
+    assert!(table.contains("Hermes"), "{table}");
+
+    // Its page's text, too, is an edit of the row.
+    let mut b = agent(true, false);
+    b.name = "Scout".into();
+    b.grant = uuid::Uuid::from_u128(7);
+    run(
+        &notes,
+        &b,
+        "append_to_page",
+        json!({ "page": row.to_string(), "markdown": "Every morning." }),
+    )
+    .await
+    .unwrap();
+    let data = notes.row_data(row);
+    assert_eq!(data.edited_by.map(|p| p.name), Some("Scout".to_owned()));
+    assert_eq!(data.created_by.map(|p| p.name), Some("Hermes".to_owned()));
 }

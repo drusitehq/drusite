@@ -1382,6 +1382,7 @@
    "lib/Agents.svelte",
    "lib/Share.svelte",
    "lib/TokenReveal.svelte",
+   "lib/database/CellActions.svelte",
    "lib/database/PeopleList.svelte",
    "lib/security/RecoveryWords.svelte",
    "lib/workspaces/Members.svelte",
@@ -1400,6 +1401,7 @@
  },
  "Copy": {
   "files": [
+   "lib/database/CellActions.svelte",
    "lib/security/RecoveryWords.svelte",
    "lib/workspaces/Members.svelte",
    "lib/workspaces/PageInvite.svelte"
@@ -1450,6 +1452,11 @@
  "Copy token": {
   "files": [
    "lib/TokenReveal.svelte"
+  ]
+ },
+ "Copy {name}": {
+  "files": [
+   "lib/database/CellActions.svelte"
   ]
  },
  "Couldn't restore that version. {reason} Nothing was changed.": {
@@ -1950,7 +1957,8 @@
  },
  "Edit": {
   "files": [
-   "lib/Ai.svelte"
+   "lib/Ai.svelte",
+   "lib/database/CellActions.svelte"
   ]
  },
  "Edit filter": {
@@ -1980,6 +1988,7 @@
  },
  "Edit {name}": {
   "files": [
+   "lib/database/CellActions.svelte",
    "lib/database/CellEditor.svelte",
    "lib/database/PropertyForm.svelte"
   ]
@@ -3883,6 +3892,7 @@
  "Next month": {
   "files": [
    "lib/JournalViews.svelte",
+   "lib/database/CellEditor.svelte",
    "lib/database/Database.svelte"
   ]
  },
@@ -4844,6 +4854,7 @@
  "Previous month": {
   "files": [
    "lib/JournalViews.svelte",
+   "lib/database/CellEditor.svelte",
    "lib/database/Database.svelte"
   ]
  },
@@ -5327,6 +5338,11 @@
    "lib/security/AgentTokens.svelte"
   ]
  },
+ "Resize column {n}": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
  "Resize sidebar": {
   "files": [
    "App.svelte"
@@ -5335,6 +5351,11 @@
  "Resize {label}": {
   "files": [
    "lib/ui/RightPanel.svelte"
+  ]
+ },
+ "Resize {name}": {
+  "files": [
+   "lib/database/Database.svelte"
   ]
  },
  "Restore": {
@@ -5663,6 +5684,11 @@
    "lib/Search.svelte",
    "lib/canvas/Board.svelte",
    "lib/database/util.ts"
+  ]
+ },
+ "Select an option or create one": {
+  "files": [
+   "lib/database/CellEditor.svelte"
   ]
  },
  "Selected version": {
@@ -6824,6 +6850,7 @@
    "editor/mention.ts",
    "lib/JournalViews.svelte",
    "lib/calendar/feed.svelte.ts",
+   "lib/database/CellEditor.svelte",
    "lib/database/Database.svelte",
    "lib/database/ViewSettings.svelte"
   ]
@@ -7229,6 +7256,11 @@
    "lib/page/IconPicker.svelte"
   ]
  },
+ "Upload a file": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
  "Upload a picture": {
   "files": [
    "lib/page/CoverPicker.svelte",
@@ -7248,6 +7280,11 @@
  "Uploading the recording…": {
   "files": [
    "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Uploading…": {
+  "files": [
+   "lib/database/CellEditor.svelte"
   ]
  },
  "Upload…": {
@@ -7638,9 +7675,19 @@
    "lib/database/ViewSettings.svelte"
   ]
  },
+ "Wrap content": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
  "Wrap lines": {
   "files": [
    "editor/codeblock.ts"
+  ]
+ },
+ "Wraps its cells": {
+  "files": [
+   "lib/database/Database.svelte"
   ]
  },
  "Write notes, or press / to insert blocks": {
@@ -8299,6 +8346,11 @@
    "lib/database/PropertyForm.svelte"
   ]
  },
+ "name@example.com": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
  "no": {
   "files": [
    "editor/query.ts"
@@ -8574,6 +8626,11 @@
    "lib/security/Conversion.svelte"
   ],
   "one": "{names} hasn't set up encryption."
+ },
+ "{name} (agent)": {
+  "files": [
+   "lib/database/CellValue.svelte"
+  ]
  },
  "{name} (opening…)": {
   "files": [

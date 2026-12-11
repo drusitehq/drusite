@@ -19,6 +19,8 @@
 //   its cells fill the table from there, as in a spreadsheet, growing it as needed.
 // - A narrow screen scrolls the table sideways: columns keep their width, unless the table is set
 //   to fit the page's width. The table's own ⋯ handle has the header switches and that one.
+// - A column's right edge drags to resize it (or, focused, Left and Right): the widths are the
+//   table's (`widths`), and the columns' menus keep them with their columns.
 
 import { Fragment, type Node, type ResolvedPos, Slice } from "prosemirror-model";
 import { type EditorState, Plugin, PluginKey, Selection, SelectionRange, TextSelection, type Transaction } from "prosemirror-state";
@@ -141,6 +143,41 @@ function rebuildIn(tr: Transaction, pos: number, change: Change): Transaction | 
 
 const blank = (n: number) => Array.from({ length: n }, () => Fragment.empty);
 
+/** The narrowest and widest a column is resized to, and an unresized one's width once another is. */
+export const MIN_COLUMN = 60;
+export const MAX_COLUMN = 2000;
+export const DEFAULT_COLUMN = 160;
+
+/** The table's column widths, `columns` long (0 for a column never resized). */
+export function widthsOf(kind: TableKind, columns: number): number[] {
+  return Array.from({ length: columns }, (_, i) => kind.widths?.[i] ?? 0);
+}
+
+/** Sets the column widths of the table at `pos` in `tr`, trailing defaults left out (and the
+ *  list itself, when none is left), as the core writes them. */
+function setWidths(tr: Transaction, pos: number, widths: number[]): Transaction {
+  const table = tr.doc.nodeAt(pos);
+  if (!table || table.type !== tableType) return tr;
+  const list = widths.map((w) => (w > 0 ? Math.round(Math.max(MIN_COLUMN, Math.min(MAX_COLUMN, w))) : 0));
+  while (list.length && list.at(-1) === 0) list.pop();
+  const kind = { ...((table.attrs as BlockAttrs).kind as TableKind) };
+  if (list.length) kind.widths = list;
+  else delete kind.widths;
+  return tr.setNodeAttribute(pos, "kind", kind);
+}
+
+/** A column change that keeps the resized widths with their columns: `move` changes the list as
+ *  the change moves the columns. */
+function keepingWidths(state: EditorState, pos: number, change: Change, move: (widths: number[]) => void): Transaction | null {
+  const table = state.doc.nodeAt(pos);
+  const kind = table && ((table.attrs as BlockAttrs).kind as TableKind);
+  const before = kind?.widths?.length ? widthsOf(kind, table!.child(0).childCount) : null;
+  const tr = rebuild(state, pos, change);
+  if (!tr || !before || tr.doc.nodeAt(pos)?.type !== tableType) return tr;
+  move(before);
+  return setWidths(tr, pos, before);
+}
+
 /** What the row and column menus do. */
 export const ops = {
   insertRow: (state: EditorState, pos: number, at: number) =>
@@ -149,20 +186,30 @@ export const ops = {
       return { grid: g, row: at, col: 0 };
     }),
   insertColumn: (state: EditorState, pos: number, at: number) =>
-    rebuild(state, pos, (g) => {
-      for (const r of g) r.splice(at, 0, Fragment.empty);
-      return { grid: g, row: 0, col: at };
-    }),
+    keepingWidths(
+      state,
+      pos,
+      (g) => {
+        for (const r of g) r.splice(at, 0, Fragment.empty);
+        return { grid: g, row: 0, col: at };
+      },
+      (w) => w.splice(at, 0, 0),
+    ),
   deleteRow: (state: EditorState, pos: number, at: number) =>
     rebuild(state, pos, (g) => {
       g.splice(at, 1);
       return { grid: g, row: Math.min(at, g.length - 1), col: 0 };
     }),
   deleteColumn: (state: EditorState, pos: number, at: number) =>
-    rebuild(state, pos, (g) => {
-      for (const r of g) r.splice(at, 1);
-      return { grid: width(g) === 0 || g[0]!.length === 0 ? [] : g, row: 0, col: Math.max(0, at - 1) };
-    }),
+    keepingWidths(
+      state,
+      pos,
+      (g) => {
+        for (const r of g) r.splice(at, 1);
+        return { grid: width(g) === 0 || g[0]!.length === 0 ? [] : g, row: 0, col: Math.max(0, at - 1) };
+      },
+      (w) => w.splice(at, 1),
+    ),
   moveRow: (state: EditorState, pos: number, from: number, to: number) =>
     rebuild(state, pos, (g) => {
       const [r] = g.splice(from, 1);
@@ -170,23 +217,38 @@ export const ops = {
       return { grid: g, row: to, col: 0 };
     }),
   moveColumn: (state: EditorState, pos: number, from: number, to: number) =>
-    rebuild(state, pos, (g) => {
-      for (const r of g) {
-        const [c] = r.splice(from, 1);
-        r.splice(to, 0, c!);
-      }
-      return { grid: g, row: 0, col: to };
-    }),
+    keepingWidths(
+      state,
+      pos,
+      (g) => {
+        for (const r of g) {
+          const [c] = r.splice(from, 1);
+          r.splice(to, 0, c!);
+        }
+        return { grid: g, row: 0, col: to };
+      },
+      (w) => {
+        const [c] = w.splice(from, 1);
+        w.splice(to, 0, c!);
+      },
+    ),
   duplicateRow: (state: EditorState, pos: number, at: number) =>
     rebuild(state, pos, (g) => {
       g.splice(at + 1, 0, [...g[at]!]);
       return { grid: g, row: at + 1, col: 0 };
     }),
   duplicateColumn: (state: EditorState, pos: number, at: number) =>
-    rebuild(state, pos, (g) => {
-      for (const r of g) r.splice(at + 1, 0, r[at]!);
-      return { grid: g, row: 0, col: at + 1 };
-    }),
+    keepingWidths(
+      state,
+      pos,
+      (g) => {
+        for (const r of g) r.splice(at + 1, 0, r[at]!);
+        return { grid: g, row: 0, col: at + 1 };
+      },
+      (w) => w.splice(at + 1, 0, w[at] ?? 0),
+    ),
+  /** Sets the table's column widths (a resize: every column's, so none moves when one changes). */
+  resizeColumns: (state: EditorState, pos: number, widths: number[]) => setWidths(state.tr, pos, widths),
   clearRow: (state: EditorState, pos: number, at: number) =>
     rebuild(state, pos, (g) => {
       g[at] = blank(width(g));
@@ -908,8 +970,12 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
   scroll.className = "tbl-scroll";
   const table = document.createElement("table");
   table.className = "tbl-grid";
+  // The columns' widths, where they were resized: the table's, kept as it changes.
+  const colgroup = document.createElement("colgroup");
   const contentDOM = document.createElement("tbody");
-  table.append(contentDOM);
+  table.append(colgroup, contentDOM);
+  /** A handle on each column's right edge, dragged to resize it. */
+  const resizers: HTMLElement[] = [];
   const rowHandle = control("button", "tbl-handle tbl-row-handle", "grip-vertical", t("Row options"));
   const colHandle = control("button", "tbl-handle tbl-col-handle", "grip-horizontal", t("Column options"));
   const addRow = control("button", "tbl-add tbl-add-row", "plus", t("Add a row"));
@@ -925,7 +991,94 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
   outline.contentEditable = "false";
   scroll.append(table, outline, colHandle, addCol, addRow);
   dom.append(scroll, rowHandle, tableHandle);
-  const controls = [rowHandle, colHandle, addRow, addCol, tableHandle];
+  const controls: HTMLElement[] = [rowHandle, colHandle, addRow, addCol, tableHandle];
+
+  /** While a column is dragged, the widths shown (the table's own once it's let go). */
+  let dragging: number[] | null = null;
+  const columns = () => node.child(0)?.childCount ?? 0;
+  /** The widths the columns show: the table's, the one being dragged, or none (as wide as they need). */
+  const applyWidths = () => {
+    const k = (node.attrs as BlockAttrs).kind as TableKind;
+    const n = columns();
+    const list = dragging ?? (k.widths?.length ? widthsOf(k, n).map((w) => w || DEFAULT_COLUMN) : null);
+    while (colgroup.children.length > n) colgroup.lastElementChild!.remove();
+    while (colgroup.children.length < n) colgroup.append(document.createElement("col"));
+    table.classList.toggle("tbl-sized", !!list);
+    for (let i = 0; i < n; i++) (colgroup.children[i] as HTMLElement).style.width = list ? `${list[i]}px` : "";
+    table.style.width = list && !k.fitWidth ? `${list.reduce((a, b) => a + b, 0)}px` : "";
+    // A handle for each column.
+    while (resizers.length > n) {
+      const r = resizers.pop()!;
+      r.remove();
+      controls.splice(controls.indexOf(r), 1);
+    }
+    while (resizers.length < n) {
+      const i = resizers.length;
+      const r = document.createElement("div");
+      r.className = "tbl-resize";
+      r.contentEditable = "false";
+      r.tabIndex = -1;
+      r.setAttribute("role", "separator");
+      r.setAttribute("aria-orientation", "vertical");
+      r.setAttribute("aria-label", t("Resize column {n}", { n: i + 1 }));
+      r.addEventListener("pointerdown", (e) => startResize(e, i));
+      r.addEventListener("keydown", (e) => resizeKey(e, i));
+      resizers.push(r);
+      controls.push(r);
+      scroll.append(r);
+    }
+  };
+  /** Every column's width as it shows now: resizing one fixes the others where they are. */
+  const measured = () => {
+    const first = contentDOM.firstElementChild as HTMLTableRowElement | null;
+    return first ? Array.from(first.cells, (c) => Math.round(c.getBoundingClientRect().width)) : [];
+  };
+  const saveWidths = (widths: number[]) => {
+    const at = getPos();
+    if (at === undefined) return;
+    const tr = ops.resizeColumns(view.state, at, widths);
+    if (tr) view.dispatch(tr);
+  };
+  const startResize = (e: PointerEvent, col: number) => {
+    if (e.button !== 0 || !view.editable) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.currentTarget as HTMLElement;
+    handle.setPointerCapture(e.pointerId);
+    const start = measured();
+    const x0 = e.clientX;
+    dragging = [...start];
+    handle.classList.add("active");
+    applyWidths();
+    const move = (ev: PointerEvent) => {
+      dragging = [...start];
+      dragging[col] = Math.round(Math.max(MIN_COLUMN, Math.min(MAX_COLUMN, start[col]! + ev.clientX - x0)));
+      applyWidths();
+      later();
+    };
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      handle.classList.remove("active");
+      const widths = dragging;
+      dragging = null;
+      if (widths && widths[col] !== start[col]) saveWidths(widths);
+      else applyWidths();
+      later();
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  };
+  const resizeKey = (e: KeyboardEvent, col: number) => {
+    if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || !view.editable) return;
+    e.preventDefault();
+    const widths = measured();
+    const step = (e.shiftKey ? 50 : 10) * (e.key === "ArrowRight" ? 1 : -1);
+    widths[col] = Math.round(Math.max(MIN_COLUMN, Math.min(MAX_COLUMN, widths[col]! + step)));
+    saveWidths(widths);
+  };
 
   const DECORATED = ["folded-away", "meeting-body", "meeting-tab-hidden", "tbl-current", "tbl-cells", "tbl-hover"];
   const setAttrs = (n: Node) => {
@@ -940,6 +1093,7 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
     else dom.removeAttribute("data-block-id");
   };
   setAttrs(node);
+  applyWidths();
 
   /** The cell the handles are for: under the pointer, else the one with the cursor. */
   let hovered: { row: number; col: number } | null = null;
@@ -990,6 +1144,16 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
       outline.style.width = `${b.right - a.left}px`;
       outline.style.height = `${b.bottom - a.top}px`;
     }
+    // Each column's resize handle, on its right edge, as tall as the table.
+    const head = contentDOM.firstElementChild as HTMLTableRowElement | null;
+    resizers.forEach((r, i) => {
+      const c = head?.cells[i]?.getBoundingClientRect();
+      r.hidden = !c;
+      if (!c) return;
+      r.style.left = `${c.right - sBox.left + scroll.scrollLeft - r.offsetWidth / 2}px`;
+      r.style.top = `${top}px`;
+      r.style.height = `${tBox.height}px`;
+    });
     const cell = target ? cellEl(target.row, target.col) : null;
     rowHandle.hidden = colHandle.hidden = !cell;
     if (!cell || !target) return;
@@ -1238,6 +1402,7 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
       if (next.type !== tableType) return false;
       node = next;
       setAttrs(next);
+      applyWidths();
       current = currentIn(decos);
       selected = rectIn(decos);
       dom.classList.toggle("tbl-cells", selected !== null);
@@ -1250,6 +1415,8 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
       controls.some((c) => c === m.target || c.contains(m.target as globalThis.Node)) ||
       m.target === scroll ||
       m.target === table ||
+      m.target === colgroup ||
+      colgroup.contains(m.target as globalThis.Node) ||
       m.target === outline,
     destroy() {
       resized.disconnect();

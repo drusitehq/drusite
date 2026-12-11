@@ -221,7 +221,13 @@ export function sameKind(a: BlockKind, b: BlockKind): boolean {
     case "canvasText":
       return b.type === "canvasText" && a.shape === b.shape;
     case "table":
-      return b.type === "table" && a.headerRow === b.headerRow && a.headerColumn === b.headerColumn && !!a.fitWidth === !!b.fitWidth;
+      return (
+        b.type === "table" &&
+        a.headerRow === b.headerRow &&
+        a.headerColumn === b.headerColumn &&
+        !!a.fitWidth === !!b.fitWidth &&
+        (a.widths ?? []).join() === (b.widths ?? []).join()
+      );
     default:
       return a.type === b.type;
   }

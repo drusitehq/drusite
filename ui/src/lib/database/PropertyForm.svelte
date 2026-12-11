@@ -27,6 +27,8 @@
     onclose,
     onerror,
     onsaved,
+    wrap,
+    onwrap,
   }: {
     client: CoreClient;
     schema: Schema;
@@ -38,7 +40,13 @@
     onclose: () => void;
     onerror: (e: unknown) => void;
     onsaved?: (schema: Schema) => void;
+    /** Opened from a table's column: whether that column wraps its long cells (Notion's "Wrap
+     *  content", in the column's menu). It's the view's, saved as it's switched. */
+    wrap?: boolean;
+    onwrap?: (on: boolean) => void;
   } = $props();
+  // svelte-ignore state_referenced_locally
+  let wrapping = $state(!!wrap);
 
   // svelte-ignore state_referenced_locally
   const start: PropertyDef = prop
@@ -338,6 +346,22 @@
               placeholder={t("e.g. TASK")}
               value={k.prefix ?? ""}
               oninput={(e) => (def.kind = { ...k, prefix: (e.currentTarget as HTMLInputElement).value.trim() || null })}
+            />
+          </div>
+        </div>
+      {/if}
+
+      {#if onwrap && !isNew}
+        <div class="prop-section">
+          <div class="prop-setting prop-switch">
+            <label class="prop-setting-label prop-wrap-label" for="{uid}-wrap"><Icon name="wrap-text" size={14} />{t("Wrap content")}</label>
+            <Switch
+              id="{uid}-wrap"
+              checked={wrapping}
+              onchange={(on) => {
+                wrapping = on;
+                onwrap(on);
+              }}
             />
           </div>
         </div>

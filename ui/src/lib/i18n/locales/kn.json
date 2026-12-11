@@ -1893,5 +1893,15 @@
  "{who} restored a version of {page}": "{who} {page} ನ ಆವೃತ್ತಿಯನ್ನು ಮರುಸ್ಥಾಪಿಸಿದ್ದಾರೆ",
  "{who} restored the version from {time}": "{who} {time} ರ ಆವೃತ್ತಿಯನ್ನು ಮರುಸ್ಥಾಪಿಸಿದ್ದಾರೆ",
  "{who} · via Markdown folder": "{who} · Markdown ಫೋಲ್ಡರ್ ಮೂಲಕ",
- "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}” ವೆಬ್ ವಿಳಾಸವಲ್ಲ. ವಿಳಾಸಗಳು https://example.com/v1 ನಂತೆ ಇರುತ್ತವೆ."
+ "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}” ವೆಬ್ ವಿಳಾಸವಲ್ಲ. ವಿಳಾಸಗಳು https://example.com/v1 ನಂತೆ ಇರುತ್ತವೆ.",
+ "Copy {name}": "{name} ನಕಲಿಸಿ",
+ "Resize column {n}": "ಕಾಲಮ್ {n} ಗಾತ್ರ ಬದಲಿಸಿ",
+ "Resize {name}": "{name} ಗಾತ್ರ ಬದಲಿಸಿ",
+ "Upload a file": "ಫೈಲ್ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ",
+ "Uploading…": "ಅಪ್‌ಲೋಡ್ ಆಗುತ್ತಿದೆ…",
+ "Wrap content": "ಕಂಟೆಂಟ್ ವ್ರ್ಯಾಪ್ ಮಾಡಿ",
+ "Wraps its cells": "ಇದರ ಸೆಲ್‌ಗಳು ವ್ರ್ಯಾಪ್ ಆಗುತ್ತವೆ",
+ "name@example.com": "name@example.com",
+ "Select an option or create one": "ಆಯ್ಕೆಯನ್ನು ಆರಿಸಿ ಅಥವಾ ಹೊಸದನ್ನು ರಚಿಸಿ",
+ "{name} (agent)": "{name} (ಏಜೆಂಟ್)"
 }

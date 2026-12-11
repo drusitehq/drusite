@@ -137,6 +137,7 @@ an agent allowed to edit; the journal, the trash and publishing each need your l
 |---|---|
 | `list_workspaces`, `list_pages` | See your workspaces and their page tree (with icons, and which pages are databases, canvases or templates) |
 | `read_page`, `read_journal` | Read a page, or a day's journal entry, as Markdown: its properties, icon, cover and description in the frontmatter (and `drusite-template: true` on a template), each block with its reference |
+| `read_file` | Open a picture or file on a page, named as `read_page` shows it (`drusite:file/…`): a picture comes back as an image the agent can see, a text file as its text |
 | `search` | Search by words (and by meaning, where there's an embedding model) |
 | `create_page` | Make a page or a canvas, with an icon and a description, at the top level or under a page |
 | `append_to_page`, `insert_blocks` | Add to the end of a page, or at a place in it |
@@ -148,7 +149,7 @@ an agent allowed to edit; the journal, the trash and publishing each need your l
 | `delete_page`, `list_trash`, `restore_page` | Move a page to the trash, see the trash, and bring a page back: only if you allowed the trash |
 | `query_database` | Read a database through one of its views (its filter, sorts and groups are said in words) |
 | `create_database` | Make a database, with its properties, or the tasks template |
-| `add_row`, `update_row`, `set_row_value`, `delete_row` | Add rows, change their values (several, or one), and move a row to the trash |
+| `add_row`, `update_row`, `set_row_value`, `delete_row` | Add rows, change their values (several, or one), and move a row to the trash. A row an agent adds or changes shows that agent in Created by and Last edited by |
 | `add_property`, `update_property`, `delete_property` | A database's properties: add one of any type, rename it, change its type or its options, take it out |
 | `add_view`, `update_view`, `delete_view` | A database's views: table, board, calendar, list or gallery, with a filter, sorts and grouping |
 | `write_journal` | Write in a day's journal entry, made from your [template](journal.md#templates) if the day has none: only if you allowed the journal |

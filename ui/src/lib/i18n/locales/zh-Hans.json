@@ -1831,5 +1831,15 @@
  "{who} restored a version of {page}": "{who} 恢复了 {page} 的一个版本",
  "{who} restored the version from {time}": "{who} 恢复了 {time} 的版本",
  "{who} · via Markdown folder": "{who} · 通过 Markdown 文件夹",
- "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}”不是网址。网址的格式类似 https://example.com/v1。"
+ "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}”不是网址。网址的格式类似 https://example.com/v1。",
+ "Copy {name}": "复制{name}",
+ "Resize column {n}": "调整第 {n} 列的宽度",
+ "Resize {name}": "调整 {name} 的宽度",
+ "Upload a file": "上传文件",
+ "Uploading…": "正在上传…",
+ "Wrap content": "内容自动换行",
+ "Wraps its cells": "单元格自动换行",
+ "name@example.com": "name@example.com",
+ "Select an option or create one": "选择一个选项或新建一个",
+ "{name} (agent)": "{name}（代理）"
 }

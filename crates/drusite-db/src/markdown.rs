@@ -157,6 +157,7 @@ pub fn value_from_property(
                     id: p.to_owned(),
                     name: p.split('@').next().unwrap_or(p).to_owned(),
                     email: p.contains('@').then(|| p.to_owned()),
+                    agent: false,
                 })
                 .collect(),
         ),
