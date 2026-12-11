@@ -207,8 +207,11 @@ Numeric comparison with a commitment, the pattern of Bluetooth pairing and ZRTP:
    root key to the new device (purpose 1) and certifies it.
 
 The new device is bound to its nonce before it sees the approver's, so a server in the middle
-gets one guess at a six-digit code, one in a million, rather than a search. A request lasts 10
-minutes.
+gets one guess at a six-digit code, one in a million, rather than a search. A request lasts 30
+minutes (10 before 1.7.0). A device that took a request up and didn't finish can hand it back
+(`POST /api/v1/account/approvals/<id>/release`). Once the new device has revealed its nonce, that
+request ends (as `restart`) instead of meeting another approver's nonce, and the new device asks
+again with a new commitment, so a server in the middle never gets a second guess.
 
 ### 5.6 The recovery key (`recovery.rs`)
 

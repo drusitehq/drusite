@@ -21,8 +21,8 @@ which writes them again and runs every check below. Commit the result with the c
 
 ## What's checked
 
-`cargo xtask docs --check` runs `crates/drusite-server/tests/docs.rs`, which CI's `Docs`
-workflow runs on every pull request too. It fails when:
+`cargo xtask docs --check` runs `crates/drusite-server/tests/docs.rs`, which CI runs on every
+pull request too, with the server's tests, even when only the docs changed. It fails when:
 
 - a generated page differs from what the code makes now;
 - a config key or a command-line argument has no doc comment, so its reference row would say

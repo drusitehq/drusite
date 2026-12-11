@@ -6,8 +6,9 @@ see [SECURITY.md](https://github.com/drusitehq/drusite/blob/main/SECURITY.md).
 ## On devices
 
 - Every device keeps its copy in a **SQLCipher** database, encrypted with a random key kept by the
-  operating system: the login Keychain on macOS and iOS, Android's keystore. The web app keeps
-  an encrypted copy in the browser's private file system, with its key wrapped by the browser.
+  operating system: the login Keychain on macOS and iOS, the Credential Manager on Windows, the
+  desktop's keyring on Linux, Android's keystore. The web app keeps an encrypted copy in the
+  browser's private file system, with its key wrapped by the browser.
 - A device signs in with tokens **bound to a key that never leaves it** (DPoP), so a stolen token
   is useless elsewhere. Access tokens last minutes; devices unused for a month are signed out.
 - Signing out, or being signed out from another device, deletes the device's copy.
@@ -50,9 +51,10 @@ Plain HTTP is refused except for `localhost`.
 ## Supply chain
 
 Releases are built only on GitHub, from a merged pull request. Images and the Helm chart are signed
-with cosign and carry an SBOM and build provenance; desktop updates are signed with the release
-key and checked by the app before installing. Third-party actions are pinned to commits, and
-dependencies are checked with `cargo deny` and `cargo vet`.
+with cosign and carry an SBOM and build provenance, and an image with a high or critical
+vulnerability that has a fix isn't published ([scanning](../security/scanning.md)); desktop
+updates are signed with the release key and checked by the app before installing. Third-party
+actions are pinned to commits, and dependencies are checked with `cargo deny` and `cargo vet`.
 
 ## The details
 

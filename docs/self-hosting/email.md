@@ -5,7 +5,7 @@ The server sends two kinds of email, and only if you give it an SMTP server:
 | Email | Sent when | Without SMTP |
 |---|---|---|
 | "Your Drusite sign-in link" | Someone asks for a [magic link](sign-in.md#magic-links) | Magic links can't be turned on |
-| "*Sam* invited you to *Work*" | Someone [invites](accounts.md#invitations) an email to a workspace or a page | The app shows the invitation link to copy and send yourself |
+| "*Sam* invited you to *Work*", or "Your Drusite invitation" when a new link is made for it | Someone [invites](accounts.md#invitations) an email to a workspace or a page | The app shows the invitation link to copy and send yourself |
 
 There's no other mail: no newsletters, no notifications, no tracking.
 

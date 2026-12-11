@@ -42,7 +42,8 @@ account only, and reports from automated scanners without a demonstrated problem
 
 Every pull request is checked by CodeQL, zizmor, gitleaks and dependency review, beside CI's
 supply-chain checks; the published image, a running server (OWASP ZAP) and the repository's
-practices (OpenSSF Scorecard) are checked weekly.
+practices (OpenSSF Scorecard) are checked weekly. A release's image isn't published with a high or
+critical vulnerability that has a fix (Trivy).
 [`docs/security/scanning.md`](docs/security/scanning.md) says what each looks at and where its
 results are.
 

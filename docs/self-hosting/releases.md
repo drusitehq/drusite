@@ -7,17 +7,17 @@ the same version.
 ## Stable releases and pre-releases
 
 - A **release** is what Check for Updates offers everyone. Its image is tagged with its version
-  and moves `1.3`, `1` and `latest` to it.
-- A **pre-release** (an alpha, beta or release candidate, such as `1.3.0-beta.1`) is offered only
+  and moves `1.8`, `1` and `latest` to it.
+- A **pre-release** (an alpha, beta or release candidate, such as `1.9.0-beta.1`) is offered only
   to people who turn on **Get pre-releases** in Settings → About. Its image gets only its own tag,
   so `1` and `latest` never move to a pre-release.
 
 | To run | Use the tag |
 |---|---|
 | Every 1.x release as you restart or pull | `1` |
-| Every 1.3.x patch | `1.3` |
-| Exactly one version, upgraded when you choose | `1.3.0` (or pin a digest) |
-| A pre-release | its own version, such as `1.3.0-beta.1` |
+| Every 1.8.x patch | `1.8` |
+| Exactly one version, upgraded when you choose | `1.8.0` (or pin a digest) |
+| A pre-release | its own version, such as `1.9.0-beta.1` |
 
 `latest` follows the newest release across major versions; prefer `1`.
 
@@ -26,9 +26,10 @@ the same version.
 **Settings → About** shows the app's version, the channel (Stable or Pre-releases), and the
 server's version, with whether they match.
 
-- **Check automatically** (on by default): once a day, the app asks GitHub whether there's a newer
-  version. Nothing about the person or their notes is sent. Off, it never contacts GitHub unless
-  someone presses **Check for updates**.
+- **Check automatically** (on by default): when it starts, every four hours while it's open, and
+  when it's come back to, the app asks GitHub whether there's a newer version. Nothing about the
+  person or their notes is sent. Off, it never contacts GitHub unless someone presses **Check for
+  updates**. iPhone and iPad update from the App Store or TestFlight, and don't check GitHub.
 - **Get pre-releases**: off by default on stable builds, on by default on pre-release builds. It
   never offers an older version than the one running.
 
@@ -46,6 +47,9 @@ sha256sum --ignore-missing -c SHA256SUMS
 
 The desktop apps check every in-app update's signature against the key built into them, and
 refuse anything else.
+
+Before a release's image is tagged, Trivy scans it: an image with a high or critical vulnerability
+that has a fix isn't published, and neither is its chart.
 
 The images and the chart are signed with cosign by the workflow that built them, and carry an SBOM
 and build provenance:

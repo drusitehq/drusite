@@ -109,7 +109,7 @@ for `https://bucket.endpoint/key`, if your store wants that.
 ## Sizes
 
 The largest file a page can hold is [`[attachments] max_bytes`](../reference/config.md#attachments-max-bytes),
-100 MiB by default, which also caps a meeting recording (about three hours of speech). Raise it
+100 MiB by default, which also caps a meeting recording (about six hours of speech). Raise it
 and your [reverse proxy](reverse-proxy.md)'s body size limit together.
 
 ## Backups

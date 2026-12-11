@@ -138,7 +138,7 @@ an agent allowed to edit; the journal, the trash and publishing each need your l
 | `list_workspaces`, `list_pages` | See your workspaces and their page tree (with icons, and which pages are databases, canvases or templates) |
 | `read_page`, `read_journal` | Read a page, or a day's journal entry, as Markdown: its properties, icon, cover and description in the frontmatter (and `drusite-template: true` on a template), each block with its reference |
 | `search` | Search by words (and by meaning, where there's an embedding model) |
-| `create_page` | Make a page or a canvas, with an icon and a description; under a page, it shows in that page's text as in the app |
+| `create_page` | Make a page or a canvas, with an icon and a description, at the top level or under a page |
 | `append_to_page`, `insert_blocks` | Add to the end of a page, or at a place in it |
 | `replace_blocks`, `replace_section`, `delete_blocks` | Change part of a page: some blocks, or what's under a heading |
 | `update_page` | Send a whole page back, edited |

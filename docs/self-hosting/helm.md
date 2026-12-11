@@ -95,7 +95,7 @@ helm upgrade drusite oci://ghcr.io/drusitehq/charts/drusite \
   --version 1.8.0 -n drusite -f values.yaml
 ```
 
-The chart's version is the server's: chart 1.3.3 runs server 1.3.3 unless `image.tag` says
+The chart's version is the server's: chart 1.8.0 runs server 1.8.0 unless `image.tag` says
 otherwise. Read [Upgrading](upgrades.md) before a minor or major version.
 
 ## More than one replica
@@ -110,7 +110,7 @@ them twice.
 Both are signed with cosign by the workflow that built them:
 
 ```bash
-cosign verify ghcr.io/drusitehq/charts/drusite:1.3.3 \
+cosign verify ghcr.io/drusitehq/charts/drusite:1.8.0 \
   --certificate-identity-regexp '^https://github.com/(drusitehq|pranavajk1)/drusite/\.github/workflows/image\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

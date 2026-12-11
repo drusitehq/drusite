@@ -10,8 +10,11 @@ grouping and visible properties.
   the command, and opens it; it's in the sidebar under the page. **Linked view of database**
   shows a database that lives elsewhere. Every database made in a page is that page's subpage in
   the sidebar (see [Pages inside pages](pages.md#pages-inside-pages)).
-- **New task board** in the sidebar, or **Task board** in the `/` menu, makes a database from the
-  tasks template: Status, Due, Priority and Assignee, with a board to work from.
+- **New database** in the sidebar makes an empty one at the top level, and a page's "…" menu →
+  **Add a database inside** makes one inside that page; both open it.
+- **New task board** in the sidebar, **Task board** in the `/` menu, or **Add a task board
+  inside** in a page's "…" menu, makes a database from the tasks template: Status, Due, Priority
+  and Assignee, with a board to work from.
 - Open a row to write in it like any page; its properties sit above its text.
 
 ## Properties
