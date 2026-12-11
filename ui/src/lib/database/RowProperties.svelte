@@ -6,6 +6,8 @@
   import type { CoreClient } from "../../core/client";
   import type { PageId, PageInfo, PropertyDef, RowView, Schema } from "../../core/types";
   import Icon from "../ui/Icon.svelte";
+  import { openWebLink } from "../../editor/links";
+  import CellActions from "./CellActions.svelte";
   import CellEditor from "./CellEditor.svelte";
   import CellValue from "./CellValue.svelte";
   import PropertyForm from "./PropertyForm.svelte";
@@ -112,6 +114,7 @@
               prop={p}
               cell={cellOf(r, p.id)}
               {onopen}
+              onweb={(href) => void openWebLink(client, href).catch(onerror)}
               wrap
               max={p.kind.type === "people" ? 3 : Infinity}
               link={linkOf(p)}
@@ -121,6 +124,16 @@
             <span class="prop-empty">{t("Empty")}</span>
           {/if}
         </div>
+        <CellActions
+          prop={p}
+          cell={cellOf(r, p.id)}
+          onedit={changeable(p)
+            ? (from) => {
+                const at = from.closest(".prop-row")?.querySelector<HTMLElement>(".prop-value");
+                if (at) editing = { prop: p, anchor: at };
+              }
+            : undefined}
+        />
       </div>
     {/each}
     {#if !schemaLocked}

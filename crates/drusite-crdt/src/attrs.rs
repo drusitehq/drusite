@@ -128,13 +128,19 @@ pub(crate) fn write_kind(map: &LoroMap, kind: &BlockKind) -> LoroResult<()> {
             header_row,
             header_column,
             fit_width,
+            widths,
         } => {
             map.insert("headerRow", *header_row)?;
             map.insert("headerColumn", *header_column)?;
             if *fit_width {
-                map.insert("fitWidth", true)
+                map.insert("fitWidth", true)?;
             } else {
-                map.delete("fitWidth")
+                map.delete("fitWidth")?;
+            }
+            if widths.is_empty() {
+                map.delete("widths")
+            } else {
+                map.insert("widths", join_widths(widths))
             }
         }
         BlockKind::Paragraph
@@ -218,9 +224,39 @@ pub(crate) fn read_kind(map: Option<&LoroMap>) -> BlockKind {
             header_row: get_bool(map, "headerRow"),
             header_column: get_bool(map, "headerColumn"),
             fit_width: get_bool(map, "fitWidth"),
+            widths: get_str(map, "widths")
+                .map(|w| split_widths(&w))
+                .unwrap_or_default(),
         },
         _ => BlockKind::Paragraph,
     }
+}
+
+/// A table's column widths as they're kept: numbers separated by commas, as the Markdown
+/// bridge writes them.
+fn join_widths(widths: &[u16]) -> String {
+    widths
+        .iter()
+        .map(u16::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// A table's column widths, as [`join_widths`] wrote them; what isn't a width reads as 0 (the
+/// default), and nothing is wider than [`drusite_model::table::MAX_WIDTH`].
+fn split_widths(text: &str) -> Vec<u16> {
+    let mut out: Vec<u16> = text
+        .split(',')
+        .map(|w| {
+            w.trim()
+                .parse::<u16>()
+                .map_or(0, |w| w.min(drusite_model::table::MAX_WIDTH))
+        })
+        .collect();
+    while out.last() == Some(&0) {
+        out.pop();
+    }
+    out
 }
 
 pub(crate) fn read_indent(map: Option<&LoroMap>) -> u8 {

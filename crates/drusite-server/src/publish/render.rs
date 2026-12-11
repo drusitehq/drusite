@@ -336,12 +336,25 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
             header_row,
             header_column,
             fit_width,
+            widths,
         } => {
             out.push_str(if *fit_width {
                 "<div class=\"table\" role=\"region\" aria-label=\"Table\" tabindex=\"0\"><table class=\"fit\">"
             } else {
                 "<div class=\"table\" role=\"region\" aria-label=\"Table\" tabindex=\"0\"><table>"
             });
+            // Columns resized in the app keep their widths.
+            if widths.iter().any(|w| *w > 0) {
+                out.push_str("<colgroup>");
+                for w in widths {
+                    if *w > 0 {
+                        out.push_str(&format!("<col style=\"width:{w}px\">"));
+                    } else {
+                        out.push_str("<col>");
+                    }
+                }
+                out.push_str("</colgroup>");
+            }
             for (r, row) in drusite_model::table::rows(&b.spans).iter().enumerate() {
                 let head = r == 0 && *header_row;
                 out.push_str(if head { "<thead><tr>" } else { "<tr>" });

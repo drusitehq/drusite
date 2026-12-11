@@ -79,7 +79,7 @@ struct Reader<'a> {
     /// Inside a table: the table block, and how many rows and cells it has so far.
     table: Option<TableRead>,
     /// What `<!-- table … -->` said about the next table: header row, header column.
-    pending_table: Option<(bool, bool, bool)>,
+    pending_table: Option<(bool, bool, bool, Vec<u16>)>,
     /// An image being read: where it points, whether it's a wikilink, its alt text so far.
     image: Option<(String, bool, bool, String)>,
     html: Option<String>,
@@ -348,12 +348,15 @@ impl Reader<'_> {
                 self.target = None;
             }
             Event::Start(Tag::Table(_)) => {
-                let (header_row, header_column, fit_width) =
-                    self.pending_table.take().unwrap_or((true, false, false));
+                let (header_row, header_column, fit_width, widths) = self
+                    .pending_table
+                    .take()
+                    .unwrap_or((true, false, false, Vec::new()));
                 let at = self.push(BlockKind::Table {
                     header_row,
                     header_column,
                     fit_width,
+                    widths,
                 });
                 self.target = Some(at);
                 self.table = Some(TableRead {
@@ -614,13 +617,24 @@ impl Reader<'_> {
                 if w == "indent" {
                     indent = words.next().and_then(|n| n.parse::<u8>().ok());
                 } else if w == "table" {
-                    table = Some((true, false, false));
+                    table = Some((true, false, false, Vec::new()));
                 } else if let (Some(t), "no-header-row") = (&mut table, w) {
                     t.0 = false;
                 } else if let (Some(t), "header-column") = (&mut table, w) {
                     t.1 = true;
                 } else if let (Some(t), "fit-width") = (&mut table, w) {
                     t.2 = true;
+                } else if let (Some(t), Some(list)) = (&mut table, w.strip_prefix("widths=")) {
+                    t.3 = list
+                        .split(',')
+                        .map(|n| {
+                            n.parse::<u16>()
+                                .map_or(0, |n| n.min(drusite_model::table::MAX_WIDTH))
+                        })
+                        .collect();
+                    while t.3.last() == Some(&0) {
+                        t.3.pop();
+                    }
                 } else if let Some(r) = w.strip_prefix('^').and_then(block_ref) {
                     id = Some(r);
                 } else {
@@ -633,10 +647,11 @@ impl Reader<'_> {
                 {
                     self.pending_indent = Some(n.min(MAX_INDENT));
                 }
-                if table.is_some() {
+                let is_table = table.is_some();
+                if is_table {
                     self.pending_table = table;
                 }
-                if id.is_some() || (indent.is_none() && table.is_none()) {
+                if id.is_some() || (indent.is_none() && !is_table) {
                     let at = self.push(BlockKind::Paragraph);
                     self.extra[at].comment_id = id;
                 }

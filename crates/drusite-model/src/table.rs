@@ -15,6 +15,11 @@
 use crate::{Marks, Span};
 
 /// Starts each cell after the first in a row (the ASCII unit separator).
+/// The narrowest a resized column gets, in pixels.
+pub const MIN_WIDTH: u16 = 48;
+/// The widest a resized column gets, in pixels.
+pub const MAX_WIDTH: u16 = 2000;
+
 pub const CELL: char = '\u{1F}';
 /// Starts each row after the first (the ASCII record separator).
 pub const ROW: char = '\u{1E}';

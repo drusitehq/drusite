@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  Editing one cell, in a popover by the cell: text, numbers and links in a field; options picked
-  from a list (or made by typing a new name); dates with an optional time and end; people; the
-  rows a relation links to; files by link.
+  Editing one cell, in a popover by the cell: text, numbers and links in a field over the cell, as
+  wide as the cell or wider and as tall as what's typed (as Notion's); options picked from a list
+  (or made by typing a new name); dates with an optional time and end; people; the rows a relation
+  links to; files, uploaded or by link.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
@@ -12,6 +13,8 @@
   import Icon from "../ui/Icon.svelte";
   import Popover from "../ui/Popover.svelte";
   import Switch from "../ui/Switch.svelte";
+  import { attachmentUrl } from "../../editor/attachments";
+  import { openWebLink } from "../../editor/links";
   import { endsBeforeStart, formOf, moveStart, setWithEnd, setWithTime, valueOf } from "./dates";
   import PeopleList from "./PeopleList.svelte";
   import { t } from "../i18n/i18n";
@@ -42,9 +45,14 @@
   // svelte-ignore state_referenced_locally
   const kind = prop.kind;
   // svelte-ignore state_referenced_locally
-  let text = $state(kind.type === "title" ? row.title : editText(cell, kind));
+  const original = kind.type === "title" ? row.title : editText(cell, kind);
+  let text = $state(original);
   let query = $state("");
   let saving = false;
+  /** Typed in a field over the cell (Notion's), rather than picked from a list below it. */
+  const typed = kind.type === "title" || kind.type === "text" || kind.type === "number" || kind.type === "url" || kind.type === "email" || kind.type === "phone";
+  /** Several lines: only text keeps a line break (Shift+Enter); the rest are one line, wrapped to show. */
+  const lines = kind.type === "title" || kind.type === "text";
 
   async function set(value: Value | null) {
     try {
@@ -54,19 +62,63 @@
     }
   }
 
+  /** Saves what's typed (when it changed) and closes: Enter, Escape, Tab, or a click away, as
+   *  in Notion, where nothing typed in a cell is lost by leaving it. */
   async function commitText() {
     if (saving) return;
     saving = true;
-    if (kind.type === "title") await set({ type: "text", value: text });
-    else await set(parseTyped(kind, text));
+    const value = lines ? text : text.replace(/[\r\n]+/g, " ").trim();
+    if (value !== original) {
+      if (kind.type === "title") await set({ type: "text", value });
+      else await set(parseTyped(kind, value));
+    }
     onclose();
   }
 
   function textKey(e: KeyboardEvent) {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && (!e.shiftKey || !lines)) {
+      e.preventDefault();
+      void commitText();
+    } else if (e.key === "Tab") {
       e.preventDefault();
       void commitText();
     }
+  }
+
+  /** A field as tall as its text, up to half the window; past that it scrolls. The caret starts
+   *  at the end, where Notion puts it. */
+  function grow(node: HTMLTextAreaElement) {
+    const fit = () => {
+      node.style.height = "auto";
+      const max = Math.max(120, Math.round(window.innerHeight * 0.5));
+      node.style.height = `${Math.min(node.scrollHeight + 2, max)}px`;
+      node.style.overflowY = node.scrollHeight + 2 > max ? "auto" : "hidden";
+    };
+    const end = () => node.setSelectionRange(node.value.length, node.value.length);
+    fit();
+    end();
+    // Once it's where it shows (the popover moves to the page's end, or opens as a sheet).
+    requestAnimationFrame(fit);
+    node.addEventListener("input", fit);
+    node.addEventListener("focus", end, { once: true });
+    // Narrower or wider (the popover placed, the window resized), its lines change: fitted again,
+    // a frame later, so its own new height isn't another resize in the same frame.
+    let width = node.clientWidth;
+    let frame = 0;
+    const resized = new ResizeObserver(() => {
+      if (node.clientWidth === width && node.clientHeight > 2) return;
+      width = node.clientWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
+    resized.observe(node);
+    return {
+      destroy() {
+        node.removeEventListener("input", fit);
+        resized.disconnect();
+        cancelAnimationFrame(frame);
+      },
+    };
   }
 
   // ---- Options ----
@@ -178,37 +230,85 @@
 
   // ---- Files ----
   let fileUrl = $state("");
-  const files = $derived(cell?.value?.type === "files" ? cell.value.value : []);
+  // What's in the cell as it changes here (the row it was opened from doesn't change).
+  // svelte-ignore state_referenced_locally
+  let files = $state(cell?.value?.type === "files" ? cell.value.value : []);
   async function addFile() {
     const url = fileUrl.trim();
     if (!url) return;
     fileUrl = "";
     const name = decodeURIComponent(url.split(/[?#]/)[0]!.split("/").pop() || url);
-    await set({ type: "files", value: [...files, { name, url, blob: null }] });
+    files = [...files, { name, url, blob: null }];
+    await set({ type: "files", value: files });
+  }
+  let uploading = $state(false);
+  let picker = $state<HTMLInputElement | null>(null);
+  /** Files picked from the device, stored with the workspace as a page's attachments are. */
+  async function upload(list: FileList | null) {
+    if (!list?.length) return;
+    uploading = true;
+    try {
+      const added = [];
+      for (const file of Array.from(list)) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        const kind = await client.addAttachment(file.name, file.type || "application/octet-stream", btoa(bin));
+        if (kind.type === "attachment") added.push({ name: file.name, url: null, blob: kind.blob });
+      }
+      files = [...files, ...added];
+      await set({ type: "files", value: files });
+    } catch (e) {
+      onerror(e);
+    } finally {
+      uploading = false;
+      if (picker) picker.value = "";
+    }
+  }
+  /** Opens a file: a link in the browser, a stored one in a new tab of its own data. */
+  async function openFile(f: { url: string | null; blob: string | null; name: string }, e: MouseEvent) {
+    e.preventDefault();
+    if (f.url) return void openWebLink(client, f.url).catch(onerror);
+    if (!f.blob) return;
+    try {
+      const url = await attachmentUrl(f.blob, "");
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = f.name;
+      a.click();
+    } catch (err) {
+      onerror(err);
+    }
   }
   async function removeFile(i: number) {
-    const rest = files.filter((_, j) => j !== i);
-    await set(rest.length ? { type: "files", value: rest } : null);
+    files = files.filter((_, j) => j !== i);
+    await set(files.length ? { type: "files", value: files } : null);
   }
 </script>
 
 <Popover
   {anchor}
   label={t("Edit {name}", { name: prop.name })}
-  onclose={kind.type === "date" ? () => void saveDate().then(onclose) : onclose}
-  width={kind.type === "relation" ? 320 : kind.type === "people" || (kind.type === "date" && form.withTime) ? 340 : 280}
+  onclose={kind.type === "date" ? () => void saveDate().then(onclose) : typed ? () => void commitText() : onclose}
+  cover={typed}
+  width={typed ? (kind.type === "number" ? 160 : 260) : kind.type === "relation" ? 320 : kind.type === "people" || (kind.type === "date" && form.withTime) ? 340 : 280}
 >
-  {#if kind.type === "title" || kind.type === "text"}
-    <textarea class="input cell-input" rows="3" bind:value={text} onkeydown={textKey} onblur={commitText}></textarea>
-  {:else if kind.type === "number" || kind.type === "url" || kind.type === "email" || kind.type === "phone"}
-    <input
-      class="input cell-input"
-      type={kind.type === "number" ? "text" : kind.type === "email" ? "email" : kind.type === "url" ? "url" : "tel"}
-      inputmode={kind.type === "number" ? "decimal" : undefined}
+  {#if typed && kind.type !== "number"}
+    <textarea
+      use:grow
+      class="input cell-input cell-text-input"
+      rows="1"
+      aria-label={prop.name}
+      inputmode={kind.type === "email" ? "email" : kind.type === "url" ? "url" : kind.type === "phone" ? "tel" : undefined}
+      autocapitalize={kind.type === "url" || kind.type === "email" ? "off" : undefined}
+      autocorrect={kind.type === "url" || kind.type === "email" || kind.type === "phone" ? "off" : undefined}
+      spellcheck={kind.type === "url" || kind.type === "email" || kind.type === "phone" ? false : undefined}
+      placeholder={kind.type === "url" ? "https://" : kind.type === "email" ? t("name@example.com") : undefined}
       bind:value={text}
       onkeydown={textKey}
-      onblur={commitText}
-    />
+    ></textarea>
+  {:else if kind.type === "number"}
+    <input class="input cell-input cell-number-input" type="text" inputmode="decimal" aria-label={prop.name} bind:value={text} onkeydown={textKey} />
   {:else if kind.type === "select" || kind.type === "multiSelect" || kind.type === "status"}
     <input class="input cell-input" placeholder={t("Search for an option…")} bind:value={query} onkeydown={optionKey} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
     <div class="option-list" role="listbox" aria-label={t("Options")} aria-multiselectable={kind.type === "multiSelect"}>
@@ -273,10 +373,14 @@
   {:else if kind.type === "files"}
     {#each files as f, i (i)}
       <div class="option-row">
-        <Icon name="paperclip" size={14} /><a class="cell-link" href={f.url ?? "#"} target="_blank" rel="noopener noreferrer">{f.name}</a>
+        <Icon name="paperclip" size={14} /><a class="cell-link" href={f.url ?? "#"} rel="noopener noreferrer" onclick={(e) => openFile(f, e)}>{f.name}</a>
         <button class="icon-btn" aria-label={t("Remove {name}", { name: f.name })} onclick={() => removeFile(i)}><Icon name="x" size={14} /></button>
       </div>
     {/each}
+    <input bind:this={picker} type="file" multiple hidden onchange={(e) => void upload(e.currentTarget.files)} />
+    <button class="btn small file-upload" disabled={uploading} onclick={() => picker?.click()}
+      ><Icon name="upload" size={14} />{uploading ? t("Uploading…") : t("Upload a file")}</button
+    >
     <input
       class="input cell-input"
       placeholder={t("Paste a link…")}

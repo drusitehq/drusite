@@ -144,6 +144,7 @@ impl Workspace {
         view.properties = vec![drusite_model::database::ViewProperty {
             id: TITLE.into(),
             width: None,
+            wrap: None,
         }];
         self.put_view(db, &view)?;
         let schema = self.schema(db)?;

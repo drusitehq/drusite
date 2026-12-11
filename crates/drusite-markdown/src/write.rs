@@ -193,9 +193,10 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
             header_row,
             header_column,
             fit_width,
+            widths,
         } => {
             let mut v = Vec::new();
-            if ids && (!*header_row || *header_column || *fit_width) {
+            if ids && (!*header_row || *header_column || *fit_width || !widths.is_empty()) {
                 let mut flags = String::from("<!-- table");
                 if !*header_row {
                     flags.push_str(" no-header-row");
@@ -205,6 +206,11 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
                 }
                 if *fit_width {
                     flags.push_str(" fit-width");
+                }
+                if !widths.is_empty() {
+                    let list: Vec<String> = widths.iter().map(u16::to_string).collect();
+                    flags.push_str(" widths=");
+                    flags.push_str(&list.join(","));
                 }
                 flags.push_str(" -->");
                 v.push(flags);

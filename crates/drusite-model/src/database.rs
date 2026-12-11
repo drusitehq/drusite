@@ -834,6 +834,12 @@ pub struct ViewProperty {
     pub id: PropId,
     /// A table column's width in pixels, when it was resized.
     pub width: Option<u16>,
+    /// Whether a table column wraps its long cells (Notion's "Wrap content"); none follows the
+    /// view's [`View::wrap`]. Left out when none, so an app from before it reads the view as it
+    /// always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub wrap: Option<bool>,
 }
 
 /// What a card shows at its top.

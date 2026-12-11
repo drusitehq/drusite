@@ -1382,6 +1382,7 @@
    "lib/Agents.svelte",
    "lib/Share.svelte",
    "lib/TokenReveal.svelte",
+   "lib/database/CellActions.svelte",
    "lib/database/PeopleList.svelte",
    "lib/security/RecoveryWords.svelte",
    "lib/workspaces/Members.svelte",
@@ -1400,6 +1401,7 @@
  },
  "Copy": {
   "files": [
+   "lib/database/CellActions.svelte",
    "lib/security/RecoveryWords.svelte",
    "lib/workspaces/Members.svelte",
    "lib/workspaces/PageInvite.svelte"
@@ -1450,6 +1452,11 @@
  "Copy token": {
   "files": [
    "lib/TokenReveal.svelte"
+  ]
+ },
+ "Copy {name}": {
+  "files": [
+   "lib/database/CellActions.svelte"
   ]
  },
  "Couldn't restore that version. {reason} Nothing was changed.": {
@@ -1950,7 +1957,8 @@
  },
  "Edit": {
   "files": [
-   "lib/Ai.svelte"
+   "lib/Ai.svelte",
+   "lib/database/CellActions.svelte"
   ]
  },
  "Edit filter": {
@@ -1980,6 +1988,7 @@
  },
  "Edit {name}": {
   "files": [
+   "lib/database/CellActions.svelte",
    "lib/database/CellEditor.svelte",
    "lib/database/PropertyForm.svelte"
   ]
@@ -5327,6 +5336,11 @@
    "lib/security/AgentTokens.svelte"
   ]
  },
+ "Resize column {n}": {
+  "files": [
+   "editor/table.ts"
+  ]
+ },
  "Resize sidebar": {
   "files": [
    "App.svelte"
@@ -5335,6 +5349,11 @@
  "Resize {label}": {
   "files": [
    "lib/ui/RightPanel.svelte"
+  ]
+ },
+ "Resize {name}": {
+  "files": [
+   "lib/database/Database.svelte"
   ]
  },
  "Restore": {
@@ -7229,6 +7248,11 @@
    "lib/page/IconPicker.svelte"
   ]
  },
+ "Upload a file": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
  "Upload a picture": {
   "files": [
    "lib/page/CoverPicker.svelte",
@@ -7248,6 +7272,11 @@
  "Uploading the recording…": {
   "files": [
    "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Uploading…": {
+  "files": [
+   "lib/database/CellEditor.svelte"
   ]
  },
  "Upload…": {
@@ -7638,9 +7667,19 @@
    "lib/database/ViewSettings.svelte"
   ]
  },
+ "Wrap content": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
  "Wrap lines": {
   "files": [
    "editor/codeblock.ts"
+  ]
+ },
+ "Wraps its cells": {
+  "files": [
+   "lib/database/Database.svelte"
   ]
  },
  "Write notes, or press / to insert blocks": {
@@ -8297,6 +8336,11 @@
  "list of {type}": {
   "files": [
    "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "name@example.com": {
+  "files": [
+   "lib/database/CellEditor.svelte"
   ]
  },
  "no": {

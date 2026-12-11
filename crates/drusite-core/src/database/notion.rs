@@ -1079,6 +1079,7 @@ impl Core {
                 .map(|p| ViewProperty {
                     id: p.clone(),
                     width: None,
+                    wrap: None,
                 })
                 .collect();
             self.workspace.put_view(db, &table)?;

@@ -23,6 +23,7 @@
 mod blocks;
 mod canvas;
 mod databases;
+mod files;
 mod handler;
 mod journal;
 mod markdown;
@@ -34,11 +35,11 @@ mod undo;
 use std::future::Future;
 
 use drusite_crdt::{Page, Workspace};
-use drusite_model::{BlockId, PageId, WorkspaceId};
+use drusite_model::{BlockId, PageId, SealedFile, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 pub use handler::McpServer;
-pub use tools::{TOOLS, ToolSpec, call as call_tool};
+pub use tools::{Output, TOOLS, ToolSpec, call as call_tool, run as run_tool};
 pub use undo::undo;
 
 /// What a connected agent may do, as the person granted it when they connected it.
@@ -261,6 +262,18 @@ pub trait Notes: Send + Sync + 'static {
         page: PageId,
         request: ShareRequest,
     ) -> impl Future<Output = ToolResult<String>> + Send;
+
+    /// A file of workspace `ws` (an attachment, or a page's icon or cover), by its attachment ID:
+    /// its bytes, as the person put it there. `sealed` is the key the page names it with, in an
+    /// end-to-end encrypted workspace. The tools have checked the file is on a page the agent
+    /// may read; this reads it from `ws`'s own files only, never another workspace's.
+    fn file(
+        &self,
+        agent: &Agent,
+        ws: WorkspaceId,
+        blob: &str,
+        sealed: Option<&SealedFile>,
+    ) -> impl Future<Output = ToolResult<Vec<u8>>> + Send;
 
     /// Saves a call's changes and records what it did, together.
     fn commit(

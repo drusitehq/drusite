@@ -1893,5 +1893,13 @@
  "{who} restored a version of {page}": "{who} ने {page} का एक वर्शन वापस लाया",
  "{who} restored the version from {time}": "{who} ने {time} का वर्शन वापस लाया",
  "{who} · via Markdown folder": "{who} · Markdown फ़ोल्डर के ज़रिए",
- "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}” वेब पता नहीं है। पते https://example.com/v1 जैसे दिखते हैं।"
+ "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}” वेब पता नहीं है। पते https://example.com/v1 जैसे दिखते हैं।",
+ "Copy {name}": "{name} कॉपी करें",
+ "Resize column {n}": "कॉलम {n} का आकार बदलें",
+ "Resize {name}": "{name} का आकार बदलें",
+ "Upload a file": "फ़ाइल अपलोड करें",
+ "Uploading…": "अपलोड हो रहा है…",
+ "Wrap content": "कॉन्टेंट रैप करें",
+ "Wraps its cells": "इसके सेल रैप होते हैं",
+ "name@example.com": "name@example.com"
 }

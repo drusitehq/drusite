@@ -404,6 +404,72 @@ impl ServerNotes {
     }
 }
 
+/// What the agent hears of a file the server doesn't have.
+fn no_file() -> ToolError {
+    ToolError::NotFound(
+        "that file isn't on the server: the device that added it may not have sent it yet"
+            .to_owned(),
+    )
+}
+
+/// An encrypted workspace's file, sealed with a key of its own that the page naming it carries
+/// (docs/phase11.md §7.1), opened with that key for this request only, as `user`.
+async fn open_sealed_file(
+    state: &AppState,
+    user: UserId,
+    ws: WorkspaceId,
+    blob: &str,
+    sealed: &drusite_model::SealedFile,
+) -> ToolResult<Vec<u8>> {
+    use base64::Engine as _;
+    let id = crate::storage::BlobId::parse(&sealed.id).ok_or_else(no_file)?;
+    let mut tx = state.db().as_user(user).await.map_err(server)?;
+    let address: Option<String> = sqlx::query_scalar(
+        "SELECT address FROM attachments
+         WHERE workspace_id = $1 AND lookup = $2 AND key_version = 0",
+    )
+    .bind(ws.as_uuid())
+    .bind(id.as_str())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(server)?;
+    tx.commit().await.map_err(server)?;
+    let address = address
+        .and_then(|a| crate::storage::BlobId::parse(&a))
+        .ok_or_else(no_file)?;
+    let bytes = state
+        .blobs()
+        .get_sealed(ws, &address)
+        .await
+        .map_err(server)?;
+    if drusite_e2ee::file::file_id(&bytes) != sealed.id {
+        return Err(ToolError::Server(
+            "a sealed file isn't the one its page names".to_owned(),
+        ));
+    }
+    let raw = zeroize::Zeroizing::new(
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(sealed.key.trim_end_matches('='))
+            .map_err(server)?,
+    );
+    let key: [u8; 32] = raw
+        .as_slice()
+        .try_into()
+        .map_err(|_| ToolError::Server("a file's key isn't 32 bytes".to_owned()))?;
+    let opened = drusite_e2ee::file::open_file(
+        &drusite_e2ee::SymKey::from_bytes(key),
+        ws.as_uuid().as_bytes(),
+        &bytes,
+    )
+    .map_err(server)?;
+    if blake3::hash(&opened).to_hex().as_str() != blob {
+        return Err(ToolError::Server(
+            "an opened file isn't the one its page names".to_owned(),
+        ));
+    }
+    Ok(opened)
+}
+
 /// Why an agent can't open an encrypted workspace through this server.
 const NO_TOKEN_KEY: &str = "this workspace is end-to-end encrypted, and this sign-in doesn't \
     carry its key: its person can make a token for it in the Drusite app (Settings → Agents → \
@@ -465,6 +531,33 @@ impl Notes for ServerNotes {
         .map_err(server)?;
         tx.commit().await.map_err(server)?;
         Ok(ws.map(WorkspaceId::from_uuid))
+    }
+
+    async fn file(
+        &self,
+        agent: &Agent,
+        ws: WorkspaceId,
+        blob: &str,
+        sealed: Option<&drusite_model::SealedFile>,
+    ) -> ToolResult<Vec<u8>> {
+        let user = user_of(agent)?;
+        // Encrypted: only with a token that carries the workspace's key (else an error here),
+        // which opened the page naming the file and so its key.
+        if self.sealed(agent, *ws.as_uuid()).await?.is_some() {
+            let Some(sealed) = sealed else {
+                return Err(ToolError::NotFound(
+                    "that file isn't sealed with a key of its own yet, so this server can't \
+                     open it; open it in the Drusite app instead"
+                        .to_owned(),
+                ));
+            };
+            return open_sealed_file(&self.state, user, ws, blob, sealed).await;
+        }
+        // Standard: the workspace's own files only, as `user` (row-level security decides).
+        crate::attachments::read(&self.state, user, *ws.as_uuid(), blob)
+            .await
+            .map_err(server)?
+            .ok_or_else(no_file)
     }
 
     async fn page(&self, agent: &Agent, ws: WorkspaceId, page: PageId) -> ToolResult<Page> {

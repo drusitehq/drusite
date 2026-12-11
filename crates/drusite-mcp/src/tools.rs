@@ -61,10 +61,24 @@ pub const TOOLS: &[ToolSpec] = &[
                       properties. Every block ends with its ID as a block reference \
                       (` ^01J…`): cite a block by it, and keep the references when you send the \
                       page back to update_page, so the blocks keep their identity. A table is \
-                      a GFM pipe table, its reference on a line of its own after it.",
+                      a GFM pipe table, its reference on a line of its own after it. Pictures \
+                      and files show as `![caption](<drusite:file/…>)`: open one with \
+                      read_file.",
         read_only: true,
         destructive: false,
         schema: schema::<ReadPage>,
+    },
+    ToolSpec {
+        name: "read_file",
+        title: "Open a picture or file",
+        description: "Opens a picture or file on a page, named as read_page shows it \
+                      (`drusite:file/<id>`, in an image's link or the page's icon or cover). A \
+                      picture (PNG, JPEG, GIF or WebP, up to 5 MB) comes back as an image you \
+                      can see; a text file (plain text, Markdown, CSV, JSON, SVG, code…) as its \
+                      text; anything else as its name, type and size.",
+        read_only: true,
+        destructive: false,
+        schema: schema::<crate::files::ReadFile>,
     },
     ToolSpec {
         name: "read_journal",
@@ -502,6 +516,42 @@ fn args<T: DeserializeOwned>(value: serde_json::Value) -> ToolResult<T> {
     serde_json::from_value(value).map_err(|e| ToolError::Invalid(format!("bad arguments: {e}")))
 }
 
+/// What a tool gives the agent: text, or a picture it can see.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Output {
+    Text(String),
+    /// A picture: its bytes, their media type, and a line about it.
+    Image {
+        data: Vec<u8>,
+        mime: String,
+        about: String,
+    },
+}
+
+impl Output {
+    /// As text only, for a caller that can't show a picture: the line about it.
+    pub fn into_text(self) -> String {
+        match self {
+            Self::Text(t) => t,
+            Self::Image { about, .. } => about,
+        }
+    }
+}
+
+/// Runs tool `name`, with what it gives back as it is: a picture stays a picture.
+pub async fn run<N: Notes>(
+    notes: &N,
+    agent: &Agent,
+    name: &str,
+    arguments: serde_json::Value,
+) -> ToolResult<Output> {
+    if name == "read_file" {
+        let tools = Tools { notes, agent };
+        return tools.read_file(args(arguments)?).await;
+    }
+    call(notes, agent, name, arguments).await.map(Output::Text)
+}
+
 /// Runs tool `name`. The text that comes back is what the agent reads.
 pub async fn call<N: Notes>(
     notes: &N,
@@ -514,6 +564,10 @@ pub async fn call<N: Notes>(
         "list_workspaces" => tools.list_workspaces().await,
         "list_pages" => tools.list_pages(args(arguments)?).await,
         "read_page" => tools.read_page(args(arguments)?).await,
+        "read_file" => tools
+            .read_file(args(arguments)?)
+            .await
+            .map(Output::into_text),
         "read_journal" => tools.read_journal(args(arguments)?).await,
         "search" => tools.search(args(arguments)?).await,
         "create_page" => tools.create_page(args(arguments)?).await,

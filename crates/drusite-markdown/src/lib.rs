@@ -22,7 +22,8 @@
 //!   `![Title](page)`, as Obsidian embeds a note. **A mention** of a page is a link titled
 //!   `mention`, `[Title](page "mention")`: it reads back as the mention, whatever the text says.
 //! - **A table** is a GFM pipe table, its first row the header; `<!-- table no-header-row
-//!   header-column -->` before it says when that isn't so. Every `|` in a cell is escaped, code
+//!   header-column fit-width widths=120,0,200 -->` before it says when that isn't so (the
+//!   widths are its resized columns', in pixels; 0 is the default). Every `|` in a cell is escaped, code
 //!   and link addresses included, as GFM splits rows before reading them.
 //! - **Page facts** go in YAML frontmatter: the page's properties by name, and `drusite-id`,
 //!   `drusite-kind` and `drusite-title` (when the file name can't carry the title).

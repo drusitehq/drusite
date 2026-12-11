@@ -339,7 +339,7 @@ button.chip {
 }
 
 .cell-text.wrap,
-.db-table.wrap .cell-text {
+.cell-link.wrap {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -492,20 +492,120 @@ button.chip {
   margin: 0 calc(-1 * var(--space-1));
 }
 
+/* Columns are as wide as they're set (Notion's 200px, or as they were resized), never as wide as
+   their longest cell: a long value is cut off at the column's edge, or wraps where the column
+   wraps. The table is at least the page's width; the last column takes what's left. */
 .db-table {
   border-collapse: collapse;
   table-layout: fixed;
-  min-width: 100%;
-  width: max-content;
+  width: 100%;
 }
 
 .db-table th,
 .db-table td {
+  position: relative;
   height: 34px;
   padding: 0;
   text-align: left;
   vertical-align: top;
   box-shadow: inset 0 -1px 0 var(--divider), inset -1px 0 0 var(--divider);
+}
+
+.db-table td {
+  overflow: hidden;
+}
+
+/* A wrapping column's cells show all of their value, on as many lines as it takes. */
+.db-table td.wrap .row-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.db-table td.wrap .chips {
+  flex-wrap: wrap;
+}
+
+/* A column's right edge, dragged to resize it: a line shows where it is. */
+.col-resize {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.col-resize::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+}
+
+.col-resize:hover::after,
+.col-resize:focus-visible::after,
+.col-resize.active::after {
+  opacity: 1;
+}
+
+.col-resize:focus-visible {
+  outline: none;
+}
+
+.db-table.resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.th-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.th-wrap {
+  display: inline-flex;
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+/* What a cell offers while the pointer is on it (Copy; Edit, for a link), at its right edge. */
+.cell-actions {
+  position: absolute;
+  top: 5px;
+  right: var(--space-1);
+  display: none;
+  gap: 2px;
+  padding: 1px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+}
+
+.cell-action {
+  width: 22px;
+  height: 22px;
+  color: var(--text-2);
+}
+
+td:hover > .cell-actions,
+td:focus-within > .cell-actions,
+.prop-row:hover .cell-actions,
+.prop-row:focus-within .cell-actions {
+  display: flex;
+}
+
+@media (hover: none) {
+  .cell-actions {
+    display: none !important;
+  }
 }
 
 .db-table th:last-child,
@@ -672,6 +772,8 @@ tr:hover .open-row,
 
 .board-col {
   flex: 0 0 260px;
+  /* As wide as it's set, whatever its cards hold: a long value wraps on its card. */
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -718,6 +820,7 @@ tr:hover .open-row,
 .card-prop {
   display: flex;
   min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-sm);
   color: var(--text-2);
 }
@@ -1005,6 +1108,49 @@ tr:hover .open-row,
   resize: vertical;
 }
 
+/* A text cell's editor, over the cell (Popover's `cover`): the field is the popover, as tall as
+   what's typed, its text where the cell's was. */
+.db-cover {
+  --popover-pad: 0px;
+  padding: 0;
+  min-width: 0;
+  max-width: calc(100vw - 16px);
+  overflow: visible;
+  transform-origin: top left;
+}
+
+.db-cover .cell-text-input,
+.db-cover .cell-number-input {
+  display: block;
+  height: auto;
+  min-height: 34px;
+  padding: 7px var(--space-2);
+  border-radius: var(--radius-lg);
+  font: inherit;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+
+/* Its outline is the accent's, as Notion's, also under the pointer. */
+.db-cover .input.cell-text-input:focus,
+.db-cover .input.cell-number-input:focus {
+  background: var(--bg-elevated);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.cell-text-input {
+  resize: none;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.file-upload {
+  justify-content: center;
+}
+
 .formula-input {
   /* Its four rows, not an input's one. */
   height: auto;
@@ -1266,6 +1412,12 @@ button.prop-form-icon[aria-expanded="true"] {
   white-space: normal;
 }
 
+.prop-wrap-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* The type's settings, under a hairline that runs to the card's edges. */
 .prop-section {
   display: flex;
@@ -1493,6 +1645,7 @@ button.prop-form-icon[aria-expanded="true"] {
 }
 
 .prop-row {
+  position: relative;
   display: grid;
   grid-template-columns: 160px minmax(0, 1fr);
   align-items: start;

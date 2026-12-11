@@ -1893,5 +1893,13 @@
  "{who} restored a version of {page}": "{who} {page} వెర్షన్‌ను పునరుద్ధరించారు",
  "{who} restored the version from {time}": "{who} {time} నాటి వెర్షన్‌ను పునరుద్ధరించారు",
  "{who} · via Markdown folder": "{who} · Markdown ఫోల్డర్ ద్వారా",
- "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}” వెబ్ చిరునామా కాదు. చిరునామాలు https://example.com/v1 లాగా ఉంటాయి."
+ "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "“{address}” వెబ్ చిరునామా కాదు. చిరునామాలు https://example.com/v1 లాగా ఉంటాయి.",
+ "Copy {name}": "{name}ను కాపీ చేయి",
+ "Resize column {n}": "నిలువు వరుస {n} పరిమాణం మార్చు",
+ "Resize {name}": "{name} పరిమాణం మార్చు",
+ "Upload a file": "ఫైల్‌ను అప్‌లోడ్ చేయి",
+ "Uploading…": "అప్‌లోడ్ అవుతోంది…",
+ "Wrap content": "కంటెంట్‌ను వ్రాప్ చేయి",
+ "Wraps its cells": "దీని సెల్‌లు వ్రాప్ అవుతాయి",
+ "name@example.com": "name@example.com"
 }

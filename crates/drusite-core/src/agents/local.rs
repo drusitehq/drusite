@@ -125,6 +125,38 @@ impl Notes for LocalNotes {
             .collect())
     }
 
+    async fn file(
+        &self,
+        _agent: &Agent,
+        ws: WorkspaceId,
+        blob: &str,
+        _sealed: Option<&drusite_model::SealedFile>,
+    ) -> ToolResult<Vec<u8>> {
+        // This device keeps its workspace's files opened, in its own store: an encrypted
+        // workspace's too, so the key isn't needed here.
+        let blob = blob.to_owned();
+        self.with(move |core| {
+            if core.workspace_id() != ws || !crate::attachments::is_blob_id(&blob) {
+                return Ok(Err(ToolError::NotFound("no such file".to_owned())));
+            }
+            if let Some(bytes) = core.attachment(&blob)? {
+                return Ok(Ok(bytes));
+            }
+            // Not fetched yet: asked of the server, as opening the page in the app would.
+            if core.wanted_blobs.insert(blob)
+                && let Some(notify) = &core.on_change
+            {
+                notify();
+            }
+            Ok(Err(ToolError::NotFound(
+                "that file hasn't reached this computer yet; it's on its way from the server, \
+                 so try again in a moment"
+                    .to_owned(),
+            )))
+        })
+        .await?
+    }
+
     async fn commit(
         &self,
         agent: &Agent,

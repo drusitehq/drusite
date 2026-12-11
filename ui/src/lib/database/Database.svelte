@@ -15,6 +15,8 @@
   import PageIcon from "../page/PageIcon.svelte";
   import { gradientCss } from "../page/covers";
   import { attachmentUrl } from "../../editor/attachments";
+  import { openWebLink } from "../../editor/links";
+  import CellActions from "./CellActions.svelte";
   import CellEditor from "./CellEditor.svelte";
   import CellValue from "./CellValue.svelte";
   import { cardTime, showDate } from "./dates";
@@ -169,7 +171,7 @@
 
   // ---- Editing ----
   let editing = $state<{ row: RowView; prop: PropertyDef; anchor: HTMLElement } | null>(null);
-  let propForm = $state<{ prop: PropertyDef | null; anchor: HTMLElement } | null>(null);
+  let propForm = $state<{ prop: PropertyDef | null; anchor: HTMLElement; column?: boolean } | null>(null);
   let settings = $state<{ anchor: HTMLElement; section: "view" | "filter" | "sort" | "properties" | "group" } | null>(null);
 
   function editCell(row: RowView, prop: PropertyDef, anchor: HTMLElement) {
@@ -177,7 +179,75 @@
     // A journal entry is named after its day: its title opens it rather than editing.
     if (prop.id === "title" && pageOf(row.id)?.day) return onopen(row.id);
     if (!editable(prop) && !cellOf(row, prop.id)?.error) return;
+    // A cell partly scrolled out of the table comes into it first, as in Notion, so its editor
+    // opens over it rather than at the table's edge.
+    const cell = anchor.closest("td") ?? anchor;
+    cell.scrollIntoView({ block: "nearest", inline: "nearest" });
     editing = { row, prop, anchor };
+  }
+  /** Opens a link from a cell where the person reads it: the system's browser or mail app. */
+  const openLink = (href: string) => void openWebLink(client, href).catch(onerror);
+
+  // ---- Columns: widths and wrapping ----
+  /** A column's width before it's resized, as Notion's: the title's wider. */
+  const defaultWidth = (p: PropertyDef) => (p.id === "title" ? 280 : 200);
+  /** The column being resized, at the width it's being dragged to (saved when it's let go). */
+  let sizing = $state<{ id: string; width: number } | null>(null);
+  const widthOf = (p: PropertyDef) => (sizing?.id === p.id ? sizing.width : (view?.properties.find((x) => x.id === p.id)?.width ?? defaultWidth(p)));
+  /** The table's width: its columns', and the last one's room for Add a property. */
+  const tableWidth = $derived(shown.reduce((sum, p) => sum + widthOf(p), 0) + 40);
+  /** Whether a column wraps its long cells: its own choice, or the view's. */
+  const wrapOf = (p: PropertyDef) => view?.properties.find((x) => x.id === p.id)?.wrap ?? view?.wrap ?? false;
+  const MIN_COLUMN = 80;
+  const MAX_COLUMN = 1200;
+  const clampWidth = (w: number) => Math.round(Math.max(MIN_COLUMN, Math.min(MAX_COLUMN, w)));
+
+  /** Saves a change to one column of the view (its width, its wrapping). */
+  async function putColumn(id: string, change: { width?: number; wrap?: boolean | null }) {
+    if (!view) return;
+    const v = $state.snapshot(view) as View;
+    const at = v.properties.findIndex((x) => x.id === id);
+    if (at < 0) v.properties.push({ id, width: null, ...change });
+    else v.properties[at] = { ...v.properties[at]!, ...change };
+    try {
+      await client.putView(database, v);
+      await load();
+    } catch (e) {
+      onerror(e);
+    }
+  }
+
+  /** Dragging a column's right edge resizes it, as in Notion; it's saved when let go. */
+  function startResize(e: PointerEvent, p: PropertyDef) {
+    if (locked || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.currentTarget as HTMLElement;
+    handle.setPointerCapture(e.pointerId);
+    const x0 = e.clientX;
+    const w0 = widthOf(p);
+    sizing = { id: p.id, width: w0 };
+    const move = (ev: PointerEvent) => (sizing = { id: p.id, width: clampWidth(w0 + ev.clientX - x0) });
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      const width = sizing?.width ?? w0;
+      if (width === w0) return void (sizing = null);
+      void putColumn(p.id, { width }).finally(() => (sizing = null));
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  }
+  /** The keyboard's way: Left and Right narrow and widen the column a step at a time. */
+  function resizeKey(e: KeyboardEvent, p: PropertyDef) {
+    if (locked || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 50 : 10;
+    const width = clampWidth(widthOf(p) + (e.key === "ArrowRight" ? step : -step));
+    sizing = { id: p.id, width };
+    void putColumn(p.id, { width }).finally(() => (sizing = null));
   }
 
   async function setCell(row: PageId, prop: string, value: Value | null) {
@@ -366,7 +436,7 @@
     {@const c = cellOf(row, p.id)}
     {#if c && (c.text || c.value?.type === "checkbox" || c.error)}
       <div class="card-prop" class:compact>
-        <CellValue prop={p} cell={c} {onopen} max={p.kind.type === "people" ? 2 : Infinity} ontoggle={p.kind.type === "checkbox" ? (v) => setCell(row.id, p.id, { type: "checkbox", value: v }) : undefined} />
+        <CellValue prop={p} cell={c} {onopen} onweb={openLink} wrap={!compact} max={p.kind.type === "people" ? 2 : Infinity} ontoggle={p.kind.type === "checkbox" ? (v) => setCell(row.id, p.id, { type: "checkbox", value: v }) : undefined} />
       </div>
     {/if}
   {/each}
@@ -562,12 +632,36 @@
     {/each}
   {:else}
     <div class="table-scroll">
-      <table class="db-table" class:wrap={view?.wrap}>
+      <table class="db-table" class:resizing={!!sizing} style:min-width="{tableWidth}px">
+        <colgroup>
+          {#each shown as p (p.id)}
+            <col style:width="{widthOf(p)}px" />
+          {/each}
+          <col />
+        </colgroup>
         <thead>
           <tr>
             {#each shown as p (p.id)}
-              <th style:width={`${view?.properties.find((x) => x.id === p.id)?.width ?? (p.id === "title" ? 240 : 180)}px`}>
-                <button class="th-btn" disabled={locked} onclick={(e) => (propForm = { prop: p, anchor: e.currentTarget })}><Icon name={kindIcon(p.kind)} size={14} />{p.name}</button>
+              <th>
+                <button class="th-btn" disabled={locked} onclick={(e) => (propForm = { prop: p, anchor: e.currentTarget, column: true })}
+                  ><Icon name={kindIcon(p.kind)} size={14} /><span class="th-name">{p.name}</span>{#if wrapOf(p)}<span class="th-wrap" title={t("Wraps its cells")}><Icon name="wrap-text" size={12} /></span>{/if}</button
+                >
+                {#if !locked}
+                  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+                  <div
+                    class="col-resize"
+                    class:active={sizing?.id === p.id}
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label={t("Resize {name}", { name: p.name })}
+                    aria-valuenow={widthOf(p)}
+                    aria-valuemin={MIN_COLUMN}
+                    aria-valuemax={MAX_COLUMN}
+                    tabindex="0"
+                    onpointerdown={(e) => startResize(e, p)}
+                    onkeydown={(e) => resizeKey(e, p)}
+                  ></div>
+                {/if}
               </th>
             {/each}
             <th class="th-add">
@@ -583,7 +677,8 @@
             {#each g.rows as r (r.id)}
               <tr>
                 {#each shown as p (p.id)}
-                  <td>
+                  {@const c = cellOf(r, p.id)}
+                  <td class:wrap={wrapOf(p)}>
                     {#if p.id === "title"}
                       <div class="title-cell">
                         <button class="cell-btn" onclick={(e) => (touch ? onopen(r.id) : editCell(r, p, e.currentTarget))}>{@render title(r)}</button>
@@ -595,19 +690,32 @@
                         class="cell-btn"
                         role={editable(p) && p.kind.type !== "checkbox" ? "button" : undefined}
                         tabindex={editable(p) && p.kind.type !== "checkbox" ? 0 : undefined}
-                        aria-label={editable(p) && p.kind.type !== "checkbox" ? t("{name}: {value}", { name: p.name, value: cellOf(r, p.id)?.text || t("Empty") }) : undefined}
+                        aria-label={editable(p) && p.kind.type !== "checkbox" ? t("{name}: {value}", { name: p.name, value: c?.text || t("Empty") }) : undefined}
                         onclick={(e) => editCell(r, p, e.currentTarget)}
-                        onkeydown={(e) => e.key === "Enter" && editCell(r, p, e.currentTarget)}
+                        onkeydown={(e) => e.key === "Enter" && e.target === e.currentTarget && editCell(r, p, e.currentTarget)}
                       >
                         <CellValue
                           prop={p}
-                          cell={cellOf(r, p.id)}
+                          cell={c}
                           {onopen}
-                          wrap={view?.wrap}
-                          max={p.kind.type === "people" && !view?.wrap ? 2 : Infinity}
+                          onweb={openLink}
+                          wrap={wrapOf(p)}
+                          max={p.kind.type === "people" && !wrapOf(p) ? 2 : Infinity}
                           ontoggle={p.kind.type === "checkbox" ? (v) => setCell(r.id, p.id, { type: "checkbox", value: v }) : undefined}
                         />
                       </div>
+                      {#if !touch}
+                        <CellActions
+                          prop={p}
+                          cell={c}
+                          onedit={editable(p)
+                            ? (from) => {
+                                const at = from.closest("td")?.querySelector<HTMLElement>(".cell-btn");
+                                if (at) editCell(r, p, at);
+                              }
+                            : undefined}
+                        />
+                      {/if}
                     {/if}
                   </td>
                 {/each}
@@ -645,6 +753,8 @@
     {schema}
     prop={propForm.prop}
     anchor={propForm.anchor}
+    wrap={propForm.column && propForm.prop ? wrapOf(propForm.prop) : undefined}
+    onwrap={propForm.column && propForm.prop ? (on) => void putColumn(propForm!.prop!.id, { wrap: on }) : undefined}
     {databases}
     onclose={() => (propForm = null)}
     {onerror}

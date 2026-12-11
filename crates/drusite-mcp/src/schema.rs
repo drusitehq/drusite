@@ -623,6 +623,7 @@ pub(crate) fn put_property(
                 v.properties.push(ViewProperty {
                     id: def.id.clone(),
                     width: None,
+                    wrap: None,
                 });
                 ws.put_view(db, &v)?;
             }
@@ -914,11 +915,16 @@ fn shown(schema: &Schema, names: &[String]) -> ToolResult<Vec<ViewProperty>> {
     out.push(ViewProperty {
         id: TITLE.to_owned(),
         width: None,
+        wrap: None,
     });
     for n in names {
         let id = property_def(schema, n)?.id.clone();
         if !out.iter().any(|p| p.id == id) {
-            out.push(ViewProperty { id, width: None });
+            out.push(ViewProperty {
+                id,
+                width: None,
+                wrap: None,
+            });
         }
     }
     Ok(out)
@@ -1267,6 +1273,7 @@ impl<N: Notes> Tools<'_, N> {
                 .map(|p| ViewProperty {
                     id: p.id.clone(),
                     width: None,
+                    wrap: None,
                 })
                 .collect(),
         };

@@ -78,6 +78,7 @@ impl Core {
                 .map(|id| ViewProperty {
                     id: (*id).to_owned(),
                     width: None,
+                    wrap: None,
                 })
                 .collect::<Vec<_>>()
         };

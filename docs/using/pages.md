@@ -164,6 +164,9 @@ anywhere.
   table from there, which grows to hold them, as in a spreadsheet.
 - **A table kept as code**: a code block holding a pipe table (as older versions imported one)
   has **Turn into table** in its **⋯** menu, and in its toolbar when its language is `table`.
+- **Column widths**: drag a column's right edge to resize it. The others keep the widths they had,
+  and text wraps inside the column. Widths go wherever the table does (other devices, the
+  Markdown folder, a published page); with **Fit to width** on, they share out the page's width.
 - **Narrow screens**: columns keep their width (at least 120 px) and the table scrolls sideways,
   fitted to the width or not.
 

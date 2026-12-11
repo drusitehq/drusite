@@ -37,6 +37,23 @@ named by ID, never by name, so renaming one keeps every value.
   the name: a list grouped into Basic, Advanced and Automatic, which you can type into to filter.
   What the type needs (its options and their colours, a number's format, a relation's database, a
   formula) is set below that; Delete property is at the foot of an existing one's form.
+- **Editing a value**: click its cell. Text, a number, a link, an email address or a phone number
+  is edited over the cell, in a field at least as wide as the cell that grows to show everything
+  typed (on a phone, in a sheet from the bottom). **Enter** saves, and so do **Escape**, **Tab**
+  and a click elsewhere: nothing typed is lost by leaving it. **⇧Enter** starts a new line in
+  text. Options, dates, people, relations and files open their own editor below the cell. A cell
+  partly scrolled out of the table comes into view first, so its editor is always by it.
+- **Links**: a URL or email address in a cell opens when you click it (in the system's browser or
+  mail app, in the apps); hover the cell for **Edit** to change it. Hovering a value that's text
+  (a number, a link, an ID, a date) shows **Copy** too.
+- **Files**: **Upload a file** in a files cell's editor keeps the file with the workspace, as a
+  page's attachments are; **Paste a link** adds one by its address.
+- **Columns**: a table's columns are 200 px (the title's 280 px) until you drag a column's right
+  edge to resize it; with the edge focused, **←** and **→** do it too. A long value is cut off at
+  the column's edge, with "…"; **Wrap content**, in a column's form (click its name), shows all
+  of it on as many lines as it takes. **Wrap cells** in the view's settings wraps every column
+  that hasn't its own setting. Widths and wrapping are the view's, so another view of the same
+  database keeps its own.
 - **Two-way relations** are a pair of properties: one holds the links, the other shows the rows
   that link to it. Setting either side changes the other, so they can never disagree.
 - **Dates** can have an end and a time. Turn on **End date** and **Include time** in a date's

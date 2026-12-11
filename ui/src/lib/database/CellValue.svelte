@@ -1,5 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- A cell's value as it shows: chips for options and people, a checkbox, links to rows. -->
+<!--
+  A cell's value as it shows: chips for options and people, a checkbox, links to rows, and web
+  and email links that open where the person reads them (the system's browser or mail app, in the
+  apps) rather than starting an edit.
+-->
 <script lang="ts">
   import type { Cell, PageId, PropertyDef } from "../../core/types";
   import type { IconName } from "../icons/icons";
@@ -16,6 +20,7 @@
     wrap = false,
     max = Infinity,
     link = null,
+    onweb,
   }: {
     prop: PropertyDef;
     cell: Cell | undefined;
@@ -27,9 +32,19 @@
     max?: number;
     /** How a link shows, instead of its address (a meeting's event, its call). */
     link?: { label: string; icon: IconName } | null;
+    /** Opens a web or email link (the apps hand it to the system); a plain link without it. */
+    onweb?: (href: string) => void;
   } = $props();
 
   const v = $derived(cell?.value ?? null);
+
+  /** A link's click opens it, and only it: the cell around it doesn't start an edit. */
+  function follow(e: MouseEvent, href: string) {
+    e.stopPropagation();
+    if (!onweb || e.button !== 0) return;
+    e.preventDefault();
+    onweb(href);
+  }
 </script>
 
 {#if cell?.error}
@@ -76,13 +91,13 @@
     {/each}
   </span>
 {:else if v && v.type === "url" && link}
-  <a class="cell-link cell-link-named" href={v.value} target="_blank" rel="noopener noreferrer" title={v.value} onclick={(e) => e.stopPropagation()}
+  <a class="cell-link cell-link-named" href={v.value} target="_blank" rel="noopener noreferrer" title={v.value} onclick={(e) => follow(e, v.value)}
     ><Icon name={link.icon} size={14} /><span>{link.label}</span></a
   >
 {:else if v && v.type === "url"}
-  <a class="cell-link" href={v.value} target="_blank" rel="noopener noreferrer" onclick={(e) => e.stopPropagation()}>{v.value}</a>
+  <a class="cell-link" class:wrap href={v.value} target="_blank" rel="noopener noreferrer" title={v.value} onclick={(e) => follow(e, v.value)}>{v.value}</a>
 {:else if v && v.type === "email"}
-  <a class="cell-link" href="mailto:{v.value}" onclick={(e) => e.stopPropagation()}>{v.value}</a>
+  <a class="cell-link" class:wrap href="mailto:{v.value}" title={v.value} onclick={(e) => follow(e, `mailto:${v.value}`)}>{v.value}</a>
 {:else if cell?.computed?.type === "bool"}
   <input type="checkbox" class="checkbox" aria-label={prop.name} checked={cell.computed.value} disabled />
 {:else if v && v.type === "date" && language() !== "en"}

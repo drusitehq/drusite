@@ -235,3 +235,81 @@ async fn an_agent_here_reads_writes_and_is_undone() {
     assert_eq!(status, 401);
     drop(server);
 }
+
+/// A picture on a page reaches an agent on this computer as an image it can see, over the local
+/// endpoint, as `read_page` names it; one on another page isn't given out for this one.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_here_sees_a_picture_on_a_page() {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
+
+    let f = Fixture::new();
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend_from_slice(&[0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0, 0, 2, 0, 0, 0, 2]);
+    let Response::Attachment { kind } = f.handle(Command::AddAttachment {
+        name: "screenshot.png".into(),
+        mime: "image/png".into(),
+        data: STANDARD.encode(&png),
+    }) else {
+        panic!()
+    };
+    let drusite_model::BlockKind::Attachment { blob, .. } = kind.clone() else {
+        panic!()
+    };
+    let page = f.page("Bug report", "It shifts when scrolled.");
+    let other = f.page("Elsewhere", "Nothing here.");
+    f.handle(Command::OpenPage { page });
+    f.handle(Command::Edit {
+        page,
+        edits: vec![Edit::InsertBlock { after: None, kind }],
+    });
+    f.handle(Command::ClosePage { page });
+    let reader = f.token("Reader", false);
+    let server = drusite_core::agents::local::serve(Arc::clone(&f.core), 0, "test")
+        .await
+        .unwrap();
+    let url = format!("http://127.0.0.1:{}/mcp", server.port);
+
+    let (md, err) = tool(
+        &url,
+        &reader,
+        "read_page",
+        json!({ "page": page.to_string() }),
+    )
+    .await;
+    let link = format!("drusite:file/{blob}");
+    assert!(!err && md.contains(&link), "{md}");
+
+    let (status, body) = post(
+        &url,
+        Some(&reader),
+        None,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": { "name": "read_file",
+                            "arguments": { "file": link, "page": page.to_string() } } }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let result = &body["result"];
+    assert_ne!(result["isError"], true, "{result}");
+    let image = result["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["type"] == "image")
+        .unwrap_or_else(|| panic!("no image in {result}"));
+    assert_eq!(image["mimeType"], "image/png");
+    assert_eq!(
+        STANDARD.decode(image["data"].as_str().unwrap()).unwrap(),
+        png
+    );
+
+    let (said, err) = tool(
+        &url,
+        &reader,
+        "read_file",
+        json!({ "file": format!("drusite:file/{blob}"), "page": other.to_string() }),
+    )
+    .await;
+    assert!(err, "{said}");
+}

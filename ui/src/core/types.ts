@@ -345,10 +345,16 @@ sealed?: SealedFile | null } |
  *  formatted text. The block's text is the cells, separated as [`table`] describes.
  *  `headerRow` shows the first row as the column headings, `headerColumn` the first
  *  column as the row headings. `fitWidth` stretches it across the page, its columns sharing
- *  the width; off (and left out) by default, so an app from before it reads the table as
+ *  the width (`widths` then only weighs them); off (and left out) by default, so an app from before it reads the table as
  *  it always did.
  */
-{ type: "table"; headerRow: boolean; headerColumn: boolean; fitWidth?: boolean };
+{ type: "table"; headerRow: boolean; headerColumn: boolean; fitWidth?: boolean; 
+/**
+ *  Its columns' widths in pixels, first to last, where they were resized (by dragging a
+ *  column's edge); a column past the end, or at 0, has the default width. Left out when
+ *  none was resized.
+ */
+widths?: number[] };
 
 /**  How a block differs from the version before. */
 export type BlockStatus = "same" | "added" | "removed" | "changed" | "moved";
@@ -2109,6 +2115,12 @@ export type ViewProperty = {
 	id: string,
 	/**  A table column's width in pixels, when it was resized. */
 	width: number | null,
+	/**
+	 *  Whether a table column wraps its long cells (Notion's "Wrap content"); none follows the
+	 *  view's [`View::wrap`]. Left out when none, so an app from before it reads the view as it
+	 *  always did.
+	 */
+	wrap?: boolean | null,
 };
 
 /**  What a view shows. */

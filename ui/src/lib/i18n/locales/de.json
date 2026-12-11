@@ -1893,5 +1893,13 @@
  "{who} restored a version of {page}": "{who} hat eine Version von {page} wiederhergestellt",
  "{who} restored the version from {time}": "{who} hat die Version von {time} wiederhergestellt",
  "{who} · via Markdown folder": "{who} · über den Markdown-Ordner",
- "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "„{address}“ ist keine Webadresse. Adressen sehen so aus: https://example.com/v1."
+ "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "„{address}“ ist keine Webadresse. Adressen sehen so aus: https://example.com/v1.",
+ "Copy {name}": "{name} kopieren",
+ "Resize column {n}": "Spalte {n} in der Breite ändern",
+ "Resize {name}": "Breite von {name} ändern",
+ "Upload a file": "Datei hochladen",
+ "Uploading…": "Wird hochgeladen …",
+ "Wrap content": "Inhalt umbrechen",
+ "Wraps its cells": "Bricht Zellen um",
+ "name@example.com": "name@beispiel.de"
 }

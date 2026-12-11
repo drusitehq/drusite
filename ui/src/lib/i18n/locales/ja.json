@@ -1831,5 +1831,13 @@
  "{who} restored a version of {page}": "{who} が {page} のバージョンを復元しました",
  "{who} restored the version from {time}": "{who} が {time} のバージョンを復元しました",
  "{who} · via Markdown folder": "{who} · Markdown フォルダー経由",
- "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "「{address}」はウェブアドレスではありません。アドレスは https://example.com/v1 のような形式です。"
+ "“{address}” isn't a web address. Addresses look like https://example.com/v1.": "「{address}」はウェブアドレスではありません。アドレスは https://example.com/v1 のような形式です。",
+ "Copy {name}": "{name} をコピー",
+ "Resize column {n}": "列 {n} の幅を変更",
+ "Resize {name}": "{name} の幅を変更",
+ "Upload a file": "ファイルをアップロード",
+ "Uploading…": "アップロード中…",
+ "Wrap content": "内容を折り返す",
+ "Wraps its cells": "セル内で折り返します",
+ "name@example.com": "name@example.com"
 }
