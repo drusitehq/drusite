@@ -1903,5 +1903,7 @@
  "Wraps its cells": "এর সেলের টেক্সট র‍্যাপ হয়",
  "name@example.com": "name@example.com",
  "Select an option or create one": "একটি অপশন বেছে নিন বা নতুন তৈরি করুন",
- "{name} (agent)": "{name} (এজেন্ট)"
+ "{name} (agent)": "{name} (এজেন্ট)",
+ "Add a connected shape": "একটি যুক্ত আকার যোগ করুন",
+ "Added a connected shape": "একটি যুক্ত আকার যোগ হয়েছে"
 }

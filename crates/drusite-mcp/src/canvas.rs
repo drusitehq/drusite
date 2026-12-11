@@ -34,7 +34,8 @@ pub(crate) struct ShapeSpec {
     pub(crate) page: Option<String>,
     /// For a frame: its name.
     pub(crate) name: Option<String>,
-    /// For a connector or line: the shape it starts at, by ID.
+    /// For a connector or line: the shape it starts at, by ID. A connector meets each of its
+    /// shapes at the side facing the other, and keeps to them as they move.
     pub(crate) from: Option<String>,
     /// For a connector or line: the shape it ends at, by ID.
     pub(crate) to: Option<String>,

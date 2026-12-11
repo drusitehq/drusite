@@ -1841,5 +1841,7 @@
  "Wraps its cells": "셀을 줄바꿈합니다",
  "name@example.com": "name@example.com",
  "Select an option or create one": "옵션을 선택하거나 새로 만드세요",
- "{name} (agent)": "{name} (에이전트)"
+ "{name} (agent)": "{name} (에이전트)",
+ "Add a connected shape": "연결된 도형 추가",
+ "Added a connected shape": "연결된 도형을 추가했습니다"
 }

@@ -1841,5 +1841,7 @@
  "Wraps its cells": "セル内で折り返します",
  "name@example.com": "name@example.com",
  "Select an option or create one": "オプションを選択するか作成",
- "{name} (agent)": "{name}（エージェント）"
+ "{name} (agent)": "{name}（エージェント）",
+ "Add a connected shape": "つながった図形を追加",
+ "Added a connected shape": "つながった図形を追加しました"
 }

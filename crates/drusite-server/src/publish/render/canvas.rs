@@ -32,45 +32,177 @@ fn rect(s: &Shape, all: &ById<'_>) -> (f64, f64, f64, f64) {
     (x, y, s.size[0], s.size[1])
 }
 
-fn end_point(e: &End, all: &ById<'_>) -> (f64, f64) {
-    match e.shape.and_then(|id| all.get(&id)) {
-        Some(s) if s.kind != ShapeKind::Connector => {
-            let (x, y, w, h) = rect(s, all);
-            let (px, py) = (x + w * e.anchor[0], y + h * e.anchor[1]);
-            if s.rot == 0.0 {
-                return (px, py);
+type Pt = (f64, f64);
+
+/// Whether a connector's end can be on a shape of this kind.
+fn connectable(s: &Shape) -> bool {
+    !matches!(
+        s.kind,
+        ShapeKind::Connector | ShapeKind::Ink | ShapeKind::Line
+    )
+}
+
+/// An end on a shape's centre floats: it meets the shape's outline facing the other end, as the
+/// app draws it (`ui/src/lib/canvas/geometry.ts`).
+fn floats(anchor: [f64; 2]) -> bool {
+    (anchor[0] - 0.5).abs() < 1e-6 && (anchor[1] - 0.5).abs() < 1e-6
+}
+
+/// `p`, a point in the shape's own frame, turned with it about its centre `c`.
+fn turn(rot: f64, c: Pt, p: Pt) -> Pt {
+    if rot == 0.0 {
+        return p;
+    }
+    let (sin, cos) = rot.sin_cos();
+    let (dx, dy) = (p.0 - c.0, p.1 - c.1);
+    (c.0 + dx * cos - dy * sin, c.1 + dx * sin + dy * cos)
+}
+
+/// Where a ray from the centre of a `w` × `h` shape, going `d`, leaves its outline: an offset
+/// from the centre.
+fn outline_hit(kind: ShapeKind, w: f64, h: f64, d: Pt) -> Pt {
+    let len = d.0.hypot(d.1);
+    if len < 1e-9 || w <= 0.0 || h <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let (dx, dy) = (d.0 / len, d.1 / len);
+    let (a, b) = (w / 2.0, h / 2.0);
+    let t = match kind {
+        ShapeKind::Ellipse => 1.0 / (dx / a).hypot(dy / b),
+        ShapeKind::Diamond | ShapeKind::Triangle => {
+            let poly: &[Pt] = if kind == ShapeKind::Diamond {
+                &[(0.0, -b), (a, 0.0), (0.0, b), (-a, 0.0)]
+            } else {
+                &[(0.0, -b), (a, b), (-a, b)]
+            };
+            let mut t = f64::INFINITY;
+            for (i, p) in poly.iter().enumerate() {
+                let q = poly[(i + 1) % poly.len()];
+                let (ex, ey) = (q.0 - p.0, q.1 - p.1);
+                let den = dx * ey - dy * ex;
+                if den.abs() < 1e-12 {
+                    continue;
+                }
+                let tt = (p.0 * ey - p.1 * ex) / den;
+                let ss = (p.0 * dy - p.1 * dx) / den;
+                if tt > 0.0 && (-1e-9..=1.0 + 1e-9).contains(&ss) {
+                    t = t.min(tt);
+                }
             }
-            let (cx, cy) = (x + w / 2.0, y + h / 2.0);
-            let (sin, cos) = s.rot.sin_cos();
-            (
-                cx + (px - cx) * cos - (py - cy) * sin,
-                cy + (px - cx) * sin + (py - cy) * cos,
-            )
+            if t.is_finite() { t } else { 0.0 }
         }
-        _ => (e.at[0], e.at[1]),
+        _ => {
+            let tx = if dx.abs() < 1e-12 {
+                f64::INFINITY
+            } else {
+                a / dx.abs()
+            };
+            let ty = if dy.abs() < 1e-12 {
+                f64::INFINITY
+            } else {
+                b / dy.abs()
+            };
+            tx.min(ty)
+        }
+    };
+    (dx * t, dy * t)
+}
+
+fn centre(s: &Shape, all: &ById<'_>) -> Pt {
+    let (x, y, w, h) = rect(s, all);
+    (x + w / 2.0, y + h / 2.0)
+}
+
+/// The point on a shape's outline the way of `toward` from its centre, rotation included.
+fn outline_toward(s: &Shape, all: &ById<'_>, toward: Pt) -> Pt {
+    let (_, _, w, h) = rect(s, all);
+    let c = centre(s, all);
+    let q = turn(-s.rot, c, toward);
+    let o = outline_hit(s.kind, w, h, (q.0 - c.0, q.1 - c.1));
+    turn(s.rot, c, (c.0 + o.0, c.1 + o.1))
+}
+
+/// A fixed anchor's point, taken out to the shape's outline.
+fn port_point(s: &Shape, all: &ById<'_>, anchor: [f64; 2]) -> Pt {
+    let (_, _, w, h) = rect(s, all);
+    let c = centre(s, all);
+    let o = outline_hit(s.kind, w, h, ((anchor[0] - 0.5) * w, (anchor[1] - 0.5) * h));
+    turn(s.rot, c, (c.0 + o.0, c.1 + o.1))
+}
+
+fn end_shape<'a>(e: &End, all: &ById<'a>) -> Option<&'a Shape> {
+    e.shape
+        .and_then(|id| all.get(&id).copied())
+        .filter(|s| connectable(s))
+}
+
+/// Where an end is aimed from: its shape's centre when it floats, else its own point.
+fn aim(e: &End, all: &ById<'_>) -> Pt {
+    match end_shape(e, all) {
+        Some(s) if floats(e.anchor) => centre(s, all),
+        Some(s) => port_point(s, all, e.anchor),
+        None => (e.at[0], e.at[1]),
     }
 }
 
-fn exit(anchor: [f64; 2]) -> bool {
-    // Whether the nearest side is left or right (a horizontal exit).
-    let [u, v] = anchor;
+/// Where an end is: facing `toward`, or straight out along `axis` for an elbow, when it floats.
+fn end_point(e: &End, all: &ById<'_>, toward: Pt, axis: Option<Pt>) -> Pt {
+    match end_shape(e, all) {
+        None => (e.at[0], e.at[1]),
+        Some(s) if !floats(e.anchor) => port_point(s, all, e.anchor),
+        Some(s) => match axis {
+            Some(d) => {
+                let c = centre(s, all);
+                outline_toward(s, all, (c.0 + d.0, c.1 + d.1))
+            }
+            None => outline_toward(s, all, toward),
+        },
+    }
+}
+
+/// Whether a connector leaves its shape from `p` sideways: the nearest side is left or right.
+fn exit(s: &Shape, all: &ById<'_>, p: Pt) -> bool {
+    let (x, y, w, h) = rect(s, all);
+    let q = turn(-s.rot, centre(s, all), p);
+    let u = (q.0 - x) / if w == 0.0 { 1.0 } else { w };
+    let v = (q.1 - y) / if h == 0.0 { 1.0 } else { h };
     u.min(1.0 - u) <= v.min(1.0 - v)
 }
 
-fn route(s: &Shape, all: &ById<'_>) -> Vec<(f64, f64)> {
+fn route(s: &Shape, all: &ById<'_>) -> Vec<Pt> {
     let (Some(from), Some(to)) = (&s.from, &s.to) else {
         return Vec::new();
     };
-    let a = end_point(from, all);
-    let b = end_point(to, all);
+    let (aim_a, aim_b) = (aim(from, all), aim(to, all));
     if s.style.route.as_deref() != Some("elbow") {
-        return vec![a, b];
+        return vec![
+            end_point(from, all, aim_b, None),
+            end_point(to, all, aim_a, None),
+        ];
     }
-    let horizontal = match from.shape.filter(|id| all.contains_key(id)) {
-        Some(_) => exit(from.anchor),
-        None => true,
+    let out = match end_shape(from, all) {
+        Some(f) if !floats(from.anchor) => {
+            let p = port_point(f, all, from.anchor);
+            let (cx, cy) = centre(f, all);
+            if exit(f, all, p) {
+                ((p.0 - cx).signum(), 0.0)
+            } else {
+                (0.0, (p.1 - cy).signum())
+            }
+        }
+        _ => {
+            let (dx, dy) = (aim_b.0 - aim_a.0, aim_b.1 - aim_a.1);
+            let sign = |v: f64| if v < 0.0 { -1.0 } else { 1.0 };
+            if dx.abs() >= dy.abs() {
+                (sign(dx), 0.0)
+            } else {
+                (0.0, sign(dy))
+            }
+        }
     };
-    if horizontal {
+    let a = end_point(from, all, aim_b, Some(out));
+    let b = end_point(to, all, aim_a, Some((-out.0, -out.1)));
+    if out.0 != 0.0 {
         let mx = f64::midpoint(a.0, b.0);
         vec![a, (mx, a.1), (mx, b.1), b]
     } else {
@@ -487,6 +619,35 @@ mod tests {
         let html = svg(&[card], &NoLinks);
         assert!(!html.contains("<a "));
         assert!(!html.contains("Open page"));
+    }
+
+    #[test]
+    fn a_connector_meets_its_shapes_at_their_outlines_as_the_app_draws_it() {
+        let a = Shape::new(ShapeKind::Rect, [0.0, 0.0], [100.0, 100.0]);
+        let mut b = Shape::new(ShapeKind::Ellipse, [300.0, 0.0], [100.0, 100.0]);
+        let t = Shape::new(ShapeKind::Triangle, [0.0, 300.0], [200.0, 100.0]);
+        let end = |s: &Shape, anchor: [f64; 2]| End {
+            shape: Some(s.id),
+            anchor,
+            at: [0.0, 0.0],
+        };
+        let mut c = Shape::new(ShapeKind::Connector, [0.0, 0.0], [0.0, 0.0]);
+        // Floating: from the sides facing each other, not the centres.
+        c.from = Some(end(&a, [0.5, 0.5]));
+        c.to = Some(end(&b, [0.5, 0.5]));
+        let all: ById<'_> = [&a, &b, &c].into_iter().map(|s| (s.id, s)).collect();
+        assert_eq!(route(&c, &all), vec![(100.0, 50.0), (300.0, 50.0)]);
+        // The ellipse below the rectangle: out of its bottom, into the ellipse's top.
+        b.at = [0.0, 300.0];
+        let all: ById<'_> = [&a, &b, &c].into_iter().map(|s| (s.id, s)).collect();
+        let r = route(&c, &all);
+        assert!((r[0].0 - 50.0).abs() < 1e-9 && (r[0].1 - 100.0).abs() < 1e-9);
+        assert!((r[1].0 - 50.0).abs() < 1e-9 && (r[1].1 - 300.0).abs() < 1e-9);
+        // A fixed point on a triangle's box is taken in to its side.
+        c.to = Some(end(&t, [0.0, 0.5]));
+        let all: ById<'_> = [&a, &t, &c].into_iter().map(|s| (s.id, s)).collect();
+        let r = route(&c, &all);
+        assert!((r[1].0 - 50.0).abs() < 1e-9 && (r[1].1 - 350.0).abs() < 1e-9);
     }
 
     #[test]

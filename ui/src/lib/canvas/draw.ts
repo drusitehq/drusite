@@ -311,6 +311,23 @@ export function draw(ctx: CanvasRenderingContext2D, shapes: readonly Shape[], al
     const chosen = st.selected.has(s.id);
     const hovered = st.hover === s.id && !chosen;
     if (!mark && !chosen && !hovered) continue;
+    if (s.kind === "connector" && !mark) {
+      // A connector is lit along its route, not boxed: the box of a slanted one is mostly empty.
+      const pts = route(s, all);
+      if (pts.length < 2) continue;
+      ctx.save();
+      ctx.strokeStyle = p.accent;
+      ctx.globalAlpha = hovered ? 0.2 : 0.35;
+      ctx.lineWidth = (s.style.width ?? 2) + 8 / c.zoom;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(pts[0]!.x, pts[0]!.y);
+      for (const q of pts.slice(1)) ctx.lineTo(q.x, q.y);
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
     const b = s.kind === "connector" || s.kind === "line" || s.kind === "ink" ? outlineBox(s, all) : box(s, all);
     ctx.save();
     if (s.rot && s.kind !== "connector") {

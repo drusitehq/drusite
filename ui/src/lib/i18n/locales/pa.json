@@ -1903,5 +1903,7 @@
  "Wraps its cells": "ਇਸਦੇ ਸੈੱਲ ਰੈਪ ਹੁੰਦੇ ਹਨ",
  "name@example.com": "name@example.com",
  "Select an option or create one": "ਕੋਈ ਵਿਕਲਪ ਚੁਣੋ ਜਾਂ ਨਵਾਂ ਬਣਾਓ",
- "{name} (agent)": "{name} (ਏਜੰਟ)"
+ "{name} (agent)": "{name} (ਏਜੰਟ)",
+ "Add a connected shape": "ਜੁੜੀ ਸ਼ਕਲ ਜੋੜੋ",
+ "Added a connected shape": "ਜੁੜੀ ਸ਼ਕਲ ਜੋੜੀ ਗਈ"
 }

@@ -18,7 +18,7 @@ with sticky notes, text, shapes, connectors, ink, images, frames and cards of ot
 | Sticky note | N | Click to place one and start typing. Tab makes the next one beside it. |
 | Text | T | Click to type; drag to set the width it wraps at |
 | Shape | R rectangle, O ellipse, D diamond; triangle | Drag to draw; type with a shape selected to label it |
-| Connector | A | Drag from one shape to another; the line follows them. Straight or elbow, with arrowheads and a label. |
+| Connector | A | Drag from one shape to another; the line follows them. Straight or elbow, with arrowheads and a label. See [Connecting shapes](#connecting-shapes). |
 | Line | L | A free line or arrow |
 | Pen | P; ⇧P highlighter | Freehand ink, pressure-sensitive with a pen, and a highlighter |
 | Eraser | E | Deletes whole strokes |
@@ -34,6 +34,22 @@ paragraph.
 Zoom from 10% to 800%: ⌘+ and ⌘−, ⌘0 for 100%, ⇧1 to fit everything, ⇧2 to fit the selection.
 The board's "…" menu opens the **Frames** panel, the canvas's outline, and exports the board
 (**Export as SVG**, **Export as PNG**).
+
+## Connecting shapes
+
+- **The arrows round a selected shape** add the next one: click an arrow for a copy of the shape
+  that way, joined to it by a connector, ready to type in. Rest on an arrow (or press and hold it
+  on a touch screen) to pick another shape to add instead. **Alt and an arrow key** does the same
+  from the keyboard. A copy goes past anything already beside the shape.
+- **Drag an arrow** to another shape to connect the two, or to an empty spot to pick a shape to
+  put there.
+- **Where a connector meets a shape**: dropped on the shape itself, its end floats, meeting the
+  shape's outline on the side facing the other end, and turning as either shape moves. While an
+  end is over a shape, its connection points show (the middles of its sides and its corners, on
+  an ellipse, diamond or triangle its own outline); drop on one, lit as it's in reach, and the end
+  stays at that point.
+- **Move an end** by its handle, to another point, another shape, or off onto the shape to float
+  again. Dragging a connector by its line moves it, letting go of its shapes.
 
 ## In pages, and pages in it
 

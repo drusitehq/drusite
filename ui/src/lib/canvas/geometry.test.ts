@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Shape } from "../../core/types";
-import { Grid, between, bounds, byZ, fit, hits, origin, route, simplify, zoomAt } from "./geometry";
+import { FLOAT, Grid, between, bounds, byZ, fit, hits, origin, outlineHit, portPoint, ports, route, simplify, zoomAt } from "./geometry";
 
 let n = 0;
 function shape(kind: Shape["kind"], at: [number, number], size: [number, number], extra: Partial<Shape> = {}): Shape {
@@ -96,6 +96,82 @@ describe("hit testing", () => {
     // The end left behind when its shape goes.
     all.delete(b.id);
     expect(route(c, all)[1]).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe("connectors' ends", () => {
+  const close = (p: { x: number; y: number }, x: number, y: number) => {
+    expect(p.x).toBeCloseTo(x, 6);
+    expect(p.y).toBeCloseTo(y, 6);
+  };
+
+  it("leave each kind of shape at its outline, not its box", () => {
+    // A 200 × 100 box, out to the right, up, and at 45°.
+    close(outlineHit("rect", 200, 100, { x: 1, y: 0 }), 100, 0);
+    close(outlineHit("rect", 200, 100, { x: 1, y: 1 }), 50, 50);
+    close(outlineHit("ellipse", 200, 100, { x: 0, y: -1 }), 0, -50);
+    const e = outlineHit("ellipse", 200, 100, { x: 1, y: 1 });
+    expect((e.x / 100) ** 2 + (e.y / 50) ** 2).toBeCloseTo(1, 9);
+    // A diamond's side, x/100 + y/50 = 1, met along 45°.
+    const d = outlineHit("diamond", 200, 100, { x: 1, y: 1 });
+    expect(d.x / 100 + d.y / 50).toBeCloseTo(1, 9);
+    expect(d.x).toBeCloseTo(d.y, 9);
+    // A triangle's left side at half height is a quarter in, not the box's edge.
+    close(outlineHit("triangle", 200, 100, { x: -1, y: 0 }), -50, 0);
+    close(outlineHit("triangle", 200, 100, { x: 0, y: 1 }), 0, 50);
+    close(outlineHit("triangle", 200, 100, { x: 0, y: -1 }), 0, -50);
+  });
+
+  it("float to the sides facing each other, and turn as the shapes move", () => {
+    const a = shape("rect", [0, 0], [100, 100]);
+    const b = shape("ellipse", [300, 0], [100, 100]);
+    const c = shape("connector", [0, 0], [0, 0], {
+      from: { shape: a.id, anchor: FLOAT, at: [0, 0] },
+      to: { shape: b.id, anchor: FLOAT, at: [0, 0] },
+    });
+    const all = new Map([a, b, c].map((s) => [s.id, s]));
+    expect(route(c, all)).toEqual([
+      { x: 100, y: 50 },
+      { x: 300, y: 50 },
+    ]);
+    // The ellipse below: out of the rectangle's bottom, into the ellipse's top.
+    all.set(b.id, { ...b, at: [0, 300] });
+    const [p, q] = route(c, all);
+    close(p!, 50, 100);
+    close(q!, 50, 300);
+  });
+
+  it("at a fixed point stay there, on the outline, the shape turned or not", () => {
+    const t = shape("triangle", [0, 0], [200, 100]);
+    const all = new Map([[t.id, t]]);
+    // The box's left middle, taken in to the triangle's side.
+    close(portPoint(t, all, [0, 0.5]), 50, 50);
+    // Every point offered is on the outline already.
+    for (const kind of ["rect", "ellipse", "diamond", "triangle"] as const) {
+      const s = shape(kind, [0, 0], [200, 100]);
+      const m = new Map([[s.id, s]]);
+      for (const a of ports(kind)) close(portPoint(s, m, a), a[0] * 200, a[1] * 100);
+    }
+    // Turned a quarter: the top's middle is at the right.
+    const r = shape("rect", [0, 0], [200, 100], { rot: Math.PI / 2 });
+    close(portPoint(r, new Map([[r.id, r]]), [0.5, 0]), 150, 50);
+  });
+
+  it("as an elbow, leave and arrive along one axis", () => {
+    const a = shape("rect", [0, 0], [100, 100]);
+    const b = shape("rect", [300, 200], [100, 100]);
+    const c = shape("connector", [0, 0], [0, 0], {
+      from: { shape: a.id, anchor: FLOAT, at: [0, 0] },
+      to: { shape: b.id, anchor: FLOAT, at: [0, 0] },
+    });
+    c.style = { ...c.style, route: "elbow" };
+    const all = new Map([a, b, c].map((s) => [s.id, s]));
+    expect(route(c, all)).toEqual([
+      { x: 100, y: 50 },
+      { x: 200, y: 50 },
+      { x: 200, y: 250 },
+      { x: 300, y: 250 },
+    ]);
   });
 });
 
