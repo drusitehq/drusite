@@ -16,7 +16,7 @@ the same version.
 |---|---|
 | Every 1.x release as you restart or pull | `1` |
 | Every patch of 1.8 | `1.8` |
-| Exactly one version, upgraded when you choose | `1.8.1` (or pin a digest) |
+| Exactly one version, upgraded when you choose | `1.8.2` (or pin a digest) |
 | A pre-release | its own version, such as `1.9.0-beta.1` |
 
 `latest` follows the newest release across major versions; prefer `1`.
