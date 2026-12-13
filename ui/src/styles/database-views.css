@@ -86,16 +86,36 @@
 
 /* A locked database's own filter and sorts, kept on this screen only: said quietly, beside its
    Reset. */
-.rule-temp {
+.rule-temp-group {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
   flex: none;
-  height: 24px;
   margin-left: var(--space-2);
+}
+
+.rule-temp {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 24px;
   color: var(--text-3);
   font-size: var(--text-sm);
   white-space: nowrap;
+}
+
+/* On a phone the pills scroll sideways (below): Reset keeps to the row's end, over them, so it's
+   never a swipe away. It ends where the page's text does (and New above it), the pills fading
+   under its start; its shadow covers the row's end padding, so none show past it. */
+@media (max-width: 700px) {
+  .rule-temp-group {
+    position: sticky;
+    right: 0;
+    margin-left: auto;
+    padding-left: var(--space-8);
+    background: linear-gradient(to right, transparent, var(--bg) var(--space-8));
+    box-shadow: var(--page-pad) 0 0 var(--bg);
+  }
 }
 
 @media (pointer: coarse) {

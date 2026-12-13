@@ -110,7 +110,8 @@ is darker than the light-on-dark violet you might expect, so white button labels
 **Theme.** Light by default, dark when the system is dark. Settings → Appearance can override that per
 device: "Use system setting", "Light" or "Dark", stored in `localStorage["drusite.theme"]` and applied as
 `<html data-theme>` before the first paint (`ui/src/core/theme.ts`). `<meta name="theme-color">` follows
-it, so the phone's status bar matches.
+it, so the phone's status bar matches; the Android app, whose bars don't read it, is told as well
+(`DrusiteSystemBars`, MainActivity.kt), so their icons are light on a dark page.
 
 ## 3. Type
 
@@ -514,8 +515,9 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   joined by "or" read as one thing and show as one pill, "3 rules". A pill opens what it says: the
   sorts, or that rule alone. On a locked database a filter or sort changed here is held by this
   screen alone (`QueryView`'s `adjust`), never by the view: the row ends with a quiet "Only for
-  you" (`lock`, `--text-3`) and a **Reset** that brings back the view's own. Another view, leaving
-  the database, or unlocking it drops them too.
+  you" (`lock`, `--text-3`) and a **Reset** that brings back the view's own. On a phone, where the
+  pills scroll sideways, those two keep to the row's end over the pills, so Reset is never out of
+  sight. Another view, leaving the database, or unlocking it drops them too.
 - **Search** finds rows by their title and by anything the view shows of them. A search or a filter
   that leaves nothing says so in place of the rows ("No rows match this view's filter.") with the
   way back (Delete filter, Clear search): in a table centred in the part of it in sight, over a

@@ -306,11 +306,13 @@
       window.removeEventListener("resize", focusChanged);
     };
   });
-  // How much of the window the keyboard covers (iOS, and Android 15+, which draw it over the
-  // window instead of shrinking it), so bottom sheets can sit above it: `--keyboard-cover`.
+  // How much of the window the keyboard covers (iOS draws it over the window), so bottom sheets
+  // can sit above it: `--keyboard-cover`. Not in the Android app, which shrinks the page for the
+  // keyboard itself (MainActivity.kt): there the visual viewport, read while the page is being
+  // resized, can count the keyboard twice for a moment, which threw a sheet up over the top bar.
   onMount(() => {
     const vv = window.visualViewport;
-    if (!vv) return;
+    if (!vv || window.DrusiteInsets) return;
     const cover = () => {
       // The root's client height, as fixed elements are placed in: iOS's innerHeight can be a
       // little shorter (see PhoneToolbar.svelte).

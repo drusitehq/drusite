@@ -5,6 +5,13 @@
 
 export type ThemeChoice = "system" | "light" | "dark";
 
+declare global {
+  interface Window {
+    /** Android: sets the system bars' icons for a dark page or a light one (MainActivity.kt). */
+    DrusiteSystemBars?: { dark(dark: boolean): void };
+  }
+}
+
 const KEY = "drusite.theme";
 
 export function themeChoice(): ThemeChoice {
@@ -32,6 +39,8 @@ export function applyTheme() {
     document.head.append(meta);
   }
   meta.content = dark ? "#1b1a1f" : "#ffffff";
+  // The Android app's status bar icons, which don't read the meta tag (MainActivity.kt).
+  window.DrusiteSystemBars?.dark(dark);
 }
 
 /** Follows the system while the choice is "system". */

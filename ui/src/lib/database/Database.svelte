@@ -28,6 +28,7 @@
   import PropertyForm from "./PropertyForm.svelte";
   import { LAYOUTS, cellOf, editable, hasValue, kindIcon, shortId, todayIso } from "./util";
   import { weekStart } from "../week.svelte";
+  import { holdKeyboard } from "../ui/keyboard";
 
   /** The Filter, Sort and View settings popovers: their own chunk, loaded the first time one opens. */
   let toolsLoading: Promise<typeof import("./view-tools")> | null = null;
@@ -789,6 +790,9 @@
     if (picking) pickingFor = picking.what;
   });
   function picked(id: string) {
+    // A text or number rule opens on its field: on a phone, the keyboard comes up with this tap.
+    const kind = ctx.kind(ctx.property(id));
+    if (pickingFor === "filter" && touch && (kind === "text" || kind === "number")) holdKeyboard();
     if (pickingFor === "filter") void addRule(id);
     else setSorts([...(view?.sorts ?? []), { property: id, descending: false }]);
   }
@@ -1022,9 +1026,12 @@
         ><Icon name="plus" size={14} />{t("Filter")}</button
       >
       {#if adjust}
-        <!-- A locked database's filter and sorts aren't saved: said, with the way back. -->
-        <span class="rule-temp" title={t("The database is locked, so this filter and sort aren't saved.")}><Icon name="lock" size={12} />{t("Only for you")}</span>
-        <button class="rule-add" onclick={resetAdjust}>{t("Reset")}</button>
+        <!-- A locked database's filter and sorts aren't saved: said, with the way back, which
+             stays in sight at the row's end on a phone as the pills scroll under it. -->
+        <span class="rule-temp-group">
+          <span class="rule-temp" title={t("The database is locked, so this filter and sort aren't saved.")}><Icon name="lock" size={12} />{t("Only for you")}</span>
+          <button class="rule-add" onclick={resetAdjust}>{t("Reset")}</button>
+        </span>
       {/if}
     </div>
   {/if}
