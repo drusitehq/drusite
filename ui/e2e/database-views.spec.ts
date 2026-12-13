@@ -306,6 +306,8 @@ test("a locked database is still filtered and sorted, on this screen only, until
   await expect(page.getByRole("button", { name: "Add a view" })).toHaveCount(0);
 
   await addRule(page, "Name");
+  // Typed once the rule's field has the focus: before then, on a slow machine, it goes nowhere.
+  await expect(page.getByRole("dialog", { name: "Filter" }).getByRole("textbox", { name: "Value" })).toBeFocused();
   await page.keyboard.type("re");
   await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Website redesign", "Search relevance", "Quarterly report", "Brand refresh"]);
   await page.keyboard.press("Escape");
