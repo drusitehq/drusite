@@ -1050,7 +1050,9 @@ tr:hover .row-handle,
   }
 
   tr:hover .row-check,
-  .db-table.picking .row-check,
+  .card:hover .row-check,
+  .db-list-item:hover .row-check,
+  .database.picking .row-check,
   .row-check:focus-visible,
   .row-check:checked {
     opacity: 1;
@@ -1061,14 +1063,58 @@ tr:hover .row-handle,
   background-image: linear-gradient(var(--row-picked), var(--row-picked));
 }
 
-.db-table {
+.database {
   --row-picked: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+/* A card's checkbox, in its top corner over the card; a list row's, in the margin beside it as a
+   table row's is (inside the list on a phone, which has no margin to spare). */
+.card {
+  position: relative;
+}
+
+.card > .pick-box {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  z-index: 1;
+}
+
+.card.picked {
+  background-image: linear-gradient(var(--row-picked), var(--row-picked));
+  box-shadow: var(--shadow-sm), inset 0 0 0 2px var(--accent);
+}
+
+.db-list-item {
+  position: relative;
+}
+
+.db-list-item > .pick-box {
+  position: absolute;
+  top: 9px;
+  left: -26px;
+}
+
+.db-list-item.picked > .db-list-row {
+  background-image: linear-gradient(var(--row-picked), var(--row-picked));
+}
+
+@media (max-width: 700px), (hover: none) {
+  .db-list-item:has(> .pick-box) {
+    padding-left: 28px;
+  }
+
+  .db-list-item > .pick-box {
+    left: 4px;
+  }
 }
 
 /* A press and hold on a touch screen's row opens its menu, rather than selecting its text, and a
    tap while picking rows ticks one without a flash. */
 @media (hover: none) {
-  .db-table tbody tr[data-card] {
+  .db-table tbody tr[data-card],
+  .db-list-row,
+  .gallery-card {
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;

@@ -436,8 +436,8 @@
     // A journal has one entry a day: there's no copy of one.
     ...(pageOf(row.id)?.day ? [] : [{ label: t("Duplicate"), icon: "copy" as const, hint: undefined, run: () => void duplicateRow(row.id) }]),
     { label: t("Move…"), icon: "move-vertical", keywords: "order up down top end position", disabled: locked || !ordered, run: () => (moving = [row]) },
-    // A table's rows are picked to be done to together; on a phone this shows their checkboxes.
-    ...(view?.layout === "table" ? [{ label: t("Select"), icon: "circle-check" as const, keywords: "pick several many bulk", run: () => pick(row.id) }] : []),
+    // Rows are picked to be done to together; on a phone this shows their checkboxes.
+    ...(picksRows ? [{ label: t("Select"), icon: "circle-check" as const, keywords: "pick several many bulk", run: () => pick(row.id) }] : []),
     { label: t("Delete"), icon: "trash-2", danger: true, group: true, disabled: locked, run: () => void deleteRow(row.id) },
   ];
   /** The row whose icon is being chosen, by what opened its menu. */
@@ -531,6 +531,15 @@
     else ticked.add(id);
     lastPicked = id;
     if (!ticked.size) selecting = false;
+  }
+  /** Rows are picked in every layout but a calendar's, whose cards are a row's days. */
+  const picksRows = $derived(!!view && view.layout !== "calendar");
+  /** A card's or a list row's click: opens it, or ticks it with Shift (from the last ticked), ⌘
+   *  or Ctrl held, or while a phone is picking rows. */
+  function openOrPick(e: MouseEvent, r: RowView) {
+    if (!selecting && !e.metaKey && !e.ctrlKey && !e.shiftKey) return onopen(r.id);
+    e.preventDefault();
+    togglePicked(r.id, e.shiftKey && !selecting);
   }
   function pickAll() {
     if (allPicked) clearPicked();
@@ -649,7 +658,7 @@
       },
     };
   }
-  /** A right-click (or a long press) on a row or a card opens its menu. */
+  /** A right-click (or a press and hold) on a row or a card opens its menu. */
   function contextMenu(e: MouseEvent, row: RowView) {
     if ((e.target as HTMLElement).closest("input, textarea, a")) return;
     e.preventDefault();
@@ -1070,6 +1079,18 @@
   const narrowed = $derived(!!result && (result.shown < result.total || search.trim() !== ""));
 </script>
 
+{#snippet pickBox(r: RowView)}
+  <!-- A card's or a list row's checkbox: in its corner, or the margin beside a list row. -->
+  <input
+    type="checkbox"
+    class="checkbox row-check pick-box"
+    aria-label={t("Select “{title}”", { title: r.title || t("Untitled") })}
+    checked={ticked.has(r.id)}
+    onclick={(e) => (e.stopPropagation(), togglePicked(r.id, e.shiftKey), (e.currentTarget.checked = ticked.has(r.id)))}
+    onkeydown={(e) => e.key === "Enter" && e.stopPropagation()}
+  />
+{/snippet}
+
 {#snippet title(row: RowView, icon = true)}
   {#if icon && pageOf(row.id)?.icon}
     <span class="row-named"
@@ -1138,7 +1159,7 @@
   <span class="board-count">{g.rows.length}</span>
 {/snippet}
 
-<section class="database" class:inline aria-label={schema?.title || t("Database")}>
+<section class="database" class:inline class:picking={ticked.size > 0} aria-label={schema?.title || t("Database")}>
   {#if inline && schema}
     <button class="db-inline-title" onclick={() => onopen(database)}><Icon name="table-properties" size={16} />{schema.title || t("Untitled")}</button>
   {/if}
@@ -1293,14 +1314,16 @@
           {#each g.rows as r (r.id)}
             <div
               class="card"
+              class:picked={ticked.has(r.id)}
               data-card={r.id}
-              use:draggable={{ id: r.id, ondrop: dropCard, place: ordered }}
+              use:draggable={{ id: r.id, ondrop: dropCard, place: ordered, onhold: (node) => (selecting ? undefined : (rowMenu = { row: r, anchor: node })) }}
               oncontextmenu={(e) => contextMenu(e, r)}
               role="button"
               tabindex="0"
-              onclick={() => onopen(r.id)}
+              onclick={(e) => openOrPick(e, r)}
               onkeydown={(e) => e.key === "Enter" && onopen(r.id)}
             >
+              {#if gutter}{@render pickBox(r)}{/if}
               {@render title(r)}
               {@render props(r, false)}
             </div>
@@ -1390,8 +1413,9 @@
       {#if !folded(g)}
       <ul class="db-list">
         {#each g.rows as r (r.id)}
-          <li>
-            <button class="db-list-row" onclick={() => onopen(r.id)} oncontextmenu={(e) => contextMenu(e, r)}>
+          <li class="db-list-item" class:picked={ticked.has(r.id)}>
+            {#if gutter}{@render pickBox(r)}{/if}
+            <button class="db-list-row" onclick={(e) => openOrPick(e, r)} oncontextmenu={(e) => contextMenu(e, r)} use:holdForMenu={r}>
               <PageIcon icon={pageOf(r.id)?.icon} size={16} />{@render title(r, false)}<span class="db-list-props">{@render props(r, true)}</span>
             </button>
           </li>
@@ -1410,7 +1434,17 @@
         {#each g.rows as r (r.id)}
           {@const look = coverProp ? undefined : pageOf(r.id)}
           {@const file = coverFile(r)}
-          <div class="card gallery-card" role="button" tabindex="0" onclick={() => onopen(r.id)} onkeydown={(e) => e.key === "Enter" && onopen(r.id)} oncontextmenu={(e) => contextMenu(e, r)}>
+          <div
+            class="card gallery-card"
+            class:picked={ticked.has(r.id)}
+            role="button"
+            tabindex="0"
+            onclick={(e) => openOrPick(e, r)}
+            onkeydown={(e) => e.key === "Enter" && onopen(r.id)}
+            oncontextmenu={(e) => contextMenu(e, r)}
+            use:holdForMenu={r}
+          >
+            {#if gutter}{@render pickBox(r)}{/if}
             <div
               class="gallery-cover"
               class:has-cover={!!look?.cover}
@@ -1621,7 +1655,7 @@
   />
 {/if}
 <svelte:window onkeydown={pickKey} />
-{#if ticked.size && view?.layout === "table" && !editing && !moving}
+{#if ticked.size && picksRows && !editing && !moving}
   <!-- The rows picked: how many, what's done to them, and Done (the blocks' own bar). Out of
        the way while what it opened (a value for them all, Move record) is open over it. -->
   <div class="block-pick-bar" role="toolbar" aria-label={t("Selected rows")}>

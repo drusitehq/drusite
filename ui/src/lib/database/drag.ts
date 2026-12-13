@@ -52,6 +52,8 @@ export interface Dragging {
   /** Whether where it lands among the target's cards counts (not in a sorted view): a line
    *  shows the place. */
   place?: boolean;
+  /** A card held on a touch screen and let go where it was: its menu, rather than a drop. */
+  onhold?: (node: HTMLElement) => void;
 }
 
 export function draggable(node: HTMLElement, params: Dragging) {
@@ -60,6 +62,8 @@ export function draggable(node: HTMLElement, params: Dragging) {
   let ghost: HTMLElement | null = null;
   let pressTimer: ReturnType<typeof setTimeout> | undefined;
   let armed = false;
+  /** Whether a picked-up card has moved from where it was picked up. */
+  let travelled = false;
   let over: HTMLElement | null = null;
   let last = { x: 0, y: 0 };
   let frame = 0;
@@ -176,6 +180,7 @@ export function draggable(node: HTMLElement, params: Dragging) {
     }
     if (!ghost || !start) return;
     e.preventDefault();
+    travelled ||= Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) > MOVE * 2;
     ghost.style.left = `${e.clientX - start.x}px`;
     ghost.style.top = `${e.clientY - start.y}px`;
     last = { x: e.clientX, y: e.clientY };
@@ -209,6 +214,20 @@ export function draggable(node: HTMLElement, params: Dragging) {
     }
     ghost.remove();
     ghost = null;
+    if (e.pointerType === "touch" && e.type === "pointerup" && !travelled && p.onhold) {
+      // Held and let go: the card's menu (iOS sends no contextmenu for a press and hold).
+      document.querySelectorAll(".dragging").forEach((el) => el.classList.remove("dragging"));
+      unsnap();
+      start = null;
+      const swallow = (ev: Event) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+      };
+      window.addEventListener("click", swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
+      p.onhold(node);
+      return;
+    }
     // Where it landed, before the board snaps back to a column and moves under the pointer.
     const t = e.type === "pointercancel" ? null : targetAt(e.clientX, e.clientY);
     unsnap();
@@ -228,6 +247,7 @@ export function draggable(node: HTMLElement, params: Dragging) {
     // A card isn't dragged by a control inside it; a handle is itself a button.
     if (p.disabled || e.button !== 0 || (!p.source && (e.target as HTMLElement).closest("input, button, a, textarea"))) return;
     armed = true;
+    travelled = false;
     start = { x: e.clientX, y: e.clientY };
     window.addEventListener("pointermove", move, { passive: false });
     window.addEventListener("pointerup", end);
@@ -245,8 +265,17 @@ export function draggable(node: HTMLElement, params: Dragging) {
     if (ghost) e.preventDefault();
   }
 
+  // Android's press and hold opens a menu while the card is held up: the card's own, once let
+  // go where it was (onhold), or none, as it's being moved.
+  function contextMenu(e: Event) {
+    if (!ghost) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+
   node.addEventListener("pointerdown", down);
   node.addEventListener("touchmove", touchMove, { passive: false });
+  node.addEventListener("contextmenu", contextMenu, true);
   return {
     update(next: typeof params) {
       p = next;
@@ -254,6 +283,7 @@ export function draggable(node: HTMLElement, params: Dragging) {
     destroy() {
       node.removeEventListener("pointerdown", down);
       node.removeEventListener("touchmove", touchMove);
+      node.removeEventListener("contextmenu", contextMenu, true);
       window.removeEventListener("keydown", escape, true);
       cancelAnimationFrame(frame);
       unsnap();

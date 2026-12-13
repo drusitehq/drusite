@@ -615,6 +615,60 @@ test("on a phone, Select in a row's menu shows the checkboxes, and a tap ticks a
   await context.close();
 });
 
+test("a board's cards, a list's rows and a gallery's cards are ticked too", async ({ page }) => {
+  await projects(page);
+  const bar = page.getByRole("toolbar", { name: "Selected rows" });
+  const tick = (title: string) => page.getByRole("checkbox", { name: `Select “${title}”` });
+  const items = { Board: ".board .card", List: ".db-list-item", Gallery: ".gallery-card" } as const;
+  for (const layout of ["Board", "List", "Gallery"] as const) {
+    await page.getByRole("button", { name: "Add a view" }).click();
+    await page.getByRole("menuitem", { name: layout }).click();
+    const item = (title: string) => page.locator(items[layout], { hasText: title }).first();
+    await expect(item("Website redesign")).toBeVisible();
+    await expect(bar).toHaveCount(0);
+    // ⌘ (Ctrl) ticks a card or row rather than opening it; its checkbox ticks another.
+    await item("Website redesign").click({ modifiers: ["ControlOrMeta"] });
+    await expect(bar).toContainText("1 selected");
+    await expect(page.getByLabel("Page title")).toHaveValue("Projects");
+    await item("Billing migration").hover();
+    await tick("Billing migration").click();
+    await expect(bar).toContainText("2 selected");
+    await expect(page.locator(`${items[layout]}.picked`)).toHaveCount(2);
+    if (layout === "Board") {
+      // Done to together, as a table's rows are.
+      await bar.getByRole("button", { name: "Actions" }).click();
+      await page.getByRole("menu", { name: "Actions" }).getByRole("menuitem", { name: "Delete" }).click();
+      await expect(page.locator(".board .card")).toHaveCount(4);
+      await page.getByRole("button", { name: "Undo" }).click();
+      await expect(page.locator(".board .card")).toHaveCount(6);
+    } else {
+      await page.keyboard.press("Escape");
+      await expect(bar).toHaveCount(0);
+    }
+  }
+});
+
+test("on a phone, a list's rows are picked after Select, a tap ticking each", async ({ browser, browserName }) => {
+  test.skip(browserName === "firefox", "Firefox has no touch phone to emulate");
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await projects(page);
+  await page.getByRole("button", { name: "Add a view" }).click();
+  await page.getByRole("menuitem", { name: "List" }).click();
+  await expect(page.locator(".db-list-item .pick-box")).toHaveCount(0);
+  await page.locator(".db-list-row", { hasText: "Quarterly report" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Select", exact: true }).click();
+  const bar = page.getByRole("toolbar", { name: "Selected rows" });
+  await expect(bar).toContainText("1 selected");
+  await page.locator(".db-list-row", { hasText: "Brand refresh" }).tap();
+  await expect(bar).toContainText("2 selected");
+  // Every checkbox on the screen, none past its left edge.
+  for (const x of await page.locator(".db-list-item .pick-box").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().left))) expect(x).toBeGreaterThanOrEqual(0);
+  await bar.getByRole("button", { name: "Done" }).click();
+  await expect(page.locator(".db-list-item .pick-box")).toHaveCount(0);
+  await context.close();
+});
+
 test("a gallery's cards: their size, and their cover or none", async ({ page }) => {
   await projects(page);
   await page.getByRole("button", { name: "Add a view" }).click();
