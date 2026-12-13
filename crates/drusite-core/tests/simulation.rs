@@ -503,6 +503,7 @@ fn database_state(core: &mut Core) -> String {
             database: db,
             view: None,
             clock: clock(),
+            adjust: None,
         }) else {
             continue;
         };
@@ -554,6 +555,7 @@ fn random_database_edit(core: &mut Core, rng: &mut fastrand::Rng, token: &str) -
         database: db,
         view: None,
         clock: clock(),
+        adjust: None,
     }) else {
         return None;
     };

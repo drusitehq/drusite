@@ -40,6 +40,7 @@ fn view(core: &mut Core, db: PageId, view: Option<String>) -> ViewResult {
             database: db,
             view,
             clock: clock(),
+            adjust: None,
         })
         .unwrap()
     {
@@ -1220,4 +1221,71 @@ fn a_copy_gets_its_own_inline_database_and_canvas() {
     };
     assert_eq!(sketch.shapes.len(), 1);
     assert_eq!(sketch.shapes[0].text.as_deref(), Some("Torque"));
+}
+
+#[test]
+fn an_adjusted_query_filters_and_sorts_without_saving_the_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = core(dir.path());
+    let db = database(&mut core, "Scores", Template::Empty);
+    let points = prop(
+        "Points",
+        PropertyKind::Number {
+            format: Default::default(),
+        },
+    );
+    put(&mut core, db, points.clone(), None);
+    let at = |n: f64| {
+        vec![CellValue {
+            property: points.id.clone(),
+            value: Value::Number(n),
+        }]
+    };
+    let one = row(&mut core, db, "One", at(1.0));
+    let three = row(&mut core, db, "Three", at(3.0));
+    let two = row(&mut core, db, "Two", at(2.0));
+    let before = schema(&mut core, db);
+
+    let adjust = drusite_core::api::ViewAdjust {
+        filter: Some(Filter::Condition(FilterCondition {
+            property: points.id.clone(),
+            op: FilterOp::Greater,
+            value: Some(FilterValue::Number(1.0)),
+        })),
+        sorts: vec![ViewSort {
+            property: points.id.clone(),
+            descending: true,
+        }],
+    };
+    let Response::View { result } = core
+        .handle(Command::QueryView {
+            database: db,
+            view: None,
+            clock: clock(),
+            adjust: Some(adjust.clone()),
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    let shown: Vec<PageId> = result
+        .groups
+        .iter()
+        .flat_map(|g| &g.rows)
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(shown, [three, two]);
+    assert_eq!(result.view.filter, adjust.filter);
+
+    // The view as saved, and as shown without the adjustment, is as it was.
+    assert_eq!(schema(&mut core, db).views, before.views);
+    let plain = view(&mut core, db, None);
+    let all: Vec<PageId> = plain
+        .groups
+        .iter()
+        .flat_map(|g| &g.rows)
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(all, [one, three, two]);
+    assert_eq!(plain.view.filter, before.views[0].filter);
 }

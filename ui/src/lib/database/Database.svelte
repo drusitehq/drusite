@@ -6,10 +6,10 @@
   on another device.
 -->
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
 
   import type { CoreClient } from "../../core/client";
-  import type { DateValue, Filter, Layout, PageId, PageInfo, Person, PropertyDef, RowGroup, RowView, Value, View, ViewResult, ViewSort } from "../../core/types";
+  import type { DateValue, Filter, Layout, PageId, PageInfo, Person, PropertyDef, RowGroup, RowView, Value, View, ViewAdjust, ViewResult, ViewSort } from "../../core/types";
   import { locale, plural, t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import Menu from "../ui/Menu.svelte";
@@ -88,9 +88,11 @@
     loading = true;
     try {
       const asked = viewId;
-      const got = await client.queryView(database, asked);
-      // Another view was picked while this one loaded: that one is shown, not this.
-      if (viewId !== asked) {
+      const adjusted = adjust;
+      const got = await client.queryView(database, asked, adjusted && ($state.snapshot(adjusted) as ViewAdjust));
+      // Another view (or a locked one's filter) was picked while this one loaded: that one is
+      // shown, not this.
+      if (viewId !== asked || adjust !== adjusted) {
         again = true;
         return;
       }
@@ -102,6 +104,7 @@
       // A view deleted elsewhere: fall back to the first.
       if (viewId) {
         viewId = null;
+        adjust = null;
         loading = false;
         return load();
       }
@@ -161,6 +164,7 @@
 
   function showView(id: string) {
     viewId = id;
+    adjust = null;
     localStorage.setItem(`drusite.view.${database}`, id);
     onview?.(id);
     void load();
@@ -233,6 +237,16 @@
    * and views stay as they are, while rows still come and change (each row has its own lock).
    */
   const locked = $derived(!!pages.find((p) => p.id === database)?.locked);
+  /** A locked database's filter and sorts as changed on this screen: shown in place of the
+   *  view's own and never saved, gone with Reset, another view, or the database unlocked. */
+  let adjust = $state<ViewAdjust | null>(null);
+  $effect(() => {
+    if (!locked && adjust) untrack(resetAdjust);
+  });
+  function resetAdjust() {
+    adjust = null;
+    void load();
+  }
   const byPage = $derived(new Map(pages.map((p) => [p.id, p])));
   /** A row's page entry: its icon and cover. */
   const pageOf = (id: PageId) => byPage.get(id);
@@ -739,8 +753,17 @@
   const filterCount = $derived(rules.rules.length);
   /** Rules joined by "or", or one that's a group, read as one thing: a single pill, as Notion's. */
   const onePill = $derived(rules.rules.length > 1 && rules.join === "or");
-  const setFilter = (filter: Filter | null) => void patchView({ filter });
-  const setSorts = (sorts: ViewSort[]) => void patchView({ sorts });
+  /** A filter or sorts changed: saved into the view, or on a locked database, shown here only. */
+  function changeView(change: Partial<ViewAdjust>) {
+    if (!locked) return void patchView(change);
+    if (!result) return;
+    const v = $state.snapshot(result.view) as View;
+    adjust = { filter: v.filter, sorts: v.sorts, ...change };
+    result = { ...result, view: { ...v, ...adjust } };
+    void load();
+  }
+  const setFilter = (filter: Filter | null) => changeView({ filter });
+  const setSorts = (sorts: ViewSort[]) => changeView({ sorts });
 
   /** A rule's pill, once it's drawn. */
   const pillOf = (i: number) => rulesBar?.querySelector<HTMLElement>(`[data-rule="${i}"]`) ?? null;
@@ -847,7 +870,7 @@
     <p>{search.trim() ? t("No rows match “{query}”.", { query: search.trim() }) : t("No rows match this view's filter.")}</p>
     {#if search.trim()}
       <button class="btn small" onclick={() => ((search = ""), (searching = false))}>{t("Clear search")}</button>
-    {:else if !locked}
+    {:else}
       <button class="btn small" onclick={() => setFilter(null)}>{t("Delete filter")}</button>
     {/if}
   </div>
@@ -934,8 +957,7 @@
         aria-label={t("Filter")}
         aria-haspopup="dialog"
         aria-expanded={(!!filtering && filtering.anchor === filterButton) || (!!picking && picking.anchor === filterButton)}
-        title={locked ? t("The database is locked") : t("Filter")}
-        disabled={locked}
+        title={t("Filter")}
         onclick={(e) => openFilter(e.currentTarget)}><Icon name="list-filter" size={16} /></button
       >
       <button
@@ -945,8 +967,7 @@
         aria-label={t("Sort")}
         aria-haspopup="dialog"
         aria-expanded={sorting === sortButton || (!!picking && picking.anchor === sortButton)}
-        title={locked ? t("The database is locked") : t("Sort")}
-        disabled={locked}
+        title={t("Sort")}
         onclick={(e) => openSort(e.currentTarget)}><Icon name="arrow-up-down" size={16} /></button
       >
       <button
@@ -968,17 +989,17 @@
       <button class="btn small primary db-new" onclick={() => newRow()}><Icon name="plus" size={14} />{t("New")}</button>
     </div>
   </div>
-  {#if view && (filterCount > 0 || view.sorts.length > 0)}
+  {#if view && (filterCount > 0 || view.sorts.length > 0 || adjust)}
     <!-- What narrows and orders the view, said where the rows are: a pill for the sorts and one
          for each rule of the filter, each opening what it says. -->
     <div class="db-rules" role="group" aria-label={t("Filter and sort")} bind:this={rulesBar}>
       {#if view.sorts.length}
-        <button class="rule-pill set" disabled={locked} aria-haspopup="dialog" aria-expanded={!!sorting && sorting !== sortButton} onclick={(e) => ((anchor) => toggle(anchor, () => (sorting = anchor)))(e.currentTarget)}>
+        <button class="rule-pill set" aria-haspopup="dialog" aria-expanded={!!sorting && sorting !== sortButton} onclick={(e) => ((anchor) => toggle(anchor, () => (sorting = anchor)))(e.currentTarget)}>
           <Icon name={view.sorts.length === 1 ? (view.sorts[0]!.descending ? "arrow-down" : "arrow-up") : "arrow-up-down"} size={14} /><span class="rule-pill-text">{sortLabel}</span><Icon name="chevron-down" size={12} />
         </button>
       {/if}
       {#if onePill}
-        <button class="rule-pill set" disabled={locked} aria-haspopup="dialog" aria-expanded={!!filtering && filtering.anchor !== filterButton} onclick={(e) => ((anchor) => toggle(anchor, () => (filtering = { anchor, only: null })))(e.currentTarget)}>
+        <button class="rule-pill set" aria-haspopup="dialog" aria-expanded={!!filtering && filtering.anchor !== filterButton} onclick={(e) => ((anchor) => toggle(anchor, () => (filtering = { anchor, only: null })))(e.currentTarget)}>
           <Icon name="list-filter" size={14} /><span class="rule-pill-text">{plural(filterCount, "{n} rule", "{n} rules")}</span><Icon name="chevron-down" size={12} />
         </button>
       {:else}
@@ -989,7 +1010,6 @@
             class="rule-pill"
             class:set={complete(rule)}
             data-rule={i}
-            disabled={locked}
             aria-haspopup="dialog"
             aria-expanded={filtering?.only === i}
             onclick={(e) => ((anchor) => toggle(anchor, () => (filtering = rule.type === "group" && filterButton ? { anchor: filterButton, only: null } : { anchor, only: i })))(e.currentTarget)}
@@ -998,10 +1018,13 @@
           </button>
         {/each}
       {/if}
-      {#if !locked}
-        <button class="rule-add" aria-label={t("Add a filter")} aria-haspopup="dialog" aria-expanded={!!picking && picking.what === "filter" && picking.anchor !== filterButton} onclick={(e) => ((anchor) => toggle(anchor, () => (picking = { anchor, what: "filter" })))(e.currentTarget)}
-          ><Icon name="plus" size={14} />{t("Filter")}</button
-        >
+      <button class="rule-add" aria-label={t("Add a filter")} aria-haspopup="dialog" aria-expanded={!!picking && picking.what === "filter" && picking.anchor !== filterButton} onclick={(e) => ((anchor) => toggle(anchor, () => (picking = { anchor, what: "filter" })))(e.currentTarget)}
+        ><Icon name="plus" size={14} />{t("Filter")}</button
+      >
+      {#if adjust}
+        <!-- A locked database's filter and sorts aren't saved: said, with the way back. -->
+        <span class="rule-temp" title={t("The database is locked, so this filter and sort aren't saved.")}><Icon name="lock" size={12} />{t("Only for you")}</span>
+        <button class="rule-add" onclick={resetAdjust}>{t("Reset")}</button>
       {/if}
     </div>
   {/if}

@@ -324,9 +324,11 @@ changes made by accident, as in Notion. A locked page reads as it is: its text, 
 properties, icon, cover and description can't be changed (toggles still fold), and a **Locked**
 button shows by its title in the top bar. That button, or the menu's switch, unlocks it.
 
-- **A locked database** keeps its properties and views as they are: no new view, no filter, sort
-  or view settings changes, and its columns don't open their property's form. Rows still come
-  and change, as in Notion; each row has its own **Lock page**.
+- **A locked database** keeps its properties and views as they are: no new view, no view
+  settings changes, and its columns don't open their property's form or resize. Rows still come
+  and change, as in Notion; each row has its own **Lock page**. You can still search, filter and
+  sort it, but only for yourself on that screen ("Only for you"): nothing is saved into the view,
+  and **Reset**, another view or leaving the database brings back the view's own.
 - **A locked canvas** can be looked around but not drawn on.
 - It's a guard, not a permission: anyone who can edit the page can unlock it. The lock syncs with
   the page, and [agents](agents.md) and the [Markdown folder](markdown-folder.md) leave a locked

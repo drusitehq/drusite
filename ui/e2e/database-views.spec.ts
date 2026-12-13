@@ -295,6 +295,43 @@ test("sorts: one from the bar, more in the list, moved to say which decides", as
   await expect.poll(() => titles(page)).toEqual(["Website redesign", "Mobile onboarding", "Search relevance", "Quarterly report", "Billing migration", "Brand refresh"]);
 });
 
+test("a locked database is still filtered and sorted, on this screen only, until Reset", async ({ page }) => {
+  await projects(page);
+  await page.getByRole("button", { name: "Page actions" }).click();
+  await page.getByRole("menu", { name: "Page actions" }).getByRole("menuitemcheckbox", { name: "Lock database" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Locked" })).toBeVisible();
+  // The view itself stays as it is.
+  await expect(toolbar(page, "View settings")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Add a view" })).toHaveCount(0);
+
+  await addRule(page, "Name");
+  await page.keyboard.type("re");
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Website redesign", "Search relevance", "Quarterly report", "Brand refresh"]);
+  await page.keyboard.press("Escape");
+  await toolbar(page, "Sort").click();
+  await page.getByRole("dialog", { name: "Sort by" }).getByRole("option", { name: "Estimate", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(pills(page)).toHaveText(["Estimate", "Name: re"]);
+  await expect.poll(() => titles(page)).toEqual(["Quarterly report", "Website redesign", "Search relevance", "Brand refresh"]);
+  await expect(page.locator(".db-rules")).toContainText("Only for you");
+
+  // Nothing of it reached the view: not its filter, not its sorts.
+  expect(await storedFilter(page)).toBeNull();
+  const sorts = await page.evaluate(async () => {
+    const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+    const pages = (await core.handle({ type: "listPages" })) as { type: string; pages: { id: string; kind: string; title: string }[] };
+    const db = pages.pages.find((p) => p.kind === "database" && p.title === "Projects")!.id;
+    const r = (await core.handle({ type: "database", database: db } as never)) as never as { schema: { views: { sorts: unknown[] }[] } };
+    return r.schema.views[0]!.sorts;
+  });
+  expect(sorts).toEqual([]);
+
+  await page.locator(".db-rules").getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(page.locator(".db-rules")).toHaveCount(0);
+  await expect.poll(() => titles(page)).toEqual(["Website redesign", "Mobile onboarding", "Search relevance", "Quarterly report", "Billing migration", "Brand refresh"]);
+});
+
 test("the bar's buttons say what's open, close on a second press, and get the focus back", async ({ page }) => {
   await projects(page);
   for (const name of ["Filter", "Sort", "View settings"] as const) {

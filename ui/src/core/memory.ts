@@ -1595,7 +1595,7 @@ export class MemoryCore {
       case "queryView":
         // As the core: rows with no unique ID yet get theirs as the database is shown.
         if (this.dbs.isDatabase(command.database) && this.dbs.numberAllRows(command.database) > 0) this.workspaceChanged();
-        return { type: "view", result: this.dbs.query(command.database, command.view, command.clock) };
+        return { type: "view", result: this.dbs.query(command.database, command.view, command.clock, command.adjust) };
       case "rowCells": {
         const parent = this.page(command.row).parent;
         if (parent === null || !this.dbs.isDatabase(parent)) return { type: "rowCells", schema: null, row: null };

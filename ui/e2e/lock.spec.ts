@@ -2,7 +2,8 @@
 
 // Lock page (database, canvas) in a page's ⋯ menu, as in Notion: a locked page reads as it is (no
 // typing, no title, no properties, no icon or cover), the top bar says "Locked", and that button
-// unlocks it; a locked database keeps its properties and views but still takes rows.
+// unlocks it; a locked database keeps its properties and views but still takes rows, and is still
+// filtered and sorted on one screen without saving it.
 
 import { type Page, expect, test } from "@playwright/test";
 
@@ -93,7 +94,8 @@ test("a locked database keeps its properties and views but still takes rows", as
 
   await expect(page.getByRole("button", { name: "Add a view" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "View settings" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Sort" })).toBeDisabled();
+  // Filter and Sort still work, on this screen only (database-views.spec.ts).
+  await expect(page.getByRole("button", { name: "Sort" })).toBeEnabled();
   // A row still comes.
   await page.locator(".db-new").click();
   await expect

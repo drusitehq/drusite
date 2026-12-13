@@ -28,6 +28,7 @@ import type {
   Template,
   Value,
   View,
+  ViewAdjust,
   ViewResult,
 } from "./types";
 import { MONTHS } from "../journal/dates";
@@ -685,9 +686,11 @@ export class MemDatabases {
     return out.map((x) => x.group);
   }
 
-  query(db: PageId, viewId: string | null, clock?: Clock): ViewResult {
+  query(db: PageId, viewId: string | null, clock?: Clock, adjust?: ViewAdjust | null): ViewResult {
     const schema = this.schema(db);
-    const v = schema.views.find((x) => x.id === viewId) ?? schema.views[0]!;
+    const saved = schema.views.find((x) => x.id === viewId) ?? schema.views[0]!;
+    // As the core: a filter and sorts for this answer only, the saved view left as it is.
+    const v = adjust ? { ...saved, filter: adjust.filter, sorts: adjust.sorts } : saved;
     const weekStart = this.host.weekStart();
     const now = new Date();
     const days: Days = { today: clock ? dayOf(clock.now) : `${pad(now.getFullYear(), 4)}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`, weekStart };
