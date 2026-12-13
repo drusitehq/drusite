@@ -146,7 +146,7 @@ test("inline and full-page databases, and a link to a page", async ({ page }) =>
 });
 
 test("@ and [[ mention a page that follows renames, opens it, previews it and backlinks to it", async ({ page }) => {
-  await makePage(page, page.getByRole("button", { name: "New page", exact: true }));
+  await makePage(page, page.getByRole("button", { name: "Add a page", exact: true }));
   await page.keyboard.type("Home Lab");
   await page.keyboard.press("Enter");
   await page.keyboard.type("Rack and cables.");

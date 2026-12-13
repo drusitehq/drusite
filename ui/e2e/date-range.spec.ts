@@ -8,7 +8,7 @@
 import { type Page, expect, test } from "@playwright/test";
 
 import { MONTHS } from "../src/journal/dates";
-import { openApp } from "./helpers";
+import { openApp, createFromSidebar } from "./helpers";
 
 const RANGE = "December 9, 2026 10:30 AM → 11:05 AM";
 
@@ -59,7 +59,7 @@ test("a date range with times is edited, shown in full, and opens with both time
   page,
 }) => {
   await openApp(page);
-  await page.getByRole("button", { name: "New task board" }).click();
+  await createFromSidebar(page, "Task board");
   await page.getByRole("tab", { name: "All tasks" }).click();
   await page.getByRole("button", { name: "New", exact: true }).first().click();
   await expect(page.getByLabel("Page title")).toBeFocused();
@@ -155,7 +155,7 @@ test("on a touch phone, the date editor is a sheet with an end time, and keeps i
   await page.goto("/");
   await expect(page.locator(".editor")).toBeVisible();
   await page.getByRole("button", { name: "Pages" }).first().click();
-  await page.getByRole("button", { name: "New task board" }).click();
+  await createFromSidebar(page, "Task board");
   await page.getByRole("tab", { name: "All tasks" }).click();
   await page.getByRole("button", { name: "New", exact: true }).first().click();
   await expect(page.getByLabel("Page title")).toBeFocused();

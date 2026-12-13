@@ -185,7 +185,8 @@ export async function openTitle(page: Page): Promise<string | null> {
 export const leaf = (title: string): TreeNode => ({ title, children: [] });
 
 /**
- * Clicks something that makes a page (New page, Add a page inside), and waits until that page
+ * Clicks something that makes a page (New page, Add a page inside), then Create in the New page
+ * dialog it opens, and waits until that page
  * is open, its title focused: the core answers when it answers, and typing before then would
  * go into the page that was open.
  */
@@ -193,6 +194,7 @@ export async function makePage(page: Page, button: Locator): Promise<void> {
   const rows = page.locator(".tree-row");
   const before = await rows.count();
   await button.click();
+  await page.getByRole("dialog", { name: "New page" }).getByRole("button", { name: "Create" }).click();
   await expect(rows).toHaveCount(before + 1);
   await expect(page.locator(".tree-row.current .tree-title")).toHaveText("Untitled");
   await expect(page.getByLabel("Page title")).toHaveValue("");
@@ -233,4 +235,17 @@ export async function openSettings(page: Page, section: string) {
 export async function trashFromTree(row: Locator) {
   await row.getByRole("button", { name: "Page options" }).click();
   await row.page().getByRole("menuitem", { name: "Move to Trash" }).click();
+}
+
+/**
+ * Makes a top-level page of a kind from the sidebar: the + by "Pages", the kind, then Create, and
+ * waits until the dialog has gone.
+ */
+export async function createFromSidebar(page: Page, kind: "Page" | "Database" | "Task board" | "Canvas", name = "") {
+  await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Add a page", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New page" });
+  if (name) await dialog.getByRole("textbox", { name: "Name" }).fill(name);
+  await dialog.getByRole("radio", { name: kind }).click();
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(dialog).toBeHidden();
 }

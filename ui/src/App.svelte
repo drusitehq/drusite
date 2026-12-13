@@ -17,6 +17,9 @@
   import AskPanel, { type AskMode } from "./lib/Ask.svelte";
   import { openLayer, pushPage, replacePage, startHistory } from "./lib/back";
   import JournalViews from "./lib/JournalViews.svelte";
+  import Home from "./lib/home/Home.svelte";
+  import { visited, type NewKind } from "./lib/home/home";
+  import NewPage from "./lib/NewPage.svelte";
   import { canvasBlocked, checkAutomatically, EVERY_MS, found as foundUpdate, openRelease, prefs as updatePrefs, setServerVersion, skip as skipUpdate, skipped as updateSkipped } from "./lib/updates-check";
   import PageEditor from "./lib/PageEditor.svelte";
   import PageIcon from "./lib/page/PageIcon.svelte";
@@ -54,6 +57,11 @@
    * ordinary page. `current` stays the page that was open, for Back and for when it closes.
    */
   let journals = $state(false);
+  /** Home is open (lib/home/Home.svelte): a screen of its own, as Journals is. */
+  let home = $state(false);
+  const HOME = "home";
+  /** New page is open: where it was opened for, and what it makes to start with. */
+  let creating = $state<{ parent: PageId | null; kind: NewKind } | null>(null);
   /** The Upcoming events screen (View all) is open. */
   let agenda = $state(false);
   const AGENDA = "agenda";
@@ -394,7 +402,7 @@
         // device's, or restored from the trash) open the first, unless a page made here opens itself.
         const gone = current !== null && !pages.some((p) => p.id === current);
         // Just switched workspace: back to the page last open in it.
-        if (reopen !== null) {
+        if (reopen !== null && !home) {
           const again = pages.find((p) => p.id === reopen);
           reopen = null;
           if (again) {
@@ -402,7 +410,10 @@
             return;
           }
         }
-        if (gone || (current === null && loaded && making === 0 && !day)) {
+        // Home stays open while pages come and go; Back from it finds none to return to.
+        if (home) {
+          if (gone) current = null;
+        } else if (gone || (current === null && loaded && making === 0 && !day)) {
           const first = pages[0];
           if (first) select(first.id, "replace");
           else if (gone) select(null);
@@ -475,13 +486,18 @@
         pages = await client.listPages();
         // A new install opens on the Welcome page. The core makes it once, in a new store's
         // first workspace only, so a workspace that was emptied stays empty.
-        if (pages.length === 0) pages = await client.welcome();
+        const welcomed = pages.length === 0;
+        if (welcomed) pages = await client.welcome();
         const last = localStorage.getItem(LAST);
         current = pages.find((p) => p.id === last)?.id ?? pages[0]?.id ?? null;
         if (!current) localStorage.removeItem(LAST);
+        // Drusite opens on Home, but a new install on its Welcome page.
+        home = !(welcomed && current);
+        if (current && !home) visited(current);
         loaded = true;
-        stopHistory = startHistory(current, (id) => {
-          if (id === JOURNALS) openJournals("none");
+        stopHistory = startHistory(home ? HOME : current, (id) => {
+          if (id === HOME) openHome("none");
+          else if (id === JOURNALS) openJournals("none");
           else if (id.startsWith(DAY)) void openDay(id.slice(DAY.length), "none");
           else if (id === AGENDA) openAgenda("none");
           else if (byId.has(id)) select(id, "none");
@@ -514,9 +530,11 @@
     else if (how === "replace") replacePage(id);
     current = id;
     journals = false;
+    home = false;
     if (day && day.page !== id) day = null;
     agenda = false;
     drawer = false;
+    if (id) visited(id);
     if (id) localStorage.setItem(LAST, id);
     else localStorage.removeItem(LAST);
   }
@@ -525,6 +543,17 @@
   function openJournals(how: "push" | "none" = "push") {
     if (how === "push" && !journals) pushPage(JOURNALS);
     journals = true;
+    home = false;
+    day = null;
+    agenda = false;
+    drawer = false;
+  }
+
+  /** Opens Home; `push` lets Back return to what was open before. */
+  function openHome(how: "push" | "none" = "push") {
+    if (how === "push" && !onHome) pushPage(HOME);
+    home = true;
+    journals = false;
     day = null;
     agenda = false;
     drawer = false;
@@ -535,6 +564,7 @@
     if (how === "push" && !agenda) pushPage(AGENDA);
     agenda = true;
     journals = false;
+    home = false;
     day = null;
     drawer = false;
   }
@@ -580,10 +610,19 @@
     if (askMode && phone()) return openLayer(() => (askMode = null));
   });
 
-  async function createPage(parent: PageId | null) {
+  /** Opens New page, to make a page inside `parent` (or at the top level). */
+  function createPage(parent: PageId | null, kind: NewKind = "page") {
+    drawer = false;
+    creating = { parent, kind };
+  }
+
+  /** What New page asked for: made, then opened. */
+  async function create(kind: NewKind, parent: PageId | null, title: string) {
+    if (kind === "database" || kind === "tasks") return createDatabase(parent, kind === "tasks" ? "tasks" : "empty", title);
+    if (kind === "canvas") return createCanvas(parent, title);
     making++;
     try {
-      const page = await client.createPage(parent, "");
+      const page = await client.createPage(parent, title);
       select(page.id);
     } catch (e) {
       show(e);
@@ -703,6 +742,7 @@
       if (how === "push") pushPage(DAY + date);
       day = { date, draft, page: null };
       journals = false;
+      home = false;
       agenda = false;
       drawer = false;
     } catch (e) {
@@ -761,10 +801,10 @@
     }
   }
 
-  async function createDatabase(parent: PageId | null, template: "empty" | "tasks") {
+  async function createDatabase(parent: PageId | null, template: "empty" | "tasks", title = "") {
     making++;
     try {
-      const { page } = await client.createDatabase(parent, template === "tasks" ? "Tasks" : "", false, template);
+      const { page } = await client.createDatabase(parent, title || (template === "tasks" ? "Tasks" : ""), false, template);
       select(page.id);
     } catch (e) {
       show(e);
@@ -773,12 +813,12 @@
     }
   }
 
-  async function createCanvas(parent: PageId | null) {
+  async function createCanvas(parent: PageId | null, title = "") {
     const blocked = canvasBlocked();
     if (blocked) return show(blocked);
     making++;
     try {
-      const page = await client.createCanvas(parent, "");
+      const page = await client.createCanvas(parent, title);
       select(page.id);
     } catch (e) {
       show(e);
@@ -810,9 +850,6 @@
         icon: "globe",
         run: () => (sharing = { anchor: phone() ? null : shareButton }),
       },
-      { label: t("Add a database inside"), icon: "table", run: () => createDatabase(id, "empty") },
-      { label: t("Add a task board inside"), icon: "square-kanban", run: () => createDatabase(id, "tasks") },
-      { label: t("Add a canvas inside"), icon: "presentation", run: () => void createCanvas(id) },
       isMeeting(id)
         ? { label: t("Start transcribing"), icon: "mic", run: () => recordInto(id) }
         : { label: t("Record a meeting"), icon: "mic", run: () => (newMeeting = { link: null }) },
@@ -921,8 +958,10 @@
       : null,
   );
   const info = $derived(dayInfo ?? (current ? (byId.get(current) ?? null) : null));
-  /** The page on screen: none while the Journals or Upcoming events screen is open, or a day not written in yet. */
-  const shown = $derived(journals || agenda || dayInfo ? null : current);
+  /** Home is on screen: opened, or nothing else is (the last page went to the trash). */
+  const onHome = $derived(home || (loaded && !current && !day && !journals && !agenda));
+  /** The page on screen: none on Home, Journals or Upcoming events, or a day not written in yet. */
+  const shown = $derived(onHome || journals || agenda || dayInfo ? null : current);
   /**
    * One row in the sidebar is lit, the most specific place: Journals for its screen, Today for
    * today's entry, and otherwise the open page in the tree.
@@ -1003,6 +1042,9 @@
     </div>
     <div class="sidebar-scroll">
       <div class="nav-group">
+        <button class="nav-row" class:current={onHome} aria-current={onHome ? "page" : undefined} onclick={() => openHome()}>
+          <Icon name="house" /><span class="nav-label">{t("Home")}</span>
+        </button>
         <button class="nav-row" aria-keyshortcuts="Meta+K Control+K" onclick={() => ((drawer = false), (showSearch = true))}>
           <Icon name="search" /><span class="nav-label">{t("Search")}</span><kbd>⌘K</kbd>
         </button>
@@ -1069,9 +1111,6 @@
           journalParent={settings.journalParent}
           onselect={select}
           oncreate={createPage}
-          oncreatedatabase={() => createDatabase(null, "empty")}
-          oncreatetasks={() => createDatabase(null, "tasks")}
-          oncreatecanvas={() => createCanvas(null)}
           ondelete={deletePage}
           onmove={movePage}
           onexpand={mayEdit ? setExpand : undefined}
@@ -1149,7 +1188,11 @@
           <Icon name="panel-left-open" />
         </button>
       {/if}
-      {#if journals}
+      {#if onHome}
+        <nav class="breadcrumb" aria-label={t("Breadcrumb")}>
+          <span class="crumb current topbar-title" aria-current="page"><span class="crumb-text">{t("Home")}</span></span>
+        </nav>
+      {:else if journals}
         <nav class="breadcrumb" aria-label={t("Breadcrumb")}>
           <span class="crumb current topbar-title" aria-current="page"><span class="crumb-text">{t("Journals")}</span></span>
         </nav>
@@ -1236,7 +1279,21 @@
           <button class="btn small ghost" onclick={() => (error = null)}>{t("Dismiss")}</button>
         </div>
       {/if}
-      {#if agenda}
+      {#if onHome}
+        <Home
+          {pages}
+          workspace={currentWorkspace?.name ?? "Drusite"}
+          journalParent={settings.journalParent}
+          mayEdit={mayEdit}
+          onselect={select}
+          onnew={(kind) => createPage(null, kind)}
+          ontoday={() => openDay(today())}
+          onmeeting={() => (newMeeting = { link: null })}
+          onevent={openEvent}
+          onagenda={() => openAgenda()}
+          onopened={opened}
+        />
+      {:else if agenda}
         {#await import("./lib/calendar/Agenda.svelte") then { default: Agenda }}
           <Agenda {client} onopen={openEvent} onsettings={() => (settingsAt = "calendars")} />
         {/await}
@@ -1285,15 +1342,6 @@
             />
           {/if}
         {/key}
-      {:else if loaded}
-        <div class="empty no-pages" {@attach opened}>
-          <Icon name="file-text" size={28} />
-          <span>{t("No pages yet")}</span>
-          <div class="no-pages-actions">
-            <button class="btn primary" onclick={() => createPage(null)}><Icon name="square-pen" />{t("New page")}</button>
-            <button class="btn" onclick={() => openDay(today())}><Icon name="calendar-days" />{t("Today")}</button>
-          </div>
-        </div>
       {/if}
     </main>
   </div>
@@ -1339,7 +1387,7 @@
   {/if}
 
   <nav class="tabbar" aria-label={t("Main")}>
-    <button class="tab" aria-label={t("Pages")} onclick={() => (drawer = true)}><Icon name="house" size={22} /><span>{t("Pages")}</span></button>
+    <button class="tab" class:current={onHome} aria-current={onHome ? "page" : undefined} onclick={() => openHome()}><Icon name="house" size={22} /><span>{t("Home")}</span></button>
     <button class="tab" onclick={() => openDay(today())}><Icon name="calendar-days" size={22} /><span>{t("Today")}</span></button>
     <button class="tab" onclick={() => (showSearch = true)}><Icon name="search" size={22} /><span>{t("Search")}</span></button>
     <button class="tab" onclick={() => setAsk("overlay")}><Icon name="sparkles" size={22} /><span>{t("Ask")}</span></button>
@@ -1355,6 +1403,16 @@
     header={accountHead}
     onclose={() => (accountMenu = null)}
     items={accountItems().map((item) => ({ ...item, run: () => ((drawer = false), item.run()) }))}
+  />
+{/if}
+{#if creating}
+  <NewPage
+    pages={pages}
+    parent={creating.parent}
+    kind={creating.kind}
+    journalParent={settings.journalParent}
+    oncreate={create}
+    onclose={() => (creating = null)}
   />
 {/if}
 {#if newMeeting}

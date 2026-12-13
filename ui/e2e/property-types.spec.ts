@@ -6,11 +6,11 @@
 
 import { type Page, expect, test } from "@playwright/test";
 
-import { openApp } from "./helpers";
+import { openApp, createFromSidebar } from "./helpers";
 
 async function newTable(page: Page) {
   await openApp(page);
-  await page.getByRole("button", { name: "New task board" }).click();
+  await createFromSidebar(page, "Task board");
   await page.getByRole("tab", { name: "All tasks" }).click();
   await expect(page.locator(".db-table")).toBeVisible();
 }

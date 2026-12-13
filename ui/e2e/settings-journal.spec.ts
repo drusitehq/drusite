@@ -167,7 +167,7 @@ test.describe("on a phone", () => {
     await expect(page.getByLabel("Page title")).toHaveValue(dayTitle(today()));
     await page.getByRole("radio", { name: "Okay" }).click();
     await expect(page.getByRole("radio", { name: "Okay" })).toHaveAttribute("aria-checked", "true");
-    await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Pages" }).click();
+    await page.locator(".topbar-menu").click();
     const sidebar = page.getByRole("complementary", { name: "Sidebar" });
     await expect(sidebar.getByRole("button", { name: "Journals", exact: true })).toBeVisible();
     await sidebar.getByRole("button", { name: "Journals", exact: true }).click();

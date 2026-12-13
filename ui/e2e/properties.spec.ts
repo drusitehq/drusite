@@ -7,7 +7,7 @@
 
 import { type Page, expect, test } from "@playwright/test";
 
-import { expectBlocks, openApp } from "./helpers";
+import { expectBlocks, openApp, createFromSidebar } from "./helpers";
 
 const paragraph = { type: "paragraph" } as const;
 const first = { kind: paragraph, text: "First line" };
@@ -63,7 +63,7 @@ test.describe("a page", () => {
 test.describe("a database row", () => {
   test.beforeEach(async ({ page }) => {
     await openApp(page);
-    await page.getByRole("button", { name: "New task board" }).click();
+    await createFromSidebar(page, "Task board");
     await page.locator(".board-col").first().getByRole("button", { name: "New", exact: true }).click();
     await expect(page.getByLabel("Page title")).toBeFocused();
     await page.keyboard.type("Mulch the beds");

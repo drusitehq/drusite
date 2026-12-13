@@ -1,0 +1,499 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* Home (lib/home/Home.svelte) and New page (lib/NewPage.svelte). DESIGN.md §7.17, §7.18. */
+
+.home {
+  width: 100%;
+  max-width: calc(var(--home-width) + 2 * var(--page-pad));
+  margin: 0 auto;
+  padding: var(--space-12) var(--page-pad) var(--space-16);
+  font-size: var(--text-md);
+}
+
+/* ---- The greeting ---- */
+
+.home-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  margin-bottom: var(--space-10);
+}
+
+.home-greeting {
+  flex: 1;
+  min-width: 0;
+}
+
+.home-date {
+  font-size: var(--text-xs);
+  line-height: var(--leading-ui);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.home-title {
+  margin: var(--space-2) 0 var(--space-1);
+  font: var(--weight-bold) var(--text-title) / 1.15 var(--font-page);
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.home-sub {
+  color: var(--text-2);
+}
+
+/* Centred on the date's line, the head's first. */
+.home-customize {
+  flex: none;
+  margin-top: calc(var(--text-xs) * var(--leading-ui) / 2 - var(--row) / 2);
+  color: var(--text-2);
+}
+
+/* ---- Sections ---- */
+
+.home-section + .home-section {
+  margin-top: var(--space-10);
+}
+
+.home-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row);
+  margin-bottom: var(--space-3);
+  color: var(--text-3);
+}
+
+.home-section-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.home-section-more {
+  color: var(--text-2);
+}
+
+.home-none {
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+/* ---- Recently visited: a row of cards that scrolls sideways ---- */
+
+.home-cards {
+  display: flex;
+  gap: var(--space-3);
+  list-style: none;
+  margin: 0 calc(-1 * var(--space-1));
+  /* Room at the end, under the fade, so the last card scrolls clear of it. */
+  padding: var(--space-1) var(--space-10) var(--space-2) var(--space-1);
+  overflow-x: auto;
+  mask-image: linear-gradient(to right, black calc(100% - var(--space-10)), transparent);
+  scroll-snap-type: x proximity;
+  /* Swiped or scrolled sideways; a bar under the cards would read as a line across the page. */
+  scrollbar-width: none;
+}
+
+.home-cards::-webkit-scrollbar {
+  display: none;
+}
+
+/* Each card as tall as the row's tallest, so a two-line title never meets its meta line. */
+.home-cards > li {
+  display: flex;
+  flex: none;
+  scroll-snap-align: start;
+}
+
+.home-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 164px;
+  min-height: 152px;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: inset 0 0 0 1px var(--border);
+  text-align: left;
+  transition:
+    box-shadow var(--dur-fast),
+    transform var(--dur) var(--ease-out);
+}
+
+.home-card:hover {
+  box-shadow:
+    inset 0 0 0 1px var(--border-strong),
+    var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+.home-card-cover {
+  flex: none;
+  height: 56px;
+  background: var(--accent-soft);
+  box-shadow: inset 0 -1px 0 var(--divider);
+}
+
+.home-card-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.home-card-icon {
+  position: absolute;
+  top: 38px;
+  left: var(--space-3);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow:
+    0 0 0 1px var(--border),
+    var(--shadow-sm);
+  color: var(--text-2);
+}
+
+.home-card-title {
+  display: -webkit-box;
+  margin: var(--space-8) var(--space-3) 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  color: var(--text);
+}
+
+.home-card-meta {
+  margin: auto var(--space-3) var(--space-3);
+  padding-top: var(--space-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-xs);
+  color: var(--text-2);
+}
+
+/* ---- Start something: tiles ---- */
+
+/* Three across in a wide column, two in a narrow one (beside a sidebar on a tablet): six tiles
+   either way, so the rows are full. */
+.home-create {
+  display: grid;
+  /* At most three: a column never narrower than a third of the row. */
+  grid-template-columns: repeat(auto-fill, minmax(max(200px, calc((100% - 2 * var(--space-3)) / 3)), 1fr));
+  gap: var(--space-3);
+}
+
+.home-tile {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 1px var(--border);
+  text-align: left;
+  transition:
+    background var(--dur-fast),
+    box-shadow var(--dur-fast);
+}
+
+.home-tile:hover {
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.home-tile:active {
+  background: var(--bg-active);
+}
+
+.home-tile-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.home-tile-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--space-0);
+}
+
+.home-tile-label {
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.home-tile-about {
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+  color: var(--text-2);
+}
+
+/* ---- Lists: events and the workspace's pages ---- */
+
+.home-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.home-list > li + li {
+  box-shadow: 0 -1px 0 var(--divider);
+}
+
+.home-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  transition: background var(--dur-fast);
+}
+
+.home-row:hover {
+  background: var(--bg-hover);
+}
+
+.home-row-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  color: var(--text-2);
+}
+
+.home-row-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: var(--weight-medium);
+  color: var(--text);
+}
+
+.home-row-lock {
+  flex: none;
+  color: var(--text-3);
+}
+
+.home-row-meta {
+  flex: none;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+
+.home-row .home-row-go {
+  flex: none;
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+}
+
+.home-row:hover .home-row-go,
+.home-row:focus-visible .home-row-go {
+  opacity: 1;
+}
+
+.home-event-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin: 0 11px;
+  border-radius: var(--radius-full);
+  background: var(--cal);
+}
+
+/* ---- Customizing ---- */
+
+.home-customize-bar {
+  position: sticky;
+  top: var(--space-3);
+  z-index: var(--z-sticky);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-8);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow:
+    inset 0 0 0 1px var(--focus),
+    var(--shadow-md);
+}
+
+.home-customize-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--space-0);
+}
+
+.home-customize-text span {
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+
+.home.customizing .home-section {
+  padding: var(--space-2) var(--space-4) var(--space-4);
+  border-radius: var(--radius-lg);
+  outline: 1px dashed var(--border-strong);
+  outline-offset: -1px;
+}
+
+.home.customizing .home-section + .home-section {
+  margin-top: var(--space-4);
+}
+
+.home.customizing .home-section.hidden {
+  padding-bottom: var(--space-2);
+}
+
+.home.customizing .home-section.hidden .home-section-head {
+  margin-bottom: 0;
+  opacity: 0.6;
+}
+
+.home-section-tools {
+  display: flex;
+  gap: var(--space-0);
+}
+
+.home-section-tools .icon-btn {
+  color: var(--text-2);
+}
+
+/* ---- New page (NewPage.svelte) ---- */
+
+.create-form {
+  display: contents;
+}
+
+.create-kinds {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.create-kind {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 76px;
+  padding: var(--space-2) var(--space-1);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-align: center;
+  transition:
+    background var(--dur-fast),
+    box-shadow var(--dur-fast),
+    color var(--dur-fast);
+}
+
+.create-kind:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.create-kind[aria-checked="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  color: var(--accent-text);
+}
+
+.create-about {
+  margin-top: var(--space-1);
+}
+
+/* Its page's icon and name together at the left, the chevron at the end. */
+.create-where .select-value {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.create-form .field:last-child {
+  margin-bottom: 0;
+}
+
+/* ---- Narrow windows and phones ---- */
+
+@media (max-width: 700px) {
+  .home {
+    padding-top: var(--space-6);
+  }
+
+  .home-head {
+    margin-bottom: var(--space-8);
+  }
+
+  .home-title {
+    font-size: var(--text-title-phone);
+  }
+
+  .home-create {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-tile {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+
+  .home-card {
+    width: 148px;
+  }
+
+  .home-customize-bar {
+    flex-wrap: wrap;
+  }
+
+  .home-customize-text {
+    flex-basis: 100%;
+  }
+}
+
+@media (hover: none) {
+  .home-row .home-row-go {
+    opacity: 1;
+  }
+
+  .home-card:hover {
+    transform: none;
+  }
+}

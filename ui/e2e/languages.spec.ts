@@ -42,7 +42,7 @@ test("a language chosen in Settings is the app's, once confirmed, and Use system
   await page.getByRole("option", { name: "हिन्दी (Hindi)" }).click();
   await asking.getByRole("button", { name: "Switch language" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "hi");
-  await expect(page.getByRole("button", { name: word(hi, "New page"), exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: word(hi, "Home"), exact: true })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("drusite.language"))).toBe("hi");
 
   // The way back is labelled in English too, and asks in Hindi.
@@ -53,7 +53,7 @@ test("a language chosen in Settings is the app's, once confirmed, and Use system
   await page.getByRole("option").first().click();
   await page.getByRole("button", { name: word(hi, "Switch language") }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
-  await expect(page.getByRole("button", { name: "New page", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible();
 });
 
 for (const { device, code, catalog } of [
@@ -65,7 +65,7 @@ for (const { device, code, catalog } of [
     const page = await context.newPage();
     await open(page);
     await expect(page.locator("html")).toHaveAttribute("lang", code);
-    await expect(page.getByRole("button", { name: word(catalog, "New page"), exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: word(catalog, "Home"), exact: true })).toBeVisible();
     await context.close();
   });
 }
@@ -75,7 +75,7 @@ test("a language Drusite has only in another script isn't used: Traditional Chin
   const page = await context.newPage();
   await open(page);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
-  await expect(page.getByRole("button", { name: "New page", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible();
   await context.close();
 });
 

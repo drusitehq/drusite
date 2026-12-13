@@ -13,6 +13,7 @@ The code is the other half of the standard:
 | Controls | `ui/src/styles/controls.css`, `ui/src/lib/ui/` |
 | App frame | `ui/src/styles/shell.css` |
 | Page, editor, journal | `ui/src/styles/page.css`, `editor.css`, `journal.css` |
+| Home, New page | `ui/src/styles/home.css` |
 | Modals, search, toasts, menus | `ui/src/styles/overlays.css` |
 | Settings | `ui/src/styles/settings.css` |
 | Ask your notes | `ui/src/styles/ask.css` |
@@ -198,6 +199,7 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 
 | Where | Icon |
 |---|---|
+| Home | `house` |
 | Search | `search` |
 | Today | `calendar-days` |
 | Journals (the sidebar's row: the journal's calendar and views) | `notebook-tabs` |
@@ -251,11 +253,13 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
     button; it opens a menu of the workspaces (the open one ticked, a role after one you don't own,
     ⌘⇧1 to 9 as hints), then New workspace and Workspace settings. Beside it, a "close sidebar" button
     (⌘\\ toggles it);
-  - Search (⌘K), Ask (⌘J), Today, and Journals once there is a journal;
-  - one row is lit at a time, the most specific place: Journals on its screen, Today on today's
-    entry, and otherwise the open page in the tree;
+  - Home, Search (⌘K), Ask (⌘J), Today, and Journals once there is a journal;
+  - one row is lit at a time, the most specific place: Home or Journals on their screens, Today
+    on today's entry, and otherwise the open page in the tree;
   - a "Pages" label, with + on hover;
-  - the page tree and "New page";
+  - the page tree, with no "New page" rows under it: the label's + and a row's + open the New
+    page dialog (§7.18), so nothing in the sidebar makes a page in one click. Below the last row,
+    an empty 24 px strip takes a dragged page to the end of the top level;
   - the **account button**, pinned to the foot above a hairline: avatar (the email's initial on
     `--accent-soft-2`, or a person icon when signed out), the email (or "Not signed in"), the sync
     dot and a chevrons-up-down. It opens the **account menu** above it, at least as wide: a header
@@ -284,9 +288,9 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
   their editors, and the icon, cover and description offers go. A locked database hides Add a
   view and the property +, and disables Filter, Sort, View settings and its column headers; rows
   still come. A locked canvas is the read-only board.
-- **No pages**: when the last page goes to the trash, nothing is open. The page area shows the empty
-  state ("No pages yet", a `file-text` icon) with New page (primary) and Today, centred between the
-  bars; the top bar keeps only the sync status and Ask. Only a new install opens on a page: the Welcome page, made once, in its first workspace.
+- **No pages**: when the last page goes to the trash, Home shows (§7.17), its "In this workspace"
+  saying "No pages yet"; the top bar keeps only "Home", the sync status and Ask. Drusite opens on
+  Home; only a new install opens on a page: the Welcome page, made once, in its first workspace.
 
 ### 7.3 Page (`PageEditor.svelte`, `Properties.svelte`, `page.css`)
 
@@ -804,6 +808,57 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
 - **History** draws a version's board with added shapes outlined in `--accent`, changed ones in
   `--warning`, and deleted ones at 40% with a `--danger` outline.
 
+### 7.17 Home (`lib/home/Home.svelte`, `home.css`)
+
+- **Where**: a screen of its own, as Journals is: the sidebar's first row (`house`), the phone's
+  first tab, and what Drusite opens on. The breadcrumb reads "Home"; there's no Share or page
+  menu. Back returns to it. `current` stays the page that was open.
+- **Column**: `--home-width` (880 px) plus the page padding, 48 px above (24 on phones), so a row
+  of cards has room. UI type (`--text-md`) except the greeting.
+- **Greeting**: the date in 12/600 capitals, tracked 0.08em, `--text-2`; then "Good morning",
+  "Good afternoon" or "Good evening" (5 to 12, 12 to 18, else) at the page title's size and
+  weight in the page font, 30 px on phones; then the workspace's name and its pages in `--text-2`.
+  **Customize** (ghost, `sliders-horizontal`) sits at its right.
+- **Sections** are 40 px apart, each headed by a 16 px `--text-3` icon and a 14/600 title, with a
+  quiet action at the right (View all, New page). Empty, a section says so in a `--bg-subtle` box,
+  radius 8, 13 px `--text-2`.
+  - **Recently visited** (`clock`): the pages opened on this device, newest first, at most 12, as
+    164 × 152 px cards (148 on phones) in a row that scrolls sideways and fades out over its last
+    40 px, its scroll bar hidden. A card is `--bg-elevated` with a hairline, radius 12: a 56 px
+    band of the page's cover (else `--accent-soft`), the page's icon in a 36 px raised square
+    over the band's foot, the title (600, two lines), and where it is ("In Projects", or its kind)
+    in 12 px `--text-2`. Hover raises it 1 px with `--shadow-sm`.
+  - **Start something** (`plus`, editors only): six tiles in three columns (two under 960 px):
+    Page, Database, Task board, Canvas, Today's entry, Meeting. A tile is a hairline card, radius
+    12, at least 64 px: a 36 px `--accent-soft` square with the `--accent-text` icon, the name
+    (600) and one line in 13 px `--text-2`. The first four open New page on their kind.
+  - **Upcoming events** (`calendar-days`): the next four events as the sidebar lists them, shown
+    once a calendar is connected.
+  - **In this workspace** (`layout-grid`): the top-level pages as 48 px rows divided by hairlines:
+    a 32 px `--bg-subtle` square with the page's icon, the title (500), a lock for a private page,
+    its kind in 13 px `--text-2`, and `arrow-up-right` on hover.
+- **Customize**: a sticky bar over the column (`--bg-elevated`, a `--focus` ring, `--shadow-md`,
+  radius 12): "Customize Home", what it does, Reset and Done. Each section gets a dashed
+  `--border-strong` outline, radius 12, and Move up, Move down and Hide at its head; a hidden one
+  stays, dimmed, with "Hidden" and Show. Changes apply at once and are kept per device in
+  `localStorage["drusite.home"]`; recent pages are in `localStorage["drusite.recent"]`.
+
+### 7.18 New page (`lib/NewPage.svelte`, `home.css`)
+
+- **What opens it**: every + that makes a page (a sidebar section's or a row's +, Add a page inside in the page's "…", the phone's New page tab) and Home's tiles. It's
+  a 480 px modal (a sheet on phones) titled "New page".
+- **Name**: an `.input` with the focus, "Untitled" as its placeholder; left empty, the page is
+  Untitled (a task board, "Tasks").
+- **Type**: Page, Database, Task board, Canvas as a radio group of four 76 px tiles (hairline,
+  radius 8, a 20 px icon over a 13/500 name); the chosen one `--accent-soft` with a 1.5 px
+  `--accent` ring and `--accent-text`. Arrow keys move the choice. Under them, one line in
+  `--text-2` says what the chosen type is for.
+- **Where**: a boxed Select with search: "Top level", then pages that can hold one (not a
+  database's rows or the journal), each with its parent as a hint; it starts on where it was
+  opened from. Inside a database, the page is a row, so only the name is asked for.
+- **Foot**: Cancel (ghost) and Create (primary). Enter creates; Esc and Cancel make nothing. The
+  new page opens, its title focused when it has one.
+
 ### 7.8 Server pages
 
 Sign-in, account, agent consent, joining a workspace (`/join/<token>`: the workspace, who
@@ -819,7 +874,7 @@ screen.
 |---|---|
 | > 700 px (desktop, tablet landscape, iPad) | Sidebar and page. The sidebar can be put away (⌘\\). Settings is a modal. |
 | ≤ 720 px | Journal views stack into one column. |
-| ≤ 700 px (phones, narrow windows) | **Top bar**: menu, page title, sync dot, "…". **Tab bar**: Pages, Today, Search, New page. The sidebar is a drawer from the left (86 vw, max 320). Modals are bottom sheets. Settings and Search are full screen. Page padding is 16 px. |
+| ≤ 700 px (phones, narrow windows) | **Top bar**: menu, page title, sync dot, "…". **Tab bar**: Home, Today, Search, Ask, New page (the pages drawer is the top bar's menu button). The sidebar is a drawer from the left (86 vw, max 320). Modals are bottom sheets. Settings and Search are full screen. Page padding is 16 px. |
 | `pointer: coarse` | Rows 40 px, controls 44 px, UI text 16 px. Hover-only controls are always visible. The formatting toolbar shows above the keyboard while editing, and the tab bar steps aside. |
 
 Every fixed bar pads by `--inset-*`, never `env(safe-area-inset-*)` directly: Android's WebView

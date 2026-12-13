@@ -9,7 +9,7 @@
 import { type Page, expect, test } from "@playwright/test";
 
 import type { Shape } from "../src/core/types";
-import { openApp, wasm } from "./helpers";
+import { openApp, wasm, createFromSidebar } from "./helpers";
 
 test.skip(wasm(), "the canvas's own tests run on the in-memory core");
 
@@ -29,7 +29,7 @@ const one = async (page: Page, kind: Shape["kind"]) => (await held(page)).filter
 
 /** A new canvas, and a way to turn board points (the middle of the board is 0, 0 on the canvas) into the page's. */
 async function newCanvas(page: Page) {
-  await page.getByRole("button", { name: "New canvas" }).click();
+  await createFromSidebar(page, "Canvas");
   const board = page.locator(".canvas-board");
   await expect(board).toBeVisible();
   const box = (await board.boundingBox())!;
@@ -278,7 +278,7 @@ test.describe("on a touch screen", () => {
     const at = await newCanvas(page);
     // The tools are above the tab bar, not under it, with the board's Add icon row above it.
     const tools = (await page.getByRole("toolbar", { name: "Canvas tools" }).boundingBox())!;
-    const tabs = (await page.getByRole("button", { name: "Pages", exact: true }).last().boundingBox())!;
+    const tabs = (await page.getByRole("navigation", { name: "Main" }).boundingBox())!;
     expect(tools.y + tools.height).toBeLessThanOrEqual(tabs.y);
     expect(await page.evaluate(() => [...document.querySelectorAll("*")].every((e) => e.scrollTop === 0))).toBe(true);
     await page.getByRole("button", { name: "Rectangle", exact: true }).tap();

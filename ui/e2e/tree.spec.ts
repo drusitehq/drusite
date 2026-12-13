@@ -37,7 +37,7 @@ test("pages are created, renamed, nested and deleted from the sidebar", async ({
   await expectOpen(page, "Home");
 
   // A new top-level page opens with its title ready for typing.
-  await makePage(page, page.getByRole("button", { name: "New page", exact: true }));
+  await makePage(page, page.getByRole("button", { name: "Add a page", exact: true }));
   await expectTree(page, [leaf("Home"), leaf("Untitled")]);
   await page.keyboard.type("Projects");
   await expectTree(page, [leaf("Home"), leaf("Projects")]);
@@ -119,7 +119,7 @@ test("pages are created, renamed, nested and deleted from the sidebar", async ({
 
 test("dragging a page onto another nests it there", async ({ page }) => {
   await typeTitle(page, "A");
-  await makePage(page, page.getByRole("button", { name: "New page", exact: true }));
+  await makePage(page, page.getByRole("button", { name: "Add a page", exact: true }));
   await page.keyboard.type("B");
   await expectTree(page, [leaf("A"), leaf("B")]);
 
@@ -136,7 +136,7 @@ test("what's typed on a page is still there after opening another and coming bac
   await page.locator(".todo-box").click();
   await expectBlocks(page, [{ kind: { type: "todo", checked: true }, text: "Remember me", box: true, struck: true }]);
 
-  await makePage(page, page.getByRole("button", { name: "New page", exact: true }));
+  await makePage(page, page.getByRole("button", { name: "Add a page", exact: true }));
   await page.keyboard.type("Other");
   await expectOpen(page, "Other");
   await expectBlocks(page, [{ kind: { type: "paragraph" }, text: "" }]);
@@ -147,7 +147,6 @@ test("what's typed on a page is still there after opening another and coming bac
 });
 
 test("a title being typed isn't cut short by an earlier save coming back", async ({ page }) => {
-  await openApp(page);
   const title = page.getByLabel("Page title");
   await title.click();
   await page.keyboard.type("Mulch the");

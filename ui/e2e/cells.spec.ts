@@ -9,7 +9,7 @@
 
 import { type FileChooser, type Page, expect, test } from "@playwright/test";
 
-import { openApp } from "./helpers";
+import { openApp, createFromSidebar } from "./helpers";
 
 /** What Playwright takes as a file's bytes (a Node Buffer; the UI's types don't include Node's). */
 type Bytes = Extract<Parameters<FileChooser["setFiles"]>[0], { buffer: unknown }>["buffer"];
@@ -21,7 +21,7 @@ const LONG =
 /** A task board's table view, with a row and a text, a URL and a files property. */
 async function table(page: Page) {
   await openApp(page);
-  await page.getByRole("button", { name: "New task board" }).click();
+  await createFromSidebar(page, "Task board");
   await expect(page.getByRole("tab", { name: "Board" })).toHaveAttribute("aria-selected", "true");
   // Its properties and a row, through the core (the forms have tests of their own).
   await page.evaluate(async () => {

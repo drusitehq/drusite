@@ -19,9 +19,6 @@
     journalParent = null,
     onselect,
     oncreate,
-    oncreatedatabase,
-    oncreatetasks,
-    oncreatecanvas,
     ondelete,
     onmove,
     onexpand,
@@ -34,7 +31,7 @@
     section?: Section | null;
     /** The tree's name, for screen readers. */
     label?: string;
-    /** Offer New page at its foot. */
+    /** A strip at its foot to drop a page on, making it the top level's last. */
     newPage?: boolean;
     current: PageId | null;
     /** The open page is lit elsewhere in the sidebar (Today), so its row here isn't. */
@@ -42,12 +39,8 @@
     /** The journal's page, which gets the journal's icon. */
     journalParent?: PageId | null;
     onselect: (id: PageId) => void;
+    /** Opens New page for a page inside `parent`, or at the top level. */
     oncreate: (parent: PageId | null) => void;
-    /** Makes an empty top-level database. */
-    oncreatedatabase?: () => void;
-    /** Makes a top-level task board. */
-    oncreatetasks?: () => void;
-    oncreatecanvas?: () => void;
     ondelete: (id: PageId) => void;
     onmove: (id: PageId, parent: PageId | null, index: number) => void;
     /** Sets "Expand in sidebar" for a page and everything inside it; none for viewers. */
@@ -401,12 +394,7 @@
       role="presentation"
       ondragover={(e) => over(e, "root")}
       ondrop={drop}
-    >
-      <button class="new-page" onclick={() => oncreate(null)}><Icon name="plus" />{t("New page")}</button>
-      {#if oncreatedatabase}<button class="new-page" onclick={() => oncreatedatabase()}><Icon name="table-properties" />{t("New database")}</button>{/if}
-      {#if oncreatetasks}<button class="new-page" onclick={() => oncreatetasks()}><Icon name="square-kanban" />{t("New task board")}</button>{/if}
-      {#if oncreatecanvas}<button class="new-page" onclick={() => oncreatecanvas()}><Icon name="presentation" />{t("New canvas")}</button>{/if}
-    </div>
+    ></div>
   {/if}
 </nav>
 

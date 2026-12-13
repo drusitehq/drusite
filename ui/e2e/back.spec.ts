@@ -17,6 +17,7 @@ test.beforeEach(async ({ page }) => {
 test("on a phone, Back closes what's open, then goes back a page", async ({ page }) => {
   await title(page).fill("Alpha");
   await page.getByRole("button", { name: "New page", exact: true }).click();
+  await page.getByRole("dialog", { name: "New page" }).getByRole("button", { name: "Create" }).click();
   await expect(title(page)).toHaveValue("");
   await title(page).fill("Beta");
 

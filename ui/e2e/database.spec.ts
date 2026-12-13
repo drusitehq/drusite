@@ -6,11 +6,11 @@
 
 import { type Page, expect, test } from "@playwright/test";
 
-import { openApp } from "./helpers";
+import { openApp, createFromSidebar } from "./helpers";
 
 async function newBoard(page: Page) {
   await openApp(page);
-  await page.getByRole("button", { name: "New task board" }).click();
+  await createFromSidebar(page, "Task board");
   await expect(page.getByRole("tab", { name: "Board" })).toHaveAttribute("aria-selected", "true");
 }
 
@@ -60,7 +60,7 @@ test("a task board: cards are added to columns and dragged between them", async 
 
 test("New database in the sidebar makes an empty database at the top level", async ({ page }) => {
   await openApp(page);
-  await page.getByRole("button", { name: "New database" }).click();
+  await createFromSidebar(page, "Database");
   await expect(page.getByRole("tab", { name: "Table" })).toHaveAttribute("aria-selected", "true");
   const made = await page.evaluate(async () => {
     const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
@@ -247,7 +247,7 @@ test("on a touch phone, a row's title opens it, with no Open button over it", as
   await expect(page.locator(".editor")).toBeVisible();
   expect(await page.evaluate(() => matchMedia("(hover: none)").matches)).toBe(true);
   await page.getByRole("button", { name: "Pages" }).first().click();
-  await page.getByRole("button", { name: "New task board" }).click();
+  await createFromSidebar(page, "Task board");
   await page.getByRole("tab", { name: "All tasks" }).click();
   await page.getByRole("button", { name: "New", exact: true }).first().click();
   await expect(page.getByLabel("Page title")).toBeFocused();

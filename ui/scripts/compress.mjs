@@ -58,8 +58,11 @@ const BUDGET = {
    *  bars across days, a gallery's cover and size, the add-view menu, the month grid shared by the
    *  date editor and the filter's day picker (lib/ui/MonthGrid), and one placement rule for every
    *  popover and list (lib/ui/Popover, floating.ts): what a database shows, so it loads with it.
-   *  The Filter, Sort and View settings popovers themselves load on their own (`viewtools`). */
-  js: 259_000,
+   *  The Filter, Sort and View settings popovers themselves load on their own (`viewtools`).
+   *  Raised from 259 000 for Home and New page, about 3.2 kB: Home (lib/home/) is the screen
+   *  Drusite opens on, and New page (lib/NewPage.svelte) is what every + opens, so both load with
+   *  the app; with room for about 2.7 kB more. */
+  js: 262_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */

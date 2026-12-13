@@ -7,7 +7,7 @@
 
 import { type Page, expect, test } from "@playwright/test";
 
-import { openApp, wasm } from "./helpers";
+import { openApp, wasm, createFromSidebar } from "./helpers";
 
 const WS = "00000000-0000-7000-a000-000000000001";
 
@@ -25,7 +25,7 @@ async function signIn(page: Page): Promise<void> {
 
 /** A task board with one card, opened on the card's page. */
 async function boardWithCard(page: Page, title: string): Promise<void> {
-  await page.getByRole("button", { name: "New task board" }).click();
+  await createFromSidebar(page, "Task board");
   await expect(page.getByRole("tab", { name: "Board" })).toHaveAttribute("aria-selected", "true");
   await addCard(page, title);
 }

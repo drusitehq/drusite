@@ -6,7 +6,7 @@
 import { type Page, expect, test } from "@playwright/test";
 
 import type { Shape } from "../src/core/types";
-import { openApp, wasm } from "./helpers";
+import { openApp, wasm, createFromSidebar } from "./helpers";
 
 test.skip(wasm(), "the canvas's own tests run on the in-memory core");
 
@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function newCanvas(page: Page) {
-  await page.getByRole("button", { name: "New canvas" }).click();
+  await createFromSidebar(page, "Canvas");
   const board = page.getByRole("region", { name: /canvas|Untitled/i });
   await expect(page.locator(".canvas-board")).toBeVisible();
   return board;
