@@ -126,7 +126,7 @@
            menu's name says it already.) -->
       <div class="select-sheet-head" aria-hidden="true">{label}</div>
     {/if}
-    {#each items as item, i (item.label)}
+    {#each items as item, i (`${i}:${item.label}`)}
       {#if item.group && i > 0}<div class="menu-sep" role="separator"></div>{/if}
       <button
         class="menu-item"
