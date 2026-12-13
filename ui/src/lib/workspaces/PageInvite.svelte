@@ -13,6 +13,7 @@
   import Icon from "../ui/Icon.svelte";
   import Select from "../ui/Select.svelte";
   import { plural, t } from "../i18n/i18n";
+  import { moving } from "./moving";
 
   let { client, page, title, workspace }: { client: CoreClient; page: PageId; title: string; workspace: string } = $props();
 
@@ -160,6 +161,7 @@
       .map((x) => x.trim())
       .filter(Boolean);
     if (list.length === 0) return;
+    moving(page);
     try {
       await encryptedMove("shared", "editor");
       sent = await client.api<Invited[]>("POST", "ws/invites", { emails: list, role, page });
@@ -182,6 +184,7 @@
   }
 
   async function everyone(value: string) {
+    moving(page);
     try {
       if (value === "none") await encryptedMove("private", null);
       access = filled(await client.api<Access>("PATCH", `ws/pages/${page}/access`, { everyone: value === "none" ? null : value }));
