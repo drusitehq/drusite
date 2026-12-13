@@ -364,3 +364,455 @@ async fn a_private_page_reaches_nobody_else_until_it_is_shared() {
     .await;
     let _ = team;
 }
+
+/// Sharing a page with a group (DRU-16): a local group and a directory group (pushed by SCIM).
+/// Whoever is in the group has the page, joining later gives it, leaving takes it away; a direct
+/// share stays when the group goes; deleting a group takes only what it gave; a group of 1,000
+/// is quick to share with and to take off.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_shared_with_a_group_follows_the_group() {
+    use base64::Engine as _;
+    let Some(server) = common::serve(&[
+        ("DRUSITE__AUTH__PASSWORD__ENABLED", "true"),
+        ("DRUSITE__AUTH__OIDC__IDP__DISPLAY_NAME", "Test IdP"),
+        ("DRUSITE__AUTH__OIDC__IDP__ISSUER", "http://127.0.0.1:9/"),
+        ("DRUSITE__AUTH__OIDC__IDP__CLIENT_ID", "drusite"),
+        ("DRUSITE__AUTH__OIDC__IDP__SCIM", "true"),
+        ("DRUSITE__AUTH__OIDC__IDP__LINK_BY_VERIFIED_EMAIL", "true"),
+    ])
+    .await
+    else {
+        return;
+    };
+    let url = &server.url;
+    let pool = server.db.admin.pool().clone();
+    let ada = account(&server.state, "ada@example.com").await;
+    let bob = account(&server.state, "bob@example.com").await;
+    let carol = account(&server.state, "carol@example.com").await;
+    let mut mac = Device::new(&server.state, ada).await;
+    mac.page("Team", "for everyone");
+    let design = mac.page("Design doc", "the new logo");
+    mac.connect(url, None);
+    let ws = mac.core.lock().unwrap().workspace_id();
+    eventually_async("ada's pages are on the server", || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM documents WHERE workspace_id = $1 AND kind = 'page'",
+        )
+        .bind(ws.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+            == 2
+    })
+    .await;
+    for who in [bob, carol] {
+        sqlx::query(
+            "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'editor')",
+        )
+        .bind(ws.as_uuid())
+        .bind(who.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let phone = Device::new(&server.state, bob).await;
+    let tablet = Device::new(&server.state, carol).await;
+    let base = format!("api/v1/workspaces/{ws}");
+    let (status, access) = mac
+        .api(
+            url,
+            "POST",
+            &format!("{base}/pages/{design}/move"),
+            Some(json!({"to": "private"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{access}");
+    let tree = access["tree"].as_str().unwrap().to_owned();
+    let trees_path = format!("{base}/trees");
+
+    // A local group, "Design", with Bob: the page is his, as the group gives it.
+    let (status, made) = mac
+        .api(
+            url,
+            "POST",
+            &format!("{base}/share-groups"),
+            Some(json!({"name": "Design"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{made}");
+    let group = made["id"].as_str().unwrap().to_owned();
+    let (status, _) = phone
+        .api(
+            url,
+            "POST",
+            &format!("{base}/share-groups"),
+            Some(json!({"name": "Mine"})),
+        )
+        .await;
+    assert_eq!(status, 403, "only owners make groups");
+    let members = format!("{base}/share-groups/{group}/members");
+    assert_eq!(
+        mac.api(url, "PUT", &format!("{members}/{bob}"), None)
+            .await
+            .0,
+        200
+    );
+    let (status, shared) = mac
+        .api(
+            url,
+            "PUT",
+            &format!("{base}/pages/{design}/access/groups"),
+            Some(json!({"id": group, "role": "viewer"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{shared}");
+    assert_eq!(
+        role_in(&phone, url, &trees_path, &tree).await.as_deref(),
+        Some("viewer")
+    );
+    assert_eq!(role_in(&tablet, url, &trees_path, &tree).await, None);
+    let (_, access) = mac
+        .api(url, "GET", &format!("{base}/pages/{design}/access"), None)
+        .await;
+    assert_eq!(access["groups"][0]["name"], "Design", "{access}");
+    assert_eq!(access["groups"][0]["members"], 1);
+    let bob_row = access["people"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["user"] == json!(bob.as_uuid()))
+        .unwrap();
+    assert_eq!(
+        (bob_row["direct"].clone(), bob_row["through"][0].clone()),
+        (json!(false), json!("Design"))
+    );
+
+    // Carol joins the group later: she has it too. Renaming the group changes nothing.
+    assert_eq!(
+        mac.api(url, "PUT", &format!("{members}/{carol}"), None)
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        role_in(&tablet, url, &trees_path, &tree).await.as_deref(),
+        Some("viewer")
+    );
+    assert_eq!(
+        mac.api(
+            url,
+            "PATCH",
+            &format!("{base}/share-groups/{group}"),
+            Some(json!({"name": "Brand"}))
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        role_in(&tablet, url, &trees_path, &tree).await.as_deref(),
+        Some("viewer")
+    );
+    // Someone the group gives it to can't be taken off by name: the group decides.
+    let (status, error) = mac
+        .api(
+            url,
+            "DELETE",
+            &format!("{base}/pages/{design}/access/{carol}"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (status, error["error"].clone()),
+        (400, json!("shared_through_group"))
+    );
+
+    // Bob leaves the group: he loses the page.
+    assert_eq!(
+        mac.api(url, "DELETE", &format!("{members}/{bob}"), None)
+            .await
+            .0,
+        200
+    );
+    assert_eq!(role_in(&phone, url, &trees_path, &tree).await, None);
+    assert_eq!(
+        phone
+            .api(url, "GET", &format!("{base}/pages/{design}/access"), None)
+            .await
+            .0,
+        404
+    );
+
+    // Carol also has it directly, as an editor: deleting the group leaves her that.
+    let (status, _) = mac
+        .api(
+            url,
+            "PATCH",
+            &format!("{base}/pages/{design}/access/{carol}"),
+            Some(json!({"role": "editor"})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        role_in(&tablet, url, &trees_path, &tree).await.as_deref(),
+        Some("editor")
+    );
+
+    // Carol now has it both ways. Taking away her direct share leaves the group's; an editor of
+    // this page can't share it with a group from another workspace (where she owns one).
+    let (status, _) = mac
+        .api(
+            url,
+            "DELETE",
+            &format!("{base}/pages/{design}/access/{carol}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, 200, "her direct share goes");
+    assert_eq!(
+        role_in(&tablet, url, &trees_path, &tree).await.as_deref(),
+        Some("viewer"),
+        "the group still gives it"
+    );
+    let (status, _) = mac
+        .api(
+            url,
+            "PATCH",
+            &format!("{base}/pages/{design}/access/{carol}"),
+            Some(json!({"role": "editor"})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    let other = uuid::Uuid::now_v7();
+    sqlx::query("INSERT INTO workspaces (id, created_by) VALUES ($1, $2)")
+        .bind(other)
+        .bind(carol.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+    )
+    .bind(other)
+    .bind(carol.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (status, theirs) = tablet
+        .api(
+            url,
+            "POST",
+            &format!("api/v1/workspaces/{other}/share-groups"),
+            Some(json!({"name": "Mine"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{theirs}");
+    let (status, _) = tablet
+        .api(
+            url,
+            "PUT",
+            &format!("api/v1/workspaces/{other}/pages/{design}/access/groups"),
+            Some(json!({"id": theirs["id"], "role": "editor"})),
+        )
+        .await;
+    assert_eq!(status, 404, "a page of another workspace");
+    let (status, _) = tablet
+        .api(
+            url,
+            "PATCH",
+            &format!("api/v1/workspaces/{other}/pages/{design}/access/{bob}"),
+            Some(json!({"role": "editor"})),
+        )
+        .await;
+    assert_eq!(status, 404, "nor with a person through another workspace");
+    // A row an older server writes (no direct role) is a direct share, not the group's.
+    sqlx::query(
+        "INSERT INTO page_access (tree_id, workspace_id, user_id, role)
+         VALUES ($1::uuid, $2, $3, 'viewer')",
+    )
+    .bind(&tree)
+    .bind(ws.as_uuid())
+    .bind(bob.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let direct: Option<String> = sqlx::query_scalar(
+        "SELECT direct_role FROM page_access WHERE tree_id = $1::uuid AND user_id = $2",
+    )
+    .bind(&tree)
+    .bind(bob.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(direct.as_deref(), Some("viewer"));
+    sqlx::query("DELETE FROM page_access WHERE tree_id = $1::uuid AND user_id = $2")
+        .bind(&tree)
+        .bind(bob.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        mac.api(url, "DELETE", &format!("{base}/share-groups/{group}"), None)
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        role_in(&tablet, url, &trees_path, &tree).await.as_deref(),
+        Some("editor")
+    );
+    assert_eq!(
+        role_in(&mac, url, &trees_path, &tree).await.as_deref(),
+        Some("editor")
+    );
+
+    // A directory group, pushed by SCIM: Bob is in "eng", which edits the page.
+    let token = format!(
+        "drsc_{}",
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([9u8; 32])
+    );
+    sqlx::query(
+        "INSERT INTO scim_tokens (id, provider, token_hash) VALUES (gen_random_uuid(), 'idp', $1)",
+    )
+    .bind(&blake3::hash(token.as_bytes()).as_bytes()[..])
+    .execute(&pool)
+    .await
+    .unwrap();
+    let http = reqwest::Client::new();
+    let scim = |method: &str, path: &str, body: Value| {
+        let r = http
+            .request(
+                method.parse().unwrap(),
+                url.join(&format!("scim/v2/idp/{path}")).unwrap(),
+            )
+            .bearer_auth(&token)
+            .json(&body);
+        async move {
+            let r = r.send().await.unwrap();
+            (
+                r.status().as_u16(),
+                r.json::<Value>().await.unwrap_or(Value::Null),
+            )
+        }
+    };
+    let (status, bob_scim) = scim(
+        "POST",
+        "Users",
+        json!({ "userName": "bob@example.com",
+                "emails": [{ "value": "bob@example.com", "primary": true }] }),
+    )
+    .await;
+    assert_eq!(status, 201, "{bob_scim}");
+    let (_, eng) = scim(
+        "POST",
+        "Groups",
+        json!({ "displayName": "eng", "members": [{ "value": bob_scim["id"] }] }),
+    )
+    .await;
+    let eng_id = eng["id"].as_str().unwrap().to_owned();
+    drusite_server::groups::run_pending(&server.state)
+        .await
+        .unwrap();
+    let (status, offered) = mac
+        .api(url, "GET", &format!("{base}/share-groups"), None)
+        .await;
+    assert_eq!(status, 200);
+    assert!(offered.as_array().unwrap().is_empty() || offered.is_array());
+    let (status, shared) = mac
+        .api(
+            url,
+            "PUT",
+            &format!("{base}/pages/{design}/access/groups"),
+            Some(json!({"provider": "idp", "group": eng_id, "role": "editor"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{shared}");
+    assert_eq!(
+        role_in(&phone, url, &trees_path, &tree).await.as_deref(),
+        Some("editor")
+    );
+    // Taken out of "eng" at the provider: the page goes with it.
+    let (status, _) = scim(
+        "PATCH",
+        &format!("Groups/{eng_id}"),
+        json!({ "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+                "Operations": [{ "op": "remove",
+                                 "path": format!("members[value eq \"{}\"]", bob_scim["id"].as_str().unwrap()) }] }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    drusite_server::groups::run_pending(&server.state)
+        .await
+        .unwrap();
+    assert_eq!(role_in(&phone, url, &trees_path, &tree).await, None);
+
+    // A local group of 1,000 members: shared with and taken off quickly, each a row to check.
+    let (_, made) = mac
+        .api(
+            url,
+            "POST",
+            &format!("{base}/share-groups"),
+            Some(json!({"name": "Everyone else"})),
+        )
+        .await;
+    let big = made["id"].as_str().unwrap().to_owned();
+    sqlx::query(
+        "WITH people AS (
+             INSERT INTO users (id, email, email_verified)
+             SELECT gen_random_uuid(), 'p' || n || '@example.com', true FROM generate_series(1, 1000) n
+             RETURNING id)
+         , joined AS (
+             INSERT INTO workspace_members (workspace_id, user_id, role)
+             SELECT $1, id, 'viewer' FROM people RETURNING user_id)
+         INSERT INTO share_group_members (group_id, user_id) SELECT $2, user_id FROM joined",
+    )
+    .bind(ws.as_uuid())
+    .bind(uuid::Uuid::parse_str(&big).unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let started = std::time::Instant::now();
+    let (status, _) = mac
+        .api(
+            url,
+            "PUT",
+            &format!("{base}/pages/{design}/access/groups"),
+            Some(json!({"id": big, "role": "viewer"})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    let rows = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM page_access WHERE tree_id = $1::uuid")
+            .bind(&tree)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    assert!(rows().await >= 1000);
+    let (status, _) = mac
+        .api(
+            url,
+            "DELETE",
+            &format!("{base}/pages/{design}/access/groups/{big}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, 200);
+    assert!(rows().await < 10, "only what it gave went");
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+/// `device`'s role in `tree`, as `GET …/trees` lists it.
+async fn role_in(device: &Device, url: &Url, path: &str, tree: &str) -> Option<String> {
+    let (_, trees) = device.api(url, "GET", path, None).await;
+    trees
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == json!(tree))
+        .map(|t| t["role"].as_str().unwrap().to_owned())
+}

@@ -2205,5 +2205,20 @@
  "{n} waiting": {
   "other": "{n}명 대기 중"
  },
- "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "이 워크스페이스는 종단 간 암호화되어 있습니다. 그룹이 추가하는 사람은 참여하기 전에 소유자의 승인을 기다립니다. 제거는 즉시 적용되며 키도 교체됩니다."
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "이 워크스페이스는 종단 간 암호화되어 있습니다. 그룹이 추가하는 사람은 참여하기 전에 소유자의 승인을 기다립니다. 제거는 즉시 적용되며 키도 교체됩니다.",
+ "A group of this workspace": "이 워크스페이스의 그룹",
+ "Add a member to {group}": "{group}에 멤버 추가",
+ "Add a member…": "멤버 추가…",
+ "Delete the group {group}": "그룹 {group} 삭제",
+ "Groups of this workspace": "이 워크스페이스의 그룹",
+ "Its pages are taken away from whoever had them only through it.": "이 그룹을 통해서만 페이지를 갖고 있던 사람에게서 페이지가 빠집니다.",
+ "Make group": "그룹 만들기",
+ "New group, e.g. Design": "새 그룹(예: 디자인)",
+ "Nobody in it is a member of this workspace yet.": "이 그룹에는 아직 이 워크스페이스의 멤버가 없습니다.",
+ "Rename {group}": "{group} 이름 바꾸기",
+ "Share pages with a group as with a person: everyone in it has them, and whoever joins later gets them too.": "사람과 같은 방식으로 그룹과 페이지를 공유하세요. 그룹의 모두가 갖고, 나중에 들어온 사람도 갖습니다.",
+ "Share with a group": "그룹과 공유",
+ "Share with a group…": "그룹과 공유…",
+ "Take {name} out of {group}": "{group}에서 {name} 빼기",
+ "The group's access": "그룹의 액세스 권한"
 }

@@ -122,6 +122,11 @@
    "lib/database/FilterRule.svelte"
   ]
  },
+ "A group of this workspace": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
  "A group opened to someone can be added to the workspaces they own. Admins can add any group to their own workspaces.": {
   "files": [
    "lib/workspaces/ServerGroups.svelte"
@@ -365,6 +370,16 @@
  "Add a formula": {
   "files": [
    "editor/formula.ts"
+  ]
+ },
+ "Add a member to {group}": {
+  "files": [
+   "lib/workspaces/LocalGroups.svelte"
+  ]
+ },
+ "Add a member…": {
+  "files": [
+   "lib/workspaces/LocalGroups.svelte"
   ]
  },
  "Add a model by ID": {
@@ -1193,6 +1208,7 @@
    "lib/security/Security.svelte",
    "lib/workspaces/General.svelte",
    "lib/workspaces/Groups.svelte",
+   "lib/workspaces/LocalGroups.svelte",
    "lib/workspaces/Members.svelte",
    "lib/workspaces/NewWorkspace.svelte",
    "lib/workspaces/ScimTokens.svelte",
@@ -2027,7 +2043,8 @@
    "lib/database/Database.svelte",
    "lib/database/ViewSettings.svelte",
    "lib/meeting/Unfinished.svelte",
-   "lib/workspaces/General.svelte"
+   "lib/workspaces/General.svelte",
+   "lib/workspaces/LocalGroups.svelte"
   ]
  },
  "Delete account": {
@@ -2095,6 +2112,11 @@
  "Delete table": {
   "files": [
    "editor/table.ts"
+  ]
+ },
+ "Delete the group {group}": {
+  "files": [
+   "lib/workspaces/LocalGroups.svelte"
   ]
  },
  "Delete this view?": {
@@ -3209,7 +3231,8 @@
  },
  "Group name": {
   "files": [
-   "lib/workspaces/Groups.svelte"
+   "lib/workspaces/Groups.svelte",
+   "lib/workspaces/LocalGroups.svelte"
   ]
  },
  "Group of {name}": {
@@ -3245,6 +3268,11 @@
  "Groups haven't changed anyone's role here yet.": {
   "files": [
    "lib/workspaces/Groups.svelte"
+  ]
+ },
+ "Groups of this workspace": {
+  "files": [
+   "lib/workspaces/LocalGroups.svelte"
   ]
  },
  "Guest": {
@@ -3791,6 +3819,11 @@
    "lib/database/PropertyForm.svelte"
   ]
  },
+ "Its pages are taken away from whoever had them only through it.": {
+  "files": [
+   "lib/workspaces/LocalGroups.svelte"
+  ]
+ },
  "Its values go from every row too.": {
   "files": [
    "lib/database/PropertyForm.svelte"
@@ -4288,6 +4321,11 @@
    "lib/security/Security.svelte"
   ]
  },
+ "Make group": {
+  "files": [
+   "lib/workspaces/LocalGroups.svelte"
+  ]
+ },
  "Make or open another workspace first.": {
   "files": [
    "lib/workspaces/General.svelte"
@@ -4744,6 +4782,11 @@
    "lib/Settings.svelte"
   ]
  },
+ "New group, e.g. Design": {
+  "files": [
+   "lib/workspaces/LocalGroups.svelte"
+  ]
+ },
  "New in {name}": {
   "files": [
    "lib/database/Database.svelte"
@@ -5122,6 +5165,11 @@
  "No {name}": {
   "files": [
    "lib/database/Database.svelte"
+  ]
+ },
+ "Nobody in it is a member of this workspace yet.": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
   ]
  },
  "None": {
@@ -6361,6 +6409,7 @@
    "lib/security/Security.svelte",
    "lib/workspaces/Groups.svelte",
    "lib/workspaces/Icons.svelte",
+   "lib/workspaces/LocalGroups.svelte",
    "lib/workspaces/Members.svelte",
    "lib/workspaces/PageInvite.svelte"
   ]
@@ -6420,7 +6469,8 @@
  },
  "Remove the group {group}": {
   "files": [
-   "lib/workspaces/Groups.svelte"
+   "lib/workspaces/Groups.svelte",
+   "lib/workspaces/PageInvite.svelte"
   ]
  },
  "Remove them": {
@@ -6482,12 +6532,18 @@
  "Rename": {
   "files": [
    "lib/Ask.svelte",
-   "lib/workspaces/Icons.svelte"
+   "lib/workspaces/Icons.svelte",
+   "lib/workspaces/LocalGroups.svelte"
   ]
  },
  "Rename or unname": {
   "files": [
    "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Rename {group}": {
+  "files": [
+   "lib/workspaces/LocalGroups.svelte"
   ]
  },
  "Rename {icon}": {
@@ -7116,7 +7172,8 @@
  "Share": {
   "files": [
    "App.svelte",
-   "lib/Share.svelte"
+   "lib/Share.svelte",
+   "lib/workspaces/PageInvite.svelte"
   ]
  },
  "Share a read-only link anyone can open.": {
@@ -7124,9 +7181,24 @@
    "lib/Share.svelte"
   ]
  },
+ "Share pages with a group as with a person: everyone in it has them, and whoever joins later gets them too.": {
+  "files": [
+   "lib/workspaces/LocalGroups.svelte"
+  ]
+ },
  "Share to web": {
   "files": [
    "App.svelte"
+  ]
+ },
+ "Share with a group": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Share with a group…": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
   ]
  },
  "Shared with me": {
@@ -7744,6 +7816,11 @@
    "lib/workspaces/ServerGroups.svelte"
   ]
  },
+ "Take {name} out of {group}": {
+  "files": [
+   "lib/workspaces/LocalGroups.svelte"
+  ]
+ },
  "Tamil": {
   "files": [
    "lib/meeting/MeetingSettings.svelte"
@@ -7933,6 +8010,11 @@
  "The end is before the start.": {
   "files": [
    "lib/database/CellEditor.svelte"
+  ]
+ },
+ "The group's access": {
+  "files": [
+   "lib/workspaces/PageInvite.svelte"
   ]
  },
  "The language Drusite speaks on this device, and the time zone it tells time in.": {
@@ -10165,7 +10247,8 @@
  "through {groups}": {
   "files": [
    "lib/workspaces/Groups.svelte",
-   "lib/workspaces/Members.svelte"
+   "lib/workspaces/Members.svelte",
+   "lib/workspaces/PageInvite.svelte"
   ]
  },
  "trash": {
@@ -10625,7 +10708,8 @@
  },
  "{n} members": {
   "files": [
-   "lib/workspaces/Groups.svelte"
+   "lib/workspaces/Groups.svelte",
+   "lib/workspaces/LocalGroups.svelte"
   ],
   "one": "{n} member"
  },
@@ -10692,6 +10776,7 @@
  },
  "{n} people": {
   "files": [
+   "lib/workspaces/PageInvite.svelte",
    "lib/workspaces/ServerGroups.svelte"
   ],
   "one": "{n} person"

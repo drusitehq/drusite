@@ -67,6 +67,9 @@ One binary with its modules inside:
   each sign-in and again by a background worker with the provider's refresh token, or pushed by
   the provider over SCIM 2.0 (`auth::scim`). A provider's back-channel logout signs someone out
   everywhere.
+- **Sharing with groups** (`share_groups`): a page's tree shared with a directory group or one
+  made in the workspace, settled into each member's row of `page_access`, so every check reads one
+  row however large the group.
 - **Calendars** (`calendars`): calendars people connect, fetched when a device asks for events;
   no event is stored.
 - **Sync** (`sync`): a hub per workspace that takes pushes, checks them against the policy,

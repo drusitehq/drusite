@@ -2281,5 +2281,20 @@
   "one": "{n} ಕಾಯುತ್ತಿದ್ದಾರೆ",
   "other": "{n} ಕಾಯುತ್ತಿದ್ದಾರೆ"
  },
- "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "ಈ ವರ್ಕ್‌ಸ್ಪೇಸ್ ಎಂಡ್-ಟು-ಎಂಡ್ ಎನ್‌ಕ್ರಿಪ್ಟ್ ಆಗಿದೆ: ಗುಂಪು ಸೇರಿಸುವವರು ಸೇರುವ ಮೊದಲು ಮಾಲೀಕರ ಅನುಮೋದನೆಗಾಗಿ ಕಾಯುತ್ತಾರೆ. ತೆಗೆದುಹಾಕುವಿಕೆ ಈಗಲೂ ತಕ್ಷಣ ಆಗುತ್ತದೆ, ಮತ್ತು ಕೀಗಳನ್ನು ಬದಲಾಯಿಸುತ್ತದೆ."
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "ಈ ವರ್ಕ್‌ಸ್ಪೇಸ್ ಎಂಡ್-ಟು-ಎಂಡ್ ಎನ್‌ಕ್ರಿಪ್ಟ್ ಆಗಿದೆ: ಗುಂಪು ಸೇರಿಸುವವರು ಸೇರುವ ಮೊದಲು ಮಾಲೀಕರ ಅನುಮೋದನೆಗಾಗಿ ಕಾಯುತ್ತಾರೆ. ತೆಗೆದುಹಾಕುವಿಕೆ ಈಗಲೂ ತಕ್ಷಣ ಆಗುತ್ತದೆ, ಮತ್ತು ಕೀಗಳನ್ನು ಬದಲಾಯಿಸುತ್ತದೆ.",
+ "A group of this workspace": "ಈ ವರ್ಕ್‌ಸ್ಪೇಸ್‌ನ ಗುಂಪು",
+ "Add a member to {group}": "{group} ಗೆ ಸದಸ್ಯರನ್ನು ಸೇರಿಸಿ",
+ "Add a member…": "ಸದಸ್ಯರನ್ನು ಸೇರಿಸಿ…",
+ "Delete the group {group}": "ಗುಂಪು {group} ಅಳಿಸಿ",
+ "Groups of this workspace": "ಈ ವರ್ಕ್‌ಸ್ಪೇಸ್‌ನ ಗುಂಪುಗಳು",
+ "Its pages are taken away from whoever had them only through it.": "ಇದರ ಮೂಲಕ ಮಾತ್ರ ಪುಟಗಳನ್ನು ಹೊಂದಿದ್ದವರಿಂದ ಅವುಗಳನ್ನು ತೆಗೆಯಲಾಗುತ್ತದೆ.",
+ "Make group": "ಗುಂಪು ರಚಿಸಿ",
+ "New group, e.g. Design": "ಹೊಸ ಗುಂಪು, ಉದಾ. ವಿನ್ಯಾಸ",
+ "Nobody in it is a member of this workspace yet.": "ಇದರಲ್ಲಿ ಇನ್ನೂ ಯಾರೂ ಈ ವರ್ಕ್‌ಸ್ಪೇಸ್‌ನ ಸದಸ್ಯರಲ್ಲ.",
+ "Rename {group}": "{group} ಮರುಹೆಸರಿಸಿ",
+ "Share pages with a group as with a person: everyone in it has them, and whoever joins later gets them too.": "ವ್ಯಕ್ತಿಯೊಂದಿಗೆ ಹಂಚಿದಂತೆ ಗುಂಪಿನೊಂದಿಗೆ ಪುಟಗಳನ್ನು ಹಂಚಿ: ಅದರಲ್ಲಿರುವ ಎಲ್ಲರಿಗೂ ಸಿಗುತ್ತವೆ, ನಂತರ ಸೇರುವವರಿಗೂ.",
+ "Share with a group": "ಗುಂಪಿನೊಂದಿಗೆ ಹಂಚಿ",
+ "Share with a group…": "ಗುಂಪಿನೊಂದಿಗೆ ಹಂಚಿ…",
+ "Take {name} out of {group}": "{name} ಅನ್ನು {group} ನಿಂದ ತೆಗೆದುಹಾಕಿ",
+ "The group's access": "ಗುಂಪಿನ ಪ್ರವೇಶ"
 }

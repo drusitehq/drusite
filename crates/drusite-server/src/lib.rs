@@ -32,6 +32,7 @@ pub mod members;
 pub mod policy;
 pub mod publish;
 pub mod search;
+pub mod share_groups;
 pub mod storage;
 pub mod sync;
 pub mod telemetry;

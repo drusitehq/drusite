@@ -2281,5 +2281,20 @@
   "one": "{n} మంది వేచి ఉన్నారు",
   "other": "{n} మంది వేచి ఉన్నారు"
  },
- "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "ఈ వర్క్‌స్పేస్ ఎండ్-టు-ఎండ్ ఎన్‌క్రిప్ట్ చేయబడింది: గ్రూప్ జోడించే వారు చేరే ముందు యజమాని ఆమోదం కోసం వేచి ఉంటారు. తొలగింపులు ఇప్పటికీ వెంటనే జరుగుతాయి, కీలు మార్చబడతాయి."
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "ఈ వర్క్‌స్పేస్ ఎండ్-టు-ఎండ్ ఎన్‌క్రిప్ట్ చేయబడింది: గ్రూప్ జోడించే వారు చేరే ముందు యజమాని ఆమోదం కోసం వేచి ఉంటారు. తొలగింపులు ఇప్పటికీ వెంటనే జరుగుతాయి, కీలు మార్చబడతాయి.",
+ "A group of this workspace": "ఈ వర్క్‌స్పేస్ గ్రూప్",
+ "Add a member to {group}": "{group}కు సభ్యుడిని జోడించు",
+ "Add a member…": "సభ్యుడిని జోడించు…",
+ "Delete the group {group}": "{group} గ్రూప్‌ను తొలగించు",
+ "Groups of this workspace": "ఈ వర్క్‌స్పేస్ గ్రూప్‌లు",
+ "Its pages are taken away from whoever had them only through it.": "దీని ద్వారా మాత్రమే పేజీలు ఉన్నవారి నుండి అవి తీసివేయబడతాయి.",
+ "Make group": "గ్రూప్ చేయి",
+ "New group, e.g. Design": "కొత్త గ్రూప్, ఉదా. డిజైన్",
+ "Nobody in it is a member of this workspace yet.": "ఇందులో ఇంకా ఎవరూ ఈ వర్క్‌స్పేస్ సభ్యులు కాదు.",
+ "Rename {group}": "{group} పేరు మార్చు",
+ "Share pages with a group as with a person: everyone in it has them, and whoever joins later gets them too.": "ఒక వ్యక్తితో పంచుకున్నట్లే గ్రూప్‌తో పేజీలు పంచుకోండి: అందులోని అందరికీ ఉంటాయి, తర్వాత చేరేవారికీ.",
+ "Share with a group": "గ్రూప్‌తో పంచుకో",
+ "Share with a group…": "గ్రూప్‌తో పంచుకో…",
+ "Take {name} out of {group}": "{name}ను {group} నుండి తీసివేయి",
+ "The group's access": "గ్రూప్ యాక్సెస్"
 }

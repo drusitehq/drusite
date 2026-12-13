@@ -111,9 +111,14 @@ pub(crate) async fn grant(
     let Some(tree) = tree_of(conn, page).await? else {
         return Ok(());
     };
+    crate::share_groups::lock_trees(conn, &[tree])
+        .await
+        .map_err(internal)?;
     sqlx::query(
-        "INSERT INTO page_access (tree_id, workspace_id, user_id, role) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (tree_id, user_id) WHERE user_id IS NOT NULL DO UPDATE SET role = excluded.role",
+        "INSERT INTO page_access (tree_id, workspace_id, user_id, role, direct_role)
+         VALUES ($1, $2, $3, $4, $4)
+         ON CONFLICT (tree_id, user_id) WHERE user_id IS NOT NULL
+         DO UPDATE SET direct_role = excluded.direct_role",
     )
     .bind(tree)
     .bind(ws)
@@ -122,6 +127,10 @@ pub(crate) async fn grant(
     .execute(&mut *conn)
     .await
     .map_err(internal)?;
+    // A group may give more.
+    crate::share_groups::settle(conn, tree, user)
+        .await
+        .map_err(internal)?;
     Ok(())
 }
 
@@ -131,7 +140,7 @@ pub(crate) async fn grant(
 pub(crate) async fn check_may_share(
     state: &AppState,
     user: UserId,
-    _ws: Uuid,
+    ws: Uuid,
     role: Role,
     page: Option<Uuid>,
 ) -> Result<(), AuthError> {
@@ -139,6 +148,15 @@ pub(crate) async fn check_may_share(
         return Ok(());
     };
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    // The page is one of this workspace's: a role here says nothing about another's pages.
+    let of: Option<Uuid> = sqlx::query_scalar("SELECT workspace_id FROM documents WHERE id = $1")
+        .bind(page)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(internal)?;
+    if of != Some(ws) {
+        return Err(AuthError::NotFound);
+    }
     let tree = tree_of(&mut tx, page).await?;
     let ok = match tree {
         None => matches!(role, Role::Owner | Role::Editor),
@@ -328,6 +346,24 @@ struct Person {
     role: String,
     guest: bool,
     you: bool,
+    /// Shared with them directly (otherwise only through groups).
+    direct: bool,
+    /// The groups that give it them, by name.
+    through: Vec<String>,
+}
+
+/// A group a page is shared with.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GroupShare {
+    id: Uuid,
+    name: String,
+    kind: String,
+    role: String,
+    /// How many of the workspace's members it gives the page to.
+    members: i64,
+    /// A directory group's sign-in provider, by name.
+    provider_name: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -338,6 +374,8 @@ struct PageAccess {
     /// Every member has it, and how (`editor`, `viewer`), or not (`null`).
     everyone: Option<String>,
     people: Vec<Person>,
+    /// The groups it's shared with (DRU-16).
+    groups: Vec<GroupShare>,
     /// Only the asker has it.
     private: bool,
     /// The asker may share it and change who has it.
@@ -346,8 +384,16 @@ struct PageAccess {
     guests_allowed: bool,
 }
 
-/// A row of who has a tree: the person (none for everyone), role, name, email, guest.
-type AccessRow = (Option<Uuid>, String, Option<String>, Option<String>, bool);
+/// A row of who has a tree: the person (none for everyone), role, name, email, guest, and
+/// whether it was shared with them directly.
+type AccessRow = (
+    Option<Uuid>,
+    String,
+    Option<String>,
+    Option<String>,
+    bool,
+    bool,
+);
 
 /// Who has a page.
 async fn page_access(
@@ -358,6 +404,7 @@ async fn page_access(
     let (role, _) = standing(&state, auth.user, ws).await?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
     let tree = tree_of(&mut tx, page).await?;
+    let mut groups = Vec::new();
     let (everyone, people, can_share) = match tree {
         None => {
             if role.is_none() {
@@ -376,7 +423,8 @@ async fn page_access(
             }
             let rows: Vec<AccessRow> = sqlx::query_as(
                 "SELECT a.user_id, a.role, u.display_name, u.email,
-                        EXISTS (SELECT 1 FROM workspace_guests g WHERE g.workspace_id = a.workspace_id AND g.user_id = a.user_id)
+                        EXISTS (SELECT 1 FROM workspace_guests g WHERE g.workspace_id = a.workspace_id AND g.user_id = a.user_id),
+                        a.direct_role IS NOT NULL
                  FROM page_access a LEFT JOIN users u ON u.id = a.user_id
                  WHERE a.tree_id = $1 ORDER BY a.added_at",
             )
@@ -385,12 +433,41 @@ async fn page_access(
             .await
             .map_err(internal)?;
             let everyone = rows.iter().find(|r| r.0.is_none()).map(|r| r.1.clone());
+            let via = crate::share_groups::through(&mut tx, t)
+                .await
+                .map_err(internal)?;
+            groups = crate::share_groups::tree_groups(&mut tx, t)
+                .await
+                .map_err(internal)?
+                .into_iter()
+                .map(|(id, name, kind, role, members, provider)| GroupShare {
+                    provider_name: provider.map(|p| {
+                        state
+                            .config()
+                            .auth
+                            .oidc
+                            .get(&p)
+                            .map_or(p, |c| c.display_name.clone())
+                    }),
+                    id,
+                    name,
+                    kind,
+                    role,
+                    members,
+                })
+                .collect();
             let people = rows
                 .into_iter()
-                .filter_map(|(u, r, name, email, guest)| {
+                .filter_map(|(u, r, name, email, guest, direct)| {
                     let u = u?;
                     let email = email.unwrap_or_default();
                     Some(Person {
+                        direct,
+                        through: via
+                            .iter()
+                            .filter(|(p, _)| *p == u)
+                            .map(|(_, g)| g.clone())
+                            .collect(),
                         you: u == *auth.user.as_uuid(),
                         name: name
                             .filter(|n| !n.is_empty())
@@ -416,6 +493,7 @@ async fn page_access(
         tree,
         everyone,
         people,
+        groups,
         private,
         can_share,
         guests_allowed,
@@ -552,12 +630,36 @@ async fn remove_person(
     }
     let mut tx = state.db().as_system().await.map_err(internal)?;
     let tree = tree_of(&mut tx, page).await?.ok_or(AuthError::NotFound)?;
-    sqlx::query("DELETE FROM page_access WHERE tree_id = $1 AND user_id = $2")
+    crate::share_groups::lock_trees(&mut tx, &[tree])
+        .await
+        .map_err(internal)?;
+    let had_direct: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM page_access
+                        WHERE tree_id = $1 AND user_id = $2 AND direct_role IS NOT NULL)",
+    )
+    .bind(tree)
+    .bind(user)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(internal)?;
+    sqlx::query("UPDATE page_access SET direct_role = NULL WHERE tree_id = $1 AND user_id = $2")
         .bind(tree)
         .bind(user)
         .execute(&mut *tx)
         .await
         .map_err(internal)?;
+    let still = crate::share_groups::settle(&mut tx, tree, user)
+        .await
+        .map_err(internal)?;
+    if still.role.is_some() && !had_direct {
+        // Only a group gives it them: the group decides. (Someone also shared with by name
+        // loses that, and keeps what the group gives.)
+        return Err(AuthError::bad(
+            "shared_through_group",
+            "this page is shared with a group they're in: take the group off the page, or them \
+             out of the group",
+        ));
+    }
     // In an encrypted workspace, the tree's key is replaced so they can't read what's written
     // from now on (docs/phase11.md §5.5).
     crate::sync::keywork::tree_rotation_due(&mut tx, tree)
@@ -724,7 +826,8 @@ pub(crate) async fn move_to(
             .await
             .map_err(internal)?;
         sqlx::query(
-            "INSERT INTO page_access (tree_id, workspace_id, user_id, role, added_by) VALUES ($1, $2, $3, 'editor', $3)",
+            "INSERT INTO page_access (tree_id, workspace_id, user_id, role, direct_role, added_by)
+             VALUES ($1, $2, $3, 'editor', 'editor', $3)",
         )
         .bind(t.as_uuid())
         .bind(ws)

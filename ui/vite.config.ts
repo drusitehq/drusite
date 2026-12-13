@@ -103,7 +103,7 @@ export default defineConfig(({ mode }) => ({
           if (/\/src\/lib\/database\/(view-tools\.ts|FilterPopover\.svelte|SortPopover\.svelte|ViewSettings\.svelte|FilterRule\.svelte|DayField\.svelte)$/.test(id)) return "viewtools";
           // Roles from groups: a workspace's Groups panel, and Settings → Server → Groups with
           // SCIM's tokens: loaded when one opens.
-          if (/\/src\/lib\/workspaces\/(Groups|ServerGroups|ScimTokens)\.svelte$/.test(id)) return "groups";
+          if (/\/src\/lib\/workspaces\/(Groups|ServerGroups|ScimTokens|LocalGroups)\.svelte$/.test(id)) return "groups";
           // All upcoming events and Settings → Calendars: loaded when one opens.
           if (/\/src\/lib\/calendar\/(Agenda|Calendars)\.svelte$/.test(id)) return "calendars";
           // What runs while signed in: notifications, meeting reminders, the menu bar's list, and

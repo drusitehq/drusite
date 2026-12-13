@@ -1458,6 +1458,8 @@
   <Menu anchor={pageMenu} label={t("Page actions")} onclose={() => (pageMenu = null)} items={pageActions(shown)} />
 {/if}
 {#if sharing && shown}
+  <!-- Opened again for the page it's on when that changes (restricting it redraws the top bar,
+       so the button it opened from may be a new one: it's then placed by that). -->
   {#key shown}
     <ShareSheet
       {client}
@@ -1465,7 +1467,7 @@
       {title}
       invite={signedInHere && !!currentWorkspace?.role}
       workspace={currentWorkspace?.name ?? t("this workspace")}
-      anchor={sharing.anchor}
+      anchor={sharing.anchor && !sharing.anchor.isConnected ? shareButton : sharing.anchor}
       phone={sharing.anchor === null}
       onclose={() => (sharing = null)}
     />

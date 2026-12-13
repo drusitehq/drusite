@@ -254,6 +254,9 @@ export type Dismissed = "escape" | "outside";
 /** What's open and dismissable, the newest last. Escape closes only the newest: a select's list
  *  open in a property's form closes, and the form stays. */
 const layers: ((how: Dismissed) => void)[] = [];
+/** Each layer's nodes, so a click in a newer one (a select's list, moved to <body>) doesn't count
+ *  as outside an older one it was opened from (the Share popover the select is in). */
+const nodesOf = new Map<(how: Dismissed) => void, () => (Element | null | undefined)[]>();
 
 function escape(e: KeyboardEvent) {
   const top = layers.at(-1);
@@ -264,18 +267,24 @@ function escape(e: KeyboardEvent) {
 
 /** Closes something when a pointer goes down outside `nodes`, or on Escape. Returns the undo. */
 export function dismissable(nodes: () => (Element | null | undefined)[], close: (how: Dismissed) => void): () => void {
-  const down = (e: PointerEvent) => {
-    if (!nodes().some((n) => n?.contains(e.target as Node))) close("outside");
-  };
   // Its own function, so the same `close` opened twice is two layers.
   const layer = (how: Dismissed) => close(how);
+  const down = (e: PointerEvent) => {
+    const target = e.target as Node;
+    if (nodes().some((n) => n?.contains(target))) return;
+    const newer = layers.slice(layers.indexOf(layer) + 1);
+    if (newer.some((l) => nodesOf.get(l)?.().some((n) => n?.contains(target)))) return;
+    close("outside");
+  };
   layers.push(layer);
+  nodesOf.set(layer, nodes);
   if (layers.length === 1) document.addEventListener("keydown", escape, true);
   document.addEventListener("pointerdown", down, true);
   return () => {
     document.removeEventListener("pointerdown", down, true);
     const at = layers.indexOf(layer);
     if (at >= 0) layers.splice(at, 1);
+    nodesOf.delete(layer);
     if (layers.length === 0) document.removeEventListener("keydown", escape, true);
   };
 }

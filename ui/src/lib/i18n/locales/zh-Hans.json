@@ -2205,5 +2205,20 @@
  "{n} waiting": {
   "other": "{n} 人等待中"
  },
- "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "此工作区已端到端加密：群组添加的人在加入前需等待所有者批准。移除仍会立即生效，并更换密钥。"
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "此工作区已端到端加密：群组添加的人在加入前需等待所有者批准。移除仍会立即生效，并更换密钥。",
+ "A group of this workspace": "此工作区的群组",
+ "Add a member to {group}": "向 {group} 添加成员",
+ "Add a member…": "添加成员…",
+ "Delete the group {group}": "删除群组 {group}",
+ "Groups of this workspace": "此工作区的群组",
+ "Its pages are taken away from whoever had them only through it.": "仅通过它获得这些页面的人将失去它们。",
+ "Make group": "创建群组",
+ "New group, e.g. Design": "新群组，例如“设计”",
+ "Nobody in it is a member of this workspace yet.": "群组中还没有人是此工作区的成员。",
+ "Rename {group}": "重命名 {group}",
+ "Share pages with a group as with a person: everyone in it has them, and whoever joins later gets them too.": "像与某个人共享一样与群组共享页面：群组里的每个人都能获得，之后加入的人也会获得。",
+ "Share with a group": "与群组共享",
+ "Share with a group…": "与群组共享…",
+ "Take {name} out of {group}": "将 {name} 移出 {group}",
+ "The group's access": "群组的访问权限"
 }
