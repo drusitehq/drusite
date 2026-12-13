@@ -522,7 +522,7 @@ export class Leader {
             // Now the server is listening for changes to this person's access, what they can
             // reach is looked at again: a change since the list above (whose notice found no
             // connection to close) shows here, and any later one closes this connection.
-            if (join === "own") await this.listTrees();
+            if (join === "own" && this.core.currentOnServer()) await this.listTrees();
             if (socket.readyState !== WebSocket.OPEN) return;
             this.setStatus("online");
             send(this.core.syncStart(join === "own" ? undefined : join));

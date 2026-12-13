@@ -280,7 +280,12 @@ async fn list_trees(
     access: &str,
     key: &(impl DeviceKey + ?Sized),
 ) {
-    let Ok(ws) = lock(core).map(|c| c.workspace_id()) else {
+    // A workspace not on the server yet has no trees there.
+    let Some(ws) = lock(core)
+        .ok()
+        .filter(|c| c.current_on_server())
+        .map(|c| c.workspace_id())
+    else {
         return;
     };
     let Ok(url) = server.join(&format!("api/v1/workspaces/{ws}/trees")) else {

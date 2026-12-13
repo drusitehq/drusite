@@ -225,8 +225,31 @@ pub(crate) async fn settle_people(
     workspaces: Option<&[Uuid]>,
     people: &[Uuid],
 ) -> Result<Vec<Uuid>, sqlx::Error> {
+    // Nothing a group shares, and nothing a group gave: the usual case, one query.
+    if concerned(conn, workspaces, people).await?.is_empty() {
+        return Ok(Vec::new());
+    }
     lock_members(conn, workspaces, people).await?;
-    let pairs: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+    let pairs = concerned(conn, workspaces, people).await?;
+    let trees: Vec<Uuid> = pairs.iter().map(|p| p.0).collect();
+    lock_trees(conn, &trees).await?;
+    let mut changed = BTreeSet::new();
+    for (tree, user, ws) in pairs {
+        if settle(conn, tree, user).await?.changed {
+            changed.insert(ws);
+        }
+    }
+    Ok(changed.into_iter().collect())
+}
+
+/// The trees (with person and workspace) that groups share with `people`, or that a group gave
+/// them.
+async fn concerned(
+    conn: &mut PgConnection,
+    workspaces: Option<&[Uuid]>,
+    people: &[Uuid],
+) -> Result<Vec<(Uuid, Uuid, Uuid)>, sqlx::Error> {
+    sqlx::query_as(
         "SELECT DISTINCT a.tree_id, m.user_id, a.workspace_id FROM page_group_access a
          JOIN share_group_members m ON m.group_id = a.group_id
          WHERE m.user_id = ANY($1) AND ($2::uuid[] IS NULL OR a.workspace_id = ANY($2))
@@ -238,16 +261,7 @@ pub(crate) async fn settle_people(
     .bind(people)
     .bind(workspaces)
     .fetch_all(&mut *conn)
-    .await?;
-    let trees: Vec<Uuid> = pairs.iter().map(|p| p.0).collect();
-    lock_trees(conn, &trees).await?;
-    let mut changed = BTreeSet::new();
-    for (tree, user, ws) in pairs {
-        if settle(conn, tree, user).await?.changed {
-            changed.insert(ws);
-        }
-    }
-    Ok(changed.into_iter().collect())
+    .await
 }
 
 /// Settles everyone a group share of `tree` concerns: the group's members when it's shared or
@@ -366,6 +380,13 @@ pub(crate) async fn sync_person(
     .bind(groups)
     .fetch_all(&mut *conn)
     .await?;
+    if involved.is_empty() {
+        // In no directory group anyone shares with, and wasn't: only their new workspaces.
+        if workspaces.is_empty() {
+            return Ok(Vec::new());
+        }
+        return settle_people(conn, Some(workspaces), &[user]).await;
+    }
     lock_groups(conn, &involved).await?;
     let left: Vec<Uuid> = sqlx::query_scalar(
         "DELETE FROM share_group_members m USING share_groups g
