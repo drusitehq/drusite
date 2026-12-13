@@ -2200,7 +2200,6 @@
  },
  "Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.": "ग्रुप सिर्फ़ साइन-इन पर पढ़े जाते हैं: उन्हें नियमित रूप से फिर पढ़ने के लिए प्रदाता के scopes में offline_access जोड़ें।",
  "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": "साइन-इन प्रदाता के ग्रुप: कौन उन्हें वर्कस्पेस में जोड़ सकता है, और हर खाते के ग्रुप।",
- "Groups can't give roles in an end-to-end encrypted workspace yet.": "एंड-टू-एंड एन्क्रिप्टेड वर्कस्पेस में ग्रुप अभी भूमिकाएँ नहीं दे सकते।",
  "Groups haven't changed anyone's role here yet.": "ग्रुप ने यहाँ अभी तक किसी की भूमिका नहीं बदली है।",
  "Keep if they leave their groups": "ग्रुप छोड़ने पर भी रखें",
  "Keep {name} if they leave their groups": "{name} के ग्रुप छोड़ने पर भी रखें",
@@ -2268,5 +2267,19 @@
  "{n} groups": {
   "one": "{n} ग्रुप",
   "other": "{n} ग्रुप"
- }
+ },
+ "Approve": "मंज़ूर करें",
+ "Approve {n} from {group}": {
+  "one": "{group} से {n} को मंज़ूर करें",
+  "other": "{group} से {n} को मंज़ूर करें"
+ },
+ "Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.": "उनके ग्रुप उन्हें जोड़ेंगे। आपकी मंज़ूरी के बाद ही सदस्यों के डिवाइस उन्हें इस वर्कस्पेस की कुंजियाँ दे सकते हैं।",
+ "Waiting for approval": "मंज़ूरी का इंतज़ार",
+ "{name} is waiting for approval through {group}": "{name} {group} के ज़रिए मंज़ूरी का इंतज़ार कर रहे हैं",
+ "{name} joined as {role} through {group}, approved by {by}": "{name} {group} के ज़रिए {role} के रूप में जुड़े, {by} ने मंज़ूर किया",
+ "{n} waiting": {
+  "one": "{n} इंतज़ार में",
+  "other": "{n} इंतज़ार में"
+ },
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "यह वर्कस्पेस एंड-टू-एंड एन्क्रिप्टेड है: ग्रुप जिन्हें जोड़ता है वे जुड़ने से पहले किसी ओनर की मंज़ूरी का इंतज़ार करते हैं। हटाना अब भी तुरंत होता है, और कुंजियाँ बदल जाती हैं।"
 }

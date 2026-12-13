@@ -864,21 +864,112 @@ async fn only_admins_open_groups_and_owners_map_only_what_is_opened() {
     assert_eq!(side["mappedIn"][0]["name"], "Hiro's");
     assert_eq!(groups["providers"][0]["refreshes"], true);
 
-    // An encrypted workspace takes no mappings, and one with mappings doesn't become encrypted.
+    // In an encrypted workspace (DRU-15), a group adds nobody by itself: Kim, in "side", waits
+    // outside it until its owner approves her; leaving the group takes her out again.
     sqlx::query("UPDATE workspaces SET encryption = 'encrypted' WHERE id = $1")
         .bind(mine.as_uuid())
         .execute(server.db.admin.pool())
         .await
         .unwrap();
-    let (status, error) = hiro_mac
+    person("kim", &["side"]);
+    let kim = sign_in(&server, &idp, "kim").await;
+    assert_eq!(
+        role(&server, mine, kim).await,
+        None,
+        "waiting, not a member"
+    );
+    let (_, view) = hiro_mac
+        .api(url, "GET", &format!("{base}/group-mappings"), None)
+        .await;
+    assert_eq!(view["waiting"][0]["email"], "kim@example.com", "{view}");
+    assert_eq!(view["waiting"][0]["groups"][0], "side");
+    assert_eq!(view["mappings"][0]["waiting"], 1);
+    // Only an owner approves.
+    let kim_mac = Device::new(state, kim).await;
+    let mapping = view["mappings"][0]["id"].as_str().unwrap().to_owned();
+    let (status, _) = kim_mac
         .api(
             url,
             "POST",
-            &format!("{base}/group-mappings"),
-            Some(json!({ "provider": "idp", "group": "side", "role": "viewer" })),
+            &format!("{base}/group-mappings/approve"),
+            Some(json!({ "mapping": mapping })),
         )
         .await;
-    assert_eq!((status, error["error"].clone()), (403, json!("encrypted")));
+    assert_eq!(status, 404);
+    let (status, approved) = hiro_mac
+        .api(
+            url,
+            "POST",
+            &format!("{base}/group-mappings/approve"),
+            Some(json!({ "mapping": mapping })),
+        )
+        .await;
+    assert_eq!((status, approved["approved"].clone()), (200, json!(1)));
+    assert_eq!(role(&server, mine, kim).await.as_deref(), Some("editor"));
+    let (_, events) = hiro_mac
+        .api(url, "GET", &format!("{base}/membership-events"), None)
+        .await;
+    let changes: Vec<&str> = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["user"] == json!(kim.as_uuid()))
+        .map(|e| e["change"].as_str().unwrap())
+        .collect();
+    assert_eq!(changes, ["approved", "waiting"], "{events}");
+    // Applying her groups again changes nothing: she's a member through the group now.
+    drusite_server::groups::apply_user(state, *kim.as_uuid())
+        .await
+        .unwrap();
+    assert_eq!(role(&server, mine, kim).await.as_deref(), Some("editor"));
+    // The group's role raised to owner: in an encrypted workspace that waits too (an owner may
+    // let others in), and Kim stays an editor until it's approved.
+    let (status, _) = hiro_mac
+        .api(
+            url,
+            "PATCH",
+            &format!("{base}/group-mappings/{mapping}"),
+            Some(json!({ "role": "owner" })),
+        )
+        .await;
+    assert_eq!(status, 200);
+    apply_mappings(state).await;
+    assert_eq!(role(&server, mine, kim).await.as_deref(), Some("editor"));
+    let (_, view) = hiro_mac
+        .api(url, "GET", &format!("{base}/group-mappings"), None)
+        .await;
+    assert_eq!(view["waiting"][0]["role"], "owner", "{view}");
+    let (status, _) = hiro_mac
+        .api(
+            url,
+            "POST",
+            &format!("{base}/group-mappings/approve"),
+            Some(json!({ "users": [kim] })),
+        )
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(role(&server, mine, kim).await.as_deref(), Some("owner"));
+    // Out of the group: out of the workspace (and its key is due to be replaced).
+    idp.groups("kim", &[]);
+    read_again(state).await;
+    assert_eq!(role(&server, mine, kim).await, None);
+    // Someone waiting who leaves the group stops waiting.
+    person("lee", &["side"]);
+    let lee = sign_in(&server, &idp, "lee").await;
+    let waiting = |user: UserId| {
+        let pool = server.db.admin.pool().clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM members_waiting WHERE user_id = $1")
+                .bind(user.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(waiting(lee).await, 1);
+    idp.groups("lee", &[]);
+    read_again(state).await;
+    assert_eq!(waiting(lee).await, 0);
     sqlx::query("UPDATE workspaces SET encryption = 'standard' WHERE id = $1")
         .bind(mine.as_uuid())
         .execute(server.db.admin.pool())

@@ -2200,7 +2200,6 @@
  },
  "Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.": "Gruppen werden nur bei der Anmeldung gelesen: Füge offline_access zu den Scopes des Anbieters hinzu, um sie regelmäßig erneut zu lesen.",
  "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": "Gruppen beim Anmeldeanbieter: wer sie Arbeitsbereichen hinzufügen darf, und die Gruppen jedes Kontos.",
- "Groups can't give roles in an end-to-end encrypted workspace yet.": "Gruppen können in einem Ende-zu-Ende-verschlüsselten Arbeitsbereich noch keine Rollen vergeben.",
  "Groups haven't changed anyone's role here yet.": "Gruppen haben hier noch niemandes Rolle geändert.",
  "Keep if they leave their groups": "Behalten, wenn die Person ihre Gruppen verlässt",
  "Keep {name} if they leave their groups": "{name} behalten, wenn die Person ihre Gruppen verlässt",
@@ -2268,5 +2267,19 @@
  "{n} groups": {
   "one": "{n} Gruppe",
   "other": "{n} Gruppen"
- }
+ },
+ "Approve": "Genehmigen",
+ "Approve {n} from {group}": {
+  "one": "{n} aus {group} genehmigen",
+  "other": "{n} aus {group} genehmigen"
+ },
+ "Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.": "Ihre Gruppen würden sie hinzufügen. Erst wenn du sie genehmigst, können die Geräte der Mitglieder ihnen die Schlüssel dieses Arbeitsbereichs geben.",
+ "Waiting for approval": "Warten auf Genehmigung",
+ "{name} is waiting for approval through {group}": "{name} wartet über {group} auf Genehmigung",
+ "{name} joined as {role} through {group}, approved by {by}": "{name} kam als {role} über {group} dazu, genehmigt von {by}",
+ "{n} waiting": {
+  "one": "{n} wartet",
+  "other": "{n} warten"
+ },
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "Dieser Arbeitsbereich ist Ende-zu-Ende-verschlüsselt: Personen, die eine Gruppe hinzufügt, warten auf die Genehmigung eines Inhabers, bevor sie beitreten. Entfernungen gelten weiterhin sofort und ersetzen die Schlüssel."
 }

@@ -2200,7 +2200,6 @@
  },
  "Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.": "గ్రూప్‌లు సైన్-ఇన్ సమయంలో మాత్రమే చదవబడతాయి: క్రమంగా మళ్ళీ చదవడానికి ప్రొవైడర్ scopes‌కి offline_access జోడించండి.",
  "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": "సైన్-ఇన్ ప్రొవైడర్ గ్రూప్‌లు: వాటిని వర్క్‌స్పేస్‌లకు ఎవరు జోడించవచ్చు, ప్రతి ఖాతా గ్రూప్‌లు.",
- "Groups can't give roles in an end-to-end encrypted workspace yet.": "ఎండ్-టు-ఎండ్ ఎన్‌క్రిప్ట్ చేసిన వర్క్‌స్పేస్‌లో గ్రూప్‌లు ఇంకా రోల్‌లు ఇవ్వలేవు.",
  "Groups haven't changed anyone's role here yet.": "గ్రూప్‌లు ఇక్కడ ఇంకా ఎవరి రోల్‌నూ మార్చలేదు.",
  "Keep if they leave their groups": "గ్రూప్‌లు వదిలినా ఉంచు",
  "Keep {name} if they leave their groups": "{name} గ్రూప్‌లు వదిలినా ఉంచు",
@@ -2268,5 +2267,19 @@
  "{n} groups": {
   "one": "{n} గ్రూప్",
   "other": "{n} గ్రూప్‌లు"
- }
+ },
+ "Approve": "ఆమోదించు",
+ "Approve {n} from {group}": {
+  "one": "{group} నుండి {n} మందిని ఆమోదించు",
+  "other": "{group} నుండి {n} మందిని ఆమోదించు"
+ },
+ "Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.": "వారి గ్రూప్‌లు వారిని జోడిస్తాయి. మీరు ఆమోదించిన తర్వాతే సభ్యుల పరికరాలు వారికి ఈ వర్క్‌స్పేస్ కీలను ఇవ్వగలవు.",
+ "Waiting for approval": "ఆమోదం కోసం వేచి ఉంది",
+ "{name} is waiting for approval through {group}": "{name} {group} ద్వారా ఆమోదం కోసం వేచి ఉన్నారు",
+ "{name} joined as {role} through {group}, approved by {by}": "{name} {group} ద్వారా {role}గా చేరారు, {by} ఆమోదించారు",
+ "{n} waiting": {
+  "one": "{n} మంది వేచి ఉన్నారు",
+  "other": "{n} మంది వేచి ఉన్నారు"
+ },
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "ఈ వర్క్‌స్పేస్ ఎండ్-టు-ఎండ్ ఎన్‌క్రిప్ట్ చేయబడింది: గ్రూప్ జోడించే వారు చేరే ముందు యజమాని ఆమోదం కోసం వేచి ఉంటారు. తొలగింపులు ఇప్పటికీ వెంటనే జరుగుతాయి, కీలు మార్చబడతాయి."
 }

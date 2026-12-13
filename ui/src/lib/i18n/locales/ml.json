@@ -2200,7 +2200,6 @@
  },
  "Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.": "ഗ്രൂപ്പുകൾ സൈൻ-ഇൻ സമയത്ത് മാത്രമേ വായിക്കൂ: പതിവായി വീണ്ടും വായിക്കാൻ ദാതാവിന്റെ scopes-ൽ offline_access ചേർക്കുക.",
  "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": "സൈൻ-ഇൻ ദാതാവിന്റെ ഗ്രൂപ്പുകൾ: അവ വർക്ക്‌സ്‌പെയ്‌സുകളിൽ ആർക്ക് ചേർക്കാം, ഓരോ അക്കൗണ്ടിന്റെയും ഗ്രൂപ്പുകൾ.",
- "Groups can't give roles in an end-to-end encrypted workspace yet.": "എൻഡ്-ടു-എൻഡ് എൻക്രിപ്റ്റ് ചെയ്ത വർക്ക്‌സ്‌പെയ്‌സിൽ ഗ്രൂപ്പുകൾക്ക് ഇതുവരെ റോളുകൾ നൽകാനാവില്ല.",
  "Groups haven't changed anyone's role here yet.": "ഗ്രൂപ്പുകൾ ഇവിടെ ഇതുവരെ ആരുടെയും റോൾ മാറ്റിയിട്ടില്ല.",
  "Keep if they leave their groups": "ഗ്രൂപ്പുകൾ വിട്ടാലും നിലനിർത്തുക",
  "Keep {name} if they leave their groups": "{name} ഗ്രൂപ്പുകൾ വിട്ടാലും നിലനിർത്തുക",
@@ -2268,5 +2267,19 @@
  "{n} groups": {
   "one": "{n} ഗ്രൂപ്പ്",
   "other": "{n} ഗ്രൂപ്പുകൾ"
- }
+ },
+ "Approve": "അംഗീകരിക്കുക",
+ "Approve {n} from {group}": {
+  "one": "{group}-ൽ നിന്ന് {n} പേരെ അംഗീകരിക്കുക",
+  "other": "{group}-ൽ നിന്ന് {n} പേരെ അംഗീകരിക്കുക"
+ },
+ "Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.": "അവരുടെ ഗ്രൂപ്പുകൾ അവരെ ചേർക്കും. നിങ്ങൾ അംഗീകരിച്ചതിന് ശേഷം മാത്രമേ അംഗങ്ങളുടെ ഉപകരണങ്ങൾക്ക് അവർക്ക് ഈ വർക്ക്‌സ്‌പെയ്‌സിന്റെ കീകൾ നൽകാനാകൂ.",
+ "Waiting for approval": "അംഗീകാരത്തിനായി കാത്തിരിക്കുന്നു",
+ "{name} is waiting for approval through {group}": "{name} {group} വഴി അംഗീകാരത്തിനായി കാത്തിരിക്കുന്നു",
+ "{name} joined as {role} through {group}, approved by {by}": "{name} {group} വഴി {role} ആയി ചേർന്നു, {by} അംഗീകരിച്ചു",
+ "{n} waiting": {
+  "one": "{n} പേർ കാത്തിരിക്കുന്നു",
+  "other": "{n} പേർ കാത്തിരിക്കുന്നു"
+ },
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "ഈ വർക്ക്‌സ്‌പെയ്‌സ് എൻഡ്-ടു-എൻഡ് എൻക്രിപ്റ്റ് ചെയ്തതാണ്: ഒരു ഗ്രൂപ്പ് ചേർക്കുന്നവർ ചേരുന്നതിന് മുമ്പ് ഒരു ഉടമയുടെ അംഗീകാരത്തിനായി കാത്തിരിക്കും. നീക്കംചെയ്യൽ ഇപ്പോഴും ഉടൻ നടക്കും, കീകൾ മാറ്റും."
 }

@@ -256,17 +256,6 @@ async fn start(
         .await
         .map_err(internal)?
         .ok_or(AuthError::NotFound)?;
-    if body.to == To::Encrypted
-        && crate::groups::has_mappings(&mut tx, ws)
-            .await
-            .map_err(internal)?
-    {
-        return Err(AuthError::bad(
-            "has_group_mappings",
-            "take its groups off first (Settings → Members): groups can't give roles in an \
-             end-to-end encrypted workspace yet",
-        ));
-    }
     match (body.to, encrypted, converting.as_deref()) {
         (To::Encrypted, false, None) => {
             sealed::create_keys(&mut tx, auth.user, Some(auth.grant.0), ws, &body.keys)
@@ -693,6 +682,9 @@ async fn finish(
             "DELETE FROM published_copies WHERE workspace_id = $1",
             "UPDATE workspaces SET encryption = 'standard', converting = NULL, server_ai = false
              WHERE id = $1",
+            // Its mappings are applied again: whoever was waiting for an owner's approval
+            // (DRU-15) is simply a member now, as in any standard workspace.
+            "UPDATE group_mappings SET version = version + 1 WHERE workspace_id = $1",
         ] {
             sqlx::query(q)
                 .bind(ws)

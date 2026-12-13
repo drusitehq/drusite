@@ -2270,7 +2270,6 @@
  },
  "Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.": "Les groupes ne sont lus qu’à la connexion : ajoutez offline_access aux scopes du fournisseur pour les relire régulièrement.",
  "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": "Groupes du fournisseur de connexion : qui peut les ajouter aux espaces de travail, et les groupes de chaque compte.",
- "Groups can't give roles in an end-to-end encrypted workspace yet.": "Les groupes ne peuvent pas encore donner de rôles dans un espace de travail chiffré de bout en bout.",
  "Groups haven't changed anyone's role here yet.": "Les groupes n’ont encore changé le rôle de personne ici.",
  "Keep if they leave their groups": "Garder s’il quitte ses groupes",
  "Keep {name} if they leave their groups": "Garder {name} s’il quitte ses groupes",
@@ -2342,5 +2341,21 @@
   "one": "{n} groupe",
   "many": "{n} groupes",
   "other": "{n} groupes"
- }
+ },
+ "Approve": "Approuver",
+ "Approve {n} from {group}": {
+  "one": "Approuver {n} de {group}",
+  "many": "Approuver {n} de {group}",
+  "other": "Approuver {n} de {group}"
+ },
+ "Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.": "Leurs groupes les ajouteraient. C’est seulement après votre approbation que les appareils des membres peuvent leur donner les clés de cet espace de travail.",
+ "Waiting for approval": "En attente d’approbation",
+ "{name} is waiting for approval through {group}": "{name} attend une approbation via {group}",
+ "{name} joined as {role} through {group}, approved by {by}": "{name} a rejoint en tant que {role} via {group}, approuvé par {by}",
+ "{n} waiting": {
+  "one": "{n} en attente",
+  "many": "{n} en attente",
+  "other": "{n} en attente"
+ },
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "Cet espace de travail est chiffré de bout en bout : les personnes qu’un groupe ajoute attendent l’approbation d’un propriétaire avant de rejoindre. Les retraits restent immédiats et remplacent les clés."
 }

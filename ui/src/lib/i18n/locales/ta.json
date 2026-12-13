@@ -2200,7 +2200,6 @@
  },
  "Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.": "குழுக்கள் உள்நுழையும்போது மட்டுமே படிக்கப்படும்: தொடர்ந்து மீண்டும் படிக்க, வழங்குநரின் scopes-இல் offline_access சேர்.",
  "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": "உள்நுழைவு வழங்குநரின் குழுக்கள்: அவற்றைப் பணியிடங்களில் யார் சேர்க்கலாம், ஒவ்வொரு கணக்கின் குழுக்கள்.",
- "Groups can't give roles in an end-to-end encrypted workspace yet.": "முழுமையாக மறையாக்கப்பட்ட பணியிடத்தில் குழுக்களால் இன்னும் பங்குகளைத் தர முடியாது.",
  "Groups haven't changed anyone's role here yet.": "குழுக்கள் இங்கே இன்னும் யாருடைய பங்கையும் மாற்றவில்லை.",
  "Keep if they leave their groups": "குழுக்களை விட்டாலும் வைத்திரு",
  "Keep {name} if they leave their groups": "{name} குழுக்களை விட்டாலும் வைத்திரு",
@@ -2268,5 +2267,19 @@
  "{n} groups": {
   "one": "{n} குழு",
   "other": "{n} குழுக்கள்"
- }
+ },
+ "Approve": "அனுமதி",
+ "Approve {n} from {group}": {
+  "one": "{group} இலிருந்து {n} பேரை அனுமதி",
+  "other": "{group} இலிருந்து {n} பேரை அனுமதி"
+ },
+ "Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.": "அவர்களின் குழுக்கள் அவர்களைச் சேர்க்கும். நீங்கள் அனுமதித்த பிறகே உறுப்பினர்களின் சாதனங்கள் அவர்களுக்கு இந்தப் பணியிடத்தின் விசைகளைத் தர முடியும்.",
+ "Waiting for approval": "அனுமதிக்காகக் காத்திருக்கிறது",
+ "{name} is waiting for approval through {group}": "{name} {group} வழியாக அனுமதிக்காகக் காத்திருக்கிறார்",
+ "{name} joined as {role} through {group}, approved by {by}": "{name} {group} வழியாக {role} ஆகச் சேர்ந்தார், {by} அனுமதித்தார்",
+ "{n} waiting": {
+  "one": "{n} பேர் காத்திருக்கிறார்கள்",
+  "other": "{n} பேர் காத்திருக்கிறார்கள்"
+ },
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "இந்தப் பணியிடம் முழுமையாக மறையாக்கப்பட்டது: ஒரு குழு சேர்ப்பவர்கள் சேரும் முன் உரிமையாளரின் அனுமதிக்காகக் காத்திருப்பார்கள். நீக்கம் இப்போதும் உடனே நடக்கும், விசைகளும் மாற்றப்படும்."
 }

@@ -324,8 +324,8 @@ Files are converted with their pages. Editing never stops. Turning it off sends 
 snapshots back, and the server's own at-rest encryption takes over.
 
 A workspace whose roles come partly from [groups at a sign-in provider](../self-hosting/groups.md)
-can't be converted until its group mappings are removed, and an encrypted workspace takes none: a
-provider that could add members by itself could have the workspace's key wrapped to anyone.
+converts like any other: its members stay members. From then on, a group adds nobody by itself
+(§6.11). Converted back to standard, the people waiting for approval simply join.
 
 ### 6.7 Deleting an account
 
@@ -447,6 +447,41 @@ that built on one of them waited for it forever.
   workspace's documents again from the start, once, for what an app before 0.7.2 dropped.
 - **Approving after a rotation**: a request says the account's current version, and a device that
   hasn't caught up neither takes it up nor approves it, so another device can.
+
+### 6.11 Groups at a sign-in provider
+
+A workspace's owners can map a group at the server's sign-in provider to a role
+([Roles from groups](../self-hosting/groups.md)). In an encrypted workspace that can't add anyone
+by itself: members' devices wrap the key to whoever the server says is a member (§6.3), so a group
+that could add members could have the key wrapped to an account made by whoever controls the
+identity provider. So:
+
+- **Additions wait for an owner.** Someone a mapping would add is put on a waiting list, outside
+  the workspace: not a member, no access, and no key. An owner approves them, one by one or all of
+  a group at once (Settings → Members → Groups); only then are they members, with the group as
+  their source. Someone already a member gains the group as a source if it gives them no more than
+  they have; a **raise** (a group mapped as owner, or a mapping's role raised) waits for approval
+  the same way, since an owner can let others in.
+- **The server enforces it.** Someone waiting isn't on the workspace's access list, so the server
+  refuses any wrap made to them (`ShareKeys`), whoever sends it.
+- **One pass for many.** Approving a group's waiting people (up to 1,000 at a time) makes them
+  members in one transaction; the next member's device that may share gets them all in one
+  `KeyWork` and wraps the key to each in one `ShareKeys`. (People who haven't set up encryption
+  yet get theirs when they do, as with an invitation.)
+- **Removals are automatic.** Someone who leaves the group, or whose group's mapping is removed,
+  leaves the workspace when their groups are next applied (within seconds with
+  [SCIM](../self-hosting/scim.md), else at their next read) if nothing else keeps them in, and the
+  key is due to rotate, as when an owner removes someone.
+
+What this defends against is the identity provider, or whoever controls it, adding people or
+raising them. Two limits:
+
+- **Owners who sign in through that provider.** Whoever controls it can sign in as them and approve
+  anyone. Owners of a workspace that must hold against the provider sign in another way
+  (a passkey).
+- **A compromised server.** As with an invitation, a server that is itself compromised could
+  still claim someone is a member (§2, §6.4). Comparing safety codes shows whose key a wrap goes
+  to.
 
 ## 7. What the browser can and can't promise
 

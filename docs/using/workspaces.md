@@ -62,7 +62,10 @@ they own ([for admins](../self-hosting/groups.md)).
 - **Recent changes from groups** lists who joined, changed role or left because of a group.
 - A workspace always keeps an owner: the last one stays, even if they leave the group that made
   them one.
-- Groups can't give roles in an [encrypted](encryption.md) workspace yet.
+- In an [encrypted](encryption.md) workspace, someone a group would add **waits for approval**:
+  approve them one by one, or **Approve N from** *group*, under **Waiting for approval**. Until
+  then they're not a member and get no key. A group that would raise someone's role waits for
+  approval too. Leaving the group still takes them out at once.
 
 ## Inviting people
 

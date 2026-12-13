@@ -71,7 +71,8 @@ last used.
   takes away their admin rights, but not a password, passkey or magic link they set up on Drusite
   itself. Turn those off (`[auth.password] enabled`, `[auth.passkeys] enabled`,
   `[auth.magic_link] enabled`) where the provider should be the only way in.
-- **Encrypted workspaces** take no group roles yet, from SCIM or anywhere else.
+- **Encrypted workspaces**: someone a pushed group would add waits for an owner's approval, as
+  with any group ([Encrypted workspaces](groups.md#encrypted-workspaces)).
 
 Changes are applied in the background by whichever server replica gets to them first, and tried
 again a minute later if one fails, as with groups read at sign-in.

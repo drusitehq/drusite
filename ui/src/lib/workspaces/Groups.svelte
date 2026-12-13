@@ -1,7 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Settings › Members › Groups (owners): groups at the server's sign-in provider that give a
      role in this workspace (DRU-13). Everyone in a group has its role, and loses it when they
-     leave the group; the server applies a change to everyone it concerns in the background. -->
+     leave the group; the server applies a change to everyone it concerns in the background. In
+     an encrypted workspace a group adds nobody by itself: whoever it would add waits here for an
+     owner to approve them, by group or one by one (DRU-15). -->
 <script lang="ts">
   import { onMount } from "svelte";
 
@@ -24,6 +26,8 @@
     role: string;
     members: number;
     pending: boolean;
+    /** People it would add to this encrypted workspace, waiting for approval. */
+    waiting: number;
   }
   interface Mappable {
     provider: string;
@@ -37,6 +41,16 @@
     providers: Mappable[];
     admin: boolean;
     encrypted: boolean;
+    waiting: Waiting[];
+  }
+  interface Waiting {
+    user: string;
+    name: string;
+    email: string;
+    role: string;
+    groups: string[];
+    mappings: string[];
+    since: number;
   }
   interface Change {
     at: number;
@@ -45,6 +59,7 @@
     role: string | null;
     providerName: string;
     group: string;
+    by: string;
   }
 
   const ROLES = [
@@ -61,6 +76,7 @@
   let role = $state("viewer");
   let events = $state<Change[] | null>(null);
   let confirmRemove = $state<string | null>(null);
+  let approving = $state(false);
 
   const listId = `groups-${Math.random().toString(36).slice(2, 9)}`;
   const known = $derived(view?.groups.filter((g) => g.provider === provider) ?? []);
@@ -122,6 +138,21 @@
     }
   }
 
+  /** Approves everyone a mapping would add, or one person. */
+  async function approve(what: { mapping: string } | { users: string[] }) {
+    approving = true;
+    try {
+      await client.api("POST", "ws/group-mappings/approve", what);
+      await load();
+      onchange();
+      if (events !== null) await showEvents();
+    } catch (err) {
+      problem = reportError(err);
+    } finally {
+      approving = false;
+    }
+  }
+
   async function showEvents() {
     try {
       events = await client.api<Change[]>("GET", "ws/membership-events");
@@ -141,6 +172,12 @@
         return e.group ? t("{name} became {role} through {group}", { name, role: r, group: e.group }) : t("{name} became {role}", { name, role: r });
       case "removed":
         return e.group ? t("{name} left with the group {group}", { name, group: e.group }) : t("{name} left", { name });
+      case "waiting":
+        return t("{name} is waiting for approval through {group}", { name, group: e.group });
+      case "approved":
+        return e.by
+          ? t("{name} joined as {role} through {group}, approved by {by}", { name, role: r, group: e.group, by: e.by })
+          : t("{name} joined as {role} through {group}", { name, role: r, group: e.group });
       default:
         return t("{name} stayed an owner: a workspace needs one", { name });
     }
@@ -160,7 +197,7 @@
         <div class="set-row-text">
           <span class="set-label">{m.label}</span>
           <span class="set-desc">
-            {m.providerName} · {plural(m.members, "{n} member", "{n} members")}{#if m.pending}{" · "}{t("Applying…")}{/if}
+            {m.providerName} · {plural(m.members, "{n} member", "{n} members")}{#if m.waiting > 0}{" · "}{plural(m.waiting, "{n} waiting", "{n} waiting")}{/if}{#if m.pending}{" · "}{t("Applying…")}{/if}
           </span>
         </div>
         <Select value={m.role} options={ROLES} onchange={(r) => setRole(m, r)} label={t("Role from {group}", { group: m.label })} />
@@ -180,9 +217,33 @@
       <p class="set-desc">{t("Members who are here only through this group leave the workspace.")}</p>
     {/if}
 
+    {#if view.waiting.length > 0}
+      <div class="group-waiting" data-testid="group-waiting">
+        <span class="set-label">{t("Waiting for approval")}</span>
+        <span class="set-desc">{t("Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.")}</span>
+        <div class="group-chips">
+          {#each view.mappings.filter((m) => m.waiting > 0) as m (m.id)}
+            <button class="btn small" disabled={approving} onclick={() => approve({ mapping: m.id })}>
+              <Icon name="check" size={14} />{plural(m.waiting, "Approve {n} from {group}", "Approve {n} from {group}", { group: m.label })}
+            </button>
+          {/each}
+        </div>
+        {#each view.waiting as w (w.user)}
+          <div class="set-row">
+            <div class="set-row-text">
+              <span class="set-label">{w.name || w.email}</span>
+              <span class="set-desc">{w.email} · {roleName(w.role)} · {t("through {groups}", { groups: w.groups.join(", ") })}</span>
+            </div>
+            <button class="btn small ghost" disabled={approving} onclick={() => approve({ users: [w.user] })}>{t("Approve")}</button>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
     {#if view.encrypted}
-      <p class="set-desc">{t("Groups can't give roles in an end-to-end encrypted workspace yet.")}</p>
-    {:else if view.admin || view.groups.length > 0}
+      <p class="set-desc">{t("This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.")}</p>
+    {/if}
+    {#if view.admin || view.groups.length > 0}
       <form class="group-add" onsubmit={add}>
         {#if view.providers.length > 1}
           <Select value={provider} options={view.providers.map((p) => ({ value: p.provider, label: p.providerName }))} onchange={(p) => (provider = p)} label={t("Sign-in provider")} boxed />
@@ -214,3 +275,18 @@
     {/if}
   </div>
 {/if}
+
+<style>
+  .group-waiting {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: var(--space-2) 0;
+  }
+  .group-waiting .group-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: var(--space-1) 0;
+  }
+</style>
