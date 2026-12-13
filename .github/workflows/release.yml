@@ -10,7 +10,7 @@ name: Release
 #   release), signed, and so is the Helm chart, at the same version;
 # - one GitHub release is made, and with it the tag v<version> on the merged commit, holding the
 #   apps, `latest.json` (what the desktop apps' updater reads) and SHA256SUMS. It's the latest
-#   release, whatever the version (1.0.0-beta.1 included), unless the merged pull request has
+#   release, whatever the version (0.1.0-beta.1 included), unless the merged pull request has
 #   the `pre-release` label: then it's a GitHub pre-release, which apps only offer to people who
 #   turned pre-releases on, and the image gets only its own version as a tag.
 #

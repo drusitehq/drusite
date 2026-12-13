@@ -1,10 +1,48 @@
-## 1.8.3
+## 0.10.0
+
+**Drusite is numbered 0.x until it's stable, and this release brings Home, database views that
+work as Notion's, and filters and sorts on a locked database.**
+
+- **Renumbered: every earlier release is now 0.x.** Each 1.M.P release became 0.(M+1).P on its
+  same commit: 1.0.0 is 0.1.0, 1.8.3 is 0.9.3, and so on; the 0.1.0 alphas keep their numbers. The
+  releases, their files and their notes now say the new numbers, though the apps in them still
+  call themselves by the old ones. The promise stays the same: within 0.x, update the server
+  first, and every 0.x app reads what any 0.x app wrote.
+- **Home.** Drusite opens on a Home screen: recently visited pages, a row to start a page,
+  database, task board, canvas, journal entry or meeting, upcoming events once a calendar is
+  connected, and the workspace's top-level pages. **Customize** hides and reorders its sections.
+  It's the sidebar's first row and the phone's first tab.
+- **A New page dialog** in place of the sidebar's create rows: every + that makes a page asks for
+  its name, its type and where it goes, so a stray click makes nothing.
+- **Database views as Notion's.** Every filter fits its property's type (a person picker with
+  "Me" first, a calendar with relative days, a status's groups), with date ranges (*is between*,
+  *is within* the past or next week, month or year) and And/Or groups. Text sorts naturally and
+  empty values sort last. Rows group by any property, groups hide and collapse, table rows drag
+  into order and have a menu to open, duplicate or delete them. Every popover lines up the same
+  way and never covers the cell it was opened from.
+- **A locked database is still filtered, sorted and searched**, on this screen only: the pills say
+  "Only for you", Reset clears them, and the saved view never changes.
+- **Phones:** Android's status bar icons and iOS's edges follow Drusite's theme, a sheet no longer
+  sits under the Android keyboard, iOS brings the keyboard up for a new text filter, and a locked
+  database's Reset stays in sight.
+
+**Upgrading:** this one is done by hand, once, because of the renumbering.
+- **Server:** if it runs the `1` or `1.8` image tag, those stay at the old 1.8.3 for good. Move
+  it to `0` (or `latest`, or `0.10.0`), as in `DRUSITE_VERSION=0` for Docker Compose, then pull
+  and restart (`ghcr.io/drusitehq/drusite-server:0.10.0`, or `0.10`, `0` or `latest`).
+- **Every device:** an app that calls itself 1.x sees 0.10.0 as older and won't offer it. Install
+  0.10.0 over it from this release (on a Mac, drag it into Applications and replace the old one).
+  Your notes and settings stay. From 0.10.0, Check for Updates works as before.
+- Apps before 0.10.0 still read a view that uses "this month" or "this year", shown as "is not
+  empty".
+
+## 0.9.3
 
 **A database in a page looks as it does on its own page again, and every button that's only an
 icon says what it does.**
 
 - **Fixed: a database inside a page had rows and headers twice as tall** as the same database on
-  its own page, from 1.8.2. The page's way of laying out text reached into the database, and drew
+  its own page, from 0.9.2. The page's way of laying out text reached into the database, and drew
   the gaps between a cell's parts as line breaks. Every view in a page now matches its own page.
 - **Hints on every icon button, as in Notion.** Resting the pointer on a button that's only an
   icon, anywhere in the app, shows what it does in a small dark label, with its shortcut when it
@@ -13,9 +51,9 @@ icon says what it does.**
   shows it too; a tap on a touch screen doesn't.
 
 **Upgrading:** update every device; the server is unchanged
-(`ghcr.io/drusitehq/drusite-server:1.8.3`, or `1.8`, `1` or `latest`).
+(`ghcr.io/drusitehq/drusite-server:0.9.3`, or `0.9`, `0` or `latest`).
 
-## 1.8.2
+## 0.9.2
 
 **Database values that are easy to read and edit, columns you can resize, and connecting shapes
 on a canvas as in draw.io.**
@@ -46,12 +84,12 @@ on a canvas as in draw.io.**
 - **Fixed on phones:** the canvas's tools were under the tab bar on iPhone; typing a shape's label
   zoomed the whole app in on iOS; the iPhone's own date wheel covered the date editor's calendar.
 
-**Upgrading:** update the server (`ghcr.io/drusitehq/drusite-server:1.8.2`, or `1.8`, `1` or
+**Upgrading:** update the server (`ghcr.io/drusitehq/drusite-server:0.9.2`, or `0.9`, `0` or
 `latest`) for agents to read files and be named in Last edited by, and for published canvases to
-draw connectors as the app does. Then every device: apps before 1.8.2 draw the new connectors to
+draw connectors as the app does. Then every device: apps before 0.9.2 draw the new connectors to
 the middle of their shapes, and don't show a column's width.
 
-## 1.8.1
+## 0.9.1
 
 **A locked page stays locked in the Markdown folder too.**
 
@@ -65,10 +103,10 @@ the middle of their shapes, and don't show a column's width.
   app's button is **Create token**.
 
 **Upgrading:** update every computer that keeps a Markdown folder. The server only changes the
-wording of those messages (`ghcr.io/drusitehq/drusite-server:1.8.1`, or `1.8`, `1` or `latest`),
+wording of those messages (`ghcr.io/drusitehq/drusite-server:0.9.1`, or `0.9`, `0` or `latest`),
 so update it when it suits you.
 
-## 1.8.0
+## 0.9.0
 
 **Lock a page, choose what opens in the sidebar, Drusite in 18 languages, your own time zone, end
 times on dates, and a new form for properties.**
@@ -100,11 +138,11 @@ times on dates, and a new form for properties.**
 - **Security:** the server's email library (lettre) is past five advisories, among them header and
   SMTP command injection, and a signing library (p521) past a key leak.
 
-**Upgrading:** update the server (`ghcr.io/drusitehq/drusite-server:1.8.0`, or `1.8`, `1` or
+**Upgrading:** update the server (`ghcr.io/drusitehq/drusite-server:0.9.0`, or `0.9`, `0` or
 `latest`) for the email fixes and so agents respect locks, then every device: an older app doesn't
 know a page is locked, and can still change it.
 
-## 1.7.1
+## 0.8.1
 
 **Security fixes in the server image, and page icons that sit level with their titles in the top
 bar.**
@@ -116,10 +154,10 @@ bar.**
 - **Fixed: a page's icon sat low in the top bar's path.** An emoji beside a page's name in the
   breadcrumb was a few pixels below the text; it's now centred on it.
 
-**Upgrading:** pull the new server image (`ghcr.io/drusitehq/drusite-server:1.7.1`, or `1.7`, `1`
+**Upgrading:** pull the new server image (`ghcr.io/drusitehq/drusite-server:0.8.1`, or `0.8`, `1`
 or `latest`). Nothing changes for the apps beyond the top bar.
 
-## 1.7.0
+## 0.8.0
 
 **Approving a new device can't get lost any more, and Drusite tells you about it: system
 notifications, a menu bar and tray, and a reminder before each meeting with Join and
@@ -150,11 +188,11 @@ transcribe.**
   signed out when a Mac sleeps between preparing and sending a sign-in refresh. Only a sign-in the
   server has really ended signs a device out.
 
-**Upgrading:** update the server first. Apps before 1.7.0 still ask for and approve requests on a
-1.7.0 server, but they don't list a request another device is checking, and don't pick a request
+**Upgrading:** update the server first. Apps before 0.8.0 still ask for and approve requests on a
+0.8.0 server, but they don't list a request another device is checking, and don't pick a request
 up again after a restart: update every device.
 
-## 1.6.4
+## 0.7.4
 
 **Meetings, redone: Start transcribing on every meeting page, and a summary when you ask for
 one.** Also: long names in a table no longer run under the Open button, and the apps now tell
@@ -174,7 +212,7 @@ you when there's an update.
   **+N** on the page, and all of them, with **Copy all**, in a click. **Duration** is a duration,
   **Status** a status (Not started, Recording, Transcribing, Transcribed, Summarizing, Done,
   Failed), and **Event** a link to the calendar event, with the **Video call** beside it.
-  Meetings databases made before 1.6.4 change to these types the first time an updated app opens
+  Meetings databases made before 0.7.4 change to these types the first time an updated app opens
   one, values and all.
 - **Fixed: a long name in a table ran under the row's Open button.** The name now fades out
   before it, as in Notion, and nothing moves when the button shows.
@@ -185,11 +223,11 @@ you when there's an update.
   so until it's installed. iPhone and iPad update from the App Store or TestFlight, and no longer
   check GitHub at all.
 
-**Upgrading:** update the server first. Apps before 1.6.4 still transcribe and summarize at once
-on a 1.6.4 server. Once an updated app has opened a meetings database, apps before 1.6.4 don't
+**Upgrading:** update the server first. Apps before 0.7.4 still transcribe and summarize at once
+on a 0.7.4 server. Once an updated app has opened a meetings database, apps before 0.7.4 don't
 show its Duration, and can't set its Attendees or Status: update every device.
 
-## 1.6.3
+## 0.7.3
 
 **Nothing hides behind Android's navigation bar any more.** On tablets with a taskbar or the
 three-button bar, and on phones in landscape, the app now keeps clear of the system's bars.

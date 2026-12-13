@@ -987,7 +987,7 @@ mod tests {
         );
     }
 
-    /// `FilterOp` as apps up to 1.8.3 have it, before this month and this year.
+    /// `FilterOp` as apps up to 0.9.3 have it, before this month and this year.
     #[derive(Debug, serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     #[allow(dead_code)]

@@ -23,7 +23,7 @@ pub struct SealedNotes {
     pub seconds: f64,
     /// Why there's no summary, if the summary model failed.
     pub failed: Option<String>,
-    /// What it is, from servers since 1.6.4: `transcript` (one recording's, `blob`) or
+    /// What it is, from servers since 0.7.4: `transcript` (one recording's, `blob`) or
     /// `summary`. None from servers before: both.
     #[serde(default)]
     pub part: Option<String>,
@@ -48,18 +48,18 @@ pub const MEETINGS_TITLE: &str = "Meetings";
 
 /// When it took place (with the time).
 pub const DATE_COLUMN: &str = "date";
-/// Who was there: people, with their emails when the calendar gave them. Before 1.6.4 it was
+/// Who was there: people, with their emails when the calendar gave them. Before 0.7.4 it was
 /// text, names joined with commas; [`crate::database::PropertyKind::People`] since.
 pub const ATTENDEES_COLUMN: &str = "attendees";
 /// How long the recording is: a number of seconds shown as a duration (`42 min`). Text before
-/// 1.6.4.
+/// 0.7.4.
 pub const DURATION_COLUMN: &str = "duration";
-/// Where it's up to, a status (Not started, Recording, Transcribing…). Text before 1.6.4, when it
+/// Where it's up to, a status (Not started, Recording, Transcribing…). Text before 0.7.4, when it
 /// also held the progress; that is [`PROGRESS_PROPERTY`] now.
 pub const STATUS_COLUMN: &str = "status";
 
 /// The calendar event a meeting is for: a link to it in its calendar's app (or its video call,
-/// when the calendar gives no link). The event's title as text before 1.6.4.
+/// when the calendar gives no link). The event's title as text before 0.7.4.
 pub const EVENT_COLUMN: &str = "event";
 /// The event's video call, when it has one besides its link.
 pub const CALL_COLUMN: &str = "call";
@@ -188,7 +188,7 @@ pub fn person(name: Option<&str>, email: Option<&str>) -> Option<crate::database
     })
 }
 
-/// The people in an Attendees text written before 1.6.4: `Ada, Sam <sam@x.org>, bo@y.org`.
+/// The people in an Attendees text written before 0.7.4: `Ada, Sam <sam@x.org>, bo@y.org`.
 pub fn people_from_text(text: &str) -> Vec<crate::database::Person> {
     let mut out: Vec<crate::database::Person> = Vec::new();
     for part in text.split([',', ';', '\n']) {
@@ -206,7 +206,7 @@ pub fn people_from_text(text: &str) -> Vec<crate::database::Person> {
     out
 }
 
-/// Seconds, from a Duration written before 1.6.4 (`45 s`, `42 min`, `1 h 05 min`).
+/// Seconds, from a Duration written before 0.7.4 (`45 s`, `42 min`, `1 h 05 min`).
 pub fn seconds_from_words(text: &str) -> Option<f64> {
     let mut total = 0.0;
     let mut number: Option<f64> = None;

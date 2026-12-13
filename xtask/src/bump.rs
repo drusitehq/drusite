@@ -164,8 +164,8 @@ fn readme_downloads(text: &str, version: &str) -> String {
 }
 
 /// The docs pages that name the current release: the docs' home page ("These docs are for
-/// **Drusite 1.8**"), and the self-hosting and API pages' commands and examples. Until 1.8.0 only
-/// the Helm commands moved, so the home page said 1.3 for five releases.
+/// **Drusite 1.8**"), and the self-hosting and API pages' commands and examples. Until 0.9.0 only
+/// the Helm commands moved, so the home page said 0.4 for five releases.
 const DOCS_NAMING_THE_RELEASE: [&str; 8] = [
     "docs/README.md",
     "docs/self-hosting/README.md",

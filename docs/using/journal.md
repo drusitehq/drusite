@@ -50,7 +50,7 @@ opens it. Find it in the sidebar under **Journal**, after the years. Taking the 
 an entry again.
 
 Taking the mark off the template the journal uses leaves the journal starting from an empty page.
-If you picked a template before templates were marked (Drusite 1.4.1 and earlier), Drusite marks
+If you picked a template before templates were marked (Drusite 0.5.1 and earlier), Drusite marks
 that page once, when it first opens the workspace, so nothing changes. Older apps ignore the
 mark: there, a template in the journal's database still shows as an entry on its Date.
 

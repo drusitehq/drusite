@@ -181,7 +181,7 @@ pub struct KeyWork {
     /// Everyone who keeps access, for a rotation.
     #[prost(message, repeated, tag = "6")]
     pub keep: Vec<AccountKeys>,
-    // Tag 7 is retired (1.2.1); don't reuse it.
+    // Tag 7 is retired (0.3.1); don't reuse it.
     /// Live agent tokens that may read this container (docs/security/e2ee.md §6.9): each one's
     /// certificate, signed by its person's account key, which names the token's encryption key.
     /// For a rotation, the new key goes to each of them too; otherwise these have no wrap of the
@@ -197,7 +197,7 @@ pub struct ShareKeys {
     pub workspace: Vec<u8>,
     #[prost(message, repeated, tag = "2")]
     pub keys: Vec<ContainerKey>,
-    // Tag 3 is retired (1.2.1); don't reuse it.
+    // Tag 3 is retired (0.3.1); don't reuse it.
     /// Keys wrapped to agent tokens' own keys (`user` is the token, 16 bytes).
     #[prost(message, repeated, tag = "4")]
     pub token_keys: Vec<ContainerKey>,

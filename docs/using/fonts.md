@@ -77,14 +77,14 @@ family goes, text that was shown in it goes back to *Default*.
 - Deleting your account deletes your fonts' records and your account's key with it, so the files
   left in storage can't be opened, as with a deleted workspace's files.
 
-## From 1.3.3
+## From 0.4.3
 
-Drusite 1.3.3 chose fonts for body text, headings and code. Since then:
+Drusite 0.4.3 chose fonts for body text, headings and code. Since then:
 
 - the body text's font is the font for **Pages**, now the whole page, headings included;
 - the headings' own font is gone: headings follow the page;
 - **Interface** starts at *Default*;
 - **Code** is as it was.
 
-An app of 1.3.3 signed in to a newer server keeps working: what it calls body text is the pages'
+An app of 0.4.3 signed in to a newer server keeps working: what it calls body text is the pages'
 font, and it leaves the interface's alone.

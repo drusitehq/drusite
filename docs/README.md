@@ -30,8 +30,8 @@ How these fit together is in [Architecture](reference/architecture.md).
 
 ## Versions
 
-These docs are for **Drusite 1.8**. The server and the apps share one version number. A 1.x app
-works with a 1.x server; when the two differ, update the server first
+These docs are for **Drusite 0.10**. The server and the apps share one version number. A 0.x app
+works with a 0.x server; when the two differ, update the server first
 ([Upgrading](self-hosting/upgrades.md)).
 
 Drusite is licensed under the [AGPL-3.0-or-later](https://github.com/drusitehq/drusite/blob/main/LICENSE).

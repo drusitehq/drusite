@@ -871,7 +871,7 @@ async fn type_and_push(mac: &Device, pool: &sqlx::PgPool, page: PageId, text: &s
     .await;
 }
 
-/// 1.2.0 could lose an encrypted document's base: a device reported a good snapshot as bad (it
+/// 0.3.0 could lose an encrypted document's base: a device reported a good snapshot as bad (it
 /// counted changes logged after the snapshot), and the server took the snapshot away though the
 /// log it replaced had already been deleted. Now the device checks only what the snapshot
 /// replaced, the server keeps a snapshot whose log is gone, and a document left without its base
@@ -964,7 +964,7 @@ async fn a_snapshot_whose_log_is_gone_stays_and_a_lost_base_heals() {
     .unwrap();
     assert_eq!(kept, (1, through));
 
-    // What 1.2.0 did instead: the snapshot is gone, the log starts after it, and the snapshot's
+    // What 0.3.0 did instead: the snapshot is gone, the log starts after it, and the snapshot's
     // maker is marked. No device could load the page from the server now.
     mac.disconnect();
     sqlx::query(
@@ -2487,7 +2487,7 @@ async fn the_server_makes_meeting_notes_sealed_to_the_account() {
             .unwrap();
     assert!(left.is_none());
 
-    // Since 1.6.4, a summary is asked for on its own: the device sends what it read from the
+    // Since 0.7.4, a summary is asked for on its own: the device sends what it read from the
     // page, and gets back a summary alone, sealed.
     let (status, v) = mac
         .api(
@@ -3717,7 +3717,7 @@ async fn an_agent_token_uses_every_kind_of_tool_in_an_encrypted_workspace() {
     mac.disconnect();
 }
 
-// ---- Earlier keys on devices approved after a rotation (1.6.2) ---------------------------------
+// ---- Earlier keys on devices approved after a rotation (0.7.2) ---------------------------------
 
 impl Device {
     /// This device's ID (its sign-in grant).
@@ -3755,7 +3755,7 @@ impl Device {
 }
 
 /// Removes `gone` from `from`'s keys: new account keys for every other device, then `gone` is
-/// signed out. `as_before` leaves out the earlier keys, as a rotation before 1.6.2 did.
+/// signed out. `as_before` leaves out the earlier keys, as a rotation before 0.7.2 did.
 async fn remove(from: &Device, gone: &str, as_before: bool) {
     let keys = from.keys().await.to_string();
     let mut rotation = from.body(Command::E2eeRotate {
@@ -3795,9 +3795,9 @@ async fn upload_earlier(device: &Device) -> bool {
     true
 }
 
-/// The production case of 1.6.2: a device approved after the account's keys were rotated (v1 to
+/// The production case of 0.7.2: a device approved after the account's keys were rotated (v1 to
 /// v3) holds only v3. The old phone (signed out, never removed) and the agent token were certified
-/// at v1 only, so before 1.6.2 the new device never trusted them: their entries were dropped, and
+/// at v1 only, so before 0.7.2 the new device never trusted them: their entries were dropped, and
 /// every later change that built on them waited forever. Now it trusts v1 once a device that
 /// holds it shares the earlier keys, and what it held back opens by itself.
 #[tokio::test(flavor = "multi_thread")]
@@ -3874,7 +3874,7 @@ async fn a_device_approved_after_rotations_reads_what_older_certificates_signed(
     )
     .await;
 
-    // Two removals rotate the keys to v3, as 1.6.1 did: without the earlier keys.
+    // Two removals rotate the keys to v3, as 0.7.1 did: without the earlier keys.
     for name in ["Laptop", "Other laptop"] {
         let extra = Device::new(&server, sam, name).await;
         approve(&mac, &extra).await;
@@ -3915,7 +3915,7 @@ async fn a_device_approved_after_rotations_reads_what_older_certificates_signed(
     assert!(!early.contains("phone-8b20"), "{early}");
     assert!(!early.contains("after-5e91"), "{early}");
 
-    // The Mac (1.6.2) shares the earlier keys; the phone takes them, and catches up by itself:
+    // The Mac (0.7.2) shares the earlier keys; the phone takes them, and catches up by itself:
     // no reinstall, no new approval.
     assert!(upload_earlier(&mac).await);
     assert!(!upload_earlier(&mac).await, "nothing more to give");
@@ -4014,7 +4014,7 @@ async fn earlier_keys_never_cross_a_reset() {
 
 /// Approving from a device that hasn't caught up with a rotation (the tablet, still at v1 while
 /// the account is at v2): it doesn't take the request up, so another device can; once it
-/// catches up it approves. Before 1.6.2 it took the request, then the server refused its v1
+/// catches up it approves. Before 0.7.2 it took the request, then the server refused its v1
 /// certificate (`bad_certificate`).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_device_behind_a_rotation_doesnt_take_up_an_approval() {
@@ -4116,7 +4116,7 @@ async fn a_phone_signed_out_and_in_again_is_approved() {
     phone.disconnect();
 }
 
-/// A request stays in every approving device's list (1.7.0): the Mac and the tablet both see the
+/// A request stays in every approving device's list (0.8.0): the Mac and the tablet both see the
 /// phone's, with its platform, while the Mac checks it the tablet sees who is, and either can hand
 /// it back. Before the phone revealed its nonce it just waits again; after, it ends as `restart`
 /// (that nonce is out), and the phone asks again. Cancelling and rejecting say which it was, and
@@ -4185,7 +4185,7 @@ async fn a_request_stays_listed_on_every_approving_device_until_it_ends() {
         .await;
     assert_eq!(list[0]["state"], "answered");
     assert_eq!(list[0]["approverName"], "Mac");
-    // The list as apps before 1.7.0 ask for it: only what waits for this device.
+    // The list as apps before 0.8.0 ask for it: only what waits for this device.
     let old = tablet.ok("GET", "api/v1/account/approvals", None).await;
     assert_eq!(old, json!([]));
     tablet

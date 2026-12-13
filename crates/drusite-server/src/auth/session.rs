@@ -31,7 +31,7 @@ pub enum Method {
     MagicLink,
     Oidc,
     Recovery,
-    /// Retired in 1.2.1; kept so records made before still read.
+    /// Retired in 0.3.1; kept so records made before still read.
     Enrollment,
 }
 

@@ -8,11 +8,11 @@
 //! recording again replaces only its own lines. [`fill_summary`] replaces the Summary tab, when
 //! the person asks for a summary. The Notes tab, which is the person's own, is never touched. A
 //! tab that was deleted comes back at the end. ([`fill`], both at once, is how meetings were
-//! made before 1.6.4.)
+//! made before 0.7.4.)
 //!
 //! [`columns`] are the meetings database's properties, and the functions after it write a
 //! meeting's row: its status and progress, duration, attendees and event. [`upgrade`] turns a
-//! meetings database made before 1.6.4 (all text) into these types.
+//! meetings database made before 0.7.4 (all text) into these types.
 
 use drusite_model::{Block, BlockKind, HeadingLevel, Marks, MeetingPart, Span};
 
@@ -580,7 +580,7 @@ fn wanted(id: &str) -> Option<PropertyDef> {
     columns().into_iter().find(|c| c.id == id)
 }
 
-/// Turns a meetings database made before 1.6.4, whose Attendees, Duration, Status and Event are
+/// Turns a meetings database made before 0.7.4, whose Attendees, Duration, Status and Event are
 /// text, into their types, each row's value read over: names and addresses become people, `42
 /// min` a number of seconds, the status's words its choice (and the page's progress), and the
 /// event's `Title · https://…` its link. Properties renamed or added by the person stay as they
@@ -648,7 +648,7 @@ pub fn upgrade(w: &mut Workspace, db: PageId) -> Result<bool> {
     Ok(changed)
 }
 
-/// The meetings database a row is in, upgraded first if it's from before 1.6.4.
+/// The meetings database a row is in, upgraded first if it's from before 0.7.4.
 fn database(w: &mut Workspace, page: PageId) -> Result<Option<PageId>> {
     let Some(db) = w.database_of(page) else {
         return Ok(None);

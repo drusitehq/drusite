@@ -1945,7 +1945,7 @@ async fn a_recording_becomes_a_meeting_page() {
     };
     assert_eq!(features, ["transcription", "summary"]);
 
-    // Since 1.6.4: transcribing alone (no summary model), then a summary when asked for.
+    // Since 0.7.4: transcribing alone (no summary model), then a summary when asked for.
     let wait = |job: &'static str| {
         let device = &device;
         let server = &server;

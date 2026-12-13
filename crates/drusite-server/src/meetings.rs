@@ -9,7 +9,7 @@
 //!
 //! - `POST /api/v1/workspaces/{ws}/meetings/{page}/transcribe`
 //!   `{blob, name, mime, transcription, summaries?, language}`: transcribes a recording (again),
-//!   its transcript going under it in the Transcript tab. With `summaries` (apps before 1.6.4),
+//!   its transcript going under it in the Transcript tab. With `summaries` (apps before 0.7.4),
 //!   it's summarised after.
 //! - `POST /api/v1/workspaces/{ws}/meetings/{page}/summarize` `{summaries}`: writes the Summary
 //!   tab from the meeting's transcript and notes, when the person asks.
@@ -58,7 +58,7 @@ struct Start {
     name: String,
     mime: String,
     transcription: String,
-    /// Apps before 1.6.4: summarise after transcribing.
+    /// Apps before 0.7.4: summarise after transcribing.
     #[serde(default)]
     summaries: Option<String>,
     #[serde(default)]
@@ -713,7 +713,7 @@ struct Job {
     language: Option<String>,
     /// `transcribe` or `summarize`.
     kind: String,
-    /// A transcribe job that summarises after (apps before 1.6.4).
+    /// A transcribe job that summarises after (apps before 0.7.4).
     then_summarize: bool,
     /// In an end-to-end encrypted workspace: what the device sent for it.
     sealed: Option<SealedJob>,
@@ -963,7 +963,7 @@ async fn resolved(
 }
 
 /// Runs one job to the end: a recording transcribed (and summarised after, for apps before
-/// 1.6.4), or a meeting summarised; written into the page.
+/// 0.7.4), or a meeting summarised; written into the page.
 async fn run(state: &AppState, job: &Job) -> Result<(), String> {
     if job.kind == "summarize" {
         return run_summary(state, job, None, None).await;
@@ -1065,7 +1065,7 @@ async fn run(state: &AppState, job: &Job) -> Result<(), String> {
         footer: Some(format!("Transcribed by {}", transcriber.name)),
         message: silent.then(|| NOTHING_HEARD.to_owned()),
     };
-    // A sealed job for an app before 1.6.4 has one result, transcript and summary together.
+    // A sealed job for an app before 0.7.4 has one result, transcript and summary together.
     let together = job.sealed.is_some() && job.then_summarize && !silent;
     if !together {
         deliver_transcript(state, job, &transcript, transcribed.seconds)
@@ -1178,7 +1178,7 @@ async fn deliver_summary(
         return write_summary(state, job, summary, footer).await;
     }
     if let Some((t, seconds)) = with {
-        // Both at once, as apps before 1.6.4 read it.
+        // Both at once, as apps before 0.7.4 read it.
         let notes = SealedNotes {
             transcript: t
                 .lines

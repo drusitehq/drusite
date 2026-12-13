@@ -244,7 +244,7 @@ its own. Deleting a mention or a line leaves the page.
   line was.
 - **Moving** a page (drag it in the sidebar) leaves lines linking to it where they are; they still
   open it.
-- Versions 1.4.0 to 1.4.2 added a line to a page for each subpage. Those lines stay, as ordinary
+- Versions 0.5.0 to 0.5.2 added a line to a page for each subpage. Those lines stay, as ordinary
   links you can delete. A device still on one of those versions keeps adding them when it opens a
   page, until it's updated.
 

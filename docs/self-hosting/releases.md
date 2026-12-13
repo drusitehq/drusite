@@ -7,19 +7,19 @@ the same version.
 ## Stable releases and pre-releases
 
 - A **release** is what Check for Updates offers everyone. Its image is tagged with its version
-  and moves `1.8`, `1` and `latest` to it.
-- A **pre-release** (an alpha, beta or release candidate, such as `1.9.0-beta.1`) is offered only
+  and moves `0.10`, `0` and `latest` to it.
+- A **pre-release** (an alpha, beta or release candidate, such as `0.11.0-beta.1`) is offered only
   to people who turn on **Get pre-releases** in Settings → About. Its image gets only its own tag,
-  so `1` and `latest` never move to a pre-release.
+  so `0` and `latest` never move to a pre-release.
 
 | To run | Use the tag |
 |---|---|
-| Every 1.x release as you restart or pull | `1` |
-| Every patch of 1.8 | `1.8` |
-| Exactly one version, upgraded when you choose | `1.8.3` (or pin a digest) |
-| A pre-release | its own version, such as `1.9.0-beta.1` |
+| Every 0.x release as you restart or pull | `0` |
+| Every patch of 0.10 | `0.10` |
+| Exactly one version, upgraded when you choose | `0.10.0` (or pin a digest) |
+| A pre-release | its own version, such as `0.11.0-beta.1` |
 
-`latest` follows the newest release across major versions; prefer `1`.
+`latest` follows the newest release across major versions; prefer `0`.
 
 ## In the apps
 
@@ -61,7 +61,7 @@ cosign verify ghcr.io/drusitehq/drusite-server:1 \
 ```
 
 The same works for `ghcr.io/drusitehq/charts/drusite`. The repository was `pranavajk1/drusite` until
-1.3.1, so the signatures of those releases name it; the pattern accepts both. Their images and
+0.4.1, so the signatures of those releases name it; the pattern accepts both. Their images and
 charts are also still at `ghcr.io/pranavajk1`, unchanged, for installs that name it.
 
 ## How releases are made

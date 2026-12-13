@@ -279,7 +279,7 @@ async fn fonts_install_sync_and_go() {
     assert_eq!(status, 404);
 }
 
-/// An app of 1.3.3 knows body text, headings and code: it still reads and sets its choices, its
+/// An app of 0.4.3 knows body text, headings and code: it still reads and sets its choices, its
 /// body text is the page's font, and it leaves the interface's font alone.
 #[tokio::test]
 async fn an_app_of_1_3_3_still_chooses_fonts() {

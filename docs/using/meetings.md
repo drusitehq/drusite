@@ -72,8 +72,8 @@ Meetings are rows of a **Meetings** database, made the first time:
 - **Status**: Not started, Recording, Transcribing, Transcribed, Summarizing, Done, or Failed;
 - **Event** and **Video call**: links to the calendar event and its call.
 
-Meetings databases made before 1.6.4 had all of these as text; they change to these types the
-first time a 1.6.4 app opens one, values and all.
+Meetings databases made before 0.7.4 had all of these as text; they change to these types the
+first time a 0.7.4 app opens one, values and all.
 
 ## Where it runs
 

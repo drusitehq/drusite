@@ -34,7 +34,7 @@ pub enum WrapPurpose {
     RootToRecovery = 2,
     /// A container's key at an epoch, to a person's account key.
     ContainerToMember = 3,
-    // 4 was retired in 1.2.1 and is never reused.
+    // 4 was retired in 0.3.1 and is never reused.
     /// A result the server made for someone (a transcript, with the opt-in), to their account key.
     ResultToAccount = 5,
     /// A container's key at an epoch, to an agent token's own key, derived from its secret

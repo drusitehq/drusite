@@ -41,7 +41,7 @@ impl Core {
         Ok(page.id)
     }
 
-    /// Turns the meetings database's columns into their types, if it was made before 1.6.4.
+    /// Turns the meetings database's columns into their types, if it was made before 0.7.4.
     pub(crate) fn upgrade_meetings(&mut self, db: PageId) -> Result<(), ApiError> {
         if layout::upgrade(&mut self.workspace, db)? {
             self.save_workspace()?;
@@ -49,7 +49,7 @@ impl Core {
         Ok(())
     }
 
-    /// Whether `db` is the meetings database, made before 1.6.4 and not upgraded yet.
+    /// Whether `db` is the meetings database, made before 0.7.4 and not upgraded yet.
     pub(crate) fn old_meetings(&self, db: PageId) -> bool {
         self.settings().ok().and_then(|s| s.meetings_parent) == Some(db)
             && self
@@ -355,7 +355,7 @@ impl Core {
 
     /// Writes what the server made of a meeting in an encrypted workspace into its page, once
     /// this device has opened it (docs/phase11.md §6): a recording's transcript, a summary, or
-    /// (from servers before 1.6.4) both.
+    /// (from servers before 0.7.4) both.
     pub fn sealed_meeting_arrived(
         &mut self,
         page: PageId,
@@ -427,7 +427,7 @@ impl Core {
         Ok(())
     }
 
-    /// A meeting's transcript and summary at once, as servers before 1.6.4 made them.
+    /// A meeting's transcript and summary at once, as servers before 0.7.4 made them.
     pub fn finish_meeting(
         &mut self,
         page: PageId,

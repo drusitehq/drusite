@@ -5,7 +5,7 @@
 //! is shown to agree. Then the stored bytes are opened, so what 1.0 wrote stays readable.
 //!
 //! To change a format on purpose, bump its format or suite byte, never the old vectors. While a
-//! format is still being written (before 1.0.0), `UPDATE_VECTORS=1 cargo test -p drusite-e2ee
+//! format is still being written (before 0.1.0), `UPDATE_VECTORS=1 cargo test -p drusite-e2ee
 //! --test vectors` rewrites the file.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -286,7 +286,7 @@ fn generate(w: &World) -> BTreeMap<String, String> {
         &seal_summary(&w.container2, &WORKSPACE, 2, &DOC, SUMMARY, r).unwrap(),
     );
 
-    // An account's earlier versions' keys, sealed by the current root key (1.6.2). Drawn after
+    // An account's earlier versions' keys, sealed by the current root key (0.7.2). Drawn after
     // everything above, so those vectors stay as they were.
     let next = AccountKeys::generate(&mut Deterministic::new("next account")).unwrap();
     put(

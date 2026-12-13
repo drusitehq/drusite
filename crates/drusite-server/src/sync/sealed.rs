@@ -416,7 +416,7 @@ type BaseRow = (bool, i64, Option<i64>, Option<i64>, bool);
 
 /// Whether the server lacks an encrypted document's base: its log doesn't start at 1 and no
 /// snapshot covers what's missing before it. (A snapshot taken away while the log it replaced
-/// was already gone, as 1.2.0 could, leaves a document like this.) If so, and no device is
+/// was already gone, as 0.3.0 could, leaves a document like this.) If so, and no device is
 /// compacting it already, it asks for a snapshot: `true` says to tell the subscribing device
 /// to compact, and lifts any `bad_compactor` mark, which was what took the base away.
 pub async fn ask_for_missing_base(conn: &mut PgConnection, doc: Uuid) -> Result<bool, DocError> {
