@@ -1,0 +1,554 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// A database view's controls: the filter (a rule per property, with the value its type takes),
+// the sorts, the pills that say what's set, and the view's menu. Each test seeds a database
+// through the core, then works the controls as a person would and checks the rows the view shows.
+
+import { type Page, expect, test } from "@playwright/test";
+
+import { openApp } from "./helpers";
+
+/** Saturday 12 December 2026, noon: "today" for every relative date here. */
+const NOW = new Date(2026, 11, 12, 12);
+
+const ADA = { id: "ada@example.org", name: "Ada Lovelace", email: "ada@example.org" };
+const GRACE = { id: "grace@example.org", name: "Grace Hopper", email: "grace@example.org" };
+
+/** A "Projects" database with a property of each kind a filter treats differently, and six rows. */
+async function projects(page: Page) {
+  await page.clock.setFixedTime(NOW);
+  await openApp(page);
+  await page.evaluate(
+    async ({ ADA, GRACE }) => {
+      const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+      const h = (c: unknown) => core.handle(c as never) as Promise<never>;
+      await h({ type: "createDatabase", parent: null, title: "Projects", inline: false, template: "empty" });
+      const pages = ((await h({ type: "listPages" })) as { pages: { id: string; kind: string; title: string }[] }).pages;
+      const db = pages.find((p) => p.kind === "database" && p.title === "Projects")!.id;
+      const opt = (id: string, name: string, color: string, group: string | null, position: number) => ({ id, name, color, group, position });
+      const props = [
+        { id: "status", name: "Status", kind: { type: "status" }, options: [opt("todo", "Not started", "default", "toDo", 1), opt("doing", "In progress", "blue", "inProgress", 2), opt("done", "Done", "green", "complete", 3)] },
+        { id: "tags", name: "Tags", kind: { type: "multiSelect" }, options: [opt("design", "Design", "pink", null, 1), opt("eng", "Engineering", "blue", null, 2)] },
+        { id: "owner", name: "Owner", kind: { type: "people" }, options: [] },
+        { id: "due", name: "Due", kind: { type: "date" }, options: [] },
+        { id: "estimate", name: "Estimate", kind: { type: "number", format: "number" }, options: [] },
+        { id: "shipped", name: "Shipped", kind: { type: "checkbox" }, options: [] },
+        { id: "notes", name: "Notes", kind: { type: "text" }, options: [] },
+      ];
+      let position = 1;
+      for (const p of props) await h({ type: "putProperty", database: db, property: { ...p, position: position++, description: null }, twinName: null });
+      const rows: [string, string | null, string[], unknown[], unknown, number | null, boolean, string][] = [
+        ["Website redesign", "doing", ["design", "eng"], [ADA], { start: "2026-12-12", end: null }, 8, false, "Homepage first"],
+        ["Mobile onboarding", "todo", ["design"], [GRACE], { start: "2026-12-15", end: "2026-12-18" }, 5, false, ""],
+        ["Search relevance", "doing", ["eng"], [ADA, GRACE], { start: "2026-12-10", end: null }, 13, false, "Waiting on review"],
+        ["Quarterly report", "done", [], [GRACE], { start: "2026-11-20", end: null }, 2, true, ""],
+        ["Billing migration", "todo", ["eng"], [], { start: "2027-01-20", end: null }, 21, false, ""],
+        ["Brand refresh", null, [], [], null, null, false, ""],
+      ];
+      for (const [title, status, tags, owner, due, estimate, shipped, notes] of rows) {
+        const values: unknown[] = [];
+        if (status) values.push({ property: "status", value: { type: "status", value: status } });
+        if (tags.length) values.push({ property: "tags", value: { type: "multiSelect", value: tags } });
+        if (owner.length) values.push({ property: "owner", value: { type: "people", value: owner } });
+        if (due) values.push({ property: "due", value: { type: "date", value: due } });
+        if (estimate !== null) values.push({ property: "estimate", value: { type: "number", value: estimate } });
+        if (shipped) values.push({ property: "shipped", value: { type: "checkbox", value: true } });
+        if (notes) values.push({ property: "notes", value: { type: "text", value: notes } });
+        await h({ type: "createRow", database: db, title, values, after: null });
+      }
+      const schema = ((await h({ type: "database", database: db })) as { schema: { views: Record<string, unknown>[] } }).schema;
+      const shown = ["title", "status", "tags", "owner", "due", "estimate", "shipped", "notes"].map((id) => ({ id, width: null }));
+      await h({ type: "putView", database: db, view: { ...schema.views[0], name: "All", properties: shown } });
+    },
+    { ADA, GRACE },
+  );
+  // On a phone the pages are in a drawer.
+  const drawer = page.locator(".topbar-menu");
+  if ((await drawer.isVisible()) && (await drawer.getAttribute("aria-expanded")) !== "true") await drawer.click();
+  await page.locator(".tree-row .tree-title", { hasText: /^Projects$/ }).click();
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveCount(6);
+}
+
+/** The titles of the rows the table shows, in order. */
+const titles = (page: Page) => page.locator(".db-table tbody tr .row-title").allTextContents();
+const database = (page: Page) => page.locator(".database");
+const toolbar = (page: Page, name: "Filter" | "Sort" | "View settings") => database(page).locator(".db-tools").getByRole("button", { name, exact: true });
+const pills = (page: Page) => page.locator(".db-rules .rule-pill");
+
+/** Starts a rule on `property` from the Filter button (or "+ Filter" once there are rules). */
+async function addRule(page: Page, property: string) {
+  const more = page.locator(".db-rules").getByRole("button", { name: "Add a filter" });
+  if (await more.count()) await more.click();
+  else await toolbar(page, "Filter").click();
+  await page.getByRole("dialog", { name: "Filter by" }).getByRole("option", { name: property, exact: true }).click();
+}
+
+/** Picks `option` in the select named `label` of the popover that's open. */
+async function choose(page: Page, label: string, option: string | RegExp) {
+  await page.getByRole("dialog", { name: "Filter" }).getByRole("button", { name: label, exact: true }).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+}
+
+/** The view's filter, as the core holds it. */
+const storedFilter = (page: Page) =>
+  page.evaluate(async () => {
+    const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+    const pages = (await core.handle({ type: "listPages" })) as { type: string; pages: { id: string; kind: string; title: string }[] };
+    const db = pages.pages.find((p) => p.kind === "database" && p.title === "Projects")!.id;
+    const r = (await core.handle({ type: "database", database: db } as never)) as never as { schema: { views: { filter: unknown }[] } };
+    return r.schema.views[0]!.filter;
+  });
+
+test("a new rule asks for its property first, and filters nothing until it has a value", async ({ page }) => {
+  await projects(page);
+  await addRule(page, "Status");
+  // The rule is there, waiting: every row still shows, and nothing says rows are hidden.
+  await expect(pills(page)).toHaveText(["Status"]);
+  await expect(page.locator(".db-foot")).toHaveCount(0);
+  expect(await titles(page)).toHaveLength(6);
+  // Its value is a status, with the statuses' colours and the three groups.
+  const rule = page.getByRole("dialog", { name: "Filter" });
+  await rule.getByRole("button", { name: "Status", exact: true }).click();
+  const list = page.getByRole("listbox", { name: "Status" });
+  await expect(list.getByRole("option")).toHaveText(["To-do", "In progress", "Complete", "Not started", "In progress", "Done"]);
+  await expect(list.locator(".swatch.tag-green")).toHaveCount(1);
+  await list.getByRole("option", { name: "Done" }).click();
+  await expect(pills(page)).toHaveText(["Status: Done"]);
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Quarterly report"]);
+  await expect(page.locator(".db-foot")).toContainText("1 of 6 shown");
+  // "Is not", from the same card.
+  await choose(page, "Condition", "Is not");
+  await expect(pills(page)).toHaveText(["Status: Is not Done"]);
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveCount(5);
+  // A whole group of statuses.
+  await choose(page, "Condition", /^Is$/);
+  await choose(page, "Status", "To-do");
+  // (A row made without a status starts as the first one, as in Notion: "Brand refresh".)
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Mobile onboarding", "Billing migration", "Brand refresh"]);
+});
+
+test("a person is filtered by who they are, picked from a list", async ({ page }) => {
+  await projects(page);
+  await addRule(page, "Owner");
+  const rule = page.getByRole("dialog", { name: "Filter" });
+  // No field to type a name into: the people the database's rows name.
+  await expect(rule.getByRole("textbox")).toHaveCount(0);
+  await rule.getByRole("button", { name: "Owner", exact: true }).click();
+  await page.getByRole("option", { name: /Ada Lovelace/ }).click();
+  await expect(pills(page)).toHaveText(["Owner: Ada Lovelace"]);
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Website redesign", "Search relevance"]);
+  expect(await storedFilter(page)).toEqual({ type: "and", filters: [{ type: "condition", property: "owner", op: "contains", value: { type: "id", value: "ada@example.org" } }] });
+  await choose(page, "Condition", "Does not contain");
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveCount(4);
+  await choose(page, "Condition", "Is empty");
+  await expect(pills(page)).toHaveText(["Owner: Is empty"]);
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Billing migration", "Brand refresh"]);
+});
+
+test("a date is filtered by a day picked from a month, a day counted from today, or a range", async ({ page }) => {
+  await projects(page);
+  await addRule(page, "Due");
+  const rule = page.getByRole("dialog", { name: "Filter" });
+  // The app's own month, not the browser's date field.
+  await expect(rule.locator('input[type="date"]')).toHaveCount(0);
+  await rule.getByRole("button", { name: "Day", exact: true }).click();
+  const day = page.getByRole("dialog", { name: "Day" });
+  await expect(day.getByRole("grid", { name: "December 2026" })).toBeVisible();
+  await day.getByRole("radio", { name: "Today" }).click();
+  await expect(pills(page)).toHaveText(["Due: Today"]);
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Website redesign"]);
+  // A day of the month: a range that covers it counts.
+  await rule.getByRole("button", { name: "Day", exact: true }).click();
+  await page.getByRole("dialog", { name: "Day" }).getByRole("gridcell", { name: /December 16, 2026/ }).click();
+  await expect(pills(page)).toHaveText(["Due: Dec 16, 2026"]);
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Mobile onboarding"]);
+  // Before today.
+  await choose(page, "Condition", "Is before");
+  await rule.getByRole("button", { name: "Day", exact: true }).click();
+  await page.getByRole("dialog", { name: "Day" }).getByRole("radio", { name: "Today" }).click();
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Search relevance", "Quarterly report"]);
+  // Between two days, both counted in.
+  await choose(page, "Condition", "Is between");
+  await expect(rule.getByRole("button", { name: "From", exact: true })).toHaveText("Today");
+  await rule.getByRole("button", { name: "To", exact: true }).click();
+  await page.getByRole("dialog", { name: "To" }).getByRole("gridcell", { name: /December 15, 2026/ }).click();
+  await expect(pills(page)).toHaveText(["Due: Today → Dec 15, 2026"]);
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Website redesign", "Mobile onboarding"]);
+  // Within a span of the calendar.
+  await choose(page, "Condition", "Is within");
+  await choose(page, "Span", "This month");
+  await expect(pills(page)).toHaveText(["Due: This month"]);
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Website redesign", "Mobile onboarding", "Search relevance"]);
+  await choose(page, "Condition", "Is empty");
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Brand refresh"]);
+});
+
+test("text and numbers are typed, and apply as the typing stops", async ({ page }) => {
+  await projects(page);
+  await addRule(page, "Name");
+  const rule = page.getByRole("dialog", { name: "Filter" });
+  await expect(rule.getByRole("textbox", { name: "Value" })).toBeFocused();
+  await page.keyboard.type("re");
+  // No Enter, no click away.
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Website redesign", "Search relevance", "Quarterly report", "Brand refresh"]);
+  await expect(pills(page)).toHaveText(["Name: re"]);
+  // Typed and left: what was typed still counts.
+  await page.keyboard.type("d");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Website redesign"]);
+  await pills(page).first().click();
+  await page.getByRole("dialog", { name: "Filter" }).getByRole("button", { name: "Remove filter" }).click();
+  await expect(pills(page)).toHaveCount(0);
+  // A number: nothing typed filters nothing, and it isn't read as 0.
+  await addRule(page, "Estimate");
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveCount(6);
+  await choose(page, "Condition", "≥");
+  await page.getByRole("dialog", { name: "Filter" }).getByRole("textbox", { name: "Value" }).fill("13");
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Search relevance", "Billing migration"]);
+  await expect(pills(page)).toHaveText(["Estimate: ≥ 13"]);
+});
+
+test("rules line up in one list, joined by And or Or", async ({ page }) => {
+  await projects(page);
+  await addRule(page, "Status");
+  await choose(page, "Status", "Done");
+  await page.keyboard.press("Escape");
+  await addRule(page, "Shipped");
+  await page.keyboard.press("Escape");
+  await expect(pills(page)).toHaveText(["Status: Done", "Shipped: Checked"]);
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Quarterly report"]);
+  // The whole list, from the bar's button.
+  await toolbar(page, "Filter").click();
+  const list = page.getByRole("dialog", { name: "Filter" });
+  await expect(list.locator(".rule-row")).toHaveCount(2);
+  await list.getByRole("button", { name: "Add a filter" }).click();
+  await page.getByRole("dialog", { name: "Filter by" }).getByRole("option", { name: "Tags", exact: true }).click();
+  await expect(list.locator(".rule-row")).toHaveCount(3);
+  await list.locator(".rule-row").nth(2).getByRole("button", { name: "Tags", exact: true }).click();
+  await page.getByRole("option", { name: "Design" }).click();
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveCount(0);
+  await expect(database(page).getByText("No rows match this view's filter.")).toBeVisible();
+  // Every field of every rule is the same height, and each column starts at the same place.
+  const boxes = await list.locator(".rule-row").evaluateAll((rows) =>
+    rows.map((row) => [...row.querySelectorAll<HTMLElement>(".select, .rule-input, .rule-join")].map((el) => ({ h: Math.round(el.getBoundingClientRect().height), x: Math.round(el.getBoundingClientRect().left) }))),
+  );
+  const fields = boxes.flatMap((row) => row.slice(1));
+  expect(new Set(fields.map((b) => b.h)).size).toBe(1);
+  for (const column of [1, 2, 3]) expect(new Set(boxes.map((row) => row[column]!.x)).size).toBe(1);
+  // "Or": any one of them will do.
+  await list.getByRole("button", { name: "How the rules combine" }).click();
+  await page.getByRole("option", { name: "Or" }).click();
+  await expect(list.locator(".rule-row").nth(2).locator(".rule-join")).toHaveText("Or");
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Website redesign", "Mobile onboarding", "Quarterly report"]);
+  expect(((await storedFilter(page)) as { type: string }).type).toBe("or");
+  // Rules joined by "or" are one thing: one pill.
+  await page.keyboard.press("Escape");
+  await expect(pills(page)).toHaveText(["3 rules"]);
+  // Delete filter takes them all.
+  await pills(page).first().click();
+  await page.getByRole("dialog", { name: "Filter" }).getByRole("button", { name: "Delete filter" }).click();
+  await expect(page.locator(".db-rules")).toHaveCount(0);
+  expect(await storedFilter(page)).toBeNull();
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveCount(6);
+});
+
+test("a row made in a filtered view gets what the filter asks for", async ({ page }) => {
+  await projects(page);
+  await addRule(page, "Status");
+  await choose(page, "Status", "Done");
+  await page.keyboard.press("Escape");
+  await database(page).locator(".db-new").click();
+  await expect(page.getByLabel("Page title")).toBeFocused();
+  await page.keyboard.type("Year in review");
+  await expect(page.locator(".row-props .chip", { hasText: "Done" })).toBeVisible();
+  await page.locator(".breadcrumb .crumb").first().click();
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveText(["Quarterly report", "Year in review"]);
+});
+
+test("sorts: one from the bar, more in the list, moved to say which decides", async ({ page }) => {
+  await projects(page);
+  await toolbar(page, "Sort").click();
+  await page.getByRole("dialog", { name: "Sort by" }).getByRole("option", { name: "Estimate", exact: true }).click();
+  await expect(pills(page)).toHaveText(["Estimate"]);
+  // Rows without a value come last.
+  expect(await titles(page)).toEqual(["Quarterly report", "Mobile onboarding", "Website redesign", "Search relevance", "Billing migration", "Brand refresh"]);
+  await pills(page).first().click();
+  const sort = page.getByRole("dialog", { name: "Sort" });
+  await sort.getByRole("button", { name: "Direction", exact: true }).click();
+  await page.getByRole("option", { name: "Descending" }).click();
+  await expect.poll(() => titles(page)).toEqual(["Billing migration", "Search relevance", "Website redesign", "Mobile onboarding", "Quarterly report", "Brand refresh"]);
+  // A second sort, then first: it decides, and the estimate breaks its ties.
+  await sort.getByRole("button", { name: "Add a sort" }).click();
+  const offered = page.getByRole("dialog", { name: "Sort by" });
+  // A property sorted by already isn't offered again.
+  await expect(offered.getByRole("option", { name: "Estimate", exact: true })).toHaveCount(0);
+  await offered.getByRole("option", { name: "Status", exact: true }).click();
+  await expect(sort.locator(".sort-row")).toHaveCount(2);
+  await sort.getByRole("button", { name: "Move Status up" }).click();
+  await expect(sort.locator(".sort-row").first()).toHaveAttribute("aria-label", "Sort by Status");
+  await expect.poll(() => titles(page)).toEqual(["Billing migration", "Mobile onboarding", "Brand refresh", "Search relevance", "Website redesign", "Quarterly report"]);
+  await page.keyboard.press("Escape");
+  await expect(pills(page)).toHaveText(["2 sorts"]);
+  await pills(page).first().click();
+  await page.getByRole("dialog", { name: "Sort" }).getByRole("button", { name: "Delete sort" }).click();
+  await expect(page.locator(".db-rules")).toHaveCount(0);
+  expect(await titles(page)).toEqual(["Website redesign", "Mobile onboarding", "Search relevance", "Quarterly report", "Billing migration", "Brand refresh"]);
+});
+
+test("the bar's buttons say what's open, close on a second press, and get the focus back", async ({ page }) => {
+  await projects(page);
+  for (const name of ["Filter", "Sort", "View settings"] as const) {
+    const button = toolbar(page, name);
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await button.click();
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await button.click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await button.click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(button).toBeFocused();
+  }
+});
+
+test("the view's menu: its name, its properties, its group, a copy, and its place", async ({ page }) => {
+  await projects(page);
+  await toolbar(page, "View settings").click();
+  const menu = page.getByRole("dialog", { name: "View settings" });
+  // Nothing is cut off at the menu's edge.
+  for (const row of await menu.locator(".view-menu-row").all()) {
+    const fits = await row.evaluate((el) => {
+      const menu = el.closest(".db-popover")!.getBoundingClientRect();
+      return [...el.querySelectorAll("*")].every((n) => n.getBoundingClientRect().right <= menu.right + 0.5 && n.scrollWidth <= n.clientWidth + 1);
+    });
+    expect(fits).toBe(true);
+  }
+  await expect(menu.locator(".view-menu-row")).toContainText(["Layout", "Properties", "Filter", "Sort", "Group"]);
+  // A name typed and left is the view's name.
+  await menu.getByRole("textbox", { name: "View name" }).fill("Everything");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tab", { name: "Everything" })).toHaveAttribute("aria-selected", "true");
+  // The open view's tab opens the same menu.
+  await page.getByRole("tab", { name: "Everything" }).click();
+  await menu.getByRole("button", { name: /^Properties/ }).click();
+  await menu.getByRole("button", { name: "Hide Notes" }).click();
+  await expect(page.locator(".db-table th", { hasText: "Notes" })).toHaveCount(0);
+  await expect(menu.getByRole("list", { name: "Hidden" }).getByText("Notes")).toBeVisible();
+  // The title can't be hidden, and the first property can't move up.
+  await expect(menu.getByRole("button", { name: "Hide Name" })).toBeDisabled();
+  await expect(menu.getByRole("button", { name: "Move Name up" })).toBeDisabled();
+  await menu.getByRole("button", { name: "Move Status down" }).click();
+  await expect(page.locator(".db-table th .th-name")).toHaveText(["Name", "Tags", "Status", "Owner", "Due", "Estimate", "Shipped"]);
+  await menu.getByRole("button", { name: "Show Notes" }).click();
+  await expect(page.locator(".db-table th", { hasText: "Notes" })).toBeVisible();
+  // Grouped by status: a group each, headed as a status is drawn.
+  await menu.getByRole("button", { name: "Back" }).click();
+  await menu.getByRole("button", { name: /^Group/ }).click();
+  await menu.getByRole("button", { name: "Group by", exact: true }).click();
+  await page.getByRole("option", { name: "Status" }).click();
+  await expect(page.locator(".db-group-head .status-chip")).toHaveText(["Not started", "In progress", "Done"]);
+  await expect(page.locator(".db-group-head .group-name.none")).toHaveText("No Status");
+  // A group hidden from the menu, and said under the view.
+  await menu.getByRole("switch", { name: "Show Done" }).click();
+  await expect(page.locator(".db-group-head .status-chip")).toHaveText(["Not started", "In progress"]);
+  await expect(page.locator(".db-foot")).toContainText("1 in hidden groups");
+  await menu.getByRole("switch", { name: "Show Done" }).click();
+  await expect(page.locator(".db-foot")).toHaveCount(0);
+  await menu.getByRole("button", { name: "Group by", exact: true }).click();
+  await page.getByRole("option", { name: "None" }).click();
+  await expect(page.locator(".db-group-head")).toHaveCount(0);
+  // A copy, with the same layout, after it; moved before it; then deleted.
+  await menu.getByRole("button", { name: "Back" }).click();
+  await menu.getByRole("button", { name: "Duplicate view" }).click();
+  await expect(page.getByRole("tab")).toHaveText(["Everything", "Everything copy"]);
+  await expect(page.getByRole("tab", { name: "Everything copy" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Everything copy" }).click();
+  await menu.getByRole("button", { name: "Move left" }).click();
+  await expect(page.getByRole("tab")).toHaveText(["Everything copy", "Everything"]);
+  await menu.getByRole("button", { name: "Delete view" }).click();
+  await menu.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByRole("tab")).toHaveText(["Everything"]);
+  await expect(page.getByRole("tab", { name: "Everything" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("a database is drawn in the interface's font, whatever the page's", async ({ page }) => {
+  await projects(page);
+  await page.evaluate(() => document.documentElement.style.setProperty("--font-page", "Georgia, serif"));
+  const fonts = await page.evaluate(() =>
+    [".db-tab", ".db-new", ".th-btn", ".db-table td .row-title", ".page-title"].map((s) => getComputedStyle(document.querySelector(s)!).fontFamily.includes("Georgia")),
+  );
+  expect(fonts).toEqual([false, false, false, false, true]);
+});
+
+test("on a touch phone the filter is a sheet, and a rule a card of fields a thumb can hit", async ({ browser, browserName }) => {
+  test.skip(browserName === "firefox", "Firefox has no touch phone to emulate");
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await projects(page);
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+  await addRule(page, "Status");
+  await choose(page, "Status", "Done");
+  await page.getByRole("dialog", { name: "Filter" }).getByRole("button", { name: "Done" }).click();
+  await expect(pills(page)).toHaveText(["Status: Done"]);
+  await toolbar(page, "Filter").click();
+  const sheet = page.getByRole("dialog", { name: "Filter" });
+  await expect(sheet).toBeVisible();
+  // Once it has slid up: across the screen, on its bottom edge.
+  await expect.poll(async () => Math.round((await sheet.boundingBox())!.y + (await sheet.boundingBox())!.height)).toBe(844);
+  const box = (await sheet.boundingBox())!;
+  expect(Math.round(box.x)).toBe(0);
+  expect(Math.round(box.width)).toBe(390);
+  // Headed by what it is, and Done.
+  await expect(sheet.locator(".sheet-heading-title")).toHaveText("Filter");
+  // Nothing wider than the sheet, and every field a thumb can hit.
+  const fields = await sheet.locator(".rule-row .select").evaluateAll((els) => els.map((el) => ({ right: el.getBoundingClientRect().right, height: el.getBoundingClientRect().height })));
+  expect(fields.length).toBeGreaterThan(0);
+  for (const f of fields) {
+    expect(f.right).toBeLessThanOrEqual(390);
+    // A touch screen's row: 40px.
+    expect(f.height).toBeGreaterThanOrEqual(40);
+  }
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(sheet).toHaveCount(0);
+});
+
+test("a row's handle opens its menu: a copy after it, and the trash with Undo", async ({ page }) => {
+  await projects(page);
+  const row = page.locator(".db-table tbody tr", { hasText: "Search relevance" });
+  await row.hover();
+  await row.getByRole("button", { name: "Row actions" }).click();
+  await page.getByRole("menu", { name: "Row actions" }).getByRole("menuitem", { name: "Duplicate" }).click();
+  // The copy comes right after it, with its values.
+  await expect.poll(() => titles(page)).toEqual(["Website redesign", "Mobile onboarding", "Search relevance", "Search relevance (copy)", "Quarterly report", "Billing migration", "Brand refresh"]);
+  const copy = page.locator(".db-table tbody tr", { hasText: "Search relevance (copy)" });
+  await expect(copy.locator(".status-chip")).toHaveText("In progress");
+  await expect(copy.locator("td").nth(5)).toHaveText("13");
+  // A right-click opens the same menu.
+  await copy.locator("td").nth(5).click({ button: "right" });
+  await page.getByRole("menu", { name: "Row actions" }).getByRole("menuitem", { name: "Delete" }).click();
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveCount(6);
+  // Undo puts it back, and opens it.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByLabel("Page title")).toHaveValue("Search relevance (copy)");
+  await page.locator(".breadcrumb .crumb").first().click();
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveCount(7);
+});
+
+test("a row is dragged by its handle to another place, where the view isn't sorted", async ({ page }) => {
+  await projects(page);
+  const row = page.locator(".db-table tbody tr", { hasText: "Billing migration" });
+  await row.hover();
+  const handle = (await row.getByRole("button", { name: "Row actions" }).boundingBox())!;
+  const target = (await page.locator(".db-table tbody tr", { hasText: "Mobile onboarding" }).boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 6; i++) await page.mouse.move(handle.x + handle.width / 2, handle.y + ((target.y + 4 - handle.y) * i) / 6);
+  // A line shows where it lands.
+  await expect(page.locator(".db-table tr.drop-before .row-title")).toHaveText("Mobile onboarding");
+  await page.mouse.up();
+  await expect.poll(() => titles(page)).toEqual(["Website redesign", "Billing migration", "Mobile onboarding", "Search relevance", "Quarterly report", "Brand refresh"]);
+  // No menu opened by the drag.
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  // Sorted, rows are where the sort puts them: the handle only opens the menu.
+  await toolbar(page, "Sort").click();
+  await page.getByRole("dialog", { name: "Sort by" }).getByRole("option", { name: "Name", exact: true }).click();
+  await expect.poll(() => titles(page)).toEqual(["Billing migration", "Brand refresh", "Mobile onboarding", "Quarterly report", "Search relevance", "Website redesign"]);
+  const first = page.locator(".db-table tbody tr").first();
+  await first.hover();
+  const h = (await first.getByRole("button", { name: "Row actions" }).boundingBox())!;
+  await page.mouse.move(h.x + 8, h.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(h.x + 8, h.y + 120, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => titles(page)).toEqual(["Billing migration", "Brand refresh", "Mobile onboarding", "Quarterly report", "Search relevance", "Website redesign"]);
+});
+
+test("a gallery's cards: their size, and their cover or none", async ({ page }) => {
+  await projects(page);
+  await page.getByRole("button", { name: "Add a view" }).click();
+  await page.getByRole("menuitem", { name: "Gallery" }).click();
+  await expect(page.locator(".gallery-card")).toHaveCount(6);
+  // No row has a cover: the cards are their text, not each under an empty strip.
+  await expect(page.locator(".gallery-cover").first()).toBeHidden();
+  const width = async () => Math.round((await page.locator(".gallery-card").first().boundingBox())!.width);
+  const medium = await width();
+  await toolbar(page, "View settings").click();
+  const menu = page.getByRole("dialog", { name: "View settings" });
+  await menu.getByRole("button", { name: "Card size", exact: true }).click();
+  await page.getByRole("option", { name: "Small" }).click();
+  await expect.poll(width).toBeLessThan(medium);
+  await menu.getByRole("button", { name: "Card size", exact: true }).click();
+  await page.getByRole("option", { name: "Large" }).click();
+  await expect.poll(width).toBeGreaterThan(medium);
+  // The cover: the row's page cover, a files property's first picture, or none.
+  await menu.getByRole("button", { name: "Card cover", exact: true }).click();
+  await expect(page.getByRole("option")).toHaveText(["None", "Page cover"]);
+  await page.getByRole("option", { name: "None" }).click();
+  const stored = await page.evaluate(async () => {
+    const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+    const pages = (await core.handle({ type: "listPages" })) as { type: string; pages: { id: string; kind: string; title: string }[] };
+    const db = pages.pages.find((p) => p.kind === "database" && p.title === "Projects")!.id;
+    const r = (await core.handle({ type: "database", database: db } as never)) as never as { schema: { views: { layout: string; cardSize?: string; hideCover?: boolean }[] } };
+    const v = r.schema.views.find((x) => x.layout === "gallery")!;
+    return { cardSize: v.cardSize, hideCover: v.hideCover };
+  });
+  expect(stored).toEqual({ cardSize: "large", hideCover: true });
+});
+
+test("groups fold away: a board's column to a strip that still takes a card, a table's to its head", async ({ page }) => {
+  await projects(page);
+  await page.getByRole("button", { name: "Add a view" }).click();
+  await page.getByRole("menuitem", { name: "Board" }).click();
+  const col = (name: string) => page.locator(".board-col", { has: page.locator(".board-col-head", { hasText: name }) });
+  await expect(col("Done").locator(".card")).toHaveCount(1);
+  await col("Done").getByRole("button", { name: "Collapse Done" }).click();
+  // A strip: no cards, its name and count still there.
+  await expect(col("Done").locator(".card")).toHaveCount(0);
+  await expect(col("Done").locator(".board-count")).toHaveText("1");
+  expect(Math.round((await col("Done").boundingBox())!.width)).toBeLessThan(60);
+  await expect(col("Done").getByRole("button", { name: "Expand Done" })).toHaveAttribute("aria-expanded", "false");
+  // A card dropped on the strip goes into the group.
+  const card = page.locator(".card", { hasText: "Mobile onboarding" });
+  const a = (await card.boundingBox())!;
+  const b = (await col("Done").boundingBox())!;
+  await page.mouse.move(a.x + 20, a.y + 10);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(a.x + 20 + ((b.x + b.width / 2 - a.x - 20) * i) / 8, a.y + 10 + ((b.y + 80 - a.y - 10) * i) / 8);
+  await page.mouse.up();
+  await expect(col("Done").locator(".board-count")).toHaveText("2");
+  // The view keeps it, so it's folded on every device and on another visit.
+  const kept = await page.evaluate(async () => {
+    const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+    const pages = (await core.handle({ type: "listPages" })) as { pages: { id: string; kind: string; title: string }[] };
+    const db = pages.pages.find((p) => p.kind === "database" && p.title === "Projects")!.id;
+    const r = (await core.handle({ type: "database", database: db } as never)) as never as { schema: { views: { layout: string; group: { collapsed?: string[] } | null }[] } };
+    return r.schema.views.find((v) => v.layout === "board")!.group?.collapsed;
+  });
+  expect(kept).toEqual(["done"]);
+  await page.getByRole("tab", { name: "All" }).click();
+  await page.getByRole("tab", { name: "Board" }).click();
+  await expect(col("Done").locator(".card")).toHaveCount(0);
+  await col("Done").getByRole("button", { name: "Expand Done" }).click();
+  await expect(col("Done").locator(".card")).toHaveCount(2);
+  // The + in a column's head adds a card to it.
+  await col("In progress").hover();
+  await col("In progress").getByRole("button", { name: "New in In progress" }).click();
+  await expect(page.getByLabel("Page title")).toBeFocused();
+  await page.locator(".breadcrumb .crumb").first().click();
+  await expect(col("In progress").locator(".card")).toHaveCount(3);
+
+  // A grouped table: a group folds to its head.
+  await page.getByRole("tab", { name: "All" }).click();
+  await toolbar(page, "View settings").click();
+  const menu = page.getByRole("dialog", { name: "View settings" });
+  await menu.getByRole("button", { name: /^Group/ }).click();
+  await menu.getByRole("button", { name: "Group by", exact: true }).click();
+  await page.getByRole("option", { name: "Status" }).click();
+  await page.keyboard.press("Escape");
+  // Six rows, and the one made on the board.
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveCount(7);
+  await page.getByRole("button", { name: "Collapse In progress" }).click();
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveCount(4);
+  await expect(page.locator(".db-group-head", { hasText: "In progress" }).locator(".board-count")).toHaveText("3");
+});

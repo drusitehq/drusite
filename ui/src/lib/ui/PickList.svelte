@@ -12,7 +12,7 @@
   import { t } from "../i18n/i18n";
   import type { IconName } from "../icons/icons";
   import Icon from "./Icon.svelte";
-  import { dismissable, placeBelow, portal, type Place } from "./floating";
+  import { cutMidRow, dismissable, isPhone, placeBelow, portal, type Place } from "./floating";
 
   let {
     anchor,
@@ -37,7 +37,7 @@
   const uid = `pick-${Math.random().toString(36).slice(2, 9)}`;
   // svelte-ignore state_referenced_locally
   const from = anchor;
-  const phone = window.matchMedia?.("(max-width: 700px)").matches ?? false;
+  const phone = isPhone();
   // A phone's keyboard would cover the list: there the list has the focus, not the box.
   const touch = phone || (window.matchMedia?.("(pointer: coarse)").matches ?? false);
 
@@ -46,7 +46,7 @@
   let search = $state<HTMLInputElement | null>(null);
   let query = $state("");
   let active = $state(0);
-  let place = $state<Place>({ top: 0, left: 0 });
+  let place = $state<Place & { maxHeight?: number }>({ top: 0, left: 0 });
 
   const searchable = $derived(groups.reduce((n, g) => n + g.options.length, 0) > 8);
   const shown = $derived.by(() => {
@@ -63,8 +63,14 @@
     active = Math.max(0, indexOf(value));
     void tick().then(() => {
       if (!open || !box) return;
-      // Its laid-out size, not its box on screen, which is smaller while it scales in.
-      if (!phone) place = placeBelow(from.getBoundingClientRect(), { width: box.offsetWidth, height: box.offsetHeight });
+      // Its laid-out size, not its box on screen, which is smaller while it scales in. It never
+      // covers what opened it ("Add a sort"): with too little room it's shorter, and scrolls.
+      if (!phone) {
+        const at = placeBelow(from.getBoundingClientRect(), { width: box.offsetWidth, height: box.offsetHeight }, false, { from, fit: true });
+        // Cut short, it ends halfway down a row, so it reads as more to scroll to.
+        if (at.maxHeight !== undefined && list) at.maxHeight = cutMidRow(box, list, at.maxHeight);
+        place = at;
+      }
       (touch ? list : (search ?? list))?.focus({ preventScroll: true });
       list?.querySelector(".active")?.scrollIntoView({ block: "nearest" });
     });
@@ -128,8 +134,12 @@
     tabindex="-1"
     style:top={phone ? null : `${place.top}px`}
     style:left={phone ? null : `${place.left}px`}
+    style:max-height={!phone && place.maxHeight ? `${place.maxHeight}px` : undefined}
     onkeydown={key}
   >
+    <!-- On a phone, a sheet over a sheet: headed by what it picks ("Sort by"), as every sheet is.
+         (The dialog's name says it already.) -->
+    {#if phone}<div class="select-sheet-head" aria-hidden="true">{label}</div>{/if}
     {#if searchable}
       <div class="pick-search">
         <Icon name="search" size={14} />
@@ -170,7 +180,9 @@
               role="option"
               aria-selected={o.value === value}
               tabindex="-1"
-              onpointerenter={() => (active = i)}
+              onpointermove={(e) => {
+                if (e.pointerType !== "touch") active = i;
+              }}
               onclick={() => pick(i)}
               onkeydown={() => {}}
             >

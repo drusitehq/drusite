@@ -8,6 +8,7 @@ import { runQuery } from "../journal/query";
 import { dayTitle } from "../journal/dates";
 import { MemoryAi } from "./memory-ai";
 import { MemDatabases, meetingStatusOf } from "./memory-db";
+import { formulaType } from "./memory-formula";
 import type { Transport } from "./client";
 import type {
   Shape,
@@ -176,6 +177,12 @@ export class MemoryCore {
     allRows: (db) => this.page(db).children,
     // As the core: the journal database's views leave its templates out.
     inViews: (row) => !(this.isTemplate(row) && this.page(row).parent === this.settings.journalParent),
+    // As the core's `me`: the account's email, named by what comes before its @.
+    me: () => {
+      const email = this.account.email;
+      return email ? { id: email, name: email.split("@")[0] ?? email, email } : null;
+    },
+    weekStart: () => this.settings.weekStart,
   });
 
   readonly transport: Transport = {
@@ -1084,8 +1091,12 @@ export class MemoryCore {
         if (p.parent !== null) this.page(p.parent).children = this.page(p.parent).children.filter((c) => c !== p.id);
         p.parent = command.parent;
         if (command.parent !== null) {
+          // The index counts the pages shown (as the Rust core does): it goes right after the
+          // shown page before it, or first, so pages in the trash don't shift it.
           const kids = this.page(command.parent).children;
-          kids.splice(Math.min(command.index, kids.length), 0, p.id);
+          const shown = kids.filter((c) => this.page(c).trashedAt === undefined);
+          const before = shown[Math.min(command.index, shown.length) - 1];
+          kids.splice(before === undefined ? 0 : kids.indexOf(before) + 1, 0, p.id);
         } else {
           const roots = siblings(null).filter((r) => r !== p.id);
           const others = this.pages.filter((x) => x.id !== p.id);
@@ -1584,12 +1595,12 @@ export class MemoryCore {
       case "queryView":
         // As the core: rows with no unique ID yet get theirs as the database is shown.
         if (this.dbs.isDatabase(command.database) && this.dbs.numberAllRows(command.database) > 0) this.workspaceChanged();
-        return { type: "view", result: this.dbs.query(command.database, command.view) };
+        return { type: "view", result: this.dbs.query(command.database, command.view, command.clock) };
       case "rowCells": {
         const parent = this.page(command.row).parent;
         if (parent === null || !this.dbs.isDatabase(parent)) return { type: "rowCells", schema: null, row: null };
         if (this.dbs.numberAllRows(parent) > 0) this.workspaceChanged();
-        return { type: "rowCells", schema: this.dbs.schema(parent), row: this.dbs.row(parent, command.row) };
+        return { type: "rowCells", schema: this.dbs.schema(parent), row: this.dbs.row(parent, command.row, command.clock.utcOffset) };
       }
       case "putProperty": {
         // As the core (drusite-formula): a formula needs one.
@@ -1621,6 +1632,7 @@ export class MemoryCore {
           const title = command.value?.type === "text" ? command.value.value : "";
           this.mayRename(command.row, title);
           this.page(command.row).title = title;
+          this.dbs.touch(command.row);
         } else this.dbs.setCell(command.row, command.property, command.value);
         if (command.property === "date") this.keepEntryTitle(command.row);
         this.workspaceChanged();
@@ -1638,8 +1650,86 @@ export class MemoryCore {
         this.workspaceChanged();
         return { type: "pageCreated", page: this.info().find((p) => p.id === page.id)! };
       }
+      case "duplicateRow": {
+        const from = this.page(command.row);
+        const db = this.info().find((p) => p.id === command.row)?.parent;
+        if (!db || this.page(db).kind !== "database") throw new Error("that page isn't a database's row");
+        // As the core: everything is read before anything is made, so a copy is whole or not
+        // there; a value its property no longer takes (an option deleted since) is left out.
+        const schema = this.dbs.schema(db);
+        const values = this.dbs.valuesOf(command.row).filter(([property, value]) => {
+          const def = schema.properties.find((p) => p.id === property);
+          if (!def || value.type === "uniqueId") return false;
+          if (value.type === "select" || value.type === "status") return def.options.some((o) => o.id === value.value);
+          return true;
+        });
+        // A page's icon, cover and content; an inline database or canvas it shows from under
+        // itself is copied under the copy (its rows and shapes too), so the copy shows its own.
+        const copyContent = (src: MemPage, to: MemPage): void => {
+          to.icon = src.icon;
+          to.cover = src.cover;
+          to.blocks = [];
+          for (const b of src.blocks) {
+            const kind = structuredClone(b.kind);
+            const shown = kind.type === "database" ? kind.database : kind.type === "canvas" ? kind.canvas : null;
+            if (shown !== null && this.page(shown).parent === src.id) {
+              if (this.trashed(shown)) continue;
+              if (kind.type === "database") kind.database = copyDatabase(shown, to.id);
+              if (kind.type === "canvas") kind.canvas = copyCanvas(shown, to.id);
+            }
+            to.blocks.push({ ...structuredClone(b), kind, id: newId() });
+          }
+          if (to.blocks.length === 0) to.blocks = [{ id: newId(), kind: { type: "paragraph" }, indent: 0, text: "", marks: [] }];
+        };
+        const copyCanvas = (src: PageId, parent: PageId): PageId => {
+          const c = this.addPage(parent, this.page(src).title, "canvas", []);
+          c.shapes = new Map([...(this.page(src).shapes ?? new Map<ShapeId, Shape>())].map(([id, s]) => [id, structuredClone(s)]));
+          return c.id;
+        };
+        const copyDatabase = (src: PageId, parent: PageId): PageId => {
+          const old = this.dbs.schema(src);
+          const copy = this.addPage(parent, this.page(src).title, "database", []);
+          copy.icon = this.page(src).icon;
+          copy.cover = this.page(src).cover;
+          this.dbs.create(copy.id, old.inline, "empty");
+          const fresh = this.dbs.schema(copy.id).views;
+          for (const p of old.properties) {
+            const def = structuredClone(p);
+            if (def.kind.type === "relation" && def.kind.database === src) def.kind.database = copy.id;
+            this.dbs.putProperty(copy.id, def);
+          }
+          for (const v of old.views) this.dbs.putView(copy.id, structuredClone(v));
+          for (const v of fresh) this.dbs.deleteView(copy.id, v.id);
+          const rows = this.page(src).children.filter((r) => !this.trashed(r));
+          const made = new Map(rows.map((r) => [r, this.addPage(copy.id, this.page(r).title, this.page(r).kind, structuredClone(this.page(r).properties))]));
+          for (const [r, to] of made) {
+            for (const [property, value] of this.dbs.valuesOf(r)) {
+              // Links among its own rows go to their copies.
+              const def = old.properties.find((p) => p.id === property);
+              const v =
+                value.type === "relation" && def?.kind.type === "relation" && def.kind.database === src
+                  ? { ...value, value: value.value.flatMap((x) => made.get(x)?.id ?? []) }
+                  : structuredClone(value);
+              this.dbs.setCell(to.id, property, v);
+            }
+            to.template = this.page(r).template;
+            copyContent(this.page(r), to);
+          }
+          return copy.id;
+        };
+        const page = this.addPage(db, `${from.title} (copy)`, "page", []);
+        const kids = this.page(db).children;
+        kids.splice(kids.indexOf(page.id), 1);
+        kids.splice(kids.indexOf(command.row) + 1, 0, page.id);
+        // Its values, but an ID number of its own (rowCreated gives the next).
+        for (const [property, value] of values) this.dbs.setCell(page.id, property, value);
+        this.dbs.rowCreated(db, page.id);
+        copyContent(from, page);
+        this.workspaceChanged();
+        return { type: "pageCreated", page: this.info().find((p) => p.id === page.id)! };
+      }
       case "checkFormula":
-        return { type: "formulaCheck", check: { result: { type: "any" }, error: null } };
+        return { type: "formulaCheck", check: { result: formulaType(command.expression, this.dbs.schema(command.database).properties), error: null } };
       case "importNotion":
       case "importNotionData":
       case "importNotionApi":

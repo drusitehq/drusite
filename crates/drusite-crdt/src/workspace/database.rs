@@ -28,8 +28,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use drusite_model::database::{
-    FileRef, OptionId, Person, PropId, PropertyDef, PropertyKind, Schema, SelectOption, TITLE,
-    Value, View, ViewId,
+    FileRef, FilterOp, Layout, OptionId, Person, PropId, PropertyDef, PropertyKind, Schema,
+    SelectOption, TITLE, Value, View, ViewId,
 };
 use drusite_model::{PageId, PageKind};
 use loro::{LoroMap, LoroValue, ValueOrContainer};
@@ -97,6 +97,88 @@ fn blake3_short(s: &str) -> String {
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
     format!("{h:016x}")
+}
+
+/// The JSON key beside a stored condition's `op` holding its exact operator, when that is one
+/// apps from before it can't read ([`FilterOp::older_reading`]).
+const EXACT_OP: &str = "exactOp";
+
+/// Writes a view's filter as the workspace stores it: a condition whose operator older apps
+/// don't know keeps it under [`EXACT_OP`] and has, as its `op`, the one they read it as, so they
+/// still show the view (the whole view fails to read where one condition does).
+fn stored_filter(fields: &mut serde_json::Map<String, serde_json::Value>) {
+    fn walk(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::Array(items) => items.iter_mut().for_each(walk),
+            serde_json::Value::Object(m) => {
+                if let Some(op) = m
+                    .get("op")
+                    .and_then(|op| serde_json::from_value::<FilterOp>(op.clone()).ok())
+                    && let Some(older) = op.older_reading()
+                    && let (Ok(exact), Ok(older)) =
+                        (serde_json::to_value(op), serde_json::to_value(older))
+                {
+                    m.insert(EXACT_OP.into(), exact);
+                    m.insert("op".into(), older);
+                }
+                m.values_mut().for_each(walk);
+            }
+            _ => {}
+        }
+    }
+    if let Some(filter) = fields.get_mut("filter") {
+        walk(filter);
+    }
+}
+
+/// Reads a view's filter as [`stored_filter`] wrote it: a condition's exact operator, where
+/// this app knows it, replaces the one older apps read.
+fn read_filter(fields: &mut serde_json::Map<String, serde_json::Value>) {
+    fn walk(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::Array(items) => items.iter_mut().for_each(walk),
+            serde_json::Value::Object(m) => {
+                if let Some(exact) = m.remove(EXACT_OP)
+                    && serde_json::from_value::<FilterOp>(exact.clone()).is_ok()
+                {
+                    m.insert("op".into(), exact);
+                }
+                m.values_mut().for_each(walk);
+            }
+            _ => {}
+        }
+    }
+    if let Some(filter) = fields.get_mut("filter") {
+        walk(filter);
+    }
+}
+
+/// A view from its stored fields. A field this app can't read (a newer app's, such as a filter
+/// with an operator it doesn't know) is left at its default rather than losing the whole view;
+/// a view with no name is one deleted on another device while this one changed a field, and is
+/// gone.
+fn read_view(id: String, mut fields: serde_json::Map<String, serde_json::Value>) -> Option<View> {
+    read_filter(&mut fields);
+    fields.insert("id".into(), serde_json::Value::String(id.clone()));
+    if let Ok(view) = serde_json::from_value(serde_json::Value::Object(fields.clone())) {
+        return Some(view);
+    }
+    if !fields.contains_key("name") {
+        return None;
+    }
+    let serde_json::Value::Object(mut read) =
+        serde_json::to_value(View::new(id, "", Layout::Table)).ok()?
+    else {
+        return None;
+    };
+    for (field, value) in fields {
+        let mut with = read.clone();
+        with.insert(field.clone(), value.clone());
+        if serde_json::from_value::<View>(serde_json::Value::Object(with)).is_ok() {
+            read.insert(field, value);
+        }
+    }
+    serde_json::from_value(serde_json::Value::Object(read)).ok()
 }
 
 impl Workspace {
@@ -297,10 +379,7 @@ impl Workspace {
             });
             let mut views: Vec<View> = views
                 .into_iter()
-                .filter_map(|(id, mut fields)| {
-                    fields.insert("id".into(), serde_json::Value::String(id));
-                    serde_json::from_value(serde_json::Value::Object(fields)).ok()
-                })
+                .filter_map(|(id, fields)| read_view(id, fields))
                 .collect();
             views.sort_by(|a, b| {
                 a.position
@@ -440,12 +519,17 @@ impl Workspace {
             return Err(Error::Invalid("a view must be an object".into()));
         };
         fields.remove("id");
+        stored_filter(&mut fields);
         let old: Option<serde_json::Map<String, serde_json::Value>> = self
             .schema(db)
             .ok()
             .and_then(|s| s.views.into_iter().find(|v| v.id == view.id))
             .and_then(|v| match serde_json::to_value(v) {
-                Ok(serde_json::Value::Object(m)) => Some(m),
+                Ok(serde_json::Value::Object(mut m)) => {
+                    m.remove("id");
+                    stored_filter(&mut m);
+                    Some(m)
+                }
                 _ => None,
             });
         self.guard.run(|| {
@@ -453,6 +537,14 @@ impl Workspace {
             for (field, value) in &fields {
                 if old.as_ref().and_then(|o| o.get(field)) != Some(value) {
                     meta.insert(&format!("db:v:{}:{field}", view.id), value.to_string())?;
+                }
+            }
+            // A field left out when it has no value (a gallery's card size, say) was cleared:
+            // its key goes, or the view would keep the value it had. Only fields this app
+            // reads are compared, so one a newer app wrote stays.
+            for field in old.iter().flat_map(|o| o.keys()) {
+                if !fields.contains_key(field) {
+                    meta.delete(&format!("db:v:{}:{field}", view.id))?;
                 }
             }
             self.commit_all();
@@ -822,4 +914,198 @@ fn ordered(
             .then_with(|| a.1.cmp(&b.1))
     });
     items.into_iter().map(|(_, k, v)| (k, v)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use drusite_model::database::{
+        CardSize, Filter, FilterCondition, FilterValue, Grouping, RelativeDay,
+    };
+
+    use super::*;
+
+    fn table() -> (Workspace, PageId, View) {
+        let mut ws = Workspace::create().unwrap();
+        let (db, schema) = ws.create_database(None, "Tasks", false).unwrap();
+        (ws, db.id(), schema.views[0].clone())
+    }
+
+    fn stored(ws: &Workspace, db: PageId, view: &str, field: &str) -> Option<serde_json::Value> {
+        let meta = ws.database_meta(db).unwrap();
+        match meta.get(&format!("db:v:{view}:{field}"))? {
+            ValueOrContainer::Value(LoroValue::String(s)) => serde_json::from_str(&s).ok(),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_view_field_set_and_then_cleared_stays_cleared() {
+        let (mut ws, db, mut view) = table();
+        view.card_size = Some(CardSize::Large);
+        view.hide_cover = Some(true);
+        view.group = Some(Grouping {
+            property: TITLE.into(),
+            hidden: Vec::new(),
+            hide_empty: false,
+            date_unit: None,
+            collapsed: vec!["a".into()],
+        });
+        ws.put_view(db, &view).unwrap();
+        let v = ws.schema(db).unwrap().views[0].clone();
+        assert_eq!(v.card_size, Some(CardSize::Large));
+        assert_eq!(v.hide_cover, Some(true));
+
+        view.card_size = None;
+        view.hide_cover = None;
+        view.group.as_mut().unwrap().collapsed.clear();
+        ws.put_view(db, &view).unwrap();
+        for ws in [
+            &ws,
+            &Workspace::load(&ws.export_snapshot().unwrap()).unwrap(),
+        ] {
+            let v = ws.schema(db).unwrap().views[0].clone();
+            assert_eq!(v, view);
+            assert_eq!(stored(ws, db, &view.id, "cardSize"), None);
+            assert_eq!(stored(ws, db, &view.id, "hideCover"), None);
+        }
+    }
+
+    #[test]
+    fn a_field_only_a_newer_app_knows_survives_this_one_changing_the_view() {
+        let (mut ws, db, mut view) = table();
+        ws.with_meta(db, |m| {
+            Ok(m.insert(&format!("db:v:{}:fromTheFuture", view.id), "1")?)
+        })
+        .unwrap();
+        view.name = "Renamed".into();
+        ws.put_view(db, &view).unwrap();
+        assert_eq!(
+            stored(&ws, db, &view.id, "fromTheFuture"),
+            Some(serde_json::json!(1))
+        );
+    }
+
+    /// `FilterOp` as apps up to 1.8.3 have it, before this month and this year.
+    #[derive(Debug, serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    #[allow(dead_code)]
+    enum OlderOp {
+        Equals,
+        NotEquals,
+        Contains,
+        NotContains,
+        StartsWith,
+        EndsWith,
+        IsEmpty,
+        IsNotEmpty,
+        Greater,
+        Less,
+        GreaterOrEqual,
+        LessOrEqual,
+        Before,
+        After,
+        OnOrBefore,
+        OnOrAfter,
+        PastWeek,
+        PastMonth,
+        PastYear,
+        NextWeek,
+        NextMonth,
+        NextYear,
+        ThisWeek,
+    }
+
+    #[derive(Debug, serde::Deserialize)]
+    #[serde(tag = "type", rename_all = "camelCase")]
+    #[allow(dead_code)]
+    enum OlderFilter {
+        And { filters: Vec<OlderFilter> },
+        Or { filters: Vec<OlderFilter> },
+        Condition { property: String, op: OlderOp },
+    }
+
+    fn cond(op: FilterOp, value: Option<FilterValue>) -> Filter {
+        Filter::Condition(FilterCondition {
+            property: "due".into(),
+            op,
+            value,
+        })
+    }
+
+    #[test]
+    fn this_month_and_this_year_are_stored_so_older_apps_still_read_the_view() {
+        let (mut ws, db, mut view) = table();
+        let filter = Filter::And {
+            filters: vec![
+                cond(FilterOp::ThisMonth, None),
+                Filter::Or {
+                    filters: vec![
+                        cond(FilterOp::ThisYear, None),
+                        cond(
+                            FilterOp::OnOrAfter,
+                            Some(FilterValue::Relative(RelativeDay::Today)),
+                        ),
+                    ],
+                },
+            ],
+        };
+        view.filter = Some(filter.clone());
+        ws.put_view(db, &view).unwrap();
+        // This app reads it back exactly.
+        assert_eq!(ws.schema(db).unwrap().views[0].filter, Some(filter));
+        // An older app reads it too, each new span as "is not empty".
+        let raw = stored(&ws, db, &view.id, "filter").unwrap();
+        let older: OlderFilter = serde_json::from_value(raw.clone())
+            .unwrap_or_else(|e| panic!("an older app can't read {raw}: {e}"));
+        let OlderFilter::And { filters } = older else {
+            panic!("{older:?}")
+        };
+        assert!(matches!(
+            filters[0],
+            OlderFilter::Condition {
+                op: OlderOp::IsNotEmpty,
+                ..
+            }
+        ));
+        // A change elsewhere in the view leaves the filter as it is.
+        view.name = "Renamed".into();
+        ws.put_view(db, &view).unwrap();
+        assert_eq!(stored(&ws, db, &view.id, "filter"), Some(raw));
+    }
+
+    #[test]
+    fn a_view_with_a_filter_this_app_cannot_read_shows_unfiltered_not_gone() {
+        let (mut ws, db, view) = table();
+        let filter = serde_json::json!({"type": "condition", "property": "due", "op": "nextDecade", "value": null});
+        ws.with_meta(db, |m| {
+            Ok(m.insert(&format!("db:v:{}:filter", view.id), filter.to_string())?)
+        })
+        .unwrap();
+        let views = ws.schema(db).unwrap().views;
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].name, view.name);
+        assert_eq!(views[0].filter, None);
+        // A newer app's exact operator this one doesn't know falls back to the one beside it.
+        let filter = serde_json::json!({"type": "condition", "property": "due", "op": "isNotEmpty", "exactOp": "nextDecade", "value": null});
+        ws.with_meta(db, |m| {
+            Ok(m.insert(&format!("db:v:{}:filter", view.id), filter.to_string())?)
+        })
+        .unwrap();
+        assert_eq!(
+            ws.schema(db).unwrap().views[0].filter,
+            Some(cond(FilterOp::IsNotEmpty, None))
+        );
+    }
+
+    #[test]
+    fn a_view_deleted_on_another_device_while_this_one_changed_it_stays_gone() {
+        let (mut ws, db, view) = table();
+        // Only a field of a view whose other fields are gone.
+        ws.with_meta(db, |m| Ok(m.insert("db:v:orphan:wrap", "true")?))
+            .unwrap();
+        let views = ws.schema(db).unwrap().views;
+        assert_eq!(views.iter().map(|v| &v.id).collect::<Vec<_>>(), [&view.id]);
+    }
 }

@@ -3,10 +3,13 @@
   Adding or changing a property: its name and type (PropertyHead), then what the type needs, in a
   section of its own (options and their colours, a number format, the database a relation points
   at and whether it's two-way, a rollup's relation, property and function, a formula, checked as
-  it's typed, an ID's prefix), then Delete property, and Cancel and Save.
+  it's typed, an ID's prefix), then Delete property, and Cancel and Save. Nothing changes until
+  Save: a column's "Wrap content" waits for it with the rest. What can't be saved (two options of
+  one name, a name another property has, a rollup with no relation) is said where it is, and Save
+  waits for it to be put right.
 -->
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
 
   import type { CoreClient } from "../../core/client";
   import type { FormulaCheck, PageInfo, PropertyDef, Schema, SelectOption } from "../../core/types";
@@ -16,7 +19,7 @@
   import Select from "../ui/Select.svelte";
   import Switch from "../ui/Switch.svelte";
   import PropertyHead from "./PropertyHead.svelte";
-  import { COLORS, kindList, KINDS, NUMBER_FORMATS, ROLLUPS, type KindName, kindIcon, kindLabel, newKind, shortId } from "./util";
+  import { COLORS, kindList, KINDS, NUMBER_FORMATS, type KindName, keyboardReturn, kindIcon, kindLabel, newKind, rollupsFor, shortId, statusDefaults } from "./util";
 
   let {
     client,
@@ -41,7 +44,7 @@
     onerror: (e: unknown) => void;
     onsaved?: (schema: Schema) => void;
     /** Opened from a table's column: whether that column wraps its long cells (Notion's "Wrap
-     *  content", in the column's menu). It's the view's, saved as it's switched. */
+     *  content", in the column's menu). It's the view's, and saved with the rest, on Save. */
     wrap?: boolean;
     onwrap?: (on: boolean) => void;
   } = $props();
@@ -62,6 +65,10 @@
   let def = $state<PropertyDef>(start);
   // svelte-ignore state_referenced_locally
   const isNew = !prop;
+  /** A relation that isn't one yet (a new property, or one of another type being made one): its
+   *  database and whether it's two-way can still be chosen. Once saved, they're fixed. */
+  // svelte-ignore state_referenced_locally
+  const freshRelation = prop?.kind.type !== "relation";
   let twoWay = $state(true);
   // svelte-ignore state_referenced_locally
   let twinName = $state(schema.title || t("Related"));
@@ -69,6 +76,15 @@
   let confirmDelete = $state(false);
 
   const uid = `prop-${shortId()}`;
+
+  // The keyboard goes back to what the form was opened from when a key closed it.
+  // svelte-ignore state_referenced_locally
+  const focus = keyboardReturn(anchor);
+  onMount(() => focus.watch());
+  function close() {
+    onclose();
+    focus.back();
+  }
 
   /** Wider for what needs it: a formula, and a status's options with their groups. */
   const width = (type: PropertyDef["kind"]["type"]) => (type === "formula" ? 380 : type === "status" ? 360 : 320);
@@ -92,10 +108,51 @@
     { value: "complete" as const, label: t("Complete") },
   ];
 
+  /** The options a status was started with here, while they're still as given. */
+  let seeded = false;
   function setType(type: KindName) {
-    def.kind = newKind(type, schema);
-    if ((type === "select" || type === "multiSelect") && def.options.length === 0) def.options = [];
+    // Back to the type it had: with the settings it had (a relation's database, a formula).
+    def.kind = prop && prop.kind.type === type ? ($state.snapshot(prop.kind) as PropertyDef["kind"]) : newKind(type, schema);
+    // A status always has options to pick from: one made from a type without any starts with
+    // the core's three, shown here to be changed before it's saved. Another type picked
+    // instead takes them away again.
+    if (type === "status" && def.options.length === 0) {
+      def.options = statusDefaults();
+      seeded = true;
+    } else if (seeded && type !== "status") {
+      def.options = [];
+      seeded = false;
+    }
   }
+  /** A property that had values of another type: they stay as they were typed. */
+  const retyped = $derived(!!prop && prop.kind.type !== def.kind.type);
+
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  /** Another property has the name typed: formulas find properties by name, so it's refused.
+   *  (A name it already had is left alone.) */
+  const nameTaken = $derived(!!def.name.trim() && !same(def.name, prop?.name ?? "") && schema.properties.some((p) => p.id !== def.id && same(p.name, def.name)));
+  /** A name no other property has: `name`, or `name 2`, `name 3`… */
+  function freeName(name: string): string {
+    const taken = (n: string) => schema.properties.some((p) => p.id !== def.id && same(p.name, n));
+    if (!taken(name)) return name;
+    let n = 2;
+    while (taken(`${name} ${n}`)) n++;
+    return `${name} ${n}`;
+  }
+
+  const hasOptions = $derived(def.kind.type === "select" || def.kind.type === "multiSelect" || def.kind.type === "status");
+  /** What's wrong with an option's name, by its ID: blank, or the same as one before it. */
+  const optionProblems = $derived.by(() => {
+    const out = new Map<string, "blank" | "same">();
+    if (!hasOptions) return out;
+    def.options.forEach((o, i) => {
+      if (!o.name.trim()) out.set(o.id, "blank");
+      else if (def.options.slice(0, i).some((x) => same(x.name, o.name))) out.set(o.id, "same");
+    });
+    return out;
+  });
+  /** An option that was there has been taken off: the rows that had it lose it on Save. */
+  const optionsRemoved = $derived(hasOptions && !!prop && prop.options.some((o) => !def.options.some((x) => x.id === o.id)));
 
   const relations = $derived(schema.properties.filter((p) => p.kind.type === "relation" && p.id !== def.id));
   let targetSchema = $state<Schema | null>(null);
@@ -108,6 +165,13 @@
       return;
     }
     void client.database(db).then((s) => (targetSchema = s)).catch(onerror);
+  });
+  /** A rollup with a relation of this database to sum up; without one it can't be saved. */
+  const rollupReady = $derived(def.kind.type !== "rollup" || relations.some((r) => def.kind.type === "rollup" && r.id === def.kind.relation));
+  /** The property a rollup reads, in the related database. */
+  const rollupTarget = $derived.by(() => {
+    const k = def.kind;
+    return k.type === "rollup" ? targetSchema?.properties.find((p) => p.id === k.target) : undefined;
   });
 
   let checking: ReturnType<typeof setTimeout> | undefined;
@@ -135,15 +199,39 @@
     return { any: t("a value"), number: t("a number"), text: t("text"), bool: t("a checkbox"), date: t("a date"), person: t("a person"), page: t("a page") }[r.type] ?? r.type;
   }
 
+  let optionList = $state<HTMLElement | null>(null);
+  /** Puts the keyboard in an option's name, all of it selected to be typed over. */
+  async function focusOption(i: number) {
+    await tick();
+    const field = optionList?.querySelectorAll<HTMLInputElement>(".option-edit .input")[i];
+    field?.focus();
+    field?.select();
+  }
+
   function addOption() {
+    // "Option 3", or the next number no option has.
+    let n = def.options.length + 1;
+    while (def.options.some((o) => same(o.name, t("Option {n}", { n })))) n++;
     const o: SelectOption = {
       id: shortId(),
-      name: t("Option {n}", { n: def.options.length + 1 }),
+      name: t("Option {n}", { n }),
       color: COLORS[(def.options.length + 1) % COLORS.length]!,
       group: def.kind.type === "status" ? "toDo" : null,
-      position: def.options.length,
+      // After the last one: a count would repeat a position once one has been removed.
+      position: Math.max(-1, ...def.options.map((x) => x.position)) + 1,
     };
     def.options = [...def.options, o];
+    seeded = false;
+    void focusOption(def.options.length - 1);
+  }
+
+  /** Enter in an option's name goes on to the next one (a new one after the last) rather than
+   *  saving the whole form, as a list is typed. */
+  function optionKey(e: KeyboardEvent, i: number) {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    if (i === def.options.length - 1) addOption();
+    else void focusOption(i + 1);
   }
 
   let formulaInput = $state<HTMLTextAreaElement | null>(null);
@@ -152,7 +240,8 @@
    *  the cursor after it, in the formula, so typing goes on there. */
   function insertProp(name: string) {
     if (def.kind.type !== "formula") return;
-    const text = `prop("${name}")`;
+    // A quote or a backslash in the name is escaped, so the text still ends where it should.
+    const text = `prop("${name.replace(/[\\"]/g, "\\$&")}")`;
     const expr = def.kind.expression;
     const el = formulaInput;
     const from = el && document.activeElement === el ? el.selectionStart : expr.length;
@@ -167,14 +256,22 @@
     });
   }
 
+  /** Why Save waits, if it does. */
+  const blocked = $derived((def.kind.type === "formula" && !!check?.error) || nameTaken || optionProblems.size > 0 || !rollupReady);
+
   async function save() {
-    if (!def.name.trim()) def.name = isNew ? (KINDS.find((k) => k.type === def.kind.type)?.label ?? t("Property")) : (prop?.name ?? t("Property"));
-    if (def.kind.type === "formula" && check?.error) return;
+    if (blocked) return;
+    if (!def.name.trim()) def.name = isNew ? freeName(KINDS.find((k) => k.type === def.kind.type)?.label ?? t("Property")) : (prop?.name ?? t("Property"));
     try {
-      const twin = isNew && def.kind.type === "relation" && twoWay ? twinName : null;
-      const s = await client.putProperty(schema.database, $state.snapshot(def) as PropertyDef, twin);
+      const twin = freshRelation && def.kind.type === "relation" && twoWay ? twinName : null;
+      const next = $state.snapshot(def) as PropertyDef;
+      next.name = next.name.trim();
+      // In the order they're listed, each with a place of its own.
+      next.options = next.options.map((o, i) => ({ ...o, name: o.name.trim(), position: i }));
+      const s = await client.putProperty(schema.database, next, twin);
+      if (onwrap && wrapping !== !!wrap) onwrap(wrapping);
       onsaved?.(s);
-      onclose();
+      close();
     } catch (e) {
       onerror(e);
     }
@@ -185,14 +282,14 @@
     try {
       const s = await client.deleteProperty(schema.database, prop.id);
       onsaved?.(s);
-      onclose();
+      close();
     } catch (e) {
       onerror(e);
     }
   }
 </script>
 
-<Popover {anchor} label={isNew ? t("New property") : t("Edit {name}", { name: prop?.name ?? "" })} {onclose} width={width(def.kind.type)}>
+<Popover {anchor} label={isNew ? t("New property") : t("Edit {name}", { name: prop?.name ?? "" })} onclose={close} width={width(def.kind.type)}>
   <form
     class="prop-form"
     onsubmit={(e) => {
@@ -210,6 +307,8 @@
         locked={def.kind.type === "title"}
         ontype={setType}
       />
+      {#if nameTaken}<p class="prop-form-problem" role="alert"><Icon name="circle-alert" size={14} />{t("Another property has this name.")}</p>{/if}
+      {#if retyped}<p class="prop-form-note prop-form-aside">{t("The values already in it aren't converted: they stay as they were typed.")}</p>{/if}
 
       {#if def.kind.type === "number"}
         {@const k = def.kind}
@@ -217,28 +316,49 @@
           <div class="prop-section-label">{t("Format")}</div>
           <div class="prop-setting">
             <span class="prop-setting-label" aria-hidden="true">{t("Show as")}</span>
-            <Select label={t("Number format")} value={k.format} options={NUMBER_FORMATS} onchange={(f) => (def.kind = { ...k, format: f })} />
+            <Select label={t("Number format")} value={k.format} options={NUMBER_FORMATS} search={t("Search for a format")} onchange={(f) => (def.kind = { ...k, format: f })} />
           </div>
         </div>
       {:else if def.kind.type === "select" || def.kind.type === "multiSelect" || def.kind.type === "status"}
         {@const status = def.kind.type === "status"}
-        <div class="prop-section">
+        <div class="prop-section" bind:this={optionList}>
           <div class="prop-section-label">{t("Options")}</div>
           {#each def.options as o, i (o.id)}
             <div class="option-edit" class:status>
               <span class="option-colour">
                 <Select label={t("Colour of {name}", { name: o.name })} value={o.color} options={COLOR_OPTIONS} onchange={(c) => (def.options[i]!.color = c)} />
               </span>
-              <input class="input" aria-label={t("Option name")} bind:value={def.options[i]!.name} />
+              <input
+                class="input"
+                aria-label={t("Option name")}
+                aria-invalid={optionProblems.has(o.id) ? true : undefined}
+                bind:value={def.options[i]!.name}
+                oninput={() => (seeded = false)}
+                onkeydown={(e) => optionKey(e, i)}
+              />
               {#if status}
-                <Select label={t("Group of {name}", { name: o.name })} value={o.group ?? "toDo"} options={STATUS_GROUPS} onchange={(g) => (def.options[i]!.group = g)} />
+                <Select boxed label={t("Group of {name}", { name: o.name })} value={o.group ?? "toDo"} options={STATUS_GROUPS} onchange={(g) => (def.options[i]!.group = g)} />
               {/if}
-              <button type="button" class="icon-btn" aria-label={t("Remove {name}", { name: o.name })} title={t("Remove")} onclick={() => (def.options = def.options.filter((x) => x.id !== o.id))}>
+              <!-- A status always has an option to be: its last one stays. -->
+              <button
+                type="button"
+                class="icon-btn"
+                aria-label={t("Remove {name}", { name: o.name })}
+                title={t("Remove")}
+                disabled={status && def.options.length === 1}
+                onclick={() => ((def.options = def.options.filter((x) => x.id !== o.id)), (seeded = false))}
+              >
                 <Icon name="x" size={14} />
               </button>
             </div>
           {/each}
           <button type="button" class="menu-item prop-add-row" onclick={addOption}><Icon name="plus" />{t("Add an option")}</button>
+          {#if [...optionProblems.values()].includes("blank")}
+            <p class="prop-form-problem" role="alert"><Icon name="circle-alert" size={14} />{t("Give every option a name.")}</p>
+          {:else if optionProblems.size}
+            <p class="prop-form-problem" role="alert"><Icon name="circle-alert" size={14} />{t("Two options have the same name.")}</p>
+          {/if}
+          {#if optionsRemoved}<p class="prop-form-note">{t("Rows that have an option taken off here lose it when this is saved.")}</p>{/if}
         </div>
       {:else if def.kind.type === "relation"}
         {@const k = def.kind}
@@ -251,7 +371,7 @@
               value={k.database}
               options={databases.map((d) => ({ value: d.id, label: d.title || t("Untitled") }))}
               onchange={(d) => (def.kind = { ...k, database: d })}
-              disabled={!isNew}
+              disabled={!freshRelation}
             />
           </div>
           <div class="prop-setting">
@@ -266,7 +386,7 @@
               onchange={(v) => (def.kind = { ...k, single: v === "one" })}
             />
           </div>
-          {#if isNew}
+          {#if freshRelation}
             <div class="prop-setting prop-switch">
               <label class="prop-setting-label" for="{uid}-two-way">{t("Show on the other database too")}</label>
               <Switch id="{uid}-two-way" checked={twoWay} onchange={(v) => (twoWay = v)} />
@@ -288,20 +408,31 @@
           {:else}
             <div class="prop-setting">
               <span class="prop-setting-label" aria-hidden="true">{t("Relation")}</span>
-              <Select label={t("Relation")} value={k.relation} options={relations.map((r) => ({ value: r.id, label: r.name }))} onchange={(r) => (def.kind = { ...k, relation: r })} />
+              <!-- Another relation leads to another database: the property read starts again at its title. -->
+              <Select
+                label={t("Relation")}
+                value={k.relation}
+                options={relations.map((r) => ({ value: r.id, label: r.name }))}
+                placeholder={t("Choose a relation")}
+                onchange={(r) => (def.kind = { ...k, relation: r, target: "title", function: rollupsFor({ type: "title" }).some((f) => f.value === k.function) ? k.function : "count_all" })}
+              />
             </div>
             <div class="prop-setting">
               <span class="prop-setting-label" aria-hidden="true">{t("Property")}</span>
               <Select
                 label={t("Property")}
                 value={k.target}
-                options={(targetSchema?.properties ?? []).map((p) => ({ value: p.id, label: p.name }))}
-                onchange={(t) => (def.kind = { ...k, target: t })}
+                options={(targetSchema?.properties ?? []).map((p) => ({ value: p.id, label: p.name, icon: kindIcon(p.kind) }))}
+                onchange={(id) => {
+                  // A sum of dates means nothing: a function that doesn't fit the new property goes back to a count.
+                  const fits = rollupsFor(targetSchema?.properties.find((p) => p.id === id)?.kind).some((f) => f.value === k.function);
+                  def.kind = { ...k, target: id, function: fits ? k.function : "count_all" };
+                }}
               />
             </div>
             <div class="prop-setting">
               <span class="prop-setting-label" aria-hidden="true">{t("Calculate")}</span>
-              <Select label={t("Calculate")} value={k.function} options={ROLLUPS} onchange={(f) => (def.kind = { ...k, function: f })} />
+              <Select label={t("Calculate")} value={k.function} options={rollupsFor(rollupTarget?.kind, k.function)} onchange={(f) => (def.kind = { ...k, function: f })} />
             </div>
           {/if}
         </div>
@@ -354,14 +485,11 @@
       {#if onwrap && !isNew}
         <div class="prop-section">
           <div class="prop-setting prop-switch">
-            <label class="prop-setting-label prop-wrap-label" for="{uid}-wrap"><Icon name="wrap-text" size={14} />{t("Wrap content")}</label>
+            <label class="prop-setting-label prop-wrap-label" for="{uid}-wrap"><Icon name="wrap-text" size={16} />{t("Wrap content")}</label>
             <Switch
               id="{uid}-wrap"
               checked={wrapping}
-              onchange={(on) => {
-                wrapping = on;
-                onwrap(on);
-              }}
+              onchange={(on) => (wrapping = on)}
             />
           </div>
         </div>
@@ -382,8 +510,8 @@
     </div>
 
     <div class="form-actions prop-form-foot">
-      <button type="button" class="btn small ghost" onclick={onclose}>{t("Cancel")}</button>
-      <button type="submit" class="btn small primary" disabled={def.kind.type === "formula" && !!check?.error}>{isNew ? t("Add") : t("Save")}</button>
+      <button type="button" class="btn small ghost" onclick={close}>{t("Cancel")}</button>
+      <button type="submit" class="btn small primary" disabled={blocked}>{isNew ? t("Add") : t("Save")}</button>
     </div>
   </form>
 </Popover>

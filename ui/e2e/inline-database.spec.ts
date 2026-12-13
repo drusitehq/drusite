@@ -100,7 +100,7 @@ test("each view of a database in a page is laid out as on its own page", async (
   // Every kind of view, added from the database in the page.
   for (const name of LAYOUTS) {
     await inline.getByRole("button", { name: "Add a view" }).click();
-    await inline.locator(".db-layouts").getByRole("button", { name, exact: true }).click();
+    await page.getByRole("menu", { name: "New view" }).getByRole("menuitem", { name, exact: true }).click();
   }
   const views = ["Table", ...LAYOUTS];
   const seen: Record<string, Record<string, number[]>> = {};

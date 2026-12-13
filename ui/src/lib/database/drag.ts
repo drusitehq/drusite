@@ -10,6 +10,8 @@ export interface Drop {
   target: string;
   /** The card it lands before in that target (its `data-card`), or null for the end. */
   before: string | null;
+  /** The target it was taken from (a row with several tags is a card in several groups). */
+  source: string | null;
 }
 
 const MOVE = 4;
@@ -38,7 +40,21 @@ function step(at: number, low: number, high: number): number {
   return 0;
 }
 
-export function draggable(node: HTMLElement, params: { id: string; ondrop: (id: string, drop: Drop) => void }) {
+export interface Dragging {
+  id: string;
+  ondrop: (id: string, drop: Drop) => void;
+  /** Stays where it is (a calendar by a date nobody sets). */
+  disabled?: boolean;
+  /** The node is a handle (a button) that drags something bigger: `source` is what's being
+   *  dragged, dimmed while it is, and the ghost is a small card saying `label`. */
+  source?: () => HTMLElement | null;
+  label?: string;
+  /** Whether where it lands among the target's cards counts (not in a sorted view): a line
+   *  shows the place. */
+  place?: boolean;
+}
+
+export function draggable(node: HTMLElement, params: Dragging) {
   let p = params;
   let start: { x: number; y: number } | null = null;
   let ghost: HTMLElement | null = null;
@@ -49,27 +65,54 @@ export function draggable(node: HTMLElement, params: { id: string; ondrop: (id: 
   let frame = 0;
   let scrollers: { x: HTMLElement | null; y: HTMLElement | null } = { x: null, y: null };
 
-  function targetAt(x: number, y: number): { el: HTMLElement; before: string | null } | null {
-    const hit = document.elementsFromPoint(x, y).find((e) => e instanceof HTMLElement && e.dataset.drop !== undefined) as HTMLElement | undefined;
+  /** What's being dragged: the node, or what its handle drags. */
+  const dragged = () => p.source?.() ?? node;
+  /** The card a line is drawn by, to show where the dragged one lands. */
+  let marked: HTMLElement | null = null;
+
+  function targetAt(x: number, y: number): { el: HTMLElement; before: string | null; beforeEl: HTMLElement | null; last: HTMLElement | null } | null {
+    // The target under the pointer, or around what's under it: a table's rows are in a
+    // `<tbody>`, which isn't itself among the elements at a point.
+    let hit: HTMLElement | null = null;
+    for (const e of document.elementsFromPoint(x, y)) {
+      hit = e.closest<HTMLElement>("[data-drop]");
+      if (hit) break;
+    }
     if (!hit) return null;
-    const cards = [...hit.querySelectorAll<HTMLElement>("[data-card]")].filter((c) => c !== node);
+    const cards = [...hit.querySelectorAll<HTMLElement>("[data-card]")].filter((c) => c !== dragged());
     const before = cards.find((c) => {
       const r = c.getBoundingClientRect();
       return y < r.top + r.height / 2;
     });
-    return { el: hit, before: before?.dataset.card ?? null };
+    return { el: hit, before: before?.dataset.card ?? null, beforeEl: before ?? null, last: cards.at(-1) ?? null };
   }
+
+  function unmark() {
+    marked?.classList.remove("drop-before", "drop-after");
+    marked = null;
+  }
+
+  /** Where the card was taken from. */
+  let source: string | null = null;
 
   function begin(x: number, y: number) {
     const r = node.getBoundingClientRect();
-    ghost = node.cloneNode(true) as HTMLElement;
+    source = dragged().closest<HTMLElement>("[data-drop]")?.dataset.drop ?? null;
+    if (p.source) {
+      ghost = document.createElement("div");
+      ghost.className = "card drag-label";
+      ghost.textContent = p.label ?? "";
+    } else {
+      ghost = node.cloneNode(true) as HTMLElement;
+      ghost.style.width = `${r.width}px`;
+    }
     ghost.classList.add("drag-ghost");
-    ghost.style.width = `${r.width}px`;
     ghost.style.left = `${r.left}px`;
     ghost.style.top = `${r.top}px`;
     document.body.append(ghost);
-    node.classList.add("dragging");
+    dragged().classList.add("dragging");
     start = { x: x - r.left, y: y - r.top };
+    window.addEventListener("keydown", escape, true);
     scrollers = { x: scrollerOf(node, "x"), y: scrollerOf(node, "y") };
     // A phone's board snaps to its columns, which would undo each small step of autoscroll; it
     // snaps again once the card is dropped.
@@ -88,6 +131,11 @@ export function draggable(node: HTMLElement, params: { id: string; ondrop: (id: 
       over = t?.el ?? null;
       over?.classList.add("drop-over");
     }
+    // A line where it would land: over the card it lands before, or under the last one.
+    unmark();
+    if (!p.place || !t) return;
+    marked = t.beforeEl ?? t.last;
+    marked?.classList.add(t.beforeEl ? "drop-before" : "drop-after");
   }
 
   // Held near an edge, the board (or page) scrolls under the card, frame by frame.
@@ -135,8 +183,17 @@ export function draggable(node: HTMLElement, params: { id: string; ondrop: (id: 
     if (!frame) frame = requestAnimationFrame(autoscroll);
   }
 
+  /** Escape puts the card back where it was. */
+  function escape(e: KeyboardEvent) {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    end(new PointerEvent("pointercancel"));
+  }
+
   function end(e: PointerEvent) {
     clearTimeout(pressTimer);
+    window.removeEventListener("keydown", escape, true);
     cancelAnimationFrame(frame);
     frame = 0;
     window.removeEventListener("pointermove", move);
@@ -145,6 +202,7 @@ export function draggable(node: HTMLElement, params: { id: string; ondrop: (id: 
     armed = false;
     over?.classList.remove("drop-over");
     over = null;
+    unmark();
     if (!ghost) {
       start = null;
       return;
@@ -154,7 +212,7 @@ export function draggable(node: HTMLElement, params: { id: string; ondrop: (id: 
     // Where it landed, before the board snaps back to a column and moves under the pointer.
     const t = e.type === "pointercancel" ? null : targetAt(e.clientX, e.clientY);
     unsnap();
-    node.classList.remove("dragging");
+    document.querySelectorAll(".dragging").forEach((el) => el.classList.remove("dragging"));
     start = null;
     // The click that follows a drag isn't a click.
     const swallow = (ev: Event) => {
@@ -163,11 +221,12 @@ export function draggable(node: HTMLElement, params: { id: string; ondrop: (id: 
     };
     window.addEventListener("click", swallow, { capture: true, once: true });
     setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
-    if (t) p.ondrop(p.id, { target: t.el.dataset.drop!, before: t.before });
+    if (t) p.ondrop(p.id, { target: t.el.dataset.drop!, before: t.before, source });
   }
 
   function down(e: PointerEvent) {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("input, button, a, textarea")) return;
+    // A card isn't dragged by a control inside it; a handle is itself a button.
+    if (p.disabled || e.button !== 0 || (!p.source && (e.target as HTMLElement).closest("input, button, a, textarea"))) return;
     armed = true;
     start = { x: e.clientX, y: e.clientY };
     window.addEventListener("pointermove", move, { passive: false });
@@ -195,6 +254,7 @@ export function draggable(node: HTMLElement, params: { id: string; ondrop: (id: 
     destroy() {
       node.removeEventListener("pointerdown", down);
       node.removeEventListener("touchmove", touchMove);
+      window.removeEventListener("keydown", escape, true);
       cancelAnimationFrame(frame);
       unsnap();
       ghost?.remove();

@@ -80,15 +80,134 @@ function leftOf(x: number, width: number): number {
   return clampX(x - 12, width);
 }
 
-/** Below `anchor` (above if there's no room), left edges lined up, kept on screen. */
-export function placeBelow(anchor: DOMRect, size: { width: number; height: number }, matchWidth = false): Place {
-  const vh = visibleBottom();
-  let top = anchor.bottom + GAP;
+export interface PlaceOptions {
+  /** What opened it. Inside another popover, the new one keeps clear of that popover's edge
+   *  when it opens from the popover's foot (or head), and a row (`.menu-item`) as wide as the
+   *  popover lines up with the popover's edges, which are what's seen, rather than the row's. */
+  from?: Element | null;
+  /** It can get shorter (its list scrolls): it never covers what opened it, and gets
+   *  `Place.maxHeight`, how tall it may be. */
+  fit?: boolean;
+  /** With `fit`, a form rather than a list: when neither side holds it all it takes the side
+   *  with more room, whichever that is, so as little of it as can be scrolls (its buttons stay
+   *  pinned to its foot: Popover.svelte). */
+  roomiest?: boolean;
+}
+
+/** How near another popover's foot (or head) an anchor is for what opens from it to go past it. */
+const FOOT = 2 * EDGE;
+/** A list squeezed below what opened it is never shorter than this: under it, it goes above. */
+const FIT = 200;
+
+/**
+ * Whether `row` is in the foot of `popover`, a popover of content (not a menu or a list, whose
+ * rows are all alike): a quiet row with nothing under it to the popover's bottom but more rows
+ * like it ("Add a sort", "Delete sort").
+ */
+function inFoot(row: Element, popover: Element): boolean {
+  if (!row.matches(".menu-item") || popover.matches('[role="menu"], [role="listbox"]')) return false;
+  for (let n: Element | null = row; n && n !== popover; n = n.parentElement) {
+    for (let s = n.nextElementSibling; s; s = s.nextElementSibling) {
+      if (!s.matches(".menu-item, .menu-sep, [hidden]")) return false;
+    }
+  }
+  return true;
+}
+
+/** Whether a phone's layout is showing: there every list and menu is a sheet from the bottom. */
+export const isPhone = (): boolean => window.matchMedia?.("(max-width: 700px)").matches ?? false;
+
+/**
+ * Below `anchor` (above if there's no room), kept on screen. Its left edge lines up with the
+ * anchor's, or its right edge with the anchor's when there's no room for that, never with
+ * nothing in particular. With `fit` it never covers the anchor: it gets shorter instead.
+ */
+export function placeBelow(
+  anchor: DOMRect,
+  size: { width: number; height: number },
+  matchWidth = false,
+  { from, fit, roomiest }: PlaceOptions = {},
+): Place & { maxHeight?: number } {
   const vt = visibleTop() + EDGE;
-  if (top + size.height > vh - EDGE && anchor.top - GAP - size.height > vt) top = anchor.top - GAP - size.height;
-  top = Math.max(vt, Math.min(top, vh - EDGE - size.height));
-  const left = clampX(anchor.left, size.width);
-  return { top, left, minWidth: matchWidth ? anchor.width : undefined };
+  const vb = visibleBottom() - EDGE;
+  const hostEl = from?.parentElement?.closest(".popover");
+  const host = hostEl?.getBoundingClientRect();
+  let edges = anchor;
+  let below = anchor.bottom + GAP;
+  let above = anchor.top - GAP;
+  if (from && hostEl && host) {
+    // Opened from a popover's last row (or first), or a row of its foot ("Add a sort" over
+    // "Delete sort"): past that popover, a gap clear of its edge, so the two cards' borders and
+    // shadows don't run together. Not from a field (`.framed`, a rule's value): its list is just
+    // under the field, as from any field, over the popover's padding, the two shadows layered,
+    // rather than a gap away showing a strip of what's under both.
+    if (!from.matches(".framed")) {
+      if (host.bottom - anchor.bottom <= FOOT || inFoot(from, hostEl)) below = host.bottom + GAP;
+      if (anchor.top - host.top <= FOOT) above = host.top - GAP;
+    }
+    // A row across the popover ("Add a sort"), which has no frame: the popover's edges are the
+    // ones seen. A field's frame is, so a field's list keeps to the field's.
+    if (from?.matches(".menu-item") && anchor.width >= host.width - 2 * FOOT) edges = host;
+  }
+  const width = matchWidth ? Math.max(size.width, edges.width) : size.width;
+  let left = edges.left;
+  if (left + width > visibleRight() - EDGE) left = edges.right - width;
+  left = clampX(left, width);
+  const minWidth = matchWidth ? edges.width : undefined;
+
+  const h = size.height;
+  const roomBelow = vb - below;
+  const roomAbove = above - vt;
+  if (h <= roomBelow) return { top: below, left, minWidth };
+  if (h <= roomAbove) return { top: above - h, left, minWidth };
+  if (fit) {
+    // Neither side holds it all: shorter, below when there's room enough for a useful list.
+    // A form (`roomiest`) takes the side with more room, so as little of it as can be is cut.
+    const stayBelow = roomiest ? roomBelow >= roomAbove : roomBelow >= Math.min(FIT, h) || roomBelow >= roomAbove;
+    if (stayBelow) return { top: below, left, minWidth, maxHeight: Math.max(0, roomBelow) };
+    return { top: vt, left, minWidth, maxHeight: Math.max(0, roomAbove) };
+  }
+  // It keeps its height: on screen, over the anchor if it must be. (A popover of content never
+  // gets here: it has `fit`, and never covers what opened it.)
+  return { top: Math.max(vt, Math.min(below, vb - h)), left, minWidth };
+}
+
+/**
+ * Beside `anchor` at its whole height: right of it, or left when only that side has the room, its
+ * top on the anchor's, moved up as little as needed to end inside what's visible. For a form that
+ * fits neither above nor below what opened it (a date's editor by a cell near the window's foot):
+ * whole beside it rather than cut short under or over it. `null` when neither side has the room.
+ */
+export function placeBeside(anchor: DOMRect, size: { width: number; height: number }): Place | null {
+  const vt = visibleTop() + EDGE;
+  const vb = visibleBottom() - EDGE;
+  if (size.height > vb - vt) return null;
+  const top = Math.max(vt, Math.min(anchor.top, vb - size.height));
+  if (anchor.right + GAP + size.width <= visibleRight() - EDGE) return { top, left: anchor.right + GAP };
+  if (anchor.left - GAP - size.width >= visibleLeft() + EDGE) return { top, left: anchor.left - GAP - size.width };
+  return null;
+}
+
+/**
+ * `maxHeight` for `box`, a list given less room than it needs (`placeBelow`'s `fit`), made as
+ * little lower as needed for the list that scrolls in it (`scroller`, `box` itself or a part
+ * under a search field) to end halfway down a row: a list cut through a row reads as more to
+ * scroll to, in every engine, where one cut between two rows looks complete. As the lists' CSS
+ * caps cut them (`.pick-list`).
+ */
+export function cutMidRow(box: HTMLElement, scroller: HTMLElement, maxHeight: number): number {
+  const head = scroller === box ? 0 : box.offsetHeight - scroller.offsetHeight;
+  const room = maxHeight - head;
+  if (scroller.scrollHeight <= room) return maxHeight;
+  // Offsets, not boxes on screen: while it scales in, those are a little smaller.
+  const base = scroller === box ? 0 : scroller.offsetTop;
+  let cut = 0;
+  for (const row of scroller.querySelectorAll<HTMLElement>(".menu-item")) {
+    const middle = row.offsetTop - base + row.offsetHeight / 2;
+    if (middle > room) break;
+    cut = middle;
+  }
+  return cut > 0 ? head + Math.round(cut) : maxHeight;
 }
 
 /**

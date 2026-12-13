@@ -444,6 +444,45 @@ impl Workspace {
         })
     }
 
+    /// Whether two pages are in the same tree: the workspace's own, or one shared with others.
+    pub fn same_tree(&self, a: PageId, b: PageId) -> Result<bool> {
+        Ok(self.slot(a)? == self.slot(b)?)
+    }
+
+    /// Moves a page to right after `sibling`, under the same parent. The place is counted among
+    /// every page there, those in the trash too (they keep their places, hidden), which an index
+    /// among the pages shown would not be: with one in the trash above `sibling`, it would land
+    /// before `sibling` instead.
+    pub fn move_page_after(&mut self, id: PageId, sibling: PageId) -> Result<()> {
+        if id == sibling {
+            return Ok(());
+        }
+        let index = self.guard.run(|| {
+            let tree = self.tree_for(sibling)?;
+            let at = self.node(sibling)?;
+            let node = self.node(id)?;
+            let parent = tree
+                .parent(at)
+                .ok_or_else(|| Error::Invalid("that page isn't in the tree".into()))?;
+            // Where it goes once it has left its own place, if it's already there.
+            let others: Vec<TreeID> = tree
+                .children(parent)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|n| *n != node)
+                .collect();
+            Ok(others
+                .iter()
+                .position(|n| *n == at)
+                .map_or(others.len(), |i| i + 1))
+        })?;
+        let parent = match self.tree_for(sibling)?.parent(self.node(sibling)?) {
+            Some(TreeParentId::Node(n)) => self.page_of(self.slot(sibling)?, n),
+            _ => None,
+        };
+        self.move_page(id, parent, index)
+    }
+
     /// Takes a page, and its subpages, out of the tree for good. Returns every page that went,
     /// so the caller can drop their documents. Pages reach this through the trash
     /// ([`Self::trash_page`]); this is "delete forever".

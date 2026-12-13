@@ -128,7 +128,18 @@ pub struct Db<'a> {
     back: RefCell<HashMap<(PageId, String), Rc<Links>>>,
     pub now: DateTime,
     pub utc_offset: i32,
+    /// The day weeks start on, as the workspace's settings have it: 0 Sunday to 6 Saturday.
+    week_start: u8,
+    /// Who is looking, when the device is signed in: the person a filter's "Me" is.
+    me: Option<Person>,
 }
+
+/// The ID a person filter holds for "Me": whoever is looking at the view.
+pub const ME: &str = "me";
+
+/// The workspace setting for the day weeks start on (the journal's, read by `drusite_core` under
+/// the same name): "this week" and groups by week follow it.
+const WEEK_START_SETTING: &str = "weekStart";
 
 /// When a page was made, from its ID (a UUIDv7 holds its creation time).
 pub fn id_time(id: PageId) -> i64 {
@@ -161,7 +172,23 @@ impl<'a> Db<'a> {
             back: RefCell::default(),
             now,
             utc_offset,
+            week_start: week_start(ws),
+            me: None,
         }
+    }
+
+    /// Says who is looking, for the filters that ask for "Me".
+    #[must_use]
+    pub fn seen_by(mut self, me: Option<Person>) -> Self {
+        self.me = me;
+        self
+    }
+
+    /// When `row` was made and last edited, in Unix milliseconds.
+    fn times(&self, row: PageId, l: &Loaded) -> (i64, i64) {
+        let data = l.data.get(&row);
+        let created = data.and_then(|d| d.created).unwrap_or_else(|| id_time(row));
+        (created, data.and_then(|d| d.edited).unwrap_or(created))
     }
 
     fn load(&self, db: PageId) -> Option<Rc<Loaded>> {
@@ -276,18 +303,11 @@ impl<'a> Db<'a> {
                 return self.computed(row, def, l);
             }
             PropertyKind::CreatedTime => F::Date(DateValue {
-                start: local(
-                    data.and_then(|d| d.created).unwrap_or_else(|| id_time(row)),
-                    self.utc_offset,
-                ),
+                start: local(self.times(row, l).0, self.utc_offset),
                 end: None,
             }),
             PropertyKind::EditedTime => F::Date(DateValue {
-                start: local(
-                    data.and_then(|d| d.edited.or(d.created))
-                        .unwrap_or_else(|| id_time(row)),
-                    self.utc_offset,
-                ),
+                start: local(self.times(row, l).1, self.utc_offset),
                 end: None,
             }),
             PropertyKind::CreatedBy => person(data.and_then(|d| d.created_by.clone())),
@@ -415,14 +435,7 @@ impl<'a> Db<'a> {
             | PropertyKind::CreatedBy
             | PropertyKind::EditedBy => match self.formula_value(row, def, l) {
                 Ok(v) => {
-                    cell.text = match (&def.kind, &v) {
-                        (PropertyKind::Rollup { function, .. }, F::Number(n))
-                            if is_percent(*function) =>
-                        {
-                            format!("{}%", formula::show_number((n * 1000.0).round() / 10.0))
-                        }
-                        _ => v.show(),
-                    };
+                    cell.text = show_computed(&v, def);
                     cell.computed = Some(v);
                 }
                 Err(e) => {
@@ -444,18 +457,40 @@ impl<'a> Db<'a> {
         cell
     }
 
-    /// Whether `row` passes `filter`.
-    fn passes(&self, row: PageId, filter: &Filter, l: &Loaded, today: Day) -> bool {
+    /// What `filter` says of `row`: whether it passes, or nothing when no condition in it has
+    /// an opinion. A condition has none while it's unfinished (no value chosen yet) or when its
+    /// property is gone, and one with no opinion is left out of the `and` or `or` around it:
+    /// counted as passing, it would let every row through an `or`; counted as failing, a rule
+    /// someone is still filling in would empty the view.
+    fn verdict(&self, row: PageId, filter: &Filter, l: &Loaded, days: &Days) -> Option<bool> {
         match filter {
-            Filter::And { filters } => filters.iter().all(|f| self.passes(row, f, l, today)),
+            Filter::And { filters } => {
+                let mut out = None;
+                for f in filters {
+                    match self.verdict(row, f, l, days) {
+                        Some(false) => return Some(false),
+                        Some(true) => out = Some(true),
+                        None => {}
+                    }
+                }
+                out
+            }
             Filter::Or { filters } => {
-                filters.is_empty() || filters.iter().any(|f| self.passes(row, f, l, today))
+                let mut out = None;
+                for f in filters {
+                    match self.verdict(row, f, l, days) {
+                        Some(true) => return Some(true),
+                        Some(false) => out = Some(false),
+                        None => {}
+                    }
+                }
+                out
             }
             Filter::Condition(c) => {
-                let Some(def) = l.schema.property(&c.property) else {
-                    // A condition on a property that's gone lets everything through.
-                    return true;
-                };
+                let def = l.schema.property(&c.property)?;
+                if unfinished(c) {
+                    return None;
+                }
                 let stored = if def.kind.is_stored()
                     || matches!(
                         def.kind,
@@ -466,31 +501,75 @@ impl<'a> Db<'a> {
                     None
                 };
                 let fv = self.formula_value(row, def, l).unwrap_or(F::Empty);
-                condition(c, def, stored.as_ref(), &fv, today)
+                let shown = match &stored {
+                    Some(v) => show_value(v, def, self),
+                    None => show_computed(&fv, def),
+                };
+                // "Me" on a person property is whoever is looking: the same view shows each
+                // person their own rows. With nobody signed in it names no one.
+                let mine;
+                let c = match (&c.value, &self.me) {
+                    (Some(FilterValue::Id(id)), Some(me))
+                        if id == ME
+                            && matches!(
+                                def.kind,
+                                PropertyKind::People
+                                    | PropertyKind::CreatedBy
+                                    | PropertyKind::EditedBy
+                            ) =>
+                    {
+                        mine = FilterCondition {
+                            value: Some(FilterValue::Id(me.id.clone())),
+                            ..c.clone()
+                        };
+                        &mine
+                    }
+                    _ => c,
+                };
+                Some(condition(c, def, stored.as_ref(), &fv, &shown, days))
             }
         }
     }
 
+    /// Whether `row` passes `filter`: a filter with no opinion passes every row.
+    fn passes(&self, row: PageId, filter: &Filter, l: &Loaded, days: &Days) -> bool {
+        self.verdict(row, filter, l, days).unwrap_or(true)
+    }
+
     /// The order key of a cell for sorting: options sort by their place, others by value.
-    fn sort_key(&self, row: PageId, def: &PropertyDef, l: &Loaded) -> F {
-        match self.stored(row, def, l) {
-            Some(Value::Select(id) | Value::Status(id)) if def.kind.has_options() => def
-                .options
-                .iter()
-                .position(|o| o.id == id)
-                .map_or(F::Empty, |i| F::Number(i as f64)),
-            _ => match self.formula_value(row, def, l).unwrap_or(F::Empty) {
-                F::Text(s) => F::Text(s.to_lowercase()),
-                F::List(items) => items.into_iter().next().unwrap_or(F::Empty),
-                F::Bool(false) => F::Empty,
-                other => other,
-            },
+    fn sort_key(&self, row: PageId, def: &PropertyDef, l: &Loaded) -> Key {
+        let place = |id: &str| def.options.iter().position(|o| o.id == id);
+        match (&def.kind, self.stored(row, def, l)) {
+            (_, Some(Value::Select(id) | Value::Status(id))) => {
+                place(&id).map_or(Key::Empty, |i| Key::Number(i as f64))
+            }
+            // Each of a row's options in turn, by its place.
+            (_, Some(Value::MultiSelect(ids))) => Key::list(
+                ids.iter()
+                    .filter_map(|i| place(i))
+                    .map(|i| Key::Number(i as f64))
+                    .collect(),
+            ),
+            // To the millisecond: a cell shows the minute, but rows made within one still have
+            // an order.
+            (PropertyKind::CreatedTime, _) => Key::Number(self.times(row, l).0 as f64),
+            // To the minute a cell shows, which is all an edited time is good for: an edit soon
+            // after another isn't recorded (`touch_row`), so the milliseconds say when a run of
+            // edits began, not which row was edited last.
+            (PropertyKind::EditedTime, _) => {
+                Key::Number(self.times(row, l).1.div_euclid(60_000) as f64)
+            }
+            _ => Key::of(&self.formula_value(row, def, l).unwrap_or(F::Empty)),
         }
     }
 
     /// What `view` of `db` shows, on `today`.
     pub fn query(&self, db: PageId, view: &View, today: Day) -> Option<ViewResult> {
         let l = self.load(db)?;
+        let days = Days {
+            today,
+            week_start: self.week_start,
+        };
         // A template in the journal's database is no entry: its views leave it out.
         let rows: Vec<PageId> = l
             .rows
@@ -504,11 +583,11 @@ impl<'a> Db<'a> {
             .filter(|r| {
                 view.filter
                     .as_ref()
-                    .is_none_or(|f| self.passes(*r, f, &l, today))
+                    .is_none_or(|f| self.passes(*r, f, &l, &days))
             })
             .collect();
         if !view.sorts.is_empty() {
-            let keys: HashMap<PageId, Vec<F>> = rows
+            let keys: HashMap<PageId, Vec<Key>> = rows
                 .iter()
                 .map(|r| {
                     let k = view
@@ -517,21 +596,22 @@ impl<'a> Db<'a> {
                         .map(|s| {
                             l.schema
                                 .property(&s.property)
-                                .map_or(F::Empty, |d| self.sort_key(*r, d, &l))
+                                .map_or(Key::Empty, |d| self.sort_key(*r, d, &l))
                         })
                         .collect();
                     (*r, k)
                 })
                 .collect();
+            // Stable: rows that tie keep the order they had.
             rows.sort_by(|a, b| {
                 for (i, s) in view.sorts.iter().enumerate() {
                     let (x, y) = (&keys[a][i], &keys[b][i]);
                     // Empty values go last, whichever way the sort runs.
-                    let o = match (matches!(x, F::Empty), matches!(y, F::Empty)) {
+                    let o = match (matches!(x, Key::Empty), matches!(y, Key::Empty)) {
                         (true, true) => Ordering::Equal,
                         (true, false) => return Ordering::Greater,
                         (false, true) => return Ordering::Less,
-                        _ => compare(x, y),
+                        _ => x.compare(y),
                     };
                     let o = if s.descending { o.reverse() } else { o };
                     if o != Ordering::Equal {
@@ -561,6 +641,7 @@ impl<'a> Db<'a> {
                     hidden: Vec::new(),
                     hide_empty: false,
                     date_unit: None,
+                    collapsed: Vec::new(),
                 }),
             _ => None,
         };
@@ -586,136 +667,205 @@ impl<'a> Db<'a> {
     }
 
     fn group(&self, rows: &[PageId], g: &Grouping, def: &PropertyDef, l: &Loaded) -> Vec<RowGroup> {
-        let mut groups: Vec<RowGroup> = Vec::new();
-        let hidden = g.hidden.clone();
-        let add = |groups: &mut Vec<RowGroup>,
-                   key: String,
-                   label: String,
-                   color: Color,
-                   value: Option<Value>| {
-            if !groups.iter().any(|x| x.key == key) {
-                groups.push(RowGroup {
-                    hidden: hidden.contains(&key),
-                    key,
-                    label,
-                    color,
-                    value,
-                    rows: Vec::new(),
-                });
+        // Each group with what it's ordered by.
+        let mut groups: Vec<(RowGroup, Key)> = Vec::new();
+        // A person's group is keyed by their ID in lower case, and a view saved before that
+        // may have hidden the group under the ID as it was written.
+        let people = matches!(
+            def.kind,
+            PropertyKind::People | PropertyKind::CreatedBy | PropertyKind::EditedBy
+        );
+        let hidden = |key: &str| {
+            g.hidden
+                .iter()
+                .any(|h| h == key || (people && h.eq_ignore_ascii_case(key)))
+        };
+        let add = |groups: &mut Vec<(RowGroup, Key)>, slot: Slot, color: Color| {
+            if !groups.iter().any(|(x, _)| x.key == slot.key) {
+                groups.push((
+                    RowGroup {
+                        hidden: hidden(&slot.key),
+                        key: slot.key,
+                        label: slot.label,
+                        color,
+                        value: slot.value,
+                        rows: Vec::new(),
+                    },
+                    slot.order,
+                ));
             }
         };
-        let no = format!("No {}", def.name);
+        let none = || Slot {
+            key: String::new(),
+            label: format!("No {}", def.name),
+            value: None,
+            order: Key::Empty,
+        };
         // The groups a property's options make come first, in the options' order.
         match &def.kind {
             PropertyKind::Select | PropertyKind::Status | PropertyKind::MultiSelect => {
-                add(&mut groups, String::new(), no.clone(), Color::Default, None);
+                add(&mut groups, none(), Color::Default);
                 for o in &def.options {
                     let value = match def.kind {
                         PropertyKind::Status => Value::Status(o.id.clone()),
                         PropertyKind::MultiSelect => Value::MultiSelect(vec![o.id.clone()]),
                         _ => Value::Select(o.id.clone()),
                     };
-                    add(
-                        &mut groups,
-                        o.id.clone(),
-                        o.name.clone(),
-                        o.color,
-                        Some(value),
-                    );
+                    let slot = Slot {
+                        key: o.id.clone(),
+                        label: o.name.clone(),
+                        value: Some(value),
+                        order: Key::Empty,
+                    };
+                    add(&mut groups, slot, o.color);
                 }
             }
             PropertyKind::Checkbox => {
-                add(
-                    &mut groups,
-                    "true".into(),
-                    "Checked".into(),
-                    Color::Default,
-                    Some(Value::Checkbox(true)),
-                );
-                add(
-                    &mut groups,
-                    "false".into(),
-                    "Unchecked".into(),
-                    Color::Default,
-                    Some(Value::Checkbox(false)),
-                );
+                add(&mut groups, checked(true, true), Color::Default);
+                add(&mut groups, checked(false, true), Color::Default);
             }
-            _ => add(&mut groups, String::new(), no.clone(), Color::Default, None),
+            _ => add(&mut groups, none(), Color::Default),
         }
+        let fixed = def.kind.has_options() || matches!(def.kind, PropertyKind::Checkbox);
         for r in rows {
-            let keys = self.group_keys(*r, def, g, l);
-            for (key, label, value) in keys {
-                add(&mut groups, key.clone(), label, Color::Default, value);
-                if let Some(grp) = groups.iter_mut().find(|x| x.key == key) {
+            let mut slots = self.slots(*r, def, g, l);
+            if fixed {
+                // A row whose option is gone (deleted on another device as it was chosen here)
+                // has no group of its own to go to: it goes with the rows that have none.
+                slots.retain(|s| groups.iter().any(|(x, _)| x.key == s.key));
+            }
+            if slots.is_empty() {
+                slots.push(none());
+            }
+            let mut seen: Vec<String> = Vec::new();
+            for slot in slots {
+                if seen.contains(&slot.key) {
+                    continue;
+                }
+                seen.push(slot.key.clone());
+                let key = slot.key.clone();
+                add(&mut groups, slot, Color::Default);
+                if let Some((grp, _)) = groups.iter_mut().find(|(x, _)| x.key == key) {
                     grp.rows.push(self.row_view(*r, l));
                 }
             }
         }
-        // The empty group comes last on a board, as in Notion, unless it was first.
         if g.hide_empty {
-            groups.retain(|x| !x.rows.is_empty());
+            groups.retain(|(x, _)| !x.rows.is_empty());
         }
-        if !def.kind.has_options() && !matches!(def.kind, PropertyKind::Checkbox) {
-            groups.sort_by(|a, b| match (a.key.is_empty(), b.key.is_empty()) {
-                (true, false) => Ordering::Greater,
-                (false, true) => Ordering::Less,
-                _ => a.key.cmp(&b.key),
-            });
+        if !fixed {
+            // By what a person reads (a name, a number, a day), not by the key; the group
+            // without a value last.
+            groups.sort_by(
+                |(a, x), (b, y)| match (a.key.is_empty(), b.key.is_empty()) {
+                    (true, true) => Ordering::Equal,
+                    (true, false) => Ordering::Greater,
+                    (false, true) => Ordering::Less,
+                    _ => x.compare(y).then_with(|| a.key.cmp(&b.key)),
+                },
+            );
         }
-        groups
+        groups.into_iter().map(|(x, _)| x).collect()
     }
 
-    /// The groups a row falls in: one, or one per item of a multi-valued property.
-    fn group_keys(
-        &self,
-        row: PageId,
-        def: &PropertyDef,
-        g: &Grouping,
-        l: &Loaded,
-    ) -> Vec<(String, String, Option<Value>)> {
-        let none = || vec![(String::new(), String::new(), None)];
+    /// The groups a row falls in: one, or one per item of a multi-valued property; none when it
+    /// has no value.
+    fn slots(&self, row: PageId, def: &PropertyDef, g: &Grouping, l: &Loaded) -> Vec<Slot> {
+        let unit = g.date_unit.unwrap_or(DateUnit::Month);
+        let option = |id: String, value: Value| Slot {
+            key: id,
+            label: String::new(),
+            value: Some(value),
+            order: Key::Empty,
+        };
         match self.stored(row, def, l) {
-            Some(Value::Select(id)) => vec![(id.clone(), String::new(), Some(Value::Select(id)))],
-            Some(Value::Status(id)) => vec![(id.clone(), String::new(), Some(Value::Status(id)))],
-            Some(Value::MultiSelect(ids)) if !ids.is_empty() => ids
+            Some(Value::Select(id)) => vec![option(id.clone(), Value::Select(id))],
+            Some(Value::Status(id)) => vec![option(id.clone(), Value::Status(id))],
+            Some(Value::MultiSelect(ids)) => ids
                 .into_iter()
-                .map(|i| (i.clone(), String::new(), Some(Value::MultiSelect(vec![i]))))
+                .map(|i| option(i.clone(), Value::MultiSelect(vec![i])))
                 .collect(),
-            Some(Value::Checkbox(b)) => {
-                vec![(b.to_string(), String::new(), Some(Value::Checkbox(b)))]
-            }
-            None if matches!(def.kind, PropertyKind::Checkbox) => {
-                vec![("false".into(), String::new(), Some(Value::Checkbox(false)))]
-            }
-            Some(Value::People(people)) if !people.is_empty() => people
+            Some(Value::Checkbox(b)) => vec![checked(b, true)],
+            None if matches!(def.kind, PropertyKind::Checkbox) => vec![checked(false, true)],
+            Some(Value::People(people)) => people
                 .into_iter()
-                .map(|p| (p.id.clone(), p.name.clone(), Some(Value::People(vec![p]))))
-                .collect(),
-            Some(Value::Relation(pages)) if !pages.is_empty() => pages
-                .into_iter()
-                .map(|p| {
-                    (
-                        p.to_string(),
-                        self.title_of(p),
-                        Some(Value::Relation(vec![p])),
-                    )
+                .map(|p| Slot {
+                    key: person_key(&p),
+                    label: p.name.clone(),
+                    order: Key::text(&p.name),
+                    value: Some(Value::People(vec![p])),
                 })
                 .collect(),
-            Some(Value::Date(d)) => {
-                let (key, label) = date_group(d.start.day, g.date_unit.unwrap_or(DateUnit::Month));
-                vec![(key, label, None)]
-            }
-            Some(v) if !v.is_empty() && def.kind.is_stored() => {
+            Some(Value::Relation(pages)) => pages
+                .into_iter()
+                .map(|p| {
+                    let title = self.title_of(p);
+                    Slot {
+                        key: p.to_string(),
+                        order: Key::text(&title),
+                        label: title,
+                        value: Some(Value::Relation(vec![p])),
+                    }
+                })
+                .collect(),
+            // A row made in the group, or dropped on it, gets the group's first day.
+            Some(Value::Date(d)) => vec![date_slot(d.start.day, unit, self.week_start, true)],
+            Some(v) if !v.is_empty() => {
                 let text = show_value(&v, def, self);
-                vec![(text.clone(), text, Some(v))]
+                let (order, value) = match v {
+                    Value::Number(n) => (Key::number(n), Some(v)),
+                    // A row's ID is its own: none can be handed to a row put in the group.
+                    Value::UniqueId(n) => (Key::Number(f64::from(n)), None),
+                    // Nor is a title a value a group gives.
+                    _ if matches!(def.kind, PropertyKind::Title) => (Key::text(&text), None),
+                    v => (Key::text(&text), Some(v)),
+                };
+                vec![Slot {
+                    key: text.clone(),
+                    label: text,
+                    value,
+                    order,
+                }]
             }
-            _ => match self.formula_value(row, def, l) {
-                Ok(v) if !v.is_empty() && !def.kind.is_stored() => {
-                    let text = v.show();
-                    vec![(text.clone(), text, None)]
+            Some(_) => Vec::new(),
+            None if def.kind.is_stored() => Vec::new(),
+            // Computed: by what the value is, so a created time groups as a date does and a
+            // formula's number as a number does. Nothing can be set on these, so no value.
+            None => {
+                let v = self.formula_value(row, def, l).unwrap_or(F::Empty);
+                let mut out = Vec::new();
+                self.computed_slots(&v, def, unit, &mut out);
+                out
+            }
+        }
+    }
+
+    fn computed_slots(&self, v: &F, def: &PropertyDef, unit: DateUnit, out: &mut Vec<Slot>) {
+        let slot = |key: String, label: String, order: Key| Slot {
+            key,
+            label,
+            value: None,
+            order,
+        };
+        match v {
+            F::Empty => {}
+            F::Text(s) if s.is_empty() => {}
+            F::Text(s) => out.push(slot(s.clone(), s.clone(), Key::text(s))),
+            // 0 and false are values: a count of none is not "no count".
+            F::Number(n) if n.is_nan() => {}
+            F::Number(n) => {
+                let text = show_computed(v, def);
+                out.push(slot(text.clone(), text, Key::Number(*n)));
+            }
+            F::Bool(b) => out.push(checked(*b, false)),
+            F::Date(d) => out.push(date_slot(d.start.day, unit, self.week_start, false)),
+            F::Person(p) => out.push(slot(person_key(p), p.name.clone(), Key::text(&p.name))),
+            F::Page(p) => out.push(slot(p.id.to_string(), p.title.clone(), Key::text(&p.title))),
+            F::List(items) => {
+                for i in items {
+                    self.computed_slots(i, def, unit, out);
                 }
-                _ => none(),
-            },
+            }
         }
     }
 
@@ -739,15 +889,191 @@ fn person(p: Option<Person>) -> F {
     p.map_or(F::Empty, F::Person)
 }
 
-fn compare(a: &F, b: &F) -> Ordering {
-    match (a, b) {
-        (F::Number(x), F::Number(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal),
-        (F::Text(x), F::Text(y)) => x.cmp(y),
-        (F::Bool(x), F::Bool(y)) => x.cmp(y),
-        (F::Date(x), F::Date(y)) => x.start.cmp(&y.start),
-        (F::Person(x), F::Person(y)) => x.name.cmp(&y.name),
-        (F::Page(x), F::Page(y)) => x.title.cmp(&y.title),
-        _ => Ordering::Equal,
+/// A computed value as its cell shows it: a rollup's share as a percentage.
+fn show_computed(v: &F, def: &PropertyDef) -> String {
+    match (&def.kind, v) {
+        (PropertyKind::Rollup { function, .. }, F::Number(n)) if is_percent(*function) => {
+            format!("{}%", formula::show_number((n * 1000.0).round() / 10.0))
+        }
+        _ => v.show(),
+    }
+}
+
+/// The day weeks start on in `ws`: Monday unless its settings say another.
+fn week_start(ws: &Workspace) -> u8 {
+    ws.settings()
+        .unwrap_or_default()
+        .into_iter()
+        .find_map(|(key, value)| match value {
+            drusite_crdt::SettingValue::Int(day) if key == WEEK_START_SETTING => {
+                u8::try_from(day.clamp(0, 6)).ok()
+            }
+            _ => None,
+        })
+        .unwrap_or(1)
+}
+
+/// What a cell is ordered by, in a sort and among groups. One order for every pair of keys, so
+/// a column that mixes kinds of value (a formula giving a number on one row and text on another)
+/// still sorts the same way every time. The in-memory core (`ui/src/core/memory-db.ts`) has the
+/// same keys and the same order.
+#[derive(Debug, Clone, PartialEq)]
+enum Key {
+    Empty,
+    Number(f64),
+    /// Lower-cased.
+    Text(String),
+    Bool(bool),
+    Date(DateValue),
+    /// The items of a multi-valued cell, compared in turn.
+    List(Vec<Self>),
+}
+
+impl Key {
+    fn number(n: f64) -> Self {
+        if n.is_nan() {
+            Self::Empty
+        } else {
+            Self::Number(n)
+        }
+    }
+
+    fn text(s: &str) -> Self {
+        if s.is_empty() {
+            Self::Empty
+        } else {
+            Self::Text(s.to_lowercase())
+        }
+    }
+
+    fn list(items: Vec<Self>) -> Self {
+        let items: Vec<Self> = items
+            .into_iter()
+            .filter(|k| !matches!(k, Self::Empty))
+            .collect();
+        if items.is_empty() {
+            Self::Empty
+        } else {
+            Self::List(items)
+        }
+    }
+
+    fn of(v: &F) -> Self {
+        match v {
+            F::Empty => Self::Empty,
+            F::Number(n) => Self::number(*n),
+            F::Text(s) => Self::text(s),
+            // Unchecked is a value, before checked: the direction of the sort turns it round.
+            F::Bool(b) => Self::Bool(*b),
+            F::Date(d) => Self::Date(*d),
+            F::Person(p) => Self::text(&p.name),
+            F::Page(p) => Self::text(&p.title),
+            F::List(items) => Self::list(items.iter().map(Self::of).collect()),
+        }
+    }
+
+    /// Where a kind of key comes among the others.
+    const fn rank(&self) -> u8 {
+        match self {
+            Self::Empty => 0,
+            Self::Number(_) => 1,
+            Self::Text(_) => 2,
+            Self::Bool(_) => 3,
+            Self::Date(_) => 4,
+            Self::List(_) => 5,
+        }
+    }
+
+    fn compare(&self, other: &Self) -> Ordering {
+        match (self, other) {
+            (Self::Number(x), Self::Number(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal),
+            (Self::Text(x), Self::Text(y)) => natural(x, y),
+            (Self::Bool(x), Self::Bool(y)) => x.cmp(y),
+            // By when it starts, then by when it ends (a day before a range from that day).
+            (Self::Date(x), Self::Date(y)) => x.start.cmp(&y.start).then(x.end.cmp(&y.end)),
+            (Self::List(x), Self::List(y)) => x
+                .iter()
+                .zip(y)
+                .map(|(a, b)| a.compare(b))
+                .find(|o| *o != Ordering::Equal)
+                .unwrap_or_else(|| x.len().cmp(&y.len())),
+            _ => self.rank().cmp(&other.rank()),
+        }
+    }
+}
+
+/// Text in the order a person expects: a run of digits counts as its number, so "Item 2" comes
+/// before "Item 10"; everything else by character. Both sides are already lower-cased.
+fn natural(a: &str, b: &str) -> Ordering {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    // The digits from `at` on, without leading zeros, and where they end.
+    let digits = |s: &[char], at: usize| {
+        let end = s[at..]
+            .iter()
+            .position(|c| !c.is_ascii_digit())
+            .map_or(s.len(), |n| at + n);
+        let start = s[at..end]
+            .iter()
+            .position(|c| *c != '0')
+            .map_or(end, |n| at + n);
+        (start, end)
+    };
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        if a[i].is_ascii_digit() && b[j].is_ascii_digit() {
+            let (x, i_end) = digits(&a, i);
+            let (y, j_end) = digits(&b, j);
+            let (x, y) = (&a[x..i_end], &b[y..j_end]);
+            let o = x.len().cmp(&y.len()).then_with(|| x.cmp(y));
+            if o != Ordering::Equal {
+                return o;
+            }
+            (i, j) = (i_end, j_end);
+        } else {
+            let o = a[i].cmp(&b[j]);
+            if o != Ordering::Equal {
+                return o;
+            }
+            i += 1;
+            j += 1;
+        }
+    }
+    (a.len() - i).cmp(&(b.len() - j))
+}
+
+/// A group a row goes in: its key and label, the value a row put in it gets, and what orders it
+/// among the groups.
+struct Slot {
+    key: String,
+    label: String,
+    value: Option<Value>,
+    order: Key,
+}
+
+/// The group of a checkbox's (or a formula's) checked or unchecked rows, checked first.
+fn checked(on: bool, stored: bool) -> Slot {
+    Slot {
+        key: on.to_string(),
+        label: if on { "Checked" } else { "Unchecked" }.into(),
+        value: stored.then_some(Value::Checkbox(on)),
+        order: Key::Number(if on { 0.0 } else { 1.0 }),
+    }
+}
+
+/// The group a date falls in by `unit`, oldest first among its groups. `stored` says a row can
+/// be given the date: the group's first day.
+fn date_slot(day: Day, unit: DateUnit, week_start: u8, stored: bool) -> Slot {
+    let (key, label, first) = date_group(day, unit, week_start);
+    let first = DateValue {
+        start: DateTime::day(first),
+        end: None,
+    };
+    Slot {
+        key,
+        label,
+        value: stored.then_some(Value::Date(first)),
+        order: Key::Date(first),
     }
 }
 
@@ -911,70 +1237,274 @@ pub fn show_value(v: &Value, def: &PropertyDef, db: &Db<'_>) -> String {
     }
 }
 
-fn date_group(day: Day, unit: DateUnit) -> (String, String) {
+/// The group `day` falls in by `unit`: its key, its label (the day as a cell shows one), and its
+/// first day.
+fn date_group(day: Day, unit: DateUnit, week_start: u8) -> (String, String, Day) {
+    let show = |d: Day| {
+        formula::show_date(&DateValue {
+            start: DateTime::day(d),
+            end: None,
+        })
+    };
     match unit {
-        DateUnit::Day => (day.to_string(), day.title()),
+        DateUnit::Day => (day.to_string(), show(day), day),
         DateUnit::Week => {
-            // Weeks start on Monday.
-            let mut d = day;
-            for _ in 0..7 {
-                if d.weekday() == "Monday" {
-                    break;
-                }
-                d = shift(d, -1);
-            }
-            (
-                d.to_string(),
-                format!("Week of {} {} {}", d.day(), d.month_name(), d.year()),
-            )
+            let first = week_of(day, week_start);
+            (first.to_string(), format!("Week of {}", show(first)), first)
         }
         DateUnit::Month => (
             format!("{:04}-{:02}", day.year(), day.month()),
             format!("{} {}", day.month_name(), day.year()),
+            Day::new(day.year(), day.month(), 1).unwrap_or(day),
         ),
-        DateUnit::Year => (day.year().to_string(), day.year().to_string()),
+        DateUnit::Year => (
+            day.year().to_string(),
+            day.year().to_string(),
+            Day::new(day.year(), 1, 1).unwrap_or(day),
+        ),
     }
 }
 
+fn calendar(day: Day) -> Option<time::Date> {
+    let month = time::Month::try_from(day.month()).ok()?;
+    time::Date::from_calendar_date(day.year(), month, day.day()).ok()
+}
+
+/// `day` moved by a number of days (the same day when that leaves the calendar).
 pub fn shift(day: Day, days: i64) -> Day {
-    let d = DateTime::day(day);
-    drusite_formula::parse(&format!("dateAdd(parseDate(\"{d}\"), {days}, \"days\")"))
-        .ok()
-        .and_then(|e| formula::eval(&e, &NoCtx).ok())
-        .and_then(|v| match v {
-            F::Date(d) => Some(d.start.day),
-            _ => None,
-        })
+    calendar(day)
+        .and_then(|d| d.checked_add(time::Duration::days(days)))
+        .and_then(|d| Day::new(d.year(), d.month().into(), d.day()))
         .unwrap_or(day)
 }
 
-fn relative(r: RelativeDay, today: Day) -> Day {
-    match r {
-        RelativeDay::Today => today,
-        RelativeDay::Tomorrow => shift(today, 1),
-        RelativeDay::Yesterday => shift(today, -1),
-        RelativeDay::OneWeekAgo => shift(today, -7),
-        RelativeDay::OneWeekFromNow => shift(today, 7),
-        RelativeDay::OneMonthAgo => shift(today, -30),
-        RelativeDay::OneMonthFromNow => shift(today, 30),
+/// The same day a number of months on (or back), or the month's last day when it has no such
+/// day: a month after 31 January is the end of February.
+fn shift_months(day: Day, months: i32) -> Day {
+    let at = day.year() * 12 + i32::from(day.month()) - 1 + months;
+    let (year, month) = (at.div_euclid(12), at.rem_euclid(12) + 1);
+    let Ok(month) = u8::try_from(month) else {
+        return day;
+    };
+    (28..=day.day().max(28))
+        .rev()
+        .find_map(|d| Day::new(year, month, d.min(day.day())))
+        .unwrap_or(day)
+}
+
+/// The first day of the week `day` is in, for weeks starting on `week_start` (0 Sunday).
+fn week_of(day: Day, week_start: u8) -> Day {
+    let weekday = calendar(day).map_or(0, |d| d.weekday().number_days_from_sunday());
+    shift(day, -i64::from((weekday + 7 - week_start % 7) % 7))
+}
+
+/// The days a view's date conditions count from.
+struct Days {
+    today: Day,
+    /// 0 Sunday to 6 Saturday.
+    week_start: u8,
+}
+
+impl Days {
+    fn relative(&self, r: RelativeDay) -> Day {
+        let today = self.today;
+        match r {
+            RelativeDay::Today => today,
+            RelativeDay::Tomorrow => shift(today, 1),
+            RelativeDay::Yesterday => shift(today, -1),
+            RelativeDay::OneWeekAgo => shift(today, -7),
+            RelativeDay::OneWeekFromNow => shift(today, 7),
+            RelativeDay::OneMonthAgo => shift_months(today, -1),
+            RelativeDay::OneMonthFromNow => shift_months(today, 1),
+        }
+    }
+
+    /// The days an operator such as "past month" or "this week" spans, both ends counted in.
+    /// Months and years are the calendar's: the past month runs from this day last month.
+    fn window(&self, op: FilterOp) -> Option<(Day, Day)> {
+        use FilterOp as O;
+        let today = self.today;
+        let first_of = |month: u8| Day::new(today.year(), month, 1).unwrap_or(today);
+        Some(match op {
+            O::PastWeek => (shift(today, -7), today),
+            O::PastMonth => (shift_months(today, -1), today),
+            O::PastYear => (shift_months(today, -12), today),
+            O::NextWeek => (today, shift(today, 7)),
+            O::NextMonth => (today, shift_months(today, 1)),
+            O::NextYear => (today, shift_months(today, 12)),
+            O::ThisWeek => {
+                let first = week_of(today, self.week_start);
+                (first, shift(first, 6))
+            }
+            O::ThisMonth => {
+                let first = first_of(today.month());
+                (first, shift(shift_months(first, 1), -1))
+            }
+            O::ThisYear => {
+                let first = first_of(1);
+                (first, shift(shift_months(first, 12), -1))
+            }
+            _ => return None,
+        })
     }
 }
 
-/// Whether one condition holds: `stored` is the stored value (with option IDs), `fv` the
-/// value as a formula sees it (with names).
+/// Whether a condition is still being filled in: its operator compares with a value and it has
+/// none yet (or a blank one).
+fn unfinished(c: &FilterCondition) -> bool {
+    use FilterOp as O;
+    let takes_none = matches!(
+        c.op,
+        O::IsEmpty
+            | O::IsNotEmpty
+            | O::PastWeek
+            | O::PastMonth
+            | O::PastYear
+            | O::NextWeek
+            | O::NextMonth
+            | O::NextYear
+            | O::ThisWeek
+            | O::ThisMonth
+            | O::ThisYear
+    );
+    !takes_none
+        && match &c.value {
+            None => true,
+            Some(FilterValue::Text(s)) => s.trim().is_empty(),
+            Some(FilterValue::Id(s)) => s.is_empty(),
+            Some(_) => false,
+        }
+}
+
+/// A number as someone types one: digits, with an optional sign and decimals. (Not everything
+/// Rust or JavaScript would read as a number: both cores must read the same ones.)
+fn typed_number(s: &str) -> Option<f64> {
+    let s = s.trim();
+    let digits = s.strip_prefix('-').unwrap_or(s);
+    let (whole, part) = digits.split_once('.').unwrap_or((digits, "0"));
+    let all_digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    (all_digits(whole) && all_digits(part))
+        .then(|| s.parse().ok())
+        .flatten()
+}
+
+/// The key of a person's group: their ID with its ASCII letters in lower case, since a filter
+/// takes `Ada@Example.com` and `ada@example.com` for one person and their rows belong in one
+/// group. The group's value stays the person as the first of those rows holds them.
+fn person_key(p: &Person) -> String {
+    p.id.to_ascii_lowercase()
+}
+
+/// Whether `p` is the person a filter names by `id`: their ID or their email, in any case.
+fn is_person(p: &Person, id: &str) -> bool {
+    p.id.eq_ignore_ascii_case(id)
+        || p.email
+            .as_deref()
+            .is_some_and(|e| e.eq_ignore_ascii_case(id))
+}
+
+/// Whether the cell has what a filter names by ID: an option (or, for a status, a whole group of
+/// them), a person, a row. None when the cell holds nothing that goes by an ID.
+fn has_id(def: &PropertyDef, stored: Option<&Value>, fv: &F, want: &str) -> Option<bool> {
+    if def.kind.has_options() {
+        let ids: Vec<&str> = match stored {
+            Some(Value::Select(i) | Value::Status(i)) => vec![i.as_str()],
+            Some(Value::MultiSelect(i)) => i.iter().map(String::as_str).collect(),
+            _ => Vec::new(),
+        };
+        return Some(
+            ids.contains(&want)
+                // A status filter may name a whole group.
+                || def.options.iter().any(|o| {
+                    ids.contains(&o.id.as_str()) && o.group.is_some_and(|g| g.key() == want)
+                }),
+        );
+    }
+    let items = match fv {
+        F::List(items) => items.as_slice(),
+        one => std::slice::from_ref(one),
+    };
+    let by_id = matches!(
+        def.kind,
+        PropertyKind::People
+            | PropertyKind::CreatedBy
+            | PropertyKind::EditedBy
+            | PropertyKind::Relation { .. }
+    ) || items.iter().any(|i| matches!(i, F::Person(_) | F::Page(_)));
+    by_id.then(|| {
+        items.iter().any(|i| match i {
+            F::Person(p) => is_person(p, want),
+            F::Page(p) => p.id.to_string().eq_ignore_ascii_case(want),
+            _ => false,
+        })
+    })
+}
+
+/// A date condition. A row's date may be a range: "is" and the spans ("this week") hold when
+/// the range touches the day or span, "before" and "on or before" go by its start, "after" and
+/// "on or after" by its end. So "on or after A" and "on or before B" together hold exactly when
+/// the range overlaps A to B, which is how a filter says "between". A row with no date fails
+/// them all but "is not".
+fn date_condition(c: &FilterCondition, fv: &F, days: &Days) -> bool {
+    use FilterOp as O;
+    let items = match fv {
+        F::List(items) => items.as_slice(),
+        one => std::slice::from_ref(one),
+    };
+    let ranges: Vec<(Day, Day)> = items
+        .iter()
+        .filter_map(|i| match i {
+            F::Date(d) => {
+                let start = d.start.day;
+                Some((start, d.end.map_or(start, |e| e.day.max(start))))
+            }
+            _ => None,
+        })
+        .collect();
+    let any = |test: &dyn Fn(Day, Day) -> bool| ranges.iter().any(|(s, e)| test(*s, *e));
+    if let Some((lo, hi)) = days.window(c.op) {
+        return any(&|s, e| s <= hi && e >= lo);
+    }
+    let want = match &c.value {
+        Some(FilterValue::Date(d)) => *d,
+        Some(FilterValue::Relative(r)) => days.relative(*r),
+        // A day written out, as an agent may send one.
+        Some(FilterValue::Text(s)) => match s.trim().parse() {
+            Ok(d) => d,
+            Err(_) => return false,
+        },
+        _ => return false,
+    };
+    match c.op {
+        O::Equals => any(&|s, e| s <= want && want <= e),
+        O::NotEquals => !any(&|s, e| s <= want && want <= e),
+        O::Before => any(&|s, _| s < want),
+        O::After => any(&|_, e| e > want),
+        O::OnOrBefore => any(&|s, _| s <= want),
+        O::OnOrAfter => any(&|_, e| e >= want),
+        _ => false,
+    }
+}
+
+/// Whether one finished condition holds: `stored` is the stored value (with option IDs), `fv`
+/// the value as a formula sees it (with names), `shown` what the cell shows.
 fn condition(
     c: &FilterCondition,
     def: &PropertyDef,
     stored: Option<&Value>,
     fv: &F,
-    today: Day,
+    shown: &str,
+    days: &Days,
 ) -> bool {
     use FilterOp as O;
     let empty = match stored {
         Some(v) => v.is_empty(),
+        // 0 and unchecked are values.
         None => match fv {
-            F::Bool(_) => false,
-            other => other.is_empty() && !matches!(other, F::Number(_)),
+            F::Empty => true,
+            F::Text(s) => s.is_empty(),
+            F::List(items) => items.is_empty(),
+            _ => false,
         },
     };
     match c.op {
@@ -982,98 +1512,43 @@ fn condition(
         O::IsNotEmpty => return !empty,
         _ => {}
     }
-    // Options, people and rows, by ID.
-    let ids: Option<Vec<String>> = match stored {
-        Some(Value::Select(i) | Value::Status(i)) => Some(vec![i.clone()]),
-        Some(Value::MultiSelect(i)) => Some(i.clone()),
-        Some(Value::People(p)) => Some(p.iter().map(|p| p.id.clone()).collect()),
-        Some(Value::Relation(p)) => Some(p.iter().map(ToString::to_string).collect()),
-        None if def.kind.has_options()
-            || matches!(
-                def.kind,
-                PropertyKind::People | PropertyKind::Relation { .. }
-            ) =>
-        {
-            Some(Vec::new())
-        }
-        _ => None,
-    };
-    if let (Some(ids), Some(FilterValue::Id(want))) = (&ids, &c.value) {
-        let has = ids.contains(want) || {
-            // A status filter may name a whole group.
-            def.options
-                .iter()
-                .any(|o| ids.contains(&o.id) && o.group.is_some_and(|g| g.key() == want))
-        };
-        return match c.op {
-            O::Equals | O::Contains => has,
-            O::NotEquals | O::NotContains => !has,
-            _ => false,
-        };
+    // By the operator and the value's type, not by what the cell happens to hold: "in the past
+    // week" is a date condition on a row with no date too (and fails there).
+    let dated = matches!(
+        c.op,
+        O::Before
+            | O::After
+            | O::OnOrBefore
+            | O::OnOrAfter
+            | O::PastWeek
+            | O::PastMonth
+            | O::PastYear
+            | O::NextWeek
+            | O::NextMonth
+            | O::NextYear
+            | O::ThisWeek
+            | O::ThisMonth
+            | O::ThisYear
+    ) || matches!(
+        c.value,
+        Some(FilterValue::Date(_) | FilterValue::Relative(_))
+    );
+    if dated {
+        return date_condition(c, fv, days);
     }
-    let as_day = |v: &F| match v {
-        F::Date(d) => Some(d.start.day),
-        _ => None,
-    };
-    match (&c.value, fv) {
-        (_, F::Date(_)) | (Some(FilterValue::Date(_) | FilterValue::Relative(_)), _)
-            if matches!(
-                c.op,
-                O::Equals
-                    | O::Before
-                    | O::After
-                    | O::OnOrBefore
-                    | O::OnOrAfter
-                    | O::PastWeek
-                    | O::PastMonth
-                    | O::PastYear
-                    | O::NextWeek
-                    | O::NextMonth
-                    | O::NextYear
-                    | O::ThisWeek
-                    | O::NotEquals
-            ) =>
-        {
-            let Some(day) = as_day(fv) else {
-                return false;
-            };
-            let want = match &c.value {
-                Some(FilterValue::Date(d)) => Some(*d),
-                Some(FilterValue::Relative(r)) => Some(relative(*r, today)),
-                _ => None,
-            };
-            let between = |a: i64, b: i64| {
-                let lo = shift(today, a);
-                let hi = shift(today, b);
-                day >= lo && day <= hi
-            };
-            match c.op {
-                O::Equals => want == Some(day),
-                O::NotEquals => want != Some(day),
-                O::Before => want.is_some_and(|w| day < w),
-                O::After => want.is_some_and(|w| day > w),
-                O::OnOrBefore => want.is_some_and(|w| day <= w),
-                O::OnOrAfter => want.is_some_and(|w| day >= w),
-                O::PastWeek => between(-7, 0),
-                O::PastMonth => between(-30, 0),
-                O::PastYear => between(-365, 0),
-                O::NextWeek => between(0, 7),
-                O::NextMonth => between(0, 30),
-                O::NextYear => between(0, 365),
-                O::ThisWeek => {
-                    let mut monday = today;
-                    for _ in 0..7 {
-                        if monday.weekday() == "Monday" {
-                            break;
-                        }
-                        monday = shift(monday, -1);
-                    }
-                    day >= monday && day <= shift(monday, 6)
-                }
-                _ => false,
+    match &c.value {
+        // Options, people and rows, by ID.
+        Some(FilterValue::Id(want)) => {
+            if let Some(has) = has_id(def, stored, fv, want) {
+                return match c.op {
+                    O::Equals | O::Contains => has,
+                    O::NotEquals | O::NotContains => !has,
+                    _ => false,
+                };
             }
+            text_condition(c.op, want, def, fv, shown)
         }
-        (Some(FilterValue::Number(want)), _) => {
+        Some(FilterValue::Number(want)) => {
             let have = match fv {
                 F::Number(n) => *n,
                 _ => return matches!(c.op, O::NotEquals),
@@ -1088,30 +1563,68 @@ fn condition(
                 _ => false,
             }
         }
-        (Some(FilterValue::Checkbox(want)), _) => {
+        Some(FilterValue::Checkbox(want)) => {
             let have = matches!(fv, F::Bool(true));
             match c.op {
                 O::NotEquals => have != *want,
                 _ => have == *want,
             }
         }
-        (Some(FilterValue::Text(want) | FilterValue::Id(want)), _) => {
-            let have = match fv {
-                F::List(items) => items.iter().map(F::show).collect::<Vec<_>>().join(", "),
-                other => other.show(),
-            };
-            let (h, w) = (have.to_lowercase(), want.to_lowercase());
-            match c.op {
-                O::Equals => h == w,
-                O::NotEquals => h != w,
-                O::Contains => h.contains(&w),
-                O::NotContains => !h.contains(&w),
-                O::StartsWith => h.starts_with(&w),
-                O::EndsWith => h.ends_with(&w),
-                _ => false,
+        Some(FilterValue::Text(want)) => text_condition(c.op, want, def, fv, shown),
+        // Dates went above, and a condition with no value never gets here.
+        Some(FilterValue::Date(_) | FilterValue::Relative(_)) | None => true,
+    }
+}
+
+/// A condition comparing with text, whatever case either is in. A cell with several items (tags,
+/// people, rows) is each of its items as well as the whole it shows, so "is Ada" finds Ada among
+/// three people; a person is their name and their email; a number is what the cell shows and the
+/// bare number, so a unique ID answers to "TASK-12" and to "12", and typed digits compare as a
+/// number.
+fn text_condition(op: FilterOp, want: &str, def: &PropertyDef, fv: &F, shown: &str) -> bool {
+    use FilterOp as O;
+    let want = want.to_lowercase();
+    let mut have = vec![shown.to_lowercase()];
+    let items = match fv {
+        F::List(items) => items.as_slice(),
+        one => std::slice::from_ref(one),
+    };
+    for i in items {
+        match i {
+            F::Person(p) => {
+                have.push(p.name.to_lowercase());
+                have.extend(p.email.iter().map(|e| e.to_lowercase()));
             }
+            other => have.push(other.show().to_lowercase()),
         }
-        _ => true,
+    }
+    let number = match fv {
+        F::Number(n) => {
+            let typed = match &def.kind {
+                // "TASK-12" is 12.
+                PropertyKind::UniqueId { prefix: Some(p) } => want
+                    .trim()
+                    .strip_prefix(&format!("{}-", p.to_lowercase()))
+                    .unwrap_or(want.as_str()),
+                _ => want.as_str(),
+            };
+            typed_number(typed).map(|w| (*n, w))
+        }
+        _ => None,
+    };
+    let equals = number.is_some_and(|(n, w)| n == w) || have.contains(&want);
+    match op {
+        O::Equals => equals,
+        O::NotEquals => !equals,
+        O::Contains => have.iter().any(|h| h.contains(&want)),
+        O::NotContains => !have.iter().any(|h| h.contains(&want)),
+        O::StartsWith => have.iter().any(|h| h.starts_with(&want)),
+        O::EndsWith => have.iter().any(|h| h.ends_with(&want)),
+        O::Greater => number.is_some_and(|(n, w)| n > w),
+        O::Less => number.is_some_and(|(n, w)| n < w),
+        O::GreaterOrEqual => number.is_some_and(|(n, w)| n >= w),
+        O::LessOrEqual => number.is_some_and(|(n, w)| n <= w),
+        _ => false,
     }
 }
 
@@ -1156,32 +1669,6 @@ impl formula::Context for RowCtx<'_, '_> {
 
     fn utc_offset(&self) -> i32 {
         self.db.utc_offset
-    }
-}
-
-struct NoCtx;
-
-impl formula::Context for NoCtx {
-    fn prop(&self, _: Option<PageId>, name: &str) -> Result<F, formula::Error> {
-        Err(formula::Error {
-            at: None,
-            message: format!("no property {name}"),
-        })
-    }
-
-    fn this_page(&self) -> PageRef {
-        PageRef {
-            id: PageId::from_uuid(uuid::Uuid::nil()),
-            title: String::new(),
-        }
-    }
-
-    fn now(&self) -> DateTime {
-        DateTime::day(Day::new(2000, 1, 1).unwrap_or_else(|| unreachable!("a real day")))
-    }
-
-    fn utc_offset(&self) -> i32 {
-        0
     }
 }
 
@@ -1236,6 +1723,481 @@ impl formula::TypeEnv for NoFormulas<'_> {
         match def.kind {
             PropertyKind::Formula { .. } => Some(formula::Type::Any),
             _ => Types(self.0).prop(name),
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    //! The parts of the view engine the shared cases (`tests/view-cases.json`, run by
+    //! `drusite-core`'s tests and by the in-memory core's) can't reach: who made and edited a
+    //! row, times to the second and in the person's own time, and the arithmetic underneath.
+
+    use drusite_crdt::SettingValue;
+    use drusite_model::database::ViewSort;
+
+    use super::*;
+
+    fn day(s: &str) -> Day {
+        s.parse().unwrap()
+    }
+
+    fn at(s: &str) -> i64 {
+        let secs = time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339)
+            .unwrap()
+            .unix_timestamp();
+        secs * 1000
+    }
+
+    fn person(id: &str, name: &str, email: Option<&str>) -> Person {
+        Person {
+            id: id.into(),
+            name: name.into(),
+            email: email.map(str::to_owned),
+            agent: id.starts_with("agent:"),
+        }
+    }
+
+    fn prop(id: &str, name: &str, kind: PropertyKind) -> PropertyDef {
+        PropertyDef {
+            id: id.into(),
+            name: name.into(),
+            kind,
+            options: Vec::new(),
+            position: 1.0,
+            description: None,
+        }
+    }
+
+    /// Three rows: Ada made the first and an agent edited it, Grace (from Notion, with an ID
+    /// that is no email) made the second seconds later, nobody is known to have made the third,
+    /// a month before.
+    fn history() -> (Workspace, PageId, [PageId; 3]) {
+        let mut ws = Workspace::create().unwrap();
+        let (db, _) = ws.create_database(None, "Notes", false).unwrap();
+        let db = db.id();
+        for (id, name, kind) in [
+            ("made", "Created", PropertyKind::CreatedTime),
+            ("by", "Created by", PropertyKind::CreatedBy),
+            ("edited", "Edited", PropertyKind::EditedTime),
+            ("editor", "Edited by", PropertyKind::EditedBy),
+        ] {
+            ws.put_property(db, &prop(id, name, kind)).unwrap();
+        }
+        let rows = ["One", "Two", "Three"].map(|t| ws.create_page(Some(db), t).unwrap().id());
+        let ada = person("Ada@Example.com", "Ada Lovelace", Some("Ada@Example.com"));
+        let grace = person("notion-user-1", "grace hopper", Some("grace@example.org"));
+        let agent = person("agent:claude", "Claude", None);
+        ws.set_row_history(
+            rows[0],
+            Some(at("2026-11-27T10:00:05Z")),
+            Some(&ada),
+            Some(at("2026-11-27T22:30:00Z")),
+            Some(&agent),
+        )
+        .unwrap();
+        ws.set_row_history(
+            rows[1],
+            Some(at("2026-11-27T10:00:40Z")),
+            Some(&grace),
+            None,
+            None,
+        )
+        .unwrap();
+        ws.set_row_history(rows[2], Some(at("2026-10-01T08:00:00Z")), None, None, None)
+            .unwrap();
+        (ws, db, rows)
+    }
+
+    fn cond(property: &str, op: FilterOp, value: Option<FilterValue>) -> Filter {
+        Filter::Condition(FilterCondition {
+            property: property.into(),
+            op,
+            value,
+        })
+    }
+
+    fn id(s: &str) -> Option<FilterValue> {
+        Some(FilterValue::Id(s.into()))
+    }
+
+    fn text(s: &str) -> Option<FilterValue> {
+        Some(FilterValue::Text(s.into()))
+    }
+
+    /// The titles a view shows, group by group.
+    fn shown(ws: &Workspace, db: PageId, view: &View, offset: i32) -> Vec<(String, Vec<String>)> {
+        let now = DateTime::parse("2026-11-27T12:00").unwrap();
+        Db::new(ws, now, offset)
+            .query(db, view, now.day)
+            .unwrap()
+            .groups
+            .into_iter()
+            .map(|g| (g.label, g.rows.into_iter().map(|r| r.title).collect()))
+            .collect()
+    }
+
+    fn filtered(ws: &Workspace, db: PageId, filter: Filter) -> Vec<String> {
+        let mut view = View::new("v".into(), "View", Layout::Table);
+        view.filter = Some(filter);
+        shown(ws, db, &view, 0).remove(0).1
+    }
+
+    #[test]
+    fn me_is_whoever_is_looking() {
+        use FilterOp as O;
+        let (ws, db, _) = history();
+        let now = DateTime::parse("2026-11-27T12:00").unwrap();
+        let seen = |me: Option<Person>, filter| -> Vec<String> {
+            let mut view = View::new("v".into(), "View", Layout::Table);
+            view.filter = Some(filter);
+            let groups = Db::new(&ws, now, 0)
+                .seen_by(me)
+                .query(db, &view, now.day)
+                .unwrap()
+                .groups;
+            groups
+                .into_iter()
+                .flat_map(|g| g.rows)
+                .map(|r| r.title)
+                .collect()
+        };
+        let ada = person("ada@example.com", "Ada", Some("ada@example.com"));
+        let grace = person("grace@example.org", "Grace", Some("grace@example.org"));
+        // The same filter shows each person their own rows.
+        assert_eq!(
+            seen(Some(ada.clone()), cond("by", O::Equals, id(ME))),
+            ["One"]
+        );
+        assert_eq!(seen(Some(grace), cond("by", O::Equals, id(ME))), ["Two"]);
+        assert_eq!(
+            seen(Some(ada), cond("by", O::NotEquals, id(ME))),
+            ["Two", "Three"]
+        );
+        // Nobody signed in: "Me" is no one.
+        assert!(seen(None, cond("by", O::Equals, id(ME))).is_empty());
+        assert_eq!(seen(None, cond("by", O::NotEquals, id(ME))).len(), 3);
+    }
+
+    #[test]
+    fn created_by_and_edited_by_filter_as_people() {
+        use FilterOp as O;
+        let (ws, db, _) = history();
+        let f = |filter| filtered(&ws, db, filter);
+        // By ID, whatever its case, and by email when the ID is something else.
+        assert_eq!(f(cond("by", O::Equals, id("ada@example.com"))), ["One"]);
+        assert_eq!(f(cond("by", O::Contains, id("ADA@EXAMPLE.COM"))), ["One"]);
+        assert_eq!(f(cond("by", O::Equals, id("Grace@Example.org"))), ["Two"]);
+        assert_eq!(f(cond("by", O::Equals, id("notion-user-1"))), ["Two"]);
+        assert_eq!(
+            f(cond("by", O::NotEquals, id("ada@example.com"))),
+            ["Two", "Three"]
+        );
+        assert_eq!(f(cond("editor", O::Equals, id("agent:claude"))), ["One"]);
+        assert_eq!(
+            f(cond("editor", O::NotContains, id("agent:claude"))),
+            ["Two", "Three"]
+        );
+        // Typed text finds a name or an email, never an ID that is neither.
+        assert_eq!(f(cond("by", O::Contains, text("HOPPER"))), ["Two"]);
+        assert_eq!(f(cond("by", O::Equals, text("ada lovelace"))), ["One"]);
+        assert_eq!(f(cond("by", O::Contains, text("example.org"))), ["Two"]);
+        assert!(f(cond("by", O::Contains, text("notion-user"))).is_empty());
+        assert_eq!(f(cond("by", O::IsEmpty, None)), ["Three"]);
+        assert_eq!(f(cond("editor", O::IsNotEmpty, None)), ["One"]);
+        // Nobody chosen yet: every row.
+        assert_eq!(f(cond("by", O::Equals, id(""))).len(), 3);
+    }
+
+    #[test]
+    fn created_by_sorts_and_groups_by_name() {
+        let (ws, db, _) = history();
+        let mut view = View::new("v".into(), "View", Layout::Table);
+        view.sorts = vec![ViewSort {
+            property: "by".into(),
+            descending: true,
+        }];
+        assert_eq!(shown(&ws, db, &view, 0)[0].1, ["Two", "One", "Three"]);
+        view.sorts.clear();
+        view.group = Some(Grouping {
+            property: "by".into(),
+            hidden: vec!["notion-user-1".into()],
+            hide_empty: false,
+            date_unit: None,
+            collapsed: Vec::new(),
+        });
+        let now = DateTime::parse("2026-11-27T12:00").unwrap();
+        let groups = Db::new(&ws, now, 0)
+            .query(db, &view, now.day)
+            .unwrap()
+            .groups;
+        let seen: Vec<_> = groups
+            .iter()
+            .map(|g| (g.key.as_str(), g.label.as_str(), g.hidden, g.rows.len()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("ada@example.com", "Ada Lovelace", false, 1),
+                ("notion-user-1", "grace hopper", true, 1),
+                ("", "No Created by", false, 1),
+            ]
+        );
+        // Nobody can be handed a row's maker: these groups give no value.
+        assert!(groups.iter().all(|g| g.value.is_none()));
+    }
+
+    #[test]
+    fn edited_time_sorts_to_the_minute_a_cell_shows() {
+        let (mut ws, db, rows) = history();
+        // An edit soon after another isn't recorded, so within a minute the stored times don't
+        // say which row was edited last: One and Two, edited in the same minute, keep their
+        // order both ways. Three was edited the minute after.
+        for (row, when) in [
+            (rows[0], "2026-11-27T22:30:10Z"),
+            (rows[1], "2026-11-27T22:30:50Z"),
+            (rows[2], "2026-11-27T22:31:00Z"),
+        ] {
+            ws.set_row_history(row, None, None, Some(at(when)), None)
+                .unwrap();
+        }
+        let mut view = View::new("v".into(), "View", Layout::Table);
+        view.sorts = vec![ViewSort {
+            property: "edited".into(),
+            descending: true,
+        }];
+        assert_eq!(shown(&ws, db, &view, 0)[0].1, ["Three", "One", "Two"]);
+        view.sorts[0].descending = false;
+        assert_eq!(shown(&ws, db, &view, 0)[0].1, ["One", "Two", "Three"]);
+    }
+
+    #[test]
+    fn created_time_sorts_to_the_second_and_groups_by_date() {
+        let (ws, db, _) = history();
+        let mut view = View::new("v".into(), "View", Layout::Table);
+        // One and Two were made in the same minute: the cells show the same time, the sort
+        // still knows which came first.
+        view.sorts = vec![ViewSort {
+            property: "made".into(),
+            descending: true,
+        }];
+        assert_eq!(shown(&ws, db, &view, 0)[0].1, ["Two", "One", "Three"]);
+        view.sorts[0].descending = false;
+        assert_eq!(shown(&ws, db, &view, 0)[0].1, ["Three", "One", "Two"]);
+        // A row never edited was last edited when it was made.
+        view.sorts[0].property = "edited".into();
+        assert_eq!(shown(&ws, db, &view, 0)[0].1, ["Three", "Two", "One"]);
+
+        view.sorts.clear();
+        let mut by = |unit| {
+            view.group = Some(Grouping {
+                property: "made".into(),
+                hidden: Vec::new(),
+                hide_empty: true,
+                date_unit: unit,
+                collapsed: Vec::new(),
+            });
+            shown(&ws, db, &view, 0)
+        };
+        let rows = |r: &[&str]| r.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        // By month unless the view says otherwise, oldest first: not a group per minute.
+        assert_eq!(
+            by(None),
+            [
+                ("October 2026".to_owned(), rows(&["Three"])),
+                ("November 2026".to_owned(), rows(&["One", "Two"])),
+            ]
+        );
+        assert_eq!(
+            by(Some(DateUnit::Year)),
+            [("2026".to_owned(), rows(&["One", "Two", "Three"]))]
+        );
+        assert_eq!(
+            by(Some(DateUnit::Day))[1],
+            ("November 27, 2026".to_owned(), rows(&["One", "Two"]))
+        );
+    }
+
+    #[test]
+    fn created_and_edited_times_filter_in_the_persons_own_time() {
+        use FilterOp as O;
+        let (ws, db, _) = history();
+        let on = |property: &str, day_: &str, offset: i32| {
+            let mut view = View::new("v".into(), "View", Layout::Table);
+            view.filter = Some(cond(
+                property,
+                O::Equals,
+                Some(FilterValue::Date(day(day_))),
+            ));
+            shown(&ws, db, &view, offset).remove(0).1
+        };
+        assert_eq!(on("made", "2026-11-27", 0), ["One", "Two"]);
+        // Edited at 22:30 UTC: the next day already, two hours east.
+        assert_eq!(on("edited", "2026-11-27", 0), ["One", "Two"]);
+        assert_eq!(on("edited", "2026-11-28", 120), ["One"]);
+        assert_eq!(
+            filtered(&ws, db, cond("made", O::PastWeek, None)),
+            ["One", "Two"]
+        );
+        assert_eq!(
+            filtered(
+                &ws,
+                db,
+                cond(
+                    "made",
+                    O::Before,
+                    Some(FilterValue::Relative(RelativeDay::OneMonthAgo))
+                )
+            ),
+            ["Three"]
+        );
+    }
+
+    #[test]
+    fn weeks_start_where_the_workspace_says() {
+        let mut ws = Workspace::create().unwrap();
+        assert_eq!(week_start(&ws), 1);
+        ws.set_setting(WEEK_START_SETTING, Some(SettingValue::Int(0)))
+            .unwrap();
+        assert_eq!(week_start(&ws), 0);
+        // 29 November 2026 is a Sunday.
+        let sunday = day("2026-11-29");
+        assert_eq!(week_of(sunday, 1), day("2026-11-23"));
+        assert_eq!(week_of(sunday, 0), sunday);
+        assert_eq!(week_of(day("2026-11-28"), 0), day("2026-11-22"));
+        assert_eq!(week_of(day("2026-11-28"), 6), day("2026-11-28"));
+        let days = Days {
+            today: sunday,
+            week_start: 0,
+        };
+        assert_eq!(
+            days.window(FilterOp::ThisWeek),
+            Some((sunday, day("2026-12-05")))
+        );
+    }
+
+    #[test]
+    fn months_and_years_are_the_calendars() {
+        assert_eq!(shift(day("2026-12-31"), 1), day("2027-01-01"));
+        assert_eq!(shift(day("2024-03-01"), -1), day("2024-02-29"));
+        assert_eq!(shift_months(day("2026-03-31"), -1), day("2026-02-28"));
+        assert_eq!(shift_months(day("2026-01-31"), 1), day("2026-02-28"));
+        assert_eq!(shift_months(day("2028-01-31"), 1), day("2028-02-29"));
+        assert_eq!(shift_months(day("2026-11-27"), 2), day("2027-01-27"));
+        assert_eq!(shift_months(day("2026-01-15"), -1), day("2025-12-15"));
+        assert_eq!(shift_months(day("2028-02-29"), -12), day("2027-02-28"));
+        let days = Days {
+            today: day("2028-02-10"),
+            week_start: 1,
+        };
+        assert_eq!(
+            days.window(FilterOp::ThisMonth),
+            Some((day("2028-02-01"), day("2028-02-29")))
+        );
+        assert_eq!(
+            days.window(FilterOp::ThisYear),
+            Some((day("2028-01-01"), day("2028-12-31")))
+        );
+        assert_eq!(
+            days.window(FilterOp::PastMonth),
+            Some((day("2028-01-10"), day("2028-02-10")))
+        );
+        assert_eq!(days.window(FilterOp::Equals), None);
+        assert_eq!(
+            days.relative(RelativeDay::OneWeekFromNow),
+            day("2028-02-17")
+        );
+    }
+
+    #[test]
+    fn text_sorts_as_a_person_reads_it() {
+        let mut names = vec![
+            "item 10", "item 2", "item 02b", "item", "z", "é", "item 2a", "10", "9",
+        ];
+        names.sort_by(|a, b| natural(a, b));
+        assert_eq!(
+            names,
+            [
+                "9", "10", "item", "item 2", "item 2a", "item 02b", "item 10", "z", "é"
+            ]
+        );
+        assert_eq!(natural("a007", "a7"), Ordering::Equal);
+        assert_eq!(natural("", "a"), Ordering::Less);
+    }
+
+    #[test]
+    fn keys_have_one_order_whatever_they_mix() {
+        let date = |s: &str| {
+            Key::Date(DateValue {
+                start: DateTime::parse(s).unwrap(),
+                end: None,
+            })
+        };
+        // In order: numbers, text, checkboxes, dates, lists.
+        let keys = [
+            Key::Number(-1.0),
+            Key::Number(2.0),
+            Key::text("Apple"),
+            Key::text("apple 2"),
+            Key::Bool(false),
+            Key::Bool(true),
+            date("2026-11-27"),
+            date("2026-11-27T09:00"),
+            Key::list(vec![Key::Number(0.0)]),
+            Key::list(vec![Key::Number(0.0), Key::Number(2.0)]),
+            Key::list(vec![Key::Number(1.0)]),
+        ];
+        for (i, a) in keys.iter().enumerate() {
+            for (j, b) in keys.iter().enumerate() {
+                assert_eq!(a.compare(b), i.cmp(&j), "{a:?} and {b:?}");
+            }
+        }
+        // Nothing to order by is no key, alone or in a list.
+        assert_eq!(Key::number(f64::NAN), Key::Empty);
+        assert_eq!(Key::text(""), Key::Empty);
+        assert_eq!(Key::list(vec![Key::Empty]), Key::Empty);
+        assert_eq!(Key::of(&F::Bool(false)), Key::Bool(false));
+    }
+
+    #[test]
+    fn typed_numbers_are_plain_digits() {
+        assert_eq!(typed_number(" 12 "), Some(12.0));
+        assert_eq!(typed_number("-2.50"), Some(-2.5));
+        for not in [
+            "", "-", "1.", ".5", "1e3", "inf", "NaN", "0x10", "1,000", "+1", "12 pts",
+        ] {
+            assert_eq!(typed_number(not), None, "{not:?}");
+        }
+    }
+
+    #[test]
+    fn a_condition_is_unfinished_until_it_has_what_it_compares_with() {
+        use FilterOp as O;
+        let c = |op, value| FilterCondition {
+            property: "p".into(),
+            op,
+            value,
+        };
+        assert!(unfinished(&c(O::Contains, None)));
+        assert!(unfinished(&c(O::NotContains, text(" \t"))));
+        assert!(unfinished(&c(O::Equals, id(""))));
+        assert!(unfinished(&c(O::Before, None)));
+        assert!(!unfinished(&c(O::Equals, text("x"))));
+        assert!(!unfinished(&c(O::Equals, Some(FilterValue::Number(0.0)))));
+        assert!(!unfinished(&c(
+            O::Equals,
+            Some(FilterValue::Checkbox(false))
+        )));
+        // These compare with nothing.
+        for op in [
+            O::IsEmpty,
+            O::IsNotEmpty,
+            O::PastWeek,
+            O::NextYear,
+            O::ThisMonth,
+        ] {
+            assert!(!unfinished(&c(op, None)));
         }
     }
 }

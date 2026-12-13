@@ -32,7 +32,7 @@ async function boardWithCard(page: Page, title: string): Promise<void> {
 
 async function addCard(page: Page, title: string): Promise<void> {
   const col = page.locator(".board-col", { has: page.locator(".board-col-head", { hasText: "Not started" }) });
-  await col.getByRole("button", { name: "New" }).click();
+  await col.getByRole("button", { name: "New", exact: true }).click();
   await expect(page.getByLabel("Page title")).toBeFocused();
   await page.keyboard.type(title);
 }

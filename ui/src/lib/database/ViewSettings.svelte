@@ -1,393 +1,386 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  One view's settings, as Notion's view menu has them: its name and layout, which properties it
-  shows, its filter (conditions joined by "and"), its sorts, how it groups, and a calendar's
-  date property. Each change is saved as it's made; every device sees it.
+  One view's settings, as Notion's view menu: its name beside its layout's icon, then a row each
+  for its layout, the properties it shows, its filter, its sorts and its grouping, each saying
+  what's set and opening its own page of the menu (the filter and the sorts open their own
+  popovers); then what its layout alone has (a table's wrapping, a calendar's date), and
+  Duplicate and Delete. Each change is saved as it's made; every device sees it.
 -->
 <script lang="ts">
-  import type { CoreClient } from "../../core/client";
-  import type { Filter, FilterCondition, FilterOp, FilterValue, Layout, PropertyDef, Schema, View } from "../../core/types";
+  import { tick } from "svelte";
+
+  import type { CardSize, DateUnit, Layout, PropertyDef, RowGroup, Schema, View } from "../../core/types";
+  import { plural, t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import Popover from "../ui/Popover.svelte";
   import Select from "../ui/Select.svelte";
-  import { LAYOUTS, kindIcon, todayIso } from "./util";
-  import { t } from "../i18n/i18n";
+  import Switch from "../ui/Switch.svelte";
+  import { ruleCount } from "./filters";
+  import { LAYOUTS, kindIcon } from "./util";
+
+  type Section = "root" | "layout" | "properties" | "group";
 
   /** A layout's name, as it's shown (util's LAYOUTS keeps the English). */
-  const LAYOUT_NAMES: Record<Layout, string> = {
-    table: t("Table"),
-    board: t("Board"),
-    calendar: t("Calendar"),
-    list: t("List"),
-    gallery: t("Gallery"),
+  const LAYOUT_NAMES: Record<Layout, () => string> = {
+    table: () => t("Table"),
+    board: () => t("Board"),
+    calendar: () => t("Calendar"),
+    list: () => t("List"),
+    gallery: () => t("Gallery"),
   };
 
   let {
-    client,
     schema,
     view,
+    groups,
+    groupedBy,
     anchor,
-    section = "view",
+    section = "root",
+    align = "start",
+    onchange,
+    onfilter,
+    onsort,
+    onmove,
+    onduplicate,
+    ondelete,
     onclose,
-    onerror,
-    onsaved,
   }: {
-    client: CoreClient;
     schema: Schema;
     view: View;
+    /** The groups the view has now, hidden ones too. */
+    groups: RowGroup[];
+    /** The property it's grouped by: its own choice, or what a board groups by without one. */
+    groupedBy: PropertyDef | undefined;
     anchor: HTMLElement;
-    section?: "view" | "filter" | "sort" | "properties" | "group";
+    section?: Section;
+    align?: "start" | "end";
+    onchange: (change: Partial<View>) => void;
+    /** Opens the filter, and the sorts: they have popovers of their own. */
+    onfilter: () => void;
+    onsort: () => void;
+    /** Moves the view a place left (-1) or right (1) among the tabs. */
+    onmove: (by: number) => void;
+    onduplicate: () => void;
+    ondelete: () => void;
     onclose: () => void;
-    onerror: (e: unknown) => void;
-    onsaved: (schema: Schema) => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
-  let v = $state<View>(structuredClone($state.snapshot(view)) as View);
-  // svelte-ignore state_referenced_locally
-  let tab = $state(section);
+  let page = $state<Section>(section);
   let confirmDelete = $state(false);
+  let body = $state<HTMLElement | null>(null);
 
-  async function save() {
-    try {
-      onsaved(await client.putView(schema.database, $state.snapshot(v) as View));
-    } catch (e) {
-      onerror(e);
-    }
+  /** Goes to a page of the menu, with the focus on its first control (its Back, or the name). */
+  async function go(to: Section) {
+    page = to;
+    confirmDelete = false;
+    await tick();
+    (body?.querySelector<HTMLElement>("[data-first]") ?? body?.querySelector<HTMLElement>("button, input"))?.focus({ preventScroll: true });
   }
 
   const prop = (id: string) => schema.properties.find((p) => p.id === id);
+  const layoutIcon = $derived(LAYOUTS.find((l) => l.layout === view.layout)?.icon ?? "table");
 
-  // ---- Properties ----
-  const shownIds = $derived(v.properties.map((p) => p.id));
-  function toggleShown(p: PropertyDef) {
-    if (shownIds.includes(p.id)) v.properties = v.properties.filter((x) => x.id !== p.id);
-    else v.properties = [...v.properties, { id: p.id, width: null }];
-    void save();
+  // ---- Name ----
+  // svelte-ignore state_referenced_locally
+  let name = $state(view.name);
+  let nameField = $state<HTMLInputElement | null>(null);
+  $effect(() => {
+    // Renamed on another device: shown, unless it's being typed.
+    const now = view.name;
+    if (document.activeElement !== nameField) name = now;
+  });
+  function rename() {
+    const next = name.trim();
+    if (!next) name = view.name;
+    else if (next !== view.name) onchange({ name: next });
   }
-  function move(i: number, by: number) {
-    const j = i + by;
-    if (j < 0 || j >= v.properties.length) return;
-    const list = [...v.properties];
-    [list[i], list[j]] = [list[j]!, list[i]!];
-    v.properties = list;
-    void save();
-  }
-
-  // ---- Filter: conditions joined by "and" ----
-  const conditions = $derived.by((): FilterCondition[] | null => {
-    const f = v.filter;
-    if (!f) return [];
-    if (f.type === "condition") return [f];
-    if (f.type === "and" && f.filters.every((x) => x.type === "condition")) return f.filters.map((x) => x as FilterCondition & { type: "condition" });
-    return null;
+  // A name typed and left (a click outside, Escape) is still the view's name.
+  $effect(() => () => {
+    const next = name.trim();
+    if (next && next !== view.name) onchange({ name: next });
   });
 
-  function setConditions(list: FilterCondition[]) {
-    v.filter = list.length === 0 ? null : { type: "and", filters: list.map((c): Filter => ({ type: "condition", ...c })) };
-    void save();
+  // ---- Layout ----
+  const dates = $derived(schema.properties.filter((p) => ["date", "createdTime", "editedTime"].includes(p.kind.type)));
+  function setLayout(layout: Layout) {
+    if (layout === view.layout) return;
+    const change: Partial<View> = { layout };
+    if (layout === "calendar" && !prop(view.dateProperty ?? "")) change.dateProperty = dates[0]?.id ?? null;
+    onchange(change);
   }
 
-  function opsFor(p: PropertyDef | undefined): { value: FilterOp; label: string }[] {
-    const type = p?.kind.type;
-    if (type === "number" || type === "uniqueId")
-      return [
-        { value: "equals", label: "=" },
-        { value: "notEquals", label: "≠" },
-        { value: "greater", label: ">" },
-        { value: "less", label: "<" },
-        { value: "greaterOrEqual", label: "≥" },
-        { value: "lessOrEqual", label: "≤" },
-        { value: "isEmpty", label: t("is empty") },
-        { value: "isNotEmpty", label: t("is not empty") },
-      ];
-    if (type === "checkbox") return [{ value: "equals", label: t("is") }];
-    if (type === "date" || type === "createdTime" || type === "editedTime")
-      return [
-        { value: "equals", label: t("is") },
-        { value: "before", label: t("is before") },
-        { value: "after", label: t("is after") },
-        { value: "onOrBefore", label: t("is on or before") },
-        { value: "onOrAfter", label: t("is on or after") },
-        { value: "pastWeek", label: t("is within the past week") },
-        { value: "nextWeek", label: t("is within the next week") },
-        { value: "thisWeek", label: t("is this week") },
-        { value: "isEmpty", label: t("is empty") },
-        { value: "isNotEmpty", label: t("is not empty") },
-      ];
-    if (type === "select" || type === "status")
-      return [
-        { value: "equals", label: t("is") },
-        { value: "notEquals", label: t("is not") },
-        { value: "isEmpty", label: t("is empty") },
-        { value: "isNotEmpty", label: t("is not empty") },
-      ];
-    if (type === "multiSelect" || type === "people" || type === "relation")
-      return [
-        { value: "contains", label: t("contains") },
-        { value: "notContains", label: t("does not contain") },
-        { value: "isEmpty", label: t("is empty") },
-        { value: "isNotEmpty", label: t("is not empty") },
-      ];
-    return [
-      { value: "contains", label: t("contains") },
-      { value: "notContains", label: t("does not contain") },
-      { value: "equals", label: t("is") },
-      { value: "notEquals", label: t("is not") },
-      { value: "startsWith", label: t("starts with") },
-      { value: "endsWith", label: t("ends with") },
-      { value: "isEmpty", label: t("is empty") },
-      { value: "isNotEmpty", label: t("is not empty") },
-    ];
+  // ---- A gallery's cards ----
+  /** What's at a card's top: nothing, its row's page cover, or the first picture in a files property. */
+  const coverChoice = $derived(view.hideCover ? "" : view.cover.type === "property" && prop(view.cover.property)?.kind.type === "files" ? `property:${view.cover.property}` : "page");
+  function setCover(choice: string) {
+    if (choice === "") onchange({ hideCover: true });
+    else if (choice === "page") onchange({ hideCover: null, cover: { type: "none" } });
+    else onchange({ hideCover: null, cover: { type: "property", property: choice.slice("property:".length) } });
   }
 
-  const NO_VALUE: FilterOp[] = ["isEmpty", "isNotEmpty", "pastWeek", "pastMonth", "pastYear", "nextWeek", "nextMonth", "nextYear", "thisWeek"];
-
-  function defaultValue(p: PropertyDef | undefined): FilterValue | null {
-    const t = p?.kind.type;
-    if (t === "checkbox") return { type: "checkbox", value: true };
-    if (t === "number") return { type: "number", value: 0 };
-    if (t === "date" || t === "createdTime" || t === "editedTime") return { type: "relative", value: "today" };
-    if ((t === "select" || t === "status" || t === "multiSelect") && p!.options[0]) return { type: "id", value: p!.options[0].id };
-    return { type: "text", value: "" };
+  // ---- Properties ----
+  const shown = $derived(view.properties.map((vp) => prop(vp.id)).filter((p): p is PropertyDef => !!p));
+  const hidden = $derived(schema.properties.filter((p) => !view.properties.some((vp) => vp.id === p.id)));
+  function toggleShown(p: PropertyDef) {
+    if (view.properties.some((x) => x.id === p.id)) onchange({ properties: view.properties.filter((x) => x.id !== p.id) });
+    else onchange({ properties: [...view.properties, { id: p.id, width: null }] });
   }
-
-  function addCondition() {
-    const p = schema.properties.find((x) => x.kind.type !== "title") ?? schema.properties[0]!;
-    const op = opsFor(p)[0]!.value;
-    setConditions([...(conditions ?? []), { property: p.id, op, value: defaultValue(p) }]);
+  function move(id: string, by: number) {
+    // Among the properties that still exist: one deleted elsewhere keeps its place.
+    const list = [...view.properties];
+    const at = list.findIndex((x) => x.id === id);
+    let to = at + by;
+    while (to >= 0 && to < list.length && !prop(list[to]!.id)) to += by;
+    if (at < 0 || to < 0 || to >= list.length) return;
+    [list[at], list[to]] = [list[to]!, list[at]!];
+    onchange({ properties: list });
   }
-
-  function update(i: number, c: FilterCondition) {
-    const list = [...(conditions ?? [])];
-    list[i] = c;
-    setConditions(list);
-  }
-
-  // ---- Sorts ----
-  function addSort() {
-    const p = schema.properties.find((x) => !v.sorts.some((s) => s.property === x.id));
-    if (p) {
-      v.sorts = [...v.sorts, { property: p.id, descending: false }];
-      void save();
-    }
-  }
+  const hideAll = () => onchange({ properties: view.properties.filter((x) => x.id === "title") });
+  const showAll = () => onchange({ properties: [...view.properties, ...hidden.map((p) => ({ id: p.id, width: null }))] });
 
   // ---- Group ----
-  const groupable = $derived(
-    schema.properties.filter((p) => ["select", "status", "multiSelect", "checkbox", "people", "relation", "date", "text"].includes(p.kind.type)),
-  );
-  const dates = $derived(schema.properties.filter((p) => ["date", "createdTime", "editedTime"].includes(p.kind.type)));
-
-  async function deleteView() {
-    try {
-      onsaved(await client.deleteView(schema.database, v.id));
-      onclose();
-    } catch (e) {
-      onerror(e);
-    }
+  const GROUPABLE = ["select", "status", "multiSelect", "checkbox", "people", "relation", "date", "text", "number", "url", "email", "phone", "createdTime", "editedTime", "createdBy", "editedBy", "formula"];
+  const groupable = $derived(schema.properties.filter((p) => GROUPABLE.includes(p.kind.type)));
+  const byDate = $derived(!!groupedBy && ["date", "createdTime", "editedTime"].includes(groupedBy.kind.type));
+  function setGroup(id: string) {
+    if (!id) return onchange({ group: null });
+    if (id !== view.group?.property) onchange({ group: { property: id, hidden: [], hideEmpty: false, dateUnit: null } });
+  }
+  /** The grouping to change: the view's own, or the one a board has without one, made its own. */
+  const grouping = () => view.group ?? (groupedBy ? { property: groupedBy.id, hidden: [], hideEmpty: false, dateUnit: null } : null);
+  function setGrouping(change: { hideEmpty?: boolean; dateUnit?: DateUnit; hidden?: string[] }) {
+    const g = grouping();
+    if (g) onchange({ group: { ...g, ...change } });
+  }
+  function toggleGroup(key: string) {
+    const g = grouping();
+    if (!g) return;
+    setGrouping({ hidden: g.hidden.includes(key) ? g.hidden.filter((k) => k !== key) : [...g.hidden, key] });
   }
 
-  const TABS: { id: typeof tab; label: string; icon: "sliders-horizontal" | "list-filter" | "arrow-up-down" | "eye" | "rows-3" }[] = [
-    { id: "view", label: t("Layout"), icon: "sliders-horizontal" },
-    { id: "properties", label: t("Properties"), icon: "eye" },
-    { id: "filter", label: t("Filter"), icon: "list-filter" },
-    { id: "sort", label: t("Sort"), icon: "arrow-up-down" },
-    { id: "group", label: t("Group"), icon: "rows-3" },
-  ];
+  // ---- What each row of the menu says is set ----
+  const filters = $derived(ruleCount(view.filter));
+  const sortSummary = $derived.by(() => {
+    const first = view.sorts[0] && prop(view.sorts[0].property);
+    if (!view.sorts.length) return t("None");
+    return view.sorts.length === 1 && first ? first.name : plural(view.sorts.length, "{n} sort", "{n} sorts");
+  });
 </script>
 
-<Popover {anchor} label={t("View settings")} {onclose} width={360}>
-  <div class="view-tabs" role="tablist" aria-label={t("View settings")}>
-    {#each TABS as item (item.id)}
-      <button role="tab" class="view-tab" aria-selected={tab === item.id} onclick={() => (tab = item.id)}><Icon name={item.icon} size={14} />{item.label}</button>
-    {/each}
+{#snippet back(title: string)}
+  <div class="view-menu-head">
+    <button class="icon-btn" data-first aria-label={t("Back")} onclick={() => go("root")}><Icon name="arrow-left" size={16} /></button>
+    <span class="view-menu-title">{title}</span>
   </div>
+{/snippet}
 
-  {#if tab === "view"}
-    <label class="prop-form-row">
-      <span>{t("Name")}</span>
-      <input class="input" aria-label={t("View name")} bind:value={v.name} onchange={save} />
-    </label>
-    <div class="layout-grid" role="radiogroup" aria-label={t("Layout")}>
-      {#each LAYOUTS as l (l.layout)}
-        <button
-          role="radio"
-          aria-checked={v.layout === l.layout}
-          class="layout-choice"
-          onclick={() => {
-            v.layout = l.layout;
-            if (l.layout === "calendar" && !v.dateProperty) v.dateProperty = dates[0]?.id ?? null;
-            void save();
-          }}><Icon name={l.icon} size={18} />{LAYOUT_NAMES[l.layout]}</button
-        >
-      {/each}
-    </div>
-    {#if v.layout === "calendar"}
-      <label class="prop-form-row">
-        <span>{t("Show by")}</span>
-        <Select
-          label={t("Calendar by")}
-          value={v.dateProperty ?? ""}
-          options={dates.map((d) => ({ value: d.id, label: d.name }))}
-          onchange={(d) => ((v.dateProperty = d), void save())}
-        />
-      </label>
-    {/if}
-    {#if v.layout === "table"}
-      <label class="date-toggle"><input type="checkbox" class="checkbox" bind:checked={v.wrap} onchange={save} /> {t("Wrap cells")}</label>
-    {/if}
-    <div class="form-actions">
-      {#if confirmDelete}
-        <button class="btn small danger solid" onclick={deleteView}>{t("Delete view")}</button>
-      {:else}
-        <button class="btn small ghost danger" disabled={schema.views.length <= 1} onclick={() => (confirmDelete = true)}>{t("Delete view")}</button>
-      {/if}
-    </div>
-  {:else if tab === "properties"}
-    <ul class="prop-list">
-      {#each v.properties as vp, i (vp.id)}
-        {@const p = prop(vp.id)}
-        {#if p}
-          <li class="prop-list-row">
-            <Icon name={kindIcon(p.kind)} size={14} /><span class="prop-list-name">{p.name}</span>
-            <button class="icon-btn" aria-label={t("Move {name} up", { name: p.name })} onclick={() => move(i, -1)}><Icon name="chevron-left" size={14} /></button>
-            <button class="icon-btn" aria-label={t("Move {name} down", { name: p.name })} onclick={() => move(i, 1)}><Icon name="chevron-right" size={14} /></button>
-            {#if p.id !== "title"}<button class="icon-btn" aria-label={t("Hide {name}", { name: p.name })} onclick={() => toggleShown(p)}><Icon name="eye" size={14} /></button>{/if}
-          </li>
-        {/if}
-      {/each}
-      {#each schema.properties.filter((p) => !shownIds.includes(p.id)) as p (p.id)}
-        <li class="prop-list-row hidden-prop">
-          <Icon name={kindIcon(p.kind)} size={14} /><span class="prop-list-name">{p.name}</span>
-          <button class="icon-btn" aria-label={t("Show {name}", { name: p.name })} onclick={() => toggleShown(p)}><Icon name="eye-off" size={14} /></button>
-        </li>
-      {/each}
-    </ul>
-  {:else if tab === "filter"}
-    {#if conditions === null}
-      <p class="prop-form-note">{t("This view's filter has nested groups (from Notion). It still applies.")}</p>
-      <button class="btn small ghost" onclick={() => setConditions([])}>{t("Clear the filter")}</button>
-    {:else}
-      {#each conditions as c, i (i)}
-        {@const p = prop(c.property)}
-        <div class="filter-row">
-          <Select
-            label={t("Property")}
-            value={c.property}
-            options={schema.properties.map((x) => ({ value: x.id, label: x.name }))}
-            onchange={(id) => update(i, { property: id, op: opsFor(prop(id))[0]!.value, value: defaultValue(prop(id)) })}
-          />
-          <Select label={t("Condition")} value={c.op} options={opsFor(p)} onchange={(op) => update(i, { ...c, op })} />
-          {#if !NO_VALUE.includes(c.op)}
-            {#if p && (p.kind.type === "select" || p.kind.type === "status" || p.kind.type === "multiSelect")}
-              <Select
-                label={t("Option")}
-                value={c.value?.type === "id" ? c.value.value : ""}
-                options={p.options.map((o) => ({ value: o.id, label: o.name }))}
-                onchange={(id) => update(i, { ...c, value: { type: "id", value: id } })}
-              />
-            {:else if p?.kind.type === "checkbox"}
-              <Select
-                label={t("Value")}
-                value={c.value?.type === "checkbox" && c.value.value ? "yes" : "no"}
-                options={[
-                  { value: "yes", label: t("Checked") },
-                  { value: "no", label: t("Unchecked") },
-                ]}
-                onchange={(x) => update(i, { ...c, value: { type: "checkbox", value: x === "yes" } })}
-              />
-            {:else if p && (p.kind.type === "date" || p.kind.type === "createdTime" || p.kind.type === "editedTime")}
-              <Select
-                label={t("Day")}
-                value={c.value?.type === "relative" ? c.value.value : "exact"}
-                options={[
-                  { value: "today", label: t("Today") },
-                  { value: "tomorrow", label: t("Tomorrow") },
-                  { value: "yesterday", label: t("Yesterday") },
-                  { value: "oneWeekAgo", label: t("One week ago") },
-                  { value: "oneWeekFromNow", label: t("One week from now") },
-                  { value: "exact", label: t("Exact date") },
-                ]}
-                onchange={(x) =>
-                  update(i, { ...c, value: x === "exact" ? { type: "date", value: todayIso() } : { type: "relative", value: x as never } })}
-              />
-              {#if c.value?.type === "date"}
-                <input class="input" type="date" aria-label={t("Date")} value={c.value.value} onchange={(e) => update(i, { ...c, value: { type: "date", value: (e.currentTarget as HTMLInputElement).value } })} />
-              {/if}
-            {:else}
-              <input
-                class="input"
-                aria-label={t("Value")}
-                inputmode={p?.kind.type === "number" ? "decimal" : undefined}
-                value={c.value && "value" in c.value ? String(c.value.value) : ""}
-                onchange={(e) => {
-                  const raw = (e.currentTarget as HTMLInputElement).value;
-                  update(i, { ...c, value: p?.kind.type === "number" ? { type: "number", value: Number(raw) || 0 } : { type: "text", value: raw } });
-                }}
-              />
-            {/if}
-          {/if}
-          <button class="icon-btn" aria-label={t("Remove condition")} onclick={() => setConditions((conditions ?? []).filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>
-        </div>
-      {/each}
-      <button class="btn small ghost" onclick={addCondition}><Icon name="plus" size={14} /> {t("Add a filter")}</button>
-    {/if}
-  {:else if tab === "sort"}
-    {#each v.sorts as s, i (i)}
-      <div class="filter-row">
-        <Select
-          label={t("Sort by")}
-          value={s.property}
-          options={schema.properties.map((x) => ({ value: x.id, label: x.name }))}
-          onchange={(id) => ((v.sorts[i]!.property = id), void save())}
-        />
-        <Select
-          label={t("Direction")}
-          value={s.descending ? "desc" : "asc"}
-          options={[
-            { value: "asc", label: t("Ascending") },
-            { value: "desc", label: t("Descending") },
-          ]}
-          onchange={(d) => ((v.sorts[i]!.descending = d === "desc"), void save())}
-        />
-        <button class="icon-btn" aria-label={t("Remove sort")} onclick={() => ((v.sorts = v.sorts.filter((_, j) => j !== i)), void save())}><Icon name="x" size={14} /></button>
-      </div>
-    {/each}
-    <button class="btn small ghost" onclick={addSort}><Icon name="plus" size={14} /> {t("Add a sort")}</button>
-  {:else if tab === "group"}
-    <label class="prop-form-row">
-      <span>{t("Group by")}</span>
+{#snippet row(icon: import("../icons/icons").IconName, label: string, value: string, run: () => void, popup = false)}
+  <button class="menu-item view-menu-row" aria-haspopup={popup ? "dialog" : undefined} onclick={run}>
+    <Icon name={icon} /><span class="menu-item-label">{label}</span><span class="view-menu-value">{value}</span><Icon name="chevron-right" size={14} />
+  </button>
+{/snippet}
+
+<!-- A gallery's cards: what's at their top, and how big they are. -->
+{#snippet gallery()}
+  <div class="view-menu-section view-menu-cards">
+    <div class="prop-setting">
+      <span class="prop-setting-label">{t("Card cover")}</span>
       <Select
-        label={t("Group by")}
-        value={v.group?.property ?? ""}
-        options={[{ value: "", label: t("None") }, ...groupable.map((p) => ({ value: p.id, label: p.name }))]}
-        onchange={(id) => {
-          v.group = id ? { property: id, hidden: [], hideEmpty: false, dateUnit: null } : null;
-          void save();
-        }}
+        label={t("Card cover")}
+        value={coverChoice}
+        options={[
+          { value: "", label: t("None") },
+          { value: "page", label: t("Page cover") },
+          ...schema.properties.filter((p) => p.kind.type === "files").map((p) => ({ value: `property:${p.id}`, label: p.name, icon: kindIcon(p.kind) })),
+        ]}
+        onchange={setCover}
       />
-    </label>
-    {#if v.group}
-      <label class="date-toggle"
-        ><input type="checkbox" class="checkbox" checked={v.group.hideEmpty} onchange={(e) => ((v.group!.hideEmpty = (e.currentTarget as HTMLInputElement).checked), void save())} /> {t("Hide empty groups")}</label
-      >
-      {#if prop(v.group.property)?.kind.type === "date"}
-        <label class="prop-form-row">
-          <span>{t("By")}</span>
+    </div>
+    <div class="prop-setting">
+      <span class="prop-setting-label">{t("Card size")}</span>
+      <Select
+        label={t("Card size")}
+        value={view.cardSize ?? "medium"}
+        options={[
+          { value: "small", label: t("Small") },
+          { value: "medium", label: t("Medium") },
+          { value: "large", label: t("Large") },
+        ]}
+        onchange={(cardSize: CardSize) => onchange({ cardSize })}
+      />
+    </div>
+  </div>
+{/snippet}
+
+<Popover {anchor} label={t("View settings")} {onclose} width={300} {align} heading>
+  <div class="view-menu" bind:this={body}>
+    {#if page === "root"}
+      <div class="prop-form-head">
+        <button class="prop-form-icon" aria-label={t("Layout")} title={t("Layout")} onclick={() => go("layout")}><Icon name={layoutIcon} size={16} /></button>
+        <input
+          bind:this={nameField}
+          class="input"
+          data-autofocus
+          aria-label={t("View name")}
+          placeholder={t("View name")}
+          autocomplete="off"
+          autocorrect="off"
+          spellcheck="false"
+          bind:value={name}
+          onchange={rename}
+          onkeydown={(e) => e.key === "Enter" && (e.preventDefault(), rename(), onclose())}
+        />
+      </div>
+      <div class="view-menu-section">
+        {@render row(layoutIcon, t("Layout"), LAYOUT_NAMES[view.layout](), () => go("layout"))}
+        {@render row("eye", t("Properties"), t("{n} shown", { n: shown.length }), () => go("properties"))}
+        {@render row("list-filter", t("Filter"), filters ? plural(filters, "{n} rule", "{n} rules") : t("None"), onfilter, true)}
+        {@render row("arrow-up-down", t("Sort"), sortSummary, onsort, true)}
+        {@render row("rows-3", t("Group"), groupedBy?.name ?? t("None"), () => go("group"))}
+      </div>
+      {#if view.layout === "gallery"}
+        {@render gallery()}
+      {/if}
+      {#if view.layout === "table" || view.layout === "calendar"}
+        <div class="view-menu-section">
+          {#if view.layout === "table"}
+            <label class="menu-item view-menu-control" for="view-wrap">
+              <Icon name="wrap-text" /><span class="menu-item-label">{t("Wrap cells")}</span>
+              <Switch id="view-wrap" checked={view.wrap} onchange={(wrap) => onchange({ wrap })} />
+            </label>
+          {:else if dates.length}
+            <div class="menu-item view-menu-control">
+              <Icon name="calendar" /><span class="menu-item-label">{t("Show by")}</span>
+              <Select
+                label={t("Calendar by")}
+                value={prop(view.dateProperty ?? "")?.id ?? dates[0]!.id}
+                options={dates.map((d) => ({ value: d.id, label: d.name, icon: kindIcon(d.kind) }))}
+                onchange={(dateProperty) => onchange({ dateProperty })}
+              />
+            </div>
+          {:else}
+            <p class="prop-form-note view-menu-note">{t("A calendar needs a date property.")}</p>
+          {/if}
+        </div>
+      {/if}
+      <div class="view-menu-section">
+        {#if schema.views.length > 1}
+          {@const at = schema.views.findIndex((v) => v.id === view.id)}
+          <button class="menu-item" disabled={at <= 0} onclick={() => onmove(-1)}><Icon name="arrow-left" /><span class="menu-item-label">{t("Move left")}</span></button>
+          <button class="menu-item" disabled={at >= schema.views.length - 1} onclick={() => onmove(1)}><Icon name="arrow-right" /><span class="menu-item-label">{t("Move right")}</span></button>
+        {/if}
+        <button class="menu-item" onclick={onduplicate}><Icon name="copy" /><span class="menu-item-label">{t("Duplicate view")}</span></button>
+        {#if confirmDelete}
+          <div class="prop-delete-confirm">
+            <span>{t("Delete this view?")}</span>
+            <span class="button-row">
+              <button class="btn small ghost" onclick={() => (confirmDelete = false)}>{t("Cancel")}</button>
+              <button class="btn small danger solid" onclick={ondelete}>{t("Delete")}</button>
+            </span>
+          </div>
+        {:else}
+          <button
+            class="menu-item danger"
+            disabled={schema.views.length <= 1}
+            title={schema.views.length <= 1 ? t("A database keeps at least one view.") : undefined}
+            onclick={() => (confirmDelete = true)}><Icon name="trash-2" /><span class="menu-item-label">{t("Delete view")}</span></button
+          >
+        {/if}
+      </div>
+    {:else if page === "layout"}
+      {@render back(t("Layout"))}
+      <div class="view-menu-section">
+        <div class="layout-grid" role="radiogroup" aria-label={t("Layout")}>
+          {#each LAYOUTS as l (l.layout)}
+            <button role="radio" aria-checked={view.layout === l.layout} class="layout-choice" onclick={() => setLayout(l.layout)}><Icon name={l.icon} size={18} />{LAYOUT_NAMES[l.layout]()}</button>
+          {/each}
+        </div>
+      </div>
+    {:else if page === "properties"}
+      {@render back(t("Properties"))}
+      <div class="view-menu-section view-menu-scroll">
+        <div class="view-menu-label">
+          <span>{t("Shown")}</span>
+          {#if shown.length > 1}<button class="link-btn" onclick={hideAll}>{t("Hide all")}</button>{/if}
+        </div>
+        <ul class="prop-list" aria-label={t("Shown")}>
+          {#each shown as p, i (p.id)}
+            <li class="prop-list-row">
+              <Icon name={kindIcon(p.kind)} size={14} /><span class="prop-list-name">{p.name}</span>
+              <button class="icon-btn prop-move" aria-label={t("Move {name} up", { name: p.name })} disabled={i === 0} onclick={() => move(p.id, -1)}><Icon name="arrow-up" size={14} /></button>
+              <button class="icon-btn prop-move" aria-label={t("Move {name} down", { name: p.name })} disabled={i === shown.length - 1} onclick={() => move(p.id, 1)}><Icon name="arrow-down" size={14} /></button>
+              <button class="icon-btn" aria-label={t("Hide {name}", { name: p.name })} disabled={p.id === "title"} title={p.id === "title" ? t("The title always shows.") : undefined} onclick={() => toggleShown(p)}><Icon name="eye" size={14} /></button>
+            </li>
+          {/each}
+        </ul>
+        {#if hidden.length}
+          <div class="view-menu-label">
+            <span>{t("Hidden")}</span>
+            <button class="link-btn" onclick={showAll}>{t("Show all")}</button>
+          </div>
+          <ul class="prop-list" aria-label={t("Hidden")}>
+            {#each hidden as p (p.id)}
+              <li class="prop-list-row hidden-prop">
+                <Icon name={kindIcon(p.kind)} size={14} /><span class="prop-list-name">{p.name}</span>
+                <button class="icon-btn" aria-label={t("Show {name}", { name: p.name })} onclick={() => toggleShown(p)}><Icon name="eye-off" size={14} /></button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {:else if page === "group"}
+      {@render back(t("Group"))}
+      <div class="view-menu-section">
+        <div class="prop-setting">
+          <span class="prop-setting-label">{t("Group by")}</span>
           <Select
-            label={t("Date grouping")}
-            value={v.group.dateUnit ?? "month"}
-            options={[
-              { value: "day", label: t("Day") },
-              { value: "week", label: t("Week") },
-              { value: "month", label: t("Month") },
-              { value: "year", label: t("Year") },
-            ]}
-            onchange={(u) => ((v.group!.dateUnit = u), void save())}
+            label={t("Group by")}
+            value={groupedBy?.id ?? ""}
+            options={[...(view.layout === "board" ? [] : [{ value: "", label: t("None") }]), ...groupable.map((p) => ({ value: p.id, label: p.name, icon: kindIcon(p.kind) }))]}
+            search={groupable.length > 8 ? t("Search properties…") : undefined}
+            onchange={setGroup}
           />
-        </label>
+        </div>
+        {#if groupedBy}
+          {#if byDate}
+            <div class="prop-setting">
+              <span class="prop-setting-label">{t("Date by")}</span>
+              <Select
+                label={t("Date grouping")}
+                value={view.group?.dateUnit ?? "month"}
+                options={[
+                  { value: "day", label: t("Day") },
+                  { value: "week", label: t("Week") },
+                  { value: "month", label: t("Month") },
+                  { value: "year", label: t("Year") },
+                ]}
+                onchange={(dateUnit: DateUnit) => setGrouping({ dateUnit })}
+              />
+            </div>
+          {/if}
+          <div class="prop-setting prop-switch">
+            <label class="prop-setting-label" for="view-hide-empty">{t("Hide empty groups")}</label>
+            <Switch id="view-hide-empty" checked={view.group?.hideEmpty ?? false} onchange={(hideEmpty) => setGrouping({ hideEmpty })} />
+          </div>
+        {/if}
+      </div>
+      {#if groupedBy && groups.length}
+        <div class="view-menu-section view-menu-scroll">
+          <div class="view-menu-label"><span>{t("Groups")}</span></div>
+          <ul class="prop-list" aria-label={t("Groups")}>
+            {#each groups as g (g.key)}
+              <li class="prop-list-row" class:hidden-prop={g.hidden}>
+                <span class="prop-list-name"><span class="chip tag-{g.color}">{g.label || t("No value")}</span></span>
+                <span class="board-count">{g.rows.length}</span>
+                <button class="icon-btn" role="switch" aria-checked={!g.hidden} aria-label={t("Show {name}", { name: g.label || t("No value") })} onclick={() => toggleGroup(g.key)}
+                  ><Icon name={g.hidden ? "eye-off" : "eye"} size={14} /></button
+                >
+              </li>
+            {/each}
+          </ul>
+        </div>
       {/if}
     {/if}
-  {/if}
+  </div>
 </Popover>

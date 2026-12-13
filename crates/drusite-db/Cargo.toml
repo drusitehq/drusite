@@ -18,5 +18,9 @@ specta.workspace = true
 time.workspace = true
 uuid.workspace = true
 
+[dev-dependencies]
+# The tests read timestamps written as RFC 3339.
+time = { workspace = true, features = ["parsing"] }
+
 [lints]
 workspace = true

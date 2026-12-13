@@ -52,7 +52,9 @@ export function databaseView(node: Node, view: EditorView, getPos: () => number 
         },
         inline: true,
         onopen: host.open,
-        onerror: (e: unknown) => console.error(e),
+        ondelete: host.remove,
+        // What goes wrong in a database in a page is said as it is on its own page.
+        onerror: (e: unknown) => (host.error ?? console.error)(e),
         onview: (id: string) => {
           // The view shown is kept in the block, so every device opens the same one.
           const pos = getPos();

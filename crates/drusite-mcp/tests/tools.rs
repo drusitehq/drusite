@@ -2272,3 +2272,1716 @@ async fn an_agents_row_edits_are_by_the_agent() {
     assert_eq!(data.edited_by.map(|p| p.name), Some("Scout".to_owned()));
     assert_eq!(data.created_by.map(|p| p.name), Some("Hermes".to_owned()));
 }
+
+impl Memory {
+    /// A database's view, as the workspace holds it.
+    fn view(&self, db: &str, name: &str) -> drusite_model::database::View {
+        let ws = self.ws.lock().unwrap();
+        let schema = ws.schema(db.parse().unwrap()).unwrap();
+        schema.views.into_iter().find(|v| v.name == name).unwrap()
+    }
+
+    /// A property's ID, by its name.
+    fn prop(&self, db: &str, name: &str) -> String {
+        let ws = self.ws.lock().unwrap();
+        let schema = ws.schema(db.parse().unwrap()).unwrap();
+        schema.property_named(name).unwrap().id.clone()
+    }
+}
+
+/// The conditions a view keeps, whether one or a list.
+fn conditions_of(v: &drusite_model::database::View) -> Vec<drusite_model::database::Filter> {
+    use drusite_model::database::Filter;
+    match v.filter.clone() {
+        Some(Filter::And { filters } | Filter::Or { filters }) => filters,
+        Some(c) => vec![c],
+        None => Vec::new(),
+    }
+}
+
+/// A view's one condition.
+fn only_condition(v: &drusite_model::database::View) -> drusite_model::database::FilterCondition {
+    match conditions_of(v).as_slice() {
+        [drusite_model::database::Filter::Condition(c)] => c.clone(),
+        other => panic!("one condition, not {other:?}"),
+    }
+}
+
+/// A library with a property of every kind a filter treats in its own way.
+async fn library(notes: &Memory, a: &Agent) -> String {
+    let made = run(
+        notes,
+        a,
+        "create_database",
+        json!({
+            "title": "Library",
+            "properties": [
+                { "name": "Kind", "type": "select", "options": ["Fiction", "History"] },
+                { "name": "Tags", "type": "multi_select", "options": ["Rome", "Verse"] },
+                { "name": "State", "type": "status" },
+                { "name": "Pages", "type": "number" },
+                { "name": "Read", "type": "checkbox" },
+                { "name": "Due", "type": "date" },
+                { "name": "Readers", "type": "people" },
+                { "name": "Scans", "type": "files" },
+                { "name": "Made by", "type": "created_by" },
+                { "name": "Double", "type": "formula", "expression": "prop(\"Pages\") * 2" },
+                { "name": "Long", "type": "formula", "expression": "prop(\"Pages\") > 400" },
+                { "name": "Week after", "type": "formula", "expression": "dateAdd(prop(\"Due\"), 7, \"days\")" }
+            ]
+        }),
+    )
+    .await
+    .unwrap();
+    let db = id_in(&made).to_string();
+    for (title, values) in [
+        (
+            "SPQR",
+            json!({ "Kind": "History", "Tags": "Rome", "Pages": "600", "Read": "true", "Due": "2026-01-10", "Readers": "ana@example.com" }),
+        ),
+        (
+            "Odes",
+            json!({ "Kind": "Fiction", "Tags": "Rome, Verse", "Pages": "120", "Due": "2026-03-02", "Readers": "Ben@Example.com" }),
+        ),
+    ] {
+        run(
+            notes,
+            a,
+            "add_row",
+            json!({ "database": db, "title": title, "values": values }),
+        )
+        .await
+        .unwrap();
+    }
+    db
+}
+
+/// The view `name` with one condition, and what refusing it says.
+async fn filtered(
+    notes: &Memory,
+    a: &Agent,
+    db: &str,
+    name: &str,
+    condition: serde_json::Value,
+) -> ToolResult<String> {
+    run(
+        notes,
+        a,
+        "add_view",
+        json!({ "database": db, "name": name, "layout": "table", "filter": { "conditions": [condition] } }),
+    )
+    .await?;
+    run(
+        notes,
+        a,
+        "query_database",
+        json!({ "database": db, "view": name }),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_condition_takes_only_its_types_operators_and_needs_its_value() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = library(&notes, &a).await;
+    // Each of these used to be kept and to match nothing, or everything, without a word.
+    for (condition, says) in [
+        (
+            json!({ "property": "Name", "op": "greater", "value": "3" }),
+            "greater doesn't apply to “Name”, which holds text: use one of contains, not_contains, equals",
+        ),
+        (
+            json!({ "property": "Kind", "op": "starts_with", "value": "Fic" }),
+            "which holds one option: use one of equals, not_equals, is_empty, is_not_empty",
+        ),
+        (
+            json!({ "property": "Read", "op": "is_empty" }),
+            "which holds a checkbox: use one of equals, not_equals",
+        ),
+        (
+            json!({ "property": "Scans", "op": "contains", "value": "pdf" }),
+            "which holds files: use one of is_empty, is_not_empty",
+        ),
+        (
+            json!({ "property": "Due", "op": "not_equals", "value": "today" }),
+            "this_month, this_year, next_week, next_month, next_year, is_empty, is_not_empty, between",
+        ),
+        (
+            json!({ "property": "Double", "op": "contains", "value": "12" }),
+            "which holds a number",
+        ),
+        (
+            json!({ "property": "Pages", "op": "between", "value": "1", "to": "2" }),
+            "between doesn't apply to “Pages”",
+        ),
+        (
+            json!({ "property": "Kind", "op": "equals" }),
+            "equals on “Kind” needs a value: an option's name",
+        ),
+        (
+            json!({ "property": "Pages", "op": "greater", "value": "  " }),
+            "greater on “Pages” needs a value: a number",
+        ),
+        (
+            json!({ "property": "Pages", "op": "greater", "value": "many" }),
+            "“many” isn't a number",
+        ),
+        (
+            json!({ "property": "Due", "op": "between", "value": "2026-01-01" }),
+            "between needs both days",
+        ),
+        (
+            json!({ "property": "Due", "op": "between", "value": "2026-02-01", "to": "2026-01-01" }),
+            "2026-02-01 is after 2026-01-01",
+        ),
+        (
+            json!({ "property": "Due", "op": "before", "value": "today", "to": "tomorrow" }),
+            "to is the last day of a between",
+        ),
+        (
+            json!({ "property": "Due", "op": "before", "value": "soon" }),
+            "“soon” isn't a date",
+        ),
+        (
+            json!({ "property": "Due", "op": "roughly", "value": "today" }),
+            "this_month, this_year, between",
+        ),
+        (
+            json!({ "property": "Read", "op": "equals", "value": "maybe" }),
+            "“maybe” isn't a checkbox's value: use true or false",
+        ),
+        (
+            json!({ "property": "Kind", "op": "equals", "value": "Poetry" }),
+            "its options are Fiction, History",
+        ),
+    ] {
+        let e = filtered(&notes, &a, &db, "Refused", condition.clone())
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains(says), "{condition}: {e}");
+    }
+    // Nothing of a refused view is kept.
+    let q = run(&notes, &a, "query_database", json!({ "database": db }))
+        .await
+        .unwrap();
+    assert!(!q.contains("Refused"), "{q}");
+    let e = run(
+        &notes,
+        &a,
+        "add_view",
+        json!({
+            "database": db, "name": "Refused", "layout": "table",
+            "filter": { "match": "some", "conditions": [{ "property": "Read", "op": "equals", "value": "true" }] }
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(e.to_string().contains("match is \"all\" or \"any\""), "{e}");
+}
+
+#[tokio::test]
+async fn a_checkbox_filter_reads_true_and_false_however_they_are_cased() {
+    use drusite_model::database::FilterValue;
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = library(&notes, &a).await;
+    for (i, (said, checked)) in [
+        ("TRUE", true),
+        ("Yes", true),
+        ("checked", true),
+        ("1", true),
+        ("x", true),
+        ("False", false),
+        ("NO", false),
+        ("unchecked", false),
+        ("0", false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("Read {i}");
+        let q = filtered(
+            &notes,
+            &a,
+            &db,
+            &name,
+            json!({ "property": "Read", "op": "equals", "value": said }),
+        )
+        .await
+        .unwrap();
+        let c = only_condition(&notes.view(&db, &name));
+        assert_eq!(c.value, Some(FilterValue::Checkbox(checked)), "{said}");
+        assert_eq!(q.contains("| SPQR |"), checked, "{said}: {q}");
+        assert_eq!(q.contains("| Odes |"), !checked, "{said}: {q}");
+    }
+}
+
+#[tokio::test]
+async fn a_formula_is_filtered_as_what_it_works_out() {
+    use drusite_model::database::{FilterOp, FilterValue};
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = library(&notes, &a).await;
+    // As text, a number compared with "greater" matched no row at all.
+    let q = filtered(
+        &notes,
+        &a,
+        &db,
+        "Thick",
+        json!({ "property": "Double", "op": "greater", "value": "1,000" }),
+    )
+    .await
+    .unwrap();
+    let c = only_condition(&notes.view(&db, "Thick"));
+    assert_eq!(c.value, Some(FilterValue::Number(1000.0)));
+    assert!(q.contains("filter: Double greater 1000"), "{q}");
+    assert!(q.contains("| SPQR |") && !q.contains("| Odes |"), "{q}");
+
+    filtered(
+        &notes,
+        &a,
+        &db,
+        "Long ones",
+        json!({ "property": "Long", "op": "equals", "value": "Yes" }),
+    )
+    .await
+    .unwrap();
+    let c = only_condition(&notes.view(&db, "Long ones"));
+    assert_eq!(c.value, Some(FilterValue::Checkbox(true)));
+
+    filtered(
+        &notes,
+        &a,
+        &db,
+        "Late",
+        json!({ "property": "Week after", "op": "on_or_before", "value": "2026-02-01" }),
+    )
+    .await
+    .unwrap();
+    let c = only_condition(&notes.view(&db, "Late"));
+    assert_eq!(c.op, FilterOp::OnOrBefore);
+    assert_eq!(
+        c.value,
+        Some(FilterValue::Date("2026-02-01".parse().unwrap()))
+    );
+}
+
+#[tokio::test]
+async fn dates_are_filtered_by_spans_and_ranges_and_said_as_the_tools_spell_them() {
+    use drusite_model::database::{Filter, FilterOp, FilterValue, RelativeDay};
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = library(&notes, &a).await;
+    for (said, op) in [
+        ("this_month", FilterOp::ThisMonth),
+        ("this_year", FilterOp::ThisYear),
+        ("thisWeek", FilterOp::ThisWeek),
+        ("past_year", FilterOp::PastYear),
+    ] {
+        // A span takes no value; one given by mistake isn't kept.
+        let q = filtered(
+            &notes,
+            &a,
+            &db,
+            said,
+            json!({ "property": "Due", "op": said, "value": "today" }),
+        )
+        .await
+        .unwrap();
+        let c = only_condition(&notes.view(&db, said));
+        assert_eq!((c.op, c.value.clone()), (op, None), "{said}");
+        let spelled = serde_json::to_value(op).unwrap();
+        let snake = match spelled.as_str().unwrap() {
+            "thisMonth" => "this_month",
+            "thisYear" => "this_year",
+            "thisWeek" => "this_week",
+            _ => "past_year",
+        };
+        assert!(q.contains(&format!("(filter: Due {snake})")), "{q}");
+    }
+
+    // A range is the pair of conditions the app keeps for one, both days counted in.
+    let q = filtered(
+        &notes,
+        &a,
+        &db,
+        "January",
+        json!({ "property": "Due", "op": "between", "value": "2026-01-10", "to": "2026-01-31" }),
+    )
+    .await
+    .unwrap();
+    let on = |op, day: &str| {
+        Filter::Condition(drusite_model::database::FilterCondition {
+            property: notes.prop(&db, "Due"),
+            op,
+            value: Some(FilterValue::Date(day.parse().unwrap())),
+        })
+    };
+    assert_eq!(
+        notes.view(&db, "January").filter,
+        Some(Filter::And {
+            filters: vec![Filter::And {
+                filters: vec![
+                    on(FilterOp::OnOrAfter, "2026-01-10"),
+                    on(FilterOp::OnOrBefore, "2026-01-31")
+                ]
+            }]
+        })
+    );
+    assert!(
+        q.contains("(filter: Due between 2026-01-10 and 2026-01-31)"),
+        "{q}"
+    );
+    assert!(q.contains("| SPQR |") && !q.contains("| Odes |"), "{q}");
+
+    // Two operators' names and a day counted from today, in the tools' spelling, and a group
+    // inside the filter in brackets.
+    run(
+        &notes,
+        &a,
+        "add_view",
+        json!({
+            "database": db, "name": "Either", "layout": "table",
+            "filter": { "match": "any", "conditions": [
+                { "property": "Due", "op": "on_or_before", "value": "one_week_from_now" },
+                { "property": "Due", "op": "between", "value": "yesterday", "to": "2027-01-01" },
+                { "property": "Name", "op": "starts_with", "value": "Od" }
+            ] }
+        }),
+    )
+    .await
+    .unwrap();
+    let v = notes.view(&db, "Either");
+    assert!(matches!(v.filter, Some(Filter::Or { .. })), "{v:?}");
+    let [Filter::Condition(c), ..] = &conditions_of(&v)[..] else {
+        panic!("a condition first");
+    };
+    assert_eq!(
+        c.value,
+        Some(FilterValue::Relative(RelativeDay::OneWeekFromNow))
+    );
+    let q = run(
+        &notes,
+        &a,
+        "query_database",
+        json!({ "database": db, "view": "Either" }),
+    )
+    .await
+    .unwrap();
+    assert!(
+        q.contains(
+            "(filter: Due on_or_before one_week_from_now or Due between yesterday and \
+             2027-01-01 or Name starts_with “Od”)"
+        ),
+        "{q}"
+    );
+}
+
+#[tokio::test]
+async fn options_and_lists_keep_the_one_operator_the_app_shows() {
+    use drusite_model::database::{FilterOp, FilterValue};
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = library(&notes, &a).await;
+    for (name, property, said, kept) in [
+        ("One", "Kind", "contains", FilterOp::Equals),
+        ("Not one", "Kind", "not_contains", FilterOp::NotEquals),
+        ("Some", "Tags", "equals", FilterOp::Contains),
+        ("Not some", "Tags", "not_equals", FilterOp::NotContains),
+    ] {
+        let value = if property == "Kind" {
+            "history"
+        } else {
+            "Verse"
+        };
+        filtered(
+            &notes,
+            &a,
+            &db,
+            name,
+            json!({ "property": property, "op": said, "value": value }),
+        )
+        .await
+        .unwrap();
+        let c = only_condition(&notes.view(&db, name));
+        assert_eq!(c.op, kept, "{name}");
+        assert!(matches!(c.value, Some(FilterValue::Id(_))), "{c:?}");
+    }
+    // A status takes one of its groups for all of that group's options.
+    let q = filtered(
+        &notes,
+        &a,
+        &db,
+        "Open",
+        json!({ "property": "State", "op": "equals", "value": "to_do" }),
+    )
+    .await
+    .unwrap();
+    let c = only_condition(&notes.view(&db, "Open"));
+    assert_eq!(c.value, Some(FilterValue::Id("toDo".to_owned())));
+    assert!(q.contains("(filter: State equals any To-do option)"), "{q}");
+}
+
+#[tokio::test]
+async fn a_person_filter_keeps_the_persons_id_not_their_name_as_text() {
+    use drusite_model::database::{FilterOp, FilterValue};
+    let notes = Memory::new();
+    let mut a = agent(true, false);
+    a.name = "Hermes".into();
+    let db = library(&notes, &a).await;
+    let condition = |name: &str| {
+        let c = only_condition(&notes.view(&db, name));
+        c.clone()
+    };
+
+    // By name, whatever its case: the ID the row keeps, which is the email as it was typed.
+    let q = filtered(
+        &notes,
+        &a,
+        &db,
+        "Ben's",
+        json!({ "property": "Readers", "op": "equals", "value": "BEN" }),
+    )
+    .await
+    .unwrap();
+    let c = condition("Ben's");
+    assert_eq!(c.op, FilterOp::Contains);
+    assert_eq!(c.value, Some(FilterValue::Id("Ben@Example.com".to_owned())));
+    assert!(q.contains("(filter: Readers contains Ben)"), "{q}");
+    assert!(q.contains("| Odes |") && !q.contains("| SPQR |"), "{q}");
+
+    // By email in another case: the same person.
+    filtered(
+        &notes,
+        &a,
+        &db,
+        "Ben's too",
+        json!({ "property": "Readers", "op": "contains", "value": "ben@example.com" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        condition("Ben's too").value,
+        Some(FilterValue::Id("Ben@Example.com".to_owned()))
+    );
+
+    // Who made a row is a person too, an agent among them.
+    let q = filtered(
+        &notes,
+        &a,
+        &db,
+        "Hermes made",
+        json!({ "property": "Made by", "op": "equals", "value": "hermes" }),
+    )
+    .await
+    .unwrap();
+    let c = condition("Hermes made");
+    let Some(FilterValue::Id(id)) = &c.value else {
+        panic!("an ID, not text: {c:?}");
+    };
+    assert!(id.starts_with("agent:"), "{id}");
+    assert!(q.contains("(filter: Made by equals Hermes)"), "{q}");
+
+    // Someone no row names yet can still be filtered for, by email.
+    filtered(
+        &notes,
+        &a,
+        &db,
+        "Cy's",
+        json!({ "property": "Readers", "op": "contains", "value": "cy@example.com" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        condition("Cy's").value,
+        Some(FilterValue::Id("cy@example.com".to_owned()))
+    );
+
+    // A name no row has is refused, with the names they do have.
+    let e = filtered(
+        &notes,
+        &a,
+        &db,
+        "No one's",
+        json!({ "property": "Readers", "op": "contains", "value": "Dee" }),
+    )
+    .await
+    .unwrap_err();
+    let e = e.to_string();
+    assert!(e.contains("name no one called “Dee”"), "{e}");
+    assert!(
+        e.contains("ana (ana@example.com)") && e.contains("say who by email"),
+        "{e}"
+    );
+    for refused in ["starts_with", "greater"] {
+        let e = filtered(
+            &notes,
+            &a,
+            &db,
+            "No one's",
+            json!({ "property": "Made by", "op": refused, "value": "Hermes" }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            e.to_string()
+                .contains("which holds a person: use one of equals, not_equals"),
+            "{e}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_relation_is_filtered_by_a_rows_title_and_said_by_it() {
+    use drusite_model::database::{FilterOp, FilterValue};
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let made = run(&notes, &a, "create_database", json!({ "title": "Shelves" }))
+        .await
+        .unwrap();
+    let shelves = id_in(&made).to_string();
+    let mut shelf = Vec::new();
+    for title in ["Top shelf", "Floor", "Floor"] {
+        let added = run(
+            &notes,
+            &a,
+            "add_row",
+            json!({ "database": shelves, "title": title }),
+        )
+        .await
+        .unwrap();
+        shelf.push(id_in(&added));
+    }
+    let made = run(
+        &notes,
+        &a,
+        "create_database",
+        json!({
+            "title": "Books",
+            "properties": [{ "name": "Shelf", "type": "relation", "database": shelves }]
+        }),
+    )
+    .await
+    .unwrap();
+    let db = id_in(&made).to_string();
+    for (title, on) in [("SPQR", Some("[[Top shelf]]")), ("Odes", None)] {
+        run(
+            &notes,
+            &a,
+            "add_row",
+            json!({ "database": db, "title": title, "values": { "Shelf": on } }),
+        )
+        .await
+        .unwrap();
+    }
+    let q = filtered(
+        &notes,
+        &a,
+        &db,
+        "Up high",
+        json!({ "property": "Shelf", "op": "contains", "value": "top shelf" }),
+    )
+    .await
+    .unwrap();
+    let c = only_condition(&notes.view(&db, "Up high"));
+    assert_eq!(c.op, FilterOp::Contains);
+    assert_eq!(c.value, Some(FilterValue::Id(shelf[0].to_string())));
+    // The row's title, not its ID.
+    assert!(q.contains("(filter: Shelf contains “Top shelf”)"), "{q}");
+    assert!(q.contains("| SPQR |") && !q.contains("| Odes |"), "{q}");
+
+    // By page ID still; a title two rows share, or none has, is refused.
+    filtered(
+        &notes,
+        &a,
+        &db,
+        "Down low",
+        json!({ "property": "Shelf", "op": "contains", "value": shelf[2].to_string() }),
+    )
+    .await
+    .unwrap();
+    for (title, says) in [
+        ("Floor", "more than one row is titled “Floor”"),
+        ("Attic", "no row titled “Attic”"),
+    ] {
+        let e = filtered(
+            &notes,
+            &a,
+            &db,
+            "Nowhere",
+            json!({ "property": "Shelf", "op": "contains", "value": title }),
+        )
+        .await
+        .unwrap_err();
+        assert!(e.to_string().contains(says), "{e}");
+    }
+}
+
+#[tokio::test]
+async fn update_view_keeps_what_it_wasnt_asked_to_change() {
+    use drusite_model::database::{Cover, DateUnit};
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = library(&notes, &a).await;
+    run(
+        &notes,
+        &a,
+        "add_view",
+        json!({
+            "database": db, "name": "By kind", "layout": "board", "group_by": "Kind",
+            "properties": ["Pages", "Due", "Read"]
+        }),
+    )
+    .await
+    .unwrap();
+    let (kind, pages, due) = (
+        notes.prop(&db, "Kind"),
+        notes.prop(&db, "Pages"),
+        notes.prop(&db, "Due"),
+    );
+    let fiction = {
+        let ws = notes.ws.lock().unwrap();
+        let schema = ws.schema(db.parse().unwrap()).unwrap();
+        let def = schema.property(&kind).unwrap();
+        def.options
+            .iter()
+            .find(|o| o.name == "Fiction")
+            .unwrap()
+            .id
+            .clone()
+    };
+    // The person resizes two columns, wraps one, hides two groups and the empty ones.
+    {
+        let mut v = notes.view(&db, "By kind");
+        for p in &mut v.properties {
+            if p.id == pages {
+                p.width = Some(240);
+                p.wrap = Some(true);
+            }
+            if p.id == drusite_model::database::TITLE {
+                p.width = Some(410);
+            }
+        }
+        let g = v.group.as_mut().unwrap();
+        g.hidden = vec![String::new(), fiction.clone()];
+        g.hide_empty = true;
+        v.cover = Cover::PageContent;
+        v.wrap = true;
+        notes
+            .ws
+            .lock()
+            .unwrap()
+            .put_view(db.parse().unwrap(), &v)
+            .unwrap();
+    }
+    let before = notes.view(&db, "By kind");
+
+    // Reordering the columns, hiding one, and naming the same grouping again.
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({
+            "database": db, "view": "By kind", "name": "Kinds",
+            "properties": ["Due", "Pages", "Tags"], "group_by": "kind",
+            "sorts": [{ "property": "Pages" }]
+        }),
+    )
+    .await
+    .unwrap();
+    let v = notes.view(&db, "Kinds");
+    let ids: Vec<&str> = v.properties.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            drusite_model::database::TITLE,
+            &due,
+            &pages,
+            &notes.prop(&db, "Tags")
+        ]
+    );
+    assert_eq!(v.properties[0].width, Some(410));
+    assert_eq!(
+        (v.properties[2].width, v.properties[2].wrap),
+        (Some(240), Some(true))
+    );
+    assert_eq!(v.properties[3].width, None);
+    assert_eq!(v.group, before.group, "the hidden groups stay");
+    assert_eq!((v.cover.clone(), v.wrap), (Cover::PageContent, true));
+    assert_eq!(
+        (v.id.as_str(), v.position),
+        (before.id.as_str(), before.position)
+    );
+    let q = run(
+        &notes,
+        &a,
+        "query_database",
+        json!({ "database": db, "view": "Kinds" }),
+    )
+    .await
+    .unwrap();
+    assert!(
+        q.contains(
+            "sorted by Pages; grouped by Kind, hiding No value, Fiction, leaving out empty groups"
+        ),
+        "{q}"
+    );
+    assert!(
+        q.contains("## History (1)") && !q.contains("## Fiction"),
+        "{q}"
+    );
+
+    // Only a rename: nothing else moves.
+    let kept = notes.view(&db, "Kinds");
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Kinds", "name": "Kinds again" }),
+    )
+    .await
+    .unwrap();
+    let mut v = notes.view(&db, "Kinds again");
+    v.name = kept.name.clone();
+    assert_eq!(v, kept);
+
+    // The hidden groups are the agent's to set, by what each is headed.
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({
+            "database": db, "view": "Kinds again", "name": "Kinds",
+            "hidden_groups": ["history", "No value"], "hide_empty_groups": false
+        }),
+    )
+    .await
+    .unwrap();
+    let g = notes.view(&db, "Kinds").group.unwrap();
+    assert_eq!(g.hidden.len(), 2, "{g:?}");
+    assert!(
+        g.hidden.contains(&String::new()) && !g.hidden.contains(&fiction),
+        "{g:?}"
+    );
+    assert!(!g.hide_empty);
+    let e = run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Kinds", "hidden_groups": ["Poetry"] }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        e.to_string().contains("its options are Fiction, History"),
+        "{e}"
+    );
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Kinds", "hidden_groups": [] }),
+    )
+    .await
+    .unwrap();
+    assert!(notes.view(&db, "Kinds").group.unwrap().hidden.is_empty());
+
+    // Another property is another grouping: the old one's hidden groups don't carry over.
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Kinds", "hidden_groups": ["Fiction"] }),
+    )
+    .await
+    .unwrap();
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Kinds", "group_by": "Due" }),
+    )
+    .await
+    .unwrap();
+    let g = notes.view(&db, "Kinds").group.unwrap();
+    assert_eq!(
+        (g.hidden.len(), g.date_unit),
+        (0, Some(DateUnit::Month)),
+        "{g:?}"
+    );
+    // The unit alone changes the unit; and only a date is grouped by one.
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Kinds", "date_unit": "year" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        notes.view(&db, "Kinds").group.unwrap().date_unit,
+        Some(DateUnit::Year)
+    );
+    let q = run(
+        &notes,
+        &a,
+        "query_database",
+        json!({ "database": db, "view": "Kinds" }),
+    )
+    .await
+    .unwrap();
+    assert!(q.contains("grouped by Due by year"), "{q}");
+    let e = run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Kinds", "group_by": "Kind", "date_unit": "week" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("date_unit is for grouping by a date"),
+        "{e}"
+    );
+    for args in [
+        json!({ "database": db, "view": "Table", "date_unit": "week" }),
+        json!({ "database": db, "view": "Table", "hidden_groups": ["Fiction"] }),
+        json!({ "database": db, "view": "Table", "hide_empty_groups": true }),
+    ] {
+        let e = run(&notes, &a, "update_view", args).await.unwrap_err();
+        assert!(e.to_string().contains("say group_by"), "{e}");
+    }
+    let e = run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Table", "sorts": [{ "property": "Pages" }, { "property": "pages", "descending": true }] }),
+    )
+    .await
+    .unwrap_err();
+    assert!(e.to_string().contains("sorted by twice"), "{e}");
+}
+
+#[tokio::test]
+async fn a_view_made_a_board_or_a_calendar_gets_what_the_layout_needs_either_way() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = library(&notes, &a).await;
+    // update_view used to refuse a board without group_by, though add_view picked the status.
+    for (name, by) in [("Added", "add"), ("Changed", "update")] {
+        if by == "add" {
+            run(
+                &notes,
+                &a,
+                "add_view",
+                json!({ "database": db, "name": name, "layout": "board" }),
+            )
+            .await
+            .unwrap();
+        } else {
+            run(
+                &notes,
+                &a,
+                "add_view",
+                json!({ "database": db, "name": name, "layout": "list" }),
+            )
+            .await
+            .unwrap();
+            run(
+                &notes,
+                &a,
+                "update_view",
+                json!({ "database": db, "view": name, "layout": "board" }),
+            )
+            .await
+            .unwrap();
+        }
+        let v = notes.view(&db, name);
+        assert_eq!(
+            v.group.map(|g| g.property),
+            Some(notes.prop(&db, "State")),
+            "{name}"
+        );
+    }
+    for (name, by) in [("Added days", "add"), ("Changed days", "update")] {
+        if by == "add" {
+            run(
+                &notes,
+                &a,
+                "add_view",
+                json!({ "database": db, "name": name, "layout": "calendar" }),
+            )
+            .await
+            .unwrap();
+        } else {
+            run(
+                &notes,
+                &a,
+                "add_view",
+                json!({ "database": db, "name": name, "layout": "table" }),
+            )
+            .await
+            .unwrap();
+            run(
+                &notes,
+                &a,
+                "update_view",
+                json!({ "database": db, "view": name, "layout": "calendar" }),
+            )
+            .await
+            .unwrap();
+        }
+        assert_eq!(
+            notes.view(&db, name).date_property,
+            Some(notes.prop(&db, "Due")),
+            "{name}"
+        );
+    }
+    let q = run(
+        &notes,
+        &a,
+        "query_database",
+        json!({ "database": db, "view": "Changed days" }),
+    )
+    .await
+    .unwrap();
+    assert!(q.contains("(placed by Due)"), "{q}");
+    let e = run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Changed days", "date_property": "Pages" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        e.to_string().contains("a calendar places rows by a date"),
+        "{e}"
+    );
+
+    // Where the database has nothing to pick, both say so, and say what to do.
+    let bare = id_in(
+        &run(&notes, &a, "create_database", json!({ "title": "Bare" }))
+            .await
+            .unwrap(),
+    )
+    .to_string();
+    for (layout, says) in [
+        ("board", "no status or select"),
+        ("calendar", "a calendar needs a date property"),
+    ] {
+        let e = run(
+            &notes,
+            &a,
+            "add_view",
+            json!({ "database": bare, "name": "No", "layout": layout }),
+        )
+        .await
+        .unwrap_err();
+        assert!(e.to_string().contains(says), "{e}");
+        let e = run(
+            &notes,
+            &a,
+            "update_view",
+            json!({ "database": bare, "view": "Table", "layout": layout }),
+        )
+        .await
+        .unwrap_err();
+        assert!(e.to_string().contains(says), "{e}");
+    }
+    // A board the person left without groups can still be renamed.
+    {
+        let mut v = notes.view(&bare, "Table");
+        v.layout = drusite_model::database::Layout::Board;
+        notes
+            .ws
+            .lock()
+            .unwrap()
+            .put_view(bare.parse().unwrap(), &v)
+            .unwrap();
+    }
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": bare, "view": "Table", "name": "Cards" }),
+    )
+    .await
+    .unwrap();
+    assert!(notes.view(&bare, "Cards").group.is_none());
+}
+
+#[tokio::test]
+async fn query_database_reads_today_on_the_persons_clock() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = library(&notes, &a).await;
+    for offset in [-840, 0, 330, 840] {
+        run(
+            &notes,
+            &a,
+            "query_database",
+            json!({ "database": db, "utc_offset": offset }),
+        )
+        .await
+        .unwrap();
+    }
+    let e = run(
+        &notes,
+        &a,
+        "query_database",
+        json!({ "database": db, "utc_offset": 5 * 60 * 60 }),
+    )
+    .await
+    .unwrap_err();
+    assert!(e.to_string().contains("minutes ahead of UTC"), "{e}");
+}
+
+/// A view of `db` made with `args` over its database and name.
+async fn view_with(
+    notes: &Memory,
+    a: &Agent,
+    db: &str,
+    name: &str,
+    mut args: serde_json::Value,
+) -> ToolResult<String> {
+    args["database"] = json!(db);
+    args["name"] = json!(name);
+    if args.get("layout").is_none() {
+        args["layout"] = json!("table");
+    }
+    run(notes, a, "add_view", args).await?;
+    run(
+        notes,
+        a,
+        "query_database",
+        json!({ "database": db, "view": name }),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_hidden_group_is_named_by_its_heading_and_kept_by_its_key() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = library(&notes, &a).await;
+    let hidden = |name: &str| notes.view(&db, name).group.unwrap().hidden;
+
+    // A month is kept as `2026-01`: kept as typed, "January 2026" hid nothing while the view
+    // said it did.
+    let q = view_with(
+        &notes,
+        &a,
+        &db,
+        "Months",
+        json!({ "group_by": "Due", "hidden_groups": ["january 2026"] }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(hidden("Months"), ["2026-01"]);
+    assert!(
+        q.contains("grouped by Due by month, hiding January 2026"),
+        "{q}"
+    );
+    assert!(
+        !q.contains("## January 2026") && q.contains("## March 2026"),
+        "{q}"
+    );
+    assert!(!q.contains("| SPQR |") && q.contains("| Odes |"), "{q}");
+    // By its key too, and a month no row is in yet.
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Months", "hidden_groups": ["2026-03", "May 2027", "No value"] }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(hidden("Months"), ["2026-03", "2027-05", ""]);
+    let e = run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Months", "hidden_groups": ["Smarch 2026"] }),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        e.contains("its groups are January 2026, March 2026") && e.contains("YYYY-MM"),
+        "{e}"
+    );
+    assert_eq!(hidden("Months"), ["2026-03", "2027-05", ""]);
+    // Another unit's groups have other keys, so a hidden month doesn't linger as a year's.
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Months", "date_unit": "year" }),
+    )
+    .await
+    .unwrap();
+    assert!(hidden("Months").is_empty());
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Months", "hidden_groups": ["2026"] }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(hidden("Months"), ["2026"]);
+
+    // Who made a row is grouped by their ID, and named by their name.
+    let q = view_with(
+        &notes,
+        &a,
+        &db,
+        "Makers",
+        json!({ "group_by": "Made by", "hidden_groups": ["test agent"] }),
+    )
+    .await
+    .unwrap();
+    let makers = hidden("Makers");
+    assert!(
+        makers.len() == 1 && makers[0].starts_with("agent:"),
+        "{makers:?}"
+    );
+    assert!(q.contains("grouped by Made by, hiding Test agent"), "{q}");
+    assert!(!q.contains("## Test agent"), "{q}");
+    assert!(!q.contains("| SPQR |") && !q.contains("| Odes |"), "{q}");
+    let e = view_with(
+        &notes,
+        &a,
+        &db,
+        "Strangers",
+        json!({ "group_by": "Made by", "hidden_groups": ["Nobody at all"] }),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("name no one called “Nobody at all”"), "{e}");
+    // People too, by email however it's cased.
+    let q = view_with(
+        &notes,
+        &a,
+        &db,
+        "Readers",
+        json!({ "group_by": "Readers", "hidden_groups": ["BEN@example.com"] }),
+    )
+    .await
+    .unwrap();
+    // Kept by the group's key: the person's ID in lower case.
+    assert_eq!(hidden("Readers"), ["ben@example.com"]);
+    assert!(q.contains("| SPQR |") && !q.contains("| Odes |"), "{q}");
+
+    // A number's groups are what the rows hold: one that isn't there is refused, with those.
+    let q = view_with(
+        &notes,
+        &a,
+        &db,
+        "Sizes",
+        json!({ "group_by": "Pages", "hidden_groups": ["600"] }),
+    )
+    .await
+    .unwrap();
+    assert!(!q.contains("| SPQR |") && q.contains("| Odes |"), "{q}");
+    let e = view_with(
+        &notes,
+        &a,
+        &db,
+        "No size",
+        json!({ "group_by": "Pages", "hidden_groups": ["601"] }),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("“Pages” has no group “601”"), "{e}");
+}
+
+#[tokio::test]
+async fn hiding_a_statuss_group_hides_each_of_its_options() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = library(&notes, &a).await;
+    let state = notes.prop(&db, "State");
+    let to_do: Vec<String> = {
+        use drusite_model::database::StatusGroup;
+        let ws = notes.ws.lock().unwrap();
+        let schema = ws.schema(db.parse().unwrap()).unwrap();
+        let def = schema.property(&state).unwrap();
+        def.options
+            .iter()
+            .filter(|o| o.group == Some(StatusGroup::ToDo))
+            .map(|o| o.id.clone())
+            .collect()
+    };
+    assert!(!to_do.is_empty());
+    // A view has a group for each option and none for "to do": kept as a filter keeps it
+    // (`toDo`), it hid nothing.
+    let q = view_with(
+        &notes,
+        &a,
+        &db,
+        "Open",
+        json!({ "layout": "board", "group_by": "State", "hidden_groups": ["to_do", "No value"] }),
+    )
+    .await
+    .unwrap();
+    let mut want = to_do.clone();
+    want.push(String::new());
+    assert_eq!(notes.view(&db, "Open").group.unwrap().hidden, want);
+    assert!(q.contains("hiding Not started, No value"), "{q}");
+    assert!(
+        !q.contains("## Not started") && !q.contains("| SPQR |"),
+        "{q}"
+    );
+    assert!(q.contains("## In progress"), "{q}");
+}
+
+#[tokio::test]
+async fn a_formula_that_reads_a_formula_is_filtered_as_what_it_works_out() {
+    use drusite_model::database::FilterValue;
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = library(&notes, &a).await;
+    for (name, expression) in [
+        ("Twice", "prop(\"Double\")"),
+        ("Thrice", "prop(\"Twice\") + prop(\"Pages\")"),
+        ("Later", "prop(\"Week after\")"),
+        ("Ping", "prop(\"Pages\")"),
+        ("Pong", "prop(\"Ping\")"),
+    ] {
+        run(
+            &notes,
+            &a,
+            "add_property",
+            json!({ "database": db, "name": name, "type": "formula", "expression": expression }),
+        )
+        .await
+        .unwrap();
+    }
+    // Formulas that name each other give nothing, and are text.
+    run(
+        &notes,
+        &a,
+        "update_property",
+        json!({ "database": db, "property": "Ping", "expression": "prop(\"Pong\")" }),
+    )
+    .await
+    .unwrap();
+    // Typed one formula deep, "Twice" was text and refused the very operator a number takes.
+    let q = filtered(
+        &notes,
+        &a,
+        &db,
+        "Thick",
+        json!({ "property": "Twice", "op": "greater", "value": 300 }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        only_condition(&notes.view(&db, "Thick")).value,
+        Some(FilterValue::Number(300.0))
+    );
+    assert!(q.contains("| SPQR |") && !q.contains("| Odes |"), "{q}");
+    let q = filtered(
+        &notes,
+        &a,
+        &db,
+        "Thicker",
+        json!({ "property": "Thrice", "op": "less", "value": 400 }),
+    )
+    .await
+    .unwrap();
+    assert!(!q.contains("| SPQR |") && q.contains("| Odes |"), "{q}");
+    let q = filtered(
+        &notes,
+        &a,
+        &db,
+        "Soon",
+        json!({ "property": "Later", "op": "before", "value": "2026-02-01" }),
+    )
+    .await
+    .unwrap();
+    assert!(q.contains("| SPQR |") && !q.contains("| Odes |"), "{q}");
+    let e = filtered(
+        &notes,
+        &a,
+        &db,
+        "Round",
+        json!({ "property": "Ping", "op": "greater", "value": 1 }),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("“Ping”, which holds text"), "{e}");
+}
+
+#[tokio::test]
+async fn a_conditions_value_may_be_a_bare_number_or_true_or_false() {
+    use drusite_model::database::FilterValue;
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = library(&notes, &a).await;
+    // These were refused as "expected a string", naming neither the field nor the condition.
+    let q = filtered(
+        &notes,
+        &a,
+        &db,
+        "Thick",
+        json!({ "property": "Pages", "op": "greater", "value": 300 }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        only_condition(&notes.view(&db, "Thick")).value,
+        Some(FilterValue::Number(300.0))
+    );
+    assert!(q.contains("filter: Pages greater 300"), "{q}");
+    assert!(q.contains("| SPQR |") && !q.contains("| Odes |"), "{q}");
+    filtered(
+        &notes,
+        &a,
+        &db,
+        "Halves",
+        json!({ "property": "Pages", "op": "less", "value": 120.5 }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        only_condition(&notes.view(&db, "Halves")).value,
+        Some(FilterValue::Number(120.5))
+    );
+    for (name, value, want) in [("Read", json!(true), true), ("Unread", json!(false), false)] {
+        let q = filtered(
+            &notes,
+            &a,
+            &db,
+            name,
+            json!({ "property": "Read", "op": "equals", "value": value }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            only_condition(&notes.view(&db, name)).value,
+            Some(FilterValue::Checkbox(want))
+        );
+        assert_eq!(q.contains("| SPQR |"), want, "{q}");
+        assert_eq!(q.contains("| Odes |"), !want, "{q}");
+    }
+    // A bare number is no option's name, and says so as the text would.
+    let e = filtered(
+        &notes,
+        &a,
+        &db,
+        "Odd",
+        json!({ "property": "Kind", "op": "equals", "value": 3 }),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("has no option “3”"), "{e}");
+}
+
+#[tokio::test]
+async fn a_number_is_read_as_written_and_an_ids_with_its_prefix() {
+    use drusite_model::database::FilterValue;
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = library(&notes, &a).await;
+    run(
+        &notes,
+        &a,
+        "add_property",
+        json!({ "database": db, "name": "No", "type": "unique_id", "prefix": "BK" }),
+    )
+    .await
+    .unwrap();
+    // With every comma taken out, "1,5" was fifteen.
+    for bad in [
+        "1,5",
+        "1,00",
+        "12,34,567",
+        ",100",
+        "1.000,5",
+        "1,000,",
+        "1,0000",
+    ] {
+        let e = filtered(
+            &notes,
+            &a,
+            &db,
+            "Bad",
+            json!({ "property": "Pages", "op": "equals", "value": bad }),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(e.contains("isn't a number"), "{bad}: {e}");
+    }
+    for (i, (said, want)) in [
+        ("1,000", 1000.0),
+        ("-1,234,567.5", -1_234_567.5),
+        ("600", 600.0),
+        ("1.5", 1.5),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("N{i}");
+        filtered(
+            &notes,
+            &a,
+            &db,
+            &name,
+            json!({ "property": "Pages", "op": "equals", "value": said }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            only_condition(&notes.view(&db, &name)).value,
+            Some(FilterValue::Number(want)),
+            "{said}"
+        );
+    }
+    // An ID as its cell shows it, or its number alone.
+    for (i, said) in ["BK-1", "bk-1", "1"].into_iter().enumerate() {
+        let name = format!("I{i}");
+        let q = filtered(
+            &notes,
+            &a,
+            &db,
+            &name,
+            json!({ "property": "No", "op": "equals", "value": said }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            only_condition(&notes.view(&db, &name)).value,
+            Some(FilterValue::Number(1.0)),
+            "{said}"
+        );
+        assert!(
+            q.contains("| SPQR |") && !q.contains("| Odes |"),
+            "{said}: {q}"
+        );
+    }
+    // Another property's prefix is no part of a number.
+    let e = filtered(
+        &notes,
+        &a,
+        &db,
+        "Bad",
+        json!({ "property": "Pages", "op": "equals", "value": "BK-1" }),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("“BK-1” isn't a number"), "{e}");
+}
+
+#[tokio::test]
+async fn a_range_of_days_counted_from_today_runs_forwards_too() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = library(&notes, &a).await;
+    let e = filtered(
+        &notes,
+        &a,
+        &db,
+        "Never",
+        json!({ "property": "Due", "op": "between", "value": "tomorrow", "to": "yesterday" }),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("tomorrow is after yesterday"), "{e}");
+    for (i, (from, to)) in [
+        ("one_month_ago", "one_week_ago"),
+        ("yesterday", "today"),
+        ("today", "today"),
+        ("one_week_from_now", "one_month_from_now"),
+        // A fixed day and a counted one can't be told apart until the day it's read.
+        ("2026-01-01", "today"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        filtered(
+            &notes,
+            &a,
+            &db,
+            &format!("R{i}"),
+            json!({ "property": "Due", "op": "between", "value": from, "to": to }),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{from}..{to}: {e}"));
+    }
+}
+
+#[tokio::test]
+async fn update_view_stops_grouping_only_where_a_view_can_go_ungrouped() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = library(&notes, &a).await;
+    let kind = notes.prop(&db, "Kind");
+    view_with(
+        &notes,
+        &a,
+        &db,
+        "Cards",
+        json!({ "layout": "board", "group_by": "Kind" }),
+    )
+    .await
+    .unwrap();
+    // It used to say "Changed the view" and regroup the board by its status.
+    let e = run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Cards", "group_by": null }),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("a board always groups its rows"), "{e}");
+    assert_eq!(notes.view(&db, "Cards").group.unwrap().property, kind);
+    // With another layout in the same call, it stops.
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Cards", "layout": "list", "group_by": null }),
+    )
+    .await
+    .unwrap();
+    assert!(notes.view(&db, "Cards").group.is_none());
+
+    view_with(&notes, &a, &db, "Days", json!({ "group_by": "Due" }))
+        .await
+        .unwrap();
+    // The unit was dropped without a word when the same call took the grouping away.
+    let e = run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Days", "group_by": null, "date_unit": "week" }),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        e.contains("date_unit is for a view grouped by a date"),
+        "{e}"
+    );
+    assert!(notes.view(&db, "Days").group.is_some());
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Days", "date_unit": "week" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        notes.view(&db, "Days").group.unwrap().date_unit,
+        Some(drusite_model::database::DateUnit::Week)
+    );
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Days", "group_by": null }),
+    )
+    .await
+    .unwrap();
+    assert!(notes.view(&db, "Days").group.is_none());
+}
+
+#[tokio::test]
+async fn update_view_checks_only_the_part_of_the_layout_it_was_asked_to_change() {
+    use drusite_model::database::Layout;
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let made = run(
+        &notes,
+        &a,
+        "create_database",
+        json!({
+            "title": "Chores",
+            "properties": [{ "name": "Kind", "type": "select", "options": ["Indoors", "Outdoors"] }]
+        }),
+    )
+    .await
+    .unwrap();
+    let db = id_in(&made).to_string();
+    let kind = notes.prop(&db, "Kind");
+    let leave_as = |name: &str, layout: Layout| {
+        let mut v = notes.view(&db, "Table");
+        v.id = drusite_model::database::short_id();
+        v.name = name.to_owned();
+        v.layout = layout;
+        v.position += 1.0;
+        notes
+            .ws
+            .lock()
+            .unwrap()
+            .put_view(db.parse().unwrap(), &v)
+            .unwrap();
+    };
+    // A calendar the person made where there is no date, which the app puts up with.
+    leave_as("Cal", Layout::Calendar);
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Cal", "group_by": "Kind" }),
+    )
+    .await
+    .unwrap();
+    let cal = notes.view(&db, "Cal");
+    assert_eq!(cal.group.map(|g| g.property), Some(kind.clone()));
+    assert_eq!(cal.date_property, None);
+    // Asked for the date, it still says there is none.
+    let e = run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Table", "layout": "calendar" }),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("a calendar needs a date property"), "{e}");
+
+    // A board that keeps no grouping is grouped by its select all the same, so its empty
+    // groups can be left out: the grouping is kept from then on.
+    leave_as("Cards", Layout::Board);
+    assert!(notes.view(&db, "Cards").group.is_none());
+    run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Cards", "hide_empty_groups": true, "hidden_groups": ["Outdoors"] }),
+    )
+    .await
+    .unwrap();
+    let g = notes.view(&db, "Cards").group.unwrap();
+    assert_eq!(g.property, kind);
+    assert!(g.hide_empty);
+    assert_eq!(g.hidden.len(), 1);
+    // A table has no groups of its own to speak of.
+    let e = run(
+        &notes,
+        &a,
+        "update_view",
+        json!({ "database": db, "view": "Table", "hide_empty_groups": true }),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("are for a grouped view: say group_by"), "{e}");
+}

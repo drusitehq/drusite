@@ -5,6 +5,7 @@
 // opens over the cell, wherever the table is scrolled, and shows all of what's typed; columns are
 // resized by dragging their edge; a link in a cell opens, and its Edit button edits it; Copy
 // copies a value; a file is uploaded to a files cell. And a page's table resizes its columns too.
+// An address typed without its scheme is still a link; text that isn't one is refused.
 
 import { type FileChooser, type Page, expect, test } from "@playwright/test";
 
@@ -42,7 +43,8 @@ async function table(page: Page) {
   for (const name of ["Does", "Site", "Notes", "Files"]) {
     if (await page.locator(".db-table th", { hasText: name }).count()) continue;
     await page.getByRole("button", { name: "View settings" }).click();
-    await page.getByRole("dialog").getByRole("checkbox", { name }).check();
+    await page.getByRole("dialog", { name: "View settings" }).getByRole("button", { name: /^Properties/ }).click();
+    await page.getByRole("dialog", { name: "View settings" }).getByRole("button", { name: `Show ${name}` }).click();
     await page.keyboard.press("Escape");
   }
   await expect(page.locator(".db-table th", { hasText: "Files" })).toBeVisible();
@@ -102,8 +104,10 @@ test("a cell's editor opens over the cell however far the table is scrolled, and
   // All of its text shows, on several lines, without scrolling the field.
   const field = editor.getByLabel("Notes");
   await expect(field).toHaveValue(LONG);
-  const sizes = await field.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight, line: parseFloat(getComputedStyle(el).lineHeight) }));
-  expect(sizes.scroll).toBeLessThanOrEqual(sizes.client + 2);
+  // (Once the editor has its width: the field fits its text again a frame after it's placed.)
+  const measure = () => field.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight, line: parseFloat(getComputedStyle(el).lineHeight) }));
+  await expect.poll(async () => (await measure()).scroll - (await measure()).client).toBeLessThanOrEqual(2);
+  const sizes = await measure();
   expect(sizes.client).toBeGreaterThan(sizes.line * 2);
   // Typing grows it; Escape keeps what was typed, as Notion does.
   await field.press("End");
@@ -112,15 +116,27 @@ test("a cell's editor opens over the cell however far the table is scrolled, and
   await expect(editor).toHaveCount(0);
   await expect(page.locator(".db-table td", { hasText: "one more thing" })).toHaveCount(1);
 
-  // The editor follows its cell as the table scrolls under it.
+  // The editor follows its cell as the table scrolls under it. The cell starts well inside the
+  // table, so a scroll moves it rather than leaving it held at the table's edge.
+  const inside = async () => {
+    const c = (await cell(page, "Does").boundingBox())!;
+    const t = (await scroller.boundingBox())!;
+    await scroller.evaluate((el, by) => (el.scrollLeft += by), c.x - t.x - 120);
+  };
+  await inside();
   await cell(page, "Does").click();
   const does = page.getByRole("dialog", { name: "Edit Does" });
   await expect(does).toBeVisible();
+  // (A long value's editor is wider than its cell, and may sit left of it to stay in the
+  // window: it's how far it moves that says it follows.)
   const first = (await does.boundingBox())!.x;
-  await scroller.evaluate((el) => (el.scrollLeft = Math.max(0, el.scrollLeft - 60)));
+  const cellFirst = (await cell(page, "Does").boundingBox())!.x;
+  // Scrolled on, so the cell moves left, away from the window's edge.
+  await scroller.evaluate((el) => (el.scrollLeft += 60));
   await expect.poll(async () => Math.round((await does.boundingBox())!.x)).not.toBe(Math.round(first));
-  const doesNow = (await cell(page, "Does").boundingBox())!;
-  await expect.poll(async () => Math.abs((await does.boundingBox())!.x - Math.max(doesNow.x, (await scroller.boundingBox())!.x))).toBeLessThanOrEqual(2);
+  const moved = (await cell(page, "Does").boundingBox())!.x - cellFirst;
+  expect(moved).toBeLessThan(-30);
+  await expect.poll(async () => Math.abs((await does.boundingBox())!.x - first - moved)).toBeLessThanOrEqual(2);
   await page.keyboard.press("Escape");
 });
 
@@ -146,18 +162,27 @@ test("a column is resized by dragging its edge, and keeps its width", async ({ p
   await expect.poll(async () => Math.round((await page.locator(".db-table th", { hasText: "Does" }).boundingBox())!.width)).toBe(Math.round(before.width + 110));
 });
 
-test("Wrap content, in a column's menu, wraps that column's cells", async ({ page }) => {
+test("Wrap content, in a column's menu, wraps that column's cells once it's saved", async ({ page }) => {
   await table(page);
   await setText(page, "Does", LONG);
   const td = page.locator(".db-table td", { hasText: "Reads the week" });
   const short = (await td.boundingBox())!.height;
   await page.locator(".db-table th", { hasText: "Does" }).getByRole("button").first().click();
-  await page.getByRole("switch", { name: "Wrap content" }).click();
+  const form = page.getByRole("dialog", { name: "Edit Does" });
+  await form.getByRole("switch", { name: "Wrap content" }).click();
+  // It waits for Save with the rest of the form, so Cancel gives it up too.
+  await expect(td).not.toHaveClass(/wrap/);
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toHaveCount(0);
   await expect(td).toHaveClass(/wrap/);
   await expect.poll(async () => (await td.boundingBox())!.height).toBeGreaterThan(short * 2);
   // Only that column.
-  await page.keyboard.press("Escape");
   await expect(page.locator(".db-table td.wrap")).toHaveCount(1);
+  // Switched and given up, it stays as it was.
+  await page.locator(".db-table th", { hasText: "Does" }).getByRole("button").first().click();
+  await form.getByRole("switch", { name: "Wrap content" }).click();
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(td).toHaveClass(/wrap/);
 });
 
 test("a link in a cell opens; Edit edits it; Copy copies a value", async ({ page }) => {
@@ -197,6 +222,46 @@ test("a link in a cell opens; Edit edits it; Copy copies a value", async ({ page
   await td.getByRole("button", { name: "Copy Site" }).click();
   expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual(["https://example.com/orchard"]);
   await expect(td.getByRole("button", { name: "Copied" })).toBeVisible();
+});
+
+test("an address typed without its scheme is a link that opens; what isn't an address is refused", async ({ page }) => {
+  await table(page);
+  await setText(page, "Site", "example.com/garden");
+  // Kept with its scheme: the link once showed, and went nowhere.
+  const link = page.locator(".db-table td a.cell-link", { hasText: "example.com/garden" });
+  await expect(link).toHaveAttribute("href", "https://example.com/garden");
+  // Not an address: said under the field, and the cell keeps what it had.
+  const td = page.locator(".db-table td", { has: page.locator("a.cell-link") });
+  await td.hover();
+  await td.getByRole("button", { name: "Edit Site" }).click();
+  const editor = page.getByRole("dialog", { name: "Edit Site" });
+  await editor.getByLabel("Site").fill("see Sam");
+  await page.keyboard.press("Enter");
+  await expect(editor.getByRole("alert")).toHaveText("Type a web address, like example.com.");
+  await expect(editor.getByLabel("Site")).toHaveAttribute("aria-invalid", "true");
+  // Leaving once more gives it up.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveCount(0);
+  await expect(link).toHaveAttribute("href", "https://example.com/garden");
+});
+
+test("an IP address is a link; an address of another kind is kept as text", async ({ page }) => {
+  await table(page);
+  // Once refused: the last part of the host is one character.
+  await setText(page, "Site", "192.168.1.1");
+  await expect(page.locator(".db-table td a.cell-link", { hasText: "192.168.1.1" })).toHaveAttribute("href", "https://192.168.1.1");
+  // A click on the link would follow it: the cell's Edit button opens the editor.
+  const td = page.locator(".db-table td", { has: page.locator("a.cell-link") });
+  await td.hover();
+  await td.getByRole("button", { name: "Edit Site" }).click();
+  const editor = page.getByRole("dialog", { name: "Edit Site" });
+  await editor.getByLabel("Site").fill("obsidian://open?vault=Notes");
+  await page.keyboard.press("Enter");
+  await expect(editor).toHaveCount(0);
+  // Drusite doesn't open it, so it's no link; it's what was typed all the same.
+  await expect(page.locator(".db-table td", { hasText: "obsidian://open?vault=Notes" })).toHaveCount(1);
+  await expect(page.locator(".db-table td a.cell-link")).toHaveCount(0);
 });
 
 test("a file is uploaded to a files cell", async ({ page }) => {

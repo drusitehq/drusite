@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 
 /* Databases: views (table, board, calendar, list, gallery), cells, and their editors.
-   design/DESIGN.md §7.10. */
+   design/DESIGN.md §7.11. */
 
 /* ---- Option chips ---- */
 
@@ -61,6 +61,8 @@ button.chip {
   border-radius: var(--radius-full);
 }
 
+/* A status's dot is its colour's ink, as Notion's is the pill's own stronger hue, so a status
+   reads at a glance; the grey ones (and brown, which has no ink of its own) in kind. */
 .status-dot {
   display: inline-block;
   width: 6px;
@@ -68,8 +70,50 @@ button.chip {
   margin-right: var(--space-1);
   vertical-align: 1px;
   border-radius: var(--radius-full);
-  background: currentColor;
-  opacity: 0.6;
+  background: var(--ink-gray);
+}
+
+/* In a folded board column the chip runs down the strip (`writing-mode: vertical-rl`,
+   database-views.css), where `vertical-align` moves the dot across the line from a baseline each
+   engine puts somewhere else: it sat 2 px right of the pill's axis. It's placed instead, on that
+   axis, over the name, which starts a dot and a gap further down. Still a block of text, so a long
+   name ends in "…". */
+.board-col.folded .chip.status-chip {
+  position: relative;
+  padding-top: calc(var(--space-2) + 6px + var(--space-1));
+}
+
+.board-col.folded .status-chip > .status-dot {
+  position: absolute;
+  top: var(--space-2);
+  left: 50%;
+  margin: 0;
+  translate: -50% 0;
+}
+
+.tag-brown > .status-dot {
+  background: color-mix(in srgb, var(--ink-orange) 50%, var(--ink-gray));
+}
+.tag-orange > .status-dot {
+  background: var(--ink-orange);
+}
+.tag-yellow > .status-dot {
+  background: var(--ink-yellow);
+}
+.tag-green > .status-dot {
+  background: var(--ink-green);
+}
+.tag-blue > .status-dot {
+  background: var(--ink-blue);
+}
+.tag-purple > .status-dot {
+  background: var(--ink-purple);
+}
+.tag-pink > .status-dot {
+  background: var(--ink-pink);
+}
+.tag-red > .status-dot {
+  background: var(--ink-red);
 }
 
 .chips {
@@ -85,6 +129,12 @@ button.chip {
 .chips > * {
   flex: none;
   max-width: 100%;
+}
+
+/* Two people are further apart than a person's initial and name, so "Linus Torvalds  Ada
+   Lovelace" reads as two, wherever people show: cells, cards, list rows, a row's page. */
+.people-chips {
+  column-gap: var(--space-2);
 }
 
 /* People on one line share it: each name ends in "…" before "+N" leaves the cell. */
@@ -199,23 +249,6 @@ button.chip {
   overscroll-behavior: contain;
 }
 
-.people-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 28px;
-  padding: 0 var(--space-1) 0 var(--space-2);
-}
-
-.people-title {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--text-2);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-}
-
 .people-count {
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
@@ -274,7 +307,9 @@ button.chip {
   color: var(--text-2);
 }
 
-.people-avatar {
+/* The picker's initial is 24 px (DESIGN.md §7.11): over `.person-avatar`'s 18, which comes later
+   in this file and would otherwise win. */
+.person-avatar.people-avatar {
   width: 24px;
   height: 24px;
   font-size: 11px;
@@ -384,6 +419,13 @@ button.chip {
   background: var(--bg-hover);
 }
 
+/* A row link's icon starts on the edge the value's other text does: its padding (room for the
+   hover fill) hangs out past it, on every line of links, the chips' clip moving out with it. */
+.chips:has(> .row-link) {
+  margin-left: calc(-1 * var(--space-1));
+  max-width: calc(100% + var(--space-1));
+}
+
 .cell-link {
   color: var(--text);
   text-decoration: underline;
@@ -405,6 +447,17 @@ button.chip {
 .cell-link.wrap {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* A date range's end, which wraps whole: the line breaks at the arrow, not inside a date or
+   between a time and its AM. One end wider than the line ends in "…" rather than spilling. */
+.date-end {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
 }
 
 /* A number lines up on the right in a table's column, as in Notion; on a card or a row's page
@@ -461,11 +514,22 @@ button.chip {
   background: var(--bg-hover);
 }
 
+/* The tabs run the bar's full height, so the open one's underline lies on the bar's rule; the
+   tools have 4 px above and below, so + New never rests on that rule. */
 .db-bar {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: var(--space-2);
   box-shadow: inset 0 -1px 0 var(--divider);
+}
+
+/* Over a table the bar's rule is the table's top edge, so it bleeds by a cell's padding as the
+   table does (`.table-scroll`): it starts and ends where the header's and rows' lines do, not 8 px
+   in, a notch in the table's outline. The padding keeps the tabs and tools where they were. The
+   other views don't bleed, so neither does their rule. */
+.database:has(> .table-scroll) > .db-bar {
+  margin-inline: calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
 }
 
 .db-tabs {
@@ -482,7 +546,8 @@ button.chip {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  height: var(--row);
+  align-self: stretch;
+  min-height: var(--row);
   padding: 0 var(--space-2);
   border: 0;
   background: none;
@@ -508,6 +573,7 @@ button.chip {
   align-items: center;
   gap: var(--space-1);
   flex: none;
+  padding-block: var(--space-1);
 }
 
 .db-search {
@@ -527,37 +593,110 @@ button.chip {
   border-color: var(--accent);
 }
 
-.db-tools .icon-btn.active {
-  color: var(--accent-text);
-}
-
 .db-new {
-  gap: var(--space-1);
-}
-
-.db-layouts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  padding: var(--space-2) 0;
-}
-
-.db-layouts .btn {
   gap: var(--space-1);
 }
 
 .db-loading,
 .db-foot {
-  padding: var(--space-2) var(--space-1);
+  /* On the line the table's first column and the title start on. */
+  padding: var(--space-2) 0;
   color: var(--text-2);
   font-size: var(--text-sm);
 }
 
 /* ---- Table ---- */
 
+/* The table bleeds out by a cell's padding, as Notion's: the first column's text is on the
+   title's and the tabs' edge, and the rules run a cell's padding past it on both sides. */
 .table-scroll {
   overflow-x: auto;
-  margin: 0 calc(-1 * var(--space-1));
+  margin: 0 calc(-1 * var(--space-2));
+  /* What's said across the table's width (no rows match) is as wide as the part in sight. */
+  container-type: inline-size;
+}
+
+/* "No rows match" in the rows' place spans every column, so the table's width, which is past the
+   screen's edge once there are more columns than fit: centred there, it was out of sight, and the
+   rows' place a blank band. It's as wide as the part of the table in sight and stays there as
+   the table scrolls (+ New does the same), so it's seen centred under the headers in sight. The
+   cell lets it out, or it would stick inside the cell rather than the table's scroller. */
+.db-table .none-row td {
+  overflow: visible;
+}
+
+.none-row .db-none {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: 100cqi;
+}
+
+/* While there's more of the table (or the board) to the right, it fades out at the edge, as the
+   tabs do, so a cut-off column reads as more to scroll to; and, once scrolled, at the left too, so
+   what's left of the column cut there (the last dots of its "…", a card's first letter) fades
+   rather than stands as stray marks. The outer half of each fade is wholly clear: the tail of a
+   cut value's "…" in a column's padding, a few pixels in, would still show at a tenth of its ink
+   in a ramp from the very edge, a dot on every row. Where the scroll can't drive it, no fade. */
+@property --table-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --table-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* `--edge-fade` is how long a fade is: a table's covers a cell's padding and a little more; a
+   board's is longer (`.board`), so a column cut by the edge, whatever its width there, fades out
+   rather than stands as a strip with its cards' corners. */
+@keyframes table-fade {
+  from,
+  99% {
+    --table-fade: var(--edge-fade, var(--space-4));
+  }
+
+  to {
+    --table-fade: 0px;
+  }
+}
+
+@keyframes table-fade-start {
+  from {
+    --table-fade-start: 0px;
+  }
+
+  1%,
+  to {
+    --table-fade-start: var(--edge-fade, var(--space-4));
+  }
+}
+
+@supports (animation-timeline: scroll()) {
+  .table-scroll,
+  .board {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent calc(var(--table-fade-start) / 2),
+      #000 var(--table-fade-start),
+      #000 calc(100% - var(--table-fade)),
+      transparent calc(100% - var(--table-fade) / 2)
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent calc(var(--table-fade-start) / 2),
+      #000 var(--table-fade-start),
+      #000 calc(100% - var(--table-fade)),
+      transparent calc(100% - var(--table-fade) / 2)
+    );
+    animation:
+      table-fade linear both,
+      table-fade-start linear both;
+    animation-timeline: scroll(self inline), scroll(self inline);
+  }
 }
 
 /* Columns are as wide as they're set (Notion's 200px, or as they were resized), never as wide as
@@ -716,8 +855,16 @@ td:focus-within > .cell-actions,
   cursor: default;
 }
 
-.th-add {
+/* + sits on the header's middle with the labels: a block, so no text strut lifts it off its
+   baseline ("th" alone would lose vertical-align to ".db-table th"). */
+.db-table .th-add {
   vertical-align: middle;
+  line-height: 0;
+}
+
+.th-add > .icon-btn {
+  display: grid;
+  margin: 0 auto;
 }
 
 .cell-btn {
@@ -808,6 +955,18 @@ tr:hover .open-row,
 
 .new-row td {
   box-shadow: none;
+  /* Not a clip, which would be what the button sticks in, rather than the table's scroller. */
+  overflow: visible;
+}
+
+/* + New stays at the left as the table scrolls sideways, as Notion's, rather than going off with
+   the first column and leaving an empty band. */
+.new-row .db-new-label {
+  position: sticky;
+  left: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
 }
 
 .db-new-row,
@@ -842,6 +1001,17 @@ tr:hover .open-row,
   align-items: flex-start;
   overflow-x: auto;
   padding: var(--space-3) 0 var(--space-4);
+  --edge-fade: var(--space-12);
+}
+
+/* On a database's own page the board runs out to the page area's edges, as Notion's: the column
+   past the text's edge shows at a readable width, cut (and faded) by the window, not as a sliver
+   at the title's edge. Its padding keeps the first column on the title's edge at rest, and what's
+   scrolled into sight stops there too. (`cqw`: the page area, `.content`, as the cover's.) */
+.database-page .board {
+  margin-inline: calc(50% - 50cqw);
+  padding-inline: calc(50cqw - 50%);
+  scroll-padding-inline: calc(50cqw - 50%);
 }
 
 .board-col {
@@ -941,12 +1111,29 @@ tr:hover .open-row,
   font-weight: var(--weight-semibold);
 }
 
+/* "No rows match", over the month: a line and its way back, not a band pushing the days down. */
+.cal-head + .db-none {
+  padding: var(--space-2) var(--space-4) var(--space-4);
+}
+
 .cal-grid {
+  position: relative;
   display: flex;
   flex-direction: column;
-  box-shadow: inset 0 0 0 1px var(--divider);
   border-radius: var(--radius-md);
   overflow: hidden;
+}
+
+/* The frame is drawn over the days, so a bar cut square where it runs past the week stops at
+   the line rather than painting over it to the grid's edge. */
+.cal-grid::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--divider);
+  pointer-events: none;
 }
 
 .cal-row {
@@ -993,6 +1180,13 @@ tr:hover .open-row,
   border-radius: var(--radius-full);
   font-size: var(--text-sm);
   color: var(--text-2);
+}
+
+/* A day's number starts on its weekday's edge (the day's padding and this make the label's
+   --space-2), one digit or two; only today's, on its circle, is centred. */
+.cal-day:not(.today) .cal-day-num {
+  justify-items: start;
+  padding-left: var(--space-1);
 }
 
 .cal-day.today .cal-day-num {
@@ -1074,6 +1268,11 @@ tr:hover .open-row,
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+/* The rule under a row is the item's, which has no radius: straight to both ends, while the
+   row's rounded hover fill sits over it. */
+.db-list > li {
   box-shadow: inset 0 -1px 0 var(--divider);
 }
 
@@ -1095,21 +1294,35 @@ tr:hover .open-row,
   width: 0;
 }
 
+/* The properties show whole or not at all, as Notion's list: one that doesn't fit goes to a
+   second line, which is out of sight, so every row's properties end on the same edge, the row's
+   padding, with no sliver of the next one. They're one 24 px line, centred on the title's. */
 .db-list-props {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  align-content: flex-start;
+  justify-content: safe flex-end;
+  gap: 0 var(--space-2);
   flex: 0 1 auto;
   min-width: 0;
+  height: var(--space-6);
   overflow: hidden;
 }
 
-/* Each property at its own width (a long one ends in "…"); those that don't fit are cut off at
-   the row's end rather than all squeezed to slivers. */
+/* Each property at its own width, whole: a person, a date or a range, a tag shows all of itself
+   or goes, as the list's properties do. Only free text (a text, a link, a formula's or a rollup's
+   words) stops at 200 px, with "…", so one long value doesn't push out all the rest. Alone on the
+   line and still too wide, a property is cut to the room there is, and ends in "…" too. */
 .db-list-props > .card-prop {
-  flex: none;
-  max-width: 200px;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: var(--space-6);
   overflow: hidden;
+}
+
+.db-list-props > .card-prop:is([data-type="text"], [data-type="url"], [data-type="email"], [data-type="formula"], [data-type="rollup"]) {
+  max-width: 200px;
 }
 
 .gallery {
@@ -1219,10 +1432,213 @@ tr:hover .open-row,
   transform-origin: top left;
 }
 
-/* A field (or a worked-out value) that is the whole popover: no padding around it. */
-.db-cover:has(> .cell-text-input, > .cell-number-input, > .cell-computed) {
+/* A field (or a worked-out value) that is the whole popover: no padding around it, and an
+   input's corners (DESIGN §4), not a popover's: it's the cell in edit, on the square grid, and a
+   34 px field with 12 px corners reads as a pill. */
+.db-cover:has(> .cell-text-input, > .cell-number-row, > .cell-computed) {
   --popover-pad: 0px;
   padding: 0;
+  gap: 0;
+  border-radius: var(--radius-sm);
+}
+
+/* A number's field, and on a touch screen the button for the minus sign its number pad lacks. */
+.cell-number-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.cell-number-row .cell-number-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.cell-sign {
+  flex: none;
+  min-width: var(--control);
+  height: var(--control);
+  margin-right: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Why what's typed can't be kept, under the field. */
+.cell-invalid,
+.prop-form-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+.cell-invalid .icon,
+.prop-form-problem .icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.cell-input[aria-invalid="true"],
+.option-edit .input[aria-invalid="true"],
+.db-cover .input.cell-text-input[aria-invalid="true"]:focus,
+.db-cover .input.cell-number-input[aria-invalid="true"]:focus {
+  box-shadow: inset 0 0 0 1.5px var(--danger);
+}
+
+/* What goes with a typed value on a touch screen (a link's Open), under a hairline. */
+.cell-extra {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1);
+  box-shadow: inset 0 1px 0 var(--divider);
+}
+
+.db-sheet .cell-extra {
+  padding: var(--space-1) 0 0;
+}
+
+/* A cell's editor in a phone's sheet (CellEditor's `.cell-sheet`, no box of its own): every
+   control a finger's size, whatever the pointer, as the people sheet's rows are. Rows, small
+   buttons, icon buttons and fields are all `--row-touch`, so a list's rows, the head's Done, a
+   date's fields, switch rows, month arrows, Clear and Done are one height; the UI text is 16 px
+   as on touch screens (an input under 16 px makes iOS zoom into it). */
+.cell-sheet {
+  display: contents;
+}
+
+/* A cell's editor, and a property's form, as a phone's sheet: touch-sized throughout. */
+.cell-sheet,
+.db-sheet .prop-form {
+  --row: var(--row-touch);
+  --control: var(--row-touch);
+  --text-md: var(--text-base);
+  font-size: var(--text-md);
+}
+
+/* A small button a field's height is a full one: its padding too. */
+.cell-sheet .btn.small,
+.db-sheet .prop-form .btn.small {
+  padding: 0 var(--space-3);
+}
+
+/* The calendar's days as on touch screens (see `.date-cal`), and the switch at its touch size
+   (controls.css's `pointer: coarse` one, DESIGN §6). */
+.cell-sheet .date-cal {
+  --cal-day: var(--row-touch);
+  --cal-num: 38px;
+}
+
+.cell-sheet .switch,
+.db-sheet .prop-form .switch {
+  width: 44px;
+  height: 26px;
+}
+
+.cell-sheet .switch::after,
+.db-sheet .prop-form .switch::after {
+  width: 22px;
+  height: 22px;
+}
+
+.cell-sheet .switch[aria-checked="true"]::after,
+.db-sheet .prop-form .switch[aria-checked="true"]::after {
+  transform: translateX(18px);
+}
+
+/* A chosen option's ×, as big as the chip can take (as under a finger, below). Only a chip with
+   one grows: a status has none, and its chip in the field is the 20 px chip of the list under it. */
+.cell-sheet .option-picked:has(> .chip-x) {
+  min-height: var(--space-8);
+}
+
+/* The sheet is the list's limit (80% of the window), not the popover's 260 px: every option
+   shows while the sheet has room, and past that the list scrolls under its search field. */
+.cell-sheet .option-list {
+  max-height: none;
+}
+
+/* The text in it is 16 px: the calendar's days too, not only what's at `--text-md` (the month's
+   name and Today, the fields' labels and the switches' are one size anyway: `.date-cal-month`,
+   `.date-label`). */
+.cell-sheet .date-cal-day {
+  font-size: var(--text-md);
+}
+
+.cell-sheet .option-picked .chip-x {
+  width: var(--space-8);
+  height: var(--space-8);
+}
+
+.cell-extra .option-row {
+  text-decoration: none;
+}
+
+/* An editor's head: the property's icon and name, where the cell isn't under the editor to say
+   which it is (below the cell, and in a phone's sheet). The people editor's is the same, with
+   its count and Copy. */
+.editor-head,
+.people-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--row);
+  padding: 0 var(--space-1) 0 var(--space-2);
+}
+
+/* Over a date's form, whose labels, month and switches start on the content's edge: so does
+   its icon. (Over a field or a list, it lines up with the text inside them, 8 px in.) */
+.editor-head:has(+ .date-form) {
+  padding-left: 0;
+}
+
+/* A framed button at its end (a typed value's Done) ends where the framed field under it does.
+   (The people head's Copy, an icon alone, keeps its 4 px.) */
+.editor-head:has(> .btn),
+.people-head:has(> .btn) {
+  padding-right: 0;
+}
+
+/* The people head's name takes the room between it and what ends the head, so in a phone's
+   sheet Copy and Done sit together at its end. */
+.people-head > .people-title {
+  flex: 1;
+}
+
+.editor-title,
+.people-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+
+.editor-title .icon {
+  flex: none;
+  color: var(--text-3);
+}
+
+.editor-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A text cell's editor grown past its row casts its shadow, so the rows under it read as
+   under it rather than cut. */
+.db-cover:has(> .cell-text-input) {
+  box-shadow: var(--shadow-md);
+}
+
+/* A web or email address breaks at its separators, never mid-word. */
+.db-cover .cell-text-input.address {
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .db-cover .cell-text-input,
@@ -1231,7 +1647,7 @@ tr:hover .open-row,
   height: auto;
   min-height: 34px;
   padding: 7px var(--space-2);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-sm);
   font: inherit;
   line-height: 1.45;
   white-space: pre-wrap;
@@ -1246,9 +1662,22 @@ tr:hover .open-row,
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
+/* A number over a table's cell stays on the right, where the column shows it. */
+.db-cover .cell-number-input.end {
+  text-align: right;
+}
+
+.db-cover .cell-number-input {
+  font-variant-numeric: tabular-nums;
+}
+
+/* In a phone's sheet (not over a cell) it's a field as any other: one line is `--control` tall,
+   its text on the middle, and it grows from there (`grow` fits it to what's typed). */
 .cell-text-input {
+  min-height: var(--control);
+  padding-block: calc((var(--control) - var(--leading-ui) * 1em) / 2);
   resize: none;
-  line-height: 1.45;
+  line-height: var(--leading-ui);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1267,13 +1696,19 @@ tr:hover .open-row,
   color: var(--danger, var(--text));
 }
 
+/* Upload a file: a full `.btn`, `--control` tall as the link's field under it, the two one pair. */
 .file-upload {
   justify-content: center;
 }
 
 .formula-input {
-  /* Its four rows, not an input's one. */
+  /* Its four rows, not an input's one, growing with what's typed (to twelve, then it scrolls),
+     with no native grip in the card's corner: a phone has nothing to drag it with. */
   height: auto;
+  min-height: calc(4lh + 2 * var(--space-2));
+  max-height: calc(12lh + 2 * var(--space-2));
+  field-sizing: content;
+  resize: none;
   padding: var(--space-2);
   line-height: 1.5;
   font-family: var(--font-mono);
@@ -1303,6 +1738,10 @@ tr:hover .open-row,
   display: inline-flex;
   align-items: center;
   gap: 2px;
+}
+
+/* Its × sits close to its end; a status, which has none, keeps the chip's own padding. */
+.option-picked:has(> .chip-x) {
   padding-right: 2px;
 }
 
@@ -1327,9 +1766,22 @@ tr:hover .open-row,
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
+/* Under a finger the × is as big as the chip can take, and the chip grows to hold it. */
+@media (pointer: coarse) {
+  .option-picked:has(> .chip-x) {
+    min-height: var(--space-8);
+  }
+
+  .option-picked .chip-x {
+    width: var(--space-8);
+    height: var(--space-8);
+  }
+}
+
+/* It stays on the chips' line while a few letters fit there, as Notion's. */
 .option-search {
   flex: 1;
-  min-width: 80px;
+  min-width: var(--space-12);
   height: 24px;
   padding: 0;
   border: 0;
@@ -1342,6 +1794,11 @@ tr:hover .open-row,
 
 .option-search::placeholder {
   color: var(--text-3);
+}
+
+/* With something chosen, the chips say what the field is for. */
+.option-head:has(.option-picked) .option-search::placeholder {
+  color: transparent;
 }
 
 .option-hint,
@@ -1358,6 +1815,14 @@ tr:hover .open-row,
 
 .option-row.lit {
   background: var(--bg-hover);
+}
+
+/* Nothing to list: said in the list's place. */
+.option-none {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-3);
+  font-size: var(--text-sm);
 }
 
 .option-row .chip {
@@ -1394,6 +1859,45 @@ tr:hover .open-row,
 
 .option-row:hover {
   background: var(--bg-hover);
+}
+
+/* A row with a button of its own beside what it picks (a page and its Open): the pointer and
+   the keys light the same one (`lit`), so no hover of its own. */
+.page-row:hover {
+  background: none;
+}
+
+.page-row.lit {
+  background: var(--bg-hover);
+}
+
+.page-row .option-main {
+  align-self: stretch;
+}
+
+.page-row .option-main .page-icon,
+.page-row .option-main .icon {
+  flex: none;
+}
+
+/* A file in a files cell's editor: its name opens it, × takes it off. The row itself does nothing. */
+.file-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file-row {
+  cursor: default;
+}
+
+.file-row:hover {
+  background: none;
+}
+
+.file-row .cell-link {
+  flex: 1;
+  min-width: 0;
 }
 
 .option-row .icon {
@@ -1438,9 +1942,19 @@ tr:hover .open-row,
 /* The date editor's calendar: a month of days, the picked ones (and a range between them)
    marked, today ringed. */
 .date-cal {
+  /* A day's height, and its number's box in the middle of it. */
+  --cal-day: 32px;
+  --cal-num: 28px;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+
+@media (pointer: coarse) {
+  .date-cal {
+    --cal-day: 44px;
+    --cal-num: 38px;
+  }
 }
 
 .date-cal-head {
@@ -1449,10 +1963,12 @@ tr:hover .open-row,
   gap: 2px;
 }
 
+/* On the content's edge, with the fields' labels and the switches' above and below it. The size
+   of Today beside it (a small button's, `--text-md`), so the action never outweighs the heading
+   it belongs to; its weight sets it apart (16 px both in a phone's sheet and on touch screens). */
 .date-cal-month {
   flex: 1;
-  padding-left: var(--space-1);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   font-weight: var(--weight-medium);
 }
 
@@ -1462,31 +1978,52 @@ tr:hover .open-row,
   gap: 2px;
 }
 
+/* Seven columns with no gap between them, so a range's tint runs on unbroken from its first
+   day to its last; the weekdays share the columns, so each sits over its days. Its own stacking
+   context: the tint goes under the days' numbers, not under the popover. */
 .date-cal-row {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  isolation: isolate;
 }
 
 .date-cal-weekday {
   text-align: center;
   color: var(--text-3);
   font-size: var(--text-xs);
+  line-height: 20px;
 }
 
+/* A day: its column's whole width (what's clicked, and what a range's tint covers), and in its
+   middle its number's box, which is what's lit: hovered, today's ring, the day chosen. The tint
+   is as tall as the box, so a range's ends cap it exactly. */
 .date-cal-day {
-  height: 30px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: var(--cal-day);
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-sm);
   background: none;
   color: var(--text);
   font: inherit;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
+  text-align: center;
   cursor: pointer;
 }
 
-.date-cal-day:hover {
+.date-cal-num {
+  display: grid;
+  place-items: center;
+  width: var(--cal-num);
+  height: var(--cal-num);
+  border-radius: var(--radius-sm);
+  line-height: 1;
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+
+.date-cal-day:hover .date-cal-num {
   background: var(--bg-hover);
 }
 
@@ -1494,17 +2031,63 @@ tr:hover .open-row,
   color: var(--text-3);
 }
 
-.date-cal-day.today {
-  box-shadow: inset 0 0 0 1px var(--accent);
+/* On a range's tint the faint grey is too faint: a day of the month either side reads in the
+   secondary grey there. */
+.date-cal-day.other.between {
+  color: var(--text-2);
 }
 
-.date-cal-day.between {
+.date-cal-day.today .date-cal-num {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--accent-text);
+  font-weight: var(--weight-medium);
+}
+
+/* A range: the days between on the tint, which starts at the middle of its first day and ends
+   at the middle of its last, under their numbers' boxes. The columns are fractions of a pixel
+   wide (232 px in seven), and WebKit fades each day's own tint at those edges, a seam between
+   every two days: each reaches a pixel into the next (the tint is opaque, so the overlap doesn't
+   show), save the week's last day, which stops at the grid's edge. */
+.date-cal-day.between::before,
+.date-cal-day.range-start::before,
+.date-cal-day.range-end::before {
+  content: "";
+  position: absolute;
+  inset-block: calc((var(--cal-day) - var(--cal-num)) / 2);
+  inset-inline: 0 -1px;
+  z-index: -1;
   background: var(--accent-soft);
 }
 
-.date-cal-day.picked {
+.date-cal-day:last-child::before {
+  inset-inline-end: 0;
+}
+
+.date-cal-day.range-start::before {
+  inset-inline-start: 50%;
+}
+
+.date-cal-day.range-end::before {
+  inset-inline-end: 50%;
+}
+
+.date-cal-day.between:hover .date-cal-num {
+  background: var(--accent-soft-2);
+}
+
+.date-cal-day.picked .date-cal-num,
+.date-cal-day.picked:hover .date-cal-num {
   background: var(--accent);
   color: var(--text-on-accent);
+  box-shadow: none;
+}
+
+.date-cal-day:focus-visible {
+  outline: none;
+}
+
+.date-cal-day:focus-visible .date-cal-num {
+  box-shadow: 0 0 0 2px var(--focus);
 }
 
 .date-form,
@@ -1536,10 +2119,12 @@ tr:hover .open-row,
   grid-template-columns: max-content minmax(0, 1.25fr) minmax(0, 1fr);
 }
 
+/* Start and End: the size of End date and Include time on the same left edge below (and of the
+   field beside it), in `--text-2`. */
 .date-label {
   min-width: var(--space-8);
   color: var(--text-2);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
 }
 
 .date-fields .input[type="time"] {
@@ -1547,10 +2132,12 @@ tr:hover .open-row,
 }
 
 /* iOS gives a date or time field a width of its own, wider than a phone's column: it keeps to
-   its column, its value on the left as the other fields'. */
+   its column, its value on the left as the other fields'. A block-level flex box (as the
+   browsers' own inline one), so what's inside sits on the field's vertical middle. */
 .date-fields .input[type="date"],
 .date-fields .input[type="time"] {
-  display: block;
+  display: flex;
+  align-items: center;
   min-width: 0;
   max-width: 100%;
   -webkit-appearance: none;
@@ -1570,12 +2157,116 @@ tr:hover .open-row,
   line-height: var(--control);
 }
 
+/* The typed value (WebKit on a Mac, Chromium) on a line of its own height rather than the
+   field's, so a part being typed in is lit as a box round its digits, not a bar through the
+   field; its separators as tight in both engines. Each pseudo-element is a rule of its own: one
+   an engine doesn't know would take the others in its list down with it. */
+/* (The pixel at each end is the one the first and last parts' margins take back, below: their
+   digits start where the field's text does.) */
+.date-fields .input::-webkit-datetime-edit {
+  padding: 0 1px;
+  line-height: var(--leading-tight);
+}
+
+.date-fields .input::-webkit-datetime-edit-fields-wrapper {
+  padding: 0;
+}
+
+.date-fields .input::-webkit-datetime-edit-text {
+  padding: 0;
+}
+
+/* The calendar under the fields is the picker: no native one offered beside it (Chromium's
+   calendar and clock icons). */
+.date-fields .input::-webkit-calendar-picker-indicator {
+  display: none;
+}
+
+.date-fields .input::-webkit-inner-spin-button {
+  display: none;
+}
+
+/* WebKit writes a date field's digits each as wide as the widest ("tabular", and SF's "ss03"),
+   so a narrow 1 stands apart from what's beside it: "12 / 18 / 2026". Proportional, as
+   Chromium's and the cell's own "December 18, 2026" are. */
+.date-fields .input[type="date"],
+.date-fields .input[type="time"] {
+  font-variant-numeric: normal;
+  font-feature-settings: normal;
+}
+
+/* The part being typed in (the month, the hour), lit in the accent as the field's ring is, in
+   both engines (controls.css's list names one WebKit's alone knows, so Chromium drops it). Its
+   box reaches a pixel past its digits on each side, and takes that pixel back from its
+   neighbours (the margin), so the separators sit where they would with no box: "12/18/2026". */
+.date-fields .input::-webkit-datetime-edit-month-field,
+.date-fields .input::-webkit-datetime-edit-day-field,
+.date-fields .input::-webkit-datetime-edit-year-field,
+.date-fields .input::-webkit-datetime-edit-hour-field,
+.date-fields .input::-webkit-datetime-edit-minute-field {
+  margin-inline: -1px;
+  padding: var(--space-0) 1px;
+  border-radius: var(--radius-xs);
+}
+
+.date-fields .input::-webkit-datetime-edit-ampm-field {
+  margin-inline: -1px;
+  padding: var(--space-0) 1px;
+  border-radius: var(--radius-xs);
+}
+
+.date-fields .input::-webkit-datetime-edit-meridiem-field {
+  margin-inline: -1px;
+  padding: var(--space-0) 1px;
+  border-radius: var(--radius-xs);
+}
+
+/* WebKit gives each numeric part a minimum width, that of its widest pair of digits ("00"),
+   whatever it holds: a narrower value leaves a gap before the separator after it, "11 :30 AM",
+   "12/13 /2026". As an inline box (as the separators are), a part has no minimum width and is as
+   wide as its digits, its lit box round them as before. Chromium already sizes a part to its
+   value, so this is WebKit's alone (`-apple-system-body` is a font only WebKit knows). */
+@supports (font: -apple-system-body) {
+  .date-fields .input::-webkit-datetime-edit-month-field {
+    display: inline;
+  }
+
+  .date-fields .input::-webkit-datetime-edit-day-field {
+    display: inline;
+  }
+
+  .date-fields .input::-webkit-datetime-edit-year-field {
+    display: inline;
+  }
+
+  .date-fields .input::-webkit-datetime-edit-hour-field {
+    display: inline;
+  }
+
+  .date-fields .input::-webkit-datetime-edit-minute-field {
+    display: inline;
+  }
+}
+
 .date-form:focus {
   outline: none;
 }
 
+/* With an end date, the end the calendar's next click sets; the one typed in keeps its halo. */
+.date-fields .input.next {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
 .date-fields .input[aria-invalid="true"] {
   box-shadow: inset 0 0 0 1px var(--danger);
+}
+
+.date-fields .input.next:focus {
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--focus);
+}
+
+.date-fields .input[aria-invalid="true"]:focus {
+  box-shadow: inset 0 0 0 1px var(--danger), 0 0 0 3px var(--focus);
 }
 
 .date-error {
@@ -1606,14 +2297,6 @@ tr:hover .open-row,
 .date-switch label {
   flex: 1;
   cursor: pointer;
-}
-
-.date-toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--text-2);
 }
 
 .form-actions {
@@ -1757,6 +2440,11 @@ button.prop-form-icon[aria-expanded="true"] {
   color: var(--text-2);
 }
 
+/* Said under the name: what a change of type leaves as it was. */
+.prop-form-aside {
+  padding: 0 var(--space-2);
+}
+
 /* Text starts where the rows' names do; fields and chips run to the edges. */
 .prop-section .prop-form-note,
 .prop-section > .formula-check {
@@ -1828,6 +2516,18 @@ button.prop-form-icon[aria-expanded="true"] {
   display: none;
 }
 
+/* An option's colour as a swatch (its picker's, a filter's choices) has a ring that shows in
+   both themes: the paler colours, and every dark-theme one, are close to the card's own. */
+.swatch[class*="tag-"] {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+/* An option's colour is a square as tall as its name's field, so the row is one height. */
+.option-colour .select {
+  height: var(--control);
+  padding: 0 var(--space-1) 0 var(--space-2);
+}
+
 .formula-check {
   display: flex;
   align-items: center;
@@ -1850,33 +2550,17 @@ button.prop-form-icon[aria-expanded="true"] {
   gap: var(--space-1);
 }
 
-.view-tabs {
-  display: flex;
-  gap: var(--space-1);
-  overflow-x: auto;
-  padding-bottom: var(--space-1);
-  box-shadow: inset 0 -1px 0 var(--divider);
-}
+/* A chip here is pressed, to put its property in: a finger's size on touch screens. */
+@media (pointer: coarse) {
+  .formula-props {
+    gap: var(--space-2);
+  }
 
-.view-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: var(--row);
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--text-sm);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.view-tab[aria-selected="true"] {
-  background: var(--bg-active);
-  color: var(--text);
+  .formula-props .chip {
+    height: var(--space-8);
+    padding: 0 var(--space-3);
+    line-height: var(--space-8);
+  }
 }
 
 .layout-grid {
@@ -1904,18 +2588,6 @@ button.prop-form-icon[aria-expanded="true"] {
 .layout-choice[aria-checked="true"] {
   color: var(--accent-text);
   box-shadow: inset 0 0 0 2px var(--accent);
-}
-
-.filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.filter-row .input {
-  flex: 1;
-  min-width: 100px;
 }
 
 .prop-list {
@@ -1987,9 +2659,12 @@ button.prop-form-icon[aria-expanded="true"] {
   white-space: nowrap;
 }
 
-.prop-name:hover:not(:disabled),
-.prop-value[role="button"]:hover {
-  background: var(--bg-hover);
+/* Only for a pointer that hovers: a tap on a phone leaves no grey behind. */
+@media (hover: hover) {
+  .prop-name:hover:not(:disabled),
+  .prop-value[role="button"]:hover {
+    background: var(--bg-hover);
+  }
 }
 
 /* On a locked row the names don't open the property's form. */
@@ -1999,6 +2674,17 @@ button.prop-form-icon[aria-expanded="true"] {
 
 .prop-value {
   border-radius: var(--radius-sm);
+}
+
+/* A person on the row's page is a value at the page's size, on the line the name beside it is,
+   not a cell's 13 px caption; the initial grows with it. */
+.prop-value .person {
+  font-size: inherit;
+}
+
+.prop-value .person-avatar {
+  width: var(--space-5);
+  height: var(--space-5);
 }
 
 .prop-empty {
@@ -2048,19 +2734,36 @@ button.prop-form-icon[aria-expanded="true"] {
     font-size: 16px;
   }
 
+  /* The bar's rule runs to the screen's right edge, as the table's lines and the pills under it
+     do, and the tabs scroll out to it: it doesn't stop at the page's padding over a table that
+     goes on. */
   .db-bar {
     flex-wrap: wrap;
     row-gap: 0;
+    margin-right: calc(-1 * var(--page-pad));
+    padding-right: var(--page-pad);
   }
 
-  /* Every view's tab in sight: the tools go to a line of their own when the tabs need the
-     room, and tabs wider than the screen scroll sideways. */
+  /* Over a table too: its left edge bleeds as the table's lines do (above), its right runs on. */
+  .database:has(> .table-scroll) > .db-bar {
+    margin-right: calc(-1 * var(--page-pad));
+    padding-right: var(--page-pad);
+  }
+
+  .db-bar > .db-tabs {
+    margin-right: calc(-1 * var(--page-pad));
+    padding-right: var(--page-pad);
+  }
+
+  /* Every view's tab in sight: the tabs have a line of their own (tabs wider than the screen
+     scroll sideways), on the bar's rule, right over the view they pick; the tools go above
+     them, at the right, rather than between a tab and its view. */
   .db-tabs {
-    flex: 1 1 auto;
-    min-width: min(100%, max-content);
+    flex: 1 0 100%;
   }
 
   .db-tools {
+    order: -1;
     margin-left: auto;
   }
 
@@ -2079,10 +2782,16 @@ button.prop-form-icon[aria-expanded="true"] {
   }
 
   /* The table scrolls sideways edge to edge, the title column with the rest, as on Notion's
-     phone apps: a phone has no width to spare for a column held in place. */
+     phone apps: a phone has no width to spare for a column held in place. At rest it bleeds by
+     a cell's padding, as on a desktop, so the first column's text is on the title's edge.
+     (+ New's sticky `left` counts from inside this padding, so the base rule's 8 px keeps it on
+     that edge too, scrolled or not.) */
   .table-scroll {
     margin: 0 calc(-1 * var(--page-pad));
-    padding: 0 var(--page-pad);
+    padding: 0 calc(var(--page-pad) - var(--space-2));
+    /* Whatever brings a row or a cell into sight (a row wider than the screen is lined up by its
+       start) keeps this gutter: the table isn't scrolled by it, its names off the title's edge. */
+    scroll-padding-inline: calc(var(--page-pad) - var(--space-2));
   }
 
   .cal-day {
@@ -2094,9 +2803,28 @@ button.prop-form-icon[aria-expanded="true"] {
     padding: 1px var(--space-1);
   }
 
-  .cal-weekdays span {
-    text-align: center;
-    padding: var(--space-1) 0;
+  /* A day is a seventh of a phone: a bar keeps all of it but a hairline's gap to the next day's,
+     and shows as much of its title as fits, cut at the edge, not three letters and "…". Its time
+     is the row's page's to say. */
+  .cal-grid .cal-week .cal-card {
+    margin-inline: var(--space-0);
+  }
+
+  .cal-grid .cal-week .cal-card.from-before {
+    margin-left: 0;
+  }
+
+  .cal-grid .cal-week .cal-card.goes-on {
+    margin-right: 0;
+  }
+
+  .cal-card,
+  .cal-card-title {
+    text-overflow: clip;
+  }
+
+  .cal-card-time {
+    display: none;
   }
 
   .gallery {
@@ -2107,19 +2835,22 @@ button.prop-form-icon[aria-expanded="true"] {
     grid-template-columns: 120px minmax(0, 1fr);
   }
 
-  /* The date editor is a sheet here: 16 px fields (iOS zooms into smaller ones), touch-sized. */
-  .date-fields .input {
-    height: var(--row-touch);
-    font-size: var(--text-base);
+  /* A long name wraps rather than end in "…" ("Last edited time" and "Last edited by" would both
+     be "Last edite…"): a line of it is centred in the row's 34 px as one is, the icon by the
+     first line. */
+  .prop-name {
+    align-items: flex-start;
+    padding-block: calc((34px - 1lh) / 2);
+    line-height: var(--leading-tight);
   }
 
-  .date-fields .input[type="date"],
-  .date-fields .input[type="time"] {
-    line-height: var(--row-touch);
+  .prop-name > .icon {
+    margin-block: calc((1lh - 16px) / 2);
   }
 
-  .date-switch {
-    min-height: var(--row-touch);
+  .prop-name span {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 

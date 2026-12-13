@@ -8,6 +8,7 @@
   import { setAttachmentClient } from "./editor/attachments";
   import { forget as forgetFonts, refresh as refreshFonts } from "./core/fonts";
   import { setQueryHost } from "./editor/query";
+  import { setWeekStart } from "./lib/week.svelte";
   import { setPages, setTrashed } from "./editor/names";
   import { today } from "./journal/dates";
   import { locale, plural, t } from "./lib/i18n/i18n";
@@ -254,6 +255,8 @@
     meetingsParent: null,
     meetingInstructions: null,
   });
+  // Every calendar starts its weeks on the day the settings say.
+  $effect(() => setWeekStart(settings.weekStart));
   /** Starting a meeting: the sheet is open; from the slash menu, `link` puts a link to it there. */
   let newMeeting = $state<{ link: ((page: PageId, title: string) => void) | null } | null>(null);
   /** On phones, the page list is a drawer over the page. */
@@ -425,7 +428,7 @@
       if (event.type === "settingsChanged") settings = event.settings;
       if (event.type === "trashChanged") setTrashed(event.pages);
     });
-    setQueryHost({ client, open: (id) => select(id), pages: () => pages });
+    setQueryHost({ client, open: (id) => select(id), pages: () => pages, error: show, remove: (id) => deletePage(id) });
     // A meeting's controls, at the end of its tab bar (editor/meeting-host.ts), loaded the first
     // time a meeting shows.
     setMeetingHost((target, tabs) => {
@@ -1278,6 +1281,7 @@
               onselect={select}
               onopened={opened}
               onerror={show}
+              ondelete={deletePage}
             />
           {/if}
         {/key}

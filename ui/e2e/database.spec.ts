@@ -19,7 +19,7 @@ function column(page: Page, name: string) {
 }
 
 async function addCard(page: Page, col: string, title: string) {
-  await column(page, col).getByRole("button", { name: "New" }).click();
+  await column(page, col).getByRole("button", { name: "New", exact: true }).click();
   await expect(page.getByLabel("Page title")).toBeFocused();
   await page.keyboard.type(title);
   // Back to the board, through the breadcrumb.
@@ -141,13 +141,21 @@ test("a property is added, and the table, list and calendar show the rows", asyn
   await page.keyboard.press("Enter");
   await expect(page.locator(".db-table td", { hasText: "5" })).toBeVisible();
 
-  // A filter that hides it, then a list view.
-  await page.getByRole("button", { name: "Filter" }).click();
-  await page.getByRole("button", { name: "Add a filter" }).click();
+  // A filter: the property is asked for first, and nothing is hidden until the rule has a
+  // value; then a list view.
+  await page.locator(".db-tools").getByRole("button", { name: "Filter", exact: true }).click();
+  await page.getByRole("dialog", { name: "Filter by" }).getByRole("option", { name: "Points", exact: true }).click();
+  await expect(page.locator(".db-rules .rule-pill")).toHaveText(["Points"]);
   await expect(page.locator(".db-foot")).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Filter" }).getByRole("textbox", { name: "Value" }).fill("6");
+  await expect(page.locator(".db-rules .rule-pill")).toHaveText(["Points: = 6"]);
+  await expect(page.locator(".db-foot")).toContainText("0 of 1 shown");
+  await expect(page.locator(".database").getByText("No rows match this view's filter.")).toBeVisible();
+  await page.getByRole("dialog", { name: "Filter" }).getByRole("button", { name: "Remove filter" }).click();
+  await expect(page.locator(".db-rules")).toHaveCount(0);
+  await expect(page.locator(".db-table td", { hasText: "5" })).toBeVisible();
   await page.getByRole("button", { name: "Add a view" }).click();
-  await page.getByRole("button", { name: "List" }).click();
+  await page.getByRole("menuitem", { name: "List" }).click();
   await expect(page.locator(".db-list-row", { hasText: "Mulch" })).toBeVisible();
   await page.getByRole("tab", { name: "Calendar" }).click();
   await expect(page.locator(".cal-grid")).toBeVisible();

@@ -1099,6 +1099,7 @@ impl Core {
                     hidden: Vec::new(),
                     hide_empty: false,
                     date_unit: None,
+                    collapsed: Vec::new(),
                 });
                 board.properties = table.properties.clone();
                 self.workspace.put_view(db, &board)?;

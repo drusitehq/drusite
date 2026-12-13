@@ -208,7 +208,7 @@ impl Core {
                 index,
             } => {
                 let old = self.workspace.parent(page)?;
-                self.workspace.move_page(page, parent, index as usize)?;
+                self.move_among_shown(page, parent, index as usize)?;
                 self.save_workspace()?;
                 self.subpage_moved(page, old, parent)?;
                 Ok(Response::Done)
@@ -911,6 +911,9 @@ impl Core {
                     after,
                 )?,
             }),
+            Command::DuplicateRow { row } => Ok(Response::PageCreated {
+                page: self.duplicate_row(row)?,
+            }),
             Command::CheckFormula {
                 database,
                 expression,
@@ -951,6 +954,42 @@ impl Core {
     /// Sends an event to the UI.
     pub fn emit(&self, event: Event) {
         (self.events)(event);
+    }
+
+    /// Moves a page to `index` among the pages shown under `parent` (as the sidebar and a
+    /// database's rows count it), not among every page stored there: those in the trash keep
+    /// their places, hidden, and counting them would land it above where it was dropped. It goes
+    /// right after the shown page before it, or first.
+    fn move_among_shown(
+        &mut self,
+        page: PageId,
+        parent: Option<PageId>,
+        index: usize,
+    ) -> Result<(), ApiError> {
+        let shown: Vec<PageId> = match parent {
+            Some(p) => self.workspace.children(p)?,
+            None => self
+                .workspace
+                .pages()?
+                .into_iter()
+                .filter(|n| n.parent.is_none())
+                .map(|n| n.id)
+                .collect(),
+        };
+        let others: Vec<PageId> = shown.into_iter().filter(|&p| p != page).collect();
+        let before = index.min(others.len()).checked_sub(1).map(|i| others[i]);
+        match before {
+            // Under the same parent and in the same tree (a page shared with others is in a tree
+            // of its own, where places don't mix).
+            Some(sibling) if self.workspace.same_tree(sibling, page)? => {
+                self.workspace.move_page_after(page, sibling)?;
+            }
+            _ => {
+                self.workspace
+                    .move_page(page, parent, if before.is_none() { 0 } else { index })?
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn pages(&self) -> Result<Vec<PageInfo>, ApiError> {

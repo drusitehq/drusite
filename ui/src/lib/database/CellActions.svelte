@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   What a cell offers while the pointer is on it, at its right edge, as Notion's do: Copy, for a
-  value that's text (a number, a link, an address), and Edit, for a link, whose own click opens
-  it rather than editing it.
+  value that's text (a number, a link, an address), and Edit, for a link, an email or a phone
+  number, whose own click opens it rather than editing it. (On a touch screen there's no pointer
+  to bring these up: there a tap on the link opens the cell's editor, see CellValue.)
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -34,7 +35,8 @@
     const plain = k === "number" || k === "formula" || k === "rollup" || k === "uniqueId" || k === "createdTime" || k === "editedTime" || k === "date";
     return plain ? (cell?.text ?? "") : "";
   });
-  const link = $derived(!!cell?.value && (cell.value.type === "url" || cell.value.type === "email"));
+  /** A value whose click opens it (a web address, an email, a phone number) rather than editing it. */
+  const link = $derived(!!cell?.value && (cell.value.type === "url" || cell.value.type === "email" || cell.value.type === "phone"));
   let copied = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
 

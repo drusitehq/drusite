@@ -2,6 +2,8 @@
 <!--
   A popover menu of actions, opened from `anchor`. Arrow keys move, Enter runs, Escape closes.
   It opens with nothing lit, as native menus do: the pointer or the first arrow key lights one.
+  On phones it's a sheet from the bottom over a dimmed backdrop, as every list there is, headed
+  by its `label` (or its `header`).
 -->
 <script lang="ts" module>
   import type { IconName } from "../icons/icons";
@@ -25,7 +27,7 @@
 
   import { openLayer } from "../back";
   import Icon from "./Icon.svelte";
-  import { dismissable, placeBelow, portal, type Place } from "./floating";
+  import { dismissable, isPhone, placeBelow, portal, type Place } from "./floating";
 
   let {
     anchor,
@@ -48,7 +50,8 @@
   let menu: HTMLElement;
   /** The item lit, or -1 for none. */
   let active = $state(-1);
-  let place = $state<Place>({ top: 0, left: 0 });
+  let place = $state<Place & { maxHeight?: number }>({ top: 0, left: 0 });
+  const phone = isPhone();
 
   // The anchor as it was when the menu opened: the prop can go away once the menu closes.
   // svelte-ignore state_referenced_locally
@@ -58,8 +61,9 @@
     let open = true;
     void tick().then(() => {
       if (!open || !menu) return;
-      place = placeBelow(from.getBoundingClientRect(), menu.getBoundingClientRect(), wide);
-      menu.focus();
+      // Its laid-out size: while it scales in, its box on screen is a little smaller.
+      if (!phone) place = placeBelow(from.getBoundingClientRect(), { width: menu.offsetWidth, height: menu.offsetHeight }, wide, { from, fit: true });
+      menu.focus({ preventScroll: true });
     });
     const undo = dismissable(() => [menu, from], close);
     // The device's Back closes it.
@@ -73,7 +77,7 @@
 
   function close() {
     onclose();
-    from.focus();
+    from.focus({ preventScroll: true });
   }
 
   function run(i: number) {
@@ -95,21 +99,33 @@
   }
 </script>
 
-<!-- The menu moves to <body>; this stays, so a block holding it ends where it should (see `portal`). -->
+<!-- The menu (and on a phone its backdrop) moves to <body>; this stays, so a block holding it ends
+     where it should (see `portal`). -->
 <div class="portal-home" hidden>
+  {#if phone}
+    <!-- A tap here closes the menu, and only the menu: a popover under it stays (Popover.svelte). -->
+    <div use:portal class="sheet-backdrop pick-backdrop" aria-hidden="true"></div>
+  {/if}
   <div
     use:portal
     bind:this={menu}
     class="popover"
+    class:pick-sheet={phone}
     role="menu"
     aria-label={label}
     tabindex="-1"
-    style:top="{place.top}px"
-    style:left="{place.left}px"
-    style:min-width={place.minWidth ? `${place.minWidth}px` : null}
+    style:top={phone ? null : `${place.top}px`}
+    style:left={phone ? null : `${place.left}px`}
+    style:min-width={!phone && place.minWidth ? `${place.minWidth}px` : null}
+    style:max-height={!phone && place.maxHeight ? `${place.maxHeight}px` : null}
     onkeydown={key}
   >
-    {#if header}{@render header()}<div class="menu-sep" role="separator"></div>{/if}
+    {#if header}{@render header()}<div class="menu-sep" role="separator"></div>
+    {:else if phone}
+      <!-- On a phone, a sheet headed by what it is ("Row actions"), as every other sheet is. (The
+           menu's name says it already.) -->
+      <div class="select-sheet-head" aria-hidden="true">{label}</div>
+    {/if}
     {#each items as item, i (item.label)}
       {#if item.group && i > 0}<div class="menu-sep" role="separator"></div>{/if}
       <button
@@ -119,7 +135,9 @@
         role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
         aria-checked={item.checked}
         tabindex="-1"
-        onpointerenter={() => (active = i)}
+        onpointermove={(e) => {
+          if (e.pointerType !== "touch") active = i;
+        }}
         onpointerleave={() => (active = -1)}
         onclick={() => run(i)}
       >
