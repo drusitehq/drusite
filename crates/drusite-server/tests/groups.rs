@@ -1626,3 +1626,420 @@ async fn scim_pushes_accounts_and_groups_and_logouts_sign_out() {
     assert_eq!(status, 200);
     assert_eq!(call("GET", "Users", None).await.0, 401);
 }
+
+/// Okta's and Entra ID's provisioning, as their documentation shows the requests: what each
+/// sends to look up, make, change, deactivate and remove accounts and groups.
+#[tokio::test(flavor = "multi_thread")]
+async fn okta_and_entra_provisioning_requests_are_understood() {
+    let idp = provider::start().await;
+    let issuer = idp.issuer.clone();
+    let Some(server) = common::serve(&[
+        ("DRUSITE__AUTH__OIDC__IDP__DISPLAY_NAME", "Test IdP"),
+        ("DRUSITE__AUTH__OIDC__IDP__ISSUER", &issuer),
+        ("DRUSITE__AUTH__OIDC__IDP__CLIENT_ID", "drusite"),
+        ("DRUSITE__AUTH__OIDC__IDP__CLIENT_SECRET", "s3cret"),
+        (
+            "DRUSITE__AUTH__OIDC__IDP__SCOPES",
+            r#"["openid", "email", "profile", "offline_access"]"#,
+        ),
+        ("DRUSITE__AUTH__OIDC__IDP__ADMIN_GROUPS", r#"["admins"]"#),
+        ("DRUSITE__AUTH__OIDC__IDP__GROUPS_CLAIM", "groups"),
+        ("DRUSITE__AUTH__OIDC__OKTA__DISPLAY_NAME", "Okta"),
+        (
+            "DRUSITE__AUTH__OIDC__OKTA__ISSUER",
+            "https://example.okta.com",
+        ),
+        ("DRUSITE__AUTH__OIDC__OKTA__CLIENT_ID", "drusite"),
+        ("DRUSITE__AUTH__OIDC__OKTA__SCIM", "true"),
+        ("DRUSITE__AUTH__OIDC__ENTRA__DISPLAY_NAME", "Entra ID"),
+        (
+            "DRUSITE__AUTH__OIDC__ENTRA__ISSUER",
+            "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0",
+        ),
+        ("DRUSITE__AUTH__OIDC__ENTRA__CLIENT_ID", "drusite"),
+        ("DRUSITE__AUTH__OIDC__ENTRA__SCIM", "true"),
+    ])
+    .await
+    else {
+        return;
+    };
+    let url = &server.url;
+    let state = &server.state;
+    let pool = server.db.admin.pool().clone();
+    let http = reqwest::Client::new();
+    let ada_id = uuid::Uuid::now_v7();
+    for sql in [
+        "INSERT INTO users (id, email, email_verified, display_name)
+         VALUES ($1, 'ada@example.com', true, 'Ada')",
+        "INSERT INTO oidc_identities (provider, subject, user_id, email)
+         VALUES ('idp', 'ada', $1, 'ada@example.com')",
+    ] {
+        sqlx::query(sql).bind(ada_id).execute(&pool).await.unwrap();
+    }
+    idp.person(
+        "ada",
+        json!({ "email": "ada@example.com", "email_verified": true, "name": "Ada",
+                "groups": ["admins"] }),
+    );
+    let ada = sign_in(&server, &idp, "ada").await;
+    let ada_mac = Device::new(state, ada).await;
+    let team = workspace(&server, &ada_mac, "Team").await;
+    let base = format!("api/v1/workspaces/{team}");
+    let patch = |ops: Value| json!({ "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"], "Operations": ops });
+    let account = |email: &str| {
+        let email = email.to_owned();
+        let pool = pool.clone();
+        async move {
+            UserId::from_uuid(
+                sqlx::query_scalar::<_, uuid::Uuid>("SELECT id FROM users WHERE email = $1")
+                    .bind(email)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap(),
+            )
+        }
+    };
+    let active = |provider: &'static str, id: String| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT active FROM scim_users WHERE provider = $1 AND id = $2::uuid",
+            )
+            .bind(provider)
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let settle = || async {
+        drusite_server::groups::run_pending(state).await.unwrap();
+    };
+
+    for provider in ["okta", "entra"] {
+        let (status, made) = ada_mac
+            .api(
+                url,
+                "POST",
+                &format!("api/v1/admin/scim/{provider}/tokens"),
+                Some(json!({ "name": provider })),
+            )
+            .await;
+        assert_eq!(status, 200, "{made}");
+        let token = made["token"].as_str().unwrap().to_owned();
+        let scim = url.join(&format!("scim/v2/{provider}/")).unwrap();
+        let call = |method: &str, path: &str, body: Option<Value>| {
+            let mut r = http
+                .request(method.parse().unwrap(), scim.join(path).unwrap())
+                .bearer_auth(&token)
+                .header("content-type", "application/scim+json; charset=utf-8");
+            if let Some(b) = body {
+                r = r.body(b.to_string());
+            }
+            async move {
+                let r = r.send().await.unwrap();
+                let status = r.status().as_u16();
+                (status, r.json::<Value>().await.unwrap_or(Value::Null))
+            }
+        };
+
+        if provider == "okta" {
+            // Okta looks the person up first, pages from 1, then makes them.
+            let (status, none) = call(
+                "GET",
+                "Users?filter=userName%20eq%20%22bea%40example.com%22&startIndex=1&count=100",
+                None,
+            )
+            .await;
+            assert_eq!((status, none["totalResults"].clone()), (200, json!(0)));
+            let (status, bea) = call(
+                "POST",
+                "Users",
+                Some(json!({
+                    "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+                    "userName": "bea@example.com",
+                    "name": { "givenName": "Bea", "familyName": "Lee" },
+                    "emails": [{ "primary": true, "value": "bea@example.com", "type": "work" }],
+                    "displayName": "Bea Lee", "locale": "en-US", "externalId": "00u1abcd",
+                    "groups": [], "password": { "value": "ignored" }, "active": true
+                })),
+            )
+            .await;
+            assert_eq!(status, 201, "{bea}");
+            let id = bea["id"].as_str().unwrap().to_owned();
+            let (status, got) = call("GET", &format!("Users/{id}"), None).await;
+            assert_eq!(
+                (status, got["userName"].clone()),
+                (200, json!("bea@example.com"))
+            );
+            // A profile change: Okta replaces the whole account.
+            let (status, put) = call(
+                "PUT",
+                &format!("Users/{id}"),
+                Some(json!({
+                    "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"], "id": id,
+                    "userName": "bea@example.com",
+                    "name": { "givenName": "Bea", "familyName": "Lim" },
+                    "emails": [{ "primary": true, "value": "bea@example.com", "type": "work" }],
+                    "displayName": "Bea Lim", "active": true
+                })),
+            )
+            .await;
+            assert_eq!(
+                (status, put["displayName"].clone()),
+                (200, json!("Bea Lim"))
+            );
+            // Deactivated and back: a PATCH with no path.
+            let (status, _) = call(
+                "PATCH",
+                &format!("Users/{id}"),
+                Some(patch(
+                    json!([{ "op": "replace", "value": { "active": false } }]),
+                )),
+            )
+            .await;
+            assert_eq!(status, 200);
+            assert!(!active("okta", id.clone()).await);
+            let (status, _) = call(
+                "PATCH",
+                &format!("Users/{id}"),
+                Some(patch(
+                    json!([{ "op": "replace", "value": { "active": true } }]),
+                )),
+            )
+            .await;
+            assert_eq!(status, 200);
+            assert!(active("okta", id.clone()).await);
+
+            // Group push: made empty, then members added; looked up by name.
+            let (status, group) = call(
+                "POST",
+                "Groups",
+                Some(
+                    json!({ "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+                             "displayName": "design", "members": [] }),
+                ),
+            )
+            .await;
+            assert_eq!(status, 201, "{group}");
+            let gid = group["id"].as_str().unwrap().to_owned();
+            let (status, made) = ada_mac
+                .api(
+                    url,
+                    "POST",
+                    &format!("{base}/group-mappings"),
+                    Some(json!({ "provider": "okta", "group": gid, "role": "editor" })),
+                )
+                .await;
+            assert_eq!(status, 200, "{made}");
+            let (status, _) = call(
+                "PATCH",
+                &format!("Groups/{gid}"),
+                Some(patch(json!([{ "op": "add", "path": "members",
+                                    "value": [{ "value": id, "display": "bea@example.com" }] }]))),
+            )
+            .await;
+            assert!(status == 200 || status == 204, "{status}");
+            settle().await;
+            let bea_account = account("bea@example.com").await;
+            assert_eq!(
+                role(&server, team, bea_account).await.as_deref(),
+                Some("editor")
+            );
+            let (status, found) = call(
+                "GET",
+                "Groups?filter=displayName%20eq%20%22design%22&startIndex=1&count=100",
+                None,
+            )
+            .await;
+            assert_eq!((status, found["totalResults"].clone()), (200, json!(1)));
+            // Renamed: a PATCH with no path, the whole group's attributes.
+            let (status, _) = call(
+                "PATCH",
+                &format!("Groups/{gid}"),
+                Some(patch(json!([{ "op": "replace",
+                                    "value": { "id": gid, "displayName": "designers" } }]))),
+            )
+            .await;
+            assert_eq!(status, 200);
+            let (_, got) = call("GET", &format!("Groups/{gid}"), None).await;
+            assert_eq!(got["displayName"], "designers");
+            // Taken out of the group, then the group's push unlinked: the role goes.
+            let (status, _) = call(
+                "PATCH",
+                &format!("Groups/{gid}"),
+                Some(patch(json!([{ "op": "remove",
+                                    "path": format!("members[value eq \"{id}\"]") }]))),
+            )
+            .await;
+            assert_eq!(status, 200);
+            settle().await;
+            assert_eq!(role(&server, team, bea_account).await, None);
+            let (status, _) = call("DELETE", &format!("Groups/{gid}"), None).await;
+            assert_eq!(status, 204);
+        } else {
+            // Entra's checks: lookups that find nobody, and IDs that aren't one of ours.
+            let (status, none) = call(
+                "GET",
+                "Users?filter=userName+eq+%22non-existent-user%40contoso.com%22",
+                None,
+            )
+            .await;
+            assert_eq!((status, none["totalResults"].clone()), (200, json!(0)));
+            let (status, _) = call("GET", "Users/not-a-real-id", None).await;
+            assert_eq!(status, 404);
+            let (status, _) = call(
+                "GET",
+                "Groups?excludedAttributes=members&filter=displayName+eq+%22Group1%22",
+                None,
+            )
+            .await;
+            assert_eq!(status, 200);
+
+            let (status, cy) = call(
+                "POST",
+                "Users",
+                Some(json!({
+                    "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User",
+                                "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"],
+                    "externalId": "0a21f0f2-8d2a-4f8e-bf98-7363c4aed4ef",
+                    "userName": "cy@contoso.com", "active": true,
+                    "emails": [{ "primary": true, "type": "work", "value": "cy@contoso.com" }],
+                    "meta": { "resourceType": "User" },
+                    "name": { "formatted": "Cy Ng", "familyName": "Ng", "givenName": "Cy" },
+                    "roles": [],
+                    "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User":
+                        { "department": "Design" }
+                })),
+            )
+            .await;
+            assert_eq!(status, 201, "{cy}");
+            let id = cy["id"].as_str().unwrap().to_owned();
+            assert_eq!(cy["displayName"], "Cy Ng");
+            let (status, again) = call(
+                "POST",
+                "Users",
+                Some(
+                    json!({ "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+                             "userName": "cy@contoso.com", "active": true }),
+                ),
+            )
+            .await;
+            assert_eq!(
+                (status, again["scimType"].clone()),
+                (409, json!("uniqueness"))
+            );
+            let (_, by_external) = call(
+                "GET",
+                "Users?filter=externalId+eq+%220a21f0f2-8d2a-4f8e-bf98-7363c4aed4ef%22",
+                None,
+            )
+            .await;
+            assert_eq!(by_external["Resources"][0]["id"], json!(id));
+            // Entra's PATCH: capitalised ops, a filtered email path, and active as text.
+            let (status, changed) = call(
+                "PATCH",
+                &format!("Users/{id}"),
+                Some(patch(json!([
+                    { "op": "Replace", "path": "emails[type eq \"work\"].value",
+                      "value": "cy.ng@contoso.com" },
+                    { "op": "Replace", "path": "name.familyName", "value": "Ng" },
+                    { "op": "Add", "path": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department",
+                      "value": "Research" },
+                    { "op": "Replace", "path": "displayName", "value": "Cy Ng (Research)" }
+                ]))),
+            )
+            .await;
+            assert_eq!(status, 200, "{changed}");
+            assert_eq!(changed["emails"][0]["value"], "cy.ng@contoso.com");
+            assert_eq!(changed["displayName"], "Cy Ng (Research)");
+            let (status, _) = call(
+                "PATCH",
+                &format!("Users/{id}"),
+                Some(patch(
+                    json!([{ "op": "Replace", "path": "active", "value": "False" }]),
+                )),
+            )
+            .await;
+            assert_eq!(status, 200);
+            assert!(!active("entra", id.clone()).await);
+            let (status, _) = call(
+                "PATCH",
+                &format!("Users/{id}"),
+                Some(patch(
+                    json!([{ "op": "Replace", "path": "active", "value": "True" }]),
+                )),
+            )
+            .await;
+            assert_eq!(status, 200);
+            assert!(active("entra", id.clone()).await);
+
+            // A group: made without members, mapped, then members added and removed as lists.
+            let (status, group) = call(
+                "POST",
+                "Groups",
+                Some(
+                    json!({ "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+                             "externalId": "8aa1a0c0-c4c3-4bc0-b4a5-2ef676900159",
+                             "displayName": "Group1", "meta": { "resourceType": "Group" } }),
+                ),
+            )
+            .await;
+            assert_eq!(status, 201, "{group}");
+            let gid = group["id"].as_str().unwrap().to_owned();
+            let (status, made) = ada_mac
+                .api(
+                    url,
+                    "POST",
+                    &format!("{base}/group-mappings"),
+                    Some(json!({ "provider": "entra", "group": gid, "role": "viewer" })),
+                )
+                .await;
+            assert_eq!(status, 200, "{made}");
+            let (status, _) = call(
+                "PATCH",
+                &format!("Groups/{gid}"),
+                Some(patch(
+                    json!([{ "op": "Add", "path": "members", "value": [{ "value": id }] }]),
+                )),
+            )
+            .await;
+            assert!(status == 200 || status == 204, "{status}");
+            settle().await;
+            // The Drusite account keeps the email it was made with (sign-in doesn't change it
+            // either); the provider's record has the new one.
+            let cy_account = account("cy@contoso.com").await;
+            assert_eq!(
+                role(&server, team, cy_account).await.as_deref(),
+                Some("viewer")
+            );
+            let (status, _) = call(
+                "PATCH",
+                &format!("Groups/{gid}"),
+                Some(patch(
+                    json!([{ "op": "Replace", "path": "displayName", "value": "Group1 renamed" }]),
+                )),
+            )
+            .await;
+            assert_eq!(status, 200);
+            let (status, _) = call(
+                "PATCH",
+                &format!("Groups/{gid}"),
+                Some(patch(
+                    json!([{ "op": "Remove", "path": "members", "value": [{ "value": id }] }]),
+                )),
+            )
+            .await;
+            assert_eq!(status, 200);
+            settle().await;
+            assert_eq!(role(&server, team, cy_account).await, None);
+            // Deleted at Entra: gone from the provider's list, the account kept.
+            let (status, _) = call("DELETE", &format!("Users/{id}"), None).await;
+            assert_eq!(status, 204);
+            let (status, _) = call("GET", &format!("Users/{id}"), None).await;
+            assert_eq!(status, 404);
+            let (status, _) = call("DELETE", &format!("Groups/{gid}"), None).await;
+            assert_eq!(status, 204);
+        }
+    }
+}
