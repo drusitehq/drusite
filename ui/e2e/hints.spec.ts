@@ -6,7 +6,7 @@
 
 import { type Page, expect, test } from "@playwright/test";
 
-import { openApp, openSettings } from "./helpers";
+import { openApp, openSettings, createFromSidebar } from "./helpers";
 
 const hintBox = (page: Page) => page.getByRole("tooltip");
 
@@ -92,7 +92,7 @@ test("every icon-only button has a hint: Ask", async ({ page }) => {
 });
 
 test("every icon-only button has a hint: a database, its views and a row's cells", async ({ page }) => {
-  await page.getByRole("button", { name: "New task board" }).click();
+  await createFromSidebar(page, "Task board");
   await expect(page.locator(".database")).toBeVisible();
   // A row's own page, with its properties.
   await page.locator(".db-new").click();
@@ -144,7 +144,7 @@ test("every icon-only button has a hint: a database inside a page, and its cells
 });
 
 test("every icon-only button has a hint: a canvas, with its tools' keys", async ({ page }) => {
-  await page.getByRole("button", { name: "New canvas" }).click();
+  await createFromSidebar(page, "Canvas");
   await expect(page.locator(".canvas-board")).toBeVisible();
   expect(await withoutHints(page)).toEqual([]);
   await page.getByRole("button", { name: "Rectangle", exact: true }).hover();

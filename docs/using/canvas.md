@@ -3,9 +3,9 @@
 A **canvas** is a page you draw on instead of typing down: an endless board you pan and zoom,
 with sticky notes, text, shapes, connectors, ink, images, frames and cards of other pages.
 
-- Make one with **New canvas** in the sidebar, or **Canvas** in a page's `/` menu, which makes a
-  canvas inside the page and shows it there. **Add a canvas inside**, in a page's "…" menu, makes
-  one inside the page and opens it.
+- Make one with **Canvas** in the [New page](pages.md#making-a-page) dialog (at the top level or
+  inside a page), or **Canvas** in a page's `/` menu, which makes a canvas inside the page and
+  shows it there.
 - A canvas has a title, an icon, properties and history like any page.
 - Making a canvas needs a 1.0 server or newer; on an older one, the app says why.
 

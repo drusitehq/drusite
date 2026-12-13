@@ -51,7 +51,7 @@ test("a tab with 1,000 pages and one open stays in the memory budget", async ({ 
 
   // As someone opens it: a fresh load, one page open, idle.
   await page.reload();
-  await expect(page.locator(".editor")).toBeVisible();
+  await expect(page.getByTestId("home")).toBeVisible();
   await page.locator(".tree-row .tree-title", { hasText: /^Page 500$/ }).click();
   await expect(page.getByLabel("Page title")).toHaveValue("Page 500");
   await page.locator(".editor").click();

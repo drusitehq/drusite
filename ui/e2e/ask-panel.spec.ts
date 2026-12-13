@@ -14,7 +14,10 @@ async function twoPages(page: Page) {
   await openApp(page);
   await page.keyboard.type("The spare key is under the blue flowerpot");
   await page.getByLabel("Page title").fill("House");
-  await page.getByRole("button", { name: "New page", exact: true }).click();
+  // On a phone the sidebar is a closed drawer: the tab bar's New page.
+  const phone = (page.viewportSize()?.width ?? 1280) <= 700;
+  await (phone ? page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "New page" }) : page.getByRole("button", { name: "Add a page", exact: true })).click();
+  await page.getByRole("dialog", { name: "New page" }).getByRole("button", { name: "Create" }).click();
   await expect(page.getByLabel("Page title")).toBeFocused();
   await page.keyboard.press("Enter");
   await page.keyboard.type("The office badge is in the top drawer");

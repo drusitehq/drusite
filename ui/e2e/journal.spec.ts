@@ -337,7 +337,8 @@ test("the sidebar shows the journal by year, then month, newest first", async ({
   await expect.poll(shown).toEqual(folded);
   // (The in-memory core starts afresh on each load: the same days again. The browser's keeps them.)
   await page.reload();
-  await expect(page.locator(".editor")).toBeVisible();
+  // A new store opens on its first page; the browser's, which kept its pages, on Home.
+  await expect(page.locator(".editor").or(page.getByTestId("home"))).toBeVisible();
   if ((await entries(page)).length === 0) await start();
   await expect(journal).toBeVisible();
   const caret = journal.locator(".tree-caret");

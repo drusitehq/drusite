@@ -28,7 +28,7 @@ async function until(check: () => boolean, what: string) {
 }
 
 /** The app on `memory`: by default a new store that starts on an empty page, as most tests want. */
-async function start(memory = new MemoryCore("blank"), open: "a page" | "none" = "a page") {
+async function start(memory = new MemoryCore("blank"), open: "a page" | "home" = "a page") {
   const target = document.createElement("div");
   document.body.append(target);
   const errors: string[] = [];
@@ -40,7 +40,7 @@ async function start(memory = new MemoryCore("blank"), open: "a page" | "none" =
   const text = () => q(".ProseMirror")?.textContent ?? "";
   const ready = (t: string) => until(() => title() === t && q(".ProseMirror") !== null, `page "${t}"`);
   if (open === "a page") await until(() => q(".ProseMirror") !== null, "the first page");
-  else await until(() => q(".no-pages") !== null, "no pages");
+  else await until(() => q(".home") !== null, "Home");
   return {
     memory,
     client,
@@ -66,6 +66,9 @@ it("keeps each page's title, and keeps the open page open, when switching quickl
   await t.ready("Alpha");
   // A subpage, renamed and switched away from before its rename has gone through.
   t.rows()[0]!.querySelector<HTMLButtonElement>("[aria-label='Add a page inside']")!.click();
+  flushSync();
+  // It asks first (New page); Create makes it.
+  [...document.querySelectorAll<HTMLButtonElement>(".create-dialog button")].find((b) => b.textContent === "Create")!.click();
   await until(() => t.rows().length === 2 && t.title() === "", "the new subpage");
   t.rename("Beta");
   t.rows()[0]!.click();
@@ -94,7 +97,7 @@ it("remembers which pages are unfolded in the sidebar across restarts", async ()
   const b = await client.createPage(a.id, "B");
   await client.createPage(b.id, "C");
   await client.createPage(null, "D");
-  let t = await start(memory);
+  let t = await start(memory, "home");
   const titles = () => t.rows().map((r) => r.querySelector(".tree-title")!.textContent);
   expect(titles()).toEqual(["A", "D"]);
   const caret = (name: string) =>
@@ -105,7 +108,7 @@ it("remembers which pages are unfolded in the sidebar across restarts", async ()
   flushSync();
   expect(titles()).toEqual(["A", "B", "C", "D"]);
   t.close();
-  t = await start(memory);
+  t = await start(memory, "home");
   expect(titles()).toEqual(["A", "B", "C", "D"]);
   // Folding is remembered too, and a deleted page is forgotten.
   caret("B").click();
@@ -113,7 +116,7 @@ it("remembers which pages are unfolded in the sidebar across restarts", async ()
   await client.deletePage(b.id);
   await until(() => titles().length === 2, "B gone");
   t.close();
-  t = await start(memory);
+  t = await start(memory, "home");
   expect(titles()).toEqual(["A", "D"]);
   expect(JSON.parse(localStorage.getItem("drusite.expanded")!)).toEqual([a.id]);
   t.close();
@@ -125,8 +128,10 @@ it("moves to another page when the open page's parent is deleted", async () => {
   const a = await client.createPage(null, "A");
   const b = await client.createPage(a.id, "B");
   await client.createPage(null, "C");
-  localStorage.setItem("drusite.lastPage", b.id);
-  const t = await start(memory);
+  localStorage.setItem("drusite.expanded", JSON.stringify([a.id]));
+  // It opens on Home; B is opened from the tree.
+  const t = await start(memory, "home");
+  t.rows().find((r) => r.querySelector(".tree-title")!.textContent === "B")!.click();
   await t.ready("B");
   const row = t.rows().find((r) => r.querySelector(".tree-title")!.textContent === "A")!;
   // Page options → Move to Trash, twice in a row: the second lands on a page already going.
@@ -155,15 +160,15 @@ it("opens a new install on the Welcome page, once, and keeps an emptied workspac
   expect(links).toContain("https://docs.drusite.dev/using/pages.html");
   expect(links).toContain("https://github.com/drusitehq/drusite");
   t.close();
-  // Started again, still the one.
-  t = await start(fresh);
+  // Started again, still the one, and on Home: only the first start opens the Welcome page.
+  t = await start(fresh, "home");
   expect(t.rows()).toHaveLength(1);
   // Sent to the trash and emptied, it stays gone.
   const [welcome] = await t.client.listPages();
   await t.client.deletePage(welcome!.id);
   await t.client.emptyTrash();
   t.close();
-  t = await start(fresh, "none");
+  t = await start(fresh, "home");
   expect(t.rows()).toHaveLength(0);
   t.close();
 
@@ -173,14 +178,14 @@ it("opens a new install on the Welcome page, once, and keeps an emptied workspac
   const a = await client.createPage(null, "A");
   await client.deletePage(a.id);
   localStorage.clear();
-  t = await start(memory, "none");
+  t = await start(memory, "home");
   expect(t.rows()).toHaveLength(0);
   expect(await client.trash()).toHaveLength(1);
   t.close();
 
   // And once the trash is emptied, this device still remembers it had pages.
   await client.emptyTrash();
-  t = await start(memory, "none");
+  t = await start(memory, "home");
   expect(t.rows()).toHaveLength(0);
   expect(await client.listPages()).toHaveLength(0);
   expect(localStorage.getItem("drusite.lastPage")).toBeNull();

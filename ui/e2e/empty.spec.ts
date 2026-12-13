@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// A workspace can have no pages: deleting the last one leaves nothing open, not a new blank page.
+// A workspace can have no pages: deleting the last one opens Home, not a new blank page.
 
 import { type Page, expect, test } from "@playwright/test";
 
 import { expectTree, fromAccountMenu, leaf, openApp, trashFromTree } from "./helpers";
 
-const empty = (page: Page) => page.locator(".no-pages");
+const empty = (page: Page) => page.getByTestId("home");
 
 async function trashOnlyPage(page: Page): Promise<void> {
   const row = page.locator(".tree-row");
@@ -17,7 +17,7 @@ async function trashOnlyPage(page: Page): Promise<void> {
 /** The trash holds exactly these titles. */
 async function expectTrash(page: Page, titles: string[]): Promise<void> {
   // On a phone, the account menu is at the foot of the pages drawer.
-  if (await page.locator(".tabbar").isVisible()) await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Pages" }).click();
+  if (await page.locator(".tabbar").isVisible()) await page.locator(".topbar-menu").click();
   await fromAccountMenu(page, "Trash");
   const trash = page.getByRole("dialog", { name: "Trash" });
   await expect(trash.locator(".trash-title > span")).toHaveText(titles);
@@ -29,16 +29,16 @@ test.beforeEach(async ({ page }) => {
   await openApp(page);
 });
 
-test("deleting the last page leaves no pages, and New page starts again", async ({ page }) => {
+test("deleting the last page opens Home, and New page starts again", async ({ page }) => {
   await expectTree(page, [leaf("Untitled")]);
   await trashOnlyPage(page);
 
   await expect(empty(page)).toBeVisible();
-  await expect(empty(page)).toContainText("No pages yet");
+  await expect(empty(page).getByRole("region", { name: "In this workspace" })).toContainText("No pages yet");
   await expectTree(page, []);
   await expect(page.locator(".editor")).toHaveCount(0);
   // Without a page, the top bar has nothing of a page's.
-  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveText("Home");
   await expect(page.locator(".topbar-share")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Page actions" })).toHaveCount(0);
   await expect(page.locator("[role=status]").getByRole("button", { name: "Undo" })).toBeVisible();
@@ -47,14 +47,8 @@ test("deleting the last page leaves no pages, and New page starts again", async 
   await expectTrash(page, ["Untitled"]);
   await expectTree(page, []);
 
-  // The buttons' icons take their button's colour; only the large one above is greyed.
-  for (const name of ["New page", "Today"]) {
-    const button = empty(page).getByRole("button", { name });
-    const [text, icon] = await button.evaluate((b) => [getComputedStyle(b).color, getComputedStyle(b.querySelector("svg")!).color]);
-    expect(icon, name).toBe(text);
-  }
-
   await empty(page).getByRole("button", { name: "New page" }).click();
+  await page.getByRole("dialog", { name: "New page" }).getByRole("button", { name: "Create" }).click();
   await expect(page.getByLabel("Page title")).toBeFocused();
   await page.keyboard.type("Fresh");
   await expectTree(page, [leaf("Fresh")]);
@@ -73,7 +67,7 @@ test("Undo after deleting the last page opens it again", async ({ page }) => {
 
 test("Today from no pages opens today's entry", async ({ page }) => {
   await trashOnlyPage(page);
-  await empty(page).getByRole("button", { name: "Today" }).click();
+  await empty(page).getByRole("button", { name: /^Today's entry/ }).click();
   await expect(page.locator(".editor")).toBeVisible();
   await expect(empty(page)).toHaveCount(0);
   // Today's entry lights Today, the one lit row in the sidebar.
@@ -84,12 +78,12 @@ test("Today from no pages opens today's entry", async ({ page }) => {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("deleting the last page leaves no pages, and the tab bar's New page works", async ({ page }) => {
+  test("deleting the last page opens Home, and the tab bar's New page works", async ({ page }) => {
     await page.getByRole("button", { name: "Page actions" }).click();
     await page.getByRole("menu", { name: "Page actions" }).getByRole("menuitem", { name: "Move to Trash" }).click();
 
     await expect(empty(page)).toBeVisible();
-    await expect(empty(page).getByRole("button", { name: "New page" })).toBeInViewport();
+    await expect(empty(page).getByRole("button", { name: /^Page/ })).toBeInViewport();
     await expect(page.getByRole("button", { name: "Page actions" })).toHaveCount(0);
     await expectTree(page, []);
 
@@ -97,6 +91,7 @@ test.describe("on a phone", () => {
     await expect(empty(page)).toBeVisible();
 
     await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "New page" }).click();
+    await page.getByRole("dialog", { name: "New page" }).getByRole("button", { name: "Create" }).click();
     await expect(page.getByLabel("Page title")).toBeFocused();
     await page.keyboard.type("Phone");
     await expectTree(page, [leaf("Phone")]);

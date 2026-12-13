@@ -261,7 +261,7 @@ test("an uploaded icon is saved to the workspace's library, picked on another pa
   await expect(page.locator(".tree-row.current .tree-page-icon img")).toHaveAttribute("src", /^blob:/);
 
   // Another page finds it by name in the Emoji tab.
-  await makePage(page, page.getByRole("button", { name: "New page" }));
+  await makePage(page, page.getByRole("button", { name: "Add a page", exact: true }));
   await page.locator("article.page").hover();
   await page.getByRole("button", { name: "Add icon" }).click();
   await page.getByRole("button", { name: "Change icon" }).click();

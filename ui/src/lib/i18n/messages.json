@@ -45,6 +45,11 @@
    "lib/history/VersionHistory.svelte"
   ]
  },
+ "A blank page to write in": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
  "A board groups its cards by a property. Add a Status or Select property, or choose what to group by.": {
   "files": [
    "lib/database/Database.svelte"
@@ -74,6 +79,11 @@
  "A database keeps at least one view.": {
   "files": [
    "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "A database of tasks on a board, by their status.": {
+  "files": [
+   "lib/NewPage.svelte"
   ]
  },
  "A day counted from today moves with the calendar.": {
@@ -177,6 +187,16 @@
    "lib/Ai.svelte"
   ]
  },
+ "A whiteboard for shapes, sticky notes and arrows.": {
+  "files": [
+   "lib/NewPage.svelte"
+  ]
+ },
+ "A whiteboard to sketch on": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
  "A year": {
   "files": [
    "lib/JournalViews.svelte"
@@ -272,11 +292,6 @@
    "lib/PhoneToolbar.svelte"
   ]
  },
- "Add a canvas inside": {
-  "files": [
-   "App.svelte"
-  ]
- },
  "Add a caption": {
   "files": [
    "editor/attachments.ts"
@@ -295,11 +310,6 @@
  "Add a connected shape": {
   "files": [
    "lib/canvas/Board.svelte"
-  ]
- },
- "Add a database inside": {
-  "files": [
-   "App.svelte"
   ]
  },
  "Add a description": {
@@ -362,11 +372,6 @@
  "Add a sort": {
   "files": [
    "lib/database/SortPopover.svelte"
-  ]
- },
- "Add a task board inside": {
-  "files": [
-   "App.svelte"
   ]
  },
  "Add a view": {
@@ -1017,6 +1022,7 @@
    "lib/Ai.svelte",
    "lib/Ask.svelte",
    "lib/Fonts.svelte",
+   "lib/NewPage.svelte",
    "lib/Properties.svelte",
    "lib/Search.svelte",
    "lib/Settings.svelte",
@@ -1042,7 +1048,9 @@
  "Canvas": {
   "files": [
    "editor/slash.ts",
-   "lib/canvas/Board.svelte"
+   "lib/NewPage.svelte",
+   "lib/canvas/Board.svelte",
+   "lib/home/Home.svelte"
   ]
  },
  "Canvas options": {
@@ -1461,6 +1469,11 @@
    "lib/calendar/Calendars.svelte"
   ]
  },
+ "Connect a calendar in Settings to see your events here.": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
  "Connect again": {
   "files": [
    "lib/calendar/Agenda.svelte"
@@ -1636,6 +1649,7 @@
  },
  "Create": {
   "files": [
+   "lib/NewPage.svelte",
    "lib/database/CellEditor.svelte"
   ]
  },
@@ -1675,6 +1689,16 @@
    "lib/history/VersionHistory.svelte"
   ]
  },
+ "Customize": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
+ "Customize Home": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
  "Danish krone": {
   "files": [
    "lib/database/util.ts"
@@ -1693,7 +1717,9 @@
  "Database": {
   "files": [
    "editor/slash.ts",
-   "lib/database/Database.svelte"
+   "lib/NewPage.svelte",
+   "lib/database/Database.svelte",
+   "lib/home/Home.svelte"
   ]
  },
  "Databases": {
@@ -2001,6 +2027,7 @@
    "lib/database/CellEditor.svelte",
    "lib/database/PeopleList.svelte",
    "lib/database/util.ts",
+   "lib/home/Home.svelte",
    "lib/ui/Popover.svelte"
   ]
  },
@@ -2767,6 +2794,21 @@
    "journal/mood.ts"
   ]
  },
+ "Good afternoon": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
+ "Good evening": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
+ "Good morning": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
  "Google Calendar needs your server's admin to register an app first. Until then, Google's and Outlook's secret iCal addresses work with By address.": {
   "files": [
    "lib/calendar/Calendars.svelte"
@@ -2876,7 +2918,13 @@
  },
  "Hidden": {
   "files": [
-   "lib/database/ViewSettings.svelte"
+   "lib/database/ViewSettings.svelte",
+   "lib/home/Home.svelte"
+  ]
+ },
+ "Hide": {
+  "files": [
+   "lib/home/Home.svelte"
   ]
  },
  "Hide all": {
@@ -2892,6 +2940,11 @@
  "Hide keyboard": {
   "files": [
    "lib/PhoneToolbar.svelte"
+  ]
+ },
+ "Hide sections or change their order. Saved on this device.": {
+  "files": [
+   "lib/home/Home.svelte"
   ]
  },
  "Hide {name}": {
@@ -2912,6 +2965,11 @@
  "Hindi": {
   "files": [
    "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Home": {
+  "files": [
+   "App.svelte"
   ]
  },
  "Hong Kong dollar": {
@@ -3068,6 +3126,11 @@
    "editor/pages.ts"
   ]
  },
+ "In this workspace": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
  "In your account: every device, key kept on your server": {
   "files": [
    "lib/Ai.svelte"
@@ -3079,6 +3142,11 @@
    "panel/panel.ts"
   ],
   "one": "In {n} min"
+ },
+ "In {page}": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
  },
  "Include subpages": {
   "files": [
@@ -3368,7 +3436,8 @@
  },
  "Journal": {
   "files": [
-   "lib/Settings.svelte"
+   "lib/Settings.svelte",
+   "lib/home/Home.svelte"
   ]
  },
  "Journal entries": {
@@ -3389,6 +3458,11 @@
  "Journal entries go under": {
   "files": [
    "lib/Settings.svelte"
+  ]
+ },
+ "Journal entry": {
+  "files": [
+   "lib/home/Home.svelte"
   ]
  },
  "Journals": {
@@ -3849,6 +3923,7 @@
  },
  "Meeting": {
   "files": [
+   "lib/home/Home.svelte",
    "lib/notify/Background.svelte",
    "lib/notify/MeetingCard.svelte",
    "lib/notify/reminders.svelte.ts"
@@ -4013,7 +4088,8 @@
  },
  "Move down": {
   "files": [
-   "editor/table.ts"
+   "editor/table.ts",
+   "lib/home/Home.svelte"
   ]
  },
  "Move left": {
@@ -4051,7 +4127,8 @@
  },
  "Move up": {
   "files": [
-   "editor/table.ts"
+   "editor/table.ts",
+   "lib/home/Home.svelte"
   ]
  },
  "Move {name} down": {
@@ -4096,6 +4173,7 @@
   "files": [
    "lib/Agents.svelte",
    "lib/Ai.svelte",
+   "lib/NewPage.svelte",
    "lib/security/AgentTokens.svelte",
    "lib/workspaces/NewWorkspace.svelte"
   ]
@@ -4151,19 +4229,9 @@
    "lib/database/util.ts"
   ]
  },
- "New canvas": {
-  "files": [
-   "lib/PageTree.svelte"
-  ]
- },
  "New chat": {
   "files": [
    "lib/Ask.svelte"
-  ]
- },
- "New database": {
-  "files": [
-   "lib/PageTree.svelte"
   ]
  },
  "New entries start from": {
@@ -4201,8 +4269,9 @@
  "New page": {
   "files": [
    "App.svelte",
-   "lib/PageTree.svelte",
-   "lib/canvas/Board.svelte"
+   "lib/NewPage.svelte",
+   "lib/canvas/Board.svelte",
+   "lib/home/Home.svelte"
   ]
  },
  "New page “{title}”": {
@@ -4219,11 +4288,6 @@
   "files": [
    "lib/Properties.svelte",
    "lib/database/PropertyForm.svelte"
-  ]
- },
- "New task board": {
-  "files": [
-   "lib/PageTree.svelte"
   ]
  },
  "New token for {agent}": {
@@ -4460,7 +4524,7 @@
  },
  "No pages yet": {
   "files": [
-   "App.svelte"
+   "lib/home/Home.svelte"
   ]
  },
  "No pages yet. Type a name to make one.": {
@@ -4623,7 +4687,8 @@
  "Nothing in the next two weeks.": {
   "files": [
    "lib/calendar/Agenda.svelte",
-   "lib/calendar/Upcoming.svelte"
+   "lib/calendar/Upcoming.svelte",
+   "lib/home/Home.svelte"
   ]
  },
  "Nothing is shared with them until you accept the new code, after checking it with them.": {
@@ -5052,9 +5117,11 @@
  "Page": {
   "files": [
    "editor/slash.ts",
+   "lib/NewPage.svelte",
    "lib/canvas/Board.svelte",
    "lib/canvas/shapes.ts",
-   "lib/database/FilterRule.svelte"
+   "lib/database/FilterRule.svelte",
+   "lib/home/Home.svelte"
   ]
  },
  "Page actions": {
@@ -5117,6 +5184,11 @@
  "Pages that link here": {
   "files": [
    "lib/page/Backlinks.svelte"
+  ]
+ },
+ "Pages you open will show here.": {
+  "files": [
+   "lib/home/Home.svelte"
   ]
  },
  "Password": {
@@ -5501,9 +5573,19 @@
    "lib/updates/UpdatesPanel.svelte"
   ]
  },
+ "Recently visited": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
  "Record a meeting": {
   "files": [
    "App.svelte"
+  ]
+ },
+ "Record and summarize it": {
+  "files": [
+   "lib/home/Home.svelte"
   ]
  },
  "Record the computer's sound": {
@@ -5810,6 +5892,11 @@
    "lib/security/AgentTokens.svelte"
   ]
  },
+ "Reset": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
  "Resize column {n}": {
   "files": [
    "editor/table.ts"
@@ -5952,6 +6039,16 @@
  "Rows that have an option taken off here lose it when this is saved.": {
   "files": [
    "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Rows with properties": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
+ "Rows with properties, seen as a table, board, calendar, list or gallery.": {
+  "files": [
+   "lib/NewPage.svelte"
   ]
  },
  "Ruble": {
@@ -6144,6 +6241,7 @@
  },
  "Search pages": {
   "files": [
+   "lib/NewPage.svelte",
    "lib/canvas/Board.svelte"
   ]
  },
@@ -6360,7 +6458,8 @@
  },
  "Show": {
   "files": [
-   "lib/canvas/CanvasBlock.svelte"
+   "lib/canvas/CanvasBlock.svelte",
+   "lib/home/Home.svelte"
   ]
  },
  "Show all": {
@@ -6707,6 +6806,11 @@
    "lib/meeting/MeetingControls.svelte"
   ]
  },
+ "Start something": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
  "Start time": {
   "files": [
    "lib/database/CellEditor.svelte"
@@ -6895,7 +6999,14 @@
  },
  "Task board": {
   "files": [
-   "editor/slash.ts"
+   "editor/slash.ts",
+   "lib/NewPage.svelte",
+   "lib/home/Home.svelte"
+  ]
+ },
+ "Tasks by their status": {
+  "files": [
+   "lib/home/Home.svelte"
   ]
  },
  "Tell everyone in the meeting that you're recording.": {
@@ -7498,6 +7609,11 @@
    "lib/calendar/Agenda.svelte"
   ]
  },
+ "Today's entry": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
  "Toggle": {
   "files": [
    "editor/editor.ts",
@@ -7530,6 +7646,11 @@
  "Tomorrow · {date}": {
   "files": [
    "lib/calendar/Agenda.svelte"
+  ]
+ },
+ "Top level": {
+  "files": [
+   "lib/NewPage.svelte"
   ]
  },
  "Transcribe": {
@@ -7690,6 +7811,7 @@
  },
  "Type": {
   "files": [
+   "lib/NewPage.svelte",
    "lib/database/PropertyHead.svelte"
   ]
  },
@@ -7832,6 +7954,7 @@
    "editor/query.ts",
    "lib/Ask.svelte",
    "lib/JournalViews.svelte",
+   "lib/NewPage.svelte",
    "lib/PageEditor.svelte",
    "lib/PageTree.svelte",
    "lib/Search.svelte",
@@ -7850,6 +7973,7 @@
    "lib/database/filters.ts",
    "lib/history/VersionHistory.svelte",
    "lib/history/VersionPage.svelte",
+   "lib/home/Home.svelte",
    "lib/page/Backlinks.svelte",
    "lib/updates/UpdatesPanel.svelte",
    "lib/workspaces/PageInvite.svelte"
@@ -7874,7 +7998,8 @@
   "files": [
    "App.svelte",
    "lib/calendar/Agenda.svelte",
-   "lib/calendar/Upcoming.svelte"
+   "lib/calendar/Upcoming.svelte",
+   "lib/home/Home.svelte"
   ]
  },
  "Update available": {
@@ -8061,7 +8186,8 @@
  },
  "View all": {
   "files": [
-   "lib/calendar/Upcoming.svelte"
+   "lib/calendar/Upcoming.svelte",
+   "lib/home/Home.svelte"
   ]
  },
  "View name": {
@@ -8233,6 +8359,7 @@
  },
  "Where": {
   "files": [
+   "lib/NewPage.svelte",
    "lib/database/FilterPopover.svelte"
   ]
  },
@@ -8366,6 +8493,16 @@
  "Write an email": {
   "files": [
    "lib/database/CellEditor.svelte"
+  ]
+ },
+ "Write anything: text, lists, to-dos, tables and pictures.": {
+  "files": [
+   "lib/NewPage.svelte"
+  ]
+ },
+ "Write in your journal": {
+  "files": [
+   "lib/home/Home.svelte"
   ]
  },
  "Write notes, or press / to insert blocks": {
@@ -9524,6 +9661,7 @@
    "lib/Settings.svelte",
    "lib/Trash.svelte",
    "lib/database/PropertyForm.svelte",
+   "lib/home/Home.svelte",
    "lib/workspaces/General.svelte"
   ],
   "one": "{n} page"

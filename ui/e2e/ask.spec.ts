@@ -15,7 +15,8 @@ test("an answer cites its block, and the citation opens it", async ({ page }) =>
   await page.keyboard.press("Enter");
   await page.keyboard.type("The spare key is under the blue flowerpot");
   await page.getByLabel("Page title").fill("House");
-  await page.getByRole("button", { name: "New page", exact: true }).click();
+  await page.getByRole("button", { name: "Add a page", exact: true }).click();
+  await page.getByRole("dialog", { name: "New page" }).getByRole("button", { name: "Create" }).click();
   await expect(page.getByLabel("Page title")).toBeFocused();
 
   await page.keyboard.press("ControlOrMeta+j");

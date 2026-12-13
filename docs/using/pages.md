@@ -25,6 +25,30 @@ people typing in the same paragraph both keep what they typed.
 - **Files**: drop or paste them onto a page. They're synced through your server, up to its size
   limit (100 MB unless your server says otherwise).
 
+## Home
+
+Drusite opens on **Home** (a new install opens on its Welcome page instead). It's also the first
+row of the sidebar and the first tab on a phone. Home has:
+
+- a greeting with today's date, and the workspace's name and number of pages;
+- **Recently visited**: cards for the pages you opened last on this device, newest first;
+- **Start something**: a page, a database, a task board or a canvas (each opens
+  [New page](#making-a-page) on that kind), today's journal entry, or a meeting;
+- **Upcoming events**, once a [calendar](calendars.md) is connected;
+- **In this workspace**: the pages at the top of the sidebar.
+
+**Customize** hides a section or moves it up or down; **Reset** puts them back. The choice is
+kept on this device.
+
+## Making a page
+
+The **+** beside **Pages** in the sidebar (or on a page's row, to make one inside it),
+**Add a page inside** in a page's "…" menu, the phone's **New page** tab and Home's tiles all open
+the **New page** dialog. Give it a name (or leave it Untitled), choose **Page**, **Database**,
+**Task board** or **Canvas**, and where it goes: the top level, or inside a page. **Create** (or
+Enter) makes it and opens it; Esc makes nothing. Opened from a database's row, it asks only for a
+name, since a page there is a row.
+
 ## Typing in Markdown
 
 Type Markdown and it turns into formatting, as in Notion and Typora. **Backspace** straight after

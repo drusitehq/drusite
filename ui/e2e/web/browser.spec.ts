@@ -32,7 +32,10 @@ test("notes are kept in the browser across reloads", async ({ page }) => {
   // The title is saved a moment after typing stops; the sidebar shows it once it is.
   await expect(page.locator(".tree-row .tree-title", { hasText: "Browser notes" })).toBeVisible();
 
+  // It opens on Home; the page is in the sidebar.
   await page.reload();
+  await expect(page.getByTestId("home")).toBeVisible();
+  await page.locator(".tree-row .tree-title", { hasText: "Browser notes" }).click();
   await expect(page.getByLabel("Page title")).toHaveValue("Browser notes");
   await expectBlocks(page, [{ kind: paragraph, text: "Kept in OPFS" }]);
   await expect(page.locator(".tree-row .tree-title", { hasText: "Browser notes" })).toBeVisible();
@@ -48,11 +51,11 @@ test("the Welcome page, once gone, doesn't come back when the browser opens the 
   await row.hover();
   await row.getByRole("button", { name: "Page options" }).click();
   await page.getByRole("menuitem", { name: "Move to Trash" }).click();
-  await expect(page.locator(".no-pages")).toBeVisible();
+  await expect(page.getByTestId("home")).toBeVisible();
   await page.evaluate(() => window.drusiteWebCore!.handle({ type: "emptyTrash" }));
 
   await page.reload();
-  await expect(page.locator(".no-pages")).toBeVisible();
+  await expect(page.getByTestId("home")).toBeVisible();
   await expect(page.locator(".tree-row")).toHaveCount(0);
 });
 
@@ -80,7 +83,8 @@ test("two tabs share the notes, and the second carries on when the first closes"
   await expect.poll(() => texts(second)).toEqual(["From the first tab, and the second!"]);
 
   // A page made in one tab shows in the other's sidebar.
-  await page.getByRole("button", { name: "New page" }).first().click();
+  await page.getByRole("button", { name: "Add a page", exact: true }).click();
+  await page.getByRole("dialog", { name: "New page" }).getByRole("button", { name: "Create" }).click();
   // The new page is open once its empty title has the cursor; typed sooner, the title would be
   // the page before's.
   await expect(page.getByLabel("Page title")).toBeFocused();
@@ -128,6 +132,7 @@ test("the app opens with no network, and keeps what's written", async ({ page, c
 
   await context.setOffline(true);
   await page.reload();
+  await page.locator(".tree-row").first().click();
   await expect(page.locator(".editor")).toBeVisible();
   await expectBlocks(page, [{ kind: paragraph, text: "Written online" }]);
   await page.locator(".editor").click();
@@ -137,6 +142,7 @@ test("the app opens with no network, and keeps what's written", async ({ page, c
 
   await context.setOffline(false);
   await page.reload();
+  await page.locator(".tree-row").first().click();
   await expectBlocks(page, [{ kind: paragraph, text: "Written online, then offline" }]);
 });
 

@@ -64,6 +64,7 @@
   --sidebar-width: 248px;
   --ask-width: 400px; /* the Ask panel beside the page */
   --page-width: 720px;
+  --home-width: 880px; /* Home's column: room for a row of cards */
   --page-pad: var(--space-24);
   --topbar: 44px;
   /* The room the system takes at each edge: the status bar, the navigation bar (three buttons, a

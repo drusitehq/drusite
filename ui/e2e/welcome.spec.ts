@@ -51,7 +51,7 @@ test("it's an ordinary page: renamed, edited, and gone for good from the trash",
   const row = page.locator(".tree-row");
   await row.hover();
   await trashFromTree(row);
-  await expect(page.locator(".no-pages")).toBeVisible();
+  await expect(page.getByTestId("home")).toBeVisible();
   await fromAccountMenu(page, "Trash");
   const trash = page.getByRole("dialog", { name: "Trash" });
   await trash.getByRole("button", { name: "Delete Start here forever" }).click();

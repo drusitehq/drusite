@@ -117,8 +117,7 @@
   margin-bottom: var(--space-3);
 }
 
-.nav-row,
-.new-page {
+.nav-row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -132,18 +131,15 @@
   transition: background var(--dur-fast);
 }
 
-.nav-row .icon,
-.new-page .icon {
+.nav-row .icon {
   color: var(--text-3);
 }
 
-.nav-row:hover,
-.new-page:hover {
+.nav-row:hover {
   background: var(--bg-hover);
 }
 
-.nav-row:active,
-.new-page:active {
+.nav-row:active {
   background: var(--bg-active);
 }
 
@@ -300,7 +296,9 @@
   display: inline-grid;
 }
 
+/* Below the last row: empty until a page is dragged over it, to move it to the end. */
 .tree-root-drop {
+  min-height: var(--space-6);
   border-radius: var(--radius-sm);
 }
 
@@ -592,18 +590,6 @@ button.crumb:hover {
   padding-bottom: var(--inset-bottom);
 }
 
-/* No page open, because there are none. */
-.no-pages {
-  flex: 1;
-  justify-content: center;
-}
-
-.no-pages-actions {
-  display: flex;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-}
-
 .error {
   display: flex;
   align-items: center;
@@ -762,19 +748,16 @@ button.crumb:hover {
     color: var(--text);
   }
 
+  .tab.current {
+    color: var(--accent-text);
+  }
+
   .tab:active .icon {
     transform: scale(0.92);
   }
 
   .content {
     padding-bottom: calc(var(--tabbar) + var(--inset-bottom));
-  }
-
-  /* The frame isn't a grid here, so nothing stretches the page area: fill what's between the bars. */
-  .no-pages {
-    min-height: calc(
-      100dvh - var(--topbar) - var(--tabbar) - var(--inset-top) - var(--inset-bottom)
-    );
   }
 
   /* Landscape with the keyboard up leaves little height: give it all to the page. */

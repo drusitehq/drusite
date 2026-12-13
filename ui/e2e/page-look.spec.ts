@@ -91,7 +91,7 @@ test("a page gets an icon, a cover and a description, and loses them", async ({ 
   await expect(page.getByRole("button", { name: "Add description" })).toHaveCount(0);
 
   // Another page, and back: it all stays.
-  await makePage(page, page.getByRole("button", { name: "New page" }));
+  await makePage(page, page.getByRole("button", { name: "Add a page", exact: true }));
   await expect(page.getByTestId("page-cover")).toHaveCount(0);
   await page.locator(".tree-row", { hasText: "Alps trip" }).click();
   await expect(page.getByLabel("Page description")).toHaveValue("Ten days in the mountains.");
