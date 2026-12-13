@@ -2043,3 +2043,109 @@ async fn okta_and_entra_provisioning_requests_are_understood() {
         }
     }
 }
+
+/// Entra ID's overage: someone in more groups than fit in a token gets `_claim_names` instead
+/// of the groups claim, and their groups are read from Microsoft Graph with their access token.
+#[tokio::test(flavor = "multi_thread")]
+async fn too_many_groups_for_the_token_are_read_from_graph() {
+    use axum::response::IntoResponse as _;
+    use axum::routing::post;
+    let idp = provider::start().await;
+    let issuer = idp.issuer.clone();
+    // A Graph that answers getMemberObjects for each access token, as object IDs.
+    let asked: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+    let graph = {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = format!("http://{}", listener.local_addr().unwrap());
+        let asked = Arc::clone(&asked);
+        let app = axum::Router::new().route(
+            "/v1.0/me/getMemberObjects",
+            post(
+                move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<Value>| {
+                    let asked = Arc::clone(&asked);
+                    async move {
+                        let token = headers["authorization"]
+                            .to_str()
+                            .unwrap()
+                            .trim_start_matches("Bearer ")
+                            .to_owned();
+                        asked.lock().unwrap().push((token.clone(), body));
+                        let groups = match token.as_str() {
+                            "at-ada" => json!(["0b1c-admins", "7e2f-eng"]),
+                            "at-bob" => json!(["7e2f-eng"]),
+                            _ => return axum::http::StatusCode::FORBIDDEN.into_response(),
+                        };
+                        axum::Json(json!({ "value": groups })).into_response()
+                    }
+                },
+            ),
+        );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        at
+    };
+    let Some(server) = common::serve(&[
+        ("DRUSITE__AUTH__OIDC__IDP__DISPLAY_NAME", "Entra ID"),
+        ("DRUSITE__AUTH__OIDC__IDP__ISSUER", &issuer),
+        ("DRUSITE__AUTH__OIDC__IDP__CLIENT_ID", "drusite"),
+        ("DRUSITE__AUTH__OIDC__IDP__CLIENT_SECRET", "s3cret"),
+        ("DRUSITE__AUTH__OIDC__IDP__AUTO_CREATE", "true"),
+        (
+            "DRUSITE__AUTH__OIDC__IDP__SCOPES",
+            r#"["openid", "email", "profile", "offline_access"]"#,
+        ),
+        (
+            "DRUSITE__AUTH__OIDC__IDP__ADMIN_GROUPS",
+            r#"["0b1c-admins"]"#,
+        ),
+        ("DRUSITE__AUTH__OIDC__IDP__GRAPH_API", &graph),
+    ])
+    .await
+    else {
+        return;
+    };
+    let url = &server.url;
+    let state = &server.state;
+    let overage = |sub: &str| {
+        idp.person(
+            sub,
+            json!({ "email": format!("{sub}@example.com"), "email_verified": true, "name": sub,
+                    "_claim_names": { "groups": "src1" },
+                    "_claim_sources": { "src1": { "endpoint":
+                        "https://graph.windows.net/tenant/users/x/getMemberObjects" } } }),
+        );
+    };
+
+    // Ada's admin group comes from Graph, with her access token.
+    overage("ada");
+    let ada = sign_in(&server, &idp, "ada").await;
+    let ada_mac = Device::new(state, ada).await;
+    let (_, me) = ada_mac.api(url, "GET", "api/v1/admin", None).await;
+    assert_eq!(me["admin"], true, "an admin through a group Graph lists");
+    {
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked[0].0, "at-ada");
+        assert_eq!(asked[0].1, json!({ "securityEnabledOnly": false }));
+    }
+
+    // A group Graph lists gives a role.
+    let team = workspace(&server, &ada_mac, "Team").await;
+    let (status, made) = ada_mac
+        .api(
+            url,
+            "POST",
+            &format!("api/v1/workspaces/{team}/group-mappings"),
+            Some(json!({ "provider": "idp", "group": "7e2f-eng", "role": "editor" })),
+        )
+        .await;
+    assert_eq!(status, 200, "{made}");
+    overage("bob");
+    let bob = sign_in(&server, &idp, "bob").await;
+    apply_mappings(state).await;
+    assert_eq!(role(&server, team, bob).await.as_deref(), Some("editor"));
+
+    // Graph refusing (the app lacks the permission) signs Carol in with no groups, and says why.
+    overage("carol");
+    let carol = sign_in(&server, &idp, "carol").await;
+    apply_mappings(state).await;
+    assert_eq!(role(&server, team, carol).await, None);
+}

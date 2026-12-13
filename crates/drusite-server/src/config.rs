@@ -1129,6 +1129,10 @@ pub struct OidcProviderConfig {
     /// them); the groups claim still decides `allowed_groups` at sign-in.
     #[serde(default)]
     pub scim: bool,
+    /// Where Microsoft Graph is read for an Entra ID overage, instead of Microsoft's (for tests).
+    #[serde(default)]
+    #[schemars(skip)]
+    pub graph_api: Option<String>,
 }
 
 impl OidcProviderConfig {
