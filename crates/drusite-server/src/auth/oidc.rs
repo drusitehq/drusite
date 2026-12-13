@@ -22,11 +22,13 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::{Router, routing::get};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use openidconnect::core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata};
+use openidconnect::core::{
+    CoreAuthenticationFlow, CoreClient, CoreErrorResponseType, CoreProviderMetadata,
+};
 use openidconnect::{
     AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, Nonce,
-    OAuth2TokenResponse as _, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope,
-    TokenResponse as _,
+    OAuth2TokenResponse as _, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RefreshToken,
+    RequestTokenError, Scope, TokenResponse as _,
 };
 use serde::{Deserialize, Serialize};
 use time::Duration;
@@ -261,6 +263,11 @@ struct Person {
     email_verified: bool,
     name: String,
     groups: Vec<String>,
+    /// Whether the groups claim was there (`present`), absent (`missing`), or too long to send
+    /// and couldn't be fetched (`overage`).
+    claim: &'static str,
+    /// The provider's refresh token, when groups are to be read again later.
+    refresh: Option<String>,
 }
 
 async fn callback_inner(
@@ -294,6 +301,11 @@ async fn callback_inner(
     let config = provider(state, id)?;
     let person = exchange(state, id, config, code, &pending).await?;
     let user = find_or_create(state, id, config, &person).await?;
+    record_sign_in(state, id, config, &person, user).await?;
+    // Roles from groups: a failure here mustn't stop the sign-in; the next read tries again.
+    if let Err(error) = crate::groups::apply_user(state, *user.as_uuid()).await {
+        tracing::warn!(%user, provider = id, %error, "applying roles from groups at sign-in");
+    }
     let cookie = session::start(state, user, Method::Oidc).await?;
     tracing::info!(%user, provider = id, "signed in");
     Ok((
@@ -331,7 +343,11 @@ async fn exchange(
             tracing::warn!(provider = id, error = %e, "OIDC code exchange failed");
             AuthError::Unauthorized("provider_failed", "the provider didn't accept the sign-in")
         })?;
-    let _ = token.access_token();
+    let access = token.access_token().secret().clone();
+    let refresh = token
+        .refresh_token()
+        .filter(|_| config.refreshes_groups())
+        .map(|r| r.secret().clone());
     let id_token = token.id_token().ok_or(AuthError::Unauthorized(
         "provider_failed",
         "the provider sent no ID token",
@@ -364,19 +380,8 @@ async fn exchange(
         }
     };
     // The token verified, so its payload can be read for the claims openidconnect doesn't type.
-    let groups = if config.groups_claim.is_empty() {
-        Vec::new()
-    } else {
-        id_token
-            .to_string()
-            .split('.')
-            .nth(1)
-            .and_then(|p| URL_SAFE_NO_PAD.decode(p).ok())
-            .and_then(|p| serde_json::from_slice::<serde_json::Value>(&p).ok())
-            .and_then(|v| v.get(&config.groups_claim).cloned())
-            .and_then(|g| serde_json::from_value::<Vec<String>>(g).ok())
-            .unwrap_or_default()
-    };
+    let payload = payload_of(&id_token.to_string());
+    let (groups, claim) = read_groups(providers, config, &payload, &access).await;
     let name = claims
         .name()
         .and_then(|n| n.get(None))
@@ -389,7 +394,112 @@ async fn exchange(
         email_verified: claims.email_verified().unwrap_or(false),
         name,
         groups,
+        claim,
+        refresh,
     })
+}
+
+/// The JSON payload of a JWT whose signature was already checked.
+fn payload_of(jwt: &str) -> serde_json::Value {
+    jwt.split('.')
+        .nth(1)
+        .and_then(|p| URL_SAFE_NO_PAD.decode(p).ok())
+        .and_then(|p| serde_json::from_slice(&p).ok())
+        .unwrap_or_default()
+}
+
+/// The claim `name` in `claims`: the key itself first (`https://example.com/groups`, as Auth0
+/// namespaces them), else a dot path (`realm_access.roles` in Keycloak).
+fn claim_at<'a>(claims: &'a serde_json::Value, name: &str) -> Option<&'a serde_json::Value> {
+    claims.get(name).or_else(|| {
+        name.split('.')
+            .try_fold(claims, |at, key| at.get(key))
+            .filter(|_| name.contains('.'))
+    })
+}
+
+/// The groups in a claim's value: a list of names, one name, or an object whose keys are the
+/// names (Zitadel's roles). Anything else isn't groups.
+fn group_names(value: &serde_json::Value) -> Option<Vec<String>> {
+    let names: Vec<String> = match value {
+        serde_json::Value::Array(items) => items
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect(),
+        serde_json::Value::String(one) => vec![one.clone()],
+        serde_json::Value::Object(map) => map.keys().cloned().collect(),
+        _ => return None,
+    };
+    let mut names: Vec<String> = names
+        .iter()
+        .filter_map(|n| crate::groups::clean_group(n).map(str::to_owned))
+        .collect();
+    names.sort();
+    names.dedup();
+    Some(names)
+}
+
+/// Reads the groups from verified claims (an ID token's, or userinfo's). When the provider
+/// says there are too many to send (Entra ID's "overage": `_claim_names` names the claim
+/// instead), they're fetched from Microsoft Graph with the access token. `None`: no claim.
+async fn read_groups_from(
+    providers: &Providers,
+    config: &OidcProviderConfig,
+    claims: &serde_json::Value,
+    access: &str,
+) -> Option<(Vec<String>, &'static str)> {
+    if config.groups_claim.is_empty() {
+        return Some((Vec::new(), "present"));
+    }
+    if let Some(names) = claim_at(claims, &config.groups_claim).and_then(group_names) {
+        return Some((names, "present"));
+    }
+    let overage = claims
+        .get("_claim_names")
+        .and_then(|n| n.get(&config.groups_claim))
+        .is_some();
+    if !overage {
+        return None;
+    }
+    match graph_groups(providers, access).await {
+        Ok(names) => Some((names, "present")),
+        Err(error) => {
+            tracing::warn!(%error, "the provider sent too many groups, and Graph didn't list them");
+            Some((Vec::new(), "overage"))
+        }
+    }
+}
+
+/// [`read_groups_from`] for a sign-in: no claim means no groups.
+async fn read_groups(
+    providers: &Providers,
+    config: &OidcProviderConfig,
+    claims: &serde_json::Value,
+    access: &str,
+) -> (Vec<String>, &'static str) {
+    read_groups_from(providers, config, claims, access)
+        .await
+        .unwrap_or((Vec::new(), "missing"))
+}
+
+/// The groups of the signed-in person at Microsoft Graph, as object IDs (what Entra's groups
+/// claim holds too). Needs `GroupMember.Read.All` for the app.
+async fn graph_groups(providers: &Providers, access: &str) -> anyhow::Result<Vec<String>> {
+    #[derive(Deserialize)]
+    struct Page {
+        value: Vec<String>,
+    }
+    let page: Page = providers
+        .http
+        .post("https://graph.microsoft.com/v1.0/me/getMemberObjects")
+        .bearer_auth(access)
+        .json(&serde_json::json!({ "securityEnabledOnly": false }))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    Ok(group_names(&serde_json::json!(page.value)).unwrap_or_default())
 }
 
 fn email_domain_allowed(config: &OidcProviderConfig, person: &Person) -> bool {
@@ -509,6 +619,446 @@ async fn find_or_create(
     Ok(user)
 }
 
+// ---------------------------------------------------------------------------------------------
+// Groups, kept and read again (DRU-13)
+
+/// What sealed a provider's refresh token is bound to: that provider and subject.
+fn refresh_context(provider: &str, subject: &str) -> Vec<u8> {
+    let mut c = b"drusite oidc refresh\0".to_vec();
+    c.extend_from_slice(provider.as_bytes());
+    c.push(0);
+    c.extend_from_slice(subject.as_bytes());
+    c
+}
+
+/// At most [`crate::groups::MAX_GROUPS`] groups, keeping first those that matter here: mapped,
+/// opened to someone, or named in the provider's settings.
+async fn trim_groups(
+    state: &AppState,
+    id: &str,
+    config: &OidcProviderConfig,
+    mut groups: Vec<String>,
+) -> Result<Vec<String>, AuthError> {
+    if groups.len() <= crate::groups::MAX_GROUPS {
+        return Ok(groups);
+    }
+    let mut tx = state.db().as_system().await.map_err(AuthError::internal)?;
+    let used: Vec<String> = sqlx::query_scalar(
+        "SELECT group_name FROM group_mappings WHERE provider = $1 AND group_name = ANY($2)
+         UNION SELECT group_name FROM idp_group_grants WHERE provider = $1 AND group_name = ANY($2)",
+    )
+    .bind(id)
+    .bind(&groups)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await.map_err(AuthError::internal)?;
+    let matters = |g: &String| {
+        used.contains(g) || config.admin_groups.contains(g) || config.allowed_groups.contains(g)
+    };
+    groups.sort_by_key(|g| !matters(g));
+    groups.truncate(crate::groups::MAX_GROUPS);
+    groups.sort();
+    Ok(groups)
+}
+
+/// Keeps what a sign-in said about groups, and the refresh token to read them again with.
+async fn record_sign_in(
+    state: &AppState,
+    id: &str,
+    config: &OidcProviderConfig,
+    person: &Person,
+    user: UserId,
+) -> AuthResult<()> {
+    let groups = trim_groups(state, id, config, person.groups.clone()).await?;
+    let mut tx = state.db().as_system().await.map_err(AuthError::internal)?;
+    let sealed = match &person.refresh {
+        Some(token) => Some(
+            state
+                .ai()
+                .account_keys
+                .seal_secret(
+                    state.keys().source(),
+                    &mut tx,
+                    *user.as_uuid(),
+                    &refresh_context(id, &person.subject),
+                    token.as_bytes(),
+                )
+                .await
+                .map_err(AuthError::internal)?,
+        ),
+        None => None,
+    };
+    sqlx::query(
+        "UPDATE oidc_identities SET groups = $3, groups_read_at = now(), groups_claim = $4,
+             refresh_sealed = $5,
+             refresh_due_at = CASE WHEN $5::bytea IS NULL THEN NULL
+                                   ELSE now() + make_interval(mins => $6) END,
+             refresh_error = NULL, refresh_failed_at = NULL
+         WHERE provider = $1 AND subject = $2",
+    )
+    .bind(id)
+    .bind(&person.subject)
+    .bind(&groups)
+    .bind(person.claim)
+    .bind(sealed)
+    .bind(i32::try_from(config.refresh_groups_minutes).unwrap_or(60))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await.map_err(AuthError::internal)?;
+    Ok(())
+}
+
+/// How long to wait after a failed read before trying again.
+fn retry_minutes(config: &OidcProviderConfig) -> i32 {
+    i32::try_from(config.refresh_groups_minutes.clamp(1, 15)).unwrap_or(15)
+}
+
+/// Reads again the groups of every account due, with the provider's refresh token. Any node
+/// may run it: each account is claimed for a few minutes. Returns how many were read.
+pub async fn refresh_groups(state: &AppState) -> anyhow::Result<usize> {
+    let mut done = 0;
+    // Enough per run that a large server keeps up, and the worker's other jobs still get a turn.
+    while done < 5000 {
+        let mut tx = state.db().as_system().await?;
+        let due: Vec<(String, String, Uuid, Vec<u8>)> = sqlx::query_as(
+            "UPDATE oidc_identities SET refresh_due_at = now() + interval '10 minutes'
+             WHERE (provider, subject) IN (
+                 SELECT provider, subject FROM oidc_identities
+                 WHERE refresh_sealed IS NOT NULL AND refresh_due_at <= now()
+                 ORDER BY refresh_due_at LIMIT 50 FOR UPDATE SKIP LOCKED)
+             RETURNING provider, subject, user_id, refresh_sealed",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        if due.is_empty() {
+            break;
+        }
+        done += due.len();
+        futures_util::future::join_all(due.into_iter().map(
+            |(provider, subject, user, sealed)| async move {
+                if let Err(error) = refresh_one(state, &provider, &subject, user, &sealed).await {
+                    tracing::warn!(%error, %user, provider, "reading groups again");
+                }
+            },
+        ))
+        .await;
+    }
+    Ok(done)
+}
+
+/// What one refresh came to.
+enum Read {
+    /// The provider answered with groups (or with none, said so).
+    Groups(Vec<String>, &'static str, Option<String>),
+    /// The provider answered, but neither its ID token nor userinfo had the groups claim: the
+    /// groups stay as they were, and admins see why.
+    NoClaim(Option<String>),
+    /// The provider refused the refresh token: the account was disabled or deleted there, or
+    /// its access to Drusite was revoked.
+    Refused(String),
+    /// Couldn't ask (the provider is down, say): nothing changes; try again soon.
+    Failed(String),
+}
+
+async fn refresh_one(
+    state: &AppState,
+    id: &str,
+    subject: &str,
+    user: Uuid,
+    sealed: &[u8],
+) -> anyhow::Result<()> {
+    let Some(config) = state
+        .config()
+        .auth
+        .oidc
+        .get(id)
+        .filter(|c| c.enabled && c.refreshes_groups())
+    else {
+        // The provider is off or no longer reads groups again: forget its token.
+        sqlx::query(
+            "UPDATE oidc_identities SET refresh_sealed = NULL, refresh_due_at = NULL
+             WHERE provider = $1 AND subject = $2",
+        )
+        .bind(id)
+        .bind(subject)
+        .execute(state.db().pool())
+        .await?;
+        return Ok(());
+    };
+    let token = {
+        let mut tx = state.db().as_system().await?;
+        let plain = state
+            .ai()
+            .account_keys
+            .open_secret(
+                state.keys().source(),
+                &mut tx,
+                user,
+                &refresh_context(id, subject),
+                sealed,
+            )
+            .await?;
+        tx.commit().await?;
+        String::from_utf8_lossy(&plain).into_owned()
+    };
+    let mut read = ask_again(state, id, config, subject, &token).await;
+    let minutes = i32::try_from(config.refresh_groups_minutes).unwrap_or(60);
+    // A rotated refresh token is kept before anything else can fail: losing it would sign the
+    // person out at the next read, when the provider refuses the old one.
+    if let Read::Groups(_, _, rotated) | Read::NoClaim(rotated) = &mut read
+        && let Some(sealed) = reseal(state, id, subject, user, rotated.take().as_deref()).await?
+    {
+        sqlx::query(
+            "UPDATE oidc_identities SET refresh_sealed = $3 WHERE provider = $1 AND subject = $2",
+        )
+        .bind(id)
+        .bind(subject)
+        .bind(sealed)
+        .execute(state.db().pool())
+        .await?;
+    }
+    // Too many groups to send, and Graph didn't list them: a failure to read, not "no groups",
+    // so nobody is signed out over it.
+    if matches!(&read, Read::Groups(_, "overage", _)) {
+        read = Read::NoClaim(None);
+    }
+    match read {
+        Read::Groups(groups, claim, rotated) => {
+            let groups = trim_groups(state, id, config, groups)
+                .await
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            let allowed = config.allowed_groups.is_empty()
+                || groups.iter().any(|g| config.allowed_groups.contains(g));
+            let before: Vec<String> = sqlx::query_scalar(
+                "SELECT groups FROM oidc_identities WHERE provider = $1 AND subject = $2",
+            )
+            .bind(id)
+            .bind(subject)
+            .fetch_one(state.db().pool())
+            .await?;
+            let sealed = reseal(state, id, subject, user, rotated.as_deref()).await?;
+            sqlx::query(
+                "UPDATE oidc_identities SET groups = $3, groups_read_at = now(), groups_claim = $4,
+                     refresh_sealed = coalesce($5, refresh_sealed),
+                     refresh_due_at = now() + make_interval(mins => $6),
+                     refresh_error = NULL, refresh_failed_at = NULL
+                 WHERE provider = $1 AND subject = $2",
+            )
+            .bind(id)
+            .bind(subject)
+            .bind(&groups)
+            .bind(claim)
+            .bind(sealed)
+            .bind(minutes)
+            .execute(state.db().pool())
+            .await?;
+            if !allowed {
+                // Out of every group allowed to sign in: signed out now, not at the next sign-in.
+                lapse(
+                    state,
+                    id,
+                    subject,
+                    user,
+                    "no longer in a group allowed to sign in",
+                )
+                .await?;
+            } else if groups != before {
+                crate::groups::apply_user(state, user)
+                    .await
+                    .map_err(|e| anyhow::anyhow!("{e}"))?;
+            }
+        }
+        Read::NoClaim(rotated) => {
+            let sealed = reseal(state, id, subject, user, rotated.as_deref()).await?;
+            sqlx::query(
+                "UPDATE oidc_identities SET refresh_sealed = coalesce($3, refresh_sealed),
+                     refresh_due_at = now() + make_interval(mins => $4),
+                     refresh_error = $5, refresh_failed_at = now()
+                 WHERE provider = $1 AND subject = $2",
+            )
+            .bind(id)
+            .bind(subject)
+            .bind(sealed)
+            .bind(minutes)
+            .bind(
+                "the provider's answer to a refresh had no groups claim, in its ID token or \
+                 userinfo; the groups from the last sign-in are kept",
+            )
+            .execute(state.db().pool())
+            .await?;
+        }
+        Read::Refused(why) => lapse(state, id, subject, user, &why).await?,
+        Read::Failed(why) => {
+            sqlx::query(
+                "UPDATE oidc_identities SET refresh_due_at = now() + make_interval(mins => $3),
+                     refresh_error = $4, refresh_failed_at = now()
+                 WHERE provider = $1 AND subject = $2",
+            )
+            .bind(id)
+            .bind(subject)
+            .bind(retry_minutes(config))
+            .bind(&why)
+            .execute(state.db().pool())
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+/// A provider's new refresh token (they rotate), sealed; `None` keeps the old one.
+async fn reseal(
+    state: &AppState,
+    id: &str,
+    subject: &str,
+    user: Uuid,
+    rotated: Option<&str>,
+) -> anyhow::Result<Option<Vec<u8>>> {
+    let Some(token) = rotated else {
+        return Ok(None);
+    };
+    let mut tx = state.db().as_system().await?;
+    let sealed = state
+        .ai()
+        .account_keys
+        .seal_secret(
+            state.keys().source(),
+            &mut tx,
+            user,
+            &refresh_context(id, subject),
+            token.as_bytes(),
+        )
+        .await?;
+    tx.commit().await?;
+    Ok(Some(sealed))
+}
+
+/// Asks the provider again: a refresh, then the groups from the new ID token, or from userinfo
+/// when the answer has none.
+async fn ask_again(
+    state: &AppState,
+    id: &str,
+    config: &OidcProviderConfig,
+    subject: &str,
+    token: &str,
+) -> Read {
+    let providers = &state.auth().providers;
+    let metadata = match providers.metadata(id, config, false).await {
+        Ok(m) => m,
+        Err(e) => return Read::Failed(format!("discovery: {e}")),
+    };
+    let userinfo = metadata.userinfo_endpoint().map(|u| u.url().clone());
+    let client = CoreClient::from_provider_metadata(
+        metadata,
+        ClientId::new(config.client_id.clone()),
+        config
+            .client_secret
+            .as_ref()
+            .map(|s| ClientSecret::new(s.expose().to_owned())),
+    );
+    let refresh = RefreshToken::new(token.to_owned());
+    let request = match client.exchange_refresh_token(&refresh) {
+        Ok(r) => r,
+        Err(e) => return Read::Failed(format!("the provider has no token endpoint: {e}")),
+    };
+    let answer = match request.request_async(&providers.client()).await {
+        Ok(a) => a,
+        Err(RequestTokenError::ServerResponse(r))
+            if *r.error() == CoreErrorResponseType::InvalidGrant =>
+        {
+            return Read::Refused(
+                "the provider refused the refresh token (the account was disabled or deleted \
+                 there, or its access was revoked)"
+                    .to_owned(),
+            );
+        }
+        Err(e) => return Read::Failed(format!("refresh: {e}")),
+    };
+    let rotated = answer
+        .refresh_token()
+        .map(|r| r.secret().clone())
+        .filter(|r| r != token);
+    let access = answer.access_token().secret().clone();
+    if let Some(id_token) = answer.id_token() {
+        // A refreshed ID token has no nonce to check; its signature, issuer, audience and
+        // expiry are checked as at sign-in, and it must be about the same person.
+        let verified = id_token
+            .claims(&client.id_token_verifier(), |_: Option<&Nonce>| Ok(()))
+            .map(|c| c.subject().as_str() == subject);
+        match verified {
+            Ok(true) => {}
+            Ok(false) => return Read::Failed("the refreshed ID token is for someone else".into()),
+            Err(e) => return Read::Failed(format!("the refreshed ID token didn't verify: {e}")),
+        }
+        if let Some((groups, claim)) = read_groups_from(
+            providers,
+            config,
+            &payload_of(&id_token.to_string()),
+            &access,
+        )
+        .await
+        {
+            return Read::Groups(groups, claim, rotated);
+        }
+    }
+    let Some(url) = userinfo else {
+        return Read::NoClaim(rotated);
+    };
+    let info = providers
+        .http
+        .get(url)
+        .bearer_auth(&access)
+        .header(header::ACCEPT, "application/json")
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status);
+    let info: serde_json::Value = match info {
+        Ok(r) => match r.json().await {
+            Ok(v) => v,
+            // A signed userinfo (application/jwt) isn't read: say so rather than guess.
+            Err(_) => return Read::NoClaim(rotated),
+        },
+        Err(e) => return Read::Failed(format!("userinfo: {e}")),
+    };
+    if info.get("sub").and_then(|s| s.as_str()) != Some(subject) {
+        return Read::Failed("userinfo is for someone else".into());
+    }
+    match read_groups_from(providers, config, &info, &access).await {
+        Some((groups, claim)) => Read::Groups(groups, claim, rotated),
+        None => Read::NoClaim(rotated),
+    }
+}
+
+/// The provider won't vouch for this person any more: their groups from it go (and with
+/// them the roles they gave), its refresh token is forgotten, and every device and browser
+/// they're signed in on is signed out. They can sign in again if the provider lets them.
+async fn lapse(
+    state: &AppState,
+    id: &str,
+    subject: &str,
+    user: Uuid,
+    why: &str,
+) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE oidc_identities SET groups = '{}', groups_read_at = now(), refresh_sealed = NULL,
+             refresh_due_at = NULL, refresh_error = $3, refresh_failed_at = now()
+         WHERE provider = $1 AND subject = $2",
+    )
+    .bind(id)
+    .bind(subject)
+    .bind(why)
+    .execute(state.db().pool())
+    .await?;
+    super::tokens::sign_out_everywhere(state, UserId::from_uuid(user), why)
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    crate::groups::apply_user(state, user)
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    tracing::info!(%user, provider = id, why, "signed out: the provider no longer vouches for them");
+    Ok(())
+}
+
 /// Errors end on a page in the browser: the provider sent it here, not the sign-in page's code.
 fn failure_page(error: &AuthError) -> Response {
     let (status, text) = match error {
@@ -554,6 +1104,8 @@ mod tests {
             allowed_email_domains: domains.iter().map(|d| (*d).to_owned()).collect(),
             allowed_groups: vec![],
             groups_claim: "groups".into(),
+            admin_groups: vec![],
+            refresh_groups_minutes: 60,
         }
     }
 
@@ -564,7 +1116,50 @@ mod tests {
             email_verified: verified,
             name: String::new(),
             groups: vec![],
+            claim: "present",
+            refresh: None,
         }
+    }
+
+    #[test]
+    fn groups_are_read_from_lists_paths_and_objects() {
+        let claims = serde_json::json!({
+            "groups": ["b", "a", "a", "", "x\ny"],
+            "https://example.com/groups": ["ns"],
+            "realm_access": { "roles": ["kc"] },
+            "urn:zitadel:iam:org:project:roles": { "admin": {}, "user": {} },
+            "one": "solo",
+            "count": 3,
+        });
+        let read = |name: &str| claim_at(&claims, name).and_then(group_names);
+        assert_eq!(
+            read("groups"),
+            Some(vec!["a".into(), "b".into()]),
+            "sorted, deduped, cleaned"
+        );
+        assert_eq!(read("https://example.com/groups"), Some(vec!["ns".into()]));
+        assert_eq!(read("realm_access.roles"), Some(vec!["kc".into()]));
+        assert_eq!(
+            read("urn:zitadel:iam:org:project:roles"),
+            Some(vec!["admin".into(), "user".into()])
+        );
+        assert_eq!(read("one"), Some(vec!["solo".into()]));
+        assert_eq!(read("count"), None, "a number isn't groups");
+        assert_eq!(read("absent"), None);
+        assert_eq!(read("realm_access.absent"), None);
+    }
+
+    #[test]
+    fn refresh_tokens_are_kept_only_with_offline_access() {
+        let mut c = config(&[]);
+        assert!(!c.refreshes_groups(), "no offline_access");
+        c.scopes.push("offline_access".into());
+        assert!(c.refreshes_groups());
+        c.refresh_groups_minutes = 0;
+        assert!(!c.refreshes_groups(), "turned off");
+        c.refresh_groups_minutes = 60;
+        c.groups_claim.clear();
+        assert!(!c.refreshes_groups(), "no groups to read");
     }
 
     #[test]

@@ -252,6 +252,17 @@ async fn start(
         .await
         .map_err(internal)?
         .ok_or(AuthError::NotFound)?;
+    if body.to == To::Encrypted
+        && crate::groups::has_mappings(&mut tx, ws)
+            .await
+            .map_err(internal)?
+    {
+        return Err(AuthError::bad(
+            "has_group_mappings",
+            "take its groups off first (Settings → Members): groups can't give roles in an \
+             end-to-end encrypted workspace yet",
+        ));
+    }
     match (body.to, encrypted, converting.as_deref()) {
         (To::Encrypted, false, None) => {
             sealed::create_keys(&mut tx, auth.user, Some(auth.grant.0), ws, &body.keys)

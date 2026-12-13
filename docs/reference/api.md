@@ -47,6 +47,8 @@ Attachments go over plain HTTP beside it, under `/api/v1/workspaces/<id>/…`, b
 | Path | |
 |---|---|
 | `/api/v1/workspaces`, `/api/v1/workspaces/<id>/members`, `…/invites`, `…/invite-link`, `…/settings`, `/api/v1/join/<token>` | Workspaces, members and invitations |
+| `/api/v1/workspaces/<id>/group-mappings`, `…/<mapping>`, `…/members/<user>/keep`, `…/membership-events` | [Roles from groups](../self-hosting/groups.md): a workspace's mappings (owners), keeping a member whatever their groups say, and what groups changed |
+| `/api/v1/admin`, `/api/v1/admin/groups`, `…/groups/grants`, `…/groups/<provider>/<group>`, `/api/v1/admin/accounts`, `…/accounts/<user>/refresh` | The server's admins (`admin_groups`): whether you're one, the groups and whom they're opened to, taking a group out of every workspace, and an account's groups |
 | `/api/v1/search` | Server search |
 | `/api/v1/ask`, `/api/v1/workspaces/<id>/ask` | Ask your notes; answers stream as server-sent events |
 | `/api/v1/ai`, `/api/v1/ai/providers` | AI providers and models: the server's and the account's |

@@ -122,6 +122,11 @@
    "lib/database/FilterRule.svelte"
   ]
  },
+ "A group opened to someone can be added to the workspaces they own. Admins can add any group to their own workspaces.": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
  "A journal entry is named after its day": {
   "files": [
    "lib/PageEditor.svelte"
@@ -182,6 +187,11 @@
  "A rollup sums up a relation. Add a relation first.": {
   "files": [
    "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "A server admin opens groups to you before you can add them here.": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
   ]
  },
  "A square picture works best; it's shown up to 280 pixels across.": {
@@ -443,6 +453,11 @@
    "lib/page/PageHeader.svelte"
   ]
  },
+ "Add group": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ]
+ },
  "Add icon": {
   "files": [
    "lib/page/PageHeader.svelte"
@@ -493,6 +508,11 @@
  "Addresses start with https:// or http://. Did you mean {fixed}?": {
   "files": [
    "core/address.ts"
+  ]
+ },
+ "Admins: {groups}": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "Advanced": {
@@ -592,6 +612,11 @@
    "lib/page/covers.ts"
   ]
  },
+ "An account's groups": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
  "An agent": {
   "files": [
    "lib/history/words.ts",
@@ -666,6 +691,11 @@
  "Appearance": {
   "files": [
    "lib/Settings.svelte"
+  ]
+ },
+ "Applying…": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
   ]
  },
  "Approve from another device": {
@@ -1146,8 +1176,10 @@
    "lib/security/DeleteAccount.svelte",
    "lib/security/Security.svelte",
    "lib/workspaces/General.svelte",
+   "lib/workspaces/Groups.svelte",
    "lib/workspaces/Members.svelte",
-   "lib/workspaces/NewWorkspace.svelte"
+   "lib/workspaces/NewWorkspace.svelte",
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "Canvas": {
@@ -1492,6 +1524,11 @@
  "Close sidebar ({shortcut})": {
   "files": [
    "App.svelte"
+  ]
+ },
+ "Close {group} to {email}": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "Code": {
@@ -2456,7 +2493,9 @@
  "Editor": {
   "files": [
    "lib/Settings.svelte",
+   "lib/workspaces/Groups.svelte",
    "lib/workspaces/Members.svelte",
+   "lib/workspaces/ServerGroups.svelte",
    "lib/workspaces/Switcher.svelte"
   ]
  },
@@ -2484,6 +2523,11 @@
  "Email": {
   "files": [
    "lib/database/util.ts"
+  ]
+ },
+ "Email address": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "Email addresses": {
@@ -2667,6 +2711,11 @@
    "lib/security/AgentTokens.svelte"
   ]
  },
+ "Everyone in a group at your sign-in provider gets its role here, and loses it when they leave the group.": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ]
+ },
  "Everyone in the workspace can use it, on every page.": {
   "files": [
    "lib/page/IconPicker.svelte"
@@ -2826,6 +2875,11 @@
  "Filter on {name}": {
   "files": [
    "lib/database/FilterRule.svelte"
+  ]
+ },
+ "Find a group": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "Fingers draw too": {
@@ -3126,6 +3180,11 @@
    "lib/database/Database.svelte"
   ]
  },
+ "Group name": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ]
+ },
  "Group of {name}": {
   "files": [
    "lib/database/PropertyForm.svelte"
@@ -3133,8 +3192,37 @@
  },
  "Groups": {
   "files": [
+   "lib/Settings.svelte",
    "lib/database/FilterRule.svelte",
-   "lib/database/ViewSettings.svelte"
+   "lib/database/ViewSettings.svelte",
+   "lib/workspaces/Groups.svelte",
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
+ "Groups are read at sign-in and again every {n} minutes.": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ],
+  "one": "Groups are read at sign-in and again every minute."
+ },
+ "Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
+ "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": {
+  "files": [
+   "lib/Settings.svelte"
+  ]
+ },
+ "Groups can't give roles in an end-to-end encrypted workspace yet.": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ]
+ },
+ "Groups haven't changed anyone's role here yet.": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
   ]
  },
  "Guest": {
@@ -3765,6 +3853,11 @@
    "lib/history/words.ts"
   ]
  },
+ "Keep if they leave their groups": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
  "Keep it": {
   "files": [
    "lib/Ai.svelte"
@@ -3778,6 +3871,11 @@
  "Keep running when the window is closed": {
   "files": [
    "lib/notify/NotifySettings.svelte"
+  ]
+ },
+ "Keep {name} if they leave their groups": {
+  "files": [
+   "lib/workspaces/Members.svelte"
   ]
  },
  "Keeps property types, formulas, rollups and relations. Make an internal integration at notion.so/my-integrations, share your pages with it, and paste its token.": {
@@ -3961,6 +4059,16 @@
    "lib/Share.svelte"
   ]
  },
+ "Let their groups decide": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Let their groups decide for {name}": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
  "Let your server's AI read pages when asked": {
   "files": [
    "lib/security/ServerAi.svelte"
@@ -4116,6 +4224,11 @@
  "Look for new calendars": {
   "files": [
    "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "Look up": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "Lost every device and your recovery key?": {
@@ -4300,6 +4413,11 @@
    "lib/workspaces/Members.svelte"
   ]
  },
+ "Members who are here only through this group leave the workspace.": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ]
+ },
  "Mention": {
   "files": [
    "editor/mention.ts"
@@ -4393,6 +4511,11 @@
  "More actions": {
   "files": [
    "editor/codeblock.ts"
+  ]
+ },
+ "More groups match: search to narrow them down.": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "More tools": {
@@ -4758,6 +4881,11 @@
  "No frames yet. Draw one with the Frame tool (F).": {
   "files": [
    "lib/canvas/Board.svelte"
+  ]
+ },
+ "No groups yet: they appear as people sign in.": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "No icons yet. Upload one here, or in any icon picker's Upload tab with “Add to workspace icon library” ticked.": {
@@ -5320,7 +5448,8 @@
    "lib/Search.svelte",
    "lib/canvas/CanvasBlock.svelte",
    "lib/database/Database.svelte",
-   "lib/security/Security.svelte"
+   "lib/security/Security.svelte",
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "Open Drusite on a device that already has your keys: it lists this request until it's approved or rejected, or until {time}.": {
@@ -5368,6 +5497,16 @@
    "App.svelte"
   ]
  },
+ "Open to (email)": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
+ "Open to someone…": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
  "Open what came in": {
   "files": [
    "lib/NotionImport.svelte"
@@ -5376,6 +5515,11 @@
  "Open your encrypted workspaces": {
   "files": [
    "lib/security/Security.svelte"
+  ]
+ },
+ "Open {group} to (email)": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "Open {name}": {
@@ -5478,7 +5622,9 @@
  },
  "Owner": {
   "files": [
-   "lib/workspaces/Members.svelte"
+   "lib/workspaces/Groups.svelte",
+   "lib/workspaces/Members.svelte",
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "Page": {
@@ -5909,6 +6055,11 @@
    "lib/updates/UpdatesPanel.svelte"
   ]
  },
+ "Read again now": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
  "Read and edit": {
   "files": [
    "lib/Agents.svelte",
@@ -5964,6 +6115,11 @@
  "Recent": {
   "files": [
    "lib/page/IconPicker.svelte"
+  ]
+ },
+ "Recent changes from groups": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
   ]
  },
  "Recently edited": {
@@ -6156,6 +6312,7 @@
    "lib/page/IconPicker.svelte",
    "lib/security/AgentTokens.svelte",
    "lib/security/Security.svelte",
+   "lib/workspaces/Groups.svelte",
    "lib/workspaces/Icons.svelte",
    "lib/workspaces/Members.svelte",
    "lib/workspaces/PageInvite.svelte"
@@ -6212,6 +6369,11 @@
  "Remove symbol": {
   "files": [
    "editor/handle.ts"
+  ]
+ },
+ "Remove the group {group}": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
   ]
  },
  "Remove them": {
@@ -6407,12 +6569,23 @@
  },
  "Role": {
   "files": [
+   "lib/workspaces/Groups.svelte",
    "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Role from {group}": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
   ]
  },
  "Role of {name}": {
   "files": [
    "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Roles from groups: {roles}": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "Rollup": {
@@ -6800,6 +6973,7 @@
   "files": [
    "lib/About.svelte",
    "lib/Account.svelte",
+   "lib/Settings.svelte",
    "lib/ai/catalog.ts"
   ]
  },
@@ -7067,6 +7241,16 @@
    "lib/Account.svelte"
   ]
  },
+ "Sign-in provider": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ]
+ },
+ "Sign-in providers": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
  "Signed in": {
   "files": [
    "lib/Account.svelte"
@@ -7170,7 +7354,8 @@
  "Someone": {
   "files": [
    "lib/history/words.ts",
-   "lib/updates/UpdatesPanel.svelte"
+   "lib/updates/UpdatesPanel.svelte",
+   "lib/workspaces/Groups.svelte"
   ]
  },
  "Someone you share with can compare this with what their device shows for you, to know it's really you.": {
@@ -7491,6 +7676,16 @@
    "editor/table.ts"
   ]
  },
+ "Take it out": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
+ "Take out of every workspace": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
  "Tamil": {
   "files": [
    "lib/meeting/MeetingSettings.svelte"
@@ -7777,6 +7972,16 @@
    "lib/page/covers.ts"
   ]
  },
+ "The provider had too many groups to send, and they couldn't be fetched.": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
+ "The provider sent no groups claim at the last sign-in.": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
  "The quick brown fox jumps over the lazy dog.": {
   "files": [
    "lib/Fonts.svelte"
@@ -7896,6 +8101,11 @@
  "Thin": {
   "files": [
    "lib/canvas/Board.svelte"
+  ]
+ },
+ "This account doesn't sign in through a provider.": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "This account has no encryption keys any more.": {
@@ -8527,7 +8737,8 @@
    "lib/home/Home.svelte",
    "lib/page/Backlinks.svelte",
    "lib/updates/UpdatesPanel.svelte",
-   "lib/workspaces/PageInvite.svelte"
+   "lib/workspaces/PageInvite.svelte",
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "Untitled chat": {
@@ -8776,7 +8987,9 @@
  },
  "Viewer": {
   "files": [
+   "lib/workspaces/Groups.svelte",
    "lib/workspaces/Members.svelte",
+   "lib/workspaces/ServerGroups.svelte",
    "lib/workspaces/Switcher.svelte"
   ]
  },
@@ -8893,6 +9106,11 @@
   "files": [
    "lib/Agents.svelte",
    "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "What the sign-in provider last said about someone's groups, and the roles those give them.": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "What they already have stays on them.": {
@@ -9164,6 +9382,11 @@
   "files": [
    "lib/history/words.ts",
    "lib/updates/UpdatesPanel.svelte"
+  ]
+ },
+ "You can add the groups a server admin opened to you.": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
   ]
  },
  "You can check it here instead, or reject it.": {
@@ -9644,6 +9867,11 @@
    "lib/canvas/draw.ts"
   ]
  },
+ "in {workspaces}": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
  "invitation sent": {
   "files": [
    "lib/workspaces/Members.svelte"
@@ -9688,6 +9916,11 @@
    "lib/updates/UpdatesPanel.svelte"
   ]
  },
+ "kept if they leave": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
  "last used {when}": {
   "files": [
    "lib/Agents.svelte"
@@ -9703,9 +9936,19 @@
    "lib/database/CellEditor.svelte"
   ]
  },
+ "next read {date}": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
  "no": {
   "files": [
    "editor/query.ts"
+  ]
+ },
+ "no groups": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "not used yet": {
@@ -9738,6 +9981,16 @@
    "lib/canvas/draw.ts"
   ]
  },
+ "read only at sign-in": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
+ "read {date}": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
  "reads only": {
   "files": [
    "lib/workspaces/Members.svelte"
@@ -9756,6 +10009,11 @@
  "send them this link (it works once, for 7 days)": {
   "files": [
    "lib/workspaces/Members.svelte"
+  ]
+ },
+ "server admin": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
   ]
  },
  "text": {
@@ -9806,6 +10064,11 @@
   ]
  },
  "through the server, which opens this workspace only while the agent uses it": {
+  "files": [
+   "lib/workspaces/Members.svelte"
+  ]
+ },
+ "through {groups}": {
   "files": [
    "lib/workspaces/Members.svelte"
   ]
@@ -10027,9 +10290,39 @@
    "lib/meeting/MeetingSettings.svelte"
   ]
  },
+ "{name} became {role}": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ]
+ },
+ "{name} became {role} through {group}": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ]
+ },
  "{name} copy": {
   "files": [
    "lib/database/Database.svelte"
+  ]
+ },
+ "{name} joined as {role} through {group}": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ]
+ },
+ "{name} left": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ]
+ },
+ "{name} left with the group {group}": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ]
+ },
+ "{name} stayed an owner: a workspace needs one": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
   ]
  },
  "{name} was deleted by its owner, so this device deleted its copy.": {
@@ -10213,6 +10506,12 @@
   ],
   "one": "{n} link or embed pointed at nothing."
  },
+ "{n} members": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ],
+  "one": "{n} member"
+ },
  "{n} min": {
   "files": [
    "lib/meeting/Unfinished.svelte"
@@ -10273,6 +10572,12 @@
    "lib/workspaces/General.svelte"
   ],
   "one": "{n} page"
+ },
+ "{n} people": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ],
+  "one": "{n} person"
  },
  "{n} private or shared pages are waiting for their people's devices.": {
   "files": [

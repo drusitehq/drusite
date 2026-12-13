@@ -23,6 +23,10 @@
     role: string;
     addedAt: number;
     you: boolean;
+    /** Their role given directly (an invitation, a link, an owner's choice), if any. */
+    direct: string | null;
+    /** The groups at the sign-in provider that give them a role here, highest first. */
+    groups: { providerName: string; group: string; role: string }[];
   }
   interface Invite {
     id: string;
@@ -73,6 +77,19 @@
   const mayInvite = $derived(owner || (view?.role === "editor" && view.editorsCanInvite));
 
   const words = (e: unknown) => (reportError(e));
+
+  const RANK: Record<string, number> = { owner: 3, editor: 2, viewer: 1 };
+  /** The roles an owner may give: none below what a member's groups give them. */
+  const rolesFor = (m: Member) => ROLES.filter((r) => (RANK[r.value] ?? 0) >= (RANK[m.groups[0]?.role ?? ""] ?? 0));
+
+  async function keep(m: Member, on: boolean) {
+    try {
+      await client.api("PUT", `ws/members/${m.user}/keep`, { keep: on });
+      await load();
+    } catch (err) {
+      problem = words(err);
+    }
+  }
 
   async function load() {
     try {
@@ -223,11 +240,25 @@
         <span class="member-avatar" aria-hidden="true">{(m.name[0] ?? "?").toUpperCase()}</span>
         <div class="set-row-text">
           <span class="set-label">{m.you ? t("{name} (you)", { name: m.name }) : m.name}</span>
-          <span class="set-desc">{m.email} · {t("joined {date}", { date: formatDate(m.addedAt) })}</span>
+          <span class="set-desc">
+            {m.email} · {t("joined {date}", { date: formatDate(m.addedAt) })}{#if m.groups.length > 0}{" · "}{t("through {groups}", { groups: m.groups.map((g) => g.group).join(", ") })}{/if}{#if m.groups.length > 0 && m.direct}{" · "}{t("kept if they leave")}{/if}
+          </span>
         </div>
         {#if owner && !m.you}
-          <Select value={m.role} options={ROLES} onchange={(r) => setRole(m, r)} label={t("Role of {name}", { name: m.name })} />
-          {#if confirmRemove === m.user}
+          <Select value={m.role} options={rolesFor(m)} onchange={(r) => setRole(m, r)} label={t("Role of {name}", { name: m.name })} />
+          {#if m.groups.length > 0}
+            <!-- A member through a group leaves with the group; an owner can keep them anyway. -->
+            <button
+              class="icon-btn"
+              class:on={!!m.direct}
+              aria-pressed={!!m.direct}
+              aria-label={m.direct ? t("Let their groups decide for {name}", { name: m.name }) : t("Keep {name} if they leave their groups", { name: m.name })}
+              title={m.direct ? t("Let their groups decide") : t("Keep if they leave their groups")}
+              onclick={() => keep(m, !m.direct)}
+            >
+              <Icon name="lock" size={16} />
+            </button>
+          {:else if confirmRemove === m.user}
             <span class="inline-confirm">
               <button class="btn small ghost" onclick={() => (confirmRemove = null)}>{t("Cancel")}</button>
               <button class="btn small danger solid" onclick={() => remove(m)}>{t("Remove")}</button>
@@ -264,6 +295,11 @@
   {#await import("../security/SafetyCodes.svelte") then { default: SafetyCodes }}
     <SafetyCodes {client} members={view.members} />
   {/await}
+  {#if owner}
+    {#await import("./Groups.svelte") then { default: Groups }}
+      <Groups {client} onchange={load} />
+    {/await}
+  {/if}
 
   {#if view.invites.length > 0}
     <div class="set-group">

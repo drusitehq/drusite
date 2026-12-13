@@ -49,6 +49,16 @@ pub const PASSKEYS_PATH: &str = "/api/v1/auth/passkeys";
 pub const MAGIC_LINK_PATH: &str = "/api/v1/auth/magic-link";
 pub const OIDC_PATH: &str = "/api/v1/auth/oidc";
 
+pub use oidc::refresh_groups;
+
+/// The account with this email, if any.
+pub async fn users_by_email(
+    state: &AppState,
+    email: &str,
+) -> AuthResult<Option<drusite_model::UserId>> {
+    Ok(users::by_email(state, email).await?.map(|a| a.id))
+}
+
 /// What identity keeps between requests besides the database.
 #[derive(Debug)]
 pub struct AuthState {

@@ -41,8 +41,26 @@ on every request, from every app and every agent.
 - Editors and viewers can leave a workspace (**Settings → General → Leave workspace**).
 - An agent acts as you: it reaches only what you can, and never more than you allowed.
 
-Roles come only from invitations, invite links and owners' changes. Groups at your server's
-identity provider decide who may sign in, never a role.
+Roles come from invitations, invite links, owners' changes and, on a server with single sign-on,
+groups at its identity provider (below).
+
+## Roles from groups
+
+On a server with single sign-on, owners can give a role to everyone in a group at the identity
+provider: **Settings → Members → Groups → Add group**, with the group's name and the role. Everyone
+in the group joins with that role, and leaves when they leave the group, without signing in again.
+You can add a group your server's admins opened to you; admins can add any group to workspaces
+they own ([for admins](../self-hosting/groups.md)).
+
+- In **Members**, someone who's there through a group shows "through *group*". You can raise
+  their role above what the group gives, not lower it, and you can't remove them while the group
+  keeps them in: change the group's role, or remove the group.
+- The **lock** button beside them keeps them at their role even if they leave the group. Press it
+  again to let their groups decide.
+- **Recent changes from groups** lists who joined, changed role or left because of a group.
+- A workspace always keeps an owner: the last one stays, even if they leave the group that made
+  them one.
+- Groups can't give roles in an [encrypted](encryption.md) workspace yet.
 
 ## Inviting people
 

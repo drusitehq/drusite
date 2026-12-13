@@ -613,6 +613,14 @@ async fn claim_workspace(
     .bind(user.as_uuid())
     .execute(&mut *tx)
     .await?;
+    // Why they have it (DRU-13): they made it.
+    sqlx::query(
+        "INSERT INTO member_sources (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+    )
+    .bind(workspace)
+    .bind(user.as_uuid())
+    .execute(&mut *tx)
+    .await?;
     if sealing.encrypted {
         // End-to-end encrypted: its key is its members', wrapped to each. The server has none.
         super::sealed::create_keys(tx, user, grant, workspace, &sealing.create_keys).await?;

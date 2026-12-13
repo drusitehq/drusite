@@ -182,6 +182,8 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     let _ask = drusite_server::ask::spawn_housekeeping(state.clone());
     let _models = state.ai().catalog.spawn_refresher();
     let _meetings = drusite_server::meetings::spawn_worker(state.clone());
+    // Group mappings that changed, and groups due to be read again (DRU-13).
+    let _groups = drusite_server::groups::spawn_worker(state.clone());
     let listener = tokio::net::TcpListener::bind(listen)
         .await
         .with_context(|| format!("listening on {listen}"))?;
