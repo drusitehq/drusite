@@ -23,10 +23,11 @@ use axum::{Router, routing::get};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use openidconnect::core::{
-    CoreAuthenticationFlow, CoreClient, CoreErrorResponseType, CoreProviderMetadata,
+    CoreAuthenticationFlow, CoreClient, CoreErrorResponseType, CoreJwsSigningAlgorithm,
+    CoreProviderMetadata,
 };
 use openidconnect::{
-    AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, Nonce,
+    AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, JsonWebKey as _, Nonce,
     OAuth2TokenResponse as _, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RefreshToken,
     RequestTokenError, Scope, TokenResponse as _,
 };
@@ -267,6 +268,8 @@ struct Person {
     claim: &'static str,
     /// The provider's refresh token, when groups are to be read again later.
     refresh: Option<String>,
+    /// The provider's session (`sid`), which a back-channel logout may name instead of `sub`.
+    session: Option<String>,
 }
 
 impl std::fmt::Debug for Person {
@@ -422,6 +425,10 @@ async fn exchange(
         groups,
         claim,
         refresh,
+        session: payload
+            .get("sid")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
     })
 }
 
@@ -611,7 +618,16 @@ async fn find_or_create(
             Some(email) => users::by_email(state, email).await?,
             None => None,
         };
+        // The account this provider's SCIM client made or linked for this verified email: it's
+        // this person's, as the provider said so.
+        let provisioned = match person.email.as_deref() {
+            Some(email) if config.scim && person.email_verified => {
+                super::scim::linked_account(state, id, email).await?
+            }
+            _ => None,
+        };
         let user = match existing {
+            Some(account) if provisioned == Some(*account.id.as_uuid()) => account.id,
             Some(account)
                 if config.link_by_verified_email
                     && person.email_verified
@@ -668,6 +684,12 @@ async fn find_or_create(
     };
     if users::by_id(state, user).await?.is_none_or(|a| a.disabled) {
         return Err(AuthError::Forbidden("disabled", "this account is disabled"));
+    }
+    if config.scim && super::scim::deactivated_at(state, id, *user.as_uuid()).await? {
+        return Err(AuthError::Forbidden(
+            "deactivated",
+            "your account was deactivated at the sign-in provider",
+        ));
     }
     Ok(user)
 }
@@ -742,7 +764,7 @@ async fn record_sign_in(
     // so a provider's hiccup never takes anyone out of a workspace.
     sqlx::query(
         "UPDATE oidc_identities SET groups = CASE WHEN $4 = 'present' THEN $3 ELSE groups END,
-             groups_read_at = now(), groups_claim = $4, groups_pending = true,
+             groups_read_at = now(), groups_claim = $4, groups_pending = true, session_id = $7,
              refresh_sealed = $5,
              refresh_due_at = CASE WHEN $5::bytea IS NULL THEN NULL
                                    ELSE now() + make_interval(mins => $6) END,
@@ -755,6 +777,7 @@ async fn record_sign_in(
     .bind(person.claim)
     .bind(sealed)
     .bind(i32::try_from(config.refresh_groups_minutes).unwrap_or(60))
+    .bind(&person.session)
     .execute(&mut *tx)
     .await?;
     tx.commit().await.map_err(AuthError::internal)?;
@@ -1126,6 +1149,236 @@ async fn lapse(
     Ok(())
 }
 
+// ---------------------------------------------------------------------------------------------
+// Back-channel logout (DRU-14)
+
+#[derive(Debug, Deserialize)]
+pub(super) struct LogoutForm {
+    logout_token: String,
+}
+
+const LOGOUT_EVENT: &str = "http://schemas.openid.net/event/backchannel-logout";
+/// How old a logout token may be, and so how long its `jti` is remembered against replay.
+const LOGOUT_MAX_AGE_SECS: i64 = 10 * 60;
+
+/// OpenID Connect Back-Channel Logout 1.0: the provider posts a signed logout token when
+/// someone signs out there, or an admin ends their sessions; they're signed out of every device
+/// and browser here. Answers 200, or 400 with the reason, as the spec asks.
+pub(super) async fn backchannel_logout(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    axum::Form(form): axum::Form<LogoutForm>,
+) -> Response {
+    let no_store = [(header::CACHE_CONTROL, "no-store")];
+    match logout(&state, &id, &form.logout_token).await {
+        Ok(()) => (StatusCode::OK, no_store).into_response(),
+        Err(why) => {
+            tracing::info!(provider = id, why, "back-channel logout refused");
+            (
+                StatusCode::BAD_REQUEST,
+                no_store,
+                axum::Json(serde_json::json!({
+                    "error": "invalid_request", "error_description": why,
+                })),
+            )
+                .into_response()
+        }
+    }
+}
+
+async fn logout(state: &AppState, id: &str, token: &str) -> Result<(), String> {
+    let config = provider(state, id).map_err(|_| "no such provider".to_owned())?;
+    let claims = verify_logout_token(state, id, config, token).await?;
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let iat = claims
+        .get("iat")
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or(0);
+    if (now - iat).abs() > LOGOUT_MAX_AGE_SECS {
+        return Err("the logout token is too old (or from the future)".into());
+    }
+    if claims
+        .get("exp")
+        .and_then(serde_json::Value::as_i64)
+        .is_some_and(|exp| exp < now)
+    {
+        return Err("the logout token has expired".into());
+    }
+    if claims.get("iss").and_then(serde_json::Value::as_str) != Some(config.issuer.as_str()) {
+        return Err("the logout token is from another issuer".into());
+    }
+    let audience_ok = match claims.get("aud") {
+        Some(serde_json::Value::String(a)) => *a == config.client_id,
+        Some(serde_json::Value::Array(list)) => list
+            .iter()
+            .any(|a| a.as_str() == Some(config.client_id.as_str())),
+        _ => false,
+    };
+    if !audience_ok {
+        return Err("the logout token is for another client".into());
+    }
+    if claims.get("nonce").is_some() {
+        return Err("a logout token has no nonce".into());
+    }
+    if claims
+        .get("events")
+        .and_then(|e| e.get(LOGOUT_EVENT))
+        .is_none_or(|e| !e.is_object())
+    {
+        return Err("the logout token has no back-channel logout event".into());
+    }
+    let subject = claims.get("sub").and_then(serde_json::Value::as_str);
+    let session = claims.get("sid").and_then(serde_json::Value::as_str);
+    if subject.is_none() && session.is_none() {
+        return Err("the logout token names neither sub nor sid".into());
+    }
+    let jti = claims
+        .get("jti")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("the logout token has no jti")?;
+    let db = |e: sqlx::Error| {
+        tracing::error!(error = %e, "back-channel logout");
+        "the server couldn't record it".to_owned()
+    };
+    let mut tx = state.db().as_system().await.map_err(|e| e.to_string())?;
+    sqlx::query("DELETE FROM oidc_logout_tokens WHERE seen_at < now() - make_interval(secs => $1)")
+        .bind(i32::try_from(LOGOUT_MAX_AGE_SECS * 2).unwrap_or(i32::MAX))
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    let fresh = sqlx::query(
+        "INSERT INTO oidc_logout_tokens (provider, jti) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .bind(jti)
+    .execute(&mut *tx)
+    .await
+    .map_err(db)?
+    .rows_affected()
+        == 1;
+    tx.commit().await.map_err(|e| e.to_string())?;
+    if !fresh {
+        return Err("that logout token was used already".into());
+    }
+    // By subject; or by the provider's session, which a sign-in recorded.
+    let users: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT user_id FROM oidc_identities
+         WHERE provider = $1 AND (subject = $2 OR (session_id IS NOT NULL AND session_id = $3))",
+    )
+    .bind(id)
+    .bind(subject)
+    .bind(session)
+    .fetch_all(state.db().pool())
+    .await
+    .map_err(db)?;
+    for user in users {
+        if let Err(e) = super::tokens::sign_out_everywhere(
+            state,
+            UserId::from_uuid(user),
+            "signed out at the sign-in provider",
+        )
+        .await
+        {
+            // Not done: forget the token, so the provider's retry is taken.
+            if let Ok(mut tx) = state.db().as_system().await {
+                let forgot =
+                    sqlx::query("DELETE FROM oidc_logout_tokens WHERE provider = $1 AND jti = $2")
+                        .bind(id)
+                        .bind(jti)
+                        .execute(&mut *tx)
+                        .await;
+                if forgot.is_ok() {
+                    tx.commit().await.ok();
+                }
+            }
+            return Err(e.to_string());
+        }
+        tracing::info!(%user, provider = id, "signed out by the provider (back-channel)");
+    }
+    Ok(())
+}
+
+/// A logout token's claims, once its signature checks out against the provider's keys.
+async fn verify_logout_token(
+    state: &AppState,
+    id: &str,
+    config: &OidcProviderConfig,
+    token: &str,
+) -> Result<serde_json::Value, String> {
+    let mut parts = token.split('.');
+    let (Some(head), Some(body), Some(sig), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err("the logout token isn't a signed JWT".into());
+    };
+    let decode = |p: &str| {
+        URL_SAFE_NO_PAD
+            .decode(p)
+            .map_err(|_| "the logout token isn't base64url".to_owned())
+    };
+    let header: serde_json::Value =
+        serde_json::from_slice(&decode(head)?).map_err(|_| "its header isn't JSON".to_owned())?;
+    let alg: CoreJwsSigningAlgorithm = serde_json::from_value(header["alg"].clone())
+        .map_err(|_| "its algorithm isn't one this server checks".to_owned())?;
+    if matches!(alg, CoreJwsSigningAlgorithm::None)
+        || header["alg"].as_str().is_some_and(|a| a.starts_with("HS"))
+    {
+        return Err("a logout token must be signed with the provider's key".into());
+    }
+    let kid = header["kid"].as_str();
+    let signature = decode(sig)?;
+    let message = format!("{head}.{body}");
+    let providers = &state.auth().providers;
+    let mut metadata = providers
+        .metadata(id, config, false)
+        .await
+        .map_err(|e| e.to_string())?;
+    // A key ID the cached keys don't have: perhaps the provider rotated them. Fetched again at
+    // most once a minute per provider, so junk tokens can't make the server hammer it.
+    let known = |m: &CoreProviderMetadata| {
+        kid.is_none_or(|k| {
+            m.jwks()
+                .keys()
+                .iter()
+                .any(|key| key.key_id().is_some_and(|i| i.as_str() == k))
+        })
+    };
+    if !known(&metadata) && keys_refetch_allowed(id) {
+        metadata = providers
+            .metadata(id, config, true)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let verified = metadata.jwks().keys().iter().any(|key| {
+        kid.is_none_or(|k| key.key_id().is_some_and(|i| i.as_str() == k))
+            && key
+                .verify_signature(&alg, message.as_bytes(), &signature)
+                .is_ok()
+    });
+    if verified {
+        serde_json::from_slice(&decode(body)?).map_err(|_| "its claims aren't JSON".to_owned())
+    } else {
+        Err("the logout token's signature didn't verify".into())
+    }
+}
+
+/// Whether a provider's keys may be fetched again now for a logout token: once a minute each.
+fn keys_refetch_allowed(id: &str) -> bool {
+    static LAST: std::sync::Mutex<Option<HashMap<String, Instant>>> = std::sync::Mutex::new(None);
+    let mut last = LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let map = last.get_or_insert_with(HashMap::new);
+    if map
+        .get(id)
+        .is_some_and(|at| at.elapsed() < StdDuration::from_secs(60))
+    {
+        return false;
+    }
+    map.insert(id.to_owned(), Instant::now());
+    true
+}
+
 /// Errors end on a page in the browser: the provider sent it here, not the sign-in page's code.
 fn failure_page(error: &AuthError) -> Response {
     let (status, text) = match error {
@@ -1173,6 +1426,7 @@ mod tests {
             groups_claim: "groups".into(),
             admin_groups: vec![],
             refresh_groups_minutes: 60,
+            scim: false,
         }
     }
 
@@ -1185,6 +1439,7 @@ mod tests {
             groups: vec![],
             claim: "present",
             refresh: None,
+            session: None,
         }
     }
 

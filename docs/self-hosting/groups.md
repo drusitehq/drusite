@@ -75,6 +75,10 @@ gets to them first. Someone whose change fails (a replica stops part-way, say) i
 minute later, so a restart loses nothing. A mapping taken off a workspace that is being deleted
 waits until the workspace is restored (and then goes) or is gone for good.
 
+A provider can also **push** changes the moment they happen, with SCIM: accounts and groups
+arrive before anyone signs in, and taking someone out of a group applies within seconds. See
+[Provisioning with SCIM](scim.md).
+
 ## The groups claim
 
 `groups_claim` names the claim, in the ID token or, when the ID token doesn't have it, userinfo:

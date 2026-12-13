@@ -292,6 +292,11 @@
    "App.svelte"
   ]
  },
+ "Accounts and groups are pushed by SCIM: changes apply within seconds.": {
+  "files": [
+   "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
  "Actions": {
   "files": [
    "editor/handle.ts",
@@ -1179,6 +1184,7 @@
    "lib/workspaces/Groups.svelte",
    "lib/workspaces/Members.svelte",
    "lib/workspaces/NewWorkspace.svelte",
+   "lib/workspaces/ScimTokens.svelte",
    "lib/workspaces/ServerGroups.svelte"
   ]
  },
@@ -3081,6 +3087,11 @@
    "lib/About.svelte"
   ]
  },
+ "Give both to {provider}'s SCIM client (its tenant URL and secret token).": {
+  "files": [
+   "lib/workspaces/ScimTokens.svelte"
+  ]
+ },
  "Give every option a name.": {
   "files": [
    "lib/database/PropertyForm.svelte"
@@ -4276,6 +4287,11 @@
    "lib/security/DeleteAccount.svelte"
   ]
  },
+ "Make token": {
+  "files": [
+   "lib/workspaces/ScimTokens.svelte"
+  ]
+ },
  "Make workspace": {
   "files": [
    "lib/workspaces/NewWorkspace.svelte"
@@ -4687,6 +4703,11 @@
    "lib/database/Database.svelte"
   ]
  },
+ "New SCIM token…": {
+  "files": [
+   "lib/workspaces/ScimTokens.svelte"
+  ]
+ },
  "New Taiwan dollar": {
   "files": [
    "lib/database/util.ts"
@@ -4883,7 +4904,7 @@
    "lib/canvas/Board.svelte"
   ]
  },
- "No groups yet: they appear as people sign in.": {
+ "No groups yet: they appear as people sign in, or as a provider pushes them.": {
   "files": [
    "lib/workspaces/ServerGroups.svelte"
   ]
@@ -5043,6 +5064,11 @@
  "No time or person was recorded": {
   "files": [
    "lib/history/words.ts"
+  ]
+ },
+ "No token yet: make one for {provider}'s SCIM client.": {
+  "files": [
+   "lib/workspaces/ScimTokens.svelte"
   ]
  },
  "No tokens yet.": {
@@ -5975,6 +6001,11 @@
    "lib/Ai.svelte"
   ]
  },
+ "Provisioning (SCIM)": {
+  "files": [
+   "lib/workspaces/ScimTokens.svelte"
+  ]
+ },
  "Public link": {
   "files": [
    "lib/Share.svelte",
@@ -6544,7 +6575,8 @@
  "Revoke": {
   "files": [
    "lib/security/AgentTokens.svelte",
-   "lib/workspaces/Members.svelte"
+   "lib/workspaces/Members.svelte",
+   "lib/workspaces/ScimTokens.svelte"
   ]
  },
  "Revoke {agent}?": {
@@ -6677,6 +6709,16 @@
  "Russian": {
   "files": [
    "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "SCIM address": {
+  "files": [
+   "lib/workspaces/ScimTokens.svelte"
+  ]
+ },
+ "SCIM token made": {
+  "files": [
+   "lib/workspaces/ScimTokens.svelte"
   ]
  },
  "Safety code": {
@@ -8375,13 +8417,19 @@
  },
  "Token": {
   "files": [
-   "lib/TokenReveal.svelte"
+   "lib/TokenReveal.svelte",
+   "lib/workspaces/ScimTokens.svelte"
   ]
  },
  "Token created": {
   "files": [
    "lib/TokenReveal.svelte",
    "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Token name": {
+  "files": [
+   "lib/workspaces/ScimTokens.svelte"
   ]
  },
  "Tokens": {
@@ -9921,6 +9969,11 @@
    "lib/workspaces/Members.svelte"
   ]
  },
+ "last used {date}": {
+  "files": [
+   "lib/workspaces/ScimTokens.svelte"
+  ]
+ },
  "last used {when}": {
   "files": [
    "lib/Agents.svelte"
@@ -9931,9 +9984,19 @@
    "lib/database/PropertyForm.svelte"
   ]
  },
+ "made {date}": {
+  "files": [
+   "lib/workspaces/ScimTokens.svelte"
+  ]
+ },
  "name@example.com": {
   "files": [
    "lib/database/CellEditor.svelte"
+  ]
+ },
+ "never used": {
+  "files": [
+   "lib/workspaces/ScimTokens.svelte"
   ]
  },
  "next read {date}": {
@@ -10363,6 +10426,12 @@
    "editor/attachments.ts"
   ]
  },
+ "{n} accounts": {
+  "files": [
+   "lib/workspaces/ScimTokens.svelte"
+  ],
+  "one": "{n} account"
+ },
  "{n} agents are connected through your server: {names}.": {
   "files": [
    "lib/security/Conversion.svelte"
@@ -10474,6 +10543,12 @@
    "lib/Settings.svelte"
   ],
   "one": "{n} file written"
+ },
+ "{n} groups": {
+  "files": [
+   "lib/workspaces/ScimTokens.svelte"
+  ],
+  "one": "{n} group"
  },
  "{n} h": {
   "files": [

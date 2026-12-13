@@ -2207,7 +2207,6 @@
  "Look up": "पाहा",
  "Members who are here only through this group leave the workspace.": "फक्त या गटामुळे इथे असलेले सदस्य वर्कस्पेस सोडतील.",
  "More groups match: search to narrow them down.": "आणखी गट जुळतात: कमी करण्यासाठी शोधा.",
- "No groups yet: they appear as people sign in.": "अजून गट नाहीत: लोक साइन इन करतील तसे दिसतील.",
  "Open to (email)": "कोणासाठी उघडायचे (ईमेल)",
  "Open {group} to (email)": "{group} कोणासाठी उघडायचे (ईमेल)",
  "Read again now": "आता पुन्हा वाचा",
@@ -2246,5 +2245,26 @@
   "one": "{n} व्यक्ती",
   "other": "{n} लोक"
  },
- "Open to someone…": "कोणासाठी तरी उघडा…"
+ "Open to someone…": "कोणासाठी तरी उघडा…",
+ "Accounts and groups are pushed by SCIM: changes apply within seconds.": "खाती आणि ग्रुप SCIM ने पाठवले जातात: बदल काही सेकंदांत लागू होतात.",
+ "Give both to {provider}'s SCIM client (its tenant URL and secret token).": "दोन्ही {provider} च्या SCIM क्लायंटला द्या (त्याचा टेनंट URL आणि गुप्त टोकन).",
+ "Make token": "टोकन बनवा",
+ "New SCIM token…": "नवीन SCIM टोकन…",
+ "No groups yet: they appear as people sign in, or as a provider pushes them.": "अजून ग्रुप नाहीत: लोक साइन इन करतात किंवा प्रोव्हायडर पाठवतो तेव्हा दिसतील.",
+ "No token yet: make one for {provider}'s SCIM client.": "अजून टोकन नाही: {provider} च्या SCIM क्लायंटसाठी एक बनवा.",
+ "Provisioning (SCIM)": "प्रोव्हिजनिंग (SCIM)",
+ "SCIM address": "SCIM पत्ता",
+ "SCIM token made": "SCIM टोकन बनले",
+ "Token name": "टोकनचे नाव",
+ "last used {date}": "शेवटचा वापर {date}",
+ "made {date}": "बनवले {date}",
+ "never used": "कधीही वापरले नाही",
+ "{n} accounts": {
+  "one": "{n} खाते",
+  "other": "{n} खाती"
+ },
+ "{n} groups": {
+  "one": "{n} ग्रुप",
+  "other": "{n} ग्रुप"
+ }
 }

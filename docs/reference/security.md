@@ -11,6 +11,10 @@ see [SECURITY.md](https://github.com/drusitehq/drusite/blob/main/SECURITY.md).
   browser's private file system, with its key wrapped by the browser.
 - A device signs in with tokens **bound to a key that never leaves it** (DPoP), so a stolen token
   is useless elsewhere. Access tokens last minutes; devices unused for a month are signed out.
+- A sign-in provider's **SCIM tokens** are kept only as hashes, made and revoked by the server's
+  admins, and good only for that provider's `/scim/v2/<provider>`. A **back-channel logout** is
+  taken only when the provider's key signed it, for Drusite's client, at most 10 minutes ago, and
+  never twice.
 - Signing out, or being signed out from another device, deletes the device's copy.
 
 ## In transit

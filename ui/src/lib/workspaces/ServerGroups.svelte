@@ -10,6 +10,7 @@
   import { formatDateTime } from "../../core/time";
   import { plural, t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
+  import ScimTokens from "./ScimTokens.svelte";
 
   let { client }: { client: CoreClient } = $props();
 
@@ -19,6 +20,7 @@
     refreshes: boolean;
     minutes: number;
     adminGroups: string[];
+    scim: boolean;
   }
   interface Person {
     user: string;
@@ -33,6 +35,8 @@
   interface Group {
     provider: string;
     group: string;
+    /** Its name (a SCIM group's `group` is its ID). */
+    label: string;
     people: number;
     openedTo: Person[];
     mappedIn: Place[];
@@ -174,11 +178,14 @@
         <div class="set-row-text">
           <span class="set-label">{p.name}</span>
           <span class="set-desc">
-            {p.refreshes
-              ? plural(p.minutes, "Groups are read at sign-in and again every minute.", "Groups are read at sign-in and again every {n} minutes.")
-              : t("Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.")}
+            {p.scim
+              ? t("Accounts and groups are pushed by SCIM: changes apply within seconds.")
+              : p.refreshes
+                ? plural(p.minutes, "Groups are read at sign-in and again every minute.", "Groups are read at sign-in and again every {n} minutes.")
+                : t("Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.")}
             {#if p.adminGroups.length > 0}· {t("Admins: {groups}", { groups: p.adminGroups.join(", ") })}{/if}
           </span>
+          {#if p.scim}<ScimTokens {client} provider={p.id} name={p.name} />{/if}
         </div>
       </div>
     {/each}
@@ -193,7 +200,7 @@
     {#each view.groups as g (key(g))}
       <div class="set-row">
         <div class="set-row-text">
-          <span class="set-label">{g.group}</span>
+          <span class="set-label">{g.label}</span>
           <span class="set-desc">
             {providerName(g.provider)} · {plural(g.people, "{n} person", "{n} people")}{#if g.mappedIn.length > 0}{" · "}{t("in {workspaces}", { workspaces: places(g.mappedIn) })}{/if}
           </span>
@@ -202,7 +209,7 @@
               {#each g.openedTo as p (p.user)}
                 <span class="group-chip">
                   {p.email}
-                  <button class="icon-btn small" aria-label={t("Close {group} to {email}", { group: g.group, email: p.email })} onclick={() => close(g, p)}>
+                  <button class="icon-btn small" aria-label={t("Close {group} to {email}", { group: g.label, email: p.email })} onclick={() => close(g, p)}>
                     <Icon name="x" size={12} />
                   </button>
                 </span>
@@ -212,7 +219,7 @@
           <form class="group-add" onsubmit={(e) => open(g, e)}>
             {#if opening === key(g)}
               <!-- svelte-ignore a11y_autofocus -->
-              <input class="input" type="email" autocapitalize="off" spellcheck="false" autofocus placeholder={t("Open to (email)")} aria-label={t("Open {group} to (email)", { group: g.group })} bind:value={openTo[key(g)]} />
+              <input class="input" type="email" autocapitalize="off" spellcheck="false" autofocus placeholder={t("Open to (email)")} aria-label={t("Open {group} to (email)", { group: g.label })} bind:value={openTo[key(g)]} />
               <button class="btn small" type="submit">{t("Open")}</button>
               <button class="btn small ghost" type="button" onclick={() => (opening = null)}>{t("Cancel")}</button>
             {:else}
@@ -232,7 +239,7 @@
         </div>
       </div>
     {:else}
-      <p class="set-desc">{t("No groups yet: they appear as people sign in.")}</p>
+      <p class="set-desc">{t("No groups yet: they appear as people sign in, or as a provider pushes them.")}</p>
     {/each}
     {#if view.more}<p class="set-desc">{t("More groups match: search to narrow them down.")}</p>{/if}
   </div>

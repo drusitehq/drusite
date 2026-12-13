@@ -2207,7 +2207,6 @@
  "Look up": "ਦੇਖੋ",
  "Members who are here only through this group leave the workspace.": "ਜੋ ਮੈਂਬਰ ਸਿਰਫ਼ ਇਸ ਗਰੁੱਪ ਕਰਕੇ ਇੱਥੇ ਹਨ, ਉਹ ਵਰਕਸਪੇਸ ਛੱਡ ਦੇਣਗੇ।",
  "More groups match: search to narrow them down.": "ਹੋਰ ਗਰੁੱਪ ਮੇਲ ਖਾਂਦੇ ਹਨ: ਘਟਾਉਣ ਲਈ ਖੋਜੋ।",
- "No groups yet: they appear as people sign in.": "ਅਜੇ ਕੋਈ ਗਰੁੱਪ ਨਹੀਂ: ਲੋਕਾਂ ਦੇ ਸਾਈਨ ਇਨ ਕਰਨ 'ਤੇ ਦਿਖਣਗੇ।",
  "Open to (email)": "ਕਿਸ ਲਈ ਖੋਲ੍ਹਣਾ ਹੈ (ਈਮੇਲ)",
  "Open {group} to (email)": "{group} ਕਿਸ ਲਈ ਖੋਲ੍ਹਣਾ ਹੈ (ਈਮੇਲ)",
  "Read again now": "ਹੁਣੇ ਮੁੜ ਪੜ੍ਹੋ",
@@ -2246,5 +2245,26 @@
   "one": "{n} ਵਿਅਕਤੀ",
   "other": "{n} ਲੋਕ"
  },
- "Open to someone…": "ਕਿਸੇ ਲਈ ਖੋਲ੍ਹੋ…"
+ "Open to someone…": "ਕਿਸੇ ਲਈ ਖੋਲ੍ਹੋ…",
+ "Accounts and groups are pushed by SCIM: changes apply within seconds.": "ਖਾਤੇ ਅਤੇ ਗਰੁੱਪ SCIM ਨਾਲ ਭੇਜੇ ਜਾਂਦੇ ਹਨ: ਬਦਲਾਅ ਕੁਝ ਸਕਿੰਟਾਂ ਵਿੱਚ ਲਾਗੂ ਹੁੰਦੇ ਹਨ।",
+ "Give both to {provider}'s SCIM client (its tenant URL and secret token).": "ਦੋਵੇਂ {provider} ਦੇ SCIM ਕਲਾਇੰਟ ਨੂੰ ਦਿਓ (ਉਸਦਾ ਟੈਨੈਂਟ URL ਅਤੇ ਗੁਪਤ ਟੋਕਨ)।",
+ "Make token": "ਟੋਕਨ ਬਣਾਓ",
+ "New SCIM token…": "ਨਵਾਂ SCIM ਟੋਕਨ…",
+ "No groups yet: they appear as people sign in, or as a provider pushes them.": "ਅਜੇ ਕੋਈ ਗਰੁੱਪ ਨਹੀਂ: ਲੋਕ ਸਾਈਨ ਇਨ ਕਰਨ ਜਾਂ ਕੋਈ ਪ੍ਰੋਵਾਈਡਰ ਭੇਜੇ ਤਾਂ ਦਿਸਣਗੇ।",
+ "No token yet: make one for {provider}'s SCIM client.": "ਅਜੇ ਕੋਈ ਟੋਕਨ ਨਹੀਂ: {provider} ਦੇ SCIM ਕਲਾਇੰਟ ਲਈ ਇੱਕ ਬਣਾਓ।",
+ "Provisioning (SCIM)": "ਪ੍ਰੋਵਿਜ਼ਨਿੰਗ (SCIM)",
+ "SCIM address": "SCIM ਪਤਾ",
+ "SCIM token made": "SCIM ਟੋਕਨ ਬਣਿਆ",
+ "Token name": "ਟੋਕਨ ਦਾ ਨਾਮ",
+ "last used {date}": "ਆਖਰੀ ਵਰਤੋਂ {date}",
+ "made {date}": "ਬਣਿਆ {date}",
+ "never used": "ਕਦੇ ਨਹੀਂ ਵਰਤਿਆ",
+ "{n} accounts": {
+  "one": "{n} ਖਾਤਾ",
+  "other": "{n} ਖਾਤੇ"
+ },
+ "{n} groups": {
+  "one": "{n} ਗਰੁੱਪ",
+  "other": "{n} ਗਰੁੱਪ"
+ }
 }

@@ -30,7 +30,7 @@ docker compose logs --tail 100 drusite   # or: kubectl logs deploy/drusite
 | `[search.embeddings] provider Anthropic doesn't make embeddings` | Use another provider for embeddings. |
 | `[web] dir … has no web app in it` | Point `dir` at a built `ui/dist-web`, or leave it to the image. |
 | `[publish] tls_cert is for the public listener; set listen too` | TLS is served only on `[publish] listen`. |
-| `[auth.oidc.…] allowed_groups needs groups_claim` / `admin_groups needs groups_claim` | Groups can't be checked without the claim that lists them: set `groups_claim`. [Roles from groups](groups.md#the-groups-claim). |
+| `[auth.oidc.…] allowed_groups needs groups_claim` / `admin_groups needs groups_claim or scim` | Groups can't be checked without the claim that lists them: set `groups_claim` (or, for `admin_groups`, `scim = true`). [Roles from groups](groups.md#the-groups-claim). |
 
 ### Database
 

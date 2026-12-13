@@ -38,6 +38,7 @@ Settings belong to one of four places, and that decides who changes them and whe
 | Invite link, whether editors can invite, whether pages can be shared with guests | The workspace | Settings → Members |
 | [Groups](workspaces.md#roles-from-groups) at the sign-in provider that give roles | The workspace | Settings → Members → Groups |
 | Which groups each owner may use, and each account's groups (the server's admins) | The server | [Settings → Groups](../self-hosting/groups.md) |
+| A provider's SCIM tokens (the server's admins) | The server | [Settings → Groups → Provisioning (SCIM)](../self-hosting/scim.md) |
 | AI providers offered to everyone, sign-in methods, who can make accounts, encryption features | The server | [Its config](../reference/config.md) |
 
 Your AI providers are never shared with the other people in a workspace, and their keys never

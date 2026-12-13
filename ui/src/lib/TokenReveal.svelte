@@ -17,14 +17,19 @@
     token,
     url,
     summary,
+    urlLabel = t("Server address"),
+    mcp = true,
     onclose,
   }: {
     title?: string;
     token: string;
-    /** The MCP endpoint: `<server>/mcp`, or this computer's. */
+    /** The MCP endpoint: `<server>/mcp`, or this computer's (or, for a SCIM token, its address). */
     url: string;
     /** "Name · workspace · access · expiry", or null. */
     summary: string | null;
+    urlLabel?: string;
+    /** Show the MCP client configuration (an agent's token); off for a SCIM token. */
+    mcp?: boolean;
     onclose: () => void;
   } = $props();
 
@@ -110,7 +115,7 @@
     </div>
 
     <div class="reveal-field">
-      <span class="reveal-label" id="reveal-url">{t("Server address")}</span>
+      <span class="reveal-label" id="reveal-url">{urlLabel}</span>
       <div class="reveal-value">
         <code aria-labelledby="reveal-url" data-testid="url-value">{url}</code>
         <button class="btn small" onclick={() => copy("url", url)} data-testid="copy-url">
@@ -119,6 +124,7 @@
       </div>
     </div>
 
+    {#if mcp}
     <div class="reveal-field">
       <span class="reveal-label" id="reveal-config">{t("MCP configuration")}</span>
       <div class="reveal-tabs" role="tablist" aria-labelledby="reveal-config">
@@ -146,6 +152,7 @@
         </div>
       </div>
     </div>
+    {/if}
     <p class="sr-only" aria-live="polite">{copied ? t("Copied to the clipboard") : ""}</p>
     {#if failed}<p class="field-error" role="alert">{t("The clipboard isn't available here. Select the text and copy it instead.")}</p>{/if}
   </div>

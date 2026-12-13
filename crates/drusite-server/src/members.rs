@@ -275,8 +275,10 @@ async fn list_members(
             Vec::new()
         };
     let sources: Vec<(Uuid, String, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT s.user_id, s.role, m.provider, m.group_name FROM member_sources s
+        "SELECT s.user_id, s.role, m.provider, coalesce(g.display_name, m.group_name)
+         FROM member_sources s
          LEFT JOIN group_mappings m ON m.id = s.mapping_id
+         LEFT JOIN scim_groups g ON g.provider = m.provider AND g.id::text = m.group_name
          WHERE s.workspace_id = $1",
     )
     .bind(ws)

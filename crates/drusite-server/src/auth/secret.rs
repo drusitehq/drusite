@@ -19,6 +19,8 @@ pub(super) enum Kind {
     MagicLink,
     /// The web app's session cookie.
     Web,
+    /// A sign-in provider's SCIM client.
+    Scim,
 }
 
 impl Kind {
@@ -30,6 +32,7 @@ impl Kind {
             Self::Access => "dra_",
             Self::MagicLink => "drm_",
             Self::Web => "drw_",
+            Self::Scim => "drsc_",
         }
     }
 }

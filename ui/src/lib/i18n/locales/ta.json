@@ -2207,7 +2207,6 @@
  "Look up": "பார்",
  "Members who are here only through this group leave the workspace.": "இந்தக் குழுவால் மட்டுமே இங்குள்ள உறுப்பினர்கள் பணியிடத்தை விட்டு வெளியேறுவார்கள்.",
  "More groups match: search to narrow them down.": "மேலும் குழுக்கள் பொருந்துகின்றன: குறைக்கத் தேடு.",
- "No groups yet: they appear as people sign in.": "இன்னும் குழுக்கள் இல்லை: மக்கள் உள்நுழையும்போது தோன்றும்.",
  "Open to (email)": "யாருக்குத் திறக்க (மின்னஞ்சல்)",
  "Open {group} to (email)": "{group}-ஐ யாருக்குத் திறக்க (மின்னஞ்சல்)",
  "Read again now": "இப்போது மீண்டும் படி",
@@ -2246,5 +2245,26 @@
   "one": "{n} நபர்",
   "other": "{n} பேர்"
  },
- "Open to someone…": "ஒருவருக்குத் திற…"
+ "Open to someone…": "ஒருவருக்குத் திற…",
+ "Accounts and groups are pushed by SCIM: changes apply within seconds.": "கணக்குகளும் குழுக்களும் SCIM மூலம் அனுப்பப்படுகின்றன: மாற்றங்கள் சில விநாடிகளில் பொருந்தும்.",
+ "Give both to {provider}'s SCIM client (its tenant URL and secret token).": "இரண்டையும் {provider}-இன் SCIM கிளையண்டுக்குக் கொடுங்கள் (அதன் டெனன்ட் URL, ரகசிய டோக்கன்).",
+ "Make token": "டோக்கனை உருவாக்கு",
+ "New SCIM token…": "புதிய SCIM டோக்கன்…",
+ "No groups yet: they appear as people sign in, or as a provider pushes them.": "இன்னும் குழுக்கள் இல்லை: மக்கள் உள்நுழையும்போது அல்லது வழங்குநர் அனுப்பும்போது தோன்றும்.",
+ "No token yet: make one for {provider}'s SCIM client.": "இன்னும் டோக்கன் இல்லை: {provider}-இன் SCIM கிளையண்டுக்காக ஒன்றை உருவாக்குங்கள்.",
+ "Provisioning (SCIM)": "வழங்கல் (SCIM)",
+ "SCIM address": "SCIM முகவரி",
+ "SCIM token made": "SCIM டோக்கன் உருவாக்கப்பட்டது",
+ "Token name": "டோக்கன் பெயர்",
+ "last used {date}": "கடைசியாகப் பயன்படுத்தியது {date}",
+ "made {date}": "உருவாக்கியது {date}",
+ "never used": "பயன்படுத்தப்படவில்லை",
+ "{n} accounts": {
+  "one": "{n} கணக்கு",
+  "other": "{n} கணக்குகள்"
+ },
+ "{n} groups": {
+  "one": "{n} குழு",
+  "other": "{n} குழுக்கள்"
+ }
 }

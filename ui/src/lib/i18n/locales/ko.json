@@ -2137,7 +2137,6 @@
  "Look up": "조회",
  "Members who are here only through this group leave the workspace.": "이 그룹으로만 여기 있는 멤버는 워크스페이스에서 나갑니다.",
  "More groups match: search to narrow them down.": "일치하는 그룹이 더 있습니다. 검색으로 좁혀 보세요.",
- "No groups yet: they appear as people sign in.": "아직 그룹이 없습니다. 사람들이 로그인하면 나타납니다.",
  "Open to (email)": "열 대상 (이메일)",
  "Open {group} to (email)": "{group}을(를) 열 대상 (이메일)",
  "Read again now": "지금 다시 읽기",
@@ -2174,5 +2173,24 @@
  "{n} people": {
   "other": "{n}명"
  },
- "Open to someone…": "누군가에게 열기…"
+ "Open to someone…": "누군가에게 열기…",
+ "Accounts and groups are pushed by SCIM: changes apply within seconds.": "계정과 그룹은 SCIM으로 전달됩니다. 변경 사항은 몇 초 안에 적용됩니다.",
+ "Give both to {provider}'s SCIM client (its tenant URL and secret token).": "두 값을 {provider}의 SCIM 클라이언트에 입력하세요(테넌트 URL과 비밀 토큰).",
+ "Make token": "토큰 만들기",
+ "New SCIM token…": "새 SCIM 토큰…",
+ "No groups yet: they appear as people sign in, or as a provider pushes them.": "아직 그룹이 없습니다. 사람들이 로그인하거나 제공자가 보내면 나타납니다.",
+ "No token yet: make one for {provider}'s SCIM client.": "아직 토큰이 없습니다. {provider}의 SCIM 클라이언트용으로 하나 만드세요.",
+ "Provisioning (SCIM)": "프로비저닝(SCIM)",
+ "SCIM address": "SCIM 주소",
+ "SCIM token made": "SCIM 토큰을 만들었습니다",
+ "Token name": "토큰 이름",
+ "last used {date}": "마지막 사용 {date}",
+ "made {date}": "생성 {date}",
+ "never used": "사용 안 함",
+ "{n} accounts": {
+  "other": "계정 {n}개"
+ },
+ "{n} groups": {
+  "other": "그룹 {n}개"
+ }
 }
