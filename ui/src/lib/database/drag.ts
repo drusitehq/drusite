@@ -52,6 +52,10 @@ export interface Dragging {
   /** Whether where it lands among the target's cards counts (not in a sorted view): a line
    *  shows the place. */
   place?: boolean;
+  /** Let go outside every target, it lands in the one it came from: first if above its cards,
+   *  else last. For a list in a scrolling sheet, where holding it by the edge scrolls the list
+   *  out from under the pointer (a property's options on a phone). */
+  home?: boolean;
   /** A card held on a touch screen and let go where it was: its menu, rather than a drop. */
   onhold?: (node: HTMLElement) => void;
 }
@@ -91,6 +95,17 @@ export function draggable(node: HTMLElement, params: Dragging) {
     return { el: hit, before: before?.dataset.card ?? null, beforeEl: before ?? null, last: cards.at(-1) ?? null };
   }
 
+  /** Where it lands: the target under the pointer, or (with `home`) the end of the one it came
+   *  from that's nearest the pointer. */
+  function landing(x: number, y: number): ReturnType<typeof targetAt> {
+    const t = targetAt(x, y);
+    if (t || !p.home || !home) return t;
+    const cards = [...home.querySelectorAll<HTMLElement>("[data-card]")].filter((c) => c !== dragged());
+    const first = cards[0];
+    const above = !!first && y < first.getBoundingClientRect().top;
+    return { el: home, before: above ? first.dataset.card! : null, beforeEl: above ? first : null, last: cards.at(-1) ?? null };
+  }
+
   function unmark() {
     marked?.classList.remove("drop-before", "drop-after");
     marked = null;
@@ -98,10 +113,12 @@ export function draggable(node: HTMLElement, params: Dragging) {
 
   /** Where the card was taken from. */
   let source: string | null = null;
+  let home: HTMLElement | null = null;
 
   function begin(x: number, y: number) {
     const r = node.getBoundingClientRect();
-    source = dragged().closest<HTMLElement>("[data-drop]")?.dataset.drop ?? null;
+    home = dragged().closest<HTMLElement>("[data-drop]");
+    source = home?.dataset.drop ?? null;
     if (p.source) {
       ghost = document.createElement("div");
       ghost.className = "card drag-label";
@@ -129,7 +146,7 @@ export function draggable(node: HTMLElement, params: Dragging) {
   }
 
   function hover(x: number, y: number) {
-    const t = targetAt(x, y);
+    const t = landing(x, y);
     if (over !== t?.el) {
       over?.classList.remove("drop-over");
       over = t?.el ?? null;
@@ -229,7 +246,7 @@ export function draggable(node: HTMLElement, params: Dragging) {
       return;
     }
     // Where it landed, before the board snaps back to a column and moves under the pointer.
-    const t = e.type === "pointercancel" ? null : targetAt(e.clientX, e.clientY);
+    const t = e.type === "pointercancel" ? null : landing(e.clientX, e.clientY);
     unsnap();
     document.querySelectorAll(".dragging").forEach((el) => el.classList.remove("dragging"));
     start = null;

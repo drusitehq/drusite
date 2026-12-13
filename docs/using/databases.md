@@ -69,9 +69,8 @@ named by ID, never by name, so renaming one keeps every value.
   the name: a list grouped into Basic, Advanced and Automatic, which you can type into to filter.
   What the type needs (its options and their colours, a number's format, a relation's database, a
   formula) is set below that; Delete property is at the foot of an existing one's form. Options
-  are put in order by dragging the handle at their left, or with **↑** and **↓** on it, and a
-  board's columns follow that order. A status's options stay with their group (To-do, In
-  progress, Complete): one moved to another group goes to the end of it.
+  are put in any order by dragging the handle at their left, or with **↑** and **↓** on it, and a
+  board's columns follow that order.
 - **Editing a value**: click its cell. Text, a number, a link, an email address or a phone number
   is edited over the cell, in a field at least as wide as the cell that grows to show everything
   typed (on a phone, in a sheet from the bottom). **Enter** saves, and so do **Escape**, **Tab**
