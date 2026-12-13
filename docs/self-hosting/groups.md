@@ -133,6 +133,13 @@ workspace** removes every mapping of it and closes it to everyone.
 
 ## Encrypted workspaces
 
-Groups can't give roles in an [end-to-end encrypted](e2ee.md) workspace yet: a provider that could
-add members on its own could have the workspace's key wrapped to anyone. Mappings are refused there,
-and a workspace with mappings can't be converted to encrypted until they're removed.
+In an [end-to-end encrypted](e2ee.md) workspace, a group adds nobody by itself: a provider that
+could add members on its own could have the workspace's key wrapped to anyone. Someone a mapping
+would add **waits for an owner's approval**, outside the workspace, under **Settings → Members →
+Groups → Waiting for approval**. An owner approves them one by one, or **Approve N from**
+*group* for everyone a group would add (up to 1,000 at a time), and members' devices then give
+them the key, all in one pass. A group that would raise a member's role (to owner, say) waits the
+same way. **Removals stay automatic**: leaving the group takes them out at once, and the key is
+replaced. A workspace with mappings converts to encrypted like any other (its members stay), and
+converted back to standard, whoever was waiting joins. The design is in
+[the encryption design, §6.11](../security/e2ee.md#611-groups-at-a-sign-in-provider).

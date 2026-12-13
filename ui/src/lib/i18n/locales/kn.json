@@ -2200,7 +2200,6 @@
  },
  "Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.": "ಗುಂಪುಗಳನ್ನು ಸೈನ್-ಇನ್ ವೇಳೆ ಮಾತ್ರ ಓದಲಾಗುತ್ತದೆ: ನಿಯಮಿತವಾಗಿ ಮತ್ತೆ ಓದಲು ಪೂರೈಕೆದಾರರ scopes ಗೆ offline_access ಸೇರಿಸಿ.",
  "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": "ಸೈನ್-ಇನ್ ಪೂರೈಕೆದಾರರ ಗುಂಪುಗಳು: ಅವನ್ನು ವರ್ಕ್‌ಸ್ಪೇಸ್‌ಗಳಿಗೆ ಯಾರು ಸೇರಿಸಬಹುದು, ಮತ್ತು ಪ್ರತಿ ಖಾತೆಯ ಗುಂಪುಗಳು.",
- "Groups can't give roles in an end-to-end encrypted workspace yet.": "ಎಂಡ್-ಟು-ಎಂಡ್ ಎನ್‌ಕ್ರಿಪ್ಟ್ ಮಾಡಿದ ವರ್ಕ್‌ಸ್ಪೇಸ್‌ನಲ್ಲಿ ಗುಂಪುಗಳು ಇನ್ನೂ ಪಾತ್ರಗಳನ್ನು ನೀಡಲಾರವು.",
  "Groups haven't changed anyone's role here yet.": "ಗುಂಪುಗಳು ಇಲ್ಲಿ ಇನ್ನೂ ಯಾರ ಪಾತ್ರವನ್ನೂ ಬದಲಿಸಿಲ್ಲ.",
  "Keep if they leave their groups": "ಗುಂಪುಗಳನ್ನು ಬಿಟ್ಟರೂ ಇರಿಸಿ",
  "Keep {name} if they leave their groups": "{name} ಗುಂಪುಗಳನ್ನು ಬಿಟ್ಟರೂ ಇರಿಸಿ",
@@ -2268,5 +2267,19 @@
  "{n} groups": {
   "one": "{n} ಗುಂಪು",
   "other": "{n} ಗುಂಪುಗಳು"
- }
+ },
+ "Approve": "ಅನುಮೋದಿಸಿ",
+ "Approve {n} from {group}": {
+  "one": "{group} ನಿಂದ {n} ಅನ್ನು ಅನುಮೋದಿಸಿ",
+  "other": "{group} ನಿಂದ {n} ಜನರನ್ನು ಅನುಮೋದಿಸಿ"
+ },
+ "Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.": "ಅವರ ಗುಂಪುಗಳು ಅವರನ್ನು ಸೇರಿಸುತ್ತವೆ. ನೀವು ಅನುಮೋದಿಸಿದ ನಂತರವೇ ಸದಸ್ಯರ ಸಾಧನಗಳು ಅವರಿಗೆ ಈ ವರ್ಕ್‌ಸ್ಪೇಸ್‌ನ ಕೀಗಳನ್ನು ನೀಡಬಹುದು.",
+ "Waiting for approval": "ಅನುಮೋದನೆಗಾಗಿ ಕಾಯುತ್ತಿದೆ",
+ "{name} is waiting for approval through {group}": "{name} {group} ಮೂಲಕ ಅನುಮೋದನೆಗಾಗಿ ಕಾಯುತ್ತಿದ್ದಾರೆ",
+ "{name} joined as {role} through {group}, approved by {by}": "{name} {group} ಮೂಲಕ {role} ಆಗಿ ಸೇರಿದರು, {by} ಅನುಮೋದಿಸಿದರು",
+ "{n} waiting": {
+  "one": "{n} ಕಾಯುತ್ತಿದ್ದಾರೆ",
+  "other": "{n} ಕಾಯುತ್ತಿದ್ದಾರೆ"
+ },
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "ಈ ವರ್ಕ್‌ಸ್ಪೇಸ್ ಎಂಡ್-ಟು-ಎಂಡ್ ಎನ್‌ಕ್ರಿಪ್ಟ್ ಆಗಿದೆ: ಗುಂಪು ಸೇರಿಸುವವರು ಸೇರುವ ಮೊದಲು ಮಾಲೀಕರ ಅನುಮೋದನೆಗಾಗಿ ಕಾಯುತ್ತಾರೆ. ತೆಗೆದುಹಾಕುವಿಕೆ ಈಗಲೂ ತಕ್ಷಣ ಆಗುತ್ತದೆ, ಮತ್ತು ಕೀಗಳನ್ನು ಬದಲಾಯಿಸುತ್ತದೆ."
 }

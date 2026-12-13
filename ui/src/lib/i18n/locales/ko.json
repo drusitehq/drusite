@@ -2130,7 +2130,6 @@
  },
  "Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.": "그룹은 로그인할 때만 읽습니다. 정기적으로 다시 읽으려면 공급자의 범위에 offline_access를 추가하세요.",
  "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": "로그인 공급자의 그룹: 워크스페이스에 추가할 수 있는 사람과 각 계정의 그룹.",
- "Groups can't give roles in an end-to-end encrypted workspace yet.": "종단 간 암호화된 워크스페이스에서는 아직 그룹으로 역할을 줄 수 없습니다.",
  "Groups haven't changed anyone's role here yet.": "여기서는 아직 그룹이 누구의 역할도 바꾸지 않았습니다.",
  "Keep if they leave their groups": "그룹을 떠나도 유지",
  "Keep {name} if they leave their groups": "{name} 님이 그룹을 떠나도 유지",
@@ -2194,5 +2193,17 @@
  },
  "{n} groups": {
   "other": "그룹 {n}개"
- }
+ },
+ "Approve": "승인",
+ "Approve {n} from {group}": {
+  "other": "{group}의 {n}명 승인"
+ },
+ "Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.": "그룹에 의해 추가될 사람들입니다. 승인해야만 멤버의 기기가 이 워크스페이스의 키를 줄 수 있습니다.",
+ "Waiting for approval": "승인 대기 중",
+ "{name} is waiting for approval through {group}": "{name}님이 {group}을(를) 통해 승인을 기다리는 중",
+ "{name} joined as {role} through {group}, approved by {by}": "{name}님이 {group}을(를) 통해 {role}(으)로 참여함, {by}님이 승인",
+ "{n} waiting": {
+  "other": "{n}명 대기 중"
+ },
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "이 워크스페이스는 종단 간 암호화되어 있습니다. 그룹이 추가하는 사람은 참여하기 전에 소유자의 승인을 기다립니다. 제거는 즉시 적용되며 키도 교체됩니다."
 }

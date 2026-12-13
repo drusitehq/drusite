@@ -703,6 +703,11 @@
    "lib/workspaces/Groups.svelte"
   ]
  },
+ "Approve": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ]
+ },
  "Approve from another device": {
   "files": [
    "lib/security/Security.svelte"
@@ -727,6 +732,12 @@
   "files": [
    "lib/security/Security.svelte"
   ]
+ },
+ "Approve {n} from {group}": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ],
+  "one": "Approve {n} from {group}"
  },
  "Approved on {device}. This device has your keys now.": {
   "files": [
@@ -3229,11 +3240,6 @@
  "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": {
   "files": [
    "lib/Settings.svelte"
-  ]
- },
- "Groups can't give roles in an end-to-end encrypted workspace yet.": {
-  "files": [
-   "lib/workspaces/Groups.svelte"
   ]
  },
  "Groups haven't changed anyone's role here yet.": {
@@ -8114,6 +8120,11 @@
    "lib/workspaces/Members.svelte"
   ]
  },
+ "Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ]
+ },
  "Their keys were replaced without being signed by their old ones.": {
   "files": [
    "lib/security/SafetyCodes.svelte"
@@ -8309,6 +8320,11 @@
  "This workspace is end-to-end encrypted, so Ask and search by meaning use the models on this device.": {
   "files": [
    "lib/security/ServerAi.svelte"
+  ]
+ },
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
   ]
  },
  "This workspace's name, and the workspaces on this device.": {
@@ -9086,6 +9102,11 @@
  "Waiting for another device to approve this one. Open Drusite on a device that has your keys.": {
   "files": [
    "lib/security/Asking.svelte"
+  ]
+ },
+ "Waiting for approval": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
   ]
  },
  "Waiting for it to show its code…": {
@@ -10143,6 +10164,7 @@
  },
  "through {groups}": {
   "files": [
+   "lib/workspaces/Groups.svelte",
    "lib/workspaces/Members.svelte"
   ]
  },
@@ -10378,7 +10400,17 @@
    "lib/database/Database.svelte"
   ]
  },
+ "{name} is waiting for approval through {group}": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ]
+ },
  "{name} joined as {role} through {group}": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ]
+ },
+ "{name} joined as {role} through {group}, approved by {by}": {
   "files": [
    "lib/workspaces/Groups.svelte"
   ]
@@ -10726,6 +10758,12 @@
    "lib/updates/ViewsChart.svelte"
   ],
   "one": "{n} view"
+ },
+ "{n} waiting": {
+  "files": [
+   "lib/workspaces/Groups.svelte"
+  ],
+  "one": "{n} waiting"
  },
  "{n} years ago": {
   "files": [

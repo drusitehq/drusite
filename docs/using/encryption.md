@@ -80,8 +80,10 @@ have the workspace again, history included.
 ## Sharing
 
 Inviting people works as in a standard workspace. A person's keys come from a member's device
-that's online, usually within seconds of them joining. [Roles from groups](workspaces.md#roles-from-groups)
-at your sign-in provider don't work in an encrypted workspace yet.
+that's online, usually within seconds of them joining. With [roles from
+groups](workspaces.md#roles-from-groups), someone a group would add waits until an owner approves
+them (Settings → Members → Groups → **Waiting for approval**); only then does a device give them
+the key. Someone who leaves the group is out at once, and the key is replaced.
 
 Members and the Share panel show each person's **safety code**. If you need to be sure nobody,
 your server included, is listening in, compare codes with the person in person or on a call,

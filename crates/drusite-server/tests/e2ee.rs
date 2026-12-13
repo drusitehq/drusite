@@ -4319,3 +4319,278 @@ async fn a_request_stays_listed_on_every_approving_device_until_it_ends() {
     approve(&tablet, &phone).await;
     assert_eq!(phone.sync().await.0, E2eeStatus::Ready { version: 1 });
 }
+
+/// Group mappings in an encrypted workspace (DRU-15): a group pushed by SCIM adds nobody by
+/// itself. The people it would add wait, get no key, and the server refuses a wrap to one of
+/// them; an owner approves them all at once, and a member's device wraps the key to everyone in
+/// one pass; someone taken out of the group loses access, and the key is replaced.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_group_adds_nobody_to_an_encrypted_workspace_until_an_owner_approves() {
+    use base64::Engine as _;
+    let Some(server) = common::serve(&[
+        ("DRUSITE__AUTH__PASSWORD__ENABLED", "true"),
+        ("DRUSITE__AUTH__OIDC__IDP__DISPLAY_NAME", "Test IdP"),
+        ("DRUSITE__AUTH__OIDC__IDP__ISSUER", "http://127.0.0.1:9/"),
+        ("DRUSITE__AUTH__OIDC__IDP__CLIENT_ID", "drusite"),
+        ("DRUSITE__AUTH__OIDC__IDP__SCIM", "true"),
+    ])
+    .await
+    else {
+        return;
+    };
+    let state = &server.state;
+    let pool = server.db.admin.pool().clone();
+
+    // The provider's SCIM token (as an admin would make it under Settings → Groups).
+    let token = format!(
+        "drsc_{}",
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([7u8; 32])
+    );
+    sqlx::query(
+        "INSERT INTO scim_tokens (id, provider, token_hash) VALUES (gen_random_uuid(), 'idp', $1)",
+    )
+    .bind(&blake3::hash(token.as_bytes()).as_bytes()[..])
+    .execute(&pool)
+    .await
+    .unwrap();
+    let http = reqwest::Client::new();
+    let scim = |method: &str, path: &str, body: Value| {
+        let r = http
+            .request(
+                method.parse().unwrap(),
+                server.url.join(&format!("scim/v2/idp/{path}")).unwrap(),
+            )
+            .bearer_auth(&token)
+            .json(&body);
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status().as_u16();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+
+    // Sam owns an encrypted workspace. Alex, Bea and 100 others are pushed, all in "eng".
+    let sam = account(state, "sam@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Team".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let page = mac.create_page("Plans");
+    mac.type_text(page, "launch on friday");
+    mac.connect(None);
+    eventually_db("the workspace on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
+                .bind(page.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    })
+    .await;
+    let mut members = Vec::new();
+    for name in ["alex", "bea"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain((0..100).map(|n| format!("p{n}")))
+    {
+        let (status, made) = scim(
+            "POST",
+            "Users",
+            json!({ "userName": format!("{name}@example.com"),
+                    "emails": [{ "value": format!("{name}@example.com"), "primary": true }] }),
+        )
+        .await;
+        assert_eq!(status, 201, "{made}");
+        members.push(json!({ "value": made["id"] }));
+    }
+    let alex_scim = members[0]["value"].as_str().unwrap().to_owned();
+    let (status, eng) = scim(
+        "POST",
+        "Groups",
+        json!({ "displayName": "eng", "members": members }),
+    )
+    .await;
+    assert_eq!(status, 201);
+    let user = |email: &str| {
+        let pool = pool.clone();
+        let email = email.to_owned();
+        async move {
+            UserId::from_uuid(
+                sqlx::query_scalar::<_, uuid::Uuid>("SELECT id FROM users WHERE email = $1")
+                    .bind(email)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap(),
+            )
+        }
+    };
+    let alex = user("alex@example.com").await;
+    let bea = user("bea@example.com").await;
+    let mut laptop = Device::new(&server, alex, "Laptop").await;
+    set_up(&laptop).await;
+    let tablet = Device::new(&server, bea, "Tablet").await;
+    set_up(&tablet).await;
+
+    // Sam may map "eng" (an admin opened it to him), and does, as editors.
+    sqlx::query(
+        "INSERT INTO idp_group_grants (provider, group_name, user_id) VALUES ('idp', $1, $2)",
+    )
+    .bind(eng["id"].as_str().unwrap())
+    .bind(sam.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (status, made) = mac
+        .api(
+            "POST",
+            &format!("api/v1/workspaces/{ws}/group-mappings"),
+            Some(json!({ "provider": "idp", "group": "eng", "role": "editor" })),
+        )
+        .await;
+    assert_eq!(status, 200, "{made}");
+    // Applied in the background (another task may hold the mapping's lease meanwhile).
+    eventually_db("the mapping applied", || {
+        let pool = pool.clone();
+        async move {
+            drusite_server::groups::run_mappings(state).await.unwrap();
+            sqlx::query_scalar::<_, bool>(
+                "SELECT applied_version = version FROM group_mappings WHERE workspace_id = $1",
+            )
+            .bind(ws.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    })
+    .await;
+
+    // Nobody is in: 102 wait, none has a key, and the server refuses a wrap to one of them.
+    let count = |sql: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(sql)
+                .bind(ws.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(
+        count("SELECT count(*) FROM members_waiting WHERE workspace_id = $1").await,
+        102
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM workspace_members WHERE workspace_id = $1").await,
+        1
+    );
+    let grant: uuid::Uuid =
+        sqlx::query_scalar("SELECT id FROM oauth_grants WHERE user_id = $1 LIMIT 1")
+            .bind(sam.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let forged = drusite_proto::ShareKeys {
+        workspace: ws.as_uuid().as_bytes().to_vec(),
+        keys: vec![drusite_proto::ContainerKey {
+            container: ws.as_uuid().as_bytes().to_vec(),
+            epoch: 1,
+            account_version: 1,
+            wrapped: vec![0; 2 + drusite_e2ee::wrap::ENCAPPED_LEN + 32 + 16],
+            chain: Vec::new(),
+            user: alex.as_uuid().as_bytes().to_vec(),
+        }],
+        token_keys: Vec::new(),
+    };
+    assert!(
+        drusite_server::sync::keywork::share(state, sam, grant, &forged)
+            .await
+            .is_err(),
+        "no wrap to someone waiting"
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM e2ee_container_keys WHERE workspace_id = $1 AND user_id <> (SELECT created_by FROM workspaces WHERE id = $1)").await,
+        0
+    );
+
+    // Sam approves all 102 at once. His device's key work names Alex and Bea (the ones with
+    // encryption keys) together, in one pass, and both get the key.
+    mac.disconnect();
+    let (status, approved) = mac
+        .api(
+            "POST",
+            &format!("api/v1/workspaces/{ws}/group-mappings/approve"),
+            Some(json!({ "mapping": made["id"] })),
+        )
+        .await;
+    assert_eq!((status, approved["approved"].clone()), (200, json!(102)));
+    assert_eq!(
+        count("SELECT count(*) FROM workspace_members WHERE workspace_id = $1").await,
+        103
+    );
+    let work = drusite_server::sync::keywork::work_for(state, sam, *ws.as_uuid())
+        .await
+        .unwrap();
+    let waiting: Vec<Vec<u8>> = work
+        .iter()
+        .flat_map(|w| w.waiting.iter().map(|a| a.user.clone()))
+        .collect();
+    assert_eq!(work.len(), 1, "one container, one pass");
+    assert_eq!(waiting.len(), 2);
+    mac.connect(None);
+    eventually_db("Alex's and Bea's wraps", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM e2ee_container_keys
+                 WHERE container = $1 AND user_id = ANY($2)",
+            )
+            .bind(ws.as_uuid())
+            .bind(vec![*alex.as_uuid(), *bea.as_uuid()])
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+                == 2
+        }
+    })
+    .await;
+    laptop.connect(Some(ws));
+    eventually("the page on Alex's laptop", || {
+        laptop.text(page).is_some_and(|t| t.contains("friday"))
+    })
+    .await;
+    laptop.disconnect();
+
+    // Alex is taken out of "eng" at the provider: out of the workspace, and the key replaced
+    // for everyone else.
+    let (status, _) = scim(
+        "PATCH",
+        &format!("Groups/{}", eng["id"].as_str().unwrap()),
+        json!({ "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+                "Operations": [{ "op": "remove",
+                                 "path": format!("members[value eq \"{alex_scim}\"]") }] }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    drusite_server::groups::run_pending(state).await.unwrap();
+    eventually_db("epoch 2, without Alex", || {
+        let pool = pool.clone();
+        async move {
+            let to: Vec<uuid::Uuid> = sqlx::query_scalar(
+                "SELECT user_id FROM e2ee_container_keys WHERE container = $1 AND epoch = 2",
+            )
+            .bind(ws.as_uuid())
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            !to.is_empty() && !to.contains(alex.as_uuid())
+        }
+    })
+    .await;
+    mac.disconnect();
+}

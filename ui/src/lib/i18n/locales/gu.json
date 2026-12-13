@@ -2200,7 +2200,6 @@
  },
  "Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.": "જૂથો ફક્ત સાઇન-ઇન વખતે વંચાય છે: નિયમિત ફરી વાંચવા માટે પ્રદાતાના scopes માં offline_access ઉમેરો.",
  "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": "સાઇન-ઇન પ્રદાતાનાં જૂથો: કોણ તેમને વર્કસ્પેસમાં ઉમેરી શકે, અને દરેક ખાતાનાં જૂથો.",
- "Groups can't give roles in an end-to-end encrypted workspace yet.": "એન્ડ-ટુ-એન્ડ એન્ક્રિપ્ટેડ વર્કસ્પેસમાં જૂથો હજી ભૂમિકાઓ આપી શકતાં નથી.",
  "Groups haven't changed anyone's role here yet.": "જૂથોએ અહીં હજી કોઈની ભૂમિકા બદલી નથી.",
  "Keep if they leave their groups": "જૂથો છોડે તો પણ રાખો",
  "Keep {name} if they leave their groups": "{name} જૂથો છોડે તો પણ રાખો",
@@ -2268,5 +2267,19 @@
  "{n} groups": {
   "one": "{n} ગ્રુપ",
   "other": "{n} ગ્રુપ"
- }
+ },
+ "Approve": "મંજૂર કરો",
+ "Approve {n} from {group}": {
+  "one": "{group} માંથી {n} ને મંજૂર કરો",
+  "other": "{group} માંથી {n} ને મંજૂર કરો"
+ },
+ "Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.": "તેમના ગ્રુપ તેમને ઉમેરશે. તમે મંજૂર કરો પછી જ સભ્યોના ડિવાઇસ તેમને આ વર્કસ્પેસની કી આપી શકે છે.",
+ "Waiting for approval": "મંજૂરીની રાહ",
+ "{name} is waiting for approval through {group}": "{name} {group} દ્વારા મંજૂરીની રાહ જુએ છે",
+ "{name} joined as {role} through {group}, approved by {by}": "{name} {group} દ્વારા {role} તરીકે જોડાયા, {by} એ મંજૂર કર્યું",
+ "{n} waiting": {
+  "one": "{n} રાહમાં",
+  "other": "{n} રાહમાં"
+ },
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "આ વર્કસ્પેસ એન્ડ-ટુ-એન્ડ એન્ક્રિપ્ટેડ છે: ગ્રુપ જેમને ઉમેરે છે તેઓ જોડાતા પહેલાં કોઈ ઓનરની મંજૂરીની રાહ જુએ છે. દૂર કરવું હજી તરત થાય છે, અને કી બદલાઈ જાય છે."
 }

@@ -2270,7 +2270,6 @@
  },
  "Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.": "Os grupos são lidos só no login: adicione offline_access aos scopes do provedor para lê-los de novo periodicamente.",
  "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": "Grupos no provedor de login: quem pode adicioná-los a espaços de trabalho, e os grupos de cada conta.",
- "Groups can't give roles in an end-to-end encrypted workspace yet.": "Grupos ainda não podem dar funções em um espaço de trabalho com criptografia de ponta a ponta.",
  "Groups haven't changed anyone's role here yet.": "Os grupos ainda não mudaram a função de ninguém aqui.",
  "Keep if they leave their groups": "Manter se sair dos grupos",
  "Keep {name} if they leave their groups": "Manter {name} se sair dos grupos",
@@ -2342,5 +2341,21 @@
   "one": "{n} grupo",
   "many": "{n} grupos",
   "other": "{n} grupos"
- }
+ },
+ "Approve": "Aprovar",
+ "Approve {n} from {group}": {
+  "one": "Aprovar {n} de {group}",
+  "many": "Aprovar {n} de {group}",
+  "other": "Aprovar {n} de {group}"
+ },
+ "Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.": "Os grupos deles os adicionariam. Só depois que você os aprovar os dispositivos dos membros podem dar a eles as chaves deste espaço de trabalho.",
+ "Waiting for approval": "Aguardando aprovação",
+ "{name} is waiting for approval through {group}": "{name} aguarda aprovação por {group}",
+ "{name} joined as {role} through {group}, approved by {by}": "{name} entrou como {role} por {group}, aprovado por {by}",
+ "{n} waiting": {
+  "one": "{n} aguardando",
+  "many": "{n} aguardando",
+  "other": "{n} aguardando"
+ },
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "Este espaço de trabalho tem criptografia de ponta a ponta: quem um grupo adiciona espera a aprovação de um proprietário antes de entrar. Remoções continuam imediatas e substituem as chaves."
 }

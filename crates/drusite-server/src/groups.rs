@@ -14,7 +14,8 @@
 //!   line. A changed mapping is applied by [`run_mappings`] to everyone it concerns, on any
 //!   node, so a restart or a crash loses nothing.
 //! - **Never**: the last owner is never removed or demoted (they keep a direct owner source,
-//!   and the change is logged); encrypted workspaces take no mappings (DRU-15); a workspace
+//!   and the change is logged); in an encrypted workspace a mapping adds nobody by itself:
+//!   they wait for an owner's approval (DRU-15), and removals replace the keys; a workspace
 //!   being deleted is left as it is until it's restored or gone.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,6 +53,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/workspaces/{ws}/members/{user}/keep",
             put(keep_member),
+        )
+        .route(
+            "/api/v1/workspaces/{ws}/group-mappings/approve",
+            post(approve_waiting),
         )
         .route("/api/v1/workspaces/{ws}/membership-events", get(events))
         .route("/api/v1/admin", get(admin_status))
@@ -363,6 +368,28 @@ async fn groups_of(
     Ok((providers, groups))
 }
 
+/// Puts `user` on the waiting list for what mapping `d` would give them (or updates the role
+/// it would give). Whether they started waiting just now.
+async fn wait(
+    conn: &mut PgConnection,
+    d: &(Uuid, Uuid, String, String),
+    user: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let started: bool = sqlx::query_scalar(
+        "INSERT INTO members_waiting (workspace_id, user_id, mapping_id, role)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (workspace_id, user_id, mapping_id) DO UPDATE SET role = excluded.role
+         RETURNING (xmax = 0)",
+    )
+    .bind(d.1)
+    .bind(user)
+    .bind(d.0)
+    .bind(&d.2)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(started)
+}
+
 /// Brings `user`'s mapped sources in line with their groups and the mappings, in every
 /// workspace, and settles each workspace that changed. Their connections start over if
 /// anything did. Tried again on a deadlock; on success their groups are no longer pending.
@@ -392,15 +419,24 @@ async fn apply_user_once(state: &AppState, user: Uuid) -> Result<(), AuthError> 
         .execute(&mut *tx)
         .await?;
     let (providers, groups) = groups_of(state, &mut tx, user).await?;
-    // What the mappings say. Workspaces being deleted are left alone, both ways.
+    // What the mappings say. Workspaces being deleted are left alone, both ways. In an encrypted
+    // one, a mapping adds nobody and raises nobody's role by itself: an owner approves it.
     let desired: Vec<(Uuid, Uuid, String, String)> = sqlx::query_as(
         "SELECT m.id, m.workspace_id, m.role, m.provider || ':' || m.group_name
          FROM group_mappings m JOIN workspaces w ON w.id = m.workspace_id
-         WHERE NOT m.removing AND w.deleting_at IS NULL AND w.encryption = 'standard'
+         WHERE NOT m.removing AND w.deleting_at IS NULL
            AND (m.provider, m.group_name) IN (SELECT * FROM unnest($1::text[], $2::text[]))",
     )
     .bind(&providers)
     .bind(&groups)
+    .fetch_all(&mut *tx)
+    .await?;
+    let waiting: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT w.mapping_id, w.workspace_id FROM members_waiting w
+             JOIN workspaces ws ON ws.id = w.workspace_id
+             WHERE w.user_id = $1 AND ws.deleting_at IS NULL",
+    )
+    .bind(user)
     .fetch_all(&mut *tx)
     .await?;
     let current: Vec<(Uuid, Uuid, String, String)> = sqlx::query_as(
@@ -429,6 +465,11 @@ async fn apply_user_once(state: &AppState, user: Uuid) -> Result<(), AuthError> 
             touched.entry(c.1).or_insert_with(|| c.3.clone());
         }
     }
+    for w in &waiting {
+        if !wanted.contains(&w.0) {
+            touched.entry(w.1).or_default();
+        }
+    }
     if touched.is_empty() {
         tx.commit().await.map_err(internal)?;
         return Ok(());
@@ -448,10 +489,70 @@ async fn apply_user_once(state: &AppState, user: Uuid) -> Result<(), AuthError> 
     .bind(&ids)
     .execute(&mut *tx)
     .await?;
+    // Under the locks, as they are now: which of them are encrypted (a conversion may have
+    // finished meanwhile), and this person's sources (an owner's approval may have added one).
+    let sealed: BTreeSet<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM workspaces WHERE id = ANY($1) AND encryption = 'encrypted'",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .collect();
+    let current: Vec<(Uuid, Uuid, String, String)> = sqlx::query_as(
+        "SELECT s.mapping_id, s.workspace_id, s.role, m.provider || ':' || m.group_name
+         FROM member_sources s
+         JOIN group_mappings m ON m.id = s.mapping_id
+         JOIN workspaces w ON w.id = s.workspace_id
+         WHERE s.user_id = $1 AND w.deleting_at IS NULL",
+    )
+    .bind(user)
+    .fetch_all(&mut *tx)
+    .await?;
+    let now: BTreeMap<Uuid, &(Uuid, Uuid, String, String)> =
+        current.iter().map(|c| (c.0, c)).collect();
 
     let mut changed = false;
+    let mut still_waiting: Vec<Uuid> = Vec::new();
     for d in &desired {
         match now.get(&d.0) {
+            // An encrypted workspace: a source for someone who is a member already (they hold
+            // the key); anyone else waits for an owner. Checked under the workspace's lock, so an
+            // approval or a removal can't slip in between.
+            None if sealed.contains(&d.1) => {
+                let role_now: Option<String> = sqlx::query_scalar(
+                    "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
+                )
+                .bind(d.1)
+                .bind(user)
+                .fetch_optional(&mut *tx)
+                .await?;
+                match role_now {
+                    // A member already, and the group gives no more than they have: a source.
+                    Some(r) if rank(&d.2) <= rank(&r) => {
+                        sqlx::query(
+                            "INSERT INTO member_sources (workspace_id, user_id, mapping_id, role)
+                             VALUES ($1, $2, $3, $4)
+                             ON CONFLICT (workspace_id, user_id, mapping_id)
+                                 WHERE mapping_id IS NOT NULL DO NOTHING",
+                        )
+                        .bind(d.1)
+                        .bind(user)
+                        .bind(d.0)
+                        .bind(&d.2)
+                        .execute(&mut *tx)
+                        .await?;
+                    }
+                    // Not a member, or the group would raise them (to owner, say, who may
+                    // let others in): an owner approves it first.
+                    _ => {
+                        if wait(&mut tx, d, user).await? {
+                            log(&mut tx, d.1, user, "waiting", Some(&d.2), &d.3).await?;
+                        }
+                        still_waiting.push(d.0);
+                    }
+                }
+            }
             None => {
                 let added = sqlx::query(
                     "INSERT INTO workspace_members (workspace_id, user_id, role)
@@ -485,6 +586,14 @@ async fn apply_user_once(state: &AppState, user: Uuid) -> Result<(), AuthError> 
                 .execute(&mut *tx)
                 .await?;
             }
+            // A mapping's role raised, in an encrypted workspace: the raise waits for an owner;
+            // the source keeps the role it had.
+            Some(c) if sealed.contains(&d.1) && rank(&d.2) > rank(&c.2) => {
+                if wait(&mut tx, d, user).await? {
+                    log(&mut tx, d.1, user, "waiting", Some(&d.2), &d.3).await?;
+                }
+                still_waiting.push(d.0);
+            }
             Some(c) if c.2 != d.2 => {
                 sqlx::query(
                     "UPDATE member_sources SET role = $3
@@ -508,6 +617,17 @@ async fn apply_user_once(state: &AppState, user: Uuid) -> Result<(), AuthError> 
                 .await?;
         }
     }
+    // No longer waiting: they left the group, the mapping went, they were approved, or the
+    // workspace isn't encrypted any more.
+    sqlx::query(
+        "DELETE FROM members_waiting
+         WHERE user_id = $1 AND workspace_id = ANY($2) AND NOT (mapping_id = ANY($3))",
+    )
+    .bind(user)
+    .bind(&ids)
+    .bind(&still_waiting)
+    .execute(&mut *tx)
+    .await?;
     let mut rotate = Vec::new();
     for (ws, cause) in &touched {
         let settled = settle(&mut tx, *ws, user, cause).await?;
@@ -560,7 +680,8 @@ pub async fn run_mappings(state: &AppState) -> anyhow::Result<usize> {
              UNION SELECT u.user_id FROM scim_group_members m
                  JOIN scim_users u ON u.provider = m.provider AND u.id = m.member_id
                  WHERE m.provider = $1 AND m.group_id::text = $2
-             UNION SELECT user_id FROM member_sources WHERE mapping_id = $3",
+             UNION SELECT user_id FROM member_sources WHERE mapping_id = $3
+             UNION SELECT user_id FROM members_waiting WHERE mapping_id = $3",
         )
         .bind(&provider)
         .bind(&group)
@@ -747,14 +868,6 @@ pub(crate) async fn reapply_workspace(state: &AppState, ws: Uuid) {
         tracing::warn!(%error, %ws, "re-applying a restored workspace's group mappings");
     }
     kick(state);
-}
-
-/// Whether `ws` has mappings, which an encrypted workspace can't have yet.
-pub(crate) async fn has_mappings(conn: &mut PgConnection, ws: Uuid) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM group_mappings WHERE workspace_id = $1)")
-        .bind(ws)
-        .fetch_one(&mut *conn)
-        .await
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -974,6 +1087,8 @@ struct MappingView {
     members: i64,
     /// Still being applied to everyone it concerns.
     pending: bool,
+    /// People it would add to this encrypted workspace, waiting for an owner's approval.
+    waiting: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -995,7 +1110,27 @@ struct MappingsView {
     providers: Vec<Mappable>,
     admin: bool,
     encrypted: bool,
+    /// In an encrypted workspace: people its groups would add, waiting for an owner's approval.
+    waiting: Vec<WaitingView>,
 }
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WaitingView {
+    user: Uuid,
+    name: String,
+    email: String,
+    /// The highest role their groups give.
+    role: String,
+    /// The groups that would add them, by name.
+    groups: Vec<String>,
+    /// The mappings that would add them.
+    mappings: Vec<Uuid>,
+    since: i64,
+}
+
+/// The most waiting people listed.
+const MAX_WAITING: i64 = 5000;
 
 async fn list_mappings(
     State(state): State<AppState>,
@@ -1006,17 +1141,55 @@ async fn list_mappings(
     let admin = is_admin(&state, auth.user).await?;
     let encrypted = crate::access::is_encrypted(&state, ws).await?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    let rows: Vec<(Uuid, String, String, String, i64, bool)> = sqlx::query_as(
+    let rows: Vec<(Uuid, String, String, String, i64, bool, i64)> = sqlx::query_as(
         "SELECT m.id, m.provider, m.group_name, m.role,
                 (SELECT count(*) FROM member_sources s WHERE s.mapping_id = m.id),
-                m.applied_version < m.version
+                m.applied_version < m.version,
+                (SELECT count(*) FROM members_waiting w
+                 WHERE w.workspace_id = m.workspace_id AND w.mapping_id = m.id)
          FROM group_mappings m WHERE m.workspace_id = $1 AND NOT m.removing
          ORDER BY m.provider, m.group_name",
     )
     .bind(ws)
     .fetch_all(&mut *tx)
     .await?;
+    type WaitingRow = (Uuid, String, String, String, Uuid, String, OffsetDateTime);
+    let waiting_rows: Vec<WaitingRow> = sqlx::query_as(
+        "SELECT w.user_id, u.display_name, u.email, w.role, w.mapping_id,
+                coalesce(g.display_name, m.group_name), w.since
+         FROM members_waiting w
+         JOIN users u ON u.id = w.user_id
+         JOIN group_mappings m ON m.id = w.mapping_id
+         LEFT JOIN scim_groups g ON g.provider = m.provider AND g.id::text = m.group_name
+         WHERE w.workspace_id = $1 AND NOT m.removing
+         ORDER BY w.since, u.email LIMIT $2",
+    )
+    .bind(ws)
+    .bind(MAX_WAITING)
+    .fetch_all(&mut *tx)
+    .await?;
     tx.commit().await.map_err(internal)?;
+    let mut waiting: Vec<WaitingView> = Vec::new();
+    for (user, name, email, role, mapping, group, since) in waiting_rows {
+        match waiting.iter_mut().find(|w| w.user == user) {
+            Some(w) => {
+                if rank(&role) > rank(&w.role) {
+                    w.role = role;
+                }
+                w.groups.push(group);
+                w.mappings.push(mapping);
+            }
+            None => waiting.push(WaitingView {
+                user,
+                name,
+                email,
+                role,
+                groups: vec![group],
+                mappings: vec![mapping],
+                since: ms(since),
+            }),
+        }
+    }
     let known: Vec<(String, String)> = if admin {
         // The groups people have, most common first; enough to choose from.
         let mut tx = state.db().as_system().await.map_err(internal)?;
@@ -1070,7 +1243,7 @@ async fn list_mappings(
         mappings: rows
             .into_iter()
             .map(
-                |(id, provider, group, role, members, pending)| MappingView {
+                |(id, provider, group, role, members, pending, waiting)| MappingView {
                     provider_name: provider_name(&state, &provider),
                     label: label_of(&labels, &provider, &group),
                     id,
@@ -1079,6 +1252,7 @@ async fn list_mappings(
                     role,
                     members,
                     pending,
+                    waiting,
                 },
             )
             .collect(),
@@ -1095,7 +1269,191 @@ async fn list_mappings(
         providers,
         admin,
         encrypted,
+        waiting,
     }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Approve {
+    /// These people (all their groups' rows here).
+    #[serde(default)]
+    users: Vec<Uuid>,
+    /// Everyone this mapping would add.
+    #[serde(default)]
+    mapping: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Approved {
+    approved: usize,
+}
+
+/// The most people one approval lets in: the workspace stays locked meanwhile, and the members'
+/// devices then wrap the key to all of them in one message. A larger group takes a few clicks.
+const MAX_APPROVE: usize = 1000;
+
+/// An owner lets people a group would add into an encrypted workspace (or gives them the higher
+/// role a group would). They become members, with the sources their groups give, in one
+/// transaction, and the members' devices are asked to wrap the key to all of them in one pass
+/// (`KeyWork`).
+async fn approve_waiting(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Path(ws): Path<Uuid>,
+    Json(approve): Json<Approve>,
+) -> Result<Json<Approved>, AuthError> {
+    writable(&auth)?;
+    owner_of(&state, &auth, ws).await?;
+    if approve.users.len() > MAX_APPROVE {
+        return Err(AuthError::bad(
+            "too_many",
+            format!("approve at most {MAX_APPROVE} people at once"),
+        ));
+    }
+    let mut tries = 0u64;
+    let people = loop {
+        match approve_once(&state, auth.user, ws, &approve).await {
+            // A deadlock, or someone's account deleted meanwhile: try again (they're gone).
+            Err(error) if tries < 3 && (retryable(&error) || violates_key(&error)) => {
+                tries += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(50 * tries)).await;
+            }
+            done => break done?,
+        }
+    };
+    for person in &people {
+        crate::members::notify_member(&state, UserId::from_uuid(*person)).await;
+    }
+    // Their groups are applied again after this, in case one changed while they were approved.
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    sqlx::query(
+        "INSERT INTO groups_pending (user_id) SELECT unnest($1::uuid[]) ON CONFLICT DO NOTHING",
+    )
+    .bind(&people)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await.map_err(internal)?;
+    kick_pending(&state);
+    // One pass: a member's device that may share gets every one of them as waiting for the key.
+    crate::sync::keywork::nudge(&state, ws).await;
+    tracing::info!(%ws, approved = people.len(), by = %auth.user, "people from groups approved");
+    Ok(Json(Approved {
+        approved: people.len(),
+    }))
+}
+
+/// A foreign key's violation (someone's account deleted while they were approved).
+fn violates_key(error: &AuthError) -> bool {
+    matches!(error, AuthError::Internal(e)
+        if e.downcast_ref::<sqlx::Error>().and_then(|e| match e {
+            sqlx::Error::Database(db) => db.code().map(|c| c == "23503"),
+            _ => None,
+        }) == Some(true))
+}
+
+async fn approve_once(
+    state: &AppState,
+    by: UserId,
+    ws: Uuid,
+    approve: &Approve,
+) -> Result<Vec<Uuid>, AuthError> {
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    lock_workspaces(&mut tx, &[ws]).await?;
+    // Still an owner, of a workspace not being deleted, now that it's locked: approving gives
+    // the key.
+    let owner: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+                        WHERE m.workspace_id = $1 AND m.user_id = $2 AND m.role = 'owner'
+                          AND w.deleting_at IS NULL)",
+    )
+    .bind(ws)
+    .bind(by.as_uuid())
+    .fetch_one(&mut *tx)
+    .await?;
+    if !owner {
+        return Err(AuthError::Forbidden(
+            "not_owner",
+            "only the workspace's owners can do that",
+        ));
+    }
+    let mut rows: Vec<(Uuid, Uuid, String, String)> = sqlx::query_as(
+        "SELECT w.user_id, w.mapping_id, w.role, m.provider || ':' || m.group_name
+         FROM members_waiting w JOIN group_mappings m ON m.id = w.mapping_id
+         WHERE w.workspace_id = $1 AND NOT m.removing
+           AND (w.user_id = ANY($2) OR w.mapping_id = $3)
+         ORDER BY w.since, w.user_id",
+    )
+    .bind(ws)
+    .bind(&approve.users)
+    .bind(approve.mapping)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut people: Vec<Uuid> = Vec::new();
+    for r in &rows {
+        if !people.contains(&r.0) && people.len() < MAX_APPROVE {
+            people.push(r.0);
+        }
+    }
+    rows.retain(|r| people.contains(&r.0));
+    for person in &people {
+        let mine: Vec<&(Uuid, Uuid, String, String)> =
+            rows.iter().filter(|r| r.0 == *person).collect();
+        let Some(top) = mine.iter().max_by_key(|r| rank(&r.2)) else {
+            continue;
+        };
+        let added = sqlx::query(
+            "INSERT INTO workspace_members (workspace_id, user_id, role)
+             VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        )
+        .bind(ws)
+        .bind(person)
+        .bind(&top.2)
+        .execute(&mut *tx)
+        .await?;
+        if added.rows_affected() == 1 {
+            sqlx::query("DELETE FROM workspace_guests WHERE workspace_id = $1 AND user_id = $2")
+                .bind(ws)
+                .bind(person)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for r in &mine {
+            // For a member already, the raise their group would give.
+            sqlx::query(
+                "INSERT INTO member_sources (workspace_id, user_id, mapping_id, role)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (workspace_id, user_id, mapping_id) WHERE mapping_id IS NOT NULL
+                 DO UPDATE SET role = excluded.role",
+            )
+            .bind(ws)
+            .bind(person)
+            .bind(r.1)
+            .bind(&r.2)
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query("DELETE FROM members_waiting WHERE workspace_id = $1 AND user_id = $2")
+            .bind(ws)
+            .bind(person)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO membership_events (workspace_id, user_id, change, role, source, by_user)
+             VALUES ($1, $2, 'approved', $3, $4, $5)",
+        )
+        .bind(ws)
+        .bind(person)
+        .bind(&top.2)
+        .bind(&top.3)
+        .bind(by.as_uuid())
+        .execute(&mut *tx)
+        .await?;
+        settle(&mut tx, ws, *person, &top.3).await?;
+    }
+    tx.commit().await.map_err(internal)?;
+    Ok(people)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1132,22 +1490,8 @@ async fn add_mapping(
         ));
     }
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    // Locked and checked in the same transaction as the insert, so the workspace can't start
-    // converting to encrypted in between (conversion locks it too).
+    // Locked, so the count below holds while this one is added.
     lock_workspaces(&mut tx, &[ws]).await?;
-    let standard: bool = sqlx::query_scalar(
-        "SELECT encryption = 'standard' AND converting IS NULL FROM workspaces WHERE id = $1",
-    )
-    .bind(ws)
-    .fetch_optional(&mut *tx)
-    .await?
-    .unwrap_or(false);
-    if !standard {
-        return Err(AuthError::Forbidden(
-            "encrypted",
-            "groups can't give roles in an end-to-end encrypted workspace yet",
-        ));
-    }
     let (count, exists): (i64, bool) = sqlx::query_as(
         "SELECT count(*) FILTER (WHERE NOT removing),
                 coalesce(bool_or(provider = $2 AND group_name = $3), false)
@@ -1312,6 +1656,8 @@ struct Event {
     /// The provider's name and the group, when a mapping did it.
     provider_name: String,
     group: String,
+    /// Who approved them (`approved`).
+    by: String,
 }
 
 /// A source as events keep it, "provider:group".
@@ -1328,6 +1674,7 @@ type EventRow = (
     String,
     Option<String>,
     String,
+    Option<String>,
 );
 
 #[derive(Debug, Deserialize)]
@@ -1348,8 +1695,10 @@ async fn events(
         .unwrap_or_else(OffsetDateTime::now_utc);
     let mut tx = state.db().as_system().await.map_err(internal)?;
     let rows: Vec<EventRow> = sqlx::query_as(
-        "SELECT e.at, e.user_id, u.display_name, u.email, e.change, e.role, e.source
+        "SELECT e.at, e.user_id, u.display_name, u.email, e.change, e.role, e.source,
+                coalesce(nullif(b.display_name, ''), b.email)
              FROM membership_events e LEFT JOIN users u ON u.id = e.user_id
+             LEFT JOIN users b ON b.id = e.by_user
              WHERE e.workspace_id = $1 AND e.at < $2 ORDER BY e.at DESC, e.id DESC LIMIT 50",
     )
     .bind(ws)
@@ -1361,7 +1710,7 @@ async fn events(
     tx.commit().await.map_err(internal)?;
     Ok(Json(
         rows.into_iter()
-            .map(|(at, user, name, email, change, role, source)| {
+            .map(|(at, user, name, email, change, role, source, by)| {
                 let (provider, group) = split_source(&source);
                 Event {
                     at: ms(at),
@@ -1379,6 +1728,7 @@ async fn events(
                         provider_name(&state, &provider)
                     },
                     group: label_of(&labels, &provider, &group),
+                    by: by.unwrap_or_default(),
                 }
             })
             .collect(),

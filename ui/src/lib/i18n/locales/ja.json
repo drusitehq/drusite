@@ -2130,7 +2130,6 @@
  },
  "Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.": "グループはサインイン時にしか読まれません。定期的に読み直すには、プロバイダーのスコープに offline_access を追加してください。",
  "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": "サインインプロバイダーのグループ: ワークスペースに追加できる人と、各アカウントのグループ。",
- "Groups can't give roles in an end-to-end encrypted workspace yet.": "エンドツーエンド暗号化されたワークスペースでは、グループからはまだロールを付与できません。",
  "Groups haven't changed anyone's role here yet.": "ここではまだグループによるロールの変更はありません。",
  "Keep if they leave their groups": "グループを抜けても残す",
  "Keep {name} if they leave their groups": "{name} がグループを抜けても残す",
@@ -2194,5 +2193,17 @@
  },
  "{n} groups": {
   "other": "{n} 個のグループ"
- }
+ },
+ "Approve": "承認",
+ "Approve {n} from {group}": {
+  "other": "{group} の {n} 人を承認"
+ },
+ "Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.": "グループによって追加される人たちです。承認するまで、メンバーのデバイスはこのワークスペースの鍵を渡せません。",
+ "Waiting for approval": "承認待ち",
+ "{name} is waiting for approval through {group}": "{name} が {group} 経由で承認を待っています",
+ "{name} joined as {role} through {group}, approved by {by}": "{name} が {group} 経由で {role} として参加しました（{by} が承認）",
+ "{n} waiting": {
+  "other": "{n} 人が待機中"
+ },
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "このワークスペースはエンドツーエンドで暗号化されています。グループが追加する人は、参加する前にオーナーの承認を待ちます。削除はすぐに反映され、鍵も置き換えられます。"
 }

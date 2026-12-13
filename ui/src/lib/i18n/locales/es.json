@@ -2270,7 +2270,6 @@
  },
  "Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.": "Los grupos solo se leen al iniciar sesión: añade offline_access a los scopes del proveedor para volver a leerlos periódicamente.",
  "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": "Grupos del proveedor de inicio de sesión: quién puede añadirlos a espacios de trabajo, y los grupos de cada cuenta.",
- "Groups can't give roles in an end-to-end encrypted workspace yet.": "Los grupos aún no pueden dar roles en un espacio de trabajo cifrado de extremo a extremo.",
  "Groups haven't changed anyone's role here yet.": "Los grupos aún no han cambiado el rol de nadie aquí.",
  "Keep if they leave their groups": "Mantener si sale de sus grupos",
  "Keep {name} if they leave their groups": "Mantener a {name} si sale de sus grupos",
@@ -2342,5 +2341,21 @@
   "one": "{n} grupo",
   "many": "{n} grupos",
   "other": "{n} grupos"
- }
+ },
+ "Approve": "Aprobar",
+ "Approve {n} from {group}": {
+  "one": "Aprobar {n} de {group}",
+  "many": "Aprobar {n} de {group}",
+  "other": "Aprobar {n} de {group}"
+ },
+ "Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.": "Sus grupos los añadirían. Solo cuando los apruebes podrán los dispositivos de los miembros darles las claves de este espacio de trabajo.",
+ "Waiting for approval": "Esperando aprobación",
+ "{name} is waiting for approval through {group}": "{name} espera aprobación a través de {group}",
+ "{name} joined as {role} through {group}, approved by {by}": "{name} se unió como {role} a través de {group}, aprobado por {by}",
+ "{n} waiting": {
+  "one": "{n} esperando",
+  "many": "{n} esperando",
+  "other": "{n} esperando"
+ },
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "Este espacio de trabajo está cifrado de extremo a extremo: las personas que añade un grupo esperan la aprobación de un propietario antes de unirse. Las salidas siguen siendo inmediatas y reemplazan las claves."
 }

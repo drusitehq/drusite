@@ -2200,7 +2200,6 @@
  },
  "Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.": "ଗ୍ରୁପଗୁଡ଼ିକ କେବଳ ସାଇନ-ଇନ ସମୟରେ ପଢ଼ାଯାଏ: ନିୟମିତ ପୁଣି ପଢ଼ିବା ପାଇଁ ପ୍ରଦାତାର scopes ରେ offline_access ଯୋଡ଼ନ୍ତୁ।",
  "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": "ସାଇନ-ଇନ ପ୍ରଦାତାର ଗ୍ରୁପ: କିଏ ସେଗୁଡ଼ିକୁ ୱାର୍କସ୍ପେସରେ ଯୋଡ଼ିପାରିବେ, ଏବଂ ପ୍ରତ୍ୟେକ ଆକାଉଣ୍ଟର ଗ୍ରୁପ।",
- "Groups can't give roles in an end-to-end encrypted workspace yet.": "ଏଣ୍ଡ-ଟୁ-ଏଣ୍ଡ ଏନକ୍ରିପ୍ଟେଡ ୱାର୍କସ୍ପେସରେ ଗ୍ରୁପ ଏବେ ବି ଭୂମିକା ଦେଇପାରିବ ନାହିଁ।",
  "Groups haven't changed anyone's role here yet.": "ଗ୍ରୁପଗୁଡ଼ିକ ଏଠାରେ ଏପର୍ଯ୍ୟନ୍ତ କାହାର ଭୂମିକା ବଦଳାଇନାହାନ୍ତି।",
  "Keep if they leave their groups": "ଗ୍ରୁପ ଛାଡ଼ିଲେ ବି ରଖନ୍ତୁ",
  "Keep {name} if they leave their groups": "{name} ଗ୍ରୁପ ଛାଡ଼ିଲେ ବି ରଖନ୍ତୁ",
@@ -2268,5 +2267,19 @@
  "{n} groups": {
   "one": "{n}ଟି ଗ୍ରୁପ",
   "other": "{n}ଟି ଗ୍ରୁପ"
- }
+ },
+ "Approve": "ଅନୁମୋଦନ କରନ୍ତୁ",
+ "Approve {n} from {group}": {
+  "one": "{group}ରୁ {n} ଜଣଙ୍କୁ ଅନୁମୋଦନ କରନ୍ତୁ",
+  "other": "{group}ରୁ {n} ଜଣଙ୍କୁ ଅନୁମୋଦନ କରନ୍ତୁ"
+ },
+ "Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.": "ସେମାନଙ୍କ ଗ୍ରୁପ ସେମାନଙ୍କୁ ଯୋଡ଼ିବ। ଆପଣ ଅନୁମୋଦନ କଲା ପରେ ହିଁ ସଦସ୍ୟଙ୍କ ଡିଭାଇସ ସେମାନଙ୍କୁ ଏହି ୱାର୍କସ୍ପେସର କି ଦେଇପାରିବ।",
+ "Waiting for approval": "ଅନୁମୋଦନ ଅପେକ୍ଷାରେ",
+ "{name} is waiting for approval through {group}": "{name} {group} ମାଧ୍ୟମରେ ଅନୁମୋଦନ ଅପେକ୍ଷା କରୁଛନ୍ତି",
+ "{name} joined as {role} through {group}, approved by {by}": "{name} {group} ମାଧ୍ୟମରେ {role} ଭାବେ ଯୋଗ ଦେଲେ, {by} ଅନୁମୋଦନ କଲେ",
+ "{n} waiting": {
+  "one": "{n} ଅପେକ୍ଷାରେ",
+  "other": "{n} ଅପେକ୍ଷାରେ"
+ },
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "ଏହି ୱାର୍କସ୍ପେସ ଏଣ୍ଡ-ଟୁ-ଏଣ୍ଡ ଏନକ୍ରିପ୍ଟେଡ: ଗ୍ରୁପ ଯାହାଙ୍କୁ ଯୋଡ଼େ ସେମାନେ ଯୋଗ ଦେବା ପୂର୍ବରୁ ଜଣେ ମାଲିକଙ୍କ ଅନୁମୋଦନ ଅପେକ୍ଷା କରନ୍ତି। ହଟାଇବା ଏବେ ବି ତୁରନ୍ତ ହୁଏ, ଏବଂ କି ବଦଳିଯାଏ।"
 }

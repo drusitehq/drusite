@@ -2130,7 +2130,6 @@
  },
  "Groups are read only at sign-in: add offline_access to the provider's scopes to read them again on a schedule.": "分组只在登录时读取：在提供方的 scopes 中加入 offline_access，即可定期重新读取。",
  "Groups at the sign-in provider: who may add them to workspaces, and each account's groups.": "登录提供方的分组：谁可以把它们添加到工作区，以及每个账户的分组。",
- "Groups can't give roles in an end-to-end encrypted workspace yet.": "端到端加密的工作区暂时还不能由分组授予角色。",
  "Groups haven't changed anyone's role here yet.": "这里还没有分组改变过任何人的角色。",
  "Keep if they leave their groups": "离开分组后仍保留",
  "Keep {name} if they leave their groups": "{name} 离开分组后仍保留",
@@ -2194,5 +2193,17 @@
  },
  "{n} groups": {
   "other": "{n} 个群组"
- }
+ },
+ "Approve": "批准",
+ "Approve {n} from {group}": {
+  "other": "批准来自 {group} 的 {n} 人"
+ },
+ "Their groups would add them. Only after you approve them can members' devices give them this workspace's keys.": "他们的群组会添加他们。只有你批准后，成员的设备才能把此工作区的密钥给他们。",
+ "Waiting for approval": "等待批准",
+ "{name} is waiting for approval through {group}": "{name} 正通过 {group} 等待批准",
+ "{name} joined as {role} through {group}, approved by {by}": "{name} 通过 {group} 以{role}身份加入，由 {by} 批准",
+ "{n} waiting": {
+  "other": "{n} 人等待中"
+ },
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "此工作区已端到端加密：群组添加的人在加入前需等待所有者批准。移除仍会立即生效，并更换密钥。"
 }
