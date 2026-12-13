@@ -120,9 +120,10 @@ out. A community extension does. Several exist, and they differ in which Keycloa
 build against and how they're licensed, so check the one you choose has a recent release for
 your Keycloak version. Point it at the SCIM address with the token as a bearer token.
 
-Okta, Entra ID and the Keycloak extensions haven't been tested against Drusite yet. Each speaks
-standard SCIM 2.0; if one sends something Drusite refuses, the provider's provisioning log shows
-Drusite's reason.
+Drusite's tests send the requests Okta's and Entra ID's documentation shows (their lookups,
+PATCH forms and member changes), but neither has been run against a real Okta or Entra tenant
+yet, nor have the Keycloak extensions. Each speaks standard SCIM 2.0; if one sends something
+Drusite refuses, the provider's provisioning log shows Drusite's reason.
 
 ## Back-channel logout
 
