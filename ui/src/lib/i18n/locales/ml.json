@@ -1002,7 +1002,6 @@
  "Real": "റിയൽ",
  "Recent": "സമീപകാലം",
  "Recently edited by": "അടുത്തിടെ എഡിറ്റ് ചെയ്തവർ",
- "Recently visited": "അടുത്തിടെ സന്ദർശിച്ചവ",
  "Record a meeting": "ഒരു മീറ്റിംഗ് റെക്കോർഡ് ചെയ്യുക",
  "Record and summarize it": "റെക്കോർഡ് ചെയ്ത് സംഗ്രഹിക്കുക",
  "Record the computer's sound": "കമ്പ്യൂട്ടറിന്റെ ശബ്ദം റെക്കോർഡ് ചെയ്യുക",
@@ -2175,5 +2174,11 @@
  "Moved {n} pages to the trash": {
   "one": "{n} പേജ് ട്രാഷിലേക്ക് നീക്കി",
   "other": "{n} പേജുകൾ ട്രാഷിലേക്ക് നീക്കി"
- }
+ },
+ "Caption": "അടിക്കുറിപ്പ്",
+ "Edited {time}": "എഡിറ്റ് ചെയ്തത് {time}",
+ "Pages you edit on this device will show here.": "ഈ ഉപകരണത്തിൽ നിങ്ങൾ എഡിറ്റ് ചെയ്യുന്ന പേജുകൾ ഇവിടെ കാണിക്കും.",
+ "Recently edited": "അടുത്തിടെ എഡിറ്റ് ചെയ്തവ",
+ "Recently viewed": "അടുത്തിടെ കണ്ടവ",
+ "Write a caption…": "അടിക്കുറിപ്പ് എഴുതുക…"
 }

@@ -1014,7 +1014,6 @@
  "Real": "Real",
  "Recent": "Recientes",
  "Recently edited by": "Editado recientemente por",
- "Recently visited": "Visitados recientemente",
  "Record a meeting": "Grabar una reunión",
  "Record and summarize it": "Grábala y resúmela",
  "Record the computer's sound": "Grabar el sonido del ordenador",
@@ -2244,5 +2243,11 @@
   "one": "{n} página se movió a la papelera",
   "many": "{n} páginas se movieron a la papelera",
   "other": "{n} páginas se movieron a la papelera"
- }
+ },
+ "Caption": "Leyenda",
+ "Edited {time}": "Editado {time}",
+ "Pages you edit on this device will show here.": "Las páginas que edites en este dispositivo aparecerán aquí.",
+ "Recently edited": "Editado recientemente",
+ "Recently viewed": "Visto recientemente",
+ "Write a caption…": "Escribe una leyenda…"
 }

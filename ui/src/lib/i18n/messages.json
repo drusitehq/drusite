@@ -1179,6 +1179,11 @@
    "lib/canvas/CanvasBlock.svelte"
   ]
  },
+ "Caption": {
+  "files": [
+   "editor/caption.ts"
+  ]
+ },
  "Card cover": {
   "files": [
    "lib/database/ViewSettings.svelte"
@@ -2441,6 +2446,11 @@
    "lib/database/CellActions.svelte",
    "lib/database/CellEditor.svelte",
    "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Edited {time}": {
+  "files": [
+   "lib/home/Home.svelte"
   ]
  },
  "Editor": {
@@ -4605,8 +4615,7 @@
   "files": [
    "App.svelte",
    "lib/NewPage.svelte",
-   "lib/canvas/Board.svelte",
-   "lib/home/Home.svelte"
+   "lib/canvas/Board.svelte"
   ]
  },
  "New page “{title}”": {
@@ -5547,6 +5556,11 @@
    "lib/page/Backlinks.svelte"
   ]
  },
+ "Pages you edit on this device will show here.": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
  "Pages you open will show here.": {
   "files": [
    "lib/home/Home.svelte"
@@ -5952,12 +5966,17 @@
    "lib/page/IconPicker.svelte"
   ]
  },
+ "Recently edited": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
  "Recently edited by": {
   "files": [
    "lib/updates/UpdatesPanel.svelte"
   ]
  },
- "Recently visited": {
+ "Recently viewed": {
   "files": [
    "lib/home/Home.svelte"
   ]
@@ -8429,7 +8448,8 @@
    "App.svelte",
    "lib/Agents.svelte",
    "lib/PhoneToolbar.svelte",
-   "lib/canvas/Board.svelte"
+   "lib/canvas/Board.svelte",
+   "lib/database/Database.svelte"
   ]
  },
  "Undo (⌘Z)": {
@@ -9048,6 +9068,11 @@
    "lib/database/Database.svelte"
   ]
  },
+ "Write a caption…": {
+  "files": [
+   "editor/caption.ts"
+  ]
+ },
  "Write an email": {
   "files": [
    "lib/database/CellEditor.svelte"
@@ -9657,6 +9682,7 @@
  "just now": {
   "files": [
    "lib/Agents.svelte",
+   "lib/home/home.ts",
    "lib/security/AgentTokens.svelte",
    "lib/security/requests.svelte.ts",
    "lib/updates/UpdatesPanel.svelte"
@@ -10164,6 +10190,7 @@
  },
  "{n} h ago": {
   "files": [
+   "lib/home/home.ts",
    "lib/security/AgentTokens.svelte"
   ],
   "one": "{n} h ago"
@@ -10195,6 +10222,7 @@
  "{n} min ago": {
   "files": [
    "lib/Agents.svelte",
+   "lib/home/home.ts",
    "lib/security/AgentTokens.svelte"
   ],
   "one": "{n} min ago"

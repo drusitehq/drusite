@@ -1002,7 +1002,6 @@
  "Real": "ರಿಯಲ್",
  "Recent": "ಇತ್ತೀಚಿನವು",
  "Recently edited by": "ಇತ್ತೀಚೆಗೆ ಎಡಿಟ್ ಮಾಡಿದವರು",
- "Recently visited": "ಇತ್ತೀಚೆಗೆ ನೋಡಿದವು",
  "Record a meeting": "ಮೀಟಿಂಗ್ ರೆಕಾರ್ಡ್ ಮಾಡಿ",
  "Record and summarize it": "ರೆಕಾರ್ಡ್ ಮಾಡಿ ಸಾರಾಂಶಗೊಳಿಸಿ",
  "Record the computer's sound": "ಕಂಪ್ಯೂಟರ್‌ನ ಧ್ವನಿ ರೆಕಾರ್ಡ್ ಮಾಡಿ",
@@ -2175,5 +2174,11 @@
  "Moved {n} pages to the trash": {
   "one": "{n} ಪುಟವನ್ನು ಅನುಪಯುಕ್ತಕ್ಕೆ ಸರಿಸಲಾಗಿದೆ",
   "other": "{n} ಪುಟಗಳನ್ನು ಅನುಪಯುಕ್ತಕ್ಕೆ ಸರಿಸಲಾಗಿದೆ"
- }
+ },
+ "Caption": "ಶೀರ್ಷಿಕೆ",
+ "Edited {time}": "ಸಂಪಾದಿಸಲಾಗಿದೆ {time}",
+ "Pages you edit on this device will show here.": "ಈ ಸಾಧನದಲ್ಲಿ ನೀವು ಸಂಪಾದಿಸುವ ಪುಟಗಳು ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತವೆ.",
+ "Recently edited": "ಇತ್ತೀಚೆಗೆ ಸಂಪಾದಿಸಿದವು",
+ "Recently viewed": "ಇತ್ತೀಚೆಗೆ ನೋಡಿದವು",
+ "Write a caption…": "ಶೀರ್ಷಿಕೆ ಬರೆಯಿರಿ…"
 }

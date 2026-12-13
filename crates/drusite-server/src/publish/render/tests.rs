@@ -113,6 +113,35 @@ const TAGS: &[&str] = &[
     "footer",
     "form",
     "button",
+    "caption",
+    // A formula, as MathML (math-core's).
+    "math",
+    "mi",
+    "mo",
+    "mn",
+    "ms",
+    "mrow",
+    "msup",
+    "msub",
+    "msubsup",
+    "mfrac",
+    "msqrt",
+    "mroot",
+    "mtext",
+    "mspace",
+    "munder",
+    "mover",
+    "munderover",
+    "mtable",
+    "mtr",
+    "mtd",
+    "mstyle",
+    "mpadded",
+    "mphantom",
+    "menclose",
+    "semantics",
+    "annotation",
+    "merror",
 ];
 const ATTRS: &[&str] = &[
     "scope",
@@ -147,6 +176,39 @@ const ATTRS: &[&str] = &[
     "autofocus",
     "aria-invalid",
     "aria-describedby",
+    // MathML's.
+    "display",
+    "lspace",
+    "rspace",
+    "stretchy",
+    "mathvariant",
+    "linethickness",
+    "displaystyle",
+    "scriptlevel",
+    "columnalign",
+    "rowalign",
+    "columnspacing",
+    "rowspacing",
+    "width",
+    "height",
+    "depth",
+    "voffset",
+    "minsize",
+    "maxsize",
+    "symmetric",
+    "movablelimits",
+    "accent",
+    "accentunder",
+    "largeop",
+    "form",
+    "fence",
+    "separator",
+    "notation",
+    "encoding",
+    "style",
+    "mathcolor",
+    "mathbackground",
+    "mathsize",
 ];
 
 /// Checks the HTML is what the renderer means to write: only known tags and attributes, every
@@ -180,12 +242,23 @@ fn check(html: &str) -> Vec<String> {
                     assert_eq!(open, name, "</{name}> closes <{open}> in {html}");
                     continue;
                 }
+                // Only MathML (foreign content) may close an element in its own tag.
+                let mut closed = false;
                 loop {
                     while b[i] == b' ' {
                         i += 1;
                     }
                     if b[i] == b'>' {
                         i += 1;
+                        break;
+                    }
+                    if b[i] == b'/' && b.get(i + 1) == Some(&b'>') {
+                        assert!(
+                            stack.iter().any(|t| t == "math"),
+                            "<{name}/> outside MathML in {html}"
+                        );
+                        i += 2;
+                        closed = true;
                         break;
                     }
                     let start = i;
@@ -211,7 +284,7 @@ fn check(html: &str) -> Vec<String> {
                         i += 1;
                     }
                 }
-                if !VOID.contains(&name) {
+                if !VOID.contains(&name) && !closed {
                     stack.push(name.to_owned());
                 }
             }
@@ -251,6 +324,7 @@ fn every_block_type_renders() {
         block(BlockKind::Quote, 0, "said"),
         block(
             BlockKind::Code {
+                caption: String::new(),
                 language: "rust".into(),
                 wrap: false,
             },
@@ -369,6 +443,7 @@ fn content_is_escaped_everywhere() {
         block(BlockKind::Paragraph, 0, evil),
         block(
             BlockKind::Code {
+                caption: String::new(),
                 language: evil.into(),
                 wrap: false,
             },
@@ -563,6 +638,7 @@ fn any_kind() -> impl Strategy<Value = BlockKind> {
             any::<String>()
         ]
         .prop_map(|language| BlockKind::Code {
+            caption: String::new(),
             language,
             wrap: false
         }),
@@ -597,8 +673,8 @@ fn any_marks(pages: Vec<PageId>) -> impl Strategy<Value = Marks> {
         Just(Some("javascript:alert(1)".to_owned())),
         Just(Some("https://example.com/\"><script>".to_owned())),
     ];
-    (any::<[bool; 5]>(), link).prop_map(|(m, link)| Marks {
-        math: false,
+    (any::<[bool; 6]>(), link).prop_map(|(m, link)| Marks {
+        math: m[5],
         bold: m[0],
         italic: m[1],
         underline: m[2],
@@ -734,6 +810,7 @@ fn a_table_is_a_table_that_scrolls_with_its_headers() {
     let blocks = vec![
         block(
             BlockKind::Table {
+                caption: String::new(),
                 header_row: true,
                 header_column: true,
                 fit_width: false,
@@ -744,6 +821,7 @@ fn a_table_is_a_table_that_scrolls_with_its_headers() {
         ),
         block(
             BlockKind::Table {
+                caption: String::new(),
                 header_row: false,
                 header_column: false,
                 fit_width: true,
@@ -766,4 +844,70 @@ fn a_table_is_a_table_that_scrolls_with_its_headers() {
         assert!(html.contains(want), "missing {want} in {html}");
     }
     assert!(!html.contains('\u{1f}'), "{html}");
+}
+
+#[test]
+fn a_formula_is_typeset_as_mathml_and_its_latex_where_it_doesnt_read() {
+    let mut line = block(BlockKind::Paragraph, 0, "");
+    line.spans = vec![
+        Span::plain("Area "),
+        Span {
+            text: r"\pi r^2".to_owned(),
+            marks: Marks {
+                math: true,
+                ..Marks::default()
+            },
+        },
+    ];
+    let blocks = vec![
+        line,
+        block(
+            BlockKind::Equation,
+            0,
+            r"x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}",
+        ),
+        block(BlockKind::Equation, 0, r"\frac{1}{"),
+    ];
+    let html = page(&doc("Maths", &blocks, &[]), &none());
+    check(&html);
+    assert!(html.contains("Area <math"), "{html}");
+    assert!(html.contains("<math display=\"block\">"), "{html}");
+    assert!(html.contains("<mfrac>"), "{html}");
+    assert!(
+        html.contains("<code class=\"math\">\\frac{1}{</code>"),
+        "{html}"
+    );
+}
+
+#[test]
+fn a_code_blocks_and_a_tables_caption_are_under_them() {
+    let blocks = vec![
+        block(
+            BlockKind::Code {
+                language: "rust".to_owned(),
+                wrap: false,
+                caption: "main.rs <entry>".to_owned(),
+            },
+            0,
+            "fn main() {}",
+        ),
+        block(
+            BlockKind::Table {
+                header_row: true,
+                header_column: false,
+                fit_width: false,
+                widths: Vec::new(),
+                caption: "Sales by month".to_owned(),
+            },
+            0,
+            "",
+        ),
+    ];
+    let html = page(&doc("Captions", &blocks, &[]), &none());
+    check(&html);
+    assert!(
+        html.contains("<p class=\"caption\">main.rs &lt;entry&gt;</p></figure>"),
+        "{html}"
+    );
+    assert!(html.contains("<caption>Sales by month</caption>"), "{html}");
 }

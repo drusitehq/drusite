@@ -173,9 +173,16 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
             };
             (vec![with_id(&marker)], Some("> "))
         }
-        BlockKind::Code { language, .. } => {
+        BlockKind::Code {
+            language, caption, ..
+        } => {
             let code: String = b.spans.iter().map(|s| s.text.as_str()).collect();
-            (id_line(fenced(language, &code)), None)
+            let info = if caption.is_empty() {
+                language.clone()
+            } else {
+                format!("{language} caption={}", crate::caption_word(caption))
+            };
+            (id_line(fenced(&info, &code)), None)
         }
         BlockKind::Query { query } => (id_line(fenced(QUERY_LANG, query)), None),
         BlockKind::Database { database, view } => {
@@ -235,9 +242,16 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
             header_column,
             fit_width,
             widths,
+            caption,
         } => {
             let mut v = Vec::new();
-            if ids && (!*header_row || *header_column || *fit_width || !widths.is_empty()) {
+            if ids
+                && (!*header_row
+                    || *header_column
+                    || *fit_width
+                    || !widths.is_empty()
+                    || !caption.is_empty())
+            {
                 let mut flags = String::from("<!-- table");
                 if !*header_row {
                     flags.push_str(" no-header-row");
@@ -252,6 +266,10 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
                     let list: Vec<String> = widths.iter().map(u16::to_string).collect();
                     flags.push_str(" widths=");
                     flags.push_str(&list.join(","));
+                }
+                if !caption.is_empty() {
+                    flags.push_str(" caption=");
+                    flags.push_str(&crate::caption_word(caption));
                 }
                 flags.push_str(" -->");
                 v.push(flags);

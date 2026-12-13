@@ -280,7 +280,12 @@ export type BlockKind = { type: "paragraph" } | { type: "heading"; level: Headin
  *  where it's shown, rather than scrolling them sideways; it isn't Markdown, so an export
  *  leaves it out.
  */
-{ type: "code"; language: string; wrap?: boolean } | 
+{ type: "code"; language: string; wrap?: boolean; 
+/**
+ *  A line under the block saying what it is (Notion's and Flowplan's caption); empty
+ *  (and left out) for none.
+ */
+caption?: string } | 
 /**  Has no text of its own; any text it gets (from a concurrent edit) is kept, not shown. */
 { type: "divider" } | 
 /**
@@ -360,7 +365,9 @@ sealed?: SealedFile | null } |
  *  column's edge); a column past the end, or at 0, has the default width. Left out when
  *  none was resized.
  */
-widths?: number[] } | 
+widths?: number[]; 
+/**  A line under the table saying what it shows; empty (and left out) for none. */
+caption?: string } | 
 /**  A formula on a line of its own: its text is the formula, in LaTeX, shown typeset. */
 { type: "equation" } | 
 /**

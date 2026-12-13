@@ -34,6 +34,7 @@
   import { LAYOUTS, cellOf, editable, hasValue, kindIcon, shortId, todayIso } from "./util";
   import { weekStart } from "../week.svelte";
   import { holdKeyboard } from "../ui/keyboard";
+  import { openLayer } from "../back";
 
   /** The Filter, Sort and View settings popovers: their own chunk, loaded the first time one opens. */
   let toolsLoading: Promise<typeof import("./view-tools")> | null = null;
@@ -260,7 +261,7 @@
 
   // ---- Editing ----
   /** The cell being edited; `also`, the other rows picked, which get what it's set to. */
-  let editing = $state<{ row: RowView; prop: PropertyDef; anchor: HTMLElement; also?: PageId[] } | null>(null);
+  let editing = $state<{ row: RowView; prop: PropertyDef; anchor: HTMLElement; also?: PageId[]; before?: [PageId, Value | null][] } | null>(null);
   let propForm = $state<{ prop: PropertyDef | null; anchor: HTMLElement; column?: boolean } | null>(null);
   let settings = $state<{ anchor: HTMLElement; section: "root" | "layout" | "properties" | "group" } | null>(null);
   /** The filter's popover: the whole list, or one rule under its pill (`only`). */
@@ -513,6 +514,8 @@
   function clearPicked() {
     ticked.clear();
     lastPicked = null;
+    pickFrom = null;
+    undoSet = null;
     selecting = false;
     pickActions = null;
   }
@@ -530,6 +533,7 @@
     else if (ticked.has(id)) ticked.delete(id);
     else ticked.add(id);
     lastPicked = id;
+    pickFrom = null;
     if (!ticked.size) selecting = false;
   }
   /** Rows are picked in every layout but a calendar's, whose cards are a row's days. */
@@ -545,9 +549,26 @@
     if (allPicked) clearPicked();
     else for (const r of viewRows) ticked.add(r.id);
   }
+  /** A property set on the rows picked: what each had before, for the bar's Undo. Database
+   *  values have no undo of their own (⌘Z is the page's text's), so a change to many has this. */
+  let undoSet = $state<{ prop: string; before: [PageId, Value | null][] } | null>(null);
+  const valuesOf = (prop: string, rows: RowView[]): [PageId, Value | null][] => rows.map((r) => [r.id, cellOf(r, prop)?.value ?? null]);
   async function setPicked(prop: string, value: Value | null) {
+    const before = valuesOf(prop, pickedRows);
     try {
       for (const r of pickedRows) await client.setCell(r.id, prop, value);
+      undoSet = { prop, before };
+      await load();
+    } catch (e) {
+      onerror(e);
+    }
+  }
+  async function undoPicked() {
+    const undo = undoSet;
+    undoSet = null;
+    if (!undo) return;
+    try {
+      for (const [id, value] of undo.before) await client.setCell(id, undo.prop, value);
       await load();
     } catch (e) {
       onerror(e);
@@ -585,12 +606,13 @@
         .map((p) =>
           p.kind.type === "checkbox"
             ? {
+                // A checkbox is ticked on them all, or, where it already is on all, cleared.
                 label: p.name || t("Untitled"),
                 icon: kindIcon(p.kind),
-                items: [
-                  { label: t("Checked"), icon: "square-check", run: () => void setPicked(p.id, { type: "checkbox", value: true }) },
-                  { label: t("Unchecked"), icon: "square", run: () => void setPicked(p.id, { type: "checkbox", value: false }) },
-                ],
+                run: () => {
+                  const all = pickedRows.every((r) => cellOf(r, p.id)?.value?.type === "checkbox" && cellOf(r, p.id)?.value?.value === true);
+                  void setPicked(p.id, { type: "checkbox", value: !all });
+                },
               }
             : {
                 label: p.name || t("Untitled"),
@@ -598,7 +620,7 @@
                 run: () =>
                   void tick().then(() => {
                     const [first, ...rest] = pickedRows;
-                    if (first) editing = { row: first, prop: p, anchor, also: rest.map((r) => r.id) };
+                    if (first) editing = { row: first, prop: p, anchor, also: rest.map((r) => r.id), before: valuesOf(p.id, pickedRows) };
                   }),
               },
         ),
@@ -608,11 +630,109 @@
     { label: t("Move…"), icon: "move-vertical", keywords: "order up down top end position", disabled: locked || !ordered, run: () => (moving = pickedRows) },
     { label: t("Delete"), icon: "trash-2", danger: true, group: true, disabled: locked, run: () => void deletePicked() },
   ];
+  /** Where a Shift selection by the keyboard started: the rows from it to the last are ticked. */
+  let pickFrom: PageId | null = null;
+  /** The keys rows are picked with once one is (Notion's): Escape lets them go, ↑ and ↓ move to
+   *  the row before or after, with Shift ticking the rows on the way, ⌘A (Ctrl+A) ticks them
+   *  all, and Delete sends them to the trash. */
   function pickKey(e: KeyboardEvent) {
-    if (e.key !== "Escape" || !ticked.size || rowMenu || editing || moving || pickActions) return;
-    if ((e.target as HTMLElement | null)?.closest?.("input:not(.row-check), textarea, [contenteditable='true']")) return;
-    clearPicked();
+    if (!ticked.size || !picksRows || rowMenu || editing || moving || pickActions || settings || propForm) return;
+    if ((e.target as HTMLElement | null)?.closest?.("input:not(.row-check), textarea, [contenteditable='true'], select")) return;
+    const ids = viewRows.map((r) => r.id);
+    const mod = e.metaKey || e.ctrlKey;
+    if (e.key === "Escape") {
+      clearPicked();
+    } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !mod && !e.altKey) {
+      const at = lastPicked ? ids.indexOf(lastPicked) : -1;
+      const next = ids[Math.max(0, Math.min(ids.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))];
+      if (!next) return;
+      e.preventDefault();
+      if (e.shiftKey) {
+        pickFrom ??= lastPicked ?? next;
+        const i = ids.indexOf(pickFrom);
+        const j = ids.indexOf(next);
+        ticked.clear();
+        for (const id of ids.slice(Math.min(i, j), Math.max(i, j) + 1)) ticked.add(id);
+      } else {
+        pickFrom = null;
+        ticked.clear();
+        ticked.add(next);
+      }
+      lastPicked = next;
+      document.querySelector(`.database [data-row="${CSS.escape(next)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    } else if (e.key.toLowerCase() === "a" && mod && !e.shiftKey) {
+      e.preventDefault();
+      for (const id of ids) ticked.add(id);
+    } else if ((e.key === "Delete" || e.key === "Backspace") && !mod && !locked) {
+      e.preventDefault();
+      void deletePicked();
+    }
   }
+
+  // Android's Back lets picked rows go, as it closes a menu.
+  let unlayer: (() => void) | null = null;
+  $effect(() => {
+    const on = ticked.size > 0;
+    untrack(() => {
+      if (on && !unlayer) {
+        unlayer = openLayer(() => {
+          unlayer = null;
+          clearPicked();
+        });
+      } else if (!on && unlayer) {
+        const off = unlayer;
+        unlayer = null;
+        off();
+      }
+    });
+  });
+  $effect(() => () => unlayer?.());
+
+  // ---- A box drawn over cards and rows ticks them (Notion's), from the view's empty space ----
+  let band = $state<{ x: number; y: number; w: number; h: number } | null>(null);
+  function bandDown(e: PointerEvent) {
+    if (e.pointerType !== "mouse" || e.button !== 0 || !picksRows || touch) return;
+    const target = e.target as HTMLElement;
+    // Only from between them: a card, a row, a control or a field is clicked as itself.
+    if (target.closest("[data-row], button, a, input, textarea, select, [role='button'], .db-bar, .db-rules, thead, .popover")) return;
+    if (!target.closest(".board, .gallery, .db-list, .table-scroll")) return;
+    const start = { x: e.clientX, y: e.clientY };
+    const keep = e.shiftKey || e.metaKey || e.ctrlKey ? new Set(ticked) : new Set<PageId>();
+    let drawing = false;
+    const move = (m: PointerEvent) => {
+      const w = m.clientX - start.x;
+      const h = m.clientY - start.y;
+      if (!drawing && Math.abs(w) + Math.abs(h) < 6) return;
+      drawing = true;
+      m.preventDefault();
+      const box = { x: Math.min(start.x, m.clientX), y: Math.min(start.y, m.clientY), w: Math.abs(w), h: Math.abs(h) };
+      band = box;
+      const hit = new Set(keep);
+      for (const el of document.querySelectorAll<HTMLElement>(".database [data-row]")) {
+        if (!section?.contains(el)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.right > box.x && r.left < box.x + box.w && r.bottom > box.y && r.top < box.y + box.h) hit.add(el.dataset.row as PageId);
+      }
+      ticked.clear();
+      for (const id of hit) ticked.add(id);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      band = null;
+      if (drawing) {
+        // The click that ends the box isn't a click on what's under it.
+        const swallow = (ev: Event) => (ev.stopPropagation(), ev.preventDefault());
+        window.addEventListener("click", swallow, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+  let section = $state<HTMLElement | null>(null);
   /** A press and hold on a touch screen's table row opens its menu, as a right-click does: iOS
    *  sends no contextmenu for one. A finger that moves (a scroll) first lets it be. */
   function holdForMenu(node: HTMLElement, row: RowView) {
@@ -1159,7 +1279,7 @@
   <span class="board-count">{g.rows.length}</span>
 {/snippet}
 
-<section class="database" class:inline class:picking={ticked.size > 0} aria-label={schema?.title || t("Database")}>
+<section class="database" class:inline class:picking={ticked.size > 0} bind:this={section} onpointerdown={bandDown} aria-label={schema?.title || t("Database")}>
   {#if inline && schema}
     <button class="db-inline-title" onclick={() => onopen(database)}><Icon name="table-properties" size={16} />{schema.title || t("Untitled")}</button>
   {/if}
@@ -1316,6 +1436,7 @@
               class="card"
               class:picked={ticked.has(r.id)}
               data-card={r.id}
+              data-row={r.id}
               use:draggable={{ id: r.id, ondrop: dropCard, place: ordered, onhold: (node) => (selecting ? undefined : (rowMenu = { row: r, anchor: node })) }}
               oncontextmenu={(e) => contextMenu(e, r)}
               role="button"
@@ -1413,7 +1534,7 @@
       {#if !folded(g)}
       <ul class="db-list">
         {#each g.rows as r (r.id)}
-          <li class="db-list-item" class:picked={ticked.has(r.id)}>
+          <li class="db-list-item" class:picked={ticked.has(r.id)} data-row={r.id}>
             {#if gutter}{@render pickBox(r)}{/if}
             <button class="db-list-row" onclick={(e) => openOrPick(e, r)} oncontextmenu={(e) => contextMenu(e, r)} use:holdForMenu={r}>
               <PageIcon icon={pageOf(r.id)?.icon} size={16} />{@render title(r, false)}<span class="db-list-props">{@render props(r, true)}</span>
@@ -1437,6 +1558,7 @@
           <div
             class="card gallery-card"
             class:picked={ticked.has(r.id)}
+            data-row={r.id}
             role="button"
             tabindex="0"
             onclick={(e) => openOrPick(e, r)}
@@ -1531,6 +1653,7 @@
             {#each g.rows as r (r.id)}
               <tr
                 data-card={r.id}
+                data-row={r.id}
                 class:picked={ticked.has(r.id)}
                 oncontextmenu={(e) => contextMenu(e, r)}
                 use:holdForMenu={r}
@@ -1655,11 +1778,15 @@
   />
 {/if}
 <svelte:window onkeydown={pickKey} />
+{#if band}
+  <div class="block-select-band" style:left="{band.x}px" style:top="{band.y}px" style:width="{band.w}px" style:height="{band.h}px"></div>
+{/if}
 {#if ticked.size && picksRows && !editing && !moving}
   <!-- The rows picked: how many, what's done to them, and Done (the blocks' own bar). Out of
        the way while what it opened (a value for them all, Move record) is open over it. -->
   <div class="block-pick-bar" role="toolbar" aria-label={t("Selected rows")}>
     <span class="block-pick-count">{plural(ticked.size, "{n} selected", "{n} selected")}</span>
+    {#if undoSet}<button class="btn" onclick={() => void undoPicked()}>{t("Undo")}</button>{/if}
     <button class="btn" aria-haspopup="menu" aria-expanded={!!pickActions} onclick={(e) => (pickActions = e.currentTarget)}>{t("Actions")}</button>
     <button class="btn primary" onclick={clearPicked}>{t("Done")}</button>
   </div>
@@ -1705,7 +1832,13 @@
       row={editing.row}
       anchor={editing.anchor}
       also={editing.also}
-      onclose={() => ((editing = null), void load())}
+      onclose={() => {
+        const done = editing;
+        editing = null;
+        // Set on several rows: the bar offers their values back (unchanged ones put back as they were).
+        if (done?.before) undoSet = { prop: done.prop.id, before: done.before };
+        void load();
+      }}
       {onerror}
       {onopen}
     />

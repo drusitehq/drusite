@@ -269,7 +269,7 @@ export function sameKind(a: BlockKind, b: BlockKind): boolean {
     case "todo":
       return b.type === "todo" && a.checked === b.checked;
     case "code":
-      return b.type === "code" && a.language === b.language && !!a.wrap === !!b.wrap;
+      return b.type === "code" && a.language === b.language && !!a.wrap === !!b.wrap && (a.caption ?? "") === (b.caption ?? "");
     case "callout":
       return (
         b.type === "callout" &&
@@ -298,7 +298,8 @@ export function sameKind(a: BlockKind, b: BlockKind): boolean {
         a.headerRow === b.headerRow &&
         a.headerColumn === b.headerColumn &&
         !!a.fitWidth === !!b.fitWidth &&
-        (a.widths ?? []).join() === (b.widths ?? []).join()
+        (a.widths ?? []).join() === (b.widths ?? []).join() &&
+        (a.caption ?? "") === (b.caption ?? "")
       );
     default:
       return a.type === b.type;

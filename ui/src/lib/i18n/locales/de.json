@@ -1002,7 +1002,6 @@
  "Real": "Real",
  "Recent": "Zuletzt verwendet",
  "Recently edited by": "Kürzlich bearbeitet von",
- "Recently visited": "Zuletzt besucht",
  "Record a meeting": "Besprechung aufnehmen",
  "Record and summarize it": "Aufnehmen und zusammenfassen",
  "Record the computer's sound": "Ton des Computers aufnehmen",
@@ -2175,5 +2174,11 @@
  "Moved {n} pages to the trash": {
   "one": "{n} Seite in den Papierkorb verschoben",
   "other": "{n} Seiten in den Papierkorb verschoben"
- }
+ },
+ "Caption": "Beschriftung",
+ "Edited {time}": "Bearbeitet {time}",
+ "Pages you edit on this device will show here.": "Seiten, die du auf diesem Gerät bearbeitest, erscheinen hier.",
+ "Recently edited": "Zuletzt bearbeitet",
+ "Recently viewed": "Zuletzt angesehen",
+ "Write a caption…": "Beschriftung schreiben…"
 }

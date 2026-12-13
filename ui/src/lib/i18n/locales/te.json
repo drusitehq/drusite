@@ -1002,7 +1002,6 @@
  "Real": "రియల్",
  "Recent": "ఇటీవలివి",
  "Recently edited by": "ఇటీవల సవరించినవారు",
- "Recently visited": "ఇటీవల చూసినవి",
  "Record a meeting": "మీటింగ్‌ను రికార్డ్ చేయి",
  "Record and summarize it": "రికార్డ్ చేసి సంగ్రహించు",
  "Record the computer's sound": "కంప్యూటర్ శబ్దాన్ని రికార్డ్ చేయి",
@@ -2175,5 +2174,11 @@
  "Moved {n} pages to the trash": {
   "one": "{n} పేజీ ట్రాష్‌కు తరలించబడింది",
   "other": "{n} పేజీలు ట్రాష్‌కు తరలించబడ్డాయి"
- }
+ },
+ "Caption": "క్యాప్షన్",
+ "Edited {time}": "సవరించబడింది {time}",
+ "Pages you edit on this device will show here.": "ఈ పరికరంలో మీరు సవరించే పేజీలు ఇక్కడ కనిపిస్తాయి.",
+ "Recently edited": "ఇటీవల సవరించినవి",
+ "Recently viewed": "ఇటీవల చూసినవి",
+ "Write a caption…": "క్యాప్షన్ రాయండి…"
 }

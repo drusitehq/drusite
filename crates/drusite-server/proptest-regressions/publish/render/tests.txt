@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 73381bfb69aca90480f585ec1dc0b3a4f20444b35e22c42c2a080aa9a5da93a6 # shrinks to title = "", blocks = [Block { id: BlockId(01a27066-1290-709e-afe1-6b1c0d1b25df), kind: Paragraph, indent: 0, spans: [Span { text: "Α", marks: Marks { bold: false, italic: false, underline: false, strikethrough: false, code: false, link: None, math: true } }], style: BlockStyle { color: None, background: None, dir: None } }], prop_name = "", prop_text = "", indexable = false

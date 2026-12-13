@@ -187,6 +187,11 @@ fn latex_of(text: &str) -> String {
     }
 }
 
+/// A code block's or a table's caption: none, or text with what has to be escaped in it.
+fn caption() -> impl Strategy<Value = String> {
+    prop_oneof![3 => Just(String::new()), 1 => "[a-zA-Z0-9 %>`✓-]{1,16}"]
+}
+
 fn kind() -> impl Strategy<Value = BlockKind> {
     prop_oneof![
         4 => Just(BlockKind::Paragraph),
@@ -195,8 +200,8 @@ fn kind() -> impl Strategy<Value = BlockKind> {
         2 => Just(BlockKind::Numbered),
         2 => any::<bool>().prop_map(|checked| BlockKind::Todo { checked }),
         1 => Just(BlockKind::Quote),
-        1 => prop_oneof![Just(""), Just("rust"), Just("js x")]
-            .prop_map(|l| BlockKind::Code { language: l.to_owned(), wrap: false }),
+        1 => (prop_oneof![Just(""), Just("rust"), Just("js x")], caption())
+            .prop_map(|(l, caption)| BlockKind::Code { caption, language: l.to_owned(), wrap: false }),
         1 => Just(BlockKind::Divider),
         1 => prop_oneof![Just("💡"), Just("⚠️"), Just("🦀"), Just("")]
             .prop_map(|i| BlockKind::Callout { variant: None, icon: i.to_owned(), image: None }),
@@ -235,13 +240,13 @@ fn kind() -> impl Strategy<Value = BlockKind> {
         1 => ("[0-9a-f]{64}", "[a-zA-Z0-9 ._-]{1,12}\\.png").prop_map(|(blob, name)| {
             BlockKind::Attachment { blob, name, mime: String::new(), size: 0, sealed: None }
         }),
-        2 => (any::<bool>(), any::<bool>(), any::<bool>(), prop::collection::vec(prop_oneof![Just(0u16), 48u16..=2000], 0..4)).prop_map(
-            |(header_row, header_column, fit_width, mut widths)| {
+        2 => (any::<bool>(), any::<bool>(), any::<bool>(), prop::collection::vec(prop_oneof![Just(0u16), 48u16..=2000], 0..4), caption()).prop_map(
+            |(header_row, header_column, fit_width, mut widths, caption)| {
                 // Trailing defaults aren't kept: a column past the end has the default width.
                 while widths.last() == Some(&0) {
                     widths.pop();
                 }
-                BlockKind::Table { header_row, header_column, fit_width, widths }
+                BlockKind::Table { caption, header_row, header_column, fit_width, widths }
             }
         ),
     ]
@@ -486,6 +491,7 @@ fn hand_written_obsidian_reads() {
     assert_eq!(
         b[8].kind,
         BlockKind::Table {
+            caption: String::new(),
             header_row: true,
             header_column: false,
             fit_width: false,
@@ -569,6 +575,7 @@ fn pipe_tables_keep_their_cells_formatting() {
     assert_eq!(
         t.kind,
         BlockKind::Table {
+            caption: String::new(),
             header_row: true,
             header_column: false,
             fit_width: false,
@@ -596,6 +603,7 @@ fn pipe_tables_keep_their_cells_formatting() {
         style: Default::default(),
         id,
         kind: BlockKind::Table {
+            caption: String::new(),
             header_row: false,
             header_column: true,
             fit_width: true,

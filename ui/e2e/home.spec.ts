@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
   await openApp(page);
 });
 
-test("Home greets, lists the pages opened lately and the workspace's, and opens them", async ({ page }) => {
+test("Home greets, lists the pages edited and opened lately and the workspace's, and opens them", async ({ page }) => {
   await page.getByLabel("Page title").fill("Groceries");
   await makePage(page, page.getByRole("button", { name: "Add a page", exact: true }));
   await page.getByLabel("Page title").fill("Reading list");
@@ -31,24 +31,33 @@ test("Home greets, lists the pages opened lately and the workspace's, and opens 
   // No page's own controls on Home.
   await expect(page.getByRole("button", { name: "Page actions" })).toHaveCount(0);
 
-  const recent = home(page).getByRole("list", { name: "Recently visited" });
-  await expect(recent.locator(".home-card-title")).toHaveText(["Reading list", "Groceries"]);
+  // The pages worked on, as the large cards, each saying when.
+  const edited = home(page).getByRole("list", { name: "Recently edited" });
+  // Reading list's title is saved as it's left for Home: Home shows it as it lands.
+  await expect(edited.locator(".home-card-title")).toHaveText(["Reading list", "Groceries"]);
+  await expect(edited.locator(".home-card-meta").first()).toContainText("Edited just now");
+  // The pages opened, as a smaller row of chips.
+  const viewed = home(page).getByRole("list", { name: "Recently viewed" });
+  await expect(viewed.locator(".home-chip-title")).toHaveText(["Reading list", "Groceries"]);
   const pages = home(page).getByRole("region", { name: "In this workspace" });
   await expect(pages.locator(".home-row-title")).toHaveText(["Groceries", "Reading list"]);
+  // New page is Start something's (and the sidebar's), not a button at this list's far end.
+  await expect(pages.getByRole("button", { name: "New page" })).toHaveCount(0);
 
-  await recent.getByRole("button", { name: /Groceries/ }).click();
+  await viewed.getByRole("button", { name: /Groceries/ }).click();
   await expect(page.getByLabel("Page title")).toHaveValue("Groceries");
   await expect(home(page)).toHaveCount(0);
-  // Back returns to Home.
+  // Back returns to Home: opened, not edited, Groceries moves up the chips only.
   await page.goBack();
   await expect(home(page)).toBeVisible();
-  await expect(recent.locator(".home-card-title")).toHaveText(["Groceries", "Reading list"]);
+  await expect(viewed.locator(".home-chip-title")).toHaveText(["Groceries", "Reading list"]);
+  await expect(edited.locator(".home-card-title")).toHaveText(["Reading list", "Groceries"]);
 });
 
 test("Customize hides sections and moves them, and Reset puts them back", async ({ page }) => {
   await openHome(page);
   const titles = home(page).locator(".home-section-title");
-  await expect(titles).toHaveText(["Recently visited", "Start something", "In this workspace"]);
+  await expect(titles).toHaveText(["Recently edited", "Recently viewed", "Start something", "In this workspace"]);
 
   await home(page).getByRole("button", { name: "Customize" }).click();
   const create = home(page).getByRole("region", { name: "Start something" });
@@ -57,17 +66,17 @@ test("Customize hides sections and moves them, and Reset puts them back", async 
   const pages = home(page).getByRole("region", { name: "In this workspace" });
   await pages.getByRole("button", { name: "Move up" }).click();
   await home(page).getByRole("button", { name: "Done" }).click();
-  await expect(titles).toHaveText(["Recently visited", "In this workspace"]);
+  await expect(titles).toHaveText(["Recently edited", "Recently viewed", "In this workspace"]);
 
   // Kept on this device: it's the same after leaving Home and coming back.
   await page.locator(".tree-row").first().click();
   await openHome(page);
-  await expect(titles).toHaveText(["Recently visited", "In this workspace"]);
+  await expect(titles).toHaveText(["Recently edited", "Recently viewed", "In this workspace"]);
 
   await home(page).getByRole("button", { name: "Customize" }).click();
   await home(page).getByRole("button", { name: "Reset" }).click();
   await home(page).getByRole("button", { name: "Done" }).click();
-  await expect(titles).toHaveText(["Recently visited", "Start something", "In this workspace"]);
+  await expect(titles).toHaveText(["Recently edited", "Recently viewed", "Start something", "In this workspace"]);
 });
 
 test("New page asks first: Esc makes nothing, Create makes the kind chosen, named, where chosen", async ({ page }) => {

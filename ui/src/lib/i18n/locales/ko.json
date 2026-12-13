@@ -990,7 +990,6 @@
  "Real": "헤알",
  "Recent": "최근",
  "Recently edited by": "최근 편집한 사람",
- "Recently visited": "최근 방문한 페이지",
  "Record a meeting": "회의 녹음",
  "Record and summarize it": "녹음하고 요약하기",
  "Record the computer's sound": "컴퓨터 소리 녹음",
@@ -2106,5 +2105,11 @@
  },
  "Moved {n} pages to the trash": {
   "other": "페이지 {n}개를 휴지통으로 옮겼습니다"
- }
+ },
+ "Caption": "캡션",
+ "Edited {time}": "{time} 편집함",
+ "Pages you edit on this device will show here.": "이 기기에서 편집한 페이지가 여기에 표시됩니다.",
+ "Recently edited": "최근 편집",
+ "Recently viewed": "최근 본 항목",
+ "Write a caption…": "캡션 입력…"
 }

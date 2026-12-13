@@ -34,10 +34,16 @@ every view without a sort shows; rows a view hides keep their places.
 In a table, each row has a checkbox beside its handle; a board's or gallery's card has one in its
 corner, and a list's row one beside it, shown with the pointer on it. Tick rows to work on them
 together, as in Notion: Shift-click ticks every row from the last one ticked, ⌘-click (Ctrl-click)
-ticks a card or list row without opening it, and the checkbox above a table's rows ticks them all. A bar at the bottom says how many are ticked; its **Actions** has **Edit property** (a
-value set on all of them, the first row's shown to start from), **Duplicate**, **Move…** (they go
-together, in their order) and **Delete** (one **Undo** brings them all back). **Done** or Escape
-lets them go.
+ticks a card or list row without opening it, and the checkbox above a table's rows ticks them all.
+A box drawn from the space between cards or rows ticks those it crosses (hold Shift or ⌘ to add
+to what's ticked). Once one is ticked, ↑ and ↓ move to the row before or after, Shift+↑ and
+Shift+↓ tick the rows on the way, ⌘A (Ctrl+A) ticks them all and Delete sends them to the trash.
+
+A bar at the bottom says how many are ticked; its **Actions** has **Edit property** (a value set
+on all of them, the first row's shown to start from; a checkbox is ticked on all, or cleared where
+all have it), **Duplicate**, **Move…** (they go together, in their order) and **Delete** (one
+**Undo** brings them all back). After a value is set on them, the bar's **Undo** puts back what
+each had. **Done**, Escape or Back (Android's too) lets them go.
 
 On a phone the checkboxes appear once you choose **Select** in a row's menu (press and hold the
 row or card; a board's card held and let go without moving, since holding and moving drags it);

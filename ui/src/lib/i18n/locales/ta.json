@@ -1002,7 +1002,6 @@
  "Real": "ரியல்",
  "Recent": "சமீபத்தியவை",
  "Recently edited by": "சமீபத்தில் திருத்தியவர்கள்",
- "Recently visited": "சமீபத்தில் பார்த்தவை",
  "Record a meeting": "மீட்டிங்கைப் பதிவுசெய்",
  "Record and summarize it": "பதிவுசெய்து சுருக்கமாக்கு",
  "Record the computer's sound": "கணினியின் ஒலியைப் பதிவுசெய்",
@@ -2175,5 +2174,11 @@
  "Moved {n} pages to the trash": {
   "one": "{n} பக்கம் குப்பைத்தொட்டிக்கு நகர்த்தப்பட்டது",
   "other": "{n} பக்கங்கள் குப்பைத்தொட்டிக்கு நகர்த்தப்பட்டன"
- }
+ },
+ "Caption": "தலைப்புக் குறிப்பு",
+ "Edited {time}": "திருத்தியது {time}",
+ "Pages you edit on this device will show here.": "இந்தச் சாதனத்தில் நீங்கள் திருத்தும் பக்கங்கள் இங்கே காட்டப்படும்.",
+ "Recently edited": "சமீபத்தில் திருத்தியவை",
+ "Recently viewed": "சமீபத்தில் பார்த்தவை",
+ "Write a caption…": "தலைப்புக் குறிப்பை எழுதுக…"
 }

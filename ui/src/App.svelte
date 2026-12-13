@@ -3,7 +3,7 @@
   import { mount, onMount, unmount, untrack } from "svelte";
 
   import mark from "./assets/mark-64.png";
-  import type { CoreClient } from "./core/client";
+  import { type CoreClient, onPageEdited } from "./core/client";
   import type { AccountStatus, BlockId, JournalDraft, PageId, PageInfo, SearchHit, Section, Settings, UpdateCheck, WorkspaceInfo } from "./core/types";
   import { setAttachmentClient } from "./editor/attachments";
   import { forget as forgetFonts, refresh as refreshFonts } from "./core/fonts";
@@ -18,7 +18,7 @@
   import { openLayer, pushPage, replacePage, startHistory } from "./lib/back";
   import JournalViews from "./lib/JournalViews.svelte";
   import Home from "./lib/home/Home.svelte";
-  import { visited, type NewKind } from "./lib/home/home";
+  import { edited, visited, type NewKind } from "./lib/home/home";
   import NewPage from "./lib/NewPage.svelte";
   import { canvasBlocked, checkAutomatically, EVERY_MS, found as foundUpdate, openRelease, prefs as updatePrefs, setServerVersion, skip as skipUpdate, skipped as updateSkipped } from "./lib/updates-check";
   import PageEditor from "./lib/PageEditor.svelte";
@@ -170,6 +170,9 @@
     if (account.phase === "online") untrack(keepUpWithKeys);
   });
   // And when the app comes back after a while (a phone keeps its connection in the background).
+  // Home's Recently edited: the pages changed from this device.
+  onMount(() => onPageEdited(edited));
+
   onMount(() => {
     const back = () => {
       if (document.visibilityState === "visible" && account.phase === "online" && Date.now() - keysCheckedAt > 60_000)

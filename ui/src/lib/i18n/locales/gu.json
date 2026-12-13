@@ -1002,7 +1002,6 @@
  "Real": "રિયલ",
  "Recent": "તાજેતરનાં",
  "Recently edited by": "તાજેતરમાં ફેરફાર કરનાર",
- "Recently visited": "તાજેતરમાં જોયેલાં",
  "Record a meeting": "મીટિંગ રેકોર્ડ કરો",
  "Record and summarize it": "રેકોર્ડ કરો અને સારાંશ બનાવો",
  "Record the computer's sound": "કમ્પ્યુટરનો અવાજ રેકોર્ડ કરો",
@@ -2175,5 +2174,11 @@
  "Moved {n} pages to the trash": {
   "one": "{n} પેજ ટ્રૅશમાં ખસેડ્યું",
   "other": "{n} પેજ ટ્રૅશમાં ખસેડ્યાં"
- }
+ },
+ "Caption": "કૅપ્શન",
+ "Edited {time}": "સંપાદિત {time}",
+ "Pages you edit on this device will show here.": "આ ડિવાઇસ પર તમે સંપાદિત કરો છો તે પેજ અહીં દેખાશે.",
+ "Recently edited": "તાજેતરમાં સંપાદિત",
+ "Recently viewed": "તાજેતરમાં જોયેલ",
+ "Write a caption…": "કૅપ્શન લખો…"
 }

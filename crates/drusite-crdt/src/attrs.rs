@@ -65,13 +65,27 @@ pub(crate) fn marks_from<S: std::hash::BuildHasher>(
 
 /// Writes a block's kind. Attributes another kind used are left alone: they cost nothing, and if
 /// a concurrent edit turns the block back, they are still there.
+/// A block's caption, under its own key; none is no key, as an app from before captions wrote it.
+fn write_caption(map: &LoroMap, caption: &str) -> LoroResult<()> {
+    if caption.is_empty() {
+        map.delete("caption")
+    } else {
+        map.insert("caption", caption)
+    }
+}
+
 pub(crate) fn write_kind(map: &LoroMap, kind: &BlockKind) -> LoroResult<()> {
     map.insert("type", kind.name())?;
     match kind {
         BlockKind::Heading { level } => map.insert("level", i64::from(level.number())),
         BlockKind::Todo { checked } => map.insert("checked", *checked),
-        BlockKind::Code { language, wrap } => {
+        BlockKind::Code {
+            language,
+            wrap,
+            caption,
+        } => {
             map.insert("language", language.as_str())?;
+            write_caption(map, caption)?;
             if *wrap {
                 map.insert("wrap", true)
             } else {
@@ -150,7 +164,9 @@ pub(crate) fn write_kind(map: &LoroMap, kind: &BlockKind) -> LoroResult<()> {
             header_column,
             fit_width,
             widths,
+            caption,
         } => {
+            write_caption(map, caption)?;
             map.insert("headerRow", *header_row)?;
             map.insert("headerColumn", *header_column)?;
             if *fit_width {
@@ -193,6 +209,7 @@ pub(crate) fn read_kind(map: Option<&LoroMap>) -> BlockKind {
         Some("code") => BlockKind::Code {
             language: get_str(map, "language").unwrap_or_default(),
             wrap: get_bool(map, "wrap"),
+            caption: get_str(map, "caption").unwrap_or_default(),
         },
         Some("divider") => BlockKind::Divider,
         Some("callout") => BlockKind::Callout {
@@ -250,6 +267,7 @@ pub(crate) fn read_kind(map: Option<&LoroMap>) -> BlockKind {
             widths: get_str(map, "widths")
                 .map(|w| split_widths(&w))
                 .unwrap_or_default(),
+            caption: get_str(map, "caption").unwrap_or_default(),
         },
         Some("equation") => BlockKind::Equation,
         Some("column") => BlockKind::Column {

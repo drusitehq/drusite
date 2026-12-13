@@ -713,3 +713,45 @@
 .editor .block[data-color] .todo-box {
   accent-color: currentColor;
 }
+
+/* ---- A code block's or a table's caption ---- */
+
+/* A quiet line under the block, in the interface's font (not the code's); none until it has one
+   or one is being added. */
+.block-caption {
+  display: none;
+  margin-top: var(--space-1);
+  white-space: normal;
+  font-family: var(--font);
+}
+
+.block-caption.has-caption,
+.block-caption.adding,
+.block-caption:focus-within {
+  display: block;
+}
+
+.block-caption-input {
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  outline: none;
+}
+
+.block-caption-input::placeholder {
+  color: var(--text-3);
+}
+
+/* In a code block, under the code, inside its box. */
+.block-code > .block-caption {
+  margin-top: var(--space-2);
+}
+
+/* Under a table, past the room its "add a row" bar keeps below it. */
+.block-table > .block-caption {
+  margin-top: 0;
+}

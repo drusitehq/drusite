@@ -1002,7 +1002,6 @@
  "Real": "ब्राझिलियन रियाल",
  "Recent": "अलीकडील",
  "Recently edited by": "अलीकडे संपादन करणारे",
- "Recently visited": "अलीकडे पाहिलेले",
  "Record a meeting": "मीटिंग रेकॉर्ड करा",
  "Record and summarize it": "रेकॉर्ड करा आणि सारांश तयार करा",
  "Record the computer's sound": "कॉम्प्युटरचा आवाज रेकॉर्ड करा",
@@ -2175,5 +2174,11 @@
  "Moved {n} pages to the trash": {
   "one": "{n} पेज ट्रॅशमध्ये हलवले",
   "other": "{n} पेज ट्रॅशमध्ये हलवले"
- }
+ },
+ "Caption": "कॅप्शन",
+ "Edited {time}": "संपादित {time}",
+ "Pages you edit on this device will show here.": "या डिव्हाइसवर तुम्ही संपादित केलेली पेजेस इथे दिसतील.",
+ "Recently edited": "अलीकडे संपादित",
+ "Recently viewed": "अलीकडे पाहिलेली",
+ "Write a caption…": "कॅप्शन लिहा…"
 }

@@ -40,6 +40,7 @@ import {
   withoutIds,
 } from "./blockops";
 import { CALLOUT_VARIANTS, pickCalloutIcon, withIcon } from "./callout-icon.svelte";
+import { editCaption } from "./caption";
 import { MAX_COLUMNS, addColumn, columnOf, equalWidths, reindent, unwrapColumns, wrapInColumns } from "./columns";
 import { attrsOf } from "./convert";
 import { editEquation } from "./formula";
@@ -511,7 +512,17 @@ export function menuItems(view: EditorView, units: Unit[]): BlockMenuItem[] {
       },
     );
   }
-  if (kind?.type === "attachment" && one) {
+  // A table is a node of its own, its kind in its attrs as a block's is.
+  const captioned = node && (node.type === blockType || node.type === tableType) ? attrsOf(node).kind : null;
+  if ((captioned?.type === "code" || captioned?.type === "table") && one) {
+    items.push({
+      label: captioned.caption ? t("Edit caption") : t("Add caption"),
+      icon: "type",
+      keywords: "caption title label",
+      run: () => editCaption(view, one.pos),
+    });
+  }
+    if (kind?.type === "attachment" && one) {
     items.push({
       label: kind.mime.startsWith("image/") ? t("Add caption") : t("Edit caption"),
       icon: "type",

@@ -22,6 +22,7 @@ import { type IconName, iconSvg } from "../lib/icons/icons";
 import { clampX, visibleBottom, visibleTop } from "../lib/ui/floating";
 import { hideHint, hint, showHint } from "../lib/ui/hint";
 import { menuRows } from "../lib/ui/menu-rows";
+import { captionField } from "./caption";
 import { attrsOf } from "./convert";
 import { LANGUAGES, type Language, PLAIN, languageOf, quickGuess } from "./languages";
 import { copyText } from "./links";
@@ -289,7 +290,8 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
   });
   bar.append(toTable, lang, copy, wrap, more);
   const contentDOM = document.createElement("code");
-  dom.append(bar, contentDOM);
+  const caption = captionField(view, getPos);
+  dom.append(bar, contentDOM, caption.dom);
   arrowsMove(bar, "button", ["ArrowLeft", "ArrowRight"]);
   bar.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
@@ -331,6 +333,7 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
   };
   detected = detectedIn(decorations);
   render();
+  caption.update(kind.caption);
   /** Redraws the open language list, if any; gives the current language's row. */
   let draw = (): number => -1;
 
@@ -476,10 +479,11 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
       detected = detectedIn(decos);
       setAttrs(next);
       render();
+      caption.update(k.caption);
       return true;
     },
-    stopEvent: (e) => bar.contains(e.target as globalThis.Node),
+    stopEvent: (e) => bar.contains(e.target as globalThis.Node) || caption.dom.contains(e.target as globalThis.Node),
     // The toolbar, and the block's own classes (code-focus), aren't the text: no edit to read back.
-    ignoreMutation: (m) => (m.type === "attributes" && m.target === dom) || bar.contains(m.target as globalThis.Node) || m.target === bar,
+    ignoreMutation: (m) => (m.type === "attributes" && m.target === dom) || bar.contains(m.target as globalThis.Node) || m.target === bar || caption.dom.contains(m.target as globalThis.Node),
   };
 }

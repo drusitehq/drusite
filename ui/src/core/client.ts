@@ -258,6 +258,18 @@ export class CoreClient {
     command: Command,
     expected: T,
   ): Promise<Extract<Response, { type: T }>> {
+    const result = await this.answer(command, expected);
+    // A page made here is one being worked on, as much as one changed.
+    const made = result as Response;
+    const page = editedPage(command) ?? (made.type === "pageCreated" || made.type === "databaseCreated" ? made.page.id : null);
+    if (page) for (const f of editListeners) f(page);
+    return result;
+  }
+
+  private async answer<T extends Response["type"]>(
+    command: Command,
+    expected: T,
+  ): Promise<Extract<Response, { type: T }>> {
     let response: Response;
     try {
       response = await this.transport.call(command);
@@ -1101,5 +1113,32 @@ export class CoreClient {
   /** Tells the core the UI is showing what it opened (benchmarks wait for this). */
   async ready(): Promise<void> {
     await this.call({ type: "ready" }, "done");
+  }
+}
+
+/** Who's told when a page is changed from this device (Home's Recently edited). */
+const editListeners = new Set<(page: PageId) => void>();
+
+/** Calls `f` with each page changed from here: its text, title, icon, cover, description or a
+ *  value. Returns what stops it. */
+export function onPageEdited(f: (page: PageId) => void): () => void {
+  editListeners.add(f);
+  return () => editListeners.delete(f);
+}
+
+/** The page a command changes, for those that change one. */
+function editedPage(c: Command): PageId | null {
+  switch (c.type) {
+    case "edit":
+    case "renamePage":
+    case "setPageIcon":
+    case "setPageCover":
+    case "setPageDescription":
+    case "setProperty":
+      return c.page;
+    case "setCell":
+      return c.row;
+    default:
+      return null;
   }
 }

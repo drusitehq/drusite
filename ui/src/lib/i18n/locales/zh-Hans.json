@@ -990,7 +990,6 @@
  "Real": "雷亚尔",
  "Recent": "最近",
  "Recently edited by": "最近编辑者",
- "Recently visited": "最近访问",
  "Record a meeting": "录制会议",
  "Record and summarize it": "录制并总结",
  "Record the computer's sound": "录制电脑声音",
@@ -2106,5 +2105,11 @@
  },
  "Moved {n} pages to the trash": {
   "other": "已将 {n} 个页面移至回收站"
- }
+ },
+ "Caption": "说明文字",
+ "Edited {time}": "编辑于 {time}",
+ "Pages you edit on this device will show here.": "你在此设备上编辑的页面会显示在这里。",
+ "Recently edited": "最近编辑",
+ "Recently viewed": "最近查看",
+ "Write a caption…": "写一段说明文字…"
 }

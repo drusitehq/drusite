@@ -2,7 +2,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { layout, partOfDay, recent, SECTIONS, visited } from "./home";
+import { edited, layout, partOfDay, recent, recentlyEdited, SECTIONS, visited, visitedAt } from "./home";
 
 beforeEach(() => localStorage.clear());
 
@@ -20,15 +20,31 @@ describe("recent pages", () => {
     localStorage.setItem("drusite.recent", "{not json");
     expect(recent()).toEqual([]);
   });
+
+  it("know when each was opened", () => {
+    visited("a");
+    expect(visitedAt().a).toBeGreaterThan(Date.now() - 1000);
+  });
+});
+
+describe("pages edited", () => {
+  it("put the latest first, once each, and note when", () => {
+    edited("a");
+    edited("b");
+    edited("a");
+    expect(recentlyEdited().map((e) => e.id)).toEqual(["a", "b"]);
+    expect(recentlyEdited()[0]!.at).toBeGreaterThan(Date.now() - 1000);
+  });
 });
 
 describe("Home's layout", () => {
   it("has every section once, a saved order first and new ones after", () => {
-    localStorage.setItem("drusite.home", JSON.stringify({ order: ["pages", "pages", "gone", "recent"], hidden: ["create", "gone"] }));
+    localStorage.setItem("drusite.home", JSON.stringify({ order: ["pages", "pages", "gone", "recent"], hidden: ["create", "gone", "recent"] }));
     const l = layout();
-    expect(l.order.slice(0, 2)).toEqual(["pages", "recent"]);
+    // The one recent section of before is the two now, where it was, and hidden if it was.
+    expect(l.order.slice(0, 3)).toEqual(["pages", "edited", "viewed"]);
     expect([...l.order].sort()).toEqual([...SECTIONS].sort());
-    expect(l.hidden).toEqual(["create"]);
+    expect(l.hidden).toEqual(["create", "edited", "viewed"]);
   });
 });
 

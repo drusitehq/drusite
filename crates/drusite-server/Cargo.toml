@@ -35,6 +35,7 @@ sha1.workspace = true
 sha2.workspace = true
 webauthn-rs = { workspace = true, features = ["conditional-ui", "danger-allow-state-serialisation"] }
 drusite-model.workspace = true
+math-core.workspace = true
 drusite-crdt.workspace = true
 drusite-e2ee.workspace = true
 drusite-db.workspace = true

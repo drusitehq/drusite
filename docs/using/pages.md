@@ -33,10 +33,13 @@ Drusite opens on **Home** (a new install opens on its Welcome page instead). It'
 row of the sidebar and the first tab on a phone. Home has:
 
 - a greeting with today's date, and the workspace's name and number of pages;
-- **Recently visited**: cards for the pages you opened last on this device, newest first;
+- **Recently edited**: large cards for the pages you changed last on this device (their text,
+  title, icon or a value), newest first, each saying when;
+- **Recently viewed**: a smaller row of the pages you opened last on this device, each saying when;
 - **Start something**: a page, a database, a task board or a canvas (each opens
   [New page](#making-a-page) on that kind), today's journal entry, or a meeting;
-- **Upcoming events**, once a [calendar](calendars.md) is connected;
+- **Upcoming events**, once a [calendar](calendars.md) is connected, with **View all** by its
+  heading for the whole agenda;
 - **In this workspace**: the pages at the top of the sidebar.
 
 **Customize** hides a section or moves it up or down; **Reset** puts them back. The choice is
@@ -141,6 +144,7 @@ too) and what's done to the block, by what it is:
 | A block with a link to a page | **Show page link**: in the text (a mention), or as a card (a line of its own, with the page's icon) |
 | A formula | **Edit formula** |
 | An image or a file | **Add caption** |
+| A code block or a table | **Add caption** (or **Edit caption**): a line under it; Enter keeps it, Escape leaves it as it was, and emptying it takes it away |
 | Columns (the handle beside the row) | **Equal widths**, **Add a column**, **Unstack columns** |
 | Several blocks | **Side by side**: each in a column of its own |
 
@@ -410,7 +414,8 @@ formula as it will look, drawn as you type. **⌘Enter** saves (in a line, Enter
 red, with what's wrong when you hover it.
 
 Formulas are text to search, Ask and agents. Markdown writes them as `$…$` and `$$…$$`, as
-Obsidian, GitHub and most editors do; a published page shows a formula's LaTeX.
+Obsidian, GitHub and most editors do. A [published page](publishing.md) typesets formulas as
+MathML, which browsers draw with no script; one its converter can't read shows as its LaTeX.
 
 ## Columns
 

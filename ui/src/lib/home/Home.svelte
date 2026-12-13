@@ -1,12 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  Home: a greeting, the pages opened lately, ways to start something, what's next in the
-  calendars, and the workspace's pages. Customize hides sections or moves them, on this device
+  Home: a greeting, the pages edited and opened lately, ways to start something, what's next in
+  the calendars, and the workspace's pages. Customize hides sections or moves them, on this device
   (DESIGN.md §7.17).
 -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
 
+  import { onPageEdited } from "../../core/client";
   import type { PageId, PageInfo } from "../../core/types";
   import { formatDate, wallClock } from "../../core/time";
   import { attachmentUrl } from "../../editor/attachments";
@@ -16,7 +17,7 @@
   import PageIcon from "../page/PageIcon.svelte";
   import Icon from "../ui/Icon.svelte";
   import { plural, t } from "../i18n/i18n";
-  import { layout, partOfDay, recent, saveLayout, type Layout, type NewKind, type SectionId } from "./home";
+  import { ago, layout, partOfDay, recent, recentlyEdited, saveLayout, visitedAt, type Layout, type NewKind, type SectionId } from "./home";
 
   let {
     pages,
@@ -61,11 +62,23 @@
 
   const byId = $derived(new Map(pages.map((p) => [p.id, p])));
   const visited = recent();
+  const openedAt = visitedAt();
+  /** Pages opened lately: a row of chips, each saying when. */
   const recents = $derived(
     visited
       .map((id) => byId.get(id))
       .filter((p): p is PageInfo => !!p)
       .slice(0, 12),
+  );
+  let edits = $state(recentlyEdited());
+  // A page's last change is saved as it's left for Home: shown as it lands, not on the next visit.
+  onMount(() => onPageEdited(() => queueMicrotask(() => (edits = recentlyEdited()))));
+  /** Pages edited lately (on this device): the large cards. */
+  const editedPages = $derived(
+    edits
+      .map((e) => ({ page: byId.get(e.id), at: e.at }))
+      .filter((e): e is { page: PageInfo; at: number } => !!e.page)
+      .slice(0, 8),
   );
   const tops = $derived(pages.filter((p) => p.parent === null));
   /** Pages as the sidebar counts them: a database's rows (and the journal's entries) are its own. */
@@ -75,7 +88,7 @@
   // Uploaded covers, read once each.
   let covers = $state<Record<string, string>>({});
   $effect(() => {
-    for (const p of recents) {
+    for (const { page: p } of editedPages) {
       const image = p.cover?.image;
       if (image?.type !== "image" || untrack(() => covers[image.file.blob])) continue;
       attachmentUrl(image.file.blob, image.file.mime).then(
@@ -115,7 +128,8 @@
   }
 
   const SECTION: Record<SectionId, { icon: IconName; title: () => string }> = {
-    recent: { icon: "clock", title: () => t("Recently visited") },
+    edited: { icon: "clock", title: () => t("Recently edited") },
+    viewed: { icon: "eye", title: () => t("Recently viewed") },
     create: { icon: "plus", title: () => t("Start something") },
     upcoming: { icon: "calendar-days", title: () => t("Upcoming events") },
     pages: { icon: "layout-grid", title: () => t("In this workspace") },
@@ -198,17 +212,16 @@
             >
           </span>
         {:else if s === "upcoming"}
-          <button class="btn ghost small home-section-more" onclick={onagenda}>{t("View all")}</button>
-        {:else if s === "pages" && mayEdit}
-          <button class="btn ghost small home-section-more" onclick={() => onnew("page")}><Icon name="plus" size={14} />{t("New page")}</button>
+          <!-- By its heading, so it reads as this section's, not as one more row's time. -->
+          <button class="home-section-link" onclick={onagenda}>{t("View all")}<Icon name="chevron-right" size={14} /></button>
         {/if}
       </div>
 
       {#if !hidden}
-        {#if s === "recent"}
-          {#if recents.length}
-            <ul class="home-cards" aria-label={t("Recently visited")}>
-              {#each recents as p (p.id)}
+        {#if s === "edited"}
+          {#if editedPages.length}
+            <ul class="home-cards" aria-label={t("Recently edited")}>
+              {#each editedPages as { page: p, at } (p.id)}
                 {@const image = p.cover?.image}
                 <li>
                   <button class="home-card" onclick={() => onselect(p.id)}>
@@ -222,7 +235,23 @@
                     </span>
                     <span class="home-card-icon"><PageIcon icon={p.icon} kind={p.id === journalParent ? "journal" : p.kind} size={22} /></span>
                     <span class="home-card-title">{p.title || t("Untitled")}</span>
-                    <span class="home-card-meta">{placeOf(p)}</span>
+                    <span class="home-card-meta">{t("Edited {time}", { time: ago(at, now.getTime()) })} · {placeOf(p)}</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="home-none">{t("Pages you edit on this device will show here.")}</p>
+          {/if}
+        {:else if s === "viewed"}
+          {#if recents.length}
+            <ul class="home-chips" aria-label={t("Recently viewed")}>
+              {#each recents as p (p.id)}
+                <li>
+                  <button class="home-chip" onclick={() => onselect(p.id)}>
+                    <PageIcon icon={p.icon} kind={p.id === journalParent ? "journal" : p.kind} size={16} />
+                    <span class="home-chip-title">{p.title || t("Untitled")}</span>
+                    {#if openedAt[p.id]}<span class="home-chip-meta">{ago(openedAt[p.id]!, now.getTime())}</span>{/if}
                   </button>
                 </li>
               {/each}

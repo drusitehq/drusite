@@ -1002,7 +1002,6 @@
  "Real": "রিয়াল",
  "Recent": "সাম্প্রতিক",
  "Recently edited by": "সম্প্রতি এডিট করেছেন",
- "Recently visited": "সম্প্রতি দেখা",
  "Record a meeting": "মিটিং রেকর্ড করুন",
  "Record and summarize it": "রেকর্ড করুন এবং সারাংশ তৈরি করুন",
  "Record the computer's sound": "কম্পিউটারের শব্দ রেকর্ড করুন",
@@ -2175,5 +2174,11 @@
  "Moved {n} pages to the trash": {
   "one": "{n}টি পেজ ট্র্যাশে সরানো হয়েছে",
   "other": "{n}টি পেজ ট্র্যাশে সরানো হয়েছে"
- }
+ },
+ "Caption": "ক্যাপশন",
+ "Edited {time}": "সম্পাদিত {time}",
+ "Pages you edit on this device will show here.": "এই ডিভাইসে আপনি যে পেজগুলো সম্পাদনা করবেন তা এখানে দেখাবে।",
+ "Recently edited": "সম্প্রতি সম্পাদিত",
+ "Recently viewed": "সম্প্রতি দেখা",
+ "Write a caption…": "একটি ক্যাপশন লিখুন…"
 }

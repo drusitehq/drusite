@@ -68,8 +68,11 @@ const BUDGET = {
    *  blockops.ts, lib/page/BlockMenu.svelte), columns (editor/columns.ts, tree.ts), formulas'
    *  views (editor/formula.ts) and a database row's menu and Move record, about 17 kB: they're
    *  what every page shows, so they load with the editor; with room for about 3 kB more. KaTeX
-   *  loads on its own (`math`). */
-  js: 296_000,
+   *  loads on its own (`math`). Raised from 296 000 for picking a database's rows (checkboxes in
+   *  every view, a box drawn over them, the keys and the bar's Undo), code blocks' and tables'
+   *  captions (editor/caption.ts) and Home's Recently edited and Recently viewed, about 3 kB: a
+   *  database, a page and Home each open at once; with room for about 3 kB more. */
+  js: 300_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */

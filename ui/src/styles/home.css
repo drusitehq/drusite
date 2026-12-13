@@ -67,15 +67,36 @@
 }
 
 .home-section-title {
-  flex: 1;
   min-width: 0;
   font-size: var(--text-md);
   font-weight: var(--weight-semibold);
   color: var(--text);
 }
 
-.home-section-more {
+/* A section's own action, right after its heading (View all), so it reads as the section's. */
+.home-section-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: var(--space-1);
+  padding: 2px var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
   color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.home-section-link:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+/* The customize tools still sit at the head's end. */
+.home-section-tools {
+  margin-left: auto;
 }
 
 .home-none {
@@ -86,7 +107,7 @@
   font-size: var(--text-sm);
 }
 
-/* ---- Recently visited: a row of cards that scrolls sideways ---- */
+/* ---- Recently edited: a row of cards that scrolls sideways ---- */
 
 .home-cards {
   display: flex;
@@ -113,12 +134,13 @@
   scroll-snap-align: start;
 }
 
+/* Recently edited's: the larger cards, the pages worked on. */
 .home-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  width: 164px;
-  min-height: 152px;
+  width: 208px;
+  min-height: 176px;
   overflow: hidden;
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
@@ -138,7 +160,7 @@
 
 .home-card-cover {
   flex: none;
-  height: 56px;
+  height: 72px;
   background: var(--accent-soft);
   box-shadow: inset 0 -1px 0 var(--divider);
 }
@@ -151,7 +173,7 @@
 
 .home-card-icon {
   position: absolute;
-  top: 38px;
+  top: 54px;
   left: var(--space-3);
   display: grid;
   place-items: center;
@@ -495,5 +517,55 @@
 
   .home-card:hover {
     transform: none;
+  }
+}
+
+/* Recently viewed's: a smaller row of chips, each with when it was opened. */
+.home-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.home-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 280px;
+  min-height: 34px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.home-chip:hover {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.home-chip-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.home-chip-meta {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 700px) {
+  .home-chip {
+    min-height: var(--control);
   }
 }

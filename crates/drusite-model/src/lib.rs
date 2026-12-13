@@ -321,6 +321,11 @@ pub enum BlockKind {
         language: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         wrap: bool,
+        /// A line under the block saying what it is (Notion's and Flowplan's caption); empty
+        /// (and left out) for none.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        #[specta(optional)]
+        caption: String,
     },
     /// Has no text of its own; any text it gets (from a concurrent edit) is kept, not shown.
     Divider,
@@ -413,6 +418,10 @@ pub enum BlockKind {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[specta(optional)]
         widths: Vec<u16>,
+        /// A line under the table saying what it shows; empty (and left out) for none.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        #[specta(optional)]
+        caption: String,
     },
     /// A formula on a line of its own: its text is the formula, in LaTeX, shown typeset.
     Equation,

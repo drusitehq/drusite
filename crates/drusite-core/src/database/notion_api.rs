@@ -382,6 +382,7 @@ impl Client {
                 ),
                 "code" => push(
                     block(BlockKind::Code {
+                        caption: plain(&body["caption"]).replace('\n', " ").trim().to_owned(),
                         language: body["language"].as_str().unwrap_or_default().to_owned(),
                         wrap: false,
                     }),
@@ -481,6 +482,7 @@ impl Client {
                         .collect();
                     push(
                         block(BlockKind::Table {
+                            caption: String::new(),
                             header_row: body["has_column_header"].as_bool().unwrap_or(false),
                             header_column: body["has_row_header"].as_bool().unwrap_or(false),
                             fit_width: false,

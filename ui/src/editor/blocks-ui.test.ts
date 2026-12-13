@@ -10,6 +10,7 @@ import { CoreClient } from "../core/client";
 import { MemoryCore } from "../core/memory";
 import type { Block, BlockKind, Edit } from "../core/types";
 import { deleteUnits, duplicateUnits, moveUnits, stepUnits, styleUnits, unitAt, unitsAt } from "./blockops";
+import { editCaption } from "./caption";
 import { deleteColumn, unwrapColumns, wrapInColumns } from "./columns";
 import { docNode, marksFromCore, unitsOfNode } from "./convert";
 import { type Editor, createEditor } from "./editor";
@@ -283,5 +284,44 @@ describe("the column node", () => {
   it("holds blocks only", () => {
     expect(columnType.contentMatch.matchType(blockType)).toBeTruthy();
     expect(columnsType.contentMatch.matchType(columnType)).toBeTruthy();
+  });
+});
+
+describe("captions", () => {
+  it("a code block's caption, written in its line, reaches the core and reads back", async () => {
+    const t = await setup(["let x = 1;"]);
+    run(t, (tr) => tr.setNodeAttribute(0, "kind", { type: "code", language: "rust", wrap: false } satisfies BlockKind));
+    await agree(t);
+    const line = t.editor.view.dom.querySelector<HTMLElement>(".block-caption")!;
+    expect(line.classList.contains("has-caption")).toBe(false);
+    editCaption(t.editor.view, 0);
+    const input = line.querySelector("input")!;
+    expect(document.activeElement).toBe(input);
+    input.value = "  The   answer ";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await agree(t);
+    expect(t.memory.blocks(t.page)[0]!.kind).toEqual({ type: "code", language: "rust", wrap: false, caption: "The answer" });
+    expect(line.classList.contains("has-caption")).toBe(true);
+    // Emptied, it's gone, and the line hides again.
+    input.focus();
+    input.value = "";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await agree(t);
+    expect(t.memory.blocks(t.page)[0]!.kind).toEqual({ type: "code", language: "rust", wrap: false });
+  });
+
+  it("Escape puts the caption back as it was", async () => {
+    const t = await setup(["x"]);
+    run(t, (tr) => tr.setNodeAttribute(0, "kind", { type: "code", language: "", caption: "Kept" } satisfies BlockKind));
+    await agree(t);
+    const input = t.editor.view.dom.querySelector<HTMLInputElement>(".block-caption input")!;
+    expect(input.value).toBe("Kept");
+    editCaption(t.editor.view, 0);
+    input.value = "Changed";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    input.blur();
+    await agree(t);
+    expect(input.value).toBe("Kept");
+    expect(t.memory.blocks(t.page)[0]!.kind).toMatchObject({ caption: "Kept" });
   });
 });

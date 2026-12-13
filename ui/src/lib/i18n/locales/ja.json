@@ -990,7 +990,6 @@
  "Real": "レアル",
  "Recent": "最近",
  "Recently edited by": "最近の編集者",
- "Recently visited": "最近表示したページ",
  "Record a meeting": "会議を録音",
  "Record and summarize it": "録音して要約",
  "Record the computer's sound": "コンピューターの音声を録音",
@@ -2106,5 +2105,11 @@
  },
  "Moved {n} pages to the trash": {
   "other": "{n} ページをゴミ箱に移動しました"
- }
+ },
+ "Caption": "キャプション",
+ "Edited {time}": "{time}に編集",
+ "Pages you edit on this device will show here.": "このデバイスで編集したページがここに表示されます。",
+ "Recently edited": "最近編集したページ",
+ "Recently viewed": "最近表示したページ",
+ "Write a caption…": "キャプションを入力…"
 }

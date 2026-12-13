@@ -1849,6 +1849,7 @@ async fn agents_write_and_read_tables_as_pipe_tables() {
         assert_eq!(
             blocks[1].kind,
             BlockKind::Table {
+                caption: String::new(),
                 header_row: true,
                 header_column: false,
                 fit_width: false,

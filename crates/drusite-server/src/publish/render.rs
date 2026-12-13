@@ -9,6 +9,9 @@
 //! Only `http`, `https` and `mailto` links leave the page.
 
 use std::fmt::Write as _;
+use std::sync::LazyLock;
+
+use math_core::{LatexToMathML, MathCoreConfig, MathDisplay};
 
 use drusite_model::journal::{DATE, MOOD};
 use drusite_model::{
@@ -173,13 +176,18 @@ fn inline(out: &mut String, spans: &[Span], links: &dyn Links) {
             (*underline, "<u>", "</u>"),
             (*strikethrough, "<s>", "</s>"),
             (*code, "<code>", "</code>"),
-            // A formula, as its LaTeX: the page is read without script, which typesetting needs.
-            (*math, "<code class=\"math\">", "</code>"),
         ] {
             if on {
                 out.push_str(open);
                 close.push(end);
             }
+        }
+        if *math {
+            formula(out, &span.text, MathDisplay::Inline);
+            for end in close.iter().rev() {
+                out.push_str(end);
+            }
+            continue;
         }
         let mut lines = span.text.split('\n');
         if let Some(first) = lines.next() {
@@ -191,6 +199,28 @@ fn inline(out: &mut String, spans: &[Span], links: &dyn Links) {
         }
         for end in close.iter().rev() {
             out.push_str(end);
+        }
+    }
+}
+
+/// A formula's LaTeX as MathML, which a browser typesets with no script; its LaTeX, as code,
+/// where it doesn't read (a command the converter doesn't know).
+fn formula(out: &mut String, latex: &str, display: MathDisplay) {
+    static CONVERTER: LazyLock<Option<LatexToMathML>> =
+        LazyLock::new(|| LatexToMathML::new(MathCoreConfig::default(), Vec::new()).ok());
+    let latex = latex.trim();
+    if latex.is_empty() {
+        return;
+    }
+    match CONVERTER
+        .as_ref()
+        .and_then(|c| c.convert_with_local_state(latex, display).ok())
+    {
+        Some(r) => out.push_str(&r.mathml),
+        None => {
+            out.push_str("<code class=\"math\">");
+            escape_into(out, latex);
+            out.push_str("</code>");
         }
     }
 }
@@ -343,7 +373,9 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
             children(out, &n.children, links, depth);
             out.push_str("</blockquote>");
         }
-        BlockKind::Code { language, .. } => {
+        BlockKind::Code {
+            language, caption, ..
+        } => {
             let code = b.text();
             let lang = language.trim();
             out.push_str("<figure class=\"code\">");
@@ -354,7 +386,13 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
             }
             out.push_str("<pre tabindex=\"0\"><code>");
             out.push_str(&highlight(lang, &code));
-            out.push_str("</code></pre></figure>");
+            out.push_str("</code></pre>");
+            if !caption.is_empty() {
+                out.push_str("<p class=\"caption\">");
+                escape_into(out, caption);
+                out.push_str("</p>");
+            }
+            out.push_str("</figure>");
             nested(out, &n.children, links, depth);
         }
         BlockKind::Divider => {
@@ -363,15 +401,16 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
         }
         // A formula on its own line, as its LaTeX (see `inline`).
         BlockKind::Equation => {
-            out.push_str("<div class=\"equation\"><code class=\"math\">");
-            escape_into(out, b.text().trim());
-            out.push_str("</code></div>");
+            out.push_str("<div class=\"equation\">");
+            formula(out, &b.text(), MathDisplay::Block);
+            out.push_str("</div>");
             nested(out, &n.children, links, depth);
         }
         // Drawn by `nodes`, with the columns beside it.
         BlockKind::Column { .. } => children(out, &n.children, links, depth),
         // A table scrolls sideways on a narrow screen rather than squeezing its columns.
         BlockKind::Table {
+            caption,
             header_row,
             header_column,
             fit_width,
@@ -382,6 +421,11 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
             } else {
                 "<div class=\"table\" role=\"region\" aria-label=\"Table\" tabindex=\"0\"><table>"
             });
+            if !caption.is_empty() {
+                out.push_str("<caption>");
+                escape_into(out, caption);
+                out.push_str("</caption>");
+            }
             // Columns resized in the app keep their widths.
             if widths.iter().any(|w| *w > 0) {
                 out.push_str("<colgroup>");

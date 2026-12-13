@@ -47,7 +47,8 @@ test("deleting the last page opens Home, and New page starts again", async ({ pa
   await expectTrash(page, ["Untitled"]);
   await expectTree(page, []);
 
-  await empty(page).getByRole("button", { name: "New page" }).click();
+  // Start something's Page tile starts again.
+  await empty(page).getByRole("region", { name: "Start something" }).getByRole("button", { name: /^Page/ }).click();
   await page.getByRole("dialog", { name: "New page" }).getByRole("button", { name: "Create" }).click();
   await expect(page.getByLabel("Page title")).toBeFocused();
   await page.keyboard.type("Fresh");

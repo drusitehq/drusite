@@ -1334,6 +1334,10 @@ criteria = "safe-to-deploy"
 version = "1.1.2"
 criteria = "safe-to-deploy"
 
+[[exemptions.kstring]]
+version = "2.0.5"
+criteria = "safe-to-deploy"
+
 [[exemptions.lalrpop]]
 version = "0.22.2"
 criteria = "safe-to-deploy"
@@ -1496,6 +1500,14 @@ criteria = "safe-to-deploy"
 
 [[exemptions.matchit]]
 version = "0.8.4"
+criteria = "safe-to-deploy"
+
+[[exemptions.math-core]]
+version = "0.9.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.math-core-renderer-internal]]
+version = "0.9.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.md-5]]
@@ -2554,12 +2566,20 @@ criteria = "safe-to-deploy"
 version = "0.2.6"
 criteria = "safe-to-deploy"
 
+[[exemptions.stable-arena]]
+version = "0.3.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.stable_deref_trait]]
 version = "1.2.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.stacker]]
 version = "0.1.25"
+criteria = "safe-to-deploy"
+
+[[exemptions.static_assertions]]
+version = "1.1.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.static_vcruntime]]
@@ -2588,6 +2608,14 @@ criteria = "safe-to-deploy"
 
 [[exemptions.stringprep]]
 version = "0.1.5"
+criteria = "safe-to-deploy"
+
+[[exemptions.strum]]
+version = "0.28.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.strum_macros]]
+version = "0.28.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.swift-rs]]

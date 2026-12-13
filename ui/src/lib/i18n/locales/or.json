@@ -1002,7 +1002,6 @@
  "Real": "ରିଆଲ",
  "Recent": "ସାମ୍ପ୍ରତିକ",
  "Recently edited by": "ସମ୍ପ୍ରତି ଏଡିଟ କରିଛନ୍ତି",
- "Recently visited": "ସମ୍ପ୍ରତି ଦେଖାଯାଇଥିବା",
  "Record a meeting": "ମିଟିଂ ରେକର୍ଡ କରନ୍ତୁ",
  "Record and summarize it": "ରେକର୍ଡ କରନ୍ତୁ ଓ ସାରାଂଶ କରନ୍ତୁ",
  "Record the computer's sound": "କମ୍ପ୍ୟୁଟରର ଶବ୍ଦ ରେକର୍ଡ କରନ୍ତୁ",
@@ -2175,5 +2174,11 @@
  "Moved {n} pages to the trash": {
   "one": "{n}ଟି ପେଜ ଟ୍ରାସକୁ ଘୁଞ୍ଚାଯାଇଛି",
   "other": "{n}ଟି ପେଜ ଟ୍ରାସକୁ ଘୁଞ୍ଚାଯାଇଛି"
- }
+ },
+ "Caption": "କ୍ୟାପସନ",
+ "Edited {time}": "ସମ୍ପାଦିତ {time}",
+ "Pages you edit on this device will show here.": "ଏହି ଡିଭାଇସରେ ଆପଣ ସମ୍ପାଦନ କରୁଥିବା ପେଜ ଏଠାରେ ଦେଖାଯିବ।",
+ "Recently edited": "ସମ୍ପ୍ରତି ସମ୍ପାଦିତ",
+ "Recently viewed": "ସମ୍ପ୍ରତି ଦେଖାଯାଇଥିବା",
+ "Write a caption…": "ଏକ କ୍ୟାପସନ ଲେଖନ୍ତୁ…"
 }

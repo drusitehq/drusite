@@ -333,6 +333,7 @@ fn every_block_kind_survives_a_reload() {
         BlockKind::Todo { checked: false },
         BlockKind::Quote,
         BlockKind::Code {
+            caption: String::new(),
             language: "rust".into(),
             wrap: false,
         },

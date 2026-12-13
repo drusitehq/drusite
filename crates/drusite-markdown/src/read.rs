@@ -81,7 +81,7 @@ struct Reader<'a> {
     /// Inside a table: the table block, and how many rows and cells it has so far.
     table: Option<TableRead>,
     /// What `<!-- table … -->` said about the next table: header row, header column.
-    pending_table: Option<(bool, bool, bool, Vec<u16>)>,
+    pending_table: Option<(bool, bool, bool, Vec<u16>, String)>,
     /// An image being read: where it points, whether it's a wikilink, its alt text so far.
     image: Option<(String, bool, bool, String)>,
     html: Option<String>,
@@ -298,9 +298,9 @@ impl Reader<'_> {
                 }
             }
             Event::Start(Tag::CodeBlock(kind)) => {
-                let language = match kind {
-                    CodeBlockKind::Fenced(l) => l.trim().to_owned(),
-                    CodeBlockKind::Indented => String::new(),
+                let (language, caption) = match kind {
+                    CodeBlockKind::Fenced(l) => fence_info(&l),
+                    CodeBlockKind::Indented => (String::new(), String::new()),
                 };
                 let kind = if language == QUERY_LANG {
                     BlockKind::Query {
@@ -310,6 +310,7 @@ impl Reader<'_> {
                     BlockKind::Code {
                         language,
                         wrap: false,
+                        caption,
                     }
                 };
                 let at = self.push(kind);
@@ -351,15 +352,16 @@ impl Reader<'_> {
                 self.target = None;
             }
             Event::Start(Tag::Table(_)) => {
-                let (header_row, header_column, fit_width, widths) = self
+                let (header_row, header_column, fit_width, widths, caption) = self
                     .pending_table
                     .take()
-                    .unwrap_or((true, false, false, Vec::new()));
+                    .unwrap_or((true, false, false, Vec::new(), String::new()));
                 let at = self.push(BlockKind::Table {
                     header_row,
                     header_column,
                     fit_width,
                     widths,
+                    caption,
                 });
                 self.target = Some(at);
                 self.table = Some(TableRead {
@@ -674,7 +676,7 @@ impl Reader<'_> {
                 if w == "indent" {
                     indent = words.next().and_then(|n| n.parse::<u8>().ok());
                 } else if w == "table" {
-                    table = Some((true, false, false, Vec::new()));
+                    table = Some((true, false, false, Vec::new(), String::new()));
                 } else if let (Some(t), "no-header-row") = (&mut table, w) {
                     t.0 = false;
                 } else if let (Some(t), "header-column") = (&mut table, w) {
@@ -692,6 +694,8 @@ impl Reader<'_> {
                     while t.3.last() == Some(&0) {
                         t.3.pop();
                     }
+                } else if let (Some(t), Some(c)) = (&mut table, w.strip_prefix("caption=")) {
+                    t.4 = crate::caption_from(c);
                 } else if let Some(r) = w.strip_prefix('^').and_then(block_ref) {
                     id = Some(r);
                 } else {
@@ -901,4 +905,18 @@ fn database_block(code: &str) -> Option<BlockKind> {
         database: database?,
         view,
     })
+}
+
+/// A code fence's info: its language, and its caption (`caption=…`, as [`crate::caption_word`]
+/// writes it) when it has one.
+fn fence_info(info: &str) -> (String, String) {
+    let mut caption = String::new();
+    let mut language = Vec::new();
+    for w in info.split_whitespace() {
+        match w.strip_prefix("caption=") {
+            Some(c) => caption = crate::caption_from(c),
+            None => language.push(w),
+        }
+    }
+    (language.join(" "), caption)
 }
