@@ -745,6 +745,7 @@
  "Move up": "పైకి జరుపు",
  "Move {name} down": "{name}ను కిందికి జరుపు",
  "Move {name} up": "{name}ను పైకి జరుపు",
+ "Move {name}": "{name}ను జరుపు",
  "Moved": "తరలించబడింది",
  "Moved a block": "ఒక బ్లాక్‌ను తరలించారు",
  "Moved {n} items": {
@@ -2097,6 +2098,7 @@
  "Delete formula": "ఫార్ములా తొలగించు",
  "Dot": "చుక్క",
  "Down": "కిందికి",
+ "Drag to move": "జరపడానికి లాగండి",
  "Drag to move · Click to open menu": "తరలించడానికి లాగండి · మెనూ తెరవడానికి క్లిక్ చేయండి",
  "Drag to resize the columns; double-click to make them equal": "నిలువు వరుసల పరిమాణం మార్చడానికి లాగండి; సమానం చేయడానికి డబుల్-క్లిక్ చేయండి",
  "Edit caption": "క్యాప్షన్ సవరించు",

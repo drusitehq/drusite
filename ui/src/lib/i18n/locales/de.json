@@ -745,6 +745,7 @@
  "Move up": "Nach oben verschieben",
  "Move {name} down": "{name} nach unten verschieben",
  "Move {name} up": "{name} nach oben verschieben",
+ "Move {name}": "{name} verschieben",
  "Moved": "Verschoben",
  "Moved a block": "Hat einen Block verschoben",
  "Moved {n} items": {
@@ -2097,6 +2098,7 @@
  "Delete formula": "Formel löschen",
  "Dot": "Malpunkt",
  "Down": "Nach unten",
+ "Drag to move": "Zum Verschieben ziehen",
  "Drag to move · Click to open menu": "Ziehen zum Verschieben · Klicken für das Menü",
  "Drag to resize the columns; double-click to make them equal": "Ziehen, um die Spaltenbreite zu ändern; Doppelklick macht sie gleich breit",
  "Edit caption": "Bildunterschrift bearbeiten",

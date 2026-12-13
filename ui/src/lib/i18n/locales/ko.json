@@ -735,6 +735,7 @@
  "Move up": "위로 이동",
  "Move {name} down": "{name} 아래로 이동",
  "Move {name} up": "{name} 위로 이동",
+ "Move {name}": "{name} 이동",
  "Moved": "이동됨",
  "Moved a block": "블록 이동됨",
  "Moved {n} items": {
@@ -2031,6 +2032,7 @@
  "Delete formula": "수식 삭제",
  "Dot": "곱셈 점",
  "Down": "아래로",
+ "Drag to move": "드래그하여 이동",
  "Drag to move · Click to open menu": "드래그하여 이동 · 클릭하여 메뉴 열기",
  "Drag to resize the columns; double-click to make them equal": "드래그하여 열 너비 조절, 더블클릭하여 같게 맞추기",
  "Edit caption": "캡션 편집",

@@ -745,6 +745,7 @@
  "Move up": "ऊपर ले जाएँ",
  "Move {name} down": "{name} को नीचे ले जाएँ",
  "Move {name} up": "{name} को ऊपर ले जाएँ",
+ "Move {name}": "{name} को ले जाएँ",
  "Moved": "ले जाया गया",
  "Moved a block": "एक ब्लॉक ले जाया गया",
  "Moved {n} items": {
@@ -2097,6 +2098,7 @@
  "Delete formula": "फ़ॉर्मूला हटाएँ",
  "Dot": "डॉट",
  "Down": "नीचे",
+ "Drag to move": "ले जाने के लिए खींचें",
  "Drag to move · Click to open menu": "ले जाने के लिए खींचें · मेनू खोलने के लिए क्लिक करें",
  "Drag to resize the columns; double-click to make them equal": "कॉलम का आकार बदलने के लिए खींचें; बराबर करने के लिए डबल-क्लिक करें",
  "Edit caption": "कैप्शन एडिट करें",

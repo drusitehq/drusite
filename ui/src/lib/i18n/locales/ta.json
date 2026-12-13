@@ -745,6 +745,7 @@
  "Move up": "மேலே நகர்த்து",
  "Move {name} down": "{name} ஐக் கீழே நகர்த்து",
  "Move {name} up": "{name} ஐ மேலே நகர்த்து",
+ "Move {name}": "{name} ஐ நகர்த்து",
  "Moved": "நகர்த்தப்பட்டது",
  "Moved a block": "ஒரு பிளாக்கை நகர்த்தியது",
  "Moved {n} items": {
@@ -2097,6 +2098,7 @@
  "Delete formula": "சூத்திரத்தை நீக்கு",
  "Dot": "புள்ளி",
  "Down": "கீழே",
+ "Drag to move": "நகர்த்த இழுக்கவும்",
  "Drag to move · Click to open menu": "நகர்த்த இழுக்கவும் · மெனுவைத் திறக்கக் கிளிக் செய்யவும்",
  "Drag to resize the columns; double-click to make them equal": "நெடுவரிசைகளின் அளவை மாற்ற இழுக்கவும்; சமமாக்க இருமுறை கிளிக் செய்யவும்",
  "Edit caption": "குறிப்புரையைத் திருத்து",
