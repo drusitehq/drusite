@@ -20,6 +20,25 @@ class AuthenticateArgs: Decodable {
   let scheme: String
 }
 
+/// The page's theme, as Drusite's Settings → Appearance chooses it ("light", "dark" or "system"),
+/// for what iOS draws around the page: the status bar, the soft edge behind it and the keyboard.
+/// Without it they follow the iPhone's own setting, so Drusite set to Light on a dark iPhone had a
+/// grey band behind the status bar (`ui/src/core/theme.ts`). "system" leaves it to the iPhone,
+/// so the page still hears of its changes.
+private final class ThemeHandler: NSObject, WKScriptMessageHandler {
+  func userContentController(
+    _ controller: WKUserContentController, didReceive message: WKScriptMessage
+  ) {
+    let style: UIUserInterfaceStyle =
+      switch message.body as? String {
+      case "light": .light
+      case "dark": .dark
+      default: .unspecified
+      }
+    message.webView?.window?.overrideUserInterfaceStyle = style
+  }
+}
+
 /// The iOS half of the Drusite plugin: the device key in the Secure Enclave, signing in with
 /// ASWebAuthenticationSession, recording meetings (`MeetingRecorder.swift`), and a keyboard
 /// without WKWebView's accessory bar.
@@ -38,6 +57,7 @@ class DrusitePlugin: Plugin, ASWebAuthenticationPresentationContextProviding {
   /// class-name prefix ("WKContent"); if that changes, the bar simply comes back.
   override func load(webview: WKWebView) {
     webview.allowsBackForwardNavigationGestures = true
+    webview.configuration.userContentController.add(ThemeHandler(), name: "drusiteTheme")
     guard
       let content = webview.scrollView.subviews.first(where: {
         String(describing: type(of: $0)).hasPrefix("WKContent")

@@ -110,8 +110,10 @@ is darker than the light-on-dark violet you might expect, so white button labels
 **Theme.** Light by default, dark when the system is dark. Settings → Appearance can override that per
 device: "Use system setting", "Light" or "Dark", stored in `localStorage["drusite.theme"]` and applied as
 `<html data-theme>` before the first paint (`ui/src/core/theme.ts`). `<meta name="theme-color">` follows
-it, so the phone's status bar matches; the Android app, whose bars don't read it, is told as well
-(`DrusiteSystemBars`, MainActivity.kt), so their icons are light on a dark page.
+it, so the phone's status bar matches; the apps, whose system chrome doesn't read it, are told as
+well: Android's bars (`DrusiteSystemBars`, MainActivity.kt) and, on iOS, the status bar, the soft
+edge behind it and the keyboard (the `drusiteTheme` message, DrusitePlugin.swift), which otherwise
+follow the iPhone's own setting.
 
 ## 3. Type
 
