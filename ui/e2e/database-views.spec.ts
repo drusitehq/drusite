@@ -271,7 +271,7 @@ test("sorts: one from the bar, more in the list, moved to say which decides", as
   await page.getByRole("dialog", { name: "Sort by" }).getByRole("option", { name: "Estimate", exact: true }).click();
   await expect(pills(page)).toHaveText(["Estimate"]);
   // Rows without a value come last.
-  expect(await titles(page)).toEqual(["Quarterly report", "Mobile onboarding", "Website redesign", "Search relevance", "Billing migration", "Brand refresh"]);
+  await expect.poll(() => titles(page)).toEqual(["Quarterly report", "Mobile onboarding", "Website redesign", "Search relevance", "Billing migration", "Brand refresh"]);
   await pills(page).first().click();
   const sort = page.getByRole("dialog", { name: "Sort" });
   await sort.getByRole("button", { name: "Direction", exact: true }).click();
@@ -292,7 +292,7 @@ test("sorts: one from the bar, more in the list, moved to say which decides", as
   await pills(page).first().click();
   await page.getByRole("dialog", { name: "Sort" }).getByRole("button", { name: "Delete sort" }).click();
   await expect(page.locator(".db-rules")).toHaveCount(0);
-  expect(await titles(page)).toEqual(["Website redesign", "Mobile onboarding", "Search relevance", "Quarterly report", "Billing migration", "Brand refresh"]);
+  await expect.poll(() => titles(page)).toEqual(["Website redesign", "Mobile onboarding", "Search relevance", "Quarterly report", "Billing migration", "Brand refresh"]);
 });
 
 test("the bar's buttons say what's open, close on a second press, and get the focus back", async ({ page }) => {
