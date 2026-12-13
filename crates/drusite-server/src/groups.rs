@@ -671,21 +671,28 @@ fn kick(state: &AppState) {
     });
 }
 
+/// Whether [`kick_pending`] is running for this server, and whether a push asked for another pass.
+#[derive(Debug, Default)]
+pub(crate) struct Kick {
+    running: std::sync::atomic::AtomicBool,
+    again: std::sync::atomic::AtomicBool,
+}
+
 /// Starts [`run_pending`] now, in the background: a SCIM push applies within seconds.
 pub(crate) fn kick_pending(state: &AppState) {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    // One run per node at a time, however many pushes ask: a provider's first sync is hundreds
-    // of requests. A push during a run asks for one more pass.
-    static RUNNING: AtomicBool = AtomicBool::new(false);
-    static AGAIN: AtomicBool = AtomicBool::new(false);
-    AGAIN.store(true, Ordering::SeqCst);
-    if RUNNING.swap(true, Ordering::SeqCst) {
+    use std::sync::atomic::Ordering;
+    // One run per server at a time, however many pushes ask: a provider's first sync is
+    // hundreds of requests. A push during a run asks for one more pass.
+    let kick = state.groups_kick();
+    kick.again.store(true, Ordering::SeqCst);
+    if kick.running.swap(true, Ordering::SeqCst) {
         return;
     }
     let state = state.clone();
     tokio::spawn(async move {
+        let kick = state.groups_kick();
         loop {
-            AGAIN.store(false, Ordering::SeqCst);
+            kick.again.store(false, Ordering::SeqCst);
             // Until a pass applies nobody: a large group's push is more than one batch, and
             // someone who keeps failing is left to the worker.
             loop {
@@ -698,8 +705,8 @@ pub(crate) fn kick_pending(state: &AppState) {
                     }
                 }
             }
-            RUNNING.store(false, Ordering::SeqCst);
-            if !AGAIN.load(Ordering::SeqCst) || RUNNING.swap(true, Ordering::SeqCst) {
+            kick.running.store(false, Ordering::SeqCst);
+            if !kick.again.load(Ordering::SeqCst) || kick.running.swap(true, Ordering::SeqCst) {
                 break;
             }
         }
