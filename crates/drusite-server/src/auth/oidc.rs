@@ -485,10 +485,14 @@ async fn read_groups_from(
         .and_then(|n| n.get(&config.groups_claim))
         .is_some();
     // Graph only answers for Entra ID: another provider's access token never goes there.
-    if !overage || !entra(config) {
+    if !overage || !(entra(config) || config.graph_api.is_some()) {
         return None;
     }
-    match graph_groups(providers, access).await {
+    let graph = config
+        .graph_api
+        .as_deref()
+        .unwrap_or("https://graph.microsoft.com");
+    match graph_groups(providers, graph, access).await {
         Ok(names) => Some((names, "present")),
         Err(error) => {
             tracing::warn!(%error, "the provider sent too many groups, and Graph didn't list them");
@@ -537,14 +541,21 @@ async fn userinfo_groups(
 
 /// The groups of the signed-in person at Microsoft Graph, as object IDs (what Entra's groups
 /// claim holds too). Needs `GroupMember.Read.All` for the app.
-async fn graph_groups(providers: &Providers, access: &str) -> anyhow::Result<Vec<String>> {
+async fn graph_groups(
+    providers: &Providers,
+    graph: &str,
+    access: &str,
+) -> anyhow::Result<Vec<String>> {
     #[derive(Deserialize)]
     struct Page {
         value: Vec<String>,
     }
     let page: Page = providers
         .http
-        .post("https://graph.microsoft.com/v1.0/me/getMemberObjects")
+        .post(format!(
+            "{}/v1.0/me/getMemberObjects",
+            graph.trim_end_matches('/')
+        ))
         .bearer_auth(access)
         .json(&serde_json::json!({ "securityEnabledOnly": false }))
         .send()
@@ -1173,6 +1184,7 @@ mod tests {
             groups_claim: "groups".into(),
             admin_groups: vec![],
             refresh_groups_minutes: 60,
+            graph_api: None,
         }
     }
 

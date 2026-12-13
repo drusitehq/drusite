@@ -1122,6 +1122,10 @@ pub struct OidcProviderConfig {
     /// groups are read only at sign-in. 0 reads them only at sign-in.
     #[serde(default = "default_refresh_groups_minutes")]
     pub refresh_groups_minutes: u32,
+    /// Where Microsoft Graph is read for an Entra ID overage, instead of Microsoft's (for tests).
+    #[serde(default)]
+    #[schemars(skip)]
+    pub graph_api: Option<String>,
 }
 
 impl OidcProviderConfig {
