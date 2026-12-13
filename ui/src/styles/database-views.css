@@ -84,7 +84,24 @@
   background: var(--bg-hover);
 }
 
+/* A locked database's own filter and sorts, kept on this screen only: said quietly, beside its
+   Reset. */
+.rule-temp {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  height: 24px;
+  margin-left: var(--space-2);
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
 @media (pointer: coarse) {
+  .rule-temp {
+    height: 32px;
+  }
   .rule-pill,
   .rule-add {
     height: 32px;

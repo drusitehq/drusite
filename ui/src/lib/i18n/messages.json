@@ -4885,6 +4885,11 @@
    "lib/database/filters.ts"
   ]
  },
+ "Only for you": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
  "Only if you've lost every device that had your keys and your recovery key.": {
   "files": [
    "lib/security/Security.svelte"
@@ -5894,6 +5899,7 @@
  },
  "Reset": {
   "files": [
+   "lib/database/Database.svelte",
    "lib/home/Home.svelte"
   ]
  },
@@ -7153,6 +7159,11 @@
   ]
  },
  "The database is locked": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "The database is locked, so this filter and sort aren't saved.": {
   "files": [
    "lib/database/Database.svelte"
   ]

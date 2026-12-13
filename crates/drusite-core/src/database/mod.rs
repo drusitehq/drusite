@@ -284,9 +284,10 @@ impl Core {
         db: PageId,
         view: Option<&str>,
         clock: Clock,
+        adjust: Option<crate::api::ViewAdjust>,
     ) -> Result<ViewResult, ApiError> {
         let schema = self.workspace.schema(db)?;
-        let view = match view {
+        let mut view = match view {
             Some(id) => schema
                 .views
                 .iter()
@@ -307,6 +308,11 @@ impl Core {
                 v
             }),
         };
+        // Only this answer's copy changes: nothing is saved.
+        if let Some(a) = adjust {
+            view.filter = a.filter;
+            view.sorts = a.sorts;
+        }
         let db_ = compute::Db::new(&self.workspace, clock.now, clock.utc_offset).seen_by(self.me());
         db_.query(db, &view, clock.now.day)
             .ok_or_else(|| invalid("that page isn't a database"))

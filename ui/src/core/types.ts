@@ -999,7 +999,12 @@ model?: string | null } |
  *  What a view shows (the first view when `view` is none). Answered with
  *  [`Response::View`].
  */
-{ type: "queryView"; database: PageId; view: string | null; clock: Clock } | 
+{ type: "queryView"; database: PageId; view: string | null; clock: Clock; 
+/**
+ *  A filter and sorts shown in place of the view's own, for this query only (a locked
+ *  database, filtered on one screen): the view as saved is left as it is.
+ */
+adjust?: ViewAdjust | null } | 
 /**
  *  A row's cells, for its page; none when the page isn't a row. Answered with
  *  [`Response::RowCells`].
@@ -2143,6 +2148,12 @@ export type View = {
 	 *  row's own page cover). Left out when none, as [`View::card_size`] is.
 	 */
 	hideCover?: boolean | null,
+};
+
+/**  What [`Command::QueryView`] shows in place of the view's own filter and sorts. */
+export type ViewAdjust = {
+	filter: Filter | null,
+	sorts: ViewSort[],
 };
 
 /**  A property a view shows. */

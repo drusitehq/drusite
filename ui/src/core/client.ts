@@ -67,6 +67,7 @@ import type {
   FormulaCheck,
   NotionReport,
   Clock,
+  ViewAdjust,
 } from "./types";
 
 /** The person's clock, for formulas and "today" in filters: in the app's time zone (core/time). */
@@ -791,10 +792,12 @@ export class CoreClient {
     return (await this.call({ type: "database", database }, "database")).schema;
   }
 
-  async queryView(database: PageId, view: string | null): Promise<ViewResult> {
+  /** What a view shows; with `adjust`, under that filter and those sorts instead of its own,
+   *  without saving them. */
+  async queryView(database: PageId, view: string | null, adjust: ViewAdjust | null = null): Promise<ViewResult> {
     return (
       await this.call(
-        { type: "queryView", database, view, clock: clock() },
+        { type: "queryView", database, view, clock: clock(), adjust },
         "view",
       )
     ).result;

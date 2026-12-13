@@ -286,8 +286,10 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 - **Lock page / database / canvas**: a switch in the page's "…" (not for viewers). A locked page's
   title is read-only, the editor isn't editable (folding still works), properties show without
   their editors, and the icon, cover and description offers go. A locked database hides Add a
-  view and the property +, and disables Filter, Sort, View settings and its column headers; rows
-  still come. A locked canvas is the read-only board.
+  view and the property +, and disables View settings and its column headers (no renaming,
+  resizing or wrapping); rows still come. Filter, Sort and Search still work, as in Notion, but
+  only on this screen: they're never saved into the shared view (§7.11). A locked canvas is the
+  read-only board.
 - **No pages**: when the last page goes to the trash, Home shows (§7.17), its "In this workspace"
   saying "No pages yet"; the top bar keeps only "Home", the sync status and Ask. Drusite opens on
   Home; only a new install opens on a page: the Welcome page, made once, in its first workspace.
@@ -510,7 +512,10 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   `Files: Is not empty`), then a quiet **+ Filter**. A pill is `--accent-text` on `--accent-soft`;
   a rule still waiting for its value filters nothing and is a hairline pill in `--text-2`. Rules
   joined by "or" read as one thing and show as one pill, "3 rules". A pill opens what it says: the
-  sorts, or that rule alone.
+  sorts, or that rule alone. On a locked database a filter or sort changed here is held by this
+  screen alone (`QueryView`'s `adjust`), never by the view: the row ends with a quiet "Only for
+  you" (`lock`, `--text-3`) and a **Reset** that brings back the view's own. Another view, leaving
+  the database, or unlocking it drops them too.
 - **Search** finds rows by their title and by anything the view shows of them. A search or a filter
   that leaves nothing says so in place of the rows ("No rows match this view's filter.") with the
   way back (Delete filter, Clear search): in a table centred in the part of it in sight, over a

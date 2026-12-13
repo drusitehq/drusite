@@ -623,6 +623,7 @@ fn a_database_is_a_folder_of_rows_whose_values_are_their_frontmatter() {
             database: db,
             view: None,
             clock: crate::database::Clock::utc(),
+            adjust: None,
         })
         .unwrap()
     else {

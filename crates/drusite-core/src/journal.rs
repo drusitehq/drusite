@@ -1262,7 +1262,7 @@ mod tests {
         // Nor do the journal database's own views list it (its calendar, All entries).
         let view = f
             .core
-            .query_view(db, None, crate::database::Clock::utc())
+            .query_view(db, None, crate::database::Clock::utc(), None)
             .unwrap();
         let listed_rows: Vec<PageId> = view
             .groups

@@ -851,6 +851,7 @@ impl Core {
                 database,
                 view,
                 clock,
+                adjust,
             } => {
                 // A meetings database from before 1.6.4 is shown with its columns' types.
                 if self.old_meetings(database) {
@@ -858,7 +859,7 @@ impl Core {
                 }
                 self.number_rows(database)?;
                 Ok(Response::View {
-                    result: self.query_view(database, view.as_deref(), clock)?,
+                    result: self.query_view(database, view.as_deref(), clock, adjust)?,
                 })
             }
             Command::RowCells { row, clock } => {

@@ -234,6 +234,7 @@ fn view(core: &mut Core, db: drusite_model::PageId, view: Option<String>) -> Vie
                 now: DateTime::parse("2026-11-27T12:00").unwrap(),
                 utc_offset: 0,
             },
+            adjust: None,
         })
         .unwrap()
     {

@@ -717,6 +717,10 @@ pub enum Command {
         database: PageId,
         view: Option<String>,
         clock: crate::database::Clock,
+        /// A filter and sorts shown in place of the view's own, for this query only (a locked
+        /// database, filtered on one screen): the view as saved is left as it is.
+        #[serde(default)]
+        adjust: Option<ViewAdjust>,
     },
     /// A row's cells, for its page; none when the page isn't a row. Answered with
     /// [`Response::RowCells`].
@@ -856,6 +860,14 @@ pub enum ExpiryChange {
 pub enum PasswordChange {
     Set { password: String },
     Clear,
+}
+
+/// What [`Command::QueryView`] shows in place of the view's own filter and sorts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewAdjust {
+    pub filter: Option<drusite_model::database::Filter>,
+    pub sorts: Vec<drusite_model::database::ViewSort>,
 }
 
 /// One value for [`Command::CreateRow`].
