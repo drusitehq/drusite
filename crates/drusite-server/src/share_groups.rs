@@ -197,6 +197,26 @@ pub(crate) async fn lock_groups(conn: &mut PgConnection, ids: &[Uuid]) -> Result
     Ok(())
 }
 
+/// Locks memberships against removal while a group gives their people trees: after workspaces'
+/// and groups' locks, before trees' (the order a removal takes them). A removal under way
+/// finishes first, and the trees are then settled without them.
+async fn lock_members(
+    conn: &mut PgConnection,
+    workspaces: Option<&[Uuid]>,
+    people: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT 1 FROM workspace_members
+         WHERE user_id = ANY($1) AND ($2::uuid[] IS NULL OR workspace_id = ANY($2))
+         ORDER BY workspace_id, user_id FOR KEY SHARE",
+    )
+    .bind(people)
+    .bind(workspaces)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Settles, for each of `people`, every tree (in `workspaces`, or anywhere) that a group shares
 /// and they might gain or lose: they joined or left a group, or a workspace. The trees are
 /// locked once, in order. Returns the workspaces whose trees changed (to nudge their devices).
@@ -205,6 +225,7 @@ pub(crate) async fn settle_people(
     workspaces: Option<&[Uuid]>,
     people: &[Uuid],
 ) -> Result<Vec<Uuid>, sqlx::Error> {
+    lock_members(conn, workspaces, people).await?;
     let pairs: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
         "SELECT DISTINCT a.tree_id, m.user_id, a.workspace_id FROM page_group_access a
          JOIN share_group_members m ON m.group_id = a.group_id
@@ -987,6 +1008,12 @@ async fn share_with_group(
         _ => return Err(AuthError::bad("bad_group", "say which group")),
     };
     lock_groups(&mut tx, &[group]).await?;
+    let members: Vec<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM share_group_members WHERE group_id = $1")
+            .bind(group)
+            .fetch_all(&mut *tx)
+            .await?;
+    lock_members(&mut tx, Some(&[ws]), &members).await?;
     lock_trees(&mut tx, &[tree]).await?;
     sqlx::query(
         "INSERT INTO page_group_access (tree_id, workspace_id, group_id, role, added_by)

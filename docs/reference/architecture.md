@@ -73,7 +73,10 @@ One binary with its modules inside:
 - **Calendars** (`calendars`): calendars people connect, fetched when a device asks for events;
   no event is stored.
 - **Sync** (`sync`): a hub per workspace that takes pushes, checks them against the policy,
-  stores them, and fans them out; it compacts each document's log into snapshots.
+  stores them, and fans them out; it compacts each document's log into snapshots. When someone's
+  access changes, the server closes their connections, and their devices connect again. A device
+  lists the private and shared pages it can reach once the server has welcomed it (and again once
+  it has joined a workspace), so a change that comes while it's reconnecting is never missed.
 - **Keys** (`keys`, `crypto`): each standard workspace has its own key, wrapped by the master key;
   everything stored is sealed with it.
 - **Policy** (`policy`): who may do what is a Cedar policy, checked on every request, and repeated

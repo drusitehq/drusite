@@ -816,3 +816,141 @@ async fn role_in(device: &Device, url: &Url, path: &str, tree: &str) -> Option<S
         .find(|t| t["id"] == json!(tree))
         .map(|t| t["role"].as_str().unwrap().to_owned())
 }
+
+/// Who has `tree`, sorted.
+async fn holders(pool: &sqlx::PgPool, tree: &str) -> Vec<uuid::Uuid> {
+    let mut who: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT user_id FROM page_access WHERE tree_id = $1::uuid AND user_id IS NOT NULL",
+    )
+    .bind(tree)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    who.sort_unstable();
+    who
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sharing_with_a_group_while_people_leave_gives_the_page_to_exactly_who_should_have_it() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let url = &server.url;
+    let pool = server.db.admin.pool().clone();
+    let ada = account(&server.state, "ada@example.com").await;
+    let mut mac = Device::new(&server.state, ada).await;
+    let design = mac.page("Design doc", "the new logo");
+    mac.connect(url, None);
+    let ws = mac.core.lock().unwrap().workspace_id();
+    eventually_async("the page on the server", || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM documents WHERE workspace_id = $1 AND kind = 'page'",
+        )
+        .bind(ws.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+            == 1
+    })
+    .await;
+    let mut people = Vec::new();
+    for i in 0..12 {
+        let who = account(&server.state, &format!("p{i}@example.com")).await;
+        sqlx::query(
+            "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'editor')",
+        )
+        .bind(ws.as_uuid())
+        .bind(who.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+        people.push(*who.as_uuid());
+    }
+    let base = format!("api/v1/workspaces/{ws}");
+    let (status, moved) = mac
+        .api(
+            url,
+            "POST",
+            &format!("{base}/pages/{design}/move"),
+            Some(json!({"to": "private"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{moved}");
+    let tree = moved["tree"].as_str().unwrap().to_owned();
+    let (_, made) = mac
+        .api(
+            url,
+            "POST",
+            &format!("{base}/share-groups"),
+            Some(json!({"name": "Crowd"})),
+        )
+        .await;
+    let group = made["id"].as_str().unwrap().to_owned();
+    for p in &people {
+        let (status, _) = mac
+            .api(
+                url,
+                "PUT",
+                &format!("{base}/share-groups/{group}/members/{p}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, 200);
+    }
+    let share = format!("{base}/pages/{design}/access/groups");
+    let mut left_workspace = Vec::new();
+    let mut left_group = Vec::new();
+    for round in 0..3 {
+        // At once: the page shared with the group, two people removed from the workspace, two
+        // taken out of the group.
+        let gone = &people[round * 4..round * 4 + 2];
+        let out = &people[round * 4 + 2..round * 4 + 4];
+        let shared = mac.api(
+            url,
+            "PUT",
+            &share,
+            Some(json!({"id": group, "role": "editor"})),
+        );
+        let gone_paths: Vec<String> = gone.iter().map(|p| format!("{base}/members/{p}")).collect();
+        let out_paths: Vec<String> = out
+            .iter()
+            .map(|p| format!("{base}/share-groups/{group}/members/{p}"))
+            .collect();
+        let removed = futures_util::future::join_all(
+            gone_paths.iter().map(|p| mac.api(url, "DELETE", p, None)),
+        );
+        let taken = futures_util::future::join_all(
+            out_paths.iter().map(|p| mac.api(url, "DELETE", p, None)),
+        );
+        let ((s, body), removed, taken) = tokio::join!(shared, removed, taken);
+        assert_eq!(s, 200, "round {round}: {body}");
+        for (s, body) in removed.iter().chain(&taken) {
+            assert_eq!(*s, 200, "round {round}: {body}");
+        }
+        left_workspace.extend_from_slice(gone);
+        left_group.extend_from_slice(out);
+        let mut want: Vec<uuid::Uuid> = people
+            .iter()
+            .filter(|p| !left_workspace.contains(p) && !left_group.contains(p))
+            .copied()
+            .chain([*ada.as_uuid()])
+            .collect();
+        want.sort_unstable();
+        assert_eq!(
+            holders(&pool, &tree).await,
+            want,
+            "round {round}: who has the page"
+        );
+
+        // Taken off the page again: Ada alone.
+        let (s, _) = mac
+            .api(url, "DELETE", &format!("{share}/{group}"), None)
+            .await;
+        assert_eq!(s, 200);
+        assert_eq!(
+            holders(&pool, &tree).await,
+            vec![*ada.as_uuid()],
+            "round {round}: unshared"
+        );
+    }
+}
