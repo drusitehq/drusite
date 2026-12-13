@@ -94,6 +94,10 @@ const BUDGET = {
   /** What runs once signed in: notifications, meeting reminders and Settings → Notifications
    *  (lib/notify/), loaded once signed in. */
   notify: 10_000,
+  /** Roles from groups (lib/workspaces/Groups, ServerGroups): a workspace's Groups
+   *  panel, and Settings → Server → Groups; loaded only when one opens.
+   *  About 5 kB, with room for about 2 kB more. */
+  groups: 7_000,
   /** Settings → Appearance → Fonts (lib/Fonts.svelte), loaded only when Appearance opens. */
   fonts: 4_000,
   /** Code blocks' highlighting (editor/highlight.ts, highlight.js and its languages), loaded
@@ -123,6 +127,9 @@ const SECURITY = /^(security|Security|ApprovalDialog|ApprovalRequests|Asking|req
 /** The agent tokens' screen, a chunk of its own. */
 const AGENTS = /^AgentTokens-[\w-]+\.js$/;
 
+/** Roles from groups: the owners' panel and the admins' page, each loaded when it opens. */
+const GROUPS = /^(groups|Groups|ServerGroups|ScimTokens)-[\w-]+\.js$/;
+
 /** The pickers' chunk and the stubs that load each from it (Settings → Icons too). */
 const PICKERS = /^(pickers|IconPicker|CoverPicker|emoji|Icons)-[\w-]+\.js$/;
 
@@ -151,7 +158,7 @@ const MATH = /^(math|FormulaEditor)-[\w-]+\.js$/;
 const codes = readdirSync(new URL("../src/lib/i18n/locales/", import.meta.url)).map((f) => f.replace(/\.json$/, ""));
 const LANGUAGE = new RegExp(`^(${codes.join("|")})-[\\w-]+\\.js$`);
 
-const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0, viewtools: 0, meetings: 0, notify: 0, fonts: 0, highlight: 0, math: 0, language: 0 };
+const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, groups: 0, pickers: 0, calendars: 0, viewtools: 0, meetings: 0, notify: 0, fonts: 0, highlight: 0, math: 0, language: 0 };
 for (const path of files(root)) {
   if (/\.(br|gz)$/.test(path)) continue;
   if (!/\.(js|css|wasm|html|svg|json)$/.test(path)) continue;
@@ -163,6 +170,7 @@ for (const path of files(root)) {
   else if (CANVAS.test(path.split("/").pop())) sizes.canvas += br.length;
   else if (SECURITY.test(path.split("/").pop())) sizes.security += br.length;
   else if (AGENTS.test(path.split("/").pop())) sizes.agents += br.length;
+  else if (GROUPS.test(path.split("/").pop())) sizes.groups += br.length;
   else if (PICKERS.test(path.split("/").pop())) sizes.pickers += br.length;
   else if (CALENDARS.test(path.split("/").pop())) sizes.calendars += br.length;
   else if (VIEWTOOLS.test(path.split("/").pop())) sizes.viewtools += br.length;
