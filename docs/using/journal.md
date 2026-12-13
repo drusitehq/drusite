@@ -2,8 +2,8 @@
 
 The journal is a database with one entry per day.
 
-- **Today** in the sidebar opens today's entry, making it from your [template](#templates) if it
-  isn't there yet.
+- **Today** in the sidebar (and **Today's entry** on [Home](pages.md#home)) opens today's entry,
+  making it from your [template](#templates) if it isn't there yet.
 - **Journals** shows a calendar of your entries, coloured by mood, the entries themselves, and
   your mood over time.
 - Each entry has a **Date** and a **Mood**; pick the mood with the picker at the top of the entry.

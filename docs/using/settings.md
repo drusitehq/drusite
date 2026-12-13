@@ -16,7 +16,7 @@ Settings belong to one of four places, and that decides who changes them and whe
 | Theme, page outline on or off | This device | Settings → Appearance |
 | [Language](#language): the device's, or one you choose | This device | Settings → Language & region |
 | [Time zone](#time-zone): the device's, or one you choose | This device | Settings → Language & region |
-| Auto-closing brackets and quotes | This device | Settings → Editor |
+| Auto-close brackets and quotes | This device | Settings → Editor |
 | The Markdown folder | This device, per workspace | Settings → Markdown folder |
 | Agents on this computer (local MCP) | This device | Settings → Agents |
 | AI providers kept on this device, and their keys | This device | Settings → AI |
@@ -27,12 +27,14 @@ Settings belong to one of four places, and that decides who changes them and whe
 | Your keys, recovery key and devices for encrypted workspaces | Your account | Settings → Security |
 | AI providers you add to your account, and which model each feature starts with | Your account | Settings → AI |
 | Agents connected through your server (tokens, and what each may do) | Your account | Settings → Agents |
+| [Calendars](calendars.md) you connect | Your account | Settings → Calendars |
 | Journal: where entries go, the template, the week's first day, whether Ask reads it | The workspace's journal, synced | Settings → Journal |
 | Name and icon | The workspace | Settings → General |
 | The [icon library](pages.md#the-workspaces-icon-library): icons for every page and callout | The workspace | Settings → Icons |
 | End-to-end encryption, on or off | The workspace | Settings → General |
 | Letting the server's AI read pages when asked (encrypted workspaces) | The workspace | Settings → AI |
 | Analytics | The workspace | Settings → AI |
+| Extra instructions for [meeting](meetings.md) summaries | The workspace | Settings → AI |
 | Invite link, whether editors can invite, whether pages can be shared with guests | The workspace | Settings → Members |
 | [Groups](workspaces.md#roles-from-groups) at the sign-in provider that give roles | The workspace | Settings → Members → Groups |
 | Which groups each owner may use, and each account's groups (the server's admins) | The server | [Settings → Groups](../self-hosting/groups.md) |

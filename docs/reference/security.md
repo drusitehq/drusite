@@ -33,7 +33,8 @@ Plain HTTP is refused except for `localhost`.
   ([details](../security/e2ee.md#69-agent-tokens-that-carry-their-key)).
 - **Who may do what** is a [Cedar](https://www.cedarpolicy.com) policy checked on every request,
   repeated by PostgreSQL's **row-level security**. The server refuses to run as a database role
-  that row-level security doesn't apply to.
+  that row-level security doesn't apply to, unless
+  [`[database] allow_rls_bypass`](config.md#database-allow-rls-bypass) says otherwise.
 - **Search data**: for standard workspaces the database holds each block's words and vectors,
   derived from the text, but never the text itself. Turn server search off to keep them out.
 - **AI**: what's sent to which provider is recorded without the text, and page text is treated as

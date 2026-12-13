@@ -323,6 +323,10 @@ edit, sending a sealed (or readable) snapshot that the server switches one docum
 Files are converted with their pages. Editing never stops. Turning it off sends readable
 snapshots back, and the server's own at-rest encryption takes over.
 
+A workspace whose roles come partly from [groups at a sign-in provider](../self-hosting/groups.md)
+can't be converted until its group mappings are removed, and an encrypted workspace takes none: a
+provider that could add members by itself could have the workspace's key wrapped to anyone.
+
 ### 6.7 Deleting an account
 
 Deleting an account deletes its keys, the wraps made to it, its sign-ins, its agent tokens, and

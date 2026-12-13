@@ -88,7 +88,9 @@ from the command line and the config; with single sign-on, the members of a prov
 ## Removing people
 
 - From a workspace: owners remove them in **Settings → Members**. It takes effect at once on the
-  server; their devices delete their copy when they next connect.
+  server; their devices delete their copy when they next connect. Someone a
+  [group](groups.md) keeps in is removed by taking them out of the group, or the group out of the
+  workspace.
 - The whole account: people delete their own in **Settings → Account & sync → Delete account**.
   Drusite has no server command to delete someone else's account; remove them from every workspace,
   and stop them signing in (at the OIDC provider, or by removing their sign-in methods with them).

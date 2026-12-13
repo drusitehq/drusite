@@ -4074,7 +4074,7 @@
    "lib/security/ServerAi.svelte"
   ]
  },
- "Lets answers use journal entries. For this account, on every device.": {
+ "Lets answers use journal entries. For everyone in this workspace.": {
   "files": [
    "lib/Settings.svelte"
   ]

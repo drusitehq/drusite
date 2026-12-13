@@ -647,7 +647,7 @@
  "Let search engines index it (not while it has a password).": "允许搜索引擎收录（设置密码时除外）。",
  "Let search engines index it.": "允许搜索引擎收录。",
  "Let your server's AI read pages when asked": "允许服务器的 AI 在需要时读取页面",
- "Lets answers use journal entries. For this account, on every device.": "允许回答使用日记条目。适用于此账户的所有设备。",
+ "Lets answers use journal entries. For everyone in this workspace.": "允许回答使用日记条目。适用于此工作区中的所有人。",
  "Library": "图标库",
  "Light": "浅色",
  "Light fill": "浅色填充",

@@ -15,7 +15,8 @@ once, and **Make a new link** replaces the address, so the old one stops working
 work looks the same as one that never existed.
 
 What readers see is plain HTML, in light and dark, with no scripts; a table wider than the
-reader's screen scrolls sideways. Links to pages that aren't
+reader's screen scrolls sideways. Columns, callout kinds, block colours and captions show as in the
+app, and formulas are typeset as math (MathML), without a script either. Links to pages that aren't
 published become plain text: a line linking to a page shows only when that page is published too, and a
 mention of a page that isn't reads "Private page", so its title isn't given away. Your server may serve published pages from a host of their own,
 such as `pages.example.com`, so the app itself can stay private.

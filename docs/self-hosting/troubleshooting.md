@@ -30,6 +30,7 @@ docker compose logs --tail 100 drusite   # or: kubectl logs deploy/drusite
 | `[search.embeddings] provider Anthropic doesn't make embeddings` | Use another provider for embeddings. |
 | `[web] dir … has no web app in it` | Point `dir` at a built `ui/dist-web`, or leave it to the image. |
 | `[publish] tls_cert is for the public listener; set listen too` | TLS is served only on `[publish] listen`. |
+| `[auth.oidc.…] allowed_groups needs groups_claim` / `admin_groups needs groups_claim` | Groups can't be checked without the claim that lists them: set `groups_claim`. [Roles from groups](groups.md#the-groups-claim). |
 
 ### Database
 
@@ -98,6 +99,7 @@ the credentials can't list the bucket: see [Object storage](storage.md#what-the-
 | `your email address isn't one allowed to use this server` | `allowed_email_domains`: the email isn't in one, or the provider doesn't say it's verified. |
 | `this server doesn't let anyone create an account` | A first sign-in, with `auto_create` off and no invitation. |
 | The server logs `OIDC discovery for …` failing | The issuer is wrong. It must match the provider's exactly, trailing slash included (Authentik has one, Keycloak and Google don't). |
+| Someone keeps a group's role after leaving the group | Groups are read again only with `offline_access` in the provider's `scopes` and `refresh_groups_minutes` above 0; otherwise at their next sign-in. Someone signed in before `offline_access` was added gets a refresh token only when they next sign in. [When groups are read](groups.md#when-groups-are-read). |
 
 ## Sync and the apps
 
@@ -105,7 +107,7 @@ the credentials can't list the bucket: see [Object storage](storage.md#what-the-
 |---|---|
 | The workspace needs a newer app | The workspace is end-to-end encrypted and the app speaks sync protocol 1. Update the app. |
 | `changes from this device couldn't be checked; restart Drusite` | The server refused a push it couldn't attribute to this device. Restarting makes the device write as a new peer. |
-| You can view this workspace but not edit it. | The person is a viewer; the edit is rolled back. |
+| A page opens but can't be typed in | They're a viewer in that workspace (an owner can change their role under **Settings → Members**), or the page is locked. |
 | A new canvas can't be made | The server is older than 0.1. |
 | Search by meaning finds nothing new | The embedding model is down or changed; the server re-embeds in the background, and sweeps for missed pages every ten minutes. |
 | Ask isn't set up | No chat model: [Ask your notes](ask.md). |

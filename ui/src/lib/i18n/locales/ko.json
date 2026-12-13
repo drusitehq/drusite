@@ -647,7 +647,7 @@
  "Let search engines index it (not while it has a password).": "검색 엔진의 색인 생성 허용(비밀번호가 설정된 동안에는 제외).",
  "Let search engines index it.": "검색 엔진의 색인 생성 허용.",
  "Let your server's AI read pages when asked": "요청 시 서버의 AI가 페이지를 읽도록 허용",
- "Lets answers use journal entries. For this account, on every device.": "답변에 저널 항목을 사용할 수 있습니다. 이 계정의 모든 기기에 적용됩니다.",
+ "Lets answers use journal entries. For everyone in this workspace.": "답변에 저널 항목을 사용할 수 있습니다. 이 워크스페이스의 모든 사람에게 적용됩니다.",
  "Library": "라이브러리",
  "Light": "라이트",
  "Light fill": "연한 채우기",

@@ -24,8 +24,9 @@ cargo xtask docs --check
 ```
 
 On a pull request, rustfmt and the UI's type check come first, and each system lints before it
-tests, so most mistakes show within a few minutes. The UI's and the web app's browser tests run in Chromium, WebKit and
-Firefox (`npm run test:browser`, and `npm run test:web` after `npm run wasm`). A pull request that
+tests, so most mistakes show within a few minutes. The UI's browser tests run in Chromium and
+WebKit (`npm run test:browser`), and the web app's in Chromium, WebKit and Firefox
+(`npm run test:web` after `npm run wasm`). A pull request that
 changes only the docs skips the builds and the browsers, but still checks the docs against the
 code; one that changes only `ui/` skips the server's, the self-hosted AI's and the simulation's
 jobs. The branch protection requires one check, `CI passed`, which fails if any job failed.
@@ -124,11 +125,13 @@ A new or updated dependency needs a `cargo vet` audit or exemption (`cargo vet c
 
 `cargo xtask budgets` fails when the app breaks a budget:
 
-- **Idle RAM**: 250 MiB for the desktop app, every process counted (the webview's too), with a
-  1,000-page workspace and one page open (450 MiB on Linux for now; `xtask/src/budgets.rs` says
+- **Idle RAM**: 300 MiB for the desktop app, every process counted (the webview's too), with a
+  1,000-page workspace and one page open (500 MiB on Linux for now; `xtask/src/budgets.rs` says
   why).
 - **Keystroke**: the core's cost of typing a character, Enter and Backspace in a 10,000-block page,
   and how much each grows from a 100-block page.
+- **Canvas**: the core's cost of moving 100 selected shapes, and of adding a note, on a
+  1,000-shape canvas.
 
 The numbers and the reasons for them are in [`xtask/src/budgets.rs`](xtask/src/budgets.rs).
 Changing one is a reviewed change to that file.

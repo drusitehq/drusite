@@ -64,6 +64,11 @@ The board's "…" menu opens the **Frames** panel, the canvas's outline, and exp
 Pinch to zoom and two fingers to pan; the toolbar sits at the bottom. On phones the board fills
 the space between the top bar and the tab bar.
 
+Once a pen has touched the board, the pen draws whichever tool is chosen (the Eraser still
+erases, and with Select it draws only where there's no shape), and a finger pans, except with
+Select. The board's "…" menu switches between **Fingers pan, pen draws** and
+**Fingers draw too**, and this device remembers which.
+
 ## Sharing, history and publishing
 
 Two people drawing on one canvas see each other's changes live, and both keep what they did.

@@ -69,7 +69,7 @@ tls_key = "/etc/drusite/tls/privkey.pem"
 - A password page shows only a form. The password is hashed (argon2id), tries are limited per
   address and per link, and a reader who knows it gets a signed cookie for that link. A new
   password or a new link ends those cookies.
-- `Cache-Control: private, max-age=15` and an ETag: a reader's browser may show a page up to
+- `Cache-Control: private, max-age=15, must-revalidate` and an ETag: a reader's browser may show a page up to
   `cache_secs` after it's unpublished.
 
 ## Who may publish

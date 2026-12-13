@@ -8,9 +8,9 @@ edit them. Two places serve them, and both serve the one copy of the notes there
 | The server's `/mcp` | Standard workspaces, and end-to-end encrypted ones through a token that carries their key | Your server, on by default |
 | The desktop app's local MCP | Whatever the app has open, from the app's own data | The person's computer, while the app is open |
 
-The tools are the same everywhere: 41 of them, for pages (reading, writing, moving, copying, the
-trash, properties, icons, covers, descriptions and templates), parts of pages, databases (rows,
-properties and views), the journal and canvases; [Agents and MCP](../using/agents.md#what-agents-can-do)
+The tools are the same everywhere: 42 of them, for pages (reading, writing, moving, copying, the
+trash, properties, icons, covers, descriptions and templates), parts of pages, pictures and files
+on pages, databases (rows, properties and views), the journal and canvases; [Agents and MCP](../using/agents.md#what-agents-can-do)
 lists them. **Nothing is deleted for good**: `delete_page` and `delete_row` only move pages to the
 trash, and only for an agent allowed to. **A locked page, database or canvas** can't be changed by
 an agent until a person unlocks it, though a locked database still takes new rows. Every change an
@@ -24,7 +24,7 @@ can open a browser needs only that address: it signs in through the browser as a
 [Client ID Metadata Document](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/),
 so there's no registration step. A consent page then asks the person:
 
-- which workspace it can see;
+- which workspaces it can see;
 - read only, or read and edit (never more than their own role);
 - whether it may edit journal entries (off unless allowed);
 - whether it may move pages to the trash (off unless allowed);
@@ -75,8 +75,8 @@ is in `mcp_hosts`, as the request's `Host` gives it (with its port, if it has on
 
 When the server fetches a client's metadata document it refuses addresses on private networks,
 unless `allow_insecure_client_ids` is on (only for testing a client on your own machine). Your
-proxy must pass `/mcp`, `/oauth/…` and `/.well-known/oauth-protected-resource` through to the
-server.
+proxy must pass `/mcp`, `/oauth/…`, `/.well-known/oauth-protected-resource` and
+`/.well-known/oauth-authorization-server` through to the server.
 
 ## Encrypted workspaces through `/mcp`
 

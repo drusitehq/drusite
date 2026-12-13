@@ -16,7 +16,8 @@ server stores what it can't read.
 
 ## What's in it
 
-- **Pages and databases** as in Notion: table, board, calendar, list and gallery views, relations,
+- **Pages and databases** as in Notion: blocks you drag, turn into others and set side by side in
+  columns, callouts, LaTeX formulas; table, board, calendar, list and gallery views, relations,
   rollups and Notion's formula language. [Import from Notion](https://docs.drusite.dev/using/import.html)
   keeps your pages, databases and formulas.
 - **Local-first sync**: every device keeps a full, encrypted copy, works offline, and merges
@@ -54,7 +55,7 @@ with `SHA256SUMS`.
 | Android (arm64) | [drusite-0.10.0-arm64.apk](https://github.com/drusitehq/drusite/releases/download/v0.10.0/drusite-0.10.0-arm64.apk) |
 | iPhone and iPad | TestFlight |
 | Browser | Your server's address |
-| Server | `ghcr.io/drusitehq/drusite-server:1` and the Helm chart `oci://ghcr.io/drusitehq/charts/drusite` |
+| Server | `ghcr.io/drusitehq/drusite-server:0` and the Helm chart `oci://ghcr.io/drusitehq/charts/drusite` |
 
 [Installing](https://docs.drusite.dev/using/install.html) has the details for each
 platform.

@@ -665,7 +665,7 @@
  "Let search engines index it (not while it has a password).": "Autoriser l’indexation par les moteurs de recherche (pas tant qu’elle a un mot de passe).",
  "Let search engines index it.": "Autoriser l’indexation par les moteurs de recherche.",
  "Let your server's AI read pages when asked": "Autoriser l’IA de votre serveur à lire les pages sur demande",
- "Lets answers use journal entries. For this account, on every device.": "Permet aux réponses d’utiliser les entrées du journal. Pour ce compte, sur tous les appareils.",
+ "Lets answers use journal entries. For everyone in this workspace.": "Permet aux réponses d’utiliser les entrées du journal. Pour tous les membres de cet espace de travail.",
  "Library": "Bibliothèque",
  "Light": "Clair",
  "Light fill": "Remplissage léger",

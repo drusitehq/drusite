@@ -22,7 +22,7 @@ kubectl create namespace drusite
 kubectl -n drusite create secret generic drusite \
   --from-literal=database-url='postgres://drusite:PASSWORD@postgres.example.test:5432/drusite' \
   --from-literal=s3-secret-access-key='SECRET' \
-  --from-literal=master-key="$(docker run --rm ghcr.io/drusitehq/drusite-server:1 keys generate)"
+  --from-literal=master-key="$(docker run --rm ghcr.io/drusitehq/drusite-server:0 keys generate)"
 ```
 
 Keep a copy of `master-key` outside the cluster: see

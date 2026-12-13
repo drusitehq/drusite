@@ -47,7 +47,8 @@ kept on this device.
 
 ## Making a page
 
-The **+** beside **Pages** in the sidebar (or on a page's row, to make one inside it),
+The **+** beside **Pages** in the sidebar (**Workspace** once there are private pages), or on a
+page's row to make one inside it,
 **Add a page inside** in a page's "…" menu, the phone's **New page** tab and Home's tiles all open
 the **New page** dialog. Give it a name (or leave it Untitled), choose **Page**, **Database**,
 **Task board** or **Canvas**, and where it goes: the top level, or inside a page. **Create** (or

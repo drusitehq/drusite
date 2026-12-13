@@ -478,7 +478,7 @@
             <div class="set-row-text">
               <label class="set-label" for="ask-journal">{t("Ask your notes reads the journal")}</label>
               <span class="set-desc">
-                {t("Lets answers use journal entries. For this account, on every device.")}
+                {t("Lets answers use journal entries. For everyone in this workspace.")}
               </span>
             </div>
             <Switch id="ask-journal" checked={settings.askJournal} onchange={(on) => set({ type: "askJournal", value: on })} />

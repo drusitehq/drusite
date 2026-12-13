@@ -647,7 +647,7 @@
  "Let search engines index it (not while it has a password).": "検索エンジンによるインデックスを許可（パスワード設定中は無効）。",
  "Let search engines index it.": "検索エンジンによるインデックスを許可。",
  "Let your server's AI read pages when asked": "リクエスト時にサーバーの AI がページを読み取ることを許可",
- "Lets answers use journal entries. For this account, on every device.": "回答にジャーナルのエントリーを使用できるようにします。このアカウントのすべてのデバイスに適用されます。",
+ "Lets answers use journal entries. For everyone in this workspace.": "回答にジャーナルのエントリーを使用できるようにします。このワークスペースの全員に適用されます。",
  "Library": "ライブラリ",
  "Light": "ライト",
  "Light fill": "薄い塗り",

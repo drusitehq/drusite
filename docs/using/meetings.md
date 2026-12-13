@@ -7,9 +7,11 @@ items**, written from the transcript and your notes.
 
 ## Making one
 
-- Open an event from **Upcoming events** in the sidebar: its meeting page is made the first time,
-  with the event's time, its attendees and a link to it (and to its video call);
+- Open an event from **Upcoming events** in the sidebar or on [Home](pages.md#home): its meeting
+  page is made the first time, with the event's time, its attendees and a link to it (and to its
+  video call);
 - **Meetings** in the sidebar, then **+** (**New meeting**);
+- **Meeting** under **Start something** on Home;
 - a page's "…" menu → **Record a meeting**, on a page that isn't a meeting;
 - **Meeting notes** in a page's `/` menu, which also links to the meeting from there;
 - **Join and transcribe** on a [meeting reminder](notifications.md#meeting-reminders), which opens the
