@@ -35,6 +35,7 @@ import { menuRows } from "../lib/ui/menu-rows";
 import { menuItem, popover } from "./codeblock";
 import { parseMarkdown, tableFromMarkdown } from "./markdown";
 import { type BlockAttrs, blockType, cellType, rowType, schema, tableType } from "./schema";
+import { forEachBlock } from "./tree";
 
 type TableKind = Extract<BlockKind, { type: "table" }>;
 
@@ -796,7 +797,7 @@ const key = new PluginKey("tables");
 function keepWhole(trs: readonly Transaction[], state: EditorState): Transaction | null {
   if (!trs.some((t) => t.docChanged)) return null;
   let tr: Transaction | null = null;
-  state.doc.forEach((table, pos) => {
+  forEachBlock(state.doc, (table, pos) => {
     if (table.type !== tableType) return;
     let w = 0;
     table.forEach((r) => (w = Math.max(w, r.childCount)));

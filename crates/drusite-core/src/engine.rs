@@ -1268,6 +1268,11 @@ fn apply(
         Edit::SetKind { block, kind } => (page.set_kind(block, &kind)?, None),
         Edit::SetIndent { block, indent } => (page.set_indent(block, indent)?, None),
         Edit::MoveBlock { block, after } => (page.move_block(block, after)?, None),
+        Edit::SetColor { block, color } => (page.set_color(block, color)?, None),
+        Edit::SetBackground { block, background } => {
+            (page.set_background(block, background)?, None)
+        }
+        Edit::SetDirection { block, dir } => (page.set_direction(block, dir)?, None),
     })
 }
 

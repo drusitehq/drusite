@@ -104,6 +104,7 @@ fn a_row_added_on_one_device_and_a_column_on_another_make_a_whole_table() {
 #[test]
 fn a_template_copies_a_table_with_its_formatting() {
     let block = Block {
+        style: Default::default(),
         id: BlockId::new(),
         kind: TABLE,
         indent: 0,

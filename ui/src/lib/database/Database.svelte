@@ -13,6 +13,10 @@
   import { locale, plural, t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import Menu from "../ui/Menu.svelte";
+  import BlockMenu from "../page/BlockMenu.svelte";
+  import type { BlockMenuItem } from "../page/block-menu";
+  import IconPicker from "../page/IconPicker.svelte";
+  import MoveRecord from "./MoveRecord.svelte";
   import PickList from "../ui/PickList.svelte";
   import PageIcon from "../page/PageIcon.svelte";
   import { gradientCss } from "../page/covers";
@@ -414,12 +418,54 @@
       onerror(e);
     }
   }
-  const rowActions = (row: RowView) => [
-    { label: t("Open"), icon: "arrow-up-right" as const, run: () => onopen(row.id) },
+  /** A row's menu, as Notion's: what's done to the row as a page, and its properties to edit. */
+  const rowActions = (row: RowView, anchor: HTMLElement): BlockMenuItem[] => [
+    { label: t("Open"), icon: "arrow-up-right", run: () => onopen(row.id) },
+    { label: t("Edit icon"), icon: "smile-plus", disabled: locked, run: () => (iconFor = { row, anchor }) },
+    {
+      label: t("Edit property"),
+      icon: "list",
+      disabled: locked,
+      items: (schema?.properties ?? [])
+        .filter((p) => editable(p) && p.kind.type !== "checkbox")
+        .map((p) => ({ label: p.name || t("Untitled"), icon: kindIcon(p.kind), run: () => void tick().then(() => editCell(row, p, anchor)) })),
+    },
+    { label: t("Copy link"), icon: "link-2", group: true, run: () => void copyRowLink(row.id) },
     // A journal has one entry a day: there's no copy of one.
-    ...(pageOf(row.id)?.day ? [] : [{ label: t("Duplicate"), icon: "copy" as const, run: () => void duplicateRow(row.id) }]),
-    { label: t("Delete"), icon: "trash-2" as const, danger: true, group: true, run: () => void deleteRow(row.id) },
+    ...(pageOf(row.id)?.day ? [] : [{ label: t("Duplicate"), icon: "copy" as const, hint: undefined, run: () => void duplicateRow(row.id) }]),
+    { label: t("Move…"), icon: "move-vertical", keywords: "order up down top end position", disabled: locked || !ordered, run: () => (moving = row) },
+    { label: t("Delete"), icon: "trash-2", danger: true, group: true, disabled: locked, run: () => void deleteRow(row.id) },
   ];
+  /** The row whose icon is being chosen, by what opened its menu. */
+  let iconFor = $state<{ row: RowView; anchor: HTMLElement } | null>(null);
+  /** The row being moved with Move record. */
+  let moving = $state<RowView | null>(null);
+  async function copyRowLink(id: PageId) {
+    try {
+      await navigator.clipboard.writeText(`drusite:page/${id}`);
+      window.dispatchEvent(new CustomEvent("drusite:notice", { detail: t("Link copied") }));
+    } catch (e) {
+      onerror(e);
+    }
+  }
+  /** The rows the view shows, in order, each once (a row with two tags is in two groups). */
+  const viewRows = $derived.by(() => {
+    const seen = new Set<string>();
+    return (result?.groups ?? []).flatMap((g) => g.rows).filter((r) => !seen.has(r.id) && (seen.add(r.id), true));
+  });
+  /** Puts a row just before another the view shows, or after the last it shows. */
+  async function moveRecord(id: PageId, before: string | null) {
+    try {
+      const order = pages.find((p) => p.id === database)?.children ?? [];
+      const rest = order.filter((r) => r !== id);
+      const last = viewRows.filter((r) => r.id !== id).at(-1);
+      const index = before ? rest.indexOf(before as PageId) : last ? rest.indexOf(last.id) + 1 : rest.length;
+      if (index >= 0) await client.movePage(id, database, index);
+      await load();
+    } catch (e) {
+      onerror(e);
+    }
+  }
   /** A right-click (or a long press) on a row or a card opens its menu. */
   function contextMenu(e: MouseEvent, row: RowView) {
     if ((e.target as HTMLElement).closest("input, textarea, a")) return;
@@ -1356,7 +1402,32 @@
   />
 {/if}
 {#if rowMenu}
-  <Menu anchor={rowMenu.anchor} label={t("Row actions")} items={rowActions(rowMenu.row)} onclose={() => (rowMenu = null)} />
+  <BlockMenu anchor={rowMenu.anchor} title={t("Page")} items={rowActions(rowMenu.row, rowMenu.anchor)} onclose={() => (rowMenu = null)} focus={!touch} side="below" label={t("Row actions")} />
+{/if}
+{#if iconFor}
+  <IconPicker
+    {client}
+    anchor={iconFor.anchor}
+    icon={pageOf(iconFor.row.id)?.icon ?? null}
+    label={t("Page icon")}
+    removable
+    onpick={(icon) => {
+      const id = iconFor!.row.id;
+      iconFor = null;
+      void client.setPageIcon(id, icon).catch(onerror);
+    }}
+    onclose={() => (iconFor = null)}
+    {onerror}
+  />
+{/if}
+{#if moving}
+  <MoveRecord
+    record={{ id: moving.id, title: moving.title }}
+    view={view?.name ?? ""}
+    rows={viewRows.map((r) => ({ id: r.id, title: r.title }))}
+    onmove={(before) => moveRecord(moving!.id, before)}
+    onclose={() => (moving = null)}
+  />
 {/if}
 {#if editing && schema}
   <!-- An editor of its own for each cell: a click on another cell opens that cell's, afresh. -->

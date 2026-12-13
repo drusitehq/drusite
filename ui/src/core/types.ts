@@ -258,6 +258,8 @@ export type Block = {
 	/**  Nesting depth. Never more than one deeper than the block before it. */
 	indent: number,
 	spans: Span[],
+	/**  Its colours and text direction; left out when it has none. */
+	style?: BlockStyle,
 };
 
 /**
@@ -285,8 +287,12 @@ export type BlockKind = { type: "paragraph" } | { type: "heading"; level: Headin
  *  A note set apart, with an icon before it: an emoji (`icon`), or a picture of one's own
  *  (`image`, from the workspace's icon library or uploaded), which wins when there is one.
  *  An app from before pictures shows the emoji, or its default.
+ * 
+ *  `variant` makes it one of the five kinds GitHub and Obsidian know (Note, Tip, Important,
+ *  Warning, Caution): coloured as that kind, titled with its name, and with its symbol when
+ *  `icon` is empty. Without one it is the plain callout it always was.
  */
-{ type: "callout"; icon: string; image?: PageFile | null } | 
+{ type: "callout"; icon: string; image?: PageFile | null; variant?: CalloutVariant | null } | 
 /**  Its children are the blocks after it with a deeper indent. */
 { type: "toggle" } | 
 /**
@@ -354,10 +360,30 @@ sealed?: SealedFile | null } |
  *  column's edge); a column past the end, or at 0, has the default width. Left out when
  *  none was resized.
  */
-widths?: number[] };
+widths?: number[] } | 
+/**  A formula on a line of its own: its text is the formula, in LaTeX, shown typeset. */
+{ type: "equation" } | 
+/**
+ *  One column of a row of columns: consecutive columns at the same indent sit side by side,
+ *  each holding the blocks after it with a deeper indent (as a meeting's tabs do). `width`
+ *  is its share of the row in percent; 0 shares what the others leave equally. No text of
+ *  its own. An app from before columns shows its blocks one under the other.
+ */
+{ type: "column"; width?: number };
 
 /**  How a block differs from the version before. */
 export type BlockStatus = "same" | "added" | "removed" | "changed" | "moved";
+
+/**
+ *  How a block looks beyond its kind: the colour of its text and of its background, and which
+ *  way its text runs. Each is set on its own ([`BlockStyle`]'s edits in the core), so two
+ *  devices changing different ones both win. None of it is Markdown.
+ */
+export type BlockStyle = {
+	color?: Hue | null,
+	background?: Hue | null,
+	dir?: TextDir | null,
+};
 
 /**  What one round of the Markdown bridge did. */
 export type BridgeRound = {
@@ -394,7 +420,7 @@ export type CalendarEvent = {
 	/**  Names, or addresses where there's no name. */
 	attendees: string[],
 	/**
-	 *  The attendees with their names and emails, as the calendar gives them (apps from 1.6.4;
+	 *  The attendees with their names and emails, as the calendar gives them (apps from 0.7.4;
 	 *  `attendees` is read when this is empty).
 	 */
 	people?: EventPerson[],
@@ -403,6 +429,9 @@ export type CalendarEvent = {
 	/**  The event in its calendar's app. */
 	link?: string | null,
 };
+
+/**  The five kinds of callout GitHub's and Obsidian's Markdown know. */
+export type CalloutVariant = "note" | "tip" | "important" | "warning" | "caution";
 
 /**  How big a gallery's cards are. */
 export type CardSize = "small" | "medium" | "large";
@@ -925,7 +954,7 @@ placed?: boolean } |
  *  Transcribes a meeting's recording with this model (as `place:provider/model`): on the
  *  server for server and account models, here for a device's. Its transcript goes under the
  *  recording in the Transcript tab. With `summaries`, it's summarised after (as apps before
- *  1.6.4 did); without, the person asks for a summary with [`Command::SummarizeMeeting`].
+ *  0.7.4 did); without, the person asks for a summary with [`Command::SummarizeMeeting`].
  *  Answered with [`Response::Done`] once started; progress shows in the row's Status.
  */
 { type: "transcribeMeeting"; page: PageId; blob: string; name: string; mime: string; transcription: string; summaries?: string | null; language: string | null } | 
@@ -1160,7 +1189,13 @@ export type Edit = { type: "insertText"; block: BlockId; pos: number; text: stri
 /**  Backspace at the start of a block: join it onto the block before it. */
 { type: "join"; block: BlockId } | { type: "deleteBlock"; block: BlockId } | { type: "setKind"; block: BlockId; kind: BlockKind } | { type: "setIndent"; block: BlockId; indent: number } | 
 /**  Moves a block to just after `after`, or to the top. */
-{ type: "moveBlock"; block: BlockId; after: BlockId | null };
+{ type: "moveBlock"; block: BlockId; after: BlockId | null } | 
+/**  Colours a block's text, or (with none) takes its colour away. */
+{ type: "setColor"; block: BlockId; color: Hue | null } | 
+/**  Colours a block's background, or (with none) takes its colour away. */
+{ type: "setBackground"; block: BlockId; background: Hue | null } | 
+/**  Sets which way a block's text runs, or (with none) leaves it to the text. */
+{ type: "setDirection"; block: BlockId; dir: TextDir | null };
 
 /**  What a batch of edits did. */
 export type EditOutcome = {
@@ -1377,6 +1412,9 @@ export type HistoryVersion = {
 	changes: number,
 };
 
+/**  The colours a block's text or background can take, as Notion's. */
+export type Hue = "gray" | "brown" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "red";
+
 /**  What an import made. */
 export type ImportReport = {
 	/**  The page everything was imported under. */
@@ -1433,7 +1471,7 @@ export type LocalAgents = {
 };
 
 /**  One mark, for adding or removing formatting on a range. */
-export type Mark = { type: "bold" } | { type: "italic" } | { type: "underline" } | { type: "strikethrough" } | { type: "code" } | { type: "link"; href: string };
+export type Mark = { type: "bold" } | { type: "italic" } | { type: "underline" } | { type: "strikethrough" } | { type: "code" } | { type: "link"; href: string } | { type: "math" };
 
 /**  Inline formatting on a run of text. */
 export type Marks = {
@@ -1443,6 +1481,11 @@ export type Marks = {
 	strikethrough: boolean,
 	code: boolean,
 	link: string | null,
+	/**
+	 *  The text is a formula, in LaTeX, shown typeset in the line. An app from before it shows
+	 *  the LaTeX.
+	 */
+	math?: boolean,
 };
 
 /**  The tabs of a meeting's notes. */
@@ -2016,6 +2059,9 @@ export type Template =
 "journal" | 
 /**  Meetings: their date, attendees, duration and status, and a calendar. */
 "meetings";
+
+/**  Which way a block's text runs. A block without one follows its first strong letter. */
+export type TextDir = "ltr" | "rtl";
 
 /**  A page in the trash. */
 export type TrashItem = {

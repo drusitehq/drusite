@@ -13,13 +13,18 @@ import { PICK_FILES, insertFiles, pickFiles } from "./attachments";
 import { blockView, displayPlugin } from "./blocks";
 import { drawnCaret } from "./caret";
 import { codeBlocks } from "./codeblock";
+import { columnView, columnsPlugin, columnsView } from "./columns";
+import { formulaPlugin, formulaView } from "./formula";
+import { blockHandles } from "./handle";
 import { MAKE_CANVAS, makeCanvas } from "./canvas.svelte";
 import { MAKE_DATABASE, makeDatabase } from "./database.svelte";
 import { baseKeys, editorKeymap, keepTyping, lastShortcut, markdownShortcuts } from "./commands";
 import { docNode } from "./convert";
-import { clipboardParser } from "./schema";
+import { clipboardParser, schema } from "./schema";
+import { findBlock } from "./tree";
 import { destroyLinkEditor, normalizeHref, setLink } from "./linkedit";
-import { isWebLink, linkPlugin, linkedPage, openWebLink } from "./links";
+import { isWebLink, linkPlugin, linkedBlock, linkedPage, openWebLink } from "./links";
+import { nameOf } from "./names";
 import { pasteMarkdown } from "./markdown";
 import { fitPaste } from "./paste";
 import { autoPairs } from "./pairs";
@@ -62,11 +67,15 @@ export function createEditor(
     doc: docNode(page.blocks),
     // Auto-closing pairs goes before the Markdown shortcuts: stepping over a closer must still fire them.
     plugins: [
+      // First: with blocks selected, the keys are theirs.
+      blockHandles({ page: () => sync.page || null }),
       slashMenu(),
       mentionPicker({ client, page: () => (sync.page || null) as PageId | null }),
       links,
       selectionToolbar(),
       tablePlugin(),
+      columnsPlugin(),
+      formulaPlugin(),
       pagesPlugin({ client, open: openPage, page: () => (sync.page || null) as PageId | null }),
       autoPairs(),
       markdownShortcuts(),
@@ -84,7 +93,7 @@ export function createEditor(
   });
   const view = new EditorView(mount, {
     state,
-    nodeViews: { block: blockView, mention: mentionView, table: tableView },
+    nodeViews: { block: blockView, mention: mentionView, table: tableView, columns: columnsView, column: columnView, formula: formulaView },
     clipboardParser,
     // Plain text pasted from elsewhere is read as Markdown.
     clipboardTextParser: (text, $context, plain) => pasteMarkdown(text, $context, plain),
@@ -126,6 +135,16 @@ export function createEditor(
       if (files.length === 0) {
         const text = event.clipboardData?.getData("text/plain").trim() ?? "";
         const { from, to, $from, $to, empty } = v.state.selection;
+        // A link to a block, pasted on its own: a link reading "Page › the block's first words".
+        const block = linkedBlock(text);
+        if (block && empty && !/\s/.test(text) && $from.parent.isTextblock && $from.parent.attrs.kind?.type !== "code") {
+          void blockLinkLabel(client, sync.page, block.page, block.block, v).then((label) => {
+            const at = v.state.selection.from;
+            const mark = schema.marks.link!.create({ href: text });
+            v.dispatch(v.state.tr.insert(at, schema.text(label, [mark])).scrollIntoView());
+          });
+          return true;
+        }
         if (empty || !text || /\s/.test(text) || !$from.sameParent($to) || !$from.parent.isTextblock) return false;
         if ($from.parent.attrs.kind?.type === "code") return false;
         if (!isWebLink(text) && !linkedPage(text)) return false;
@@ -197,4 +216,26 @@ function lockGuard(locked: () => boolean): Plugin {
   return new Plugin({
     filterTransaction: (tr) => !tr.docChanged || tr.getMeta(FROM_CORE) === true || !locked(),
   });
+}
+
+/** What a pasted link to a block reads as: its page's title, and the block's first words. */
+async function blockLinkLabel(client: CoreClient, here: string, page: PageId, block: string, view: EditorView): Promise<string> {
+  let words = "";
+  if (page === here) {
+    const at = findBlock(view.state.doc, block);
+    words = at === null ? "" : (view.state.doc.nodeAt(at)?.textContent ?? "");
+  } else {
+    try {
+      const opened = await client.openPage(page);
+      await client.closePage(page);
+      const b = opened.blocks.find((x) => x.id === block);
+      words = b ? b.spans.map((s) => s.text).join("") : "";
+    } catch {
+      words = "";
+    }
+  }
+  words = words.replace(/\uFFFC/g, "").replace(/\s+/g, " ").trim();
+  if (words.length > 40) words = `${words.slice(0, 40).trimEnd()}…`;
+  const title = nameOf(page);
+  return words ? `${title} › ${words}` : title;
 }

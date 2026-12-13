@@ -22,6 +22,7 @@ import { hideHint, hint } from "../lib/ui/hint";
 import { menuRows } from "../lib/ui/menu-rows";
 import { setKind } from "./commands";
 import { attrsOf } from "./convert";
+import { insertInlineFormula } from "./formula";
 import { editLink, linkEditorOpen } from "./linkedit";
 import { SLASH_ITEMS } from "./slash";
 import { cellAt } from "./table";
@@ -49,6 +50,7 @@ export const FORMATS: Format[] = [
   { get name() { return t("Underline"); }, icon: "underline", shortcut: `${MOD}U`, run: toggleMark(marks.underline!, null, ALL), mark: marks.underline! },
   { get name() { return t("Strikethrough"); }, icon: "strikethrough", shortcut: `${MOD}⇧X`, run: toggleMark(marks.strikethrough!, null, ALL), mark: marks.strikethrough! },
   { get name() { return t("Inline code"); }, icon: "code", shortcut: `${MOD}E`, run: toggleMark(marks.code!, null, ALL), mark: marks.code! },
+  { get name() { return t("Inline formula"); }, icon: "radical", shortcut: `${MOD}⇧E`, run: insertInlineFormula },
   { get name() { return t("Link"); }, icon: "link", shortcut: `${MOD}K`, run: editLink, mark: marks.link! },
 ];
 
@@ -70,7 +72,7 @@ export function markActive(state: EditorState, type: MarkType): boolean {
 
 /** The kinds of block Turn into offers: the slash menu's that hold text. */
 export const TURN_INTO: { label: string; icon: IconName; kind: BlockKind }[] = SLASH_ITEMS.filter(
-  (i): i is (typeof SLASH_ITEMS)[number] & { kind: BlockKind } => typeof i.kind === "object",
+  (i): i is (typeof SLASH_ITEMS)[number] & { kind: BlockKind } => typeof i.kind === "object" && !(i.kind.type === "callout" && i.kind.variant),
 ).map((i) => ({
   get label() {
     return i.label;

@@ -4,7 +4,9 @@
 
 use std::ops::Range;
 
-use drusite_model::{BlockKind, HeadingLevel, MAX_INDENT, MENTION_STR, Marks, Span, linked_page};
+use drusite_model::{
+    BlockKind, CalloutVariant, HeadingLevel, MAX_INDENT, MENTION_STR, Marks, Span, linked_page,
+};
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 
 use crate::front::{Frontmatter, split_frontmatter};
@@ -92,7 +94,8 @@ pub(crate) fn read_body(md: &str, r: &dyn Resolver) -> Vec<MdBlock> {
     let opts = Options::ENABLE_TABLES
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_WIKILINKS;
+        | Options::ENABLE_WIKILINKS
+        | Options::ENABLE_MATH;
     let mut reader = Reader {
         src: md,
         r,
@@ -494,6 +497,30 @@ impl Reader<'_> {
                 m.code = true;
                 self.text(&t, range, m);
             }
+            Event::InlineMath(t) => {
+                let mut m = marks;
+                m.math = true;
+                self.text(&t, range, m);
+            }
+            // `$$…$$` alone in a paragraph is an equation block; inside a line, a formula in it.
+            Event::DisplayMath(t) => match self.target {
+                Some(at)
+                    if self.out[at].kind == BlockKind::Paragraph
+                        && self.out[at].spans.is_empty() =>
+                {
+                    self.out[at].kind = BlockKind::Equation;
+                    let latex = t.trim();
+                    if !latex.is_empty() {
+                        self.out[at].spans.push(Span::plain(latex));
+                    }
+                    self.extra[at].tail = None;
+                }
+                _ => {
+                    let mut m = marks;
+                    m.math = true;
+                    self.text(t.trim(), range, m);
+                }
+            },
             Event::SoftBreak => {
                 if range.end <= self.skip_until {
                     return;
@@ -575,9 +602,32 @@ impl Reader<'_> {
         if self.src[end..line_end].starts_with(' ') {
             end += 1;
         }
+        // An alert as GitHub writes it (`[!NOTE]`, in capitals) is a callout of that kind; in
+        // lower case it's one of Obsidian's types, standing for an icon (`CALLOUTS`).
+        let upper = kind.chars().all(|c| !c.is_ascii_lowercase());
         let kind = kind.to_ascii_lowercase();
         if kind == "toggle" {
             return (BlockKind::Toggle, end);
+        }
+        if kind == "column" {
+            let width = meta.and_then(|m| m.trim().parse::<u8>().ok()).unwrap_or(0);
+            return (
+                BlockKind::Column {
+                    width: width.min(100),
+                },
+                end,
+            );
+        }
+        if upper && let Some(variant) = CalloutVariant::from_name(&kind) {
+            let icon = meta.map(|m| m.trim().to_owned()).unwrap_or_default();
+            return (
+                BlockKind::Callout {
+                    icon,
+                    image: None,
+                    variant: Some(variant),
+                },
+                end,
+            );
         }
         if let Some(part) = kind
             .strip_prefix("meeting-")
@@ -596,7 +646,14 @@ impl Reader<'_> {
                 .map_or("💡", |(_, i)| i)
                 .to_owned(),
         };
-        (BlockKind::Callout { icon, image: None }, end)
+        (
+            BlockKind::Callout {
+                icon,
+                image: None,
+                variant: None,
+            },
+            end,
+        )
     }
 
     /// An HTML block: `<!-- ^id -->` is an empty paragraph, `<!-- indent N -->` sets the
@@ -684,6 +741,7 @@ impl Reader<'_> {
                     | BlockKind::Page { .. }
                     | BlockKind::Divider
                     | BlockKind::Table { .. }
+                    | BlockKind::Equation
             );
             if holds_text {
                 b.id = take_ref(&mut b.spans, src, extra.tail);
@@ -703,6 +761,7 @@ impl Reader<'_> {
                         | BlockKind::Canvas { .. }
                         | BlockKind::Divider
                         | BlockKind::Table { .. }
+                        | BlockKind::Equation
                 )
             {
                 prev.id = b.id;
@@ -780,7 +839,7 @@ pub(crate) fn normalise(spans: &[Span]) -> Vec<Span> {
     for s in spans {
         for ch in s.text.chars() {
             let mut m = s.marks.clone();
-            if ch.is_whitespace() && !m.code {
+            if ch.is_whitespace() && !m.code && !m.math {
                 m.bold = false;
                 m.italic = false;
                 m.strikethrough = false;

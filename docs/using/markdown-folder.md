@@ -45,6 +45,23 @@ before it saying so (`<!-- table no-header-row header-column fit-width -->`); a 
 (`:---:`) is dropped. A callout whose icon is a picture is written with its emoji (💡 if it has
 none).
 
+A callout of a [kind](pages.md#callouts) is a GitHub alert, `> [!NOTE]` (`> [!TIP|★]` with a
+symbol of its own), and a GitHub alert written in a file becomes one. Formulas are `$…$` in a line
+and `$$` on lines of their own around a formula block; a `$` in ordinary text is written `\$`.
+[Columns](pages.md#columns) are callouts of their own kind, one after another, each holding its
+column's blocks:
+
+```markdown
+> [!column]
+> The left column's text.
+
+> [!column|40]
+> The right one's, 40% of the row.
+```
+
+Colours and text direction aren't Markdown: a file doesn't have them, and editing it leaves the
+page's as they are.
+
 ## Databases
 
 A database is a folder of rows:

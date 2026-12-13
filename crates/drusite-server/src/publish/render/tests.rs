@@ -37,6 +37,7 @@ fn none() -> TestLinks {
 
 fn block(kind: BlockKind, indent: u8, text: &str) -> Block {
     Block {
+        style: Default::default(),
         id: BlockId::new(),
         kind,
         indent,
@@ -258,6 +259,7 @@ fn every_block_type_renders() {
         ),
         block(
             BlockKind::Callout {
+                variant: None,
                 icon: "💡".into(),
                 image: None,
             },
@@ -330,6 +332,7 @@ fn links_go_only_where_they_may() {
         });
     }
     let blocks = vec![Block {
+        style: Default::default(),
         id: BlockId::new(),
         kind: BlockKind::Paragraph,
         indent: 0,
@@ -374,6 +377,7 @@ fn content_is_escaped_everywhere() {
         ),
         block(
             BlockKind::Callout {
+                variant: None,
                 icon: evil.into(),
                 image: None,
             },
@@ -563,7 +567,11 @@ fn any_kind() -> impl Strategy<Value = BlockKind> {
             wrap: false
         }),
         Just(BlockKind::Divider),
-        any::<String>().prop_map(|icon| BlockKind::Callout { icon, image: None }),
+        any::<String>().prop_map(|icon| BlockKind::Callout {
+            variant: None,
+            icon,
+            image: None
+        }),
         Just(BlockKind::Toggle),
         any::<String>().prop_map(|query| BlockKind::Query { query }),
         (
@@ -590,6 +598,7 @@ fn any_marks(pages: Vec<PageId>) -> impl Strategy<Value = Marks> {
         Just(Some("https://example.com/\"><script>".to_owned())),
     ];
     (any::<[bool; 5]>(), link).prop_map(|(m, link)| Marks {
+        math: false,
         bold: m[0],
         italic: m[1],
         underline: m[2],
@@ -607,6 +616,7 @@ fn any_blocks(pages: Vec<PageId>) -> impl Strategy<Value = Vec<Block>> {
             prop::collection::vec((any::<String>(), any_marks(pages)), 0..4),
         )
             .prop_map(|(kind, indent, spans)| Block {
+                style: Default::default(),
                 id: BlockId::new(),
                 kind,
                 indent,
@@ -677,6 +687,7 @@ fn subpages_and_mentions_show_only_what_is_shared() {
     };
     let blocks = vec![
         Block {
+            style: Default::default(),
             id: BlockId::new(),
             kind: BlockKind::Paragraph,
             indent: 0,

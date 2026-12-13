@@ -16,6 +16,18 @@ grouping and visible properties.
   template: Status, Due, Priority and Assignee, with a board to work from.
 - Open a row to write in it like any page; its properties sit above its text.
 
+### A row's menu
+
+Hover a row and click its handle (**⋮⋮**, beside its title), or right-click the row or a card, for
+its menu, as in Notion: a search field over **Open**, **Edit icon**, **Edit property** (one of the
+row's properties, to change in place), **Copy link**, **Duplicate**, **Move…** and **Delete**.
+
+Dragging the handle moves the row, in a view without a sort. In a long database **Move…** is
+quicker, as in Flowplan: **To the top**, **Up**, **Down** and **To the end** move it at once, and
+**Position** (before or after) and **Reference record** (any row the view shows, searchable when
+there are many) with **Move here** put it beside that row. The order is the database's own, which
+every view without a sort shows; rows a view hides keep their places.
+
 ## Properties
 
 Text, number, select, multi-select, status, date, person, files, checkbox, URL, email, phone,

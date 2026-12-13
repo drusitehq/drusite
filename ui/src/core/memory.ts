@@ -28,6 +28,7 @@ import type {
   Block,
   BlockId,
   BlockKind,
+  BlockStyle,
   Command,
   Conversation,
   Edit,
@@ -56,9 +57,9 @@ import { MemoryE2ee } from "./memory-e2ee";
 import { MemoryServer } from "./memory-server";
 import { WELCOME_TITLE, welcomeBlocks } from "./memory-welcome";
 
-type MarkKey = "bold" | "italic" | "underline" | "strikethrough" | "code" | "link";
+type MarkKey = "bold" | "italic" | "underline" | "strikethrough" | "code" | "link" | "math";
 type MarkSet = Partial<Record<MarkKey, string | true>>;
-const KEYS: MarkKey[] = ["bold", "italic", "underline", "strikethrough", "code", "link"];
+const KEYS: MarkKey[] = ["bold", "italic", "underline", "strikethrough", "code", "link", "math"];
 const GROWS = new Set<MarkKey>(["bold", "italic", "underline", "strikethrough"]);
 
 /** How long the server's word about a meeting takes to sync back to this device: long enough
@@ -72,6 +73,8 @@ interface MemBlock {
   indent: number;
   text: string;
   marks: MarkSet[];
+  /** Its colours and direction, as the core keeps them. */
+  style?: BlockStyle;
 }
 
 interface MemPage {
@@ -112,6 +115,11 @@ function fail(code: ApiError["code"], message: string): never {
   throw { code, message } satisfies ApiError;
 }
 
+/** Whether a block has any colour or direction (the core leaves `style` out when it has none). */
+function styled(style: BlockStyle | undefined): style is BlockStyle {
+  return !!style && Object.values(style).some((v) => v !== undefined && v !== null);
+}
+
 function sameSet(a: MarkSet, b: MarkSet): boolean {
   return KEYS.every((k) => a[k] === b[k]);
 }
@@ -124,6 +132,7 @@ function toMarks(set: MarkSet): Marks {
     strikethrough: set.strikethrough === true,
     code: set.code === true,
     link: typeof set.link === "string" ? set.link : null,
+    ...(set.math === true ? { math: true } : {}),
   };
 }
 
@@ -870,7 +879,7 @@ export class MemoryCore {
   blocks(page: PageId): Block[] {
     const p = this.page(page);
     const shown = this.shownIndents(p);
-    return p.blocks.map((b, i) => ({ id: b.id, kind: b.kind, indent: shown[i]!, spans: spans(b) }));
+    return p.blocks.map((b, i) => ({ id: b.id, kind: b.kind, indent: shown[i]!, spans: spans(b), ...(styled(b.style) ? { style: { ...b.style } } : {}) }));
   }
 
   /** The pages some view has open. */
@@ -1881,6 +1890,19 @@ export class MemoryCore {
           p.blocks[find(e.block)]!.kind = e.kind;
           touched.add(e.block);
           break;
+        case "setColor":
+        case "setBackground":
+        case "setDirection": {
+          const b = p.blocks[find(e.block)]!;
+          const style: BlockStyle = { ...b.style };
+          if (e.type === "setColor") style.color = e.color ?? undefined;
+          else if (e.type === "setBackground") style.background = e.background ?? undefined;
+          else style.dir = e.dir ?? undefined;
+          for (const k of Object.keys(style) as (keyof BlockStyle)[]) if (style[k] === undefined) delete style[k];
+          b.style = style;
+          touched.add(e.block);
+          break;
+        }
         case "setIndent": {
           const i = find(e.block);
           const limit = i === 0 ? 0 : this.shownIndents(p)[i - 1]! + 1;

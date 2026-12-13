@@ -13,7 +13,8 @@
 use drusite_model::database::{PropertyDef, Schema, Value, View};
 pub use drusite_model::search::SnippetPart;
 use drusite_model::{
-    Block, BlockId, BlockKind, Day, Mark, PageId, PageKind, PageQuery, Property, PropertyValue,
+    Block, BlockId, BlockKind, Day, Hue, Mark, PageId, PageKind, PageQuery, Property,
+    PropertyValue, TextDir,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -1392,6 +1393,21 @@ pub enum Edit {
     MoveBlock {
         block: BlockId,
         after: Option<BlockId>,
+    },
+    /// Colours a block's text, or (with none) takes its colour away.
+    SetColor {
+        block: BlockId,
+        color: Option<Hue>,
+    },
+    /// Colours a block's background, or (with none) takes its colour away.
+    SetBackground {
+        block: BlockId,
+        background: Option<Hue>,
+    },
+    /// Sets which way a block's text runs, or (with none) leaves it to the text.
+    SetDirection {
+        block: BlockId,
+        dir: Option<TextDir>,
     },
 }
 

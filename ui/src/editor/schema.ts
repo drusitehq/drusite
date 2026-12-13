@@ -8,14 +8,17 @@
 
 import { type DOMOutputSpec, DOMParser, type Mark, type Node, type ParseRule, Schema, type TagParseRule } from "prosemirror-model";
 
-import type { BlockKind } from "../core/types";
+import type { BlockKind, BlockStyle } from "../core/types";
 import { nameOf } from "./names";
 
 export interface BlockAttrs {
   /** The core's ID for the block, a temporary `tmp-…` one until the core has made it, or null. */
   id: string | null;
   kind: BlockKind;
+  /** Inside a column, counted from the column (the core's is the column's, plus one, plus this). */
   indent: number;
+  /** Its colours and text direction; null for none. */
+  style?: BlockStyle | null;
 }
 
 export const MAX_INDENT = 8;
@@ -33,12 +36,32 @@ function kindFromDom(el: HTMLElement): BlockKind | null {
   }
 }
 
+function styleFromDom(el: HTMLElement): BlockStyle | null {
+  const style: BlockStyle = {};
+  const color = el.getAttribute("data-color");
+  const background = el.getAttribute("data-background");
+  const dir = el.getAttribute("dir");
+  if (color) style.color = color as BlockStyle["color"];
+  if (background) style.background = background as BlockStyle["background"];
+  if (dir === "ltr" || dir === "rtl") style.dir = dir;
+  return Object.keys(style).length ? style : null;
+}
+
 function blockAttrs(kind: BlockKind) {
   return (el: HTMLElement): BlockAttrs => ({
     id: el.getAttribute("data-block-id"),
     kind: kindFromDom(el) ?? kind,
     indent: Number(el.getAttribute("data-indent") ?? 0) || 0,
+    style: styleFromDom(el),
   });
+}
+
+/** A block's colours and direction as DOM attributes. */
+export function styleDom(style: BlockStyle | null | undefined, attrs: Record<string, string>): Record<string, string> {
+  if (style?.color) attrs["data-color"] = style.color;
+  if (style?.background) attrs["data-background"] = style.background;
+  if (style?.dir) attrs.dir = style.dir;
+  return attrs;
 }
 
 function hasParagraphs(el: HTMLElement): boolean {
@@ -72,12 +95,12 @@ function tableAttrs(el: HTMLElement): BlockAttrs {
 }
 
 export function blockDom(node: Node): DOMOutputSpec {
-  const { id, kind, indent } = node.attrs as BlockAttrs;
-  const attrs: Record<string, string> = {
-    class: `block block-${kind.type}${kind.type === "code" && kind.wrap ? " code-wrap" : ""}`,
+  const { id, kind, indent, style } = node.attrs as BlockAttrs;
+  const attrs: Record<string, string> = styleDom(style, {
+    class: `block block-${kind.type}${kind.type === "code" && kind.wrap ? " code-wrap" : ""}${kind.type === "callout" && kind.variant ? ` callout-${kind.variant}` : ""}`,
     "data-kind": JSON.stringify(kind),
     "data-indent": String(indent),
-  };
+  });
   if (id) attrs["data-block-id"] = id;
   switch (kind.type) {
     case "heading":
@@ -93,7 +116,7 @@ export function blockDom(node: Node): DOMOutputSpec {
 
 export const schema = new Schema({
   nodes: {
-    doc: { content: "(block | table)+" },
+    doc: { content: "(block | table | columns)+" },
     block: {
       content: "inline*",
       marks: "_",
@@ -101,6 +124,7 @@ export const schema = new Schema({
         id: { default: null },
         kind: { default: { type: "paragraph" } },
         indent: { default: 0 },
+        style: { default: null },
       },
       defining: true,
       // Line breaks (Shift-Enter, and every line of a code block) are text. Without this, when the
@@ -133,15 +157,43 @@ export const schema = new Schema({
         id: { default: null },
         kind: { default: { type: "table", headerRow: true, headerColumn: false } },
         indent: { default: 0 },
+        style: { default: null },
       },
       isolating: true,
       toDOM: (node: Node) => {
-        const { id, kind, indent } = node.attrs as BlockAttrs;
-        const attrs: Record<string, string> = { class: "block block-table", "data-kind": JSON.stringify(kind), "data-indent": String(indent) };
+        const { id, kind, indent, style } = node.attrs as BlockAttrs;
+        const attrs: Record<string, string> = styleDom(style, { class: "block block-table", "data-kind": JSON.stringify(kind), "data-indent": String(indent) });
         if (id) attrs["data-block-id"] = id;
         return ["table", attrs, ["tbody", 0]];
       },
       parseDOM: [{ tag: "table", priority: 60, getAttrs: tableAttrs }],
+    },
+    // A row of columns side by side: the core's consecutive column blocks at one indent
+    // (`indent`), each column here holding the blocks the core has under it.
+    columns: {
+      content: "column+",
+      attrs: { indent: { default: 0 } },
+      isolating: true,
+      toDOM: (node: Node) => ["div", { class: "columns", "data-indent": String(node.attrs.indent) }, 0],
+      parseDOM: [{ tag: "div.columns", priority: 60, getAttrs: (el: HTMLElement) => ({ indent: Number(el.getAttribute("data-indent") ?? 0) || 0 }) }],
+    },
+    // One column: the core's column block. Its blocks' indents count from it.
+    column: {
+      content: "(block | table)*",
+      attrs: {
+        id: { default: null },
+        kind: { default: { type: "column" } },
+        indent: { default: 0 },
+        style: { default: null },
+      },
+      isolating: true,
+      toDOM: (node: Node) => {
+        const { id, kind } = node.attrs as BlockAttrs;
+        const attrs: Record<string, string> = { class: "column", "data-kind": JSON.stringify(kind) };
+        if (id) attrs["data-block-id"] = id;
+        return ["div", attrs, 0];
+      },
+      parseDOM: [{ tag: "div.column", priority: 60, getAttrs: (el: HTMLElement) => ({ id: el.getAttribute("data-block-id"), kind: kindFromDom(el) ?? { type: "column" } }) }],
     },
     table_row: {
       content: "table_cell+",
@@ -162,6 +214,19 @@ export const schema = new Schema({
       ],
     },
     text: { group: "inline" },
+    // A formula in a line: to the core, its LaTeX as text with the `math` mark. Shown typeset;
+    // a click opens it to edit (`formula.ts`).
+    formula: {
+      group: "inline",
+      inline: true,
+      atom: true,
+      selectable: true,
+      marks: "",
+      attrs: { latex: { default: "" } },
+      leafText: (n: Node) => String(n.attrs.latex),
+      toDOM: (n: Node) => ["span", { class: "formula", "data-formula": String(n.attrs.latex), contenteditable: "false" }, String(n.attrs.latex)],
+      parseDOM: [{ tag: "span[data-formula]", priority: 60, getAttrs: (el: HTMLElement) => ({ latex: el.getAttribute("data-formula") ?? "" }) }],
+    },
     // A mention of a page (`@Page`): one character to the core, shown as the page's current
     // title, so it follows renames. It takes formatting, but never a link of its own.
     mention: {
@@ -224,6 +289,9 @@ export const blockType = schema.nodes.block!;
 export const tableType = schema.nodes.table!;
 export const rowType = schema.nodes.table_row!;
 export const cellType = schema.nodes.table_cell!;
+export const columnsType = schema.nodes.columns!;
+export const columnType = schema.nodes.column!;
+export const formulaType = schema.nodes.formula!;
 
 /**
  * For pasted HTML. Blocks keep their line breaks, but HTML from elsewhere wraps its source lines
@@ -240,8 +308,9 @@ export const clipboardParser = new DOMParser(
   }),
 );
 
-/** The mark keys the core knows, in the order the core reports them. */
-export const MARK_KEYS = ["bold", "italic", "underline", "strikethrough", "code", "link"] as const;
+/** The mark keys the core knows, in the order the core reports them. `math` is no mark here: a
+ *  formula is a node of its own (`formula`). */
+export const MARK_KEYS = ["bold", "italic", "underline", "strikethrough", "code", "link", "math"] as const;
 export type MarkKey = (typeof MARK_KEYS)[number];
 
 /** Marks that grow when you type at their end, as in the core. */

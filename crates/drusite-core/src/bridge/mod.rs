@@ -346,6 +346,7 @@ fn wanted_of(page: &MdPage) -> Vec<Wanted> {
     page.blocks
         .iter()
         .map(|b| Wanted {
+            style: None,
             id: match &b.id {
                 Some(BlockRef::Block(id)) => Some(*id),
                 _ => None,
@@ -1127,6 +1128,7 @@ pub(crate) fn canvas_text(page: &Page) -> Result<Vec<Block>, ApiError> {
     };
     for f in frames {
         out.push(Block {
+            style: Default::default(),
             id: drusite_model::BlockId::from_uuid(*f.id.as_uuid()),
             kind: BlockKind::Heading {
                 level: HeadingLevel::H2,

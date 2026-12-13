@@ -5,8 +5,8 @@
 
 import type { Mark as PmMark, Node } from "prosemirror-model";
 
-import type { Block, BlockKind, Mark, Marks, Span } from "../core/types";
-import { type BlockAttrs, MARK_KEYS, MENTION, type MarkKey, blockType, cellType, rowType, schema, tableType } from "./schema";
+import type { Block, BlockKind, BlockStyle, Mark, Marks, Span } from "../core/types";
+import { type BlockAttrs, MARK_KEYS, MENTION, type MarkKey, blockType, cellType, columnType, columnsType, formulaType, rowType, schema, tableType } from "./schema";
 
 /** A table's separators in the core's text (`drusite_model::table`): before each cell after a row's first, and each row after the first. */
 export const CELL = "\u001f";
@@ -28,6 +28,7 @@ export function marksFromCore(marks: Marks): MarkSet {
   if (marks.strikethrough) out.set("strikethrough", true);
   if (marks.code) out.set("code", true);
   if (marks.link !== null) out.set("link", marks.link);
+  if (marks.math) out.set("math", true);
   return out;
 }
 
@@ -44,7 +45,8 @@ export function pmMarks(set: MarkSet): PmMark[] {
   const out: PmMark[] = [];
   for (const key of MARK_KEYS) {
     const value = set.get(key);
-    if (value === undefined) continue;
+    // A formula is a node, not a mark (`inlineNodes`).
+    if (value === undefined || key === "math") continue;
     out.push(key === "link" ? schema.marks.link!.create({ href: value }) : schema.marks[key]!.create());
   }
   return out;
@@ -66,11 +68,22 @@ export interface Units {
   marks: MarkSet[];
 }
 
+/** A formula's formatting to the core: the `math` mark alone. */
+const MATH: MarkSet = new Map([["math", true]]);
+
 export function unitsOfNode(node: Node): Units {
   if (node.type === tableType) return unitsOfTable(node);
+  // A column has no text of its own; its blocks are blocks of their own.
+  if (node.type === columnType) return { text: "", marks: [] };
   let text = "";
   const marks: MarkSet[] = [];
   node.forEach((child) => {
+    if (child.type === formulaType) {
+      const latex = String(child.attrs.latex);
+      text += latex;
+      for (let i = 0; i < latex.length; i++) marks.push(MATH);
+      return;
+    }
     if (child.type.name === "mention") {
       const set = new Map(marksFromPm(child.marks));
       set.set("link", `${PAGE}${String(child.attrs.page)}`);
@@ -158,8 +171,10 @@ export function unitsOfSpans(spans: Span[]): Units {
   return { text, marks };
 }
 
-/** A run of text as nodes: its text, with each mention (a page link's ￼) a mention node. */
+/** A run of text as nodes: its text, with each mention (a page link's ￼) a mention node, and a
+ *  formula's LaTeX a formula node. */
 export function inlineNodes(text: string, set: MarkSet): Node[] {
+  if (set.has("math")) return [formulaType.create({ latex: text })];
   const link = set.get("link");
   if (typeof link !== "string" || !link.startsWith(PAGE) || !text.includes(MENTION)) return [schema.text(text, pmMarks(set))];
   const page = link.slice(PAGE.length);
@@ -174,28 +189,77 @@ export function inlineNodes(text: string, set: MarkSet): Node[] {
   return out;
 }
 
-export function blockNode(block: Block): Node {
+/** A block's style as the editor keeps it: null for none. */
+export function styleOf(style: BlockStyle | null | undefined): BlockStyle | null {
+  if (!style) return null;
+  const out: BlockStyle = {};
+  if (style.color) out.color = style.color;
+  if (style.background) out.background = style.background;
+  if (style.dir) out.dir = style.dir;
+  return Object.keys(out).length ? out : null;
+}
+
+export function sameStyle(a: BlockStyle | null | undefined, b: BlockStyle | null | undefined): boolean {
+  return (a?.color ?? null) === (b?.color ?? null) && (a?.background ?? null) === (b?.background ?? null) && (a?.dir ?? null) === (b?.dir ?? null);
+}
+
+/** A block as a node; `base` is the indent its column's blocks count from (0 outside columns). */
+export function blockNode(block: Block, base = 0): Node {
+  const attrs: BlockAttrs = { id: block.id, kind: block.kind, indent: Math.max(0, block.indent - base), style: styleOf(block.style) };
   if (block.kind.type === "table") {
     const cells = tableCells(block.spans).map((row) =>
       row.map((cell) => cell.filter((s) => s.text.length > 0).flatMap((s) => inlineNodes(s.text, marksFromCore(s.marks)))),
     );
-    return tableNode({ id: block.id, kind: block.kind, indent: block.indent }, cells);
+    return tableNode(attrs, cells);
   }
   const content = block.spans.filter((s) => s.text.length > 0).flatMap((s) => inlineNodes(s.text, marksFromCore(s.marks)));
-  const attrs: BlockAttrs = { id: block.id, kind: block.kind, indent: block.indent };
   return blockType.create(attrs, content);
 }
 
+/**
+ * The page's blocks as the editor's nodes: consecutive columns at one indent become a row of
+ * them, each holding the blocks after it with a deeper indent. A column inside a column (only
+ * another app could make one) stays a block of its own.
+ */
+export function docNodes(blocks: readonly Block[]): Node[] {
+  const out: Node[] = [];
+  let i = 0;
+  while (i < blocks.length) {
+    const b = blocks[i]!;
+    if (b.kind.type !== "column") {
+      out.push(blockNode(b));
+      i++;
+      continue;
+    }
+    const indent = b.indent;
+    const columns: Node[] = [];
+    while (i < blocks.length && blocks[i]!.kind.type === "column" && blocks[i]!.indent === indent) {
+      const marker = blocks[i++]!;
+      const kids: Node[] = [];
+      while (i < blocks.length && blocks[i]!.indent > indent) kids.push(blockNode(blocks[i++]!, indent + 1));
+      columns.push(columnType.create({ id: marker.id, kind: marker.kind, indent: 0, style: styleOf(marker.style) }, kids));
+    }
+    out.push(columnsType.create({ indent }, columns));
+  }
+  return out;
+}
+
 export function docNode(blocks: Block[]): Node {
-  const nodes = blocks.length > 0 ? blocks.map(blockNode) : [blockType.create()];
+  const nodes = blocks.length > 0 ? docNodes(blocks) : [blockType.create()];
   return schema.node("doc", null, nodes);
 }
 
 /** What a table's row or cell reads as, where a block's attributes are asked of it: text. */
 const IN_TABLE: BlockAttrs = { id: null, kind: { type: "paragraph" }, indent: 0 };
 
+/**
+ * A node's block attributes. A row of columns reads as a column at the row's indent (its own
+ * columns are found inside it); a table's row or cell as text.
+ */
 export function attrsOf(node: Node): BlockAttrs {
-  return node.type === blockType || node.type === tableType ? (node.attrs as BlockAttrs) : IN_TABLE;
+  if (node.type === blockType || node.type === tableType || node.type === columnType) return node.attrs as BlockAttrs;
+  if (node.type === columnsType) return { id: null, kind: { type: "column" }, indent: Number(node.attrs.indent) || 0 };
+  return IN_TABLE;
 }
 
 export function sameKind(a: BlockKind, b: BlockKind): boolean {
@@ -207,7 +271,15 @@ export function sameKind(a: BlockKind, b: BlockKind): boolean {
     case "code":
       return b.type === "code" && a.language === b.language && !!a.wrap === !!b.wrap;
     case "callout":
-      return b.type === "callout" && a.icon === b.icon && (a.image?.blob ?? null) === (b.image?.blob ?? null) && !!a.image?.sealed === !!b.image?.sealed;
+      return (
+        b.type === "callout" &&
+        a.icon === b.icon &&
+        (a.variant ?? null) === (b.variant ?? null) &&
+        (a.image?.blob ?? null) === (b.image?.blob ?? null) &&
+        !!a.image?.sealed === !!b.image?.sealed
+      );
+    case "column":
+      return b.type === "column" && (a.width ?? 0) === (b.width ?? 0);
     case "query":
       return b.type === "query" && a.query === b.query;
     case "database":

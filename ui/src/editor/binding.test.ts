@@ -17,6 +17,7 @@ import { toggleFold } from "./blocks";
 import { attrsOf, docNode, marksFromCore, unitsOfNode } from "./convert";
 import { type Editor, createEditor } from "./editor";
 import { setAutoPair } from "./pairs";
+import { selectedStarts } from "./handle";
 import { schema } from "./schema";
 
 beforeAll(() => {
@@ -787,8 +788,11 @@ describe("Markdown typed inside text", () => {
     typeEach(t.editor, " plain");
     await agree(t);
     expect(spansOf(t, 0)).toEqual([["it", ["italic"]], [" plain", []]]);
-    // With nothing to stop, Escape isn't taken.
-    expect(() => key(t.editor, "Escape")).toThrow("no handler");
+    // With nothing to stop, Escape selects the block, as Notion's does; again, it lets go of it.
+    key(t.editor, "Escape");
+    expect(selectedStarts(t.editor.view.state)).toEqual([0]);
+    key(t.editor, "Escape");
+    expect(selectedStarts(t.editor.view.state)).toEqual([]);
   });
 });
 

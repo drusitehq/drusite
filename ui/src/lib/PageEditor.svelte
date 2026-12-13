@@ -5,7 +5,7 @@
 
   import { CoreError, type CoreClient } from "../core/client";
   import type { BlockId, JournalDraft, PageId, PageInfo, PageView } from "../core/types";
-  import { attrsOf } from "../editor/convert";
+  import { findBlock } from "../editor/tree";
   import Properties from "./Properties.svelte";
   import { focusEnd } from "../editor/commands";
   import { type Editor, createEditor } from "../editor/editor";
@@ -150,10 +150,7 @@
   function showBlock(block: BlockId): boolean {
     if (!editor) return false;
     const { view } = editor;
-    let at = -1;
-    view.state.doc.forEach((node, offset) => {
-      if (at < 0 && attrsOf(node).id === block) at = offset;
-    });
+    const at = findBlock(view.state.doc, block) ?? -1;
     if (at < 0) return false;
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at + 1)).scrollIntoView());
     view.focus();
@@ -163,7 +160,10 @@
 
   let revealed = 0;
   $effect(() => {
-    if (reveal && reveal.seq !== revealed && editorView && showBlock(reveal.block)) revealed = reveal.seq;
+    if (!reveal || reveal.seq === revealed || !editorView) return;
+    revealed = reveal.seq;
+    // A link to a block that's gone opens its page all the same, and says so.
+    if (!showBlock(reveal.block)) window.dispatchEvent(new CustomEvent("drusite:notice", { detail: t("This block no longer exists, so the page opened at its top.") }));
   });
 
   /**

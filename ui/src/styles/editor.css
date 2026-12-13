@@ -582,7 +582,7 @@
 }
 
 .editor.ProseMirror-focused .is-empty-current.block-paragraph::before,
-.editor.ProseMirror-focused .is-empty-current.block-callout > .block-text::before {
+.editor.ProseMirror-focused .is-empty-current.block-callout .block-text::before {
   content: var(--hint-line, "Press / to insert blocks");
 }
 

@@ -407,6 +407,7 @@ impl Core {
                 .blocks
                 .iter()
                 .map(|b| Wanted {
+                    style: None,
                     id: None,
                     kind: b.kind.clone(),
                     indent: b.indent,

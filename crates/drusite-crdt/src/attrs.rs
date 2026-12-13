@@ -2,7 +2,10 @@
 
 //! Block attributes in a Loro map, and inline marks in Loro text styles.
 
-use drusite_model::{BlockKind, HeadingLevel, MAX_INDENT, Mark, Marks, MeetingPart};
+use drusite_model::{
+    BlockKind, BlockStyle, CalloutVariant, HeadingLevel, Hue, MAX_INDENT, Mark, Marks, MeetingPart,
+    TextDir,
+};
 use loro::{
     ExpandType, LoroDoc, LoroMap, LoroResult, LoroValue, StyleConfig, StyleConfigMap,
     ValueOrContainer,
@@ -23,6 +26,8 @@ pub(crate) fn configure_styles(doc: &LoroDoc) {
         ("strikethrough", ExpandType::After),
         ("code", ExpandType::None),
         ("link", ExpandType::None),
+        // A formula ends where it ends: text typed after it is text.
+        ("math", ExpandType::None),
         // The block ID belongs to the marker alone, never to text typed next to it.
         (BLOCK_STYLE, ExpandType::None),
     ] {
@@ -51,6 +56,7 @@ pub(crate) fn marks_from<S: std::hash::BuildHasher>(
     marks.underline = on("underline");
     marks.strikethrough = on("strikethrough");
     marks.code = on("code");
+    marks.math = on("math");
     if let Some(LoroValue::String(href)) = attributes.get("link") {
         marks.link = Some(href.to_string());
     }
@@ -72,11 +78,26 @@ pub(crate) fn write_kind(map: &LoroMap, kind: &BlockKind) -> LoroResult<()> {
                 map.delete("wrap")
             }
         }
-        BlockKind::Callout { icon, image } => {
+        BlockKind::Callout {
+            icon,
+            image,
+            variant,
+        } => {
             map.insert("icon", icon.as_str())?;
+            match variant {
+                Some(v) => map.insert("variant", v.name())?,
+                None => map.delete("variant")?,
+            }
             match image.as_ref().and_then(|f| serde_json::to_string(f).ok()) {
                 Some(json) => map.insert("image", json.as_str()),
                 None => map.delete("image"),
+            }
+        }
+        BlockKind::Column { width } => {
+            if *width == 0 {
+                map.delete("width")
+            } else {
+                map.insert("width", i64::from(*width))
             }
         }
         BlockKind::Query { query } => map.insert("query", query.as_str()),
@@ -148,7 +169,8 @@ pub(crate) fn write_kind(map: &LoroMap, kind: &BlockKind) -> LoroResult<()> {
         | BlockKind::Numbered
         | BlockKind::Quote
         | BlockKind::Divider
-        | BlockKind::Toggle => Ok(()),
+        | BlockKind::Toggle
+        | BlockKind::Equation => Ok(()),
     }
 }
 
@@ -176,6 +198,7 @@ pub(crate) fn read_kind(map: Option<&LoroMap>) -> BlockKind {
         Some("callout") => BlockKind::Callout {
             icon: get_str(map, "icon").unwrap_or_default(),
             image: get_str(map, "image").and_then(|j| serde_json::from_str(&j).ok()),
+            variant: get_str(map, "variant").and_then(|v| CalloutVariant::from_name(&v)),
         },
         Some("toggle") => BlockKind::Toggle,
         Some("query") => BlockKind::Query {
@@ -228,7 +251,28 @@ pub(crate) fn read_kind(map: Option<&LoroMap>) -> BlockKind {
                 .map(|w| split_widths(&w))
                 .unwrap_or_default(),
         },
+        Some("equation") => BlockKind::Equation,
+        Some("column") => BlockKind::Column {
+            width: u8::try_from(get_int(map, "width").clamp(0, 100)).unwrap_or(0),
+        },
         _ => BlockKind::Paragraph,
+    }
+}
+
+/// The keys a block's style is kept under, beside its kind.
+pub(crate) const COLOR: &str = "color";
+pub(crate) const BACKGROUND: &str = "background";
+pub(crate) const DIR: &str = "dir";
+
+/// Reads a block's colours and direction. What this build doesn't know reads as none.
+pub(crate) fn read_style(map: Option<&LoroMap>) -> BlockStyle {
+    let Some(map) = map else {
+        return BlockStyle::default();
+    };
+    BlockStyle {
+        color: get_str(map, COLOR).and_then(|c| Hue::from_name(&c)),
+        background: get_str(map, BACKGROUND).and_then(|c| Hue::from_name(&c)),
+        dir: get_str(map, DIR).and_then(|d| TextDir::from_name(&d)),
     }
 }
 

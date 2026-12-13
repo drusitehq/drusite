@@ -379,6 +379,23 @@
     window.addEventListener("drusite:new-meeting", start);
     return () => window.removeEventListener("drusite:new-meeting", start);
   });
+  /** A word from the page about what just happened ("Link to block copied"), for a moment. */
+  let notice = $state<string | null>(null);
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  onMount(() => {
+    const say = (e: Event) => {
+      notice = (e as CustomEvent<string>).detail;
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => (notice = null), 3000);
+    };
+    window.addEventListener("drusite:notice", say);
+    return () => window.removeEventListener("drusite:notice", say);
+  });
+  /** A link to a block: its page, showing the block. */
+  function openBlock(page: PageId, block: BlockId) {
+    select(page);
+    reveal = { block, seq: (reveal?.seq ?? 0) + 1 };
+  }
   let shareButton = $state<HTMLElement | null>(null);
   /** Share to web: open, from the top bar's button (desktops) or the page actions (phones). */
   let sharing = $state<{ anchor: HTMLElement | null } | null>(null);
@@ -441,7 +458,7 @@
       if (event.type === "settingsChanged") settings = event.settings;
       if (event.type === "trashChanged") setTrashed(event.pages);
     });
-    setQueryHost({ client, open: (id) => select(id), pages: () => pages, error: show, remove: (id) => deletePage(id) });
+    setQueryHost({ client, open: (id) => select(id), openBlock, pages: () => pages, error: show, remove: (id) => deletePage(id) });
     // A meeting's controls, at the end of its tab bar (editor/meeting-host.ts), loaded the first
     // time a meeting shows.
     setMeetingHost((target, tabs) => {
@@ -1518,6 +1535,12 @@
         : t("You were removed from {name}, so this device deleted its copy.", { name: lost.name })}
     </span>
     <button class="toast-action" onclick={() => (lost = null)}>{t("OK")}</button>
+  </div>
+{/if}
+{#if notice}
+  <div class="toast" role="status">
+    <Icon name="info" />
+    <span class="toast-text">{notice}</span>
   </div>
 {/if}
 {#if showOutline}

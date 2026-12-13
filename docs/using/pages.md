@@ -3,9 +3,11 @@
 ## Pages and blocks
 
 A page is a title, optional properties, and blocks: text, three levels of heading, bulleted and
-numbered lists, to-dos, toggles, quotes, callouts, code, dividers, [tables](#tables), files and
-images, inline databases and task boards, canvases, filters over a database, meeting notes, and links to other
-pages. Type `/` for the block menu. Pages nest: a page can hold pages, as deep as you like (see
+numbered lists, to-dos, toggles, quotes, [callouts](#callouts), code, dividers, [tables](#tables),
+[formulas](#formulas), [columns](#columns), files and images, inline databases and task boards,
+canvases, filters over a database, meeting notes, and links to other pages. Type `/` for the
+block menu, and use [a block's handle](#the-block-handle-and-its-menu) to move, colour or turn
+it into something else. Pages nest: a page can hold pages, as deep as you like (see
 [Pages inside pages](#pages-inside-pages)).
 
 A page's own properties, from **Add a property** under its title, are text, number, checkbox or
@@ -66,6 +68,7 @@ At the start of a line:
 | `! ` | A callout |
 | `` ``` `` then a space | A code block; `` ```js `` then Enter for one in a language |
 | `---` | A divider; `***` or `___` then Enter does the same |
+| `$$` then a space or Enter | A [formula](#formulas) on a line of its own |
 
 Inside text, formatting happens when you type the **closing** mark. Until then what you type shows
 as typed, stars and all, and what you type after it is plain:
@@ -79,6 +82,7 @@ as typed, stars and all, and what you type after it is plain:
 | `~~text~~` | ~~Strikethrough~~ |
 | `[text](https://…)` | A link |
 | `https://…` then a space or Enter | A link to that address |
+| `$x^2$` | A [formula](#formulas) in the line (amounts such as `$5 and $10` stay text) |
 
 A mark only opens at the start of a line, or after a space or an opening bracket or quote, and
 never right after `/`, `\`, `.`, `:` or `=`. So `snake_case`, `2*3*4`, `a * b`, `/usr/_local_/bin`
@@ -110,11 +114,64 @@ A toggle has no typed shortcut: type `/toggle`, or pick **Toggle** in the `/` me
 
 Drusite has no highlight, so `==text==` stays as typed.
 
+## The block handle and its menu
+
+Every block has a handle on its left, as in Notion and Flowplan: hover a block and **⋮⋮** shows
+beside it, with **+** before it.
+
+- **Drag ⋮⋮** to move the block, and the blocks nested under it with it. A line shows where it
+  will land; drag well into a block's text to nest it under that block. Drop it on the **left or
+  right edge** of another block to put the two side by side in [columns](#columns), or on the
+  edge of a block in a column to add a column there. Hold ⌥ (Alt) as you drop to copy instead.
+- **Click ⋮⋮** for the block menu. **+** adds an empty line below with the `/` menu open (⌥-click:
+  above).
+- On a phone, **⋮⋮** in the bar above the keyboard opens the menu of the block you're typing in
+  (the margin is too narrow for a handle beside each block). On a tablet the handle shows beside
+  the block you're typing in: tap into a block first, then tap its handle.
+- A locked page has no handles.
+
+The menu has a search field at its top (**Search actions…**, which finds actions in its submenus
+too) and what's done to the block, by what it is:
+
+| For | Actions |
+| --- | --- |
+| Every block | **Turn into** (text, headings, lists, to-do, toggle, quote, callout, code, block equation, page, 2 or 3 columns), **Colour**, **Text direction**, **Indent**, **Outdent**, **Copy**, **Cut**, **Duplicate**, **Move** (up, down, to the top, to the end, below one of the page's headings), **Add block below**, **Add block above**, **Copy link to block**, **Select several**, **Delete** |
+| A to-do | **Mark all as open**, **Check all**, **Delete checked items**, for the whole run of to-dos it's in |
+| A callout | **Callout type** and **Symbol** (see [Callouts](#callouts)) |
+| A block with a link to a page | **Show page link**: in the text (a mention), or as a card (a line of its own, with the page's icon) |
+| A formula | **Edit formula** |
+| An image or a file | **Add caption** |
+| Columns (the handle beside the row) | **Equal widths**, **Add a column**, **Unstack columns** |
+| Several blocks | **Side by side**: each in a column of its own |
+
+**Colour** gives a block's text one of nine colours (gray, brown, orange, yellow, green, blue,
+purple, pink, red) or its background one, or both; **Default** takes it away. Colours follow the
+light and dark themes. **Text direction** is **Automatic** (from the text's first letters),
+**Left to right** or **Right to left**. Colours and direction sync with the page and show on
+[published pages](publishing.md); Markdown has neither, so an export or the Markdown folder leaves
+them out (and leaves them alone).
+
+### Selecting several blocks
+
+- **Escape** in a block selects it. **↑** and **↓** select the block above or below, **⇧↑** and
+  **⇧↓** add to the selection, **⌘A** selects every block.
+- **Click** a handle to select its block; **⇧-click** another handle to select the blocks between.
+- **Drag a rectangle** from the page's margin, or from below its text: the blocks it touches are
+  selected.
+- On a phone or tablet, **Select several** in the block menu: tap blocks to select or unselect
+  them, **Actions** opens the menu for all of them, **Done** stops.
+
+With blocks selected: **Delete** or **Backspace** deletes them, **⌘D** duplicates them, **⌘⇧↑**
+and **⌘⇧↓** move them, **Tab** and **⇧Tab** indent and outdent them, **⌘C** and **⌘X** copy and
+cut them (paste them as blocks, on this page or another), **/** opens the menu for all of them,
+**Enter** goes back to typing in the first, and **Escape** or a click in the text stops selecting.
+Dragging any of their handles moves all of them.
+
 ## Formatting toolbar
 
 Select some text and a toolbar shows above it, as in Notion: **Turn into** (text, headings, lists,
-to-do, toggle, quote, callout, code), **bold**, *italic*, underline, ~~strikethrough~~, `inline
-code` and **Link**. What the selection already has shows pressed; formatting text that's only
+to-do, toggle, quote, callout, code, block equation), **bold**, *italic*, underline,
+~~strikethrough~~, `inline code`, **inline formula** and **Link**. What the selection already has shows pressed; formatting text that's only
 partly bold makes all of it bold.
 
 - With a mouse or a trackpad it shows once the button is up; with the keyboard (Shift and the
@@ -208,10 +265,15 @@ Markdown writes it as a GFM pipe table.
 | ⌘E | Inline code |
 | ⌘K | With text selected or the cursor in a link: add or edit a link. Elsewhere: search |
 | ⌘⌥0, ⌘⌥1, ⌘⌥2, ⌘⌥3 | Text, heading 1, 2, 3 |
+| ⌘⇧8, ⌘⇧7, ⌘⇧9 | Bulleted list, numbered list, to-do |
+| ⌘⇧E | An inline formula (the selected text is its LaTeX) |
+| ⌘D | Duplicate the block (or the blocks selected) |
+| ⌘⇧↑, ⌘⇧↓ | Move the block (or the blocks selected) up or down |
+| ⌘⇧L | Copy a link to the block |
 | ⌘Enter | Tick or untick a to-do; leave a code block or a table |
 | Tab, ⇧Tab | Indent, outdent (in a code block: the code's lines; in a table: the next or previous cell) |
 | → at the end of formatting | Step out of it |
-| Escape | Type plain from here; close a menu or the link box |
+| Escape | Type plain from here; close a menu or the link box; select the block (pressed again) |
 | Alt+F10 | Into the formatting toolbar, a code block's toolbar, or a table row's handle |
 | ⌘Z, ⌘⇧Z | Undo, redo |
 | ⌘J | Ask |
@@ -317,6 +379,60 @@ A callout is a note set apart, with an icon before it: type `! ` at the start of
 menu → **Callout**. Click its icon to change it: an emoji, an icon of the workspace's library, or a
 picture of your own, from the same picker a page's icon has.
 
+A callout can also be one of the five kinds GitHub and Obsidian know: **Note** (blue), **Tip**
+(green), **Important** (purple), **Warning** (yellow) and **Caution** (red). Each is coloured as
+its kind, titled with its name, and has its kind's symbol. Make one with `/note`, `/tip`,
+`/important`, `/warning` or `/caution`, or change a callout's kind in its block menu:
+
+- **Callout type**: **Plain** (the emoji callout above) or one of the five kinds.
+- **Symbol** → **Choose emoji or character…**: any emoji, a character such as ★ or →, or an icon
+  of your own, in place of the kind's symbol. **Remove symbol** brings the kind's back.
+- **Colour**: a background or text colour of its own, whatever its kind.
+
+In Markdown a callout of a kind is written as GitHub writes alerts, `> [!NOTE]`, and an Obsidian
+callout (`> [!tip]`) reads as a plain callout with that type's icon, as before.
+
+## Formulas
+
+Formulas are LaTeX, typeset as you'd expect (with KaTeX), in a line or on a line of their own:
+
+- **In a line**: type `$x^2$` (the closing `$` makes it), select text and press ⌘⇧E or the
+  toolbar's √x, or `/` → **Inline formula**.
+- **On a line of its own**: `$$` and a space or Enter on an empty line, `/` → **Block
+  equation**, or **Turn into** → **Block equation** (the block's text becomes the LaTeX).
+
+Click a formula (or select it and press Enter) to edit it. The editor has building blocks to
+insert (fraction, roots, powers and subscripts, a dot and a cross product, a vector and its arrow,
+±, π, ≠, ≤, ≥, brackets and a sum: the selected LaTeX goes inside them), the LaTeX, and the
+formula as it will look, drawn as you type. **⌘Enter** saves (in a line, Enter does too, and
+⇧Enter starts a new line), **Escape** or **Cancel** leaves it as it was, and **Delete formula**
+(or saving it empty) takes it away. A formula that isn't valid LaTeX shows its LaTeX underlined in
+red, with what's wrong when you hover it.
+
+Formulas are text to search, Ask and agents. Markdown writes them as `$…$` and `$$…$$`, as
+Obsidian, GitHub and most editors do; a published page shows a formula's LaTeX.
+
+## Columns
+
+Blocks can sit side by side, in two to five columns:
+
+- `/` → **2 columns** or **3 columns** (or **Turn into** → 2 or 3 columns, which puts the block in
+  the first);
+- drag a block's handle to the left or right edge of another block;
+- select several blocks and choose **Side by side**.
+
+Each column is a column of blocks of every kind (but not of columns). **Drag the gap** between two
+columns to make one wider (each keeps at least a seventh of the row); **double-click** it, or
+**Equal widths** in the row's menu, to make them all as wide. **Backspace** at the start of an
+empty column's only line takes the column away, and a row left with one column becomes ordinary
+blocks again, as does **Unstack columns**. On a phone, and in a narrow window, columns show one
+under another.
+
+Markdown has no columns, so each column is written as a callout of its own kind,
+`> [!column]` (`> [!column|40]` for one given 40% of the row), holding its blocks; the Markdown
+folder reads them back as columns. An app from before columns shows a column's blocks one under
+another.
+
 ## Locking a page
 
 The page's "…" menu → **Lock page** (**Lock database**, **Lock canvas**) guards it against
@@ -351,6 +467,12 @@ the page.
   Enter. The box has the link's text too, to change it.
 - Paste an address over selected text: the text becomes a link to it.
 - Type `[text](https://…)`, or an address followed by a space or Enter.
+
+**Links to blocks**: **Copy link to block** in a block's menu (or ⌘⇧L in it) copies a link to that
+one block, `drusite:page/<page>#<block>`. Pasted on its own into a page, it becomes a link reading
+"Page › the block's first words"; pasted over selected text, it links the text. Following it
+opens the page, scrolls to the block and briefly highlights it; a block that's gone opens the page
+and says so. The link survives the block being edited, moved or turned into another kind.
 
 **Following one**: a click opens a link, as in Notion: a web link in your browser, a link to
 another page in Drusite. **⌘-click** (Ctrl-click) does too. Hovering a link first shows a small

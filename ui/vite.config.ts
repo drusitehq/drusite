@@ -111,6 +111,8 @@ export default defineConfig(({ mode }) => ({
           if (id.includes("/src/lib/security/") || id.endsWith("/src/lib/workspaces/NewWorkspace.svelte")) return "security";
           // Code blocks' highlighting: loaded when a page first shows a code block.
           if (id.includes("/node_modules/highlight.js/") || id.endsWith("/src/editor/highlight.ts")) return "highlight";
+          // Typesetting formulas (KaTeX) and their editor: loaded when a page first shows a formula.
+          if (id.includes("/node_modules/katex/") || id.endsWith("/src/lib/page/FormulaEditor.svelte")) return "math";
           if (id.includes("/node_modules/") || id.includes("/src/")) return "app";
           return undefined;
         },

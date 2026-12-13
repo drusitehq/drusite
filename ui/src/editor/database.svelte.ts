@@ -10,6 +10,7 @@ import { mount, unmount } from "svelte";
 import type { PageId, PageInfo, Template } from "../core/types";
 import Database from "../lib/database/Database.svelte";
 import { attrsOf } from "./convert";
+import { blockAround } from "./tree";
 import { blockDom } from "./schema";
 import { queryHost } from "./query";
 
@@ -96,7 +97,8 @@ export async function makeDatabase(view: EditorView, page: PageId, template: Tem
   const title = template === "tasks" ? "Tasks" : "Database";
   const { page: db } = await host.client.createDatabase(page, title, true, template, true);
   const { state } = view;
-  const at = state.selection.$from.before(1);
+  const at = blockAround(state.selection.$from)?.pos;
+  if (at === undefined) return;
   const node = state.doc.nodeAt(at);
   if (!node) return;
   view.dispatch(state.tr.setNodeAttribute(at, "kind", { type: "database", database: db.id, view: null }));

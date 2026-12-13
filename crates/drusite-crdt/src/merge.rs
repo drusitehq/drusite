@@ -11,7 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use drusite_model::{Block, BlockId, BlockKind, Mark, Marks, Span};
+use drusite_model::{Block, BlockId, BlockKind, BlockStyle, Mark, Marks, Span};
 use similar::{Algorithm, DiffOp, capture_diff_slices};
 
 use crate::{Page, Patch, Result, VersionVector};
@@ -23,6 +23,9 @@ pub struct Wanted {
     pub kind: BlockKind,
     pub indent: u8,
     pub spans: Vec<Span>,
+    /// Its colours and direction, where the source has them (an import from Notion); none
+    /// leaves the block's as they are (Markdown has no colours).
+    pub style: Option<BlockStyle>,
 }
 
 /// Makes `page` what `wanted` says, as an edit made at `base`. Returns what changed in
@@ -93,6 +96,13 @@ pub fn apply(page: &mut Page, wanted: &[Wanted]) -> Result<()> {
         let now = page.block(id)?;
         if now.kind != w.kind {
             page.set_kind(id, &w.kind)?;
+        }
+        if let Some(style) = w.style
+            && style != now.style
+        {
+            page.set_color(id, style.color)?;
+            page.set_background(id, style.background)?;
+            page.set_direction(id, style.dir)?;
         }
         set_text(page, id, &now.spans, &w.spans)?;
         placed.push(id);
@@ -258,6 +268,7 @@ mod tests {
             .unwrap()
             .into_iter()
             .map(|b| Wanted {
+                style: None,
                 id: Some(b.id),
                 kind: b.kind,
                 indent: b.indent,
@@ -275,6 +286,7 @@ mod tests {
         let w: Vec<Wanted> = lines
             .iter()
             .map(|t| Wanted {
+                style: None,
                 id: None,
                 kind: BlockKind::Paragraph,
                 indent: 0,
@@ -298,6 +310,7 @@ mod tests {
         file[0].spans = vec![Span::plain("The quick brown fox")];
         file[1].spans = vec![Span::plain("Second, reworded")];
         file.push(Wanted {
+            style: None,
             id: None,
             kind: BlockKind::Todo { checked: false },
             indent: 0,
@@ -357,6 +370,7 @@ mod tests {
         let mut page = page_of(&["old one", "old two"]);
         let base = page.version();
         let file = vec![Wanted {
+            style: None,
             id: None,
             kind: BlockKind::Paragraph,
             indent: 0,

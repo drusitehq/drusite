@@ -15,7 +15,7 @@ import {
 } from "prosemirror-commands";
 import { redo, undo } from "prosemirror-history";
 import { InputRule, inputRules } from "prosemirror-inputrules";
-import { Mark, type MarkType } from "prosemirror-model";
+import { Mark, type MarkType, type Node } from "prosemirror-model";
 import { keymap } from "prosemirror-keymap";
 import { Plugin, PluginKey, type Command as PmCommand, type EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import type { StepMap, Transform } from "prosemirror-transform";
@@ -24,12 +24,15 @@ import type { BlockKind } from "../core/types";
 import { childrenEnd, isFolded } from "./blocks";
 import { attrsOf } from "./convert";
 import { PICK_FILES } from "./attachments";
+import { formulaRules, insertInlineFormula } from "./formula";
+import { selectCursorBlock } from "./handle";
 import { editLink } from "./linkedit";
 import { autolinkBefore, inCodeBlock, inlineRules, reservedLanguage } from "./markdown";
 import { deletePair } from "./pairs";
 import { defaultQueryJson } from "./query";
 import { FROM_CORE } from "./sync";
-import { type BlockAttrs, MAX_INDENT, blockType, schema } from "./schema";
+import { type BlockAttrs, MAX_INDENT, blockType, columnType, columnsType, schema } from "./schema";
+import { blockAround, forEachBlock } from "./tree";
 
 const LISTS = new Set<BlockKind["type"]>(["bulleted", "numbered", "todo"]);
 
@@ -41,10 +44,9 @@ function nextKind(kind: BlockKind): BlockKind {
 }
 
 function currentBlock(state: EditorState): { pos: number; attrs: BlockAttrs; empty: boolean } | null {
-  const { $from } = state.selection;
-  if ($from.depth < 1) return null;
-  const node = $from.node(1);
-  return { pos: $from.before(1), attrs: attrsOf(node), empty: node.content.size === 0 };
+  const around = blockAround(state.selection.$from);
+  if (!around) return null;
+  return { pos: around.pos, attrs: attrsOf(around.node), empty: around.node.content.size === 0 };
 }
 
 function setAttrs(tr: Transaction, pos: number, attrs: Partial<BlockAttrs>): Transaction {
@@ -173,7 +175,7 @@ const CODE_INDENT = "  ";
 function indentCode(delta: number): PmCommand {
   return (state, dispatch) => {
     const { $from, $to, from, to, empty } = state.selection;
-    if ($from.depth !== 1 || !$from.sameParent($to) || attrsOf($from.parent).kind.type !== "code") return false;
+    if ($from.parent.type !== blockType || !$from.sameParent($to) || attrsOf($from.parent).kind.type !== "code") return false;
     const block = $from.parent;
     if (block.content.size === 0) return false;
     const start = $from.start();
@@ -220,17 +222,18 @@ function indentBy(delta: number): PmCommand {
     if (code(state, dispatch)) return true;
     const { from, to } = state.selection;
     const tr = state.tr;
-    let prev = -1;
+    // The block before, in the page or in the same column (a column's blocks start at 0).
+    const prev = new Map<Node, number>();
     let changed = false;
-    state.doc.forEach((node, pos) => {
+    forEachBlock(state.doc, (node, pos, parent) => {
       const a = attrsOf(node);
       const inside = pos + node.nodeSize > from && pos <= to;
-      const next = inside ? Math.max(0, Math.min(a.indent + delta, prev + 1, MAX_INDENT)) : a.indent;
+      const next = inside ? Math.max(0, Math.min(a.indent + delta, (prev.get(parent) ?? -1) + 1, MAX_INDENT)) : a.indent;
       if (next !== a.indent) {
         tr.setNodeAttribute(pos, "indent", next);
         changed = true;
       }
-      prev = next;
+      prev.set(parent, next);
     });
     if (changed) dispatch?.(tr);
     return true;
@@ -244,11 +247,16 @@ export function setKind(kind: BlockKind): PmCommand {
     const tr = state.tr;
     state.doc.nodesBetween(from, to, (node, pos) => {
       if (node.type === blockType) tr.setNodeAttribute(pos, "kind", kind);
-      return false;
+      return holdsBlocks(node);
     });
     dispatch?.(tr);
     return true;
   };
+}
+
+/** Whether a node holds blocks: a row of columns, or a column. */
+export function holdsBlocks(node: Node): boolean {
+  return node.type === columnsType || node.type === columnType;
 }
 
 /** Mod-Enter: ticks or unticks the selected to-dos. All end up ticked unless all already are. */
@@ -258,7 +266,7 @@ const toggleTodo: PmCommand = (state, dispatch) => {
   state.doc.nodesBetween(from, to, (node, pos) => {
     const k = attrsOf(node).kind;
     if (node.type === blockType && k.type === "todo") todos.push({ pos, checked: k.checked });
-    return false;
+    return holdsBlocks(node);
   });
   if (todos.length === 0) return false;
   const checked = !todos.every((t) => t.checked);
@@ -408,13 +416,18 @@ export function editorKeymap(): Plugin {
     "Mod-Shift-x": toggleMark(marks.strikethrough!, null, ALL),
     "Mod-e": toggleClosedMark(marks.code!),
     "Mod-k": editLink,
+    "Mod-Shift-e": insertInlineFormula,
     ArrowRight: edgeStep(1),
     ArrowLeft: edgeStep(-1),
-    Escape: plainFromHere,
+    // Escape: typing goes plain, then (pressed again, or when it already was) the block is selected.
+    Escape: chainCommands(plainFromHere, selectCursorBlock),
     "Mod-Alt-0": setKind({ type: "paragraph" }),
     "Mod-Alt-1": setKind({ type: "heading", level: "h1" }),
     "Mod-Alt-2": setKind({ type: "heading", level: "h2" }),
     "Mod-Alt-3": setKind({ type: "heading", level: "h3" }),
+    "Mod-Shift-8": setKind({ type: "bulleted" }),
+    "Mod-Shift-7": setKind({ type: "numbered" }),
+    "Mod-Shift-9": setKind({ type: "todo", checked: false }),
   });
 }
 
@@ -536,11 +549,11 @@ export function markdownShortcuts(): Plugin {
       (state, match, start, end) => {
         const $start = state.doc.resolve(start);
         // A table's cell is text, never a block of its own.
-        if ($start.parentOffset !== 0 || $start.depth !== 1 || inCodeBlock($start)) return null;
+        if ($start.parentOffset !== 0 || $start.parent.type !== blockType || inCodeBlock($start)) return null;
         const k = kind(match);
         if (!k) return null;
         const tr = state.tr.delete(start, end);
-        tr.setNodeAttribute($start.before(1), "kind", k);
+        tr.setNodeAttribute($start.before(), "kind", k);
         return tr;
       },
       { inCodeMark: false },
@@ -560,8 +573,8 @@ export function markdownShortcuts(): Plugin {
         (state, _match, start, end) => {
           // A divider holds no text you can see, so the cursor goes on to a new line below it.
           const $start = state.doc.resolve(start);
-          if ($start.parentOffset !== 0 || $start.depth !== 1 || inCodeBlock($start)) return null;
-          return makeDivider(state.tr.delete(start, end), $start.before(1));
+          if ($start.parentOffset !== 0 || $start.parent.type !== blockType || inCodeBlock($start)) return null;
+          return makeDivider(state.tr.delete(start, end), $start.before());
         },
         { inCodeMark: false },
       ),
@@ -569,8 +582,8 @@ export function markdownShortcuts(): Plugin {
       // `/filter` and a space makes a filter block, with a paragraph after it to carry on in.
       new InputRule(/^\/filter\s$/, (state, _match, start, end) => {
         const $start = state.doc.resolve(start);
-        if ($start.parentOffset !== 0 || $start.depth !== 1 || $start.parent.content.size !== end - start) return null;
-        const pos = $start.before(1);
+        if ($start.parentOffset !== 0 || $start.parent.type !== blockType || $start.parent.content.size !== end - start) return null;
+        const pos = $start.before();
         const block = state.doc.nodeAt(pos)!;
         const tr = state.tr.delete(start, end);
         tr.setNodeAttribute(pos, "kind", { type: "query", query: defaultQueryJson() });
@@ -579,10 +592,11 @@ export function markdownShortcuts(): Plugin {
         return tr.setSelection(TextSelection.create(tr.doc, at + 1));
       }),
       ...inlineRules(),
+      ...formulaRules(),
       // `/file` and a space opens the file picker; what's chosen goes on the page.
       new InputRule(/^\/file\s$/, (state, _match, start, end) => {
         const $start = state.doc.resolve(start);
-        if ($start.parentOffset !== 0 || $start.depth !== 1 || $start.parent.content.size !== end - start) return null;
+        if ($start.parentOffset !== 0 || $start.parent.type !== blockType || $start.parent.content.size !== end - start) return null;
         return state.tr.delete(start, end).setMeta(PICK_FILES, true);
       }, { undoable: false }),
     ],

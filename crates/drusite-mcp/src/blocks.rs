@@ -78,6 +78,7 @@ fn index_of(blocks: &[Block], id: BlockId) -> ToolResult<usize> {
 
 fn kept(b: &Block) -> Wanted {
     Wanted {
+        style: None,
         id: Some(b.id),
         kind: b.kind.clone(),
         indent: b.indent,
@@ -117,6 +118,7 @@ impl<N: Notes> Tools<'_, N> {
         let (mut wanted, what) = edit(&blocks)?;
         if wanted.is_empty() {
             wanted.push(Wanted {
+                style: None,
                 id: None,
                 kind: BlockKind::Paragraph,
                 indent: 0,

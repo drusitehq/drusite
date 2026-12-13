@@ -156,6 +156,7 @@ impl<N: Notes> Tools<'_, N> {
                 blocks
                     .iter()
                     .map(|b| Wanted {
+                        style: None,
                         id: Some(b.id),
                         kind: b.kind.clone(),
                         indent: b.indent,
@@ -172,6 +173,7 @@ impl<N: Notes> Tools<'_, N> {
         }));
         if wanted.is_empty() {
             wanted.push(Wanted {
+                style: None,
                 id: None,
                 kind: BlockKind::Paragraph,
                 indent: 0,

@@ -8,6 +8,7 @@ import { TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import { attrsOf } from "./convert";
+import { findBlock, forEachBlock } from "./tree";
 import { type MeetingPart, chosenTabs, isFolded, showTab, shownTab, tabGroups, toggleFold } from "./blocks";
 
 /** How many headings a page needs before it gets an outline. */
@@ -35,7 +36,7 @@ export function outlineOf(state: EditorState): OutlineItem[] {
   // Toggles above the current block, by indent: those it's nested in.
   const toggles: { id: string; indent: number; folded: boolean }[] = [];
   let section: { group: string; part: MeetingPart; indent: number; shown: boolean } | null = null;
-  doc.forEach((node, pos) => {
+  forEachBlock(doc, (node, pos) => {
     const { id, kind, indent } = attrsOf(node);
     while (toggles.length > 0 && toggles[toggles.length - 1]!.indent >= indent) toggles.pop();
     if (section && indent <= section.indent) section = null;
@@ -91,10 +92,7 @@ export function jumpTo(view: EditorView, item: OutlineItem, offset: number): voi
   void el.offsetWidth;
   el.classList.add("revealed");
   // Put the cursor there too, on screens with a keyboard, so typing continues at the heading.
-  let at = -1;
-  view.state.doc.forEach((node, offsetInDoc) => {
-    if (at < 0 && attrsOf(node).id === item.id) at = offsetInDoc;
-  });
+  const at = findBlock(view.state.doc, item.id) ?? -1;
   if (at >= 0 && !(window.matchMedia?.("(pointer: coarse)").matches ?? false)) {
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at + 1)));
   }

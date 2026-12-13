@@ -19,6 +19,8 @@ import { attrsOf } from "./convert";
 export interface QueryHost {
   client: CoreClient;
   open: (id: PageId) => void;
+  /** Opens a page at one of its blocks (a link to a block). */
+  openBlock?: (page: PageId, block: string) => void;
   pages: () => PageInfo[];
   /** Moves a page to the trash, with the app's Undo. */
   remove?: (id: PageId) => void | Promise<void>;

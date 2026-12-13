@@ -14,6 +14,7 @@
   import type { EditorView } from "prosemirror-view";
 
   import { toolbar } from "../editor/commands";
+  import { openCursorMenu } from "../editor/handle";
   import { FORMATS, formattable, markActive, openTurnInto, selectedKind, turnInto } from "../editor/selection-toolbar";
   import { inTable } from "../editor/table";
   import { t } from "./i18n/i18n";
@@ -128,6 +129,11 @@
     view.focus();
   }
 
+  function blockMenu(e: PointerEvent) {
+    e.preventDefault();
+    openCursorMenu(view, e.currentTarget as HTMLElement);
+  }
+
   function hide(e: PointerEvent) {
     e.preventDefault();
     view.dom.blur();
@@ -147,6 +153,8 @@
   {:else}
   {#if !cell}
   <button aria-label={t("Add a block")} onpointerdown={blocks}><Icon name="plus" size={20} /></button>
+  <!-- The block's menu: on a phone the margin is too narrow for a handle beside each block. -->
+  <button aria-label={t("Block menu")} aria-haspopup="menu" onpointerdown={blockMenu}><Icon name="grip-vertical" size={20} /></button>
   <span class="tb-sep"></span>
   <button aria-label={t("Heading")} onpointerdown={run(toolbar.heading)}><Icon name="heading" size={20} /></button>
   <button aria-label={t("Bulleted list")} onpointerdown={run(toolbar.toggleKind("bulleted"))}><Icon name="list" size={20} /></button>

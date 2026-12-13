@@ -49,6 +49,7 @@ pub struct Content {
 
 fn section(part: MeetingPart) -> Wanted {
     Wanted {
+        style: None,
         id: None,
         kind: BlockKind::MeetingSection { part },
         indent: 0,
@@ -58,6 +59,7 @@ fn section(part: MeetingPart) -> Wanted {
 
 fn block(kind: BlockKind, spans: Vec<Span>) -> Wanted {
     Wanted {
+        style: None,
         id: None,
         kind,
         indent: 1,
@@ -198,6 +200,7 @@ fn tabs(blocks: &[Block]) -> Vec<(MeetingPart, usize, std::ops::Range<usize>)> {
 
 fn keep(b: &Block) -> Wanted {
     Wanted {
+        style: None,
         id: Some(b.id),
         kind: b.kind.clone(),
         indent: b.indent,

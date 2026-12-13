@@ -1295,6 +1295,7 @@ impl Core {
                             b.spans.clone()
                         };
                     Wanted {
+                        style: None,
                         id: None,
                         kind,
                         indent: b.indent,

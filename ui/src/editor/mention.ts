@@ -27,6 +27,7 @@ import { attrsOf } from "./convert";
 import { allPages, nameOf, pathOf } from "./names";
 import { insertMention, pageIconEl } from "./pages";
 import { blockType, cellType, schema } from "./schema";
+import { blockDepth } from "./tree";
 
 /** What the list is picking for. */
 export type PickMode = "mention" | "link" | "database";
@@ -70,7 +71,7 @@ function trigger(state: EditorState): { from: number; query: string; trigger: "@
   const { $from, empty } = state.selection;
   // In a block's text, or a table's cell.
   if (!empty || ($from.parent.type !== blockType && $from.parent.type !== cellType)) return null;
-  const kind = attrsOf($from.node(1)).kind.type;
+  const kind = attrsOf($from.node(blockDepth($from))).kind.type;
   if (kind === "code" || kind === "page" || kind === "divider" || kind === "query" || kind === "attachment") return null;
   if ($from.marks().some((m) => m.type.name === "code")) return null;
   const before = $from.parent.textBetween(Math.max(0, $from.parentOffset - 60), $from.parentOffset, undefined, "￼");
@@ -140,7 +141,8 @@ function apply(view: EditorView, s: PickState, item: Item): void {
   // `[[` auto-closed to `[[]]`: the closers go too.
   if (s.trigger === "[[" && state.doc.textBetween(to, Math.min(to + 2, state.selection.$from.end())) === "]]") to += 2;
   if (s.mode !== "mention") {
-    const pos = state.doc.resolve(s.from).before(1);
+    const $s = state.doc.resolve(s.from);
+    const pos = $s.before(blockDepth($s));
     const tr = state.tr.delete(s.from, to);
     if (!item.page) return;
     tr.setNodeAttribute(
@@ -402,7 +404,7 @@ export function mentionPicker(host: MentionHost): Plugin<PickState> {
           // Picking for a block: what's typed in it is the query, while the cursor stays in it.
           const from = tr.mapping.map(prev.from, -1);
           const $from = state.selection.$from;
-          if (!state.selection.empty || $from.depth !== 1 || $from.start() !== from) return CLOSED;
+          if (!state.selection.empty || $from.parent.type !== blockType || $from.start() !== from) return CLOSED;
           const query = $from.parent.textBetween(0, $from.parentOffset, undefined, "￼");
           if (query.length > 60) return CLOSED;
           return { ...prev, from, query, index: query === prev.query ? prev.index : 0 };

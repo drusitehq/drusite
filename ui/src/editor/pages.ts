@@ -25,6 +25,7 @@ import { attachmentUrl } from "./attachments";
 import { attrsOf } from "./convert";
 import { nameOf, pageInfo, pageState, pathOf, watchPages } from "./names";
 import { blockDom, blockType, schema } from "./schema";
+import { blockAround, forEachBlock } from "./tree";
 import { queryHost } from "./query";
 import { FROM_CORE } from "./sync";
 
@@ -365,7 +366,8 @@ export async function makeSubpage(
 /** Turns the block the cursor is in into a subpage, once the core has every edit before it. */
 export async function turnIntoPage(view: EditorView, client: CoreClient, page: PageId, flush: () => Promise<void>): Promise<void> {
   await flush();
-  const at = view.state.selection.$from.before(1);
+  const at = blockAround(view.state.selection.$from)?.pos;
+  if (at === undefined) return;
   const id = attrsOf(view.state.doc.nodeAt(at)!).id;
   if (!id || id.startsWith("tmp-")) return;
   // The core changes the page; the editor hears of it and shows the block as a link to the page.
@@ -394,21 +396,23 @@ const armedKey = new PluginKey<number | null>("page-line-armed");
  */
 function guardKey(state: EditorState, dispatch: (tr: Transaction) => void, key: "Backspace" | "Delete"): boolean {
   const { selection } = state;
-  if (!(selection instanceof TextSelection) || !selection.empty || selection.$from.depth !== 1) return false;
+  if (!(selection instanceof TextSelection) || !selection.empty || selection.$from.parent.type !== blockType) return false;
   const $pos = selection.$from;
   const block = $pos.parent;
-  const index = $pos.index(0);
+  // The blocks beside it: the page's, or its column's.
+  const holder = $pos.node($pos.depth - 1);
+  const index = $pos.index($pos.depth - 1);
   let target: number;
   if (key === "Backspace") {
     if ($pos.parentOffset !== 0 || index === 0) return false;
-    const prev = state.doc.child(index - 1);
+    const prev = holder.child(index - 1);
     if (!showsPage(prev) || showsPage(block)) return false;
-    target = $pos.before(1) - prev.nodeSize;
+    target = $pos.before() - prev.nodeSize;
   } else {
-    if ($pos.parentOffset !== block.content.size || index + 1 >= state.doc.childCount) return false;
-    const next = state.doc.child(index + 1);
+    if ($pos.parentOffset !== block.content.size || index + 1 >= holder.childCount) return false;
+    const next = holder.child(index + 1);
     if (!showsPage(next) || showsPage(block)) return false;
-    target = $pos.after(1);
+    target = $pos.after();
   }
   if (armedKey.getState(state) !== target) {
     dispatch(state.tr.setMeta(armedKey, target).scrollIntoView());
@@ -424,7 +428,7 @@ function guardKey(state: EditorState, dispatch: (tr: Transaction) => void, key: 
 /** The inline databases and canvases the top-level blocks are: lines linking to pages don't count. */
 function embeddedIn(doc: Node): Set<PageId> {
   const out = new Set<PageId>();
-  doc.forEach((n) => {
+  forEachBlock(doc, (n) => {
     const k = attrsOf(n).kind;
     if (k.type === "database" || k.type === "canvas") out.add(shownPage(k)!);
   });
@@ -480,8 +484,8 @@ export function pagesPlugin(host: PageHost): Plugin {
       // A page block shows no text: typing on it, or Enter, starts a new line below it.
       handleTextInput(view, from, to, text) {
         const $from = view.state.doc.resolve(from);
-        if ($from.depth !== 1 || attrsOf($from.parent).kind.type !== "page" || to !== from) return false;
-        const after = $from.after(1);
+        if ($from.parent.type !== blockType || attrsOf($from.parent).kind.type !== "page" || to !== from) return false;
+        const after = $from.after();
         const para = blockType.create({ id: null, kind: { type: "paragraph" }, indent: attrsOf($from.parent).indent }, schema.text(text));
         const tr = view.state.tr.insert(after, para);
         view.dispatch(tr.setSelection(TextSelection.create(tr.doc, after + 1 + text.length)).scrollIntoView());
@@ -494,9 +498,9 @@ export function pagesPlugin(host: PageHost): Plugin {
         const node = armed !== null && armed !== undefined ? state.doc.nodeAt(armed) : null;
         if (node) decos.push(Decoration.node(armed!, armed! + node.nodeSize, { class: "page-block-armed" }));
         const { $from } = state.selection;
-        if ($from.depth >= 1 && showsPage($from.node(1)) && !(state.selection instanceof NodeSelection)) {
-          const pos = $from.before(1);
-          decos.push(Decoration.node(pos, pos + $from.node(1).nodeSize, { class: "page-block-current" }));
+        const around = blockAround($from);
+        if (around && showsPage(around.node) && !(state.selection instanceof NodeSelection)) {
+          decos.push(Decoration.node(around.pos, around.pos + around.node.nodeSize, { class: "page-block-current" }));
         }
         return decos.length ? DecorationSet.create(state.doc, decos) : null;
       },
@@ -505,8 +509,8 @@ export function pagesPlugin(host: PageHost): Plugin {
           return guardKey(view.state, view.dispatch, event.key);
         if (event.key !== "Enter" || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
         const { $from, empty } = view.state.selection;
-        if (!empty || $from.depth !== 1 || attrsOf($from.parent).kind.type !== "page") return false;
-        const after = $from.after(1);
+        if (!empty || $from.parent.type !== blockType || attrsOf($from.parent).kind.type !== "page") return false;
+        const after = $from.after();
         const tr = view.state.tr.insert(after, blockType.create({ id: null, kind: { type: "paragraph" }, indent: attrsOf($from.parent).indent }));
         view.dispatch(tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView());
         return true;

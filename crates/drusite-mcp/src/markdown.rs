@@ -84,6 +84,7 @@ pub(crate) fn wanted(page: &MdPage) -> Vec<Wanted> {
     page.blocks
         .iter()
         .map(|b| Wanted {
+            style: None,
             id: match &b.id {
                 Some(BlockRef::Block(id)) => Some(*id),
                 _ => None,

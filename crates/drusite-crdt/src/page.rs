@@ -7,7 +7,9 @@
 
 use std::collections::HashMap;
 
-use drusite_model::{Block, BlockId, BlockKind, MAX_INDENT, Mark, PageId, SCHEMA_VERSION, Span};
+use drusite_model::{
+    Block, BlockId, BlockKind, Hue, MAX_INDENT, Mark, PageId, SCHEMA_VERSION, Span, TextDir,
+};
 use loro::cursor::PosType;
 use loro::{
     ExportMode, LoroDoc, LoroMap, LoroText, LoroValue, TextDelta, ValueOrContainer, VersionVector,
@@ -584,6 +586,40 @@ impl Page {
         })
     }
 
+    /// Sets one of block `id`'s style keys ([`attrs::COLOR`], [`attrs::BACKGROUND`],
+    /// [`attrs::DIR`]) to `value`, or clears it.
+    fn set_style(&mut self, id: BlockId, key: &str, value: Option<&str>) -> Result<Patch> {
+        let inner = &mut self.inner;
+        self.guard.run(|| {
+            inner.check(id)?;
+            let map = inner.attrs_map(id)?;
+            match value {
+                Some(v) => map.insert(key, v)?,
+                None => map.delete(key)?,
+            }
+            inner.commit();
+            Ok(Patch {
+                updated: vec![id],
+                ..Patch::default()
+            })
+        })
+    }
+
+    /// Colours block `id`'s text, or takes its colour away.
+    pub fn set_color(&mut self, id: BlockId, color: Option<Hue>) -> Result<Patch> {
+        self.set_style(id, attrs::COLOR, color.map(Hue::name))
+    }
+
+    /// Colours block `id`'s background, or takes its colour away.
+    pub fn set_background(&mut self, id: BlockId, background: Option<Hue>) -> Result<Patch> {
+        self.set_style(id, attrs::BACKGROUND, background.map(Hue::name))
+    }
+
+    /// Sets which way block `id`'s text runs, or leaves it to the text.
+    pub fn set_direction(&mut self, id: BlockId, dir: Option<TextDir>) -> Result<Patch> {
+        self.set_style(id, attrs::DIR, dir.map(TextDir::name))
+    }
+
     /// Sets block `id`'s indent. It can't go more than one level deeper than the block before it.
     pub fn set_indent(&mut self, id: BlockId, indent: u8) -> Result<Patch> {
         let inner = &mut self.inner;
@@ -815,6 +851,7 @@ impl Inner {
             kind: attrs::read_kind(map.as_ref()),
             indent: self.shown_indent(id),
             spans,
+            style: attrs::read_style(map.as_ref()),
         })
     }
 
