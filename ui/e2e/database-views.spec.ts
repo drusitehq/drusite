@@ -450,6 +450,42 @@ test("on a touch phone the filter is a sheet, and a rule a card of fields a thum
   await expect(sheet).toHaveCount(0);
 });
 
+test("on a phone, a text rule takes the typing at once, and a locked database's Reset stays in sight", async ({ browser, browserName }) => {
+  test.skip(browserName === "firefox", "Firefox has no touch phone to emulate");
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await projects(page);
+  await page.getByRole("button", { name: "Page actions" }).click();
+  await page.getByRole("menu", { name: "Page actions" }).getByRole("menuitemcheckbox", { name: "Lock database" }).click();
+  await page.keyboard.press("Escape");
+  await toolbar(page, "Sort").click();
+  await page.getByRole("dialog", { name: "Sort by" }).getByRole("option", { name: "Estimate", exact: true }).click();
+  await page.keyboard.press("Escape");
+
+  // A text rule opens on its field, which has the focus; the field that held it for the
+  // keyboard meanwhile (iOS's) is gone.
+  await addRule(page, "Name");
+  const sheet = page.getByRole("dialog", { name: "Filter" });
+  await expect(sheet.getByRole("textbox", { name: "Value" })).toBeFocused();
+  await expect(page.locator('body > input[aria-hidden="true"]')).toHaveCount(0);
+  await page.keyboard.type("re");
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await addRule(page, "Status");
+  await choose(page, "Status", "Done");
+  await page.getByRole("dialog", { name: "Filter" }).getByRole("button", { name: "Done" }).click();
+  await expect(pills(page)).toHaveText(["Estimate", "Name: re", "Status: Done"]);
+
+  // More than the row holds: it scrolls, and Reset stays at its end, where New ends above it.
+  const rules = page.locator(".db-rules");
+  expect(await rules.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  const reset = rules.getByRole("button", { name: "Reset", exact: true });
+  await expect(reset).toBeInViewport({ ratio: 1 });
+  const right = async (l: typeof reset) => Math.round((await l.boundingBox())!.x + (await l.boundingBox())!.width);
+  expect(await right(reset)).toBe(await right(page.locator(".db-new")));
+  await reset.click();
+  await expect(rules).toHaveCount(0);
+});
+
 test("a row's handle opens its menu: a copy after it, and the trash with Undo", async ({ page }) => {
   await projects(page);
   const row = page.locator(".db-table tbody tr", { hasText: "Search relevance" });

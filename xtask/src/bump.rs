@@ -64,6 +64,14 @@ pub(crate) fn run(root: &Path, version: &str) -> Result<bool> {
         .context("tauri.conf.json")?;
     std::fs::write(&tauri, text)?;
 
+    // The iOS app's Info.plist, which every iOS build rewrites from tauri.conf.json: kept in step
+    // here, so a build leaves the committed file as it found it.
+    let plist = root.join("crates/drusite-app/gen/apple/drusite-app_iOS/Info.plist");
+    if plist.exists() {
+        let text = std::fs::read_to_string(&plist)?;
+        std::fs::write(&plist, plist_versions(&text, version)?)?;
+    }
+
     // The Helm chart's own version and the app it runs; the release workflow sets both from the
     // tag again when it packages.
     let chart = root.join("deploy/helm/drusite/Chart.yaml");
@@ -110,6 +118,24 @@ pub(crate) fn run(root: &Path, version: &str) -> Result<bool> {
          {version} (add the pre-release label first for a pre-release)."
     );
     Ok(true)
+}
+
+/// An Info.plist with its two versions (`CFBundleShortVersionString`, `CFBundleVersion`) moved to
+/// `version`'s numbers alone, as iOS takes them (1.2.3 for 1.2.3-beta.1).
+fn plist_versions(text: &str, version: &str) -> Result<String> {
+    let numbers = version.split(['-', '+']).next().unwrap_or(version);
+    let mut text = text.to_owned();
+    for key in ["CFBundleShortVersionString", "CFBundleVersion"] {
+        let after = format!("<key>{key}</key>");
+        text = set_line(
+            &text,
+            "<string>",
+            &format!("{numbers}</string>"),
+            Some(&after),
+        )
+        .with_context(|| format!("Info.plist's {key}"))?;
+    }
+    Ok(text)
 }
 
 /// The README with its download links (`…/releases/download/v1.0.0/Drusite-1.0.0-…`) moved to
@@ -244,6 +270,15 @@ mod tests {
         let out = set_line(text, "version = ", "\"1.0.0\"", Some("[workspace.package]")).unwrap();
         assert!(out.contains("[package]\nversion = \"9.9.9\""));
         assert!(out.contains("[workspace.package]\nversion = \"1.0.0\"\nedition"));
+    }
+
+    #[test]
+    fn the_ios_versions_move_and_nothing_else() {
+        let text = "\t<key>CFBundlePackageType</key>\n\t<string>APPL</string>\n\t<key>CFBundleShortVersionString</key>\n\t<string>1.6.2</string>\n\t<key>CFBundleVersion</key>\n\t<string>1.6.2</string>\n";
+        let out = plist_versions(text, "1.9.0-beta.1").unwrap();
+        assert!(out.contains("<key>CFBundlePackageType</key>\n\t<string>APPL</string>"));
+        assert!(out.contains("<key>CFBundleShortVersionString</key>\n\t<string>1.9.0</string>"));
+        assert!(out.contains("<key>CFBundleVersion</key>\n\t<string>1.9.0</string>"));
     }
 
     #[test]

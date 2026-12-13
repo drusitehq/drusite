@@ -6,6 +6,8 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlin.math.ceil
 import kotlin.math.max
@@ -47,6 +49,18 @@ class MainActivity : TauriActivity() {
       }
       all
     }
+    // With an animation callback, Android hands over the keyboard's final insets as it starts to
+    // slide in rather than once it's up, so the page shrinks with it instead of a moment after
+    // (a sheet at the page's foot sat under the keyboard meanwhile).
+    ViewCompat.setWindowInsetsAnimationCallback(
+      content,
+      object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+        override fun onProgress(
+          insets: WindowInsetsCompat,
+          running: MutableList<WindowInsetsAnimationCompat>,
+        ) = insets
+      },
+    )
   }
 
   override fun onWebViewCreate(webView: WebView) {
@@ -54,10 +68,27 @@ class MainActivity : TauriActivity() {
     this.webView = webView
     // Before the first page loads, so the page finds it at start, and again after a reload.
     webView.addJavascriptInterface(InsetsBridge(), "DrusiteInsets")
+    webView.addJavascriptInterface(SystemBarsBridge(), "DrusiteSystemBars")
     ViewCompat.requestApplyInsets(findViewById(android.R.id.content))
   }
 
   inner class InsetsBridge {
     @JavascriptInterface fun get(): String = insets
+  }
+
+  // The status bar's and navigation bar's icons, light on a dark page and dark on a light one.
+  // enableEdgeToEdge() picks them once, from the system's theme at start; the page knows the
+  // theme it shows (Drusite's own choice, or the system's as it changes) and says so
+  // (ui/src/core/theme.ts).
+  inner class SystemBarsBridge {
+    @JavascriptInterface
+    fun dark(dark: Boolean) {
+      runOnUiThread {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+          isAppearanceLightStatusBars = !dark
+          isAppearanceLightNavigationBars = !dark
+        }
+      }
+    }
   }
 }

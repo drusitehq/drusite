@@ -21,3 +21,22 @@ if (typeof window !== "undefined") note();
 export function windowShrunk(): boolean {
   return window.innerHeight < note() - 120;
 }
+
+/**
+ * Brings a phone's keyboard up now, for a field that's only about to appear (a filter rule's value,
+ * in a sheet that opens after this tap). iOS shows its keyboard only for a field focused while the
+ * tap is handled; once it's up, the focus can move on to the real field and it stays. A hidden
+ * field holds the focus until then, and goes as soon as it loses it.
+ */
+export function holdKeyboard() {
+  const field = document.createElement("input");
+  field.setAttribute("aria-hidden", "true");
+  field.tabIndex = -1;
+  // 16px, or iOS zooms the page to it; in the window, or iOS scrolls the page to it.
+  field.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px;pointer-events:none";
+  document.body.append(field);
+  field.addEventListener("blur", () => field.remove(), { once: true });
+  field.focus({ preventScroll: true });
+  // Nothing took the focus: the keyboard goes again.
+  setTimeout(() => document.activeElement === field && field.blur(), 1500);
+}

@@ -5,6 +5,15 @@
 
 export type ThemeChoice = "system" | "light" | "dark";
 
+declare global {
+  interface Window {
+    /** Android: sets the system bars' icons for a dark page or a light one (MainActivity.kt). */
+    DrusiteSystemBars?: { dark(dark: boolean): void };
+    /** iOS: what the page says to the app (DrusitePlugin.swift's `drusiteTheme`). */
+    webkit?: { messageHandlers?: { drusiteTheme?: { postMessage(choice: ThemeChoice): void } } };
+  }
+}
+
 const KEY = "drusite.theme";
 
 export function themeChoice(): ThemeChoice {
@@ -32,6 +41,11 @@ export function applyTheme() {
     document.head.append(meta);
   }
   meta.content = dark ? "#1b1a1f" : "#ffffff";
+  // The Android app's status bar icons, which don't read the meta tag (MainActivity.kt).
+  window.DrusiteSystemBars?.dark(dark);
+  // The iOS app's status bar, the edge behind it and the keyboard: the choice, not what it
+  // resolves to, so "system" keeps following the iPhone (DrusitePlugin.swift).
+  window.webkit?.messageHandlers?.drusiteTheme?.postMessage(choice);
 }
 
 /** Follows the system while the choice is "system". */
