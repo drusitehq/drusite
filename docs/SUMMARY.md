@@ -19,6 +19,7 @@
 - [Sign-in methods](self-hosting/sign-in.md)
   - [Single sign-on with OIDC](self-hosting/oidc.md)
   - [Roles from groups](self-hosting/groups.md)
+  - [Provisioning with SCIM, and back-channel logout](self-hosting/scim.md)
   - [Accounts, sign-up and invitations](self-hosting/accounts.md)
   - [Email](self-hosting/email.md)
 - [AI providers and models](self-hosting/ai.md)

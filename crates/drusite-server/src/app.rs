@@ -38,6 +38,7 @@ struct Inner {
     ai: crate::ai::AiState,
     publish: crate::publish::PublicState,
     calendars: crate::calendars::CalendarState,
+    groups_kick: crate::groups::Kick,
 }
 
 /// Everything a request handler needs. Cheap to clone.
@@ -74,7 +75,12 @@ impl AppState {
             policy,
             auth,
             hub: Hub::default(),
+            groups_kick: crate::groups::Kick::default(),
         }))
+    }
+
+    pub(crate) fn groups_kick(&self) -> &crate::groups::Kick {
+        &self.0.groups_kick
     }
 
     pub fn auth(&self) -> &AuthState {

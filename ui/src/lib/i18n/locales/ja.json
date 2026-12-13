@@ -2139,7 +2139,6 @@
  "Look up": "調べる",
  "Members who are here only through this group leave the workspace.": "このグループだけでここにいるメンバーはワークスペースから外れます。",
  "More groups match: search to narrow them down.": "ほかにも一致するグループがあります。検索で絞り込んでください。",
- "No groups yet: they appear as people sign in.": "まだグループはありません。サインインした人のグループが表示されます。",
  "Open to (email)": "開放先 (メール)",
  "Open {group} to (email)": "{group} の開放先 (メール)",
  "Read again now": "今すぐ読み直す",
@@ -2176,5 +2175,24 @@
  "{n} people": {
   "other": "{n} 人"
  },
- "Open to someone…": "誰かに開放…"
+ "Open to someone…": "誰かに開放…",
+ "Accounts and groups are pushed by SCIM: changes apply within seconds.": "アカウントとグループは SCIM で送られます。変更は数秒で反映されます。",
+ "Give both to {provider}'s SCIM client (its tenant URL and secret token).": "両方を {provider} の SCIM クライアントに設定してください（テナント URL とシークレット トークン）。",
+ "Make token": "トークンを作成",
+ "New SCIM token…": "新しい SCIM トークン…",
+ "No groups yet: they appear as people sign in, or as a provider pushes them.": "まだグループはありません。ユーザーがサインインするか、プロバイダーが送ると表示されます。",
+ "No token yet: make one for {provider}'s SCIM client.": "トークンはまだありません。{provider} の SCIM クライアント用に作成してください。",
+ "Provisioning (SCIM)": "プロビジョニング（SCIM）",
+ "SCIM address": "SCIM アドレス",
+ "SCIM token made": "SCIM トークンを作成しました",
+ "Token name": "トークン名",
+ "last used {date}": "最終使用 {date}",
+ "made {date}": "作成 {date}",
+ "never used": "未使用",
+ "{n} accounts": {
+  "other": "{n} 件のアカウント"
+ },
+ "{n} groups": {
+  "other": "{n} 個のグループ"
+ }
 }

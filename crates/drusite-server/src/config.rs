@@ -1122,6 +1122,13 @@ pub struct OidcProviderConfig {
     /// groups are read only at sign-in. 0 reads them only at sign-in.
     #[serde(default = "default_refresh_groups_minutes")]
     pub refresh_groups_minutes: u32,
+    /// Let the provider push its accounts and groups to `/scim/v2/<id>` (SCIM 2.0), with a
+    /// token a server admin makes under Settings → Groups. A change at the provider then
+    /// applies within seconds, and deactivating someone there signs them out everywhere. The
+    /// groups that give roles are then the ones it pushes (known by their ID, so a rename keeps
+    /// them); the groups claim still decides `allowed_groups` at sign-in.
+    #[serde(default)]
+    pub scim: bool,
     /// Where Microsoft Graph is read for an Entra ID overage, instead of Microsoft's (for tests).
     #[serde(default)]
     #[schemars(skip)]
@@ -1129,6 +1136,12 @@ pub struct OidcProviderConfig {
 }
 
 impl OidcProviderConfig {
+    /// Whether groups from this provider can give roles: read from its tokens, or pushed by
+    /// SCIM.
+    pub fn reads_groups(&self) -> bool {
+        self.enabled && (self.scim || !self.groups_claim.is_empty())
+    }
+
     /// Whether sign-ins ask the provider for a refresh token, to read groups again later.
     pub fn refreshes_groups(&self) -> bool {
         self.refresh_groups_minutes > 0
@@ -1527,8 +1540,13 @@ impl Config {
                     "[auth.oidc.{id}] allowed_groups needs groups_claim"
                 ));
             }
-            if !provider.admin_groups.is_empty() && provider.groups_claim.is_empty() {
-                return invalid(format!("[auth.oidc.{id}] admin_groups needs groups_claim"));
+            if !provider.admin_groups.is_empty()
+                && provider.groups_claim.is_empty()
+                && !provider.scim
+            {
+                return invalid(format!(
+                    "[auth.oidc.{id}] admin_groups needs groups_claim or scim"
+                ));
             }
             if provider.refresh_groups_minutes > 7 * 24 * 60 {
                 return invalid(format!(

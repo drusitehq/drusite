@@ -42,6 +42,10 @@ it connects.
 With single sign-on, your server may check your groups at the identity provider again while
 you're signed in. If your account there is disabled, or you're taken out of the groups allowed to
 use Drusite, every device and browser is signed out ([for admins](../self-hosting/groups.md#when-groups-are-read)).
+Some providers tell Drusite at once: when your account is deactivated there, or you sign out
+there, you're signed out of Drusite everywhere too ([SCIM and back-channel
+logout](../self-hosting/scim.md)). Signing in through that provider then says "your account was
+deactivated at the sign-in provider" until it's active again.
 
 If you use [encrypted workspaces](encryption.md), a new device also needs your keys: you approve
 it from a device you already have, or use your recovery key. Signing in and your keys are

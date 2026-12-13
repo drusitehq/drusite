@@ -327,16 +327,36 @@ async fn groups_of(
             .fetch_all(&mut *conn)
             .await?;
     let oidc = &state.config().auth.oidc;
+    // A SCIM provider that hasn't pushed a group yet (SCIM just turned on): its claim groups
+    // still count, so nobody loses a role before the first push arrives.
+    let pushing: Vec<String> = sqlx::query_scalar("SELECT DISTINCT provider FROM scim_groups")
+        .fetch_all(&mut *conn)
+        .await?;
     let (mut providers, mut groups) = (Vec::new(), Vec::new());
     for (provider, list) in rows {
         if !oidc
             .get(&provider)
-            .is_some_and(|c| c.enabled && !c.groups_claim.is_empty())
+            .is_some_and(|c| c.reads_groups() && !(c.scim && pushing.contains(&provider)))
         {
             continue;
         }
         for group in list {
             providers.push(provider.clone());
+            groups.push(group);
+        }
+    }
+    // A provider that pushes by SCIM: the groups it pushed, by their ID, while active.
+    let pushed: Vec<(String, String)> = sqlx::query_as(
+        "SELECT m.provider, m.group_id::text FROM scim_users u
+         JOIN scim_group_members m ON m.provider = u.provider AND m.member_id = u.id
+         WHERE u.user_id = $1 AND u.active",
+    )
+    .bind(user)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (provider, group) in pushed {
+        if oidc.get(&provider).is_some_and(|c| c.enabled && c.scim) {
+            providers.push(provider);
             groups.push(group);
         }
     }
@@ -364,6 +384,10 @@ async fn apply_user_once(state: &AppState, user: Uuid) -> Result<(), AuthError> 
     // One at a time per person: a sign-in, a refresh and a mapping's job may race.
     lock_person(&mut tx, user).await?;
     sqlx::query("UPDATE oidc_identities SET groups_pending = false WHERE user_id = $1")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM groups_pending WHERE user_id = $1")
         .bind(user)
         .execute(&mut *tx)
         .await?;
@@ -533,6 +557,9 @@ pub async fn run_mappings(state: &AppState) -> anyhow::Result<usize> {
         let mut tx = state.db().as_system().await?;
         let people: Vec<Uuid> = sqlx::query_scalar(
             "SELECT user_id FROM oidc_identities WHERE provider = $1 AND groups @> ARRAY[$2]
+             UNION SELECT u.user_id FROM scim_group_members m
+                 JOIN scim_users u ON u.provider = m.provider AND u.id = m.member_id
+                 WHERE m.provider = $1 AND m.group_id::text = $2
              UNION SELECT user_id FROM member_sources WHERE mapping_id = $3",
         )
         .bind(&provider)
@@ -613,21 +640,25 @@ pub async fn run_mappings(state: &AppState) -> anyhow::Result<usize> {
 }
 
 /// Applies the groups of people whose groups changed but weren't applied yet (a sign-in or a
-/// read whose apply failed, or groups read again), a batch at a time.
+/// read whose apply failed, groups read again, a SCIM push), a batch at a time. Returns how many
+/// were applied; a failure stays pending, for the worker's next minute.
 pub async fn run_pending(state: &AppState) -> anyhow::Result<usize> {
     let mut tx = state.db().as_system().await?;
     let people: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT user_id FROM oidc_identities WHERE groups_pending LIMIT 200",
+        "SELECT user_id FROM oidc_identities WHERE groups_pending
+         UNION SELECT user_id FROM groups_pending LIMIT 200",
     )
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
+    let mut applied = 0;
     for person in &people {
-        if let Err(error) = apply_user(state, *person).await {
-            tracing::warn!(%error, user = %person, "applying someone's groups");
+        match apply_user(state, *person).await {
+            Ok(()) => applied += 1,
+            Err(error) => tracing::warn!(%error, user = %person, "applying someone's groups"),
         }
     }
-    Ok(people.len())
+    Ok(applied)
 }
 
 /// Starts [`run_mappings`] now, in the background (the worker would get to it within a minute).
@@ -636,6 +667,48 @@ fn kick(state: &AppState) {
     tokio::spawn(async move {
         if let Err(error) = run_mappings(&state).await {
             tracing::warn!(%error, "applying group mappings");
+        }
+    });
+}
+
+/// Whether [`kick_pending`] is running for this server, and whether a push asked for another pass.
+#[derive(Debug, Default)]
+pub(crate) struct Kick {
+    running: std::sync::atomic::AtomicBool,
+    again: std::sync::atomic::AtomicBool,
+}
+
+/// Starts [`run_pending`] now, in the background: a SCIM push applies within seconds.
+pub(crate) fn kick_pending(state: &AppState) {
+    use std::sync::atomic::Ordering;
+    // One run per server at a time, however many pushes ask: a provider's first sync is
+    // hundreds of requests. A push during a run asks for one more pass.
+    let kick = state.groups_kick();
+    kick.again.store(true, Ordering::SeqCst);
+    if kick.running.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let state = state.clone();
+    tokio::spawn(async move {
+        let kick = state.groups_kick();
+        loop {
+            kick.again.store(false, Ordering::SeqCst);
+            // Until a pass applies nobody: a large group's push is more than one batch, and
+            // someone who keeps failing is left to the worker.
+            loop {
+                match run_pending(&state).await {
+                    Ok(0) => break,
+                    Ok(_) => {}
+                    Err(error) => {
+                        tracing::warn!(%error, "applying changed groups");
+                        break;
+                    }
+                }
+            }
+            kick.running.store(false, Ordering::SeqCst);
+            if !kick.again.load(Ordering::SeqCst) || kick.running.swap(true, Ordering::SeqCst) {
+                break;
+            }
         }
     });
 }
@@ -689,16 +762,48 @@ pub(crate) async fn has_mappings(conn: &mut PgConnection, ws: Uuid) -> Result<bo
 
 /// Whether `user` is a server admin: in one of a provider's `admin_groups`, as last read.
 pub async fn is_admin(state: &AppState, user: UserId) -> Result<bool, AuthError> {
+    let oidc = &state.config().auth.oidc;
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    // A provider that deactivated someone (SCIM) vouches for none of their groups.
+    let deactivated: Vec<String> =
+        sqlx::query_scalar("SELECT provider FROM scim_users WHERE user_id = $1 AND NOT active")
+            .bind(user.as_uuid())
+            .fetch_all(&mut *tx)
+            .await?;
     let rows: Vec<(String, Vec<String>)> =
         sqlx::query_as("SELECT provider, groups FROM oidc_identities WHERE user_id = $1")
             .bind(user.as_uuid())
-            .fetch_all(state.db().pool())
+            .fetch_all(&mut *tx)
             .await?;
-    let oidc = &state.config().auth.oidc;
-    Ok(rows.iter().any(|(provider, groups)| {
+    // A SCIM provider's groups count by their name, only where one pushed group has it: two of
+    // the same name (one anyone could have made) make neither an admin group.
+    let pushed: Vec<(String, String)> = if oidc.values().any(|c| c.enabled && c.scim) {
+        sqlx::query_as(
+            "SELECT g.provider, g.display_name FROM scim_users u
+             JOIN scim_group_members m ON m.provider = u.provider AND m.member_id = u.id
+             JOIN scim_groups g ON g.provider = m.provider AND g.id = m.group_id
+             WHERE u.user_id = $1 AND u.active
+               AND (SELECT count(*) FROM scim_groups o
+                    WHERE o.provider = g.provider AND o.display_name = g.display_name) = 1",
+        )
+        .bind(user.as_uuid())
+        .fetch_all(&mut *tx)
+        .await?
+    } else {
+        Vec::new()
+    };
+    tx.commit().await.map_err(internal)?;
+    let from_claims = rows.iter().any(|(provider, groups)| {
+        !deactivated.contains(provider)
+            && oidc
+                .get(provider)
+                .is_some_and(|c| c.enabled && groups.iter().any(|g| c.admin_groups.contains(g)))
+    });
+    let from_scim = pushed.iter().any(|(provider, name)| {
         oidc.get(provider)
-            .is_some_and(|c| c.enabled && groups.iter().any(|g| c.admin_groups.contains(g)))
-    }))
+            .is_some_and(|c| c.enabled && c.scim && c.admin_groups.contains(name))
+    });
+    Ok(from_claims || from_scim)
 }
 
 async fn admin(state: &AppState, auth: &Authenticated) -> Result<(), AuthError> {
@@ -733,7 +838,7 @@ fn group_provider<'a>(
         .auth
         .oidc
         .get(id)
-        .filter(|c| c.enabled && !c.groups_claim.is_empty())
+        .filter(|c| c.reads_groups())
         .ok_or_else(|| {
             AuthError::bad(
                 "bad_provider",
@@ -789,6 +894,69 @@ fn provider_name(state: &AppState, id: &str) -> String {
         .map_or_else(|| id.to_owned(), |c| c.display_name.clone())
 }
 
+/// What a person typed for a group, as mappings and grants keep it: a SCIM provider's group
+/// by its ID (found by its name, or the ID itself), anyone else's by its name.
+async fn resolve_group(state: &AppState, provider: &str, typed: &str) -> Result<String, AuthError> {
+    let scim = state
+        .config()
+        .auth
+        .oidc
+        .get(provider)
+        .is_some_and(|c| c.scim);
+    if !scim {
+        return Ok(typed.to_owned());
+    }
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM scim_groups WHERE provider = $1 AND (id::text = $2 OR display_name = $2)
+         ORDER BY id::text = $2 DESC LIMIT 2",
+    )
+    .bind(provider)
+    .bind(typed)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await.map_err(internal)?;
+    match ids.as_slice() {
+        [] => Err(AuthError::bad(
+            "no_such_group",
+            "the provider hasn't sent a group by that name (through SCIM)",
+        )),
+        [one] => Ok(one.to_string()),
+        _ => Err(AuthError::bad(
+            "ambiguous_group",
+            "the provider sent two groups by that name: rename one there",
+        )),
+    }
+}
+
+/// The names of SCIM groups among `pairs` of (provider, group as kept); others are their own.
+pub(crate) async fn labels(
+    conn: &mut PgConnection,
+    pairs: &[(String, String)],
+) -> Result<BTreeMap<(String, String), String>, sqlx::Error> {
+    let (providers, groups): (Vec<String>, Vec<String>) = pairs.iter().cloned().unzip();
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT g.provider, g.id::text, g.display_name FROM scim_groups g
+         JOIN unnest($1::text[], $2::text[]) AS p(provider, key)
+           ON p.provider = g.provider AND p.key = g.id::text",
+    )
+    .bind(&providers)
+    .bind(&groups)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(p, k, name)| ((p, k), name))
+        .collect())
+}
+
+fn label_of(labels: &BTreeMap<(String, String), String>, provider: &str, group: &str) -> String {
+    labels
+        .get(&(provider.to_owned(), group.to_owned()))
+        .cloned()
+        .unwrap_or_else(|| group.to_owned())
+}
+
 // ---------------------------------------------------------------------------------------------
 // A workspace's mappings
 
@@ -799,6 +967,8 @@ struct MappingView {
     provider: String,
     provider_name: String,
     group: String,
+    /// The group's name: a SCIM group's is kept apart from its ID.
+    label: String,
     role: String,
     /// How many members have a role through it.
     members: i64,
@@ -812,6 +982,7 @@ struct Mappable {
     provider: String,
     provider_name: String,
     group: String,
+    label: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -848,12 +1019,23 @@ async fn list_mappings(
     tx.commit().await.map_err(internal)?;
     let known: Vec<(String, String)> = if admin {
         // The groups people have, most common first; enough to choose from.
-        sqlx::query_as(
+        let mut tx = state.db().as_system().await.map_err(internal)?;
+        let mut known: Vec<(String, String)> = sqlx::query_as(
             "SELECT provider, g FROM oidc_identities, unnest(groups) AS g
              GROUP BY provider, g ORDER BY count(*) DESC, g LIMIT 500",
         )
-        .fetch_all(state.db().pool())
-        .await?
+        .fetch_all(&mut *tx)
+        .await?;
+        known.retain(|(p, _)| !state.config().auth.oidc.get(p).is_some_and(|c| c.scim));
+        known.extend(
+            sqlx::query_as::<_, (String, String)>(
+                "SELECT provider, id::text FROM scim_groups ORDER BY display_name LIMIT 500",
+            )
+            .fetch_all(&mut *tx)
+            .await?,
+        );
+        tx.commit().await.map_err(internal)?;
+        known
     } else {
         sqlx::query_as(
             "SELECT provider, group_name FROM idp_group_grants WHERE user_id = $1
@@ -863,11 +1045,16 @@ async fn list_mappings(
         .fetch_all(state.db().pool())
         .await?
     };
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    let pairs: Vec<(String, String)> = rows
+        .iter()
+        .map(|r| (r.1.clone(), r.2.clone()))
+        .chain(known.iter().cloned())
+        .collect();
+    let labels = labels(&mut tx, &pairs).await?;
+    tx.commit().await.map_err(internal)?;
     let oidc = &state.config().auth.oidc;
-    let usable = |p: &str| {
-        oidc.get(p)
-            .is_some_and(|c| c.enabled && !c.groups_claim.is_empty())
-    };
+    let usable = |p: &str| oidc.get(p).is_some_and(|c| c.reads_groups());
     let mut providers: Vec<Mappable> = oidc
         .iter()
         .filter(|(id, _)| usable(id))
@@ -875,6 +1062,7 @@ async fn list_mappings(
             provider: id.clone(),
             provider_name: c.display_name.clone(),
             group: String::new(),
+            label: String::new(),
         })
         .collect();
     providers.sort_by(|a, b| a.provider_name.cmp(&b.provider_name));
@@ -884,6 +1072,7 @@ async fn list_mappings(
             .map(
                 |(id, provider, group, role, members, pending)| MappingView {
                     provider_name: provider_name(&state, &provider),
+                    label: label_of(&labels, &provider, &group),
                     id,
                     provider,
                     group,
@@ -898,6 +1087,7 @@ async fn list_mappings(
             .filter(|(p, _)| usable(p))
             .map(|(provider, group)| Mappable {
                 provider_name: provider_name(&state, &provider),
+                label: label_of(&labels, &provider, &group),
                 provider,
                 group,
             })
@@ -934,6 +1124,7 @@ async fn add_mapping(
     let group = clean_group(&new.group)
         .ok_or_else(|| AuthError::bad("bad_group", "a group's name is 1 to 256 characters"))?;
     let role = role_name(&new.role)?;
+    let group = &resolve_group(&state, &new.provider, group).await?;
     if !may_map(&state, auth.user, &new.provider, group).await? {
         return Err(AuthError::Forbidden(
             "group_not_opened",
@@ -1123,6 +1314,12 @@ struct Event {
     group: String,
 }
 
+/// A source as events keep it, "provider:group".
+fn split_source(source: &str) -> (String, String) {
+    let (p, g) = source.split_once(':').unwrap_or(("", ""));
+    (p.to_owned(), g.to_owned())
+}
+
 type EventRow = (
     OffsetDateTime,
     Option<Uuid>,
@@ -1159,11 +1356,13 @@ async fn events(
     .bind(before)
     .fetch_all(&mut *tx)
     .await?;
+    let pairs: Vec<(String, String)> = rows.iter().map(|r| split_source(&r.6)).collect();
+    let labels = labels(&mut tx, &pairs).await?;
     tx.commit().await.map_err(internal)?;
     Ok(Json(
         rows.into_iter()
             .map(|(at, user, name, email, change, role, source)| {
-                let (provider, group) = source.split_once(':').unwrap_or(("", ""));
+                let (provider, group) = split_source(&source);
                 Event {
                     at: ms(at),
                     user,
@@ -1177,9 +1376,9 @@ async fn events(
                     provider_name: if provider.is_empty() {
                         String::new()
                     } else {
-                        provider_name(&state, provider)
+                        provider_name(&state, &provider)
                     },
-                    group: group.to_owned(),
+                    group: label_of(&labels, &provider, &group),
                 }
             })
             .collect(),
@@ -1213,6 +1412,8 @@ struct ProviderInfo {
     refreshes: bool,
     minutes: u32,
     admin_groups: Vec<String>,
+    /// It pushes accounts and groups by SCIM.
+    scim: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -1236,6 +1437,8 @@ struct WorkspaceRole {
 struct GroupInfo {
     provider: String,
     group: String,
+    /// Its name: a SCIM group's is kept apart from its ID.
+    label: String,
     /// How many accounts are in it, as last read.
     people: i64,
     /// Whom it's opened to.
@@ -1278,16 +1481,33 @@ async fn admin_groups(
     // Groups people have, and groups opened or mapped that nobody has yet (group_mappings has
     // row-level security, so all of it is read as the system).
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    let mut rows: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT provider, g, sum(n)::bigint FROM (
+    // A SCIM provider's groups are the ones it pushed (by ID, named by their display name), not
+    // those in its tokens.
+    let scim: Vec<String> = state
+        .config()
+        .auth
+        .oidc
+        .iter()
+        .filter(|(_, c)| c.enabled && c.scim)
+        .map(|(id, _)| id.clone())
+        .collect();
+    let mut rows: Vec<(String, String, String, i64)> = sqlx::query_as(
+        "SELECT x.provider, x.g, coalesce(min(sg.display_name), x.g), sum(n)::bigint FROM (
              SELECT provider, g, 1 AS n FROM oidc_identities, unnest(groups) AS g
+                 WHERE NOT (provider = ANY($3))
+             UNION ALL SELECT m.provider, m.group_id::text, 1 FROM scim_group_members m
+                 JOIN scim_users u ON u.provider = m.provider AND u.id = m.member_id
+                 WHERE u.active
+             UNION ALL SELECT provider, id::text, 0 FROM scim_groups
              UNION ALL SELECT provider, group_name, 0 FROM idp_group_grants
              UNION ALL SELECT provider, group_name, 0 FROM group_mappings WHERE NOT removing
-         ) x WHERE g ILIKE $1
-         GROUP BY provider, g ORDER BY sum(n) DESC, g LIMIT $2",
+         ) x LEFT JOIN scim_groups sg ON sg.provider = x.provider AND sg.id::text = x.g
+         WHERE coalesce(sg.display_name, x.g) ILIKE $1
+         GROUP BY x.provider, x.g ORDER BY sum(n) DESC, 3 LIMIT $2",
     )
     .bind(&pattern)
     .bind(GROUPS_PAGE + 1)
+    .bind(&scim)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await.map_err(internal)?;
@@ -1332,13 +1552,14 @@ async fn admin_groups(
     let oidc = &state.config().auth.oidc;
     let mut list: Vec<ProviderInfo> = oidc
         .iter()
-        .filter(|(_, c)| c.enabled && !c.groups_claim.is_empty())
+        .filter(|(_, c)| c.reads_groups())
         .map(|(id, c)| ProviderInfo {
             id: id.clone(),
             name: c.display_name.clone(),
             refreshes: c.refreshes_groups(),
             minutes: c.refresh_groups_minutes,
             admin_groups: c.admin_groups.clone(),
+            scim: c.scim,
         })
         .collect();
     list.sort_by(|a, b| a.name.cmp(&b.name));
@@ -1346,7 +1567,7 @@ async fn admin_groups(
         providers: list,
         groups: rows
             .into_iter()
-            .map(|(provider, group, people)| GroupInfo {
+            .map(|(provider, group, label, people)| GroupInfo {
                 opened_to: grants
                     .iter()
                     .filter(|g| g.0 == provider && g.1 == group)
@@ -1367,6 +1588,7 @@ async fn admin_groups(
                     .collect(),
                 provider,
                 group,
+                label,
                 people,
             })
             .collect(),
@@ -1397,6 +1619,7 @@ async fn add_grant(
     group_provider(&state, &grant.provider)?;
     let group = clean_group(&grant.group)
         .ok_or_else(|| AuthError::bad("bad_group", "a group's name is 1 to 256 characters"))?;
+    let group = &resolve_group(&state, &grant.provider, group).await?;
     let email = grant.email.as_deref().unwrap_or("").trim();
     let person = crate::auth::users_by_email(&state, email)
         .await?
@@ -1438,6 +1661,63 @@ async fn remove_grant(
     Ok(())
 }
 
+/// Marks every mapping of (provider, group) as being removed, and closes it to everyone. The
+/// worker then takes away what it gave.
+pub(crate) async fn forget_in(
+    conn: &mut PgConnection,
+    provider: &str,
+    group: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE group_mappings SET removing = true, version = version + 1
+         WHERE provider = $1 AND group_name = $2",
+    )
+    .bind(provider)
+    .bind(group)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("DELETE FROM idp_group_grants WHERE provider = $1 AND group_name = $2")
+        .bind(provider)
+        .bind(group)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Mappings and grants of the group named `name` (made from the groups claim, before SCIM was
+/// turned on) follow the group a SCIM push just made, `key`, and are applied again.
+pub(crate) async fn rekey_in(
+    conn: &mut PgConnection,
+    provider: &str,
+    name: &str,
+    key: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE group_mappings m SET group_name = $3, version = version + 1
+         WHERE m.provider = $1 AND m.group_name = $2
+           AND NOT EXISTS (SELECT 1 FROM group_mappings o
+                           WHERE o.workspace_id = m.workspace_id AND o.provider = $1
+                             AND o.group_name = $3)",
+    )
+    .bind(provider)
+    .bind(name)
+    .bind(key)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "UPDATE idp_group_grants g SET group_name = $3
+         WHERE g.provider = $1 AND g.group_name = $2
+           AND NOT EXISTS (SELECT 1 FROM idp_group_grants o
+                           WHERE o.provider = $1 AND o.group_name = $3 AND o.user_id = g.user_id)",
+    )
+    .bind(provider)
+    .bind(name)
+    .bind(key)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Takes a group out of every workspace that maps it, and closes it to everyone: for a group
 /// deleted at the provider, or one that should never have been mapped.
 async fn forget_group(
@@ -1448,19 +1728,7 @@ async fn forget_group(
     writable(&auth)?;
     admin(&state, &auth).await?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    sqlx::query(
-        "UPDATE group_mappings SET removing = true, version = version + 1
-         WHERE provider = $1 AND group_name = $2",
-    )
-    .bind(&provider)
-    .bind(&group)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query("DELETE FROM idp_group_grants WHERE provider = $1 AND group_name = $2")
-        .bind(&provider)
-        .bind(&group)
-        .execute(&mut *tx)
-        .await?;
+    forget_in(&mut tx, &provider, &group).await?;
     tx.commit().await.map_err(internal)?;
     tracing::info!(provider, group, by = %auth.user, "group taken out of every workspace");
     kick(&state);

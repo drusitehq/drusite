@@ -2279,7 +2279,6 @@
  "Look up": "Rechercher",
  "Members who are here only through this group leave the workspace.": "Les membres présents ici uniquement grâce à ce groupe quittent l’espace de travail.",
  "More groups match: search to narrow them down.": "D’autres groupes correspondent : affinez la recherche.",
- "No groups yet: they appear as people sign in.": "Aucun groupe pour l’instant : ils apparaissent à mesure que les gens se connectent.",
  "Open to (email)": "Ouvrir à (e-mail)",
  "Open {group} to (email)": "Ouvrir {group} à (e-mail)",
  "Read again now": "Relire maintenant",
@@ -2320,5 +2319,28 @@
   "many": "{n} personnes",
   "other": "{n} personnes"
  },
- "Open to someone…": "Ouvrir à quelqu’un…"
+ "Open to someone…": "Ouvrir à quelqu’un…",
+ "Accounts and groups are pushed by SCIM: changes apply within seconds.": "Les comptes et les groupes arrivent par SCIM : les changements s’appliquent en quelques secondes.",
+ "Give both to {provider}'s SCIM client (its tenant URL and secret token).": "Donnez les deux au client SCIM de {provider} (son URL de locataire et son jeton secret).",
+ "Make token": "Créer le jeton",
+ "New SCIM token…": "Nouveau jeton SCIM…",
+ "No groups yet: they appear as people sign in, or as a provider pushes them.": "Aucun groupe pour l’instant : ils apparaissent quand des personnes se connectent, ou quand un fournisseur les envoie.",
+ "No token yet: make one for {provider}'s SCIM client.": "Aucun jeton pour l’instant : créez-en un pour le client SCIM de {provider}.",
+ "Provisioning (SCIM)": "Provisionnement (SCIM)",
+ "SCIM address": "Adresse SCIM",
+ "SCIM token made": "Jeton SCIM créé",
+ "Token name": "Nom du jeton",
+ "last used {date}": "dernière utilisation {date}",
+ "made {date}": "créé {date}",
+ "never used": "jamais utilisé",
+ "{n} accounts": {
+  "one": "{n} compte",
+  "many": "{n} comptes",
+  "other": "{n} comptes"
+ },
+ "{n} groups": {
+  "one": "{n} groupe",
+  "many": "{n} groupes",
+  "other": "{n} groupes"
+ }
 }

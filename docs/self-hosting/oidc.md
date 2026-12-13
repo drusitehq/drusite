@@ -42,7 +42,10 @@ taken out of every `allowed_groups`, or disabled at the provider, is signed out 
 devices within that time (their workspaces stay as last read: [When groups are
 read](groups.md#when-groups-are-read)). Without it, devices that are already signed in stay signed in until
 their tokens lapse ([`device_idle_days`](../reference/config.md#auth-device-idle-days)); sign them
-out from the account page, or delete the account, to cut someone off at once.
+out from the account page, or delete the account, to cut someone off at once. Faster still: a
+provider can push changes by [SCIM](scim.md) (taking someone out of a group, or deactivating
+them, applies within seconds), and send a [back-channel logout](scim.md#back-channel-logout) when
+someone signs out there.
 
 ## Authentik
 

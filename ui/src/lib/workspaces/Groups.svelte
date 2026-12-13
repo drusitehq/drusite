@@ -19,6 +19,8 @@
     provider: string;
     providerName: string;
     group: string;
+    /** Its name (a SCIM group's `group` is its ID). */
+    label: string;
     role: string;
     members: number;
     pending: boolean;
@@ -27,6 +29,7 @@
     provider: string;
     providerName: string;
     group: string;
+    label: string;
   }
   interface View {
     mappings: Mapping[];
@@ -155,19 +158,19 @@
     {#each view.mappings as m (m.id)}
       <div class="set-row">
         <div class="set-row-text">
-          <span class="set-label">{m.group}</span>
+          <span class="set-label">{m.label}</span>
           <span class="set-desc">
             {m.providerName} · {plural(m.members, "{n} member", "{n} members")}{#if m.pending}{" · "}{t("Applying…")}{/if}
           </span>
         </div>
-        <Select value={m.role} options={ROLES} onchange={(r) => setRole(m, r)} label={t("Role from {group}", { group: m.group })} />
+        <Select value={m.role} options={ROLES} onchange={(r) => setRole(m, r)} label={t("Role from {group}", { group: m.label })} />
         {#if confirmRemove === m.id}
           <span class="inline-confirm">
             <button class="btn small ghost" onclick={() => (confirmRemove = null)}>{t("Cancel")}</button>
             <button class="btn small danger solid" onclick={() => remove(m)}>{t("Remove")}</button>
           </span>
         {:else}
-          <button class="icon-btn" aria-label={t("Remove the group {group}", { group: m.group })} title={t("Remove")} onclick={() => (confirmRemove = m.id)}>
+          <button class="icon-btn" aria-label={t("Remove the group {group}", { group: m.label })} title={t("Remove")} onclick={() => (confirmRemove = m.id)}>
             <Icon name="trash-2" size={16} />
           </button>
         {/if}
@@ -186,7 +189,7 @@
         {/if}
         <input class="input" list={listId} autocapitalize="off" autocomplete="off" spellcheck="false" placeholder={t("Group name")} aria-label={t("Group name")} bind:value={group} />
         <datalist id={listId}>
-          {#each known as g (g.group)}<option value={g.group}></option>{/each}
+          {#each known as g (g.group)}<option value={g.label}></option>{/each}
         </datalist>
         <Select value={role} options={ROLES} onchange={(r) => (role = r)} label={t("Role")} boxed />
         <button class="btn primary" type="submit" disabled={!group.trim()}><Icon name="plus" size={15} />{t("Add group")}</button>

@@ -24,6 +24,7 @@ mod oidc;
 pub(crate) mod pages;
 mod passkeys;
 pub(crate) mod password;
+mod scim;
 mod secret;
 pub mod session;
 pub mod tokens;
@@ -156,8 +157,18 @@ pub fn routes(state: &AppState) -> Router<AppState> {
     } else {
         Router::new()
     };
+    // Called by providers, server to server: not same-origin, and no session.
+    let providers = if auth.oidc.values().any(|p| p.enabled) {
+        scim::routes().route(
+            &format!("{OIDC_PATH}/{{provider}}/backchannel-logout"),
+            post(oidc::backchannel_logout),
+        )
+    } else {
+        Router::new()
+    };
     Router::new()
         .merge(api)
+        .merge(providers)
         .merge(web)
         .merge(pages::routes())
         .route("/api/v1/me", get(account::app_me))

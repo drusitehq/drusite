@@ -2209,7 +2209,6 @@
  "Look up": "ଦେଖନ୍ତୁ",
  "Members who are here only through this group leave the workspace.": "କେବଳ ଏହି ଗ୍ରୁପ ଯୋଗୁଁ ଏଠାରେ ଥିବା ସଦସ୍ୟମାନେ ୱାର୍କସ୍ପେସ ଛାଡ଼ିବେ।",
  "More groups match: search to narrow them down.": "ଆହୁରି ଗ୍ରୁପ ମେଳ ଖାଉଛି: କମାଇବାକୁ ଖୋଜନ୍ତୁ।",
- "No groups yet: they appear as people sign in.": "ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି ଗ୍ରୁପ ନାହିଁ: ଲୋକମାନେ ସାଇନ ଇନ କଲେ ଦେଖାଯିବ।",
  "Open to (email)": "କାହା ପାଇଁ ଖୋଲିବେ (ଇମେଲ)",
  "Open {group} to (email)": "{group} କାହା ପାଇଁ ଖୋଲିବେ (ଇମେଲ)",
  "Read again now": "ଏବେ ପୁଣି ପଢ଼ନ୍ତୁ",
@@ -2248,5 +2247,26 @@
   "one": "{n}ଜଣ",
   "other": "{n}ଜଣ"
  },
- "Open to someone…": "କାହା ପାଇଁ ଖୋଲନ୍ତୁ…"
+ "Open to someone…": "କାହା ପାଇଁ ଖୋଲନ୍ତୁ…",
+ "Accounts and groups are pushed by SCIM: changes apply within seconds.": "ଆକାଉଣ୍ଟ ଓ ଗ୍ରୁପ SCIM ଦ୍ୱାରା ପଠାଯାଏ: ପରିବର୍ତ୍ତନ କିଛି ସେକେଣ୍ଡରେ ଲାଗୁ ହୁଏ।",
+ "Give both to {provider}'s SCIM client (its tenant URL and secret token).": "ଦୁଇଟିକୁ {provider}ର SCIM କ୍ଲାଏଣ୍ଟକୁ ଦିଅନ୍ତୁ (ଏହାର ଟେନାଣ୍ଟ URL ଓ ଗୋପନ ଟୋକେନ)।",
+ "Make token": "ଟୋକେନ ତିଆରି କରନ୍ତୁ",
+ "New SCIM token…": "ନୂଆ SCIM ଟୋକେନ…",
+ "No groups yet: they appear as people sign in, or as a provider pushes them.": "ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି ଗ୍ରୁପ ନାହିଁ: ଲୋକେ ସାଇନ ଇନ କଲେ କିମ୍ବା ପ୍ରୋଭାଇଡର ପଠାଇଲେ ଦେଖାଯିବ।",
+ "No token yet: make one for {provider}'s SCIM client.": "ଏପର୍ଯ୍ୟନ୍ତ ଟୋକେନ ନାହିଁ: {provider}ର SCIM କ୍ଲାଏଣ୍ଟ ପାଇଁ ଗୋଟିଏ ତିଆରି କରନ୍ତୁ।",
+ "Provisioning (SCIM)": "ପ୍ରୋଭିଜନିଂ (SCIM)",
+ "SCIM address": "SCIM ଠିକଣା",
+ "SCIM token made": "SCIM ଟୋକେନ ତିଆରି ହେଲା",
+ "Token name": "ଟୋକେନର ନାମ",
+ "last used {date}": "ଶେଷ ବ୍ୟବହାର {date}",
+ "made {date}": "ତିଆରି {date}",
+ "never used": "କେବେ ବ୍ୟବହାର ହୋଇନାହିଁ",
+ "{n} accounts": {
+  "one": "{n}ଟି ଆକାଉଣ୍ଟ",
+  "other": "{n}ଟି ଆକାଉଣ୍ଟ"
+ },
+ "{n} groups": {
+  "one": "{n}ଟି ଗ୍ରୁପ",
+  "other": "{n}ଟି ଗ୍ରୁପ"
+ }
 }

@@ -2139,7 +2139,6 @@
  "Look up": "查找",
  "Members who are here only through this group leave the workspace.": "仅因此分组在这里的成员将离开工作区。",
  "More groups match: search to narrow them down.": "还有更多匹配的分组：请搜索以缩小范围。",
- "No groups yet: they appear as people sign in.": "还没有分组：有人登录后就会出现。",
  "Open to (email)": "开放给（邮箱）",
  "Open {group} to (email)": "将 {group} 开放给（邮箱）",
  "Read again now": "立即重新读取",
@@ -2176,5 +2175,24 @@
  "{n} people": {
   "other": "{n} 人"
  },
- "Open to someone…": "向某人开放…"
+ "Open to someone…": "向某人开放…",
+ "Accounts and groups are pushed by SCIM: changes apply within seconds.": "账户和群组通过 SCIM 推送：更改几秒内生效。",
+ "Give both to {provider}'s SCIM client (its tenant URL and secret token).": "把两者都交给 {provider} 的 SCIM 客户端（租户 URL 和密钥令牌）。",
+ "Make token": "创建令牌",
+ "New SCIM token…": "新建 SCIM 令牌…",
+ "No groups yet: they appear as people sign in, or as a provider pushes them.": "还没有群组：有人登录或提供方推送后就会出现。",
+ "No token yet: make one for {provider}'s SCIM client.": "还没有令牌：为 {provider} 的 SCIM 客户端创建一个。",
+ "Provisioning (SCIM)": "预配（SCIM）",
+ "SCIM address": "SCIM 地址",
+ "SCIM token made": "已创建 SCIM 令牌",
+ "Token name": "令牌名称",
+ "last used {date}": "上次使用 {date}",
+ "made {date}": "创建于 {date}",
+ "never used": "从未使用",
+ "{n} accounts": {
+  "other": "{n} 个账户"
+ },
+ "{n} groups": {
+  "other": "{n} 个群组"
+ }
 }

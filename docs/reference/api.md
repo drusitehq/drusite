@@ -52,6 +52,9 @@ Attachments go over plain HTTP beside it, under `/api/v1/workspaces/<id>/…`, b
 | `/api/v1/workspaces/<id>/encryption` | Converting a workspace to [end-to-end encrypted](../security/e2ee.md) |
 | `/api/v1/workspaces/<id>/group-mappings`, `…/<mapping>`, `…/members/<user>/keep`, `…/membership-events` | [Roles from groups](../self-hosting/groups.md): a workspace's mappings (owners), keeping a member whatever their groups say, and what groups changed |
 | `/api/v1/admin`, `/api/v1/admin/groups`, `…/groups/grants`, `…/groups/<provider>/<group>`, `/api/v1/admin/accounts`, `…/accounts/<user>/refresh` | The server's admins (`admin_groups`): whether you're one, the groups and whom they're opened to, taking a group out of every workspace, and an account's groups |
+| `/api/v1/admin/scim/<provider>/tokens`, `…/tokens/<id>` | A provider's [SCIM](../self-hosting/scim.md) tokens, for admins: listing them (with the SCIM address and what was pushed), making one (shown once), revoking one |
+| `/scim/v2/<provider>/Users`, `…/Groups`, `…/<id>`, `…/ServiceProviderConfig`, `…/ResourceTypes`, `…/Schemas` | SCIM 2.0, for a provider's SCIM client with its token: accounts and groups pushed to Drusite |
+| `POST /api/v1/auth/oidc/<provider>/backchannel-logout` | A provider's [back-channel logout](../self-hosting/scim.md#back-channel-logout): a signed logout token signs that person out everywhere |
 | `/api/v1/search` | Server search |
 | `/api/v1/ask`, `/api/v1/workspaces/<id>/ask`, `…/conversations` | Ask your notes, and its saved conversations; answers stream as server-sent events |
 | `/api/v1/workspaces/<id>/server-ai`, `…/embed` | An encrypted workspace's opt-in to the server's AI |

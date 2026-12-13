@@ -94,8 +94,8 @@ const BUDGET = {
   /** What runs once signed in: notifications, meeting reminders and Settings → Notifications
    *  (lib/notify/), loaded once signed in. */
   notify: 10_000,
-  /** Roles from groups (lib/workspaces/Groups, ServerGroups): a workspace's Groups
-   *  panel, and Settings → Server → Groups; loaded only when one opens.
+  /** Roles from groups (lib/workspaces/Groups, ServerGroups, ScimTokens): a workspace's Groups
+   *  panel, and Settings → Server → Groups with SCIM's tokens; loaded only when one opens.
    *  About 5 kB, with room for about 2 kB more. */
   groups: 7_000,
   /** Settings → Appearance → Fonts (lib/Fonts.svelte), loaded only when Appearance opens. */

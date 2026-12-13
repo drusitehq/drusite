@@ -2209,7 +2209,6 @@
  "Look up": "Nachschlagen",
  "Members who are here only through this group leave the workspace.": "Mitglieder, die nur über diese Gruppe hier sind, verlassen den Arbeitsbereich.",
  "More groups match: search to narrow them down.": "Es gibt weitere passende Gruppen: Suche, um sie einzugrenzen.",
- "No groups yet: they appear as people sign in.": "Noch keine Gruppen: Sie erscheinen, sobald sich Leute anmelden.",
  "Open to (email)": "Freigeben für (E-Mail)",
  "Open {group} to (email)": "{group} freigeben für (E-Mail)",
  "Read again now": "Jetzt erneut lesen",
@@ -2248,5 +2247,26 @@
   "one": "{n} Person",
   "other": "{n} Personen"
  },
- "Open to someone…": "Für jemanden freigeben …"
+ "Open to someone…": "Für jemanden freigeben …",
+ "Accounts and groups are pushed by SCIM: changes apply within seconds.": "Konten und Gruppen werden per SCIM übertragen: Änderungen gelten in Sekunden.",
+ "Give both to {provider}'s SCIM client (its tenant URL and secret token).": "Gib beides dem SCIM-Client von {provider} (seine Mandanten-URL und sein geheimes Token).",
+ "Make token": "Token erstellen",
+ "New SCIM token…": "Neues SCIM-Token …",
+ "No groups yet: they appear as people sign in, or as a provider pushes them.": "Noch keine Gruppen: Sie erscheinen, sobald sich Leute anmelden oder ein Anbieter sie überträgt.",
+ "No token yet: make one for {provider}'s SCIM client.": "Noch kein Token: Erstelle eines für den SCIM-Client von {provider}.",
+ "Provisioning (SCIM)": "Bereitstellung (SCIM)",
+ "SCIM address": "SCIM-Adresse",
+ "SCIM token made": "SCIM-Token erstellt",
+ "Token name": "Name des Tokens",
+ "last used {date}": "zuletzt verwendet {date}",
+ "made {date}": "erstellt {date}",
+ "never used": "nie verwendet",
+ "{n} accounts": {
+  "one": "{n} Konto",
+  "other": "{n} Konten"
+ },
+ "{n} groups": {
+  "one": "{n} Gruppe",
+  "other": "{n} Gruppen"
+ }
 }

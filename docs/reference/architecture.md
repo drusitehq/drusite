@@ -64,7 +64,9 @@ One binary with its modules inside:
 - **Sign-in** (`auth`): passkeys, passwords with TOTP, magic links and OIDC, all ending in an
   OAuth 2.1 authorization for the app, with DPoP-bound tokens.
 - **Roles from groups** (`groups`): workspace roles mapped from an OIDC provider's groups, read at
-  each sign-in and again by a background worker with the provider's refresh token.
+  each sign-in and again by a background worker with the provider's refresh token, or pushed by
+  the provider over SCIM 2.0 (`auth::scim`). A provider's back-channel logout signs someone out
+  everywhere.
 - **Calendars** (`calendars`): calendars people connect, fetched when a device asks for events;
   no event is stored.
 - **Sync** (`sync`): a hub per workspace that takes pushes, checks them against the policy,
