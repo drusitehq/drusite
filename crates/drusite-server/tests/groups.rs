@@ -354,9 +354,10 @@ async fn workspace(server: &common::Server, device: &Device, name: &str) -> Work
     ws
 }
 
-/// Applies every changed mapping, waiting for one another task may be applying.
+/// Applies every changed mapping, waiting for one another task may be applying (adding a mapping
+/// starts one, which may claim it first: up to 30 s for hundreds of people on a slow runner).
 async fn apply_mappings(state: &AppState) {
-    for _ in 0..100 {
+    for _ in 0..600 {
         drusite_server::groups::run_mappings(state).await.unwrap();
         // group_mappings is row-level secured: counted as the system.
         let mut tx = state.db().as_system().await.unwrap();
