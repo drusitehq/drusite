@@ -439,24 +439,26 @@ impl UserFields {
     }
 }
 
-#[derive(Debug, Deserialize)]
+/// A PatchOp's operations, as read from the request.
+#[derive(Debug)]
 struct PatchBody {
-    #[serde(rename = "Operations", alias = "operations")]
     operations: Vec<Operation>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 struct Operation {
     op: String,
-    #[serde(default)]
     path: Option<String>,
-    #[serde(default)]
     value: Value,
 }
 
+/// The most operations one PATCH may carry (a provider sends a handful; a group's members go in
+/// one operation's value).
+const MAX_OPERATIONS: usize = 1000;
+
+/// Reads a PatchOp field by field, each checked for its type, rather than handing the request to
+/// a deserializer: only `op`, `path` and `value` are taken, and nothing else in it is kept.
 fn patch_body(body: &Value) -> Result<PatchBody, ScimError> {
-    let patch: PatchBody = serde_json::from_value(body.clone())
-        .map_err(|_| ScimError::bad("invalidSyntax", "a PatchOp needs Operations"))?;
     if body
         .get("schemas")
         .and_then(Value::as_array)
@@ -464,7 +466,37 @@ fn patch_body(body: &Value) -> Result<PatchBody, ScimError> {
     {
         return Err(ScimError::bad("invalidSyntax", "not a PatchOp"));
     }
-    Ok(patch)
+    let list = body
+        .get("Operations")
+        .or_else(|| body.get("operations"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| ScimError::bad("invalidSyntax", "a PatchOp needs Operations"))?;
+    if list.len() > MAX_OPERATIONS {
+        return Err(ScimError::bad(
+            "tooMany",
+            format!("at most {MAX_OPERATIONS} operations a request"),
+        ));
+    }
+    let operations = list
+        .iter()
+        .map(|o| {
+            let op = o
+                .get("op")
+                .and_then(Value::as_str)
+                .ok_or_else(|| ScimError::bad("invalidSyntax", "each operation needs an op"))?;
+            let path = match o.get("path") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(p)) => Some(p.clone()),
+                Some(_) => return Err(ScimError::bad("invalidPath", "a path is text")),
+            };
+            Ok(Operation {
+                op: op.to_owned(),
+                path,
+                value: o.get("value").cloned().unwrap_or(Value::Null),
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(PatchBody { operations })
 }
 
 /// `attribute eq "value"`, the one filter providers use to look something up.
@@ -1634,6 +1666,53 @@ async fn revoke_token(
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn a_patch_is_read_field_by_field() {
+        let read = patch_body(&json!({
+            "schemas": [PATCH_SCHEMA],
+            "operations": [
+                { "op": "Replace", "path": "active", "value": "False", "extra": { "x": 1 } },
+                { "op": "add", "value": { "displayName": "Eng" } },
+                { "op": "remove", "path": null }
+            ]
+        }))
+        .unwrap();
+        let ops: Vec<(&str, Option<&str>, &Value)> = read
+            .operations
+            .iter()
+            .map(|o| (o.op.as_str(), o.path.as_deref(), &o.value))
+            .collect();
+        assert_eq!(
+            ops,
+            vec![
+                ("Replace", Some("active"), &json!("False")),
+                ("add", None, &json!({ "displayName": "Eng" })),
+                ("remove", None, &Value::Null),
+            ]
+        );
+        let refused = |body: Value| patch_body(&body).unwrap_err().scim_type;
+        assert_eq!(
+            refused(json!({ "Operations": "no" })),
+            Some("invalidSyntax")
+        );
+        assert_eq!(
+            refused(json!({ "Operations": [{ "path": "active" }] })),
+            Some("invalidSyntax")
+        );
+        assert_eq!(
+            refused(json!({ "Operations": [{ "op": "add", "path": 3 }] })),
+            Some("invalidPath")
+        );
+        assert_eq!(
+            refused(json!({ "schemas": ["urn:x"], "Operations": [] })),
+            Some("invalidSyntax")
+        );
+        let many: Vec<Value> = (0..=MAX_OPERATIONS)
+            .map(|_| json!({ "op": "add" }))
+            .collect();
+        assert_eq!(refused(json!({ "Operations": many })), Some("tooMany"));
+    }
 
     #[test]
     fn accounts_are_read_as_providers_send_them() {
