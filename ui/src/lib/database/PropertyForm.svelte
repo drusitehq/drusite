@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   Adding or changing a property: its name and type (PropertyHead), then what the type needs, in a
-  section of its own (options and their colours, a number format, the database a relation points
+  section of its own (options, their colours and their order, dragged by a handle or moved with
+  its arrow keys; a status's kept by group, as a board shows them, a number format, the database a relation points
   at and whether it's two-way, a rollup's relation, property and function, a formula, checked as
   it's typed, an ID's prefix), then Delete property, and Cancel and Save. Nothing changes until
   Save: a column's "Wrap content" waits for it with the rest. What can't be saved (two options of
@@ -18,6 +19,7 @@
   import Popover from "../ui/Popover.svelte";
   import Select from "../ui/Select.svelte";
   import Switch from "../ui/Switch.svelte";
+  import { type Drop, draggable } from "./drag";
   import PropertyHead from "./PropertyHead.svelte";
   import { COLORS, kindList, KINDS, NUMBER_FORMATS, type KindName, keyboardReturn, kindIcon, kindLabel, newKind, rollupsFor, shortId, statusDefaults } from "./util";
 
@@ -107,6 +109,47 @@
     { value: "inProgress" as const, label: t("In progress") },
     { value: "complete" as const, label: t("Complete") },
   ];
+
+  /** A status option's place among the groups; every option of another type is in one. */
+  const rank = (o: SelectOption) => (def.kind.type === "status" ? STATUS_GROUPS.findIndex((g) => g.value === (o.group ?? "toDo")) : 0);
+  /** Options kept in order, a status's by group (stable within one). */
+  function byGroup(options: SelectOption[]): SelectOption[] {
+    return options.map((o, i) => ({ o, i })).sort((a, b) => rank(a.o) - rank(b.o) || a.i - b.i).map((x) => x.o);
+  }
+  // A status's options as a board shows them: by group (one saved before they were kept so).
+  def.options = byGroup(def.options);
+
+  /** Puts an option at place `to` among the others, kept within its status group. */
+  function moveOption(id: string, to: number) {
+    const o = def.options.find((x) => x.id === id);
+    if (!o) return;
+    const rest = def.options.filter((x) => x.id !== id);
+    /** Where the options of group `r` and after begin. */
+    const groupStart = (r: number) => {
+      const i = rest.findIndex((x) => rank(x) >= r);
+      return i < 0 ? rest.length : i;
+    };
+    const at = Math.min(Math.max(to, groupStart(rank(o))), groupStart(rank(o) + 1));
+    rest.splice(at, 0, o);
+    def.options = rest;
+    seeded = false;
+  }
+
+  function dropOption(id: string, drop: Drop) {
+    const rest = def.options.filter((x) => x.id !== id);
+    const before = drop.before ? rest.findIndex((x) => x.id === drop.before) : -1;
+    moveOption(id, before < 0 ? rest.length : before);
+  }
+
+  /** The arrow keys on an option's handle move it a place, and the keyboard stays on it. */
+  async function handleKey(e: KeyboardEvent, id: string) {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    const i = def.options.findIndex((x) => x.id === id);
+    moveOption(id, e.key === "ArrowUp" ? i - 1 : i + 1);
+    await tick();
+    optionList?.querySelector<HTMLElement>(`[data-card="${id}"] .option-handle`)?.focus();
+  }
 
   /** The options a status was started with here, while they're still as given. */
   let seeded = false;
@@ -221,8 +264,9 @@
       position: Math.max(-1, ...def.options.map((x) => x.position)) + 1,
     };
     def.options = [...def.options, o];
-    seeded = false;
-    void focusOption(def.options.length - 1);
+    // A status's new one is a to-do: last of those, not after the done ones.
+    moveOption(o.id, def.options.length);
+    void focusOption(def.options.findIndex((x) => x.id === o.id));
   }
 
   /** Enter in an option's name goes on to the next one (a new one after the last) rather than
@@ -321,10 +365,19 @@
         </div>
       {:else if def.kind.type === "select" || def.kind.type === "multiSelect" || def.kind.type === "status"}
         {@const status = def.kind.type === "status"}
-        <div class="prop-section" bind:this={optionList}>
+        <div class="prop-section" bind:this={optionList} data-drop="options">
           <div class="prop-section-label">{t("Options")}</div>
           {#each def.options as o, i (o.id)}
-            <div class="option-edit" class:status>
+            <div class="option-edit" class:status data-card={o.id}>
+              <button
+                type="button"
+                class="icon-btn option-handle"
+                aria-label={t("Move {name}", { name: o.name })}
+                title={t("Drag to move")}
+                aria-keyshortcuts="ArrowUp ArrowDown"
+                use:draggable={{ id: o.id, ondrop: dropOption, source: () => optionList?.querySelector<HTMLElement>(`[data-card="${o.id}"]`) ?? null, label: o.name, place: true }}
+                onkeydown={(e) => handleKey(e, o.id)}><Icon name="grip-vertical" size={14} /></button
+              >
               <span class="option-colour">
                 <Select label={t("Colour of {name}", { name: o.name })} value={o.color} options={COLOR_OPTIONS} onchange={(c) => (def.options[i]!.color = c)} />
               </span>
@@ -337,7 +390,11 @@
                 onkeydown={(e) => optionKey(e, i)}
               />
               {#if status}
-                <Select boxed label={t("Group of {name}", { name: o.name })} value={o.group ?? "toDo"} options={STATUS_GROUPS} onchange={(g) => (def.options[i]!.group = g)} />
+                <Select boxed label={t("Group of {name}", { name: o.name })} value={o.group ?? "toDo"} options={STATUS_GROUPS} onchange={(g) => {
+                    def.options[i]!.group = g;
+                    // To the end of its new group, where a board shows it.
+                    moveOption(o.id, def.options.length);
+                  }} />
               {/if}
               <!-- A status always has an option to be: its last one stays. -->
               <button

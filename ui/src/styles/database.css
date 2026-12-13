@@ -2493,17 +2493,47 @@ button.prop-form-icon[aria-expanded="true"] {
   box-shadow: inset 0 1px 0 var(--divider);
 }
 
-/* An option: its colour (a swatch that opens the colours), name, a status's group, and remove. */
+/* An option: the handle it's moved by, its colour (a swatch that opens the colours), name, a
+   status's group, and remove. */
 .option-edit {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-1);
 }
 
 /* The group's column is as wide on every row, so the names' fields line up. */
 .option-edit.status {
-  grid-template-columns: auto minmax(0, 1fr) 120px auto;
+  grid-template-columns: auto auto minmax(0, 1fr) 120px auto;
+}
+
+.option-handle {
+  cursor: grab;
+  touch-action: none;
+  color: var(--text-3);
+}
+
+/* On a touch screen a button is a finger wide, which left a phone's option names cut short: the
+   handle is held, not aimed at, so it's full height but narrow, and the group's column is as wide
+   as its longest English group needs. */
+@media (pointer: coarse) {
+  .option-handle {
+    width: 24px;
+    min-width: 24px;
+  }
+
+  .option-edit.status {
+    grid-template-columns: auto auto minmax(0, 1fr) 112px auto;
+  }
+}
+
+/* A line where the dragged option would land. */
+.option-edit.drop-before {
+  box-shadow: 0 -2px 0 var(--accent);
+}
+
+.option-edit.drop-after {
+  box-shadow: 0 2px 0 var(--accent);
 }
 
 .option-edit > .select {

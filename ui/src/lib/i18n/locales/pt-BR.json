@@ -755,6 +755,7 @@
  "Move up": "Mover para cima",
  "Move {name} down": "Mover {name} para baixo",
  "Move {name} up": "Mover {name} para cima",
+ "Move {name}": "Mover {name}",
  "Moved": "Movido",
  "Moved a block": "Moveu um bloco",
  "Moved {n} items": {
@@ -2163,6 +2164,7 @@
  "Delete formula": "Excluir fórmula",
  "Dot": "Ponto",
  "Down": "Para baixo",
+ "Drag to move": "Arraste para mover",
  "Drag to move · Click to open menu": "Arraste para mover · Clique para abrir o menu",
  "Drag to resize the columns; double-click to make them equal": "Arraste para redimensionar as colunas; clique duas vezes para igualá-las",
  "Edit caption": "Editar legenda",

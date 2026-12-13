@@ -755,6 +755,7 @@
  "Move up": "Déplacer vers le haut",
  "Move {name} down": "Descendre {name}",
  "Move {name} up": "Monter {name}",
+ "Move {name}": "Déplacer {name}",
  "Moved": "Déplacé",
  "Moved a block": "A déplacé un bloc",
  "Moved {n} items": {
@@ -2163,6 +2164,7 @@
  "Delete formula": "Supprimer la formule",
  "Dot": "Point",
  "Down": "Vers le bas",
+ "Drag to move": "Faire glisser pour déplacer",
  "Drag to move · Click to open menu": "Faire glisser pour déplacer · Cliquer pour ouvrir le menu",
  "Drag to resize the columns; double-click to make them equal": "Faire glisser pour redimensionner les colonnes ; double-cliquer pour les égaliser",
  "Edit caption": "Modifier la légende",

@@ -735,6 +735,7 @@
  "Move up": "上移",
  "Move {name} down": "下移 {name}",
  "Move {name} up": "上移 {name}",
+ "Move {name}": "移动 {name}",
  "Moved": "已移动",
  "Moved a block": "移动了一个块",
  "Moved {n} items": {
@@ -2031,6 +2032,7 @@
  "Delete formula": "删除公式",
  "Dot": "点乘",
  "Down": "下移",
+ "Drag to move": "拖动以移动",
  "Drag to move · Click to open menu": "拖动以移动 · 点击打开菜单",
  "Drag to resize the columns; double-click to make them equal": "拖动以调整各栏宽度；双击使其等宽",
  "Edit caption": "编辑说明文字",

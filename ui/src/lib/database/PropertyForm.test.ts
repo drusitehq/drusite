@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // A property's form: nothing changes until Save (a column's Wrap content with the rest), option
-// names can't be blank or the same, Enter in an option goes on to the next, a status made from
+// names can't be blank or the same, Enter in an option goes on to the next, options are moved by
+// their handles (a status's within its groups), a status made from
 // another type starts with options, a relation made from another type can still be pointed
 // somewhere, and a rollup with no relation can't be saved.
 
@@ -121,6 +122,61 @@ describe("options", () => {
     const positions = saved[0]!.property.options.map((o) => o.position);
     expect(new Set(positions).size).toBe(positions.length);
     expect(saved[0]!.property.options.map((o) => o.name)).toEqual(["Cooking", "Option 2"]);
+  });
+
+  it("the arrow keys on an option's handle move it, the keyboard stays on it, and Save keeps the order", async () => {
+    const { saved, form, submit } = open(prop("tags", "Tags", { type: "multiSelect" }, [option("a", "Gardening", 0), option("b", "Cooking", 1), option("c", "Reading", 2)]));
+    const handle = (name: string) => form.querySelector<HTMLElement>(`button[aria-label="Move ${name}"]`)!;
+    const press = (el: HTMLElement, key: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    // The bug: options couldn't be put in another order at all.
+    handle("Reading").focus();
+    press(handle("Reading"), "ArrowUp");
+    await settle();
+    expect(names(form).map((f) => f.value)).toEqual(["Gardening", "Reading", "Cooking"]);
+    expect(document.activeElement).toBe(handle("Reading"));
+    press(handle("Gardening"), "ArrowDown");
+    press(handle("Gardening"), "ArrowDown");
+    // Past the last place it stays last.
+    press(handle("Gardening"), "ArrowDown");
+    await settle();
+    expect(names(form).map((f) => f.value)).toEqual(["Reading", "Cooking", "Gardening"]);
+    submit().click();
+    await settle();
+    expect(saved[0]!.property.options.map((o) => [o.name, o.position])).toEqual([["Reading", 0], ["Cooking", 1], ["Gardening", 2]]);
+  });
+
+  it("a status's options stay by group: as a board shows them, moved within one, and to the end of a new one", async () => {
+    const status = (id: string, name: string, group: "toDo" | "inProgress" | "complete", position: number) => ({ ...option(id, name, position), group });
+    // Saved before options were kept by group: an in-progress one after the done one.
+    const { saved, form, submit } = open(prop("stage", "Status", { type: "status" }, [status("a", "Not started", "toDo", 0), status("b", "In progress", "inProgress", 1), status("c", "Done", "complete", 2), status("d", "PR Ready", "inProgress", 3)]));
+    expect(names(form).map((f) => f.value)).toEqual(["Not started", "In progress", "PR Ready", "Done"]);
+    const press = (name: string, key: string) => form.querySelector<HTMLElement>(`button[aria-label="Move ${name}"]`)!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    // Within its group, and no further.
+    press("PR Ready", "ArrowUp");
+    press("PR Ready", "ArrowUp");
+    press("Done", "ArrowUp");
+    await settle();
+    expect(names(form).map((f) => f.value)).toEqual(["Not started", "PR Ready", "In progress", "Done"]);
+    // A new option is a to-do: last of those.
+    form.querySelector<HTMLElement>(".prop-add-row")!.click();
+    await settle();
+    expect(names(form).map((f) => f.value)).toEqual(["Not started", "Option 5", "PR Ready", "In progress", "Done"]);
+    expect(document.activeElement).toBe(names(form)[1]);
+    // Put in another group: to the end of it.
+    form.querySelector<HTMLElement>('button[aria-label="Group of Option 5"]')!.click();
+    await settle();
+    [...document.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')].find((o) => o.textContent?.trim() === "Complete")!.click();
+    await settle();
+    expect(names(form).map((f) => f.value)).toEqual(["Not started", "PR Ready", "In progress", "Done", "Option 5"]);
+    submit().click();
+    await settle();
+    expect(saved[0]!.property.options.map((o) => [o.name, o.group, o.position])).toEqual([
+      ["Not started", "toDo", 0],
+      ["PR Ready", "inProgress", 1],
+      ["In progress", "inProgress", 2],
+      ["Done", "complete", 3],
+      ["Option 5", "complete", 4],
+    ]);
   });
 });
 
