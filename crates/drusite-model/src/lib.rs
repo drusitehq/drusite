@@ -321,17 +321,29 @@ pub enum BlockKind {
         language: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         wrap: bool,
+        /// A line under the block saying what it is (Notion's and Flowplan's caption); empty
+        /// (and left out) for none.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        #[specta(optional)]
+        caption: String,
     },
     /// Has no text of its own; any text it gets (from a concurrent edit) is kept, not shown.
     Divider,
     /// A note set apart, with an icon before it: an emoji (`icon`), or a picture of one's own
     /// (`image`, from the workspace's icon library or uploaded), which wins when there is one.
     /// An app from before pictures shows the emoji, or its default.
+    ///
+    /// `variant` makes it one of the five kinds GitHub and Obsidian know (Note, Tip, Important,
+    /// Warning, Caution): coloured as that kind, titled with its name, and with its symbol when
+    /// `icon` is empty. Without one it is the plain callout it always was.
     Callout {
         icon: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[specta(optional)]
         image: Option<PageFile>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        variant: Option<CalloutVariant>,
     },
     /// Its children are the blocks after it with a deeper indent.
     Toggle,
@@ -406,7 +418,170 @@ pub enum BlockKind {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[specta(optional)]
         widths: Vec<u16>,
+        /// A line under the table saying what it shows; empty (and left out) for none.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        #[specta(optional)]
+        caption: String,
     },
+    /// A formula on a line of its own: its text is the formula, in LaTeX, shown typeset.
+    Equation,
+    /// One column of a row of columns: consecutive columns at the same indent sit side by side,
+    /// each holding the blocks after it with a deeper indent (as a meeting's tabs do). `width`
+    /// is its share of the row in percent; 0 shares what the others leave equally. No text of
+    /// its own. An app from before columns shows its blocks one under the other.
+    Column {
+        #[serde(default, skip_serializing_if = "is_zero")]
+        #[specta(optional)]
+        width: u8,
+    },
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+const fn is_zero(n: &u8) -> bool {
+    *n == 0
+}
+
+/// The five kinds of callout GitHub's and Obsidian's Markdown know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CalloutVariant {
+    Note,
+    Tip,
+    Important,
+    Warning,
+    Caution,
+}
+
+impl CalloutVariant {
+    pub const ALL: [Self; 5] = [
+        Self::Note,
+        Self::Tip,
+        Self::Important,
+        Self::Warning,
+        Self::Caution,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Note => "note",
+            Self::Tip => "tip",
+            Self::Important => "important",
+            Self::Warning => "warning",
+            Self::Caution => "caution",
+        }
+    }
+
+    /// Its title, as Markdown's alerts write it (`[!NOTE]`).
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Note => "Note",
+            Self::Tip => "Tip",
+            Self::Important => "Important",
+            Self::Warning => "Warning",
+            Self::Caution => "Caution",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|v| v.name().eq_ignore_ascii_case(name))
+    }
+}
+
+/// The colours a block's text or background can take, as Notion's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Hue {
+    Gray,
+    Brown,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    Purple,
+    Pink,
+    Red,
+}
+
+impl Hue {
+    pub const ALL: [Self; 9] = [
+        Self::Gray,
+        Self::Brown,
+        Self::Orange,
+        Self::Yellow,
+        Self::Green,
+        Self::Blue,
+        Self::Purple,
+        Self::Pink,
+        Self::Red,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Gray => "gray",
+            Self::Brown => "brown",
+            Self::Orange => "orange",
+            Self::Yellow => "yellow",
+            Self::Green => "green",
+            Self::Blue => "blue",
+            Self::Purple => "purple",
+            Self::Pink => "pink",
+            Self::Red => "red",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|h| h.name() == name)
+    }
+}
+
+/// Which way a block's text runs. A block without one follows its first strong letter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TextDir {
+    Ltr,
+    Rtl,
+}
+
+impl TextDir {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Ltr => "ltr",
+            Self::Rtl => "rtl",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "ltr" => Some(Self::Ltr),
+            "rtl" => Some(Self::Rtl),
+            _ => None,
+        }
+    }
+}
+
+/// How a block looks beyond its kind: the colour of its text and of its background, and which
+/// way its text runs. Each is set on its own ([`BlockStyle`]'s edits in the core), so two
+/// devices changing different ones both win. None of it is Markdown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockStyle {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub color: Option<Hue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub background: Option<Hue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub dir: Option<TextDir>,
+}
+
+impl BlockStyle {
+    pub fn is_plain(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// The tabs of a meeting's notes.
@@ -464,6 +639,8 @@ impl BlockKind {
             Self::CanvasText { .. } => "canvasText",
             Self::Page { .. } => "page",
             Self::Table { .. } => "table",
+            Self::Equation => "equation",
+            Self::Column { .. } => "column",
         }
     }
 
@@ -489,6 +666,7 @@ impl BlockKind {
                 | Self::Canvas { .. }
                 | Self::MeetingSection { .. }
                 | Self::Page { .. }
+                | Self::Column { .. }
         )
     }
 }
@@ -496,9 +674,20 @@ impl BlockKind {
 /// How a link to a page is written: the page's ID after this.
 pub const PAGE_LINK: &str = "drusite:page/";
 
-/// The page a link goes to, if it's a link to a page.
+/// The page a link goes to, if it's a link to a page (or to a block of one:
+/// `drusite:page/<page>#<block>`).
 pub fn linked_page(href: &str) -> Option<PageId> {
-    href.strip_prefix(PAGE_LINK)?.parse().ok()
+    let rest = href.strip_prefix(PAGE_LINK)?;
+    rest.split_once('#')
+        .map_or(rest, |(page, _)| page)
+        .parse()
+        .ok()
+}
+
+/// The block a link to a block goes to (`drusite:page/<page>#<block>`), with its page.
+pub fn linked_block(href: &str) -> Option<(PageId, BlockId)> {
+    let (page, block) = href.strip_prefix(PAGE_LINK)?.split_once('#')?;
+    Some((page.parse().ok()?, block.parse().ok()?))
 }
 
 /// A mention of a page (Notion's `@Page`): this one character, linked to the page. The apps
@@ -519,6 +708,11 @@ pub struct Marks {
     pub strikethrough: bool,
     pub code: bool,
     pub link: Option<String>,
+    /// The text is a formula, in LaTeX, shown typeset in the line. An app from before it shows
+    /// the LaTeX.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub math: bool,
 }
 
 impl Marks {
@@ -537,6 +731,7 @@ pub enum Mark {
     Strikethrough,
     Code,
     Link { href: String },
+    Math,
 }
 
 impl Mark {
@@ -549,6 +744,7 @@ impl Mark {
             Self::Strikethrough => "strikethrough",
             Self::Code => "code",
             Self::Link { .. } => "link",
+            Self::Math => "math",
         }
     }
 }
@@ -577,6 +773,10 @@ pub struct Block {
     /// Nesting depth. Never more than one deeper than the block before it.
     pub indent: u8,
     pub spans: Vec<Span>,
+    /// Its colours and text direction; left out when it has none.
+    #[serde(default, skip_serializing_if = "BlockStyle::is_plain")]
+    #[specta(optional)]
+    pub style: BlockStyle,
 }
 
 impl Block {
@@ -633,6 +833,16 @@ impl Block {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_to_blocks_name_their_page() {
+        let page = PageId::new();
+        let block = BlockId::new();
+        let href = format!("{PAGE_LINK}{page}#{block}");
+        assert_eq!(linked_page(&href), Some(page));
+        assert_eq!(linked_block(&href), Some((page, block)));
+        assert_eq!(linked_block(&format!("{PAGE_LINK}{page}")), None);
+    }
 
     #[test]
     fn ids_round_trip_through_strings() {

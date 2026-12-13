@@ -3,7 +3,7 @@
   import { mount, onMount, unmount, untrack } from "svelte";
 
   import mark from "./assets/mark-64.png";
-  import type { CoreClient } from "./core/client";
+  import { type CoreClient, onPageEdited } from "./core/client";
   import type { AccountStatus, BlockId, JournalDraft, PageId, PageInfo, SearchHit, Section, Settings, UpdateCheck, WorkspaceInfo } from "./core/types";
   import { setAttachmentClient } from "./editor/attachments";
   import { forget as forgetFonts, refresh as refreshFonts } from "./core/fonts";
@@ -18,7 +18,7 @@
   import { openLayer, pushPage, replacePage, startHistory } from "./lib/back";
   import JournalViews from "./lib/JournalViews.svelte";
   import Home from "./lib/home/Home.svelte";
-  import { visited, type NewKind } from "./lib/home/home";
+  import { edited, visited, type NewKind } from "./lib/home/home";
   import NewPage from "./lib/NewPage.svelte";
   import { canvasBlocked, checkAutomatically, EVERY_MS, found as foundUpdate, openRelease, prefs as updatePrefs, setServerVersion, skip as skipUpdate, skipped as updateSkipped } from "./lib/updates-check";
   import PageEditor from "./lib/PageEditor.svelte";
@@ -170,6 +170,9 @@
     if (account.phase === "online") untrack(keepUpWithKeys);
   });
   // And when the app comes back after a while (a phone keeps its connection in the background).
+  // Home's Recently edited: the pages changed from this device.
+  onMount(() => onPageEdited(edited));
+
   onMount(() => {
     const back = () => {
       if (document.visibilityState === "visible" && account.phase === "online" && Date.now() - keysCheckedAt > 60_000)
@@ -251,7 +254,8 @@
     else if (askMode === "full") askMode = "overlay";
   }
   /** The page just moved to the trash, for the Undo toast. */
-  let trashed = $state<{ id: PageId; title: string } | null>(null);
+  /** What was just moved to the trash, for its Undo: a page, or the rows picked together. */
+  let trashed = $state<{ ids: PageId[]; title: string } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   /** The block a search hit points at, for the editor to show; bumped so the same one can repeat. */
   let reveal = $state<{ block: BlockId; seq: number } | null>(null);
@@ -379,6 +383,23 @@
     window.addEventListener("drusite:new-meeting", start);
     return () => window.removeEventListener("drusite:new-meeting", start);
   });
+  /** A word from the page about what just happened ("Link to block copied"), for a moment. */
+  let notice = $state<string | null>(null);
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  onMount(() => {
+    const say = (e: Event) => {
+      notice = (e as CustomEvent<string>).detail;
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => (notice = null), 3000);
+    };
+    window.addEventListener("drusite:notice", say);
+    return () => window.removeEventListener("drusite:notice", say);
+  });
+  /** A link to a block: its page, showing the block. */
+  function openBlock(page: PageId, block: BlockId) {
+    select(page);
+    reveal = { block, seq: (reveal?.seq ?? 0) + 1 };
+  }
   let shareButton = $state<HTMLElement | null>(null);
   /** Share to web: open, from the top bar's button (desktops) or the page actions (phones). */
   let sharing = $state<{ anchor: HTMLElement | null } | null>(null);
@@ -441,7 +462,7 @@
       if (event.type === "settingsChanged") settings = event.settings;
       if (event.type === "trashChanged") setTrashed(event.pages);
     });
-    setQueryHost({ client, open: (id) => select(id), pages: () => pages, error: show, remove: (id) => deletePage(id) });
+    setQueryHost({ client, open: (id) => select(id), openBlock, pages: () => pages, error: show, remove: (id) => deletePage(id) });
     // A meeting's controls, at the end of its tab bar (editor/meeting-host.ts), loaded the first
     // time a meeting shows.
     setMeetingHost((target, tabs) => {
@@ -764,12 +785,14 @@
     if (!pages.some((p) => p.id === page.id)) pages = [...pages, page];
   }
 
-  async function deletePage(id: PageId) {
+  async function deletePage(which: PageId | PageId[]) {
+    const ids = Array.isArray(which) ? which : [which];
+    if (!ids.length) return;
     try {
-      const page = pages.find((p) => p.id === id);
+      const page = pages.find((p) => p.id === ids[0]);
       const parent = page?.parent ?? null;
-      await client.deletePage(id);
-      trashed = { id, title: page?.title || t("Untitled") };
+      for (const id of ids) await client.deletePage(id);
+      trashed = { ids, title: page?.title || t("Untitled") };
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => (trashed = null), 6000);
       // The pages inside go to the trash with it, and may include the open one.
@@ -785,11 +808,11 @@
 
   async function undoDelete() {
     if (!trashed) return;
-    const { id } = trashed;
+    const { ids } = trashed;
     trashed = null;
     try {
-      await client.restorePage(id);
-      select(id);
+      for (const id of ids) await client.restorePage(id);
+      if (ids.length === 1) select(ids[0] ?? null);
     } catch (e) {
       show(e);
     }
@@ -1520,6 +1543,12 @@
     <button class="toast-action" onclick={() => (lost = null)}>{t("OK")}</button>
   </div>
 {/if}
+{#if notice}
+  <div class="toast" role="status">
+    <Icon name="info" />
+    <span class="toast-text">{notice}</span>
+  </div>
+{/if}
 {#if showOutline}
   <OutlineSheet onclose={() => (showOutline = false)} />
 {/if}
@@ -1532,7 +1561,11 @@
 {#if trashed}
   <div class="toast" role="status">
     <Icon name="trash-2" />
-    <span class="toast-text">{t("Moved “{title}” to the trash", { title: trashed.title })}</span>
+    <span class="toast-text"
+      >{trashed.ids.length === 1
+        ? t("Moved “{title}” to the trash", { title: trashed.title })
+        : plural(trashed.ids.length, "Moved {n} pages to the trash", "Moved {n} pages to the trash")}</span
+    >
     <button class="toast-action" onclick={undoDelete}>{t("Undo")}</button>
   </div>
 {/if}

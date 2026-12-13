@@ -308,6 +308,7 @@ mod journal {
     fn a_page_fills_from_a_template() {
         let template = [
             Block {
+                style: Default::default(),
                 id: drusite_model::BlockId::new(),
                 kind: BlockKind::Heading {
                     level: HeadingLevel::H2,
@@ -325,6 +326,7 @@ mod journal {
                 ],
             },
             Block {
+                style: Default::default(),
                 id: drusite_model::BlockId::new(),
                 kind: BlockKind::Todo { checked: false },
                 indent: 1,

@@ -4,7 +4,9 @@
 
 use std::ops::Range;
 
-use drusite_model::{BlockKind, HeadingLevel, MAX_INDENT, MENTION_STR, Marks, Span, linked_page};
+use drusite_model::{
+    BlockKind, CalloutVariant, HeadingLevel, MAX_INDENT, MENTION_STR, Marks, Span, linked_page,
+};
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 
 use crate::front::{Frontmatter, split_frontmatter};
@@ -79,7 +81,7 @@ struct Reader<'a> {
     /// Inside a table: the table block, and how many rows and cells it has so far.
     table: Option<TableRead>,
     /// What `<!-- table … -->` said about the next table: header row, header column.
-    pending_table: Option<(bool, bool, bool, Vec<u16>)>,
+    pending_table: Option<(bool, bool, bool, Vec<u16>, String)>,
     /// An image being read: where it points, whether it's a wikilink, its alt text so far.
     image: Option<(String, bool, bool, String)>,
     html: Option<String>,
@@ -92,7 +94,8 @@ pub(crate) fn read_body(md: &str, r: &dyn Resolver) -> Vec<MdBlock> {
     let opts = Options::ENABLE_TABLES
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_WIKILINKS;
+        | Options::ENABLE_WIKILINKS
+        | Options::ENABLE_MATH;
     let mut reader = Reader {
         src: md,
         r,
@@ -295,9 +298,9 @@ impl Reader<'_> {
                 }
             }
             Event::Start(Tag::CodeBlock(kind)) => {
-                let language = match kind {
-                    CodeBlockKind::Fenced(l) => l.trim().to_owned(),
-                    CodeBlockKind::Indented => String::new(),
+                let (language, caption) = match kind {
+                    CodeBlockKind::Fenced(l) => fence_info(&l),
+                    CodeBlockKind::Indented => (String::new(), String::new()),
                 };
                 let kind = if language == QUERY_LANG {
                     BlockKind::Query {
@@ -307,6 +310,7 @@ impl Reader<'_> {
                     BlockKind::Code {
                         language,
                         wrap: false,
+                        caption,
                     }
                 };
                 let at = self.push(kind);
@@ -348,15 +352,16 @@ impl Reader<'_> {
                 self.target = None;
             }
             Event::Start(Tag::Table(_)) => {
-                let (header_row, header_column, fit_width, widths) = self
+                let (header_row, header_column, fit_width, widths, caption) = self
                     .pending_table
                     .take()
-                    .unwrap_or((true, false, false, Vec::new()));
+                    .unwrap_or((true, false, false, Vec::new(), String::new()));
                 let at = self.push(BlockKind::Table {
                     header_row,
                     header_column,
                     fit_width,
                     widths,
+                    caption,
                 });
                 self.target = Some(at);
                 self.table = Some(TableRead {
@@ -494,6 +499,30 @@ impl Reader<'_> {
                 m.code = true;
                 self.text(&t, range, m);
             }
+            Event::InlineMath(t) => {
+                let mut m = marks;
+                m.math = true;
+                self.text(&t, range, m);
+            }
+            // `$$…$$` alone in a paragraph is an equation block; inside a line, a formula in it.
+            Event::DisplayMath(t) => match self.target {
+                Some(at)
+                    if self.out[at].kind == BlockKind::Paragraph
+                        && self.out[at].spans.is_empty() =>
+                {
+                    self.out[at].kind = BlockKind::Equation;
+                    let latex = t.trim();
+                    if !latex.is_empty() {
+                        self.out[at].spans.push(Span::plain(latex));
+                    }
+                    self.extra[at].tail = None;
+                }
+                _ => {
+                    let mut m = marks;
+                    m.math = true;
+                    self.text(t.trim(), range, m);
+                }
+            },
             Event::SoftBreak => {
                 if range.end <= self.skip_until {
                     return;
@@ -575,9 +604,32 @@ impl Reader<'_> {
         if self.src[end..line_end].starts_with(' ') {
             end += 1;
         }
+        // An alert as GitHub writes it (`[!NOTE]`, in capitals) is a callout of that kind; in
+        // lower case it's one of Obsidian's types, standing for an icon (`CALLOUTS`).
+        let upper = kind.chars().all(|c| !c.is_ascii_lowercase());
         let kind = kind.to_ascii_lowercase();
         if kind == "toggle" {
             return (BlockKind::Toggle, end);
+        }
+        if kind == "column" {
+            let width = meta.and_then(|m| m.trim().parse::<u8>().ok()).unwrap_or(0);
+            return (
+                BlockKind::Column {
+                    width: width.min(100),
+                },
+                end,
+            );
+        }
+        if upper && let Some(variant) = CalloutVariant::from_name(&kind) {
+            let icon = meta.map(|m| m.trim().to_owned()).unwrap_or_default();
+            return (
+                BlockKind::Callout {
+                    icon,
+                    image: None,
+                    variant: Some(variant),
+                },
+                end,
+            );
         }
         if let Some(part) = kind
             .strip_prefix("meeting-")
@@ -596,7 +648,14 @@ impl Reader<'_> {
                 .map_or("💡", |(_, i)| i)
                 .to_owned(),
         };
-        (BlockKind::Callout { icon, image: None }, end)
+        (
+            BlockKind::Callout {
+                icon,
+                image: None,
+                variant: None,
+            },
+            end,
+        )
     }
 
     /// An HTML block: `<!-- ^id -->` is an empty paragraph, `<!-- indent N -->` sets the
@@ -617,7 +676,7 @@ impl Reader<'_> {
                 if w == "indent" {
                     indent = words.next().and_then(|n| n.parse::<u8>().ok());
                 } else if w == "table" {
-                    table = Some((true, false, false, Vec::new()));
+                    table = Some((true, false, false, Vec::new(), String::new()));
                 } else if let (Some(t), "no-header-row") = (&mut table, w) {
                     t.0 = false;
                 } else if let (Some(t), "header-column") = (&mut table, w) {
@@ -635,6 +694,8 @@ impl Reader<'_> {
                     while t.3.last() == Some(&0) {
                         t.3.pop();
                     }
+                } else if let (Some(t), Some(c)) = (&mut table, w.strip_prefix("caption=")) {
+                    t.4 = crate::caption_from(c);
                 } else if let Some(r) = w.strip_prefix('^').and_then(block_ref) {
                     id = Some(r);
                 } else {
@@ -684,6 +745,7 @@ impl Reader<'_> {
                     | BlockKind::Page { .. }
                     | BlockKind::Divider
                     | BlockKind::Table { .. }
+                    | BlockKind::Equation
             );
             if holds_text {
                 b.id = take_ref(&mut b.spans, src, extra.tail);
@@ -703,6 +765,7 @@ impl Reader<'_> {
                         | BlockKind::Canvas { .. }
                         | BlockKind::Divider
                         | BlockKind::Table { .. }
+                        | BlockKind::Equation
                 )
             {
                 prev.id = b.id;
@@ -780,7 +843,7 @@ pub(crate) fn normalise(spans: &[Span]) -> Vec<Span> {
     for s in spans {
         for ch in s.text.chars() {
             let mut m = s.marks.clone();
-            if ch.is_whitespace() && !m.code {
+            if ch.is_whitespace() && !m.code && !m.math {
                 m.bold = false;
                 m.italic = false;
                 m.strikethrough = false;
@@ -842,4 +905,18 @@ fn database_block(code: &str) -> Option<BlockKind> {
         database: database?,
         view,
     })
+}
+
+/// A code fence's info: its language, and its caption (`caption=…`, as [`crate::caption_word`]
+/// writes it) when it has one.
+fn fence_info(info: &str) -> (String, String) {
+    let mut caption = String::new();
+    let mut language = Vec::new();
+    for w in info.split_whitespace() {
+        match w.strip_prefix("caption=") {
+            Some(c) => caption = crate::caption_from(c),
+            None => language.push(w),
+        }
+    }
+    (language.join(" "), caption)
 }

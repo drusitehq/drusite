@@ -53,6 +53,7 @@ fn blocks() -> Vec<Wanted> {
         .blocks
         .into_iter()
         .map(|b| Wanted {
+            style: None,
             id: None,
             kind: b.kind,
             indent: b.indent,

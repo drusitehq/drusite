@@ -12,13 +12,15 @@ import { Fragment, type Mark, type MarkType, type Node, type ResolvedPos, Slice 
 import type { BlockKind } from "../core/types";
 import { attrsOf, tableNode } from "./convert";
 import { type BlockAttrs, MAX_INDENT, MENTION, blockType, schema } from "./schema";
+import { blockDepth } from "./tree";
 import { isDelimiterRow, splitRow } from "./table";
 
 const marks = schema.marks;
 
 /** Whether the block at `$pos` is a code block, where no shortcut fires. */
 export function inCodeBlock($pos: ResolvedPos): boolean {
-  return $pos.depth >= 1 && attrsOf($pos.node(1)).kind.type === "code";
+  const depth = blockDepth($pos);
+  return depth >= 1 && attrsOf($pos.node(depth)).kind.type === "code";
 }
 
 /** A code language that would make the block something other than code when exported. */
@@ -352,7 +354,8 @@ export function pasteMarkdown(text: string, $context: ResolvedPos, plain: boolea
     return blocks.length ? new Slice(Fragment.from(blocks), 1, 1) : Slice.empty;
   }
   const single = !lines.trim().includes("\n");
-  const here = $context.depth >= 1 ? $context.node(1) : null;
+  const depth = blockDepth($context);
+  const here = depth >= 1 ? $context.node(depth) : null;
   if (single && here && here.content.size > 0) {
     const nodes = inlineNodes(lines.trim());
     return nodes.length ? new Slice(Fragment.from(nodes), 0, 0) : Slice.empty;

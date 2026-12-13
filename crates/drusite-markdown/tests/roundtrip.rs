@@ -98,6 +98,7 @@ fn marks() -> impl Strategy<Value = Marks> {
         prop::bool::weighted(0.15),
         prop::bool::weighted(0.15),
         prop::bool::weighted(0.15),
+        prop::bool::weighted(0.1),
         prop::option::weighted(
             0.2,
             prop_oneof![
@@ -108,7 +109,8 @@ fn marks() -> impl Strategy<Value = Marks> {
         ),
     )
         .prop_map(
-            |(bold, italic, underline, strikethrough, code, link)| Marks {
+            |(bold, italic, underline, strikethrough, code, math, link)| Marks {
+                math,
                 bold,
                 italic,
                 underline,
@@ -147,6 +149,14 @@ fn spans() -> impl Strategy<Value = Vec<Span>> {
                 if let Some(m) = mention {
                     return m;
                 }
+                // A formula is LaTeX on one line, and never code too.
+                if marks.math {
+                    marks.code = false;
+                    return Span {
+                        text: latex_of(&text),
+                        marks,
+                    };
+                }
                 // A code span can't hold a line break, and an empty one isn't there.
                 let text = if marks.code {
                     text.replace('\n', " ")
@@ -163,6 +173,25 @@ fn spans() -> impl Strategy<Value = Vec<Span>> {
     })
 }
 
+/// A formula made of `text`'s letters: one line, its braces balanced, as LaTeX that typesets is.
+fn latex_of(text: &str) -> String {
+    let core: String = text
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || "^_+=".contains(*c))
+        .collect();
+    let core = core.trim_matches(['^', '_']).to_owned();
+    if core.is_empty() {
+        "x".to_owned()
+    } else {
+        format!("{{{core}}}^2")
+    }
+}
+
+/// A code block's or a table's caption: none, or text with what has to be escaped in it.
+fn caption() -> impl Strategy<Value = String> {
+    prop_oneof![3 => Just(String::new()), 1 => "[a-zA-Z0-9 %>`✓-]{1,16}"]
+}
+
 fn kind() -> impl Strategy<Value = BlockKind> {
     prop_oneof![
         4 => Just(BlockKind::Paragraph),
@@ -171,11 +200,15 @@ fn kind() -> impl Strategy<Value = BlockKind> {
         2 => Just(BlockKind::Numbered),
         2 => any::<bool>().prop_map(|checked| BlockKind::Todo { checked }),
         1 => Just(BlockKind::Quote),
-        1 => prop_oneof![Just(""), Just("rust"), Just("js x")]
-            .prop_map(|l| BlockKind::Code { language: l.to_owned(), wrap: false }),
+        1 => (prop_oneof![Just(""), Just("rust"), Just("js x")], caption())
+            .prop_map(|(l, caption)| BlockKind::Code { caption, language: l.to_owned(), wrap: false }),
         1 => Just(BlockKind::Divider),
         1 => prop_oneof![Just("💡"), Just("⚠️"), Just("🦀"), Just("")]
-            .prop_map(|i| BlockKind::Callout { icon: i.to_owned(), image: None }),
+            .prop_map(|i| BlockKind::Callout { variant: None, icon: i.to_owned(), image: None }),
+        1 => (prop::sample::select(drusite_model::CalloutVariant::ALL.to_vec()), prop_oneof![Just(""), Just("★"), Just("🦀")])
+            .prop_map(|(v, i)| BlockKind::Callout { variant: Some(v), icon: i.to_owned(), image: None }),
+        1 => Just(BlockKind::Equation),
+        1 => prop_oneof![Just(0u8), 15u8..=85].prop_map(|width| BlockKind::Column { width }),
         1 => Just(BlockKind::Toggle),
         1 => prop_oneof![
             Just(drusite_model::MeetingPart::Summary),
@@ -207,13 +240,13 @@ fn kind() -> impl Strategy<Value = BlockKind> {
         1 => ("[0-9a-f]{64}", "[a-zA-Z0-9 ._-]{1,12}\\.png").prop_map(|(blob, name)| {
             BlockKind::Attachment { blob, name, mime: String::new(), size: 0, sealed: None }
         }),
-        2 => (any::<bool>(), any::<bool>(), any::<bool>(), prop::collection::vec(prop_oneof![Just(0u16), 48u16..=2000], 0..4)).prop_map(
-            |(header_row, header_column, fit_width, mut widths)| {
+        2 => (any::<bool>(), any::<bool>(), any::<bool>(), prop::collection::vec(prop_oneof![Just(0u16), 48u16..=2000], 0..4), caption()).prop_map(
+            |(header_row, header_column, fit_width, mut widths, caption)| {
                 // Trailing defaults aren't kept: a column past the end has the default width.
                 while widths.last() == Some(&0) {
                     widths.pop();
                 }
-                BlockKind::Table { header_row, header_column, fit_width, widths }
+                BlockKind::Table { caption, header_row, header_column, fit_width, widths }
             }
         ),
     ]
@@ -245,7 +278,13 @@ fn block() -> impl Strategy<Value = Block> {
                 | BlockKind::Database { .. }
                 | BlockKind::Canvas { .. }
                 | BlockKind::Page { .. }
+                | BlockKind::Column { .. }
                 | BlockKind::MeetingSection { .. } => Vec::new(),
+                // A formula: its LaTeX, one plain run on one line.
+                BlockKind::Equation => vec![Span::plain(format!(
+                    "\\frac{{{}}}{{2}} + y",
+                    latex_of(&code)
+                ))],
                 BlockKind::Attachment { .. } => {
                     let caption: String = spans.iter().map(|s| s.text.as_str()).collect();
                     let caption = caption.replace(['\n', '\t'], " ").trim().to_owned();
@@ -258,6 +297,7 @@ fn block() -> impl Strategy<Value = Block> {
                 _ => spans,
             };
             Block {
+                style: Default::default(),
                 id: BlockId::from_uuid(Uuid::from_u128(id)),
                 kind,
                 indent,
@@ -316,7 +356,7 @@ proptest! {
             .iter()
             .map(|b| {
                 let (id, kind, indent, _) = back(b);
-                Block { id, kind, indent, spans: b.spans.clone() }
+                Block { style: Default::default(), id, kind, indent, spans: b.spans.clone() }
             })
             .collect();
         let md2 = write(&Frontmatter::default(), &again, &Files);
@@ -329,6 +369,7 @@ fn ordinary_prose_stays_clean() {
     let id = |n: u128| BlockId::from_uuid(Uuid::from_u128(n));
     let blocks = vec![
         Block {
+            style: Default::default(),
             id: id(1),
             kind: BlockKind::Heading {
                 level: HeadingLevel::H1,
@@ -337,6 +378,7 @@ fn ordinary_prose_stays_clean() {
             spans: vec![Span::plain("Trip to the coast")],
         },
         Block {
+            style: Default::default(),
             id: id(2),
             kind: BlockKind::Paragraph,
             indent: 0,
@@ -353,20 +395,24 @@ fn ordinary_prose_stays_clean() {
             ],
         },
         Block {
+            style: Default::default(),
             id: id(3),
             kind: BlockKind::Todo { checked: false },
             indent: 0,
             spans: vec![Span::plain("Book the ferry")],
         },
         Block {
+            style: Default::default(),
             id: id(4),
             kind: BlockKind::Bulleted,
             indent: 1,
             spans: vec![Span::plain("Ask about bikes")],
         },
         Block {
+            style: Default::default(),
             id: id(5),
             kind: BlockKind::Callout {
+                variant: None,
                 icon: "💡".into(),
                 image: None,
             },
@@ -374,6 +420,7 @@ fn ordinary_prose_stays_clean() {
             spans: vec![Span::plain("Bring a jacket")],
         },
         Block {
+            style: Default::default(),
             id: id(6),
             kind: BlockKind::Paragraph,
             indent: 1,
@@ -425,6 +472,7 @@ fn hand_written_obsidian_reads() {
     assert_eq!(
         b[2].kind,
         BlockKind::Callout {
+            variant: None,
             icon: "⚠️".into(),
             image: None
         }
@@ -443,6 +491,7 @@ fn hand_written_obsidian_reads() {
     assert_eq!(
         b[8].kind,
         BlockKind::Table {
+            caption: String::new(),
             header_row: true,
             header_column: false,
             fit_width: false,
@@ -460,6 +509,7 @@ fn subpages_are_embeds_and_mentions_are_titled_links() {
     let lab = drusite_model::PageId::from_uuid(Uuid::from_u128(2));
     let blocks = vec![
         Block {
+            style: Default::default(),
             id: id(1),
             kind: BlockKind::Paragraph,
             indent: 0,
@@ -476,6 +526,7 @@ fn subpages_are_embeds_and_mentions_are_titled_links() {
             ],
         },
         Block {
+            style: Default::default(),
             id: id(3),
             kind: BlockKind::Page { page: lab },
             indent: 0,
@@ -524,6 +575,7 @@ fn pipe_tables_keep_their_cells_formatting() {
     assert_eq!(
         t.kind,
         BlockKind::Table {
+            caption: String::new(),
             header_row: true,
             header_column: false,
             fit_width: false,
@@ -548,8 +600,10 @@ fn pipe_tables_keep_their_cells_formatting() {
     // Written back with its ID, and read again the same.
     let id = BlockId::from_uuid(Uuid::from_u128(7));
     let block = Block {
+        style: Default::default(),
         id,
         kind: BlockKind::Table {
+            caption: String::new(),
             header_row: false,
             header_column: true,
             fit_width: true,
@@ -559,6 +613,7 @@ fn pipe_tables_keep_their_cells_formatting() {
         spans: t.spans.clone(),
     };
     let parent = Block {
+        style: Default::default(),
         id: BlockId::from_uuid(Uuid::from_u128(8)),
         kind: BlockKind::Bulleted,
         indent: 0,

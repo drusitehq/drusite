@@ -14,10 +14,11 @@ import type { EditorView } from "prosemirror-view";
 
 import type { CoreClient } from "../core/client";
 import type { Block, Edit, PagePatch, PageView } from "../core/types";
-import { attrsOf, docNode } from "./convert";
+import { docNode } from "./convert";
 import { type LocalEdit, diffBlocks } from "./diff";
 import { blocksIn, changedRegion } from "./region";
-import { MAX_INDENT } from "./schema";
+import { MAX_INDENT, columnType } from "./schema";
+import { findBlock, setCoreIndent } from "./tree";
 
 /** Transaction meta for changes that came from the core: never sent back to it. */
 export const FROM_CORE = "drusite-from-core";
@@ -42,29 +43,32 @@ export const idPlugin = new Plugin({
     const steps = transactions.filter((t) => !isFromCore(t)).flatMap((t) => t.steps);
     const region = changedRegion(oldState.doc, newState.doc, steps);
     if (!region) return null;
-    const oldIds = new Set(blocksIn(oldState.doc, region.start, region.oldEnd).map((n) => attrsOf(n).id));
+    const oldIds = new Set(blocksIn(oldState.doc, region.start, region.oldEnd).map((item) => item.id));
     const seen = new Set<string>();
     let tr: Transaction | null = null;
-    let pos = 0;
-    for (let i = 0; i < region.start; i++) pos += newState.doc.child(i).nodeSize;
-    let prevIndent = region.start > 0 ? attrsOf(newState.doc.child(region.start - 1)).indent : -1;
-    for (let i = region.start; i < region.newEnd; i++) {
-      const node = newState.doc.child(i);
-      const { id, indent } = attrsOf(node);
+    const before = region.start > 0 ? blocksIn(newState.doc, region.start - 1, region.start) : [];
+    let prevIndent = before.length ? before[before.length - 1]!.indent : -1;
+    // The indent of the row of columns just before, while the blocks are still in it: a block of
+    // the page after a row can't go deeper than the row, or the core would read it as its last column's.
+    let rowIndent: number | null = before.length && before[before.length - 1]!.base > 0 ? before[before.length - 1]!.base - 1 : null;
+    for (const item of blocksIn(newState.doc, region.start, region.newEnd)) {
+      const { id, indent, pos } = item;
+      const inRow = item.base > 0 || item.node.type === columnType;
       if (id === null || !oldIds.has(id) || seen.has(id)) {
         tr ??= newState.tr;
         tr.setNodeAttribute(pos, "id", tmpId());
       } else {
         seen.add(id);
       }
-      const limit = Math.min(prevIndent + 1, MAX_INDENT);
-      const shown = Math.max(0, Math.min(indent, limit));
+      // A column's indent is its row's; the blocks in a column are kept inside it.
+      const limit = !inRow && rowIndent !== null ? rowIndent : Math.min(prevIndent + 1, MAX_INDENT);
+      rowIndent = inRow ? (item.node.type === columnType ? indent : item.base - 1) : null;
+      const shown = item.node.type === columnType ? indent : Math.max(item.base, Math.min(indent, limit));
       if (shown !== indent) {
         tr ??= newState.tr;
-        tr.setNodeAttribute(pos, "indent", shown);
+        tr.setNodeAttribute(pos, "indent", shown - item.base);
       }
       prevIndent = shown;
-      pos += node.nodeSize;
     }
     return tr;
   },
@@ -84,16 +88,7 @@ function withIds(edit: Edit, resolve: (id: string) => string): Edit {
   return e;
 }
 
-/** Finds a block's position by ID. Linear, so only for the rare cases that need it. */
-export function findBlock(doc: Node, id: string): number | null {
-  let pos = 0;
-  for (let i = 0; i < doc.childCount; i++) {
-    const node = doc.child(i);
-    if (attrsOf(node).id === id) return pos;
-    pos += node.nodeSize;
-  }
-  return null;
-}
+export { findBlock } from "./tree";
 
 /**
  * Makes the page a draft stands for (a journal day not written in yet): its ID, and its view
@@ -275,10 +270,7 @@ export class PageSync {
     if (this.queue.length === 0) {
       for (const placed of patch.upserted) {
         const pos = findBlock(tr.doc, placed.block.id);
-        if (pos === null) continue;
-        if (attrsOf(tr.doc.nodeAt(pos)!).indent !== placed.block.indent) {
-          tr.setNodeAttribute(pos, "indent", placed.block.indent);
-        }
+        if (pos !== null) setCoreIndent(tr, pos, placed.block.indent);
       }
     }
     if (tr.docChanged) {

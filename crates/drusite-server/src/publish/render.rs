@@ -9,6 +9,9 @@
 //! Only `http`, `https` and `mailto` links leave the page.
 
 use std::fmt::Write as _;
+use std::sync::LazyLock;
+
+use math_core::{LatexToMathML, MathCoreConfig, MathDisplay};
 
 use drusite_model::journal::{DATE, MOOD};
 use drusite_model::{
@@ -152,6 +155,7 @@ fn inline(out: &mut String, spans: &[Span], links: &dyn Links) {
             strikethrough,
             code,
             link,
+            math,
         } = &span.marks;
         let target = link.as_deref().and_then(|l| href(l, links));
         let mut close = Vec::new();
@@ -178,6 +182,13 @@ fn inline(out: &mut String, spans: &[Span], links: &dyn Links) {
                 close.push(end);
             }
         }
+        if *math {
+            formula(out, &span.text, MathDisplay::Inline);
+            for end in close.iter().rev() {
+                out.push_str(end);
+            }
+            continue;
+        }
         let mut lines = span.text.split('\n');
         if let Some(first) = lines.next() {
             escape_into(out, first);
@@ -188,6 +199,28 @@ fn inline(out: &mut String, spans: &[Span], links: &dyn Links) {
         }
         for end in close.iter().rev() {
             out.push_str(end);
+        }
+    }
+}
+
+/// A formula's LaTeX as MathML, which a browser typesets with no script; its LaTeX, as code,
+/// where it doesn't read (a command the converter doesn't know).
+fn formula(out: &mut String, latex: &str, display: MathDisplay) {
+    static CONVERTER: LazyLock<Option<LatexToMathML>> =
+        LazyLock::new(|| LatexToMathML::new(MathCoreConfig::default(), Vec::new()).ok());
+    let latex = latex.trim();
+    if latex.is_empty() {
+        return;
+    }
+    match CONVERTER
+        .as_ref()
+        .and_then(|c| c.convert_with_local_state(latex, display).ok())
+    {
+        Some(r) => out.push_str(&r.mathml),
+        None => {
+            out.push_str("<code class=\"math\">");
+            escape_into(out, latex);
+            out.push_str("</code>");
         }
     }
 }
@@ -235,8 +268,33 @@ fn list_of(kind: &BlockKind) -> Option<List> {
 fn nodes(out: &mut String, nodes: &[Node<'_>], links: &dyn Links, depth: usize) {
     let mut i = 0;
     while i < nodes.len() {
+        // Consecutive columns sit side by side (one under the other on a narrow screen).
+        if matches!(nodes[i].block.kind, BlockKind::Column { .. }) {
+            out.push_str("<div class=\"columns\">");
+            while let Some(n) = nodes.get(i)
+                && let BlockKind::Column { width } = n.block.kind
+            {
+                if width > 0 {
+                    let _ = write!(out, "<div class=\"column\" style=\"flex:{width} 1 0\">");
+                } else {
+                    out.push_str("<div class=\"column\">");
+                }
+                children(out, &n.children, links, depth);
+                out.push_str("</div>");
+                i += 1;
+            }
+            out.push_str("</div>");
+            continue;
+        }
         let Some(list) = list_of(&nodes[i].block.kind) else {
-            node(out, &nodes[i], links, depth);
+            let style = style_attrs(nodes[i].block);
+            if style.is_empty() {
+                node(out, &nodes[i], links, depth);
+            } else {
+                let _ = write!(out, "<div{style}>");
+                node(out, &nodes[i], links, depth);
+                out.push_str("</div>");
+            }
             i += 1;
             continue;
         };
@@ -250,15 +308,17 @@ fn nodes(out: &mut String, nodes: &[Node<'_>], links: &dyn Links, depth: usize) 
             .filter(|n| list_of(&n.block.kind) == Some(list))
         {
             if let BlockKind::Todo { checked } = n.block.kind {
-                out.push_str(if checked {
-                    "<li class=\"todo done\"><label><input type=\"checkbox\" disabled checked> <span>"
-                } else {
-                    "<li class=\"todo\"><label><input type=\"checkbox\" disabled> <span>"
-                });
+                let (classes, dir) = style_parts(n.block);
+                let _ = write!(
+                    out,
+                    "<li class=\"todo{}{classes}\"{dir}><label><input type=\"checkbox\" disabled{}> <span>",
+                    if checked { " done" } else { "" },
+                    if checked { " checked" } else { "" },
+                );
                 inline(out, &n.block.spans, links);
                 out.push_str("</span></label>");
             } else {
-                out.push_str("<li>");
+                let _ = write!(out, "<li{}>", style_attrs(n.block));
                 inline(out, &n.block.spans, links);
             }
             children(out, &n.children, links, depth);
@@ -313,7 +373,9 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
             children(out, &n.children, links, depth);
             out.push_str("</blockquote>");
         }
-        BlockKind::Code { language, .. } => {
+        BlockKind::Code {
+            language, caption, ..
+        } => {
             let code = b.text();
             let lang = language.trim();
             out.push_str("<figure class=\"code\">");
@@ -324,15 +386,31 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
             }
             out.push_str("<pre tabindex=\"0\"><code>");
             out.push_str(&highlight(lang, &code));
-            out.push_str("</code></pre></figure>");
+            out.push_str("</code></pre>");
+            if !caption.is_empty() {
+                out.push_str("<p class=\"caption\">");
+                escape_into(out, caption);
+                out.push_str("</p>");
+            }
+            out.push_str("</figure>");
             nested(out, &n.children, links, depth);
         }
         BlockKind::Divider => {
             out.push_str("<hr>");
             nested(out, &n.children, links, depth);
         }
+        // A formula on its own line, as its LaTeX (see `inline`).
+        BlockKind::Equation => {
+            out.push_str("<div class=\"equation\">");
+            formula(out, &b.text(), MathDisplay::Block);
+            out.push_str("</div>");
+            nested(out, &n.children, links, depth);
+        }
+        // Drawn by `nodes`, with the columns beside it.
+        BlockKind::Column { .. } => children(out, &n.children, links, depth),
         // A table scrolls sideways on a narrow screen rather than squeezing its columns.
         BlockKind::Table {
+            caption,
             header_row,
             header_column,
             fit_width,
@@ -343,6 +421,11 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
             } else {
                 "<div class=\"table\" role=\"region\" aria-label=\"Table\" tabindex=\"0\"><table>"
             });
+            if !caption.is_empty() {
+                out.push_str("<caption>");
+                escape_into(out, caption);
+                out.push_str("</caption>");
+            }
             // Columns resized in the app keep their widths.
             if widths.iter().any(|w| *w > 0) {
                 out.push_str("<colgroup>");
@@ -373,16 +456,41 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
             out.push_str("</table></div>");
             nested(out, &n.children, links, depth);
         }
-        // A picture as the icon isn't published: the emoji (or the default) stands in.
-        BlockKind::Callout { icon, .. } => {
-            out.push_str("<aside class=\"callout\" role=\"note\">");
+        // A picture as the icon isn't published: the emoji (or the default) stands in. A
+        // callout of a kind is coloured as it, and titled with its name.
+        BlockKind::Callout { icon, variant, .. } => {
+            match variant {
+                Some(v) => {
+                    let _ = write!(
+                        out,
+                        "<aside class=\"callout callout-{}\" role=\"note\">",
+                        v.name()
+                    );
+                }
+                None => out.push_str("<aside class=\"callout\" role=\"note\">"),
+            }
             let icon = icon.trim();
+            let icon = if icon.is_empty() {
+                variant.map_or("", |v| match v {
+                    drusite_model::CalloutVariant::Note => "ℹ️",
+                    drusite_model::CalloutVariant::Tip => "💡",
+                    drusite_model::CalloutVariant::Important => "❗",
+                    drusite_model::CalloutVariant::Warning => "⚠️",
+                    drusite_model::CalloutVariant::Caution => "⛔",
+                })
+            } else {
+                icon
+            };
             if !icon.is_empty() {
                 out.push_str("<span class=\"callout-icon\" aria-hidden=\"true\">");
                 escape_into(out, &icon.chars().take(8).collect::<String>());
                 out.push_str("</span>");
             }
-            out.push_str("<div class=\"callout-body\"><p>");
+            out.push_str("<div class=\"callout-body\">");
+            if let Some(v) = variant {
+                let _ = write!(out, "<p class=\"callout-title\">{}</p>", v.title());
+            }
+            out.push_str("<p>");
             inline(out, &b.spans, links);
             out.push_str("</p>");
             children(out, &n.children, links, depth);
@@ -484,6 +592,31 @@ fn node(out: &mut String, n: &Node<'_>, links: &dyn Links, depth: usize) {
             nested(out, &n.children, links, depth);
         }
     }
+}
+
+/// A block's colours and direction as attributes (with a space before them), or nothing.
+fn style_attrs(b: &Block) -> String {
+    let (classes, dir) = style_parts(b);
+    match classes.strip_prefix(' ') {
+        Some(c) => format!(" class=\"{c}\"{dir}"),
+        None => dir,
+    }
+}
+
+/// A block's colour classes (each after a space) and its `dir` attribute (after a space).
+fn style_parts(b: &Block) -> (String, String) {
+    let mut classes = String::new();
+    if let Some(c) = b.style.color {
+        let _ = write!(classes, " c-{}", c.name());
+    }
+    if let Some(c) = b.style.background {
+        let _ = write!(classes, " bg-{}", c.name());
+    }
+    let dir = b
+        .style
+        .dir
+        .map_or_else(String::new, |d| format!(" dir=\"{}\"", d.name()));
+    (classes, dir)
 }
 
 /// Children of a block that doesn't hold them itself: indented below it.

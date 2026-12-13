@@ -16,19 +16,17 @@
 // formatting the core already applied (marks grow over typed text in the core too) and only
 // sends the rest.
 
-import type { Node } from "prosemirror-model";
-
-import type { BlockKind, Edit } from "../core/types";
+import type { BlockKind, BlockStyle, Edit } from "../core/types";
 import {
   type MarkSet,
   NO_MARKS,
-  attrsOf,
   coreMark,
   sameKind,
   sameMarks,
   unitsOfNode,
 } from "./convert";
 import { EXPANDS_AFTER, MARK_KEYS } from "./schema";
+import type { Item } from "./tree";
 
 /** An edit, and the local ID of the block it creates (splits and inserted blocks). */
 export interface LocalEdit {
@@ -42,20 +40,14 @@ interface ModelBlock {
   indent: number;
   text: string;
   marks: MarkSet[];
+  style: BlockStyle | null;
 }
 
-interface Target {
-  id: string;
-  kind: BlockKind;
-  indent: number;
-  text: string;
-  marks: MarkSet[];
-}
+type Target = ModelBlock;
 
-function target(node: Node): Target {
-  const a = attrsOf(node);
-  if (!a.id) throw new Error("block without an ID");
-  return { id: a.id, kind: a.kind, indent: a.indent, ...unitsOfNode(node) };
+function target(item: Item): Target {
+  if (!item.id) throw new Error("block without an ID");
+  return { id: item.id, kind: item.kind, indent: item.indent, style: item.style, ...unitsOfNode(item.node) };
 }
 
 function isHigh(code: number): boolean {
@@ -63,7 +55,7 @@ function isHigh(code: number): boolean {
 }
 
 /** The edits that turn `oldBlocks` into `newBlocks`, the same stretch of a page before and after. */
-export function diffBlocks(oldBlocks: readonly Node[], newBlocks: readonly Node[]): LocalEdit[] {
+export function diffBlocks(oldBlocks: readonly Item[], newBlocks: readonly Item[]): LocalEdit[] {
   const out: LocalEdit[] = [];
   const model: ModelBlock[] = oldBlocks.map((n) => ({ ...target(n) }));
   const want = newBlocks.map(target);
@@ -112,6 +104,7 @@ export function diffBlocks(oldBlocks: readonly Node[], newBlocks: readonly Node[
         indent: prev.indent,
         text: prev.text.slice(pos),
         marks: prev.marks.slice(pos),
+        style: null,
       });
       prev.text = prev.text.slice(0, pos);
       prev.marks = prev.marks.slice(0, pos);
@@ -123,6 +116,7 @@ export function diffBlocks(oldBlocks: readonly Node[], newBlocks: readonly Node[
         indent: prev?.indent ?? 0,
         text: "",
         marks: [],
+        style: null,
       });
     }
   });
@@ -138,6 +132,10 @@ export function diffBlocks(oldBlocks: readonly Node[], newBlocks: readonly Node[
       out.push({ edit: { type: "setIndent", block: t.id, indent: t.indent } });
       b.indent = t.indent;
     }
+    if ((b.style?.color ?? null) !== (t.style?.color ?? null)) out.push({ edit: { type: "setColor", block: t.id, color: t.style?.color ?? null } });
+    if ((b.style?.background ?? null) !== (t.style?.background ?? null)) out.push({ edit: { type: "setBackground", block: t.id, background: t.style?.background ?? null } });
+    if ((b.style?.dir ?? null) !== (t.style?.dir ?? null)) out.push({ edit: { type: "setDirection", block: t.id, dir: t.style?.dir ?? null } });
+    b.style = t.style;
     diffText(b, t, out);
     diffMarks(b, t, out);
   }

@@ -41,6 +41,7 @@
     onclose,
     onerror,
     onopen,
+    also = [],
   }: {
     client: CoreClient;
     /** The database's schema as it is now: an option made while the editor is open is in it. */
@@ -52,6 +53,8 @@
     onclose: () => void;
     onerror: (e: unknown) => void;
     onopen?: (page: PageId) => void;
+    /** Other rows picked with this one: they're set to what this cell is set to. */
+    also?: PageId[];
   } = $props();
 
   // The cell this editor was opened on. A host that keeps one editor and hands it the next cell
@@ -59,6 +62,8 @@
   // is still this cell's, so it's written by these, never by the ones handed in since.
   // svelte-ignore state_referenced_locally
   const rowId = row.id;
+  // svelte-ignore state_referenced_locally
+  const others = [...also];
   // svelte-ignore state_referenced_locally
   const propId = prop.id;
   // svelte-ignore state_referenced_locally
@@ -130,6 +135,7 @@
     const failed = onerror;
     try {
       await client.setCell(rowId, propId, value);
+      for (const id of others) await client.setCell(id, propId, value);
     } catch (e) {
       failed(e);
     }

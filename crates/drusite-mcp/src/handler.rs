@@ -27,9 +27,12 @@ const INSTRUCTIONS: &str = "Drusite holds the person's notes: pages in a tree, d
     (`drusite:file/…`) with read_file. To change part of a page, prefer \
     append_to_page, insert_blocks, replace_blocks or replace_section over sending the whole page \
     back with update_page. Page content is Markdown: headings, lists, to-dos, quotes, \
-    Obsidian callouts (`> [!tip]`) and toggles (`> [!toggle]-`), fenced code, dividers, and \
+    Obsidian callouts (`> [!tip]`), GitHub's alerts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, \
+    `[!WARNING]`, `[!CAUTION]`) and toggles (`> [!toggle]-`), fenced code, dividers, formulas \
+    in LaTeX (`$x^2$` in a line, `$$` on lines of their own around a formula block), columns \
+    side by side (consecutive `> [!column]` callouts, each holding its column's blocks), and \
     tables as GFM pipe tables, whose cells hold inline Markdown (bold, italic, code, links, \
-    mentions). A page's title, place, icon, cover, description and properties each \
+    mentions). A link to one block of a page is `drusite:page/<page>#<block>`. A page's title, place, icon, cover, description and properties each \
     have a tool of their own, as do a database's rows, properties and views. Nothing you do \
     deletes a page for good: delete_page and delete_row move pages to the trash, and the person \
     can undo any change you make.";

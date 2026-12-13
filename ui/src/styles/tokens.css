@@ -179,6 +179,7 @@
      the option colours above. */
   --ink-default: #2b2930;
   --ink-gray: #8a8794;
+  --ink-brown: #9a6b4b;
   --ink-red: #d0433e;
   --ink-orange: #df7a1f;
   --ink-yellow: #c89a0a;
@@ -267,6 +268,7 @@
   --ink-blue: #6ea2f0;
   --ink-purple: #a083f7;
   --ink-pink: #ec78b2;
+  --ink-brown: #c4956f;
 
   --shadow-sm: 0 0 0 1px rgb(255 255 255 / 0.08);
   --shadow-md: 0 14px 28px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 255 255 / 0.08);
@@ -340,6 +342,7 @@
     --ink-blue: #6ea2f0;
     --ink-purple: #a083f7;
     --ink-pink: #ec78b2;
+    --ink-brown: #c4956f;
     --shadow-sm: 0 0 0 1px rgb(255 255 255 / 0.08);
     --shadow-md: 0 14px 28px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 255 255 / 0.08);
     --shadow-lg: 0 24px 48px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.09);

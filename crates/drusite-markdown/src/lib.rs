@@ -123,3 +123,61 @@ pub trait Resolver {
 pub struct Plain;
 
 impl Resolver for Plain {}
+
+/// A caption as one word, for a code fence's info or a table's `<!-- table … -->`: what would
+/// end the word or the comment (spaces, `>`, a backtick) and `%` itself are written `%XX`.
+pub(crate) fn caption_word(caption: &str) -> String {
+    let mut out = String::with_capacity(caption.len());
+    for c in caption.chars() {
+        if c.is_whitespace() || matches!(c, '%' | '>' | '`' | '-') {
+            let mut buf = [0u8; 4];
+            for b in c.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{b:02X}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A caption read back from [`caption_word`]'s word.
+pub(crate) fn caption_from(word: &str) -> String {
+    let bytes = word.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (bytes[i], hex) {
+            (b'%', Some(b)) => {
+                out.push(b);
+                i += 3;
+            }
+            (b, _) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod caption_tests {
+    #[test]
+    fn a_caption_is_one_word_and_back() {
+        for c in [
+            "Sales by month",
+            "a -->b `x` 100% ✓",
+            "",
+            "tabs\tand\nlines",
+        ] {
+            let w = super::caption_word(c);
+            assert!(!w.contains(char::is_whitespace) && !w.contains("-->") && !w.contains('`'));
+            assert_eq!(super::caption_from(&w), c);
+        }
+    }
+}

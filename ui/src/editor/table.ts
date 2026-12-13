@@ -32,9 +32,11 @@ import { t } from "../lib/i18n/i18n";
 import { type IconName, iconSvg } from "../lib/icons/icons";
 import { hideHint, hint } from "../lib/ui/hint";
 import { menuRows } from "../lib/ui/menu-rows";
+import { captionField } from "./caption";
 import { menuItem, popover } from "./codeblock";
 import { parseMarkdown, tableFromMarkdown } from "./markdown";
 import { type BlockAttrs, blockType, cellType, rowType, schema, tableType } from "./schema";
+import { forEachBlock } from "./tree";
 
 type TableKind = Extract<BlockKind, { type: "table" }>;
 
@@ -796,7 +798,7 @@ const key = new PluginKey("tables");
 function keepWhole(trs: readonly Transaction[], state: EditorState): Transaction | null {
   if (!trs.some((t) => t.docChanged)) return null;
   let tr: Transaction | null = null;
-  state.doc.forEach((table, pos) => {
+  forEachBlock(state.doc, (table, pos) => {
     if (table.type !== tableType) return;
     let w = 0;
     table.forEach((r) => (w = Math.max(w, r.childCount)));
@@ -964,6 +966,12 @@ function focusHandle(view: EditorView, at: CellAt): boolean {
   return dom ? (views.get(dom)?.focusRow() ?? false) : false;
 }
 
+/** A table's caption, if it has one. */
+const captionOf = (n: Node): string | undefined => {
+  const kind = (n.attrs as BlockAttrs).kind;
+  return kind.type === "table" ? kind.caption : undefined;
+};
+
 export function tableView(node: Node, view: EditorView, getPos: () => number | undefined, decorations: readonly Decoration[] = []): NodeView {
   const dom = document.createElement("div");
   const scroll = document.createElement("div");
@@ -990,8 +998,9 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
   outline.hidden = true;
   outline.contentEditable = "false";
   scroll.append(table, outline, colHandle, addCol, addRow);
-  dom.append(scroll, rowHandle, tableHandle);
-  const controls: HTMLElement[] = [rowHandle, colHandle, addRow, addCol, tableHandle];
+  const caption = captionField(view, getPos);
+  dom.append(scroll, rowHandle, tableHandle, caption.dom);
+  const controls: HTMLElement[] = [rowHandle, colHandle, addRow, addCol, tableHandle, caption.dom];
 
   /** While a column is dragged, the widths shown (the table's own once it's let go). */
   let dragging: number[] | null = null;
@@ -1093,6 +1102,7 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
     else dom.removeAttribute("data-block-id");
   };
   setAttrs(node);
+  caption.update(captionOf(node));
   applyWidths();
 
   /** The cell the handles are for: under the pointer, else the one with the cursor. */
@@ -1402,6 +1412,7 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
       if (next.type !== tableType) return false;
       node = next;
       setAttrs(next);
+      caption.update(captionOf(next));
       applyWidths();
       current = currentIn(decos);
       selected = rectIn(decos);

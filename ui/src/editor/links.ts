@@ -20,6 +20,7 @@ import type { EditorView } from "prosemirror-view";
 import type { CoreClient } from "../core/client";
 import type { PageId } from "../core/types";
 import { t } from "../lib/i18n/i18n";
+import { queryHost } from "./query";
 import { type IconName, iconSvg } from "../lib/icons/icons";
 import { placeBelow } from "../lib/ui/floating";
 import { hideHint, hint, showHint } from "../lib/ui/hint";
@@ -53,7 +54,18 @@ export function isWebLink(href: string): boolean {
 
 /** The page a link goes to, if it's a link to a page. */
 export function linkedPage(href: string): PageId | null {
-  return href.startsWith(PAGE_LINK) && href.length > PAGE_LINK.length ? (href.slice(PAGE_LINK.length) as PageId) : null;
+  if (!href.startsWith(PAGE_LINK) || href.length <= PAGE_LINK.length) return null;
+  const rest = href.slice(PAGE_LINK.length);
+  const hash = rest.indexOf("#");
+  return (hash < 0 ? rest : rest.slice(0, hash)) as PageId;
+}
+
+/** The block a link to a block goes to (`drusite:page/<page>#<block>`), with its page. */
+export function linkedBlock(href: string): { page: PageId; block: string } | null {
+  const page = linkedPage(href);
+  const hash = href.indexOf("#");
+  if (!page || hash < 0 || hash === href.length - 1) return null;
+  return { page, block: href.slice(hash + 1) };
 }
 
 /**
@@ -79,6 +91,12 @@ export interface LinkOpener {
 
 /** Follows `href`, if it's a link Drusite follows. Whether it did. */
 export function follow(opener: LinkOpener, href: string): boolean {
+  const block = linkedBlock(href);
+  const openBlock = queryHost()?.openBlock;
+  if (block && openBlock) {
+    openBlock(block.page, block.block);
+    return true;
+  }
   const page = linkedPage(href);
   if (page) {
     if (!opener.page) return false;

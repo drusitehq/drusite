@@ -980,7 +980,7 @@
 @media (hover: hover) {
   tr:hover .title-cell .cell-btn,
   .title-cell:focus-within .cell-btn {
-    --row-tools-width: calc(var(--open-row-width) + 24px);
+    --row-tools-width: var(--open-row-width);
     -webkit-mask-image: linear-gradient(to left, transparent calc(var(--row-tools-width) + 6px), #000 calc(var(--row-tools-width) + 30px));
     mask-image: linear-gradient(to left, transparent calc(var(--row-tools-width) + 6px), #000 calc(var(--row-tools-width) + 30px));
   }
@@ -1000,6 +1000,126 @@ tr:hover .row-handle,
 .row-handle:focus-visible,
 .row-handle[aria-expanded="true"] {
   opacity: 1;
+}
+
+/* ---- Rows picked: each row's handle and checkbox in a column beside the table (Notion's) ---- */
+
+/* In the page's margin, where it has one wide enough: the table's rules start where they did. A
+   phone's (and a narrow window's) is inside the table, shown while rows are being picked. */
+.table-scroll.gutter {
+  --pick-col: 48px;
+  margin-left: calc(-1 * var(--space-2) - var(--pick-col));
+}
+
+@media (max-width: 700px), (hover: none) {
+  .table-scroll.gutter {
+    margin-left: calc(-1 * var(--space-2));
+  }
+}
+
+.db-table th.row-pick,
+.db-table td.row-pick {
+  box-shadow: none;
+  background: none;
+}
+
+.row-pick-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  height: 34px;
+  padding-right: var(--space-2);
+}
+
+.row-pick .row-handle {
+  width: 18px;
+  background: none;
+  box-shadow: none;
+  color: var(--text-3);
+}
+
+.row-pick .row-handle:hover {
+  color: var(--text-2);
+}
+
+/* On a pointer's screen they show with the pointer on the row, and all of them once one's ticked. */
+@media (hover: hover) {
+  .row-check {
+    opacity: 0;
+  }
+
+  tr:hover .row-check,
+  .card:hover .row-check,
+  .db-list-item:hover .row-check,
+  .database.picking .row-check,
+  .row-check:focus-visible,
+  .row-check:checked {
+    opacity: 1;
+  }
+}
+
+.db-table tr.picked > td:not(.row-pick) {
+  background-image: linear-gradient(var(--row-picked), var(--row-picked));
+}
+
+.database {
+  --row-picked: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+/* A card's checkbox, in its top corner over the card; a list row's, in the margin beside it as a
+   table row's is (inside the list on a phone, which has no margin to spare). */
+.card {
+  position: relative;
+}
+
+.card > .pick-box {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  z-index: 1;
+}
+
+.card.picked {
+  background-image: linear-gradient(var(--row-picked), var(--row-picked));
+  box-shadow: var(--shadow-sm), inset 0 0 0 2px var(--accent);
+}
+
+.db-list-item {
+  position: relative;
+}
+
+.db-list-item > .pick-box {
+  position: absolute;
+  top: 9px;
+  left: -26px;
+}
+
+.db-list-item.picked > .db-list-row {
+  background-image: linear-gradient(var(--row-picked), var(--row-picked));
+}
+
+@media (max-width: 700px), (hover: none) {
+  .db-list-item:has(> .pick-box) {
+    padding-left: 28px;
+  }
+
+  .db-list-item > .pick-box {
+    left: 4px;
+  }
+}
+
+/* A press and hold on a touch screen's row opens its menu, rather than selecting its text, and a
+   tap while picking rows ticks one without a flash. */
+@media (hover: none) {
+  .db-table tbody tr[data-card],
+  .db-list-row,
+  .gallery-card {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
 }
 
 /* What follows the pointer while a row is dragged by its handle: its title, as a small card. */
@@ -1316,11 +1436,6 @@ tr:hover .row-handle,
   padding-top: calc(var(--space-1) + 1px);
 }
 
-/* While a row's menu is open its Open stays by its handle, and the title fades before both. */
-.row-tools:has(.row-handle[aria-expanded="true"]) .open-row {
-  opacity: 1;
-}
-
 @media (max-width: 700px) {
   /* The pills scroll from the page's edge, and stop there. */
   .db-rules {
@@ -1429,7 +1544,7 @@ tr:hover .row-handle,
   white-space: nowrap;
 }
 
-/* A narrow title column keeps its row's handle: Open, the wider of the two, goes first. */
+/* A narrow title column has no room for Open. */
 .title-cell {
   container-type: inline-size;
 }

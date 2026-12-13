@@ -13,7 +13,9 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 
 /** Bytes, brotli-compressed: set from the first build, about a quarter above it. */
 const BUDGET = {
-  wasm: 2_150_000,
+  /** Raised from 2 150 000 for formulas, columns, kinds of callout and blocks' colours in the
+   *  core (drusite-model, -crdt, -markdown), about 3 kB. */
+  wasm: 2_160_000,
   /** Raised from 187 000 for opening links in a page (editor/links.ts), about 1.5 kB; from
    *  190 000 for every page's icon, cover and description (lib/page/) and the sidebar's Upcoming
    *  events (lib/calendar/), about 3.5 kB. Their pickers and screens load on their own. Raised
@@ -61,8 +63,16 @@ const BUDGET = {
    *  The Filter, Sort and View settings popovers themselves load on their own (`viewtools`).
    *  Raised from 259 000 for Home and New page, about 3.2 kB: Home (lib/home/) is the screen
    *  Drusite opens on, and New page (lib/NewPage.svelte) is what every + opens, so both load with
-   *  the app; with room for about 2.7 kB more. */
-  js: 262_000,
+   *  the app; with room for about 2.7 kB more. Raised from 262 000 for blocks as blocks: the
+   *  handle and the block menu, selecting, dragging and moving blocks (editor/handle.ts,
+   *  blockops.ts, lib/page/BlockMenu.svelte), columns (editor/columns.ts, tree.ts), formulas'
+   *  views (editor/formula.ts) and a database row's menu and Move record, about 17 kB: they're
+   *  what every page shows, so they load with the editor; with room for about 3 kB more. KaTeX
+   *  loads on its own (`math`). Raised from 296 000 for picking a database's rows (checkboxes in
+   *  every view, a box drawn over them, the keys and the bar's Undo), code blocks' and tables'
+   *  captions (editor/caption.ts) and Home's Recently edited and Recently viewed, about 3 kB: a
+   *  database, a page and Home each open at once; with room for about 3 kB more. */
+  js: 300_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
@@ -89,6 +99,9 @@ const BUDGET = {
   /** Code blocks' highlighting (editor/highlight.ts, highlight.js and its languages), loaded
    *  when a page first shows a code block. */
   highlight: 33_000,
+  /** Typesetting formulas (KaTeX) and the formula editor (lib/page/FormulaEditor.svelte),
+   *  loaded when a page first shows a formula. */
+  math: 68_000,
   /** One language's words (lib/i18n/locales/), fetched before the app draws, and only by someone
    *  using that language: the largest one counts. */
   language: 40_000,
@@ -131,11 +144,14 @@ const FONTS = /^Fonts-[\w-]+\.js$/;
 /** Code blocks' highlighting, a chunk of its own. */
 const HIGHLIGHT = /^highlight-[\w-]+\.js$/;
 
+/** Formulas' typesetting and editor, a chunk of their own. */
+const MATH = /^(math|FormulaEditor)-[\w-]+\.js$/;
+
 /** A language's catalog: Vite names each chunk after its file, the language's code (`ko`, `pt-BR`). */
 const codes = readdirSync(new URL("../src/lib/i18n/locales/", import.meta.url)).map((f) => f.replace(/\.json$/, ""));
 const LANGUAGE = new RegExp(`^(${codes.join("|")})-[\\w-]+\\.js$`);
 
-const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0, viewtools: 0, meetings: 0, notify: 0, fonts: 0, highlight: 0, language: 0 };
+const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0, viewtools: 0, meetings: 0, notify: 0, fonts: 0, highlight: 0, math: 0, language: 0 };
 for (const path of files(root)) {
   if (/\.(br|gz)$/.test(path)) continue;
   if (!/\.(js|css|wasm|html|svg|json)$/.test(path)) continue;
@@ -154,6 +170,7 @@ for (const path of files(root)) {
   else if (NOTIFY.test(path.split("/").pop())) sizes.notify += br.length;
   else if (FONTS.test(path.split("/").pop())) sizes.fonts += br.length;
   else if (HIGHLIGHT.test(path.split("/").pop())) sizes.highlight += br.length;
+  else if (MATH.test(path.split("/").pop())) sizes.math += br.length;
   else if (LANGUAGE.test(path.split("/").pop())) sizes.language = Math.max(sizes.language, br.length);
   else if (path.endsWith(".js")) sizes.js += br.length;
 }

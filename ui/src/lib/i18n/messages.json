@@ -45,6 +45,18 @@
    "lib/history/VersionHistory.svelte"
   ]
  },
+ "2 columns": {
+  "files": [
+   "editor/handle.ts",
+   "editor/slash.ts"
+  ]
+ },
+ "3 columns": {
+  "files": [
+   "editor/handle.ts",
+   "editor/slash.ts"
+  ]
+ },
  "A blank page to write in": {
   "files": [
    "lib/home/Home.svelte"
@@ -270,6 +282,12 @@
    "App.svelte"
   ]
  },
+ "Actions": {
+  "files": [
+   "editor/handle.ts",
+   "lib/database/Database.svelte"
+  ]
+ },
  "Active": {
   "files": [
    "lib/security/AgentTokens.svelte"
@@ -292,6 +310,11 @@
    "lib/PhoneToolbar.svelte"
   ]
  },
+ "Add a block below": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "Add a caption": {
   "files": [
    "editor/attachments.ts"
@@ -299,6 +322,7 @@
  },
  "Add a column": {
   "files": [
+   "editor/handle.ts",
    "editor/table.ts"
   ]
  },
@@ -321,6 +345,11 @@
   "files": [
    "lib/database/Database.svelte",
    "lib/database/FilterPopover.svelte"
+  ]
+ },
+ "Add a formula": {
+  "files": [
+   "editor/formula.ts"
   ]
  },
  "Add a model by ID": {
@@ -387,6 +416,21 @@
  "Add an option": {
   "files": [
    "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Add block above": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
+ "Add block below": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
+ "Add caption": {
+  "files": [
+   "editor/handle.ts"
   ]
  },
  "Add cover": {
@@ -460,6 +504,11 @@
  "Advanced filter": {
   "files": [
    "lib/database/FilterRule.svelte"
+  ]
+ },
+ "After the record": {
+  "files": [
+   "lib/database/MoveRecord.svelte"
   ]
  },
  "Agent": {
@@ -669,6 +718,17 @@
    "lib/database/util.ts"
   ]
  },
+ "Arrange {n} records in the view “{view}”.": {
+  "files": [
+   "lib/database/MoveRecord.svelte"
+  ],
+  "one": "Arrange {n} records in the view “{view}”."
+ },
+ "Arrange “{record}” in the view “{view}”.": {
+  "files": [
+   "lib/database/MoveRecord.svelte"
+  ]
+ },
  "Arrow at the end": {
   "files": [
    "lib/canvas/Board.svelte"
@@ -677,6 +737,11 @@
  "Arrow at the start": {
   "files": [
    "lib/canvas/Board.svelte"
+  ]
+ },
+ "As a card": {
+  "files": [
+   "editor/handle.ts"
   ]
  },
  "As editors": {
@@ -817,6 +882,7 @@
  },
  "Automatic": {
   "files": [
+   "editor/handle.ts",
    "lib/database/util.ts"
   ]
  },
@@ -872,6 +938,11 @@
    "lib/updates/UpdatesPanel.svelte"
   ]
  },
+ "Before the record": {
+  "files": [
+   "lib/database/MoveRecord.svelte"
+  ]
+ },
  "Before you record": {
   "files": [
    "lib/meeting/MeetingControls.svelte",
@@ -889,6 +960,22 @@
    "lib/security/ApprovalRequests.svelte"
   ]
  },
+ "Below “{heading}”": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
+ "Block equation": {
+  "files": [
+   "editor/slash.ts"
+  ]
+ },
+ "Block menu": {
+  "files": [
+   "editor/handle.ts",
+   "lib/PhoneToolbar.svelte"
+  ]
+ },
  "Blocks": {
   "files": [
    "editor/slash.ts"
@@ -896,6 +983,7 @@
  },
  "Blue": {
   "files": [
+   "editor/handle.ts",
    "lib/database/PropertyForm.svelte"
   ]
  },
@@ -917,6 +1005,11 @@
    "lib/PhoneToolbar.svelte"
   ]
  },
+ "Brackets": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
+  ]
+ },
  "Breadcrumb": {
   "files": [
    "App.svelte"
@@ -934,7 +1027,13 @@
  },
  "Brown": {
   "files": [
+   "editor/handle.ts",
    "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Building blocks": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
   ]
  },
  "Bulleted list": {
@@ -1000,6 +1099,11 @@
    "editor/callout-icon.svelte.ts"
   ]
  },
+ "Callout type": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "Can edit": {
   "files": [
    "lib/workspaces/PageInvite.svelte"
@@ -1034,6 +1138,7 @@
    "lib/database/ViewSettings.svelte",
    "lib/history/VersionHistory.svelte",
    "lib/meeting/MeetingControls.svelte",
+   "lib/page/FormulaEditor.svelte",
    "lib/page/PageHeader.svelte",
    "lib/security/AgentTokens.svelte",
    "lib/security/Asking.svelte",
@@ -1047,6 +1152,7 @@
  },
  "Canvas": {
   "files": [
+   "editor/handle.ts",
    "editor/slash.ts",
    "lib/NewPage.svelte",
    "lib/canvas/Board.svelte",
@@ -1073,6 +1179,11 @@
    "lib/canvas/CanvasBlock.svelte"
   ]
  },
+ "Caption": {
+  "files": [
+   "editor/caption.ts"
+  ]
+ },
  "Card cover": {
   "files": [
    "lib/database/ViewSettings.svelte"
@@ -1081,6 +1192,12 @@
  "Card size": {
   "files": [
    "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Caution": {
+  "files": [
+   "editor/callout-icon.svelte.ts",
+   "editor/slash.ts"
   ]
  },
  "Change": {
@@ -1158,6 +1275,11 @@
  "Check": {
   "files": [
    "lib/security/RecoveryWords.svelte"
+  ]
+ },
+ "Check all": {
+  "files": [
+   "editor/handle.ts"
   ]
  },
  "Check automatically": {
@@ -1295,6 +1417,16 @@
    "lib/database/FilterRule.svelte"
   ]
  },
+ "Choose emoji or character…": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
+ "Choose record…": {
+  "files": [
+   "lib/database/MoveRecord.svelte"
+  ]
+ },
  "Choose the folder for your pages": {
   "files": [
    "lib/Settings.svelte"
@@ -1318,6 +1450,11 @@
  "Clear search": {
   "files": [
    "lib/database/Database.svelte"
+  ]
+ },
+ "Click to add a block below": {
+  "files": [
+   "editor/handle.ts"
   ]
  },
  "Close": {
@@ -1390,6 +1527,11 @@
    "lib/database/util.ts"
   ]
  },
+ "Colour": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "Colour of {name}": {
   "files": [
    "lib/database/PropertyForm.svelte"
@@ -1408,6 +1550,11 @@
  "Column {n} options": {
   "files": [
    "editor/table.ts"
+  ]
+ },
+ "Columns": {
+  "files": [
+   "editor/handle.ts"
   ]
  },
  "Compare codes": {
@@ -1550,6 +1697,7 @@
  },
  "Copy": {
   "files": [
+   "editor/handle.ts",
    "lib/security/RecoveryWords.svelte",
    "lib/workspaces/Members.svelte",
    "lib/workspaces/PageInvite.svelte"
@@ -1589,7 +1737,13 @@
  "Copy link": {
   "files": [
    "editor/links.ts",
-   "lib/Share.svelte"
+   "lib/Share.svelte",
+   "lib/database/Database.svelte"
+  ]
+ },
+ "Copy link to block": {
+  "files": [
+   "editor/handle.ts"
   ]
  },
  "Copy this token now.": {
@@ -1679,6 +1833,11 @@
    "lib/security/AgentTokens.svelte"
   ]
  },
+ "Cross product": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
+  ]
+ },
  "Currencies": {
   "files": [
    "lib/database/util.ts"
@@ -1699,6 +1858,11 @@
    "lib/home/Home.svelte"
   ]
  },
+ "Cut": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "Danish krone": {
   "files": [
    "lib/database/util.ts"
@@ -1716,6 +1880,7 @@
  },
  "Database": {
   "files": [
+   "editor/handle.ts",
    "editor/slash.ts",
    "lib/NewPage.svelte",
    "lib/database/Database.svelte",
@@ -1779,6 +1944,11 @@
    "lib/database/PropertyForm.svelte"
   ]
  },
+ "Default background": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "Default colour": {
   "files": [
    "lib/canvas/draw.ts"
@@ -1789,9 +1959,15 @@
    "lib/Ai.svelte"
   ]
  },
+ "Default text": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "Delete": {
   "files": [
    "editor/codeblock.ts",
+   "editor/handle.ts",
    "lib/Ask.svelte",
    "lib/canvas/Board.svelte",
    "lib/database/Database.svelte",
@@ -1816,6 +1992,11 @@
   ],
   "one": "Delete this page for good? This can't be undone."
  },
+ "Delete checked items": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "Delete column": {
   "files": [
    "editor/table.ts"
@@ -1830,6 +2011,11 @@
  "Delete forever": {
   "files": [
    "lib/Trash.svelte"
+  ]
+ },
+ "Delete formula": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
   ]
  },
  "Delete my account": {
@@ -2007,6 +2193,7 @@
  },
  "Divider": {
   "files": [
+   "editor/handle.ts",
    "editor/slash.ts"
   ]
  },
@@ -2022,13 +2209,26 @@
  },
  "Done": {
   "files": [
+   "editor/handle.ts",
    "editor/query.ts",
    "lib/TokenReveal.svelte",
    "lib/database/CellEditor.svelte",
+   "lib/database/Database.svelte",
    "lib/database/PeopleList.svelte",
    "lib/database/util.ts",
    "lib/home/Home.svelte",
    "lib/ui/Popover.svelte"
+  ]
+ },
+ "Dot": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
+  ]
+ },
+ "Down": {
+  "files": [
+   "editor/handle.ts",
+   "lib/database/MoveRecord.svelte"
   ]
  },
  "Download": {
@@ -2066,6 +2266,11 @@
    "lib/page/PageHeader.svelte"
   ]
  },
+ "Drag to move · Click to open menu": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "Drag to move, click for actions": {
   "files": [
    "lib/database/Database.svelte"
@@ -2074,6 +2279,11 @@
  "Drag to resize": {
   "files": [
    "lib/ui/RightPanel.svelte"
+  ]
+ },
+ "Drag to resize the columns; double-click to make them equal": {
+  "files": [
+   "editor/columns.ts"
   ]
  },
  "Drag to resize, click to close": {
@@ -2139,6 +2349,7 @@
  "Duplicate": {
   "files": [
    "editor/codeblock.ts",
+   "editor/handle.ts",
    "editor/table.ts",
    "lib/canvas/Board.svelte",
    "lib/database/Database.svelte"
@@ -2185,9 +2396,24 @@
    "lib/database/CellActions.svelte"
   ]
  },
+ "Edit caption": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "Edit filter": {
   "files": [
    "editor/query.ts"
+  ]
+ },
+ "Edit formula": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
+ "Edit icon": {
+  "files": [
+   "lib/database/Database.svelte"
   ]
  },
  "Edit journal entries": {
@@ -2210,11 +2436,21 @@
    "lib/security/AgentTokens.svelte"
   ]
  },
+ "Edit property": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
  "Edit {name}": {
   "files": [
    "lib/database/CellActions.svelte",
    "lib/database/CellEditor.svelte",
    "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Edited {time}": {
+  "files": [
+   "lib/home/Home.svelte"
   ]
  },
  "Editor": {
@@ -2381,6 +2617,11 @@
    "lib/meeting/MeetingSettings.svelte"
   ]
  },
+ "Equal widths": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "Eraser": {
   "files": [
    "lib/canvas/Board.svelte"
@@ -2537,6 +2778,11 @@
    "lib/history/words.ts"
   ]
  },
+ "File": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "File or image": {
   "files": [
    "editor/slash.ts"
@@ -2549,6 +2795,7 @@
  },
  "Filter": {
   "files": [
+   "editor/handle.ts",
    "editor/slash.ts",
    "lib/database/Database.svelte",
    "lib/database/FilterPopover.svelte",
@@ -2694,8 +2941,19 @@
  },
  "Formula": {
   "files": [
+   "editor/handle.ts",
    "lib/database/PropertyForm.svelte",
    "lib/database/util.ts"
+  ]
+ },
+ "Formula: {latex}": {
+  "files": [
+   "editor/formula.ts"
+  ]
+ },
+ "Fraction": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
   ]
  },
  "Frame": {
@@ -2831,6 +3089,7 @@
  },
  "Gray": {
   "files": [
+   "editor/handle.ts",
    "lib/database/PropertyForm.svelte"
   ]
  },
@@ -2839,8 +3098,14 @@
    "journal/mood.ts"
   ]
  },
+ "Greater than or equal": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
+  ]
+ },
  "Green": {
   "files": [
+   "editor/handle.ts",
    "lib/database/PropertyForm.svelte"
   ]
  },
@@ -3032,6 +3297,7 @@
  },
  "Image": {
   "files": [
+   "editor/handle.ts",
    "lib/canvas/Board.svelte",
    "lib/canvas/shapes.ts"
   ]
@@ -3060,6 +3326,12 @@
  "Import from Notion's API": {
   "files": [
    "lib/NotionImport.svelte"
+  ]
+ },
+ "Important": {
+  "files": [
+   "editor/callout-icon.svelte.ts",
+   "editor/slash.ts"
   ]
  },
  "Imported from Markdown by {who}": {
@@ -3126,6 +3398,11 @@
    "editor/pages.ts"
   ]
  },
+ "In the text": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "In this workspace": {
   "files": [
    "lib/home/Home.svelte"
@@ -3160,12 +3437,19 @@
  },
  "Indent": {
   "files": [
+   "editor/handle.ts",
    "lib/PhoneToolbar.svelte"
   ]
  },
  "Inline code": {
   "files": [
    "editor/selection-toolbar.ts"
+  ]
+ },
+ "Inline formula": {
+  "files": [
+   "editor/selection-toolbar.ts",
+   "editor/slash.ts"
   ]
  },
  "Insert above": {
@@ -3541,6 +3825,16 @@
    "lib/database/util.ts"
   ]
  },
+ "LaTeX": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
+  ]
+ },
+ "LaTeX formula": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
+  ]
+ },
  "Language": {
   "files": [
    "lib/Settings.svelte",
@@ -3642,6 +3936,16 @@
    "lib/workspaces/General.svelte"
   ]
  },
+ "Left to right": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
+ "Less than or equal": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
+  ]
+ },
  "Let agents on this computer connect": {
   "files": [
    "lib/Agents.svelte"
@@ -3716,6 +4020,11 @@
    "editor/linkedit.ts"
   ]
  },
+ "Link copied": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
  "Link expires": {
   "files": [
    "lib/Share.svelte"
@@ -3729,6 +4038,11 @@
  "Link text": {
   "files": [
    "editor/linkedit.ts"
+  ]
+ },
+ "Link to block copied": {
+  "files": [
+   "editor/handle.ts"
   ]
  },
  "Link to page": {
@@ -3872,6 +4186,11 @@
  "Mar": {
   "files": [
    "lib/history/words.ts"
+  ]
+ },
+ "Mark all as open": {
+  "files": [
+   "editor/handle.ts"
   ]
  },
  "Mark as verified": {
@@ -4086,10 +4405,20 @@
    "lib/page/covers.ts"
   ]
  },
+ "Move": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "Move down": {
   "files": [
    "editor/table.ts",
    "lib/home/Home.svelte"
+  ]
+ },
+ "Move here": {
+  "files": [
+   "lib/database/MoveRecord.svelte"
   ]
  },
  "Move left": {
@@ -4101,6 +4430,11 @@
  "Move pages to the trash (you can restore them)": {
   "files": [
    "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "Move record": {
+  "files": [
+   "lib/database/MoveRecord.svelte"
   ]
  },
  "Move right": {
@@ -4159,9 +4493,20 @@
   ],
   "one": "Moved {n} item"
  },
+ "Moved {n} pages to the trash": {
+  "files": [
+   "App.svelte"
+  ],
+  "one": "Moved {n} pages to the trash"
+ },
  "Moved “{title}” to the trash": {
   "files": [
    "App.svelte"
+  ]
+ },
+ "Move…": {
+  "files": [
+   "lib/database/Database.svelte"
   ]
  },
  "Multi-select": {
@@ -4270,8 +4615,7 @@
   "files": [
    "App.svelte",
    "lib/NewPage.svelte",
-   "lib/canvas/Board.svelte",
-   "lib/home/Home.svelte"
+   "lib/canvas/Board.svelte"
   ]
  },
  "New page “{title}”": {
@@ -4344,6 +4688,11 @@
    "lib/canvas/Preview.svelte",
    "lib/canvas/shapes.ts",
    "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "No actions found": {
+  "files": [
+   "lib/page/BlockMenu.svelte"
   ]
  },
  "No agents connected yet.": {
@@ -4620,6 +4969,11 @@
    "lib/database/util.ts"
   ]
  },
+ "Not equal": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
+  ]
+ },
  "Not installed: {reasons}": {
   "files": [
    "lib/Fonts.svelte"
@@ -4659,6 +5013,12 @@
  "Not used": {
   "files": [
    "lib/ai/catalog.ts"
+  ]
+ },
+ "Note": {
+  "files": [
+   "editor/callout-icon.svelte.ts",
+   "editor/slash.ts"
   ]
  },
  "Notes": {
@@ -5078,6 +5438,7 @@
  },
  "Orange": {
   "files": [
+   "editor/handle.ts",
    "lib/database/PropertyForm.svelte"
   ]
  },
@@ -5098,6 +5459,7 @@
  },
  "Outdent": {
   "files": [
+   "editor/handle.ts",
    "lib/PhoneToolbar.svelte"
   ]
  },
@@ -5121,10 +5483,12 @@
  },
  "Page": {
   "files": [
+   "editor/handle.ts",
    "editor/slash.ts",
    "lib/NewPage.svelte",
    "lib/canvas/Board.svelte",
    "lib/canvas/shapes.ts",
+   "lib/database/Database.svelte",
    "lib/database/FilterRule.svelte",
    "lib/home/Home.svelte"
   ]
@@ -5157,6 +5521,7 @@
  },
  "Page icon": {
   "files": [
+   "lib/database/Database.svelte",
    "lib/page/IconPicker.svelte"
   ]
  },
@@ -5189,6 +5554,11 @@
  "Pages that link here": {
   "files": [
    "lib/page/Backlinks.svelte"
+  ]
+ },
+ "Pages you edit on this device will show here.": {
+  "files": [
+   "lib/home/Home.svelte"
   ]
  },
  "Pages you open will show here.": {
@@ -5311,6 +5681,11 @@
    "lib/database/util.ts"
   ]
  },
+ "Pi": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
+  ]
+ },
  "Pick a day": {
   "files": [
    "lib/database/DayField.svelte"
@@ -5323,6 +5698,7 @@
  },
  "Pink": {
   "files": [
+   "editor/handle.ts",
    "lib/database/PropertyForm.svelte"
   ]
  },
@@ -5331,9 +5707,19 @@
    "lib/page/IconPicker.svelte"
   ]
  },
+ "Plain": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "Plain text": {
   "files": [
    "editor/languages.ts"
+  ]
+ },
+ "Plus or minus": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
   ]
  },
  "Polish": {
@@ -5344,6 +5730,11 @@
  "Portuguese": {
   "files": [
    "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "Position": {
+  "files": [
+   "lib/database/MoveRecord.svelte"
   ]
  },
  "Pound": {
@@ -5373,6 +5764,7 @@
  },
  "Preview": {
   "files": [
+   "lib/page/FormulaEditor.svelte",
    "lib/page/IconPicker.svelte"
   ]
  },
@@ -5476,6 +5868,7 @@
  },
  "Purple": {
   "files": [
+   "editor/handle.ts",
    "lib/database/PropertyForm.svelte"
   ]
  },
@@ -5573,12 +5966,17 @@
    "lib/page/IconPicker.svelte"
   ]
  },
+ "Recently edited": {
+  "files": [
+   "lib/home/Home.svelte"
+  ]
+ },
  "Recently edited by": {
   "files": [
    "lib/updates/UpdatesPanel.svelte"
   ]
  },
- "Recently visited": {
+ "Recently viewed": {
   "files": [
    "lib/home/Home.svelte"
   ]
@@ -5641,6 +6039,7 @@
  },
  "Red": {
   "files": [
+   "editor/handle.ts",
    "lib/database/PropertyForm.svelte"
   ]
  },
@@ -5653,6 +6052,11 @@
  "Redo (⇧⌘Z)": {
   "files": [
    "lib/canvas/Board.svelte"
+  ]
+ },
+ "Reference record": {
+  "files": [
+   "lib/database/MoveRecord.svelte"
   ]
  },
  "Refresh": {
@@ -5803,6 +6207,11 @@
  "Remove sort": {
   "files": [
    "lib/database/SortPopover.svelte"
+  ]
+ },
+ "Remove symbol": {
+  "files": [
+   "editor/handle.ts"
   ]
  },
  "Remove them": {
@@ -5981,6 +6390,11 @@
    "lib/security/AgentTokens.svelte"
   ]
  },
+ "Right to left": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "Ringgit": {
   "files": [
    "lib/database/util.ts"
@@ -6005,6 +6419,11 @@
   "files": [
    "lib/database/PropertyForm.svelte",
    "lib/database/util.ts"
+  ]
+ },
+ "Root": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
   ]
  },
  "Rotate": {
@@ -6119,6 +6538,7 @@
    "lib/Share.svelte",
    "lib/database/PropertyForm.svelte",
    "lib/history/VersionHistory.svelte",
+   "lib/page/FormulaEditor.svelte",
    "lib/page/IconPicker.svelte",
    "lib/security/AgentTokens.svelte",
    "lib/workspaces/General.svelte"
@@ -6170,6 +6590,16 @@
    "lib/Search.svelte",
    "lib/database/Database.svelte",
    "lib/ui/PickList.svelte"
+  ]
+ },
+ "Search actions": {
+  "files": [
+   "lib/page/BlockMenu.svelte"
+  ]
+ },
+ "Search actions…": {
+  "files": [
+   "lib/page/BlockMenu.svelte"
   ]
  },
  "Search by meaning": {
@@ -6257,6 +6687,11 @@
    "lib/database/ViewSettings.svelte"
   ]
  },
+ "Search records": {
+  "files": [
+   "lib/database/MoveRecord.svelte"
+  ]
+ },
  "Search this database": {
   "files": [
    "lib/database/Database.svelte"
@@ -6307,12 +6742,33 @@
   "files": [
    "lib/Search.svelte",
    "lib/canvas/Board.svelte",
+   "lib/database/Database.svelte",
    "lib/database/util.ts"
+  ]
+ },
+ "Select all": {
+  "files": [
+   "lib/database/Database.svelte"
   ]
  },
  "Select an option or create one": {
   "files": [
    "lib/database/CellEditor.svelte"
+  ]
+ },
+ "Select several": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
+ "Select “{title}”": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "Selected rows": {
+  "files": [
+   "lib/database/Database.svelte"
   ]
  },
  "Selected version": {
@@ -6503,6 +6959,16 @@
    "lib/database/util.ts"
   ]
  },
+ "Show page link": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
+ "Show page links": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "Show page outline": {
   "files": [
    "lib/Settings.svelte"
@@ -6536,6 +7002,11 @@
  "Shrink to a panel": {
   "files": [
    "lib/Ask.svelte"
+  ]
+ },
+ "Side by side": {
+  "files": [
+   "editor/handle.ts"
   ]
  },
  "Sidebar": {
@@ -6766,6 +7237,11 @@
    "lib/meeting/MeetingSettings.svelte"
   ]
  },
+ "Square root": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
+  ]
+ },
  "Stable": {
   "files": [
    "lib/About.svelte"
@@ -6903,9 +7379,15 @@
    "lib/calendar/Calendars.svelte"
   ]
  },
+ "Subscript": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
+  ]
+ },
  "Sum": {
   "files": [
-   "lib/database/util.ts"
+   "lib/database/util.ts",
+   "lib/page/FormulaEditor.svelte"
   ]
  },
  "Summaries": {
@@ -6940,6 +7422,11 @@
    "lib/OutlineSheet.svelte"
   ]
  },
+ "Superscript": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
+  ]
+ },
  "Swedish": {
   "files": [
    "lib/meeting/MeetingSettings.svelte"
@@ -6958,6 +7445,11 @@
  "Switch to {language}?": {
   "files": [
    "lib/Settings.svelte"
+  ]
+ },
+ "Symbol": {
+  "files": [
+   "editor/handle.ts"
   ]
  },
  "Symbols": {
@@ -6987,6 +7479,7 @@
  },
  "Table": {
   "files": [
+   "editor/handle.ts",
    "editor/slash.ts",
    "editor/table.ts",
    "lib/database/Database.svelte",
@@ -7008,6 +7501,11 @@
    "editor/slash.ts",
    "lib/NewPage.svelte",
    "lib/home/Home.svelte"
+  ]
+ },
+ "Task list": {
+  "files": [
+   "editor/handle.ts"
   ]
  },
  "Tasks by their status": {
@@ -7052,10 +7550,16 @@
  },
  "Text": {
   "files": [
+   "editor/handle.ts",
    "editor/slash.ts",
    "lib/canvas/Board.svelte",
    "lib/canvas/shapes.ts",
    "lib/database/util.ts"
+  ]
+ },
+ "Text direction": {
+  "files": [
+   "editor/handle.ts"
   ]
  },
  "Text size {size}": {
@@ -7126,6 +7630,11 @@
  "The audio is saved with the meeting's page.": {
   "files": [
    "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "The block isn't saved yet: try again in a moment.": {
+  "files": [
+   "editor/handle.ts"
   ]
  },
  "The canvas at this version": {
@@ -7399,6 +7908,11 @@
    "lib/Settings.svelte"
   ]
  },
+ "This block no longer exists, so the page opened at its top.": {
+  "files": [
+   "lib/PageEditor.svelte"
+  ]
+ },
  "This browser can't notify": {
   "files": [
    "lib/notify/NotifySettings.svelte"
@@ -7560,6 +8074,12 @@
    "lib/Settings.svelte"
   ]
  },
+ "Tip": {
+  "files": [
+   "editor/callout-icon.svelte.ts",
+   "editor/slash.ts"
+  ]
+ },
  "Title": {
   "files": [
    "lib/database/util.ts"
@@ -7583,6 +8103,18 @@
  "To make one, open a page or a database's row and choose ⋯ → Use as template.": {
   "files": [
    "lib/Settings.svelte"
+  ]
+ },
+ "To the end": {
+  "files": [
+   "editor/handle.ts",
+   "lib/database/MoveRecord.svelte"
+  ]
+ },
+ "To the top": {
+  "files": [
+   "editor/handle.ts",
+   "lib/database/MoveRecord.svelte"
   ]
  },
  "To-do": {
@@ -7745,6 +8277,7 @@
  "Turn into": {
   "files": [
    "editor/codeblock.ts",
+   "editor/handle.ts",
    "editor/selection-toolbar.ts",
    "lib/PhoneToolbar.svelte"
   ]
@@ -7915,7 +8448,8 @@
    "App.svelte",
    "lib/Agents.svelte",
    "lib/PhoneToolbar.svelte",
-   "lib/canvas/Board.svelte"
+   "lib/canvas/Board.svelte",
+   "lib/database/Database.svelte"
   ]
  },
  "Undo (⌘Z)": {
@@ -7958,6 +8492,11 @@
    "lib/Share.svelte"
   ]
  },
+ "Unstack columns": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "Untitled": {
   "files": [
    "App.svelte",
@@ -7980,6 +8519,7 @@
    "lib/database/CellValue.svelte",
    "lib/database/Database.svelte",
    "lib/database/FilterRule.svelte",
+   "lib/database/MoveRecord.svelte",
    "lib/database/PropertyForm.svelte",
    "lib/database/filters.ts",
    "lib/history/VersionHistory.svelte",
@@ -7993,6 +8533,12 @@
  "Untitled chat": {
   "files": [
    "lib/Ask.svelte"
+  ]
+ },
+ "Up": {
+  "files": [
+   "editor/handle.ts",
+   "lib/database/MoveRecord.svelte"
   ]
  },
  "Up to date with your server.": {
@@ -8163,6 +8709,16 @@
    "lib/database/FilterRule.svelte"
   ]
  },
+ "Vector": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
+  ]
+ },
+ "Vector arrow": {
+  "files": [
+   "lib/page/FormulaEditor.svelte"
+  ]
+ },
  "Verified": {
   "files": [
    "lib/security/SafetyCodes.svelte"
@@ -8246,6 +8802,11 @@
    "lib/updates/ViewsChart.svelte"
   ]
  },
+ "Views without a sort show records in this order. Records the view hides keep their places.": {
+  "files": [
+   "lib/database/MoveRecord.svelte"
+  ]
+ },
  "Waiting for another device": {
   "files": [
    "lib/security/Security.svelte"
@@ -8274,6 +8835,12 @@
  "Waiting to join": {
   "files": [
    "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Warning": {
+  "files": [
+   "editor/callout-icon.svelte.ts",
+   "editor/slash.ts"
   ]
  },
  "Was {kind}": {
@@ -8501,6 +9068,11 @@
    "lib/database/Database.svelte"
   ]
  },
+ "Write a caption…": {
+  "files": [
+   "editor/caption.ts"
+  ]
+ },
  "Write an email": {
   "files": [
    "lib/database/CellEditor.svelte"
@@ -8509,6 +9081,11 @@
  "Write anything: text, lists, to-dos, tables and pictures.": {
   "files": [
    "lib/NewPage.svelte"
+  ]
+ },
+ "Write in this column": {
+  "files": [
+   "editor/columns.ts"
   ]
  },
  "Write in your journal": {
@@ -8553,6 +9130,7 @@
  },
  "Yellow": {
   "files": [
+   "editor/handle.ts",
    "lib/database/PropertyForm.svelte"
   ]
  },
@@ -9104,6 +9682,7 @@
  "just now": {
   "files": [
    "lib/Agents.svelte",
+   "lib/home/home.ts",
    "lib/security/AgentTokens.svelte",
    "lib/security/requests.svelte.ts",
    "lib/updates/UpdatesPanel.svelte"
@@ -9293,6 +9872,11 @@
   ],
   "one": "{at} / {n} change"
  },
+ "{colour} background": {
+  "files": [
+   "editor/handle.ts"
+  ]
+ },
  "{date} at {time}": {
   "files": [
    "lib/history/words.ts"
@@ -9371,6 +9955,11 @@
  "{item} (selected)": {
   "files": [
    "lib/canvas/Board.svelte"
+  ]
+ },
+ "{key}-click to add one above": {
+  "files": [
+   "editor/handle.ts"
   ]
  },
  "{link} · Drusite doesn't open this kind of link": {
@@ -9493,6 +10082,12 @@
   ],
   "one": "{n} backlink"
  },
+ "{n} blocks": {
+  "files": [
+   "editor/handle.ts"
+  ],
+  "one": "{n} block"
+ },
  "{n} changes": {
   "files": [
    "lib/history/VersionPage.svelte"
@@ -9595,6 +10190,7 @@
  },
  "{n} h ago": {
   "files": [
+   "lib/home/home.ts",
    "lib/security/AgentTokens.svelte"
   ],
   "one": "{n} h ago"
@@ -9626,6 +10222,7 @@
  "{n} min ago": {
   "files": [
    "lib/Agents.svelte",
+   "lib/home/home.ts",
    "lib/security/AgentTokens.svelte"
   ],
   "one": "{n} min ago"
@@ -9698,7 +10295,9 @@
  },
  "{n} selected": {
   "files": [
-   "lib/canvas/Board.svelte"
+   "editor/handle.ts",
+   "lib/canvas/Board.svelte",
+   "lib/database/Database.svelte"
   ],
   "one": "{n} selected"
  },

@@ -19,7 +19,7 @@ use drusite_model::database::{
     PropertyKind, RollupFunction, SelectOption, StatusGroup, TITLE, Value, View, ViewProperty,
     short_id,
 };
-use drusite_model::{BlockKind, HeadingLevel, Marks, PageId, Span};
+use drusite_model::{BlockKind, BlockStyle, HeadingLevel, Hue, Marks, PageId, Span};
 use serde_json::Value as J;
 
 use super::notion::{NotionReport, id_in};
@@ -54,6 +54,8 @@ pub struct FetchedBlock {
     pub indent: u8,
     /// Links to Notion pages are `notion:<id>` until they are resolved.
     pub spans: Vec<Span>,
+    /// Its colour in Notion (`red`, `red_background`).
+    pub style: BlockStyle,
 }
 
 #[derive(Debug, Clone)]
@@ -232,12 +234,23 @@ fn plain(rich: &J) -> String {
 fn spans(rich: &J) -> Vec<Span> {
     let mut out: Vec<Span> = Vec::new();
     for t in rich.as_array().into_iter().flatten() {
-        let text = t["plain_text"].as_str().unwrap_or_default().to_owned();
+        // An inline equation is its LaTeX, as a formula.
+        let math = t["type"] == "equation";
+        let text = if math {
+            t["equation"]["expression"]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .to_owned()
+        } else {
+            t["plain_text"].as_str().unwrap_or_default().to_owned()
+        };
         if text.is_empty() {
             continue;
         }
         let a = &t["annotations"];
         let mut marks = Marks {
+            math,
             bold: a["bold"].as_bool().unwrap_or(false),
             italic: a["italic"].as_bool().unwrap_or(false),
             underline: a["underline"].as_bool().unwrap_or(false),
@@ -327,11 +340,13 @@ impl Client {
             let t = b["type"].as_str().unwrap_or_default();
             let body = &b[t];
             let text = spans(&body["rich_text"]);
+            let style = notion_style(body["color"].as_str().unwrap_or_default());
             let mut push = |kind: FetchedKind, spans: Vec<Span>| {
                 out.push(FetchedBlock {
                     kind,
                     indent: depth,
                     spans,
+                    style,
                 });
             };
             let block = |k| FetchedKind::Block(k);
@@ -356,6 +371,7 @@ impl Client {
                 "quote" => push(block(BlockKind::Quote), text),
                 "callout" => push(
                     block(BlockKind::Callout {
+                        variant: None,
                         icon: body["icon"]["emoji"]
                             .as_str()
                             .unwrap_or_default()
@@ -366,17 +382,17 @@ impl Client {
                 ),
                 "code" => push(
                     block(BlockKind::Code {
+                        caption: plain(&body["caption"]).replace('\n', " ").trim().to_owned(),
                         language: body["language"].as_str().unwrap_or_default().to_owned(),
                         wrap: false,
                     }),
                     vec![Span::plain(plain(&body["rich_text"]))],
                 ),
                 "equation" => push(
-                    block(BlockKind::Code {
-                        language: "latex".into(),
-                        wrap: false,
-                    }),
-                    vec![Span::plain(body["expression"].as_str().unwrap_or_default())],
+                    block(BlockKind::Equation),
+                    vec![Span::plain(
+                        body["expression"].as_str().unwrap_or_default().trim(),
+                    )],
                 ),
                 "divider" => push(block(BlockKind::Divider), Vec::new()),
                 "child_database" => push(FetchedKind::ChildDatabase(id_of(&b)), Vec::new()),
@@ -466,6 +482,7 @@ impl Client {
                         .collect();
                     push(
                         block(BlockKind::Table {
+                            caption: String::new(),
                             header_row: body["has_column_header"].as_bool().unwrap_or(false),
                             header_column: body["has_row_header"].as_bool().unwrap_or(false),
                             fit_width: false,
@@ -474,7 +491,9 @@ impl Client {
                         drusite_model::table::spans(&cells),
                     );
                 }
-                "column_list" | "column" | "synced_block" | "template" => children_flat = true,
+                // A column holds its blocks, one deeper; the list of columns is only the row.
+                "column" => push(block(BlockKind::Column { width: 0 }), Vec::new()),
+                "column_list" | "synced_block" | "template" => children_flat = true,
                 "link_to_page"
                     if body["page_id"].is_string() || body["database_id"].is_string() =>
                 {
@@ -609,6 +628,16 @@ pub fn fetch(client: &Client, progress: &dyn Fn(u32, u32, &str)) -> Result<Fetch
     }
     progress(total, total, "Fetched");
     Ok(out)
+}
+
+/// A block's colour as Notion names it: `red` for its text, `red_background` for behind it.
+fn notion_style(color: &str) -> BlockStyle {
+    let mut style = BlockStyle::default();
+    match color.strip_suffix("_background") {
+        Some(hue) => style.background = Hue::from_name(hue),
+        None => style.color = Hue::from_name(color),
+    }
+    style
 }
 
 fn color(j: &J) -> Color {
@@ -1102,6 +1131,7 @@ impl Core {
                         })
                         .collect();
                     Wanted {
+                        style: Some(b.style),
                         id: None,
                         kind,
                         indent: b.indent,

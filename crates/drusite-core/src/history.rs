@@ -947,6 +947,7 @@ mod tests {
 
     fn block(id: BlockId, text: &str) -> Block {
         Block {
+            style: Default::default(),
             id,
             kind: BlockKind::Paragraph,
             indent: 0,

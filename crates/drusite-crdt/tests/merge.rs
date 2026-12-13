@@ -333,16 +333,19 @@ fn every_block_kind_survives_a_reload() {
         BlockKind::Todo { checked: false },
         BlockKind::Quote,
         BlockKind::Code {
+            caption: String::new(),
             language: "rust".into(),
             wrap: false,
         },
         BlockKind::Divider,
         BlockKind::Callout {
+            variant: None,
             icon: "💡".into(),
             image: None,
         },
         // A picture as the icon (from the workspace's icon library).
         BlockKind::Callout {
+            variant: None,
             icon: String::new(),
             image: Some(drusite_model::PageFile {
                 blob: "ab".repeat(32),

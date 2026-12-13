@@ -11,7 +11,8 @@ import { Decoration, DecorationSet, type EditorView, type NodeView } from "prose
 import { t } from "../lib/i18n/i18n";
 import { iconSvg } from "../lib/icons/icons";
 import { attachmentView } from "./attachments";
-import { drawCalloutIcon, pickCalloutIcon, withIcon } from "./callout-icon.svelte";
+import { CALLOUT_VARIANTS, drawCalloutIcon, pickCalloutIcon, withIcon } from "./callout-icon.svelte";
+import { equationView } from "./formula";
 import { canvasView } from "./canvas.svelte";
 import { databaseView } from "./database.svelte";
 import { pageBlockView } from "./pages";
@@ -20,7 +21,8 @@ import { queryView } from "./query";
 
 import { codeBlockView } from "./codeblock";
 import { attrsOf } from "./convert";
-import { blockDom, blockType, schema } from "./schema";
+import { blockDom, blockType, columnsType, schema } from "./schema";
+import { findBlock } from "./tree";
 
 import type { MeetingPart } from "./meeting-host";
 export type { MeetingPart };
@@ -80,17 +82,41 @@ export function shownTab(group: TabGroup, tabs: ReadonlyMap<string, MeetingPart>
 /** Numbers for numbered lists, hiding for folded toggles' children, and a meeting's tabs. */
 function decorate(doc: Node, folded: ReadonlySet<string>, tabs: ReadonlyMap<string, MeetingPart> = new Map()): DecorationSet {
   const decos: Decoration[] = [];
+  const groups = tabGroups(doc);
+  decorateRun(doc, doc, 0, decos, folded, tabs, groups);
+  // Each column numbers and folds its own blocks.
+  doc.forEach((row, rowPos) => {
+    if (row.type !== columnsType) return;
+    row.forEach((column, offset) => decorateRun(doc, column, rowPos + 1 + offset + 1, decos, folded, tabs, groups));
+  });
+  const only = doc.childCount === 1 ? doc.firstChild : null;
+  if (only && only.content.size === 0 && attrsOf(only).kind.type === "paragraph") {
+    decos.push(Decoration.node(0, only.nodeSize, { class: "empty-hint" }));
+  }
+  return DecorationSet.create(doc, decos);
+}
+
+/** `decorate` for the blocks of one holder (the page, or a column) starting at `start`. */
+function decorateRun(
+  doc: Node,
+  holder: Node,
+  start: number,
+  decos: Decoration[],
+  folded: ReadonlySet<string>,
+  tabs: ReadonlyMap<string, MeetingPart>,
+  groups: Map<number, TabGroup>,
+): void {
   // counters[indent] = the number of the last numbered block at that indent in the current run.
   const counters: number[] = [];
   let hideDeeperThan: number | null = null;
-  const groups = tabGroups(doc);
   // The blocks under a tab that isn't shown are hidden, like a folded toggle's.
   let tabHidesDeeperThan: number | null = null;
   // The blocks of the tab shown sit flush under the tab bar, one indent less.
   let tabBodyDeeperThan: number | null = null;
   // The empty line alone in a tab shown, which gets that tab's hint.
   let emptyTab: { at: number; size: number; part: MeetingPart } | null = null;
-  doc.forEach((node, pos) => {
+  holder.forEach((node, offset) => {
+    const pos = start + offset;
     const { id, kind, indent } = attrsOf(node);
     if (hideDeeperThan !== null && indent <= hideDeeperThan) hideDeeperThan = null;
     if (tabHidesDeeperThan !== null && indent <= tabHidesDeeperThan) tabHidesDeeperThan = null;
@@ -138,11 +164,6 @@ function decorate(doc: Node, folded: ReadonlySet<string>, tabs: ReadonlyMap<stri
     if (attrs) decos.push(Decoration.node(pos, pos + node.nodeSize, attrs));
     if (!hidden && kind.type === "toggle" && id !== null && folded.has(id)) hideDeeperThan = indent;
   });
-  const only = doc.childCount === 1 ? doc.firstChild : null;
-  if (only && only.content.size === 0 && attrsOf(only).kind.type === "paragraph") {
-    decos.push(Decoration.node(0, only.nodeSize, { class: "empty-hint" }));
-  }
-  return DecorationSet.create(doc, decos);
 }
 
 /** Whether a transaction only typed inside blocks, which can't change numbering or folding. */
@@ -271,13 +292,7 @@ export function toggleFold(view: EditorView, id: string): void {
 }
 
 /** Where block `id` starts, or null. */
-function blockPos(doc: Node, id: string): number | null {
-  let found: number | null = null;
-  doc.forEach((node, pos) => {
-    if (found === null && attrsOf(node).id === id) found = pos;
-  });
-  return found;
-}
+const blockPos = findBlock;
 
 /** The end of the blocks nested under the block at `pos` (those after it, indented deeper). */
 export function childrenEnd(doc: Node, pos: number): number {
@@ -304,7 +319,7 @@ function control(tag: string, className: string): HTMLElement {
 }
 
 /** Kinds whose view has more than text. */
-const CUSTOM: ReadonlySet<string> = new Set(["todo", "toggle", "callout", "divider", "query", "attachment", "database", "canvas", "meetingSection", "page"]);
+const CUSTOM: ReadonlySet<string> = new Set(["todo", "toggle", "callout", "divider", "query", "attachment", "database", "canvas", "meetingSection", "page", "equation", "column"]);
 
 const TAB_TITLES: Record<MeetingPart, string> = { get summary() { return t("Summary"); }, get notes() { return t("Notes"); }, get transcript() { return t("Transcript"); } };
 const TAB_ICONS: Record<MeetingPart, Parameters<typeof iconSvg>[0]> = {
@@ -421,6 +436,7 @@ export function blockView(
 ): NodeView {
   const kind = attrsOf(node).kind;
   if (kind.type === "code") return codeBlockView(node, view, getPos, decorations);
+  if (kind.type === "equation") return equationView(node, view, getPos);
   if (!CUSTOM.has(kind.type)) {
     // Plain blocks: just the schema's DOM, with attributes kept up to date.
     const spec = blockDom(node) as [string, Record<string, string>, ...unknown[]];
@@ -529,6 +545,14 @@ export function blockView(
     icon.setAttribute("aria-label", t("Change callout icon"));
     icon.setAttribute("aria-haspopup", "dialog");
     drawCalloutIcon(icon, kind);
+    // A kind of callout is titled with its kind's name, above its text.
+    const title = control("div", "callout-title");
+    const drawTitle = (k: Extract<typeof kind, { type: "callout" }>) => {
+      const v = k.variant ? CALLOUT_VARIANTS.find((c) => c.variant === k.variant) : undefined;
+      title.hidden = !v;
+      title.textContent = v?.label ?? "";
+    };
+    drawTitle(kind);
     icon.addEventListener("mousedown", (e) => e.preventDefault());
     icon.addEventListener("click", () => {
       const k = attrsOf(node).kind;
@@ -540,7 +564,7 @@ export function blockView(
         view.dispatch(view.state.tr.setNodeAttribute(pos, "kind", withIcon(now, picked)));
       });
     });
-    dom.append(icon, contentDOM);
+    dom.append(icon, title, contentDOM);
     return {
       dom,
       contentDOM,
@@ -549,12 +573,20 @@ export function blockView(
         if (k.type !== "callout") return false;
         node = next;
         drawCalloutIcon(icon, k);
+        drawTitle(k);
         setAttrs(next);
         return true;
       },
       stopEvent: (e) => icon.contains(e.target as globalThis.Node),
-      ignoreMutation: (m) => icon.contains(m.target as globalThis.Node),
+      ignoreMutation: (m) => icon.contains(m.target as globalThis.Node) || title.contains(m.target as globalThis.Node),
     };
+  }
+
+  // A column inside a column (only another app makes one): kept, as a thin rule.
+  if (kind.type === "column") {
+    dom.append(control("hr", "divider-rule"), contentDOM);
+    contentDOM.classList.add("divider-text");
+    return { dom, contentDOM, update: (next) => attrsOf(next).kind.type === "column" && (setAttrs(next), true) };
   }
 
   // Divider: a rule. Any text it holds (only possible through a concurrent edit) is kept but

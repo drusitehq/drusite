@@ -40,10 +40,30 @@ Water the [Garden](Projects/Garden.md "mention") at dusk.
 ```
 
 A table is a GFM pipe table, its first row the header, and a pipe table written in a file becomes
-a table. A table without a header row, with a header column, or fitted to the page's width has a comment
-before it saying so (`<!-- table no-header-row header-column fit-width -->`); a column's alignment
-(`:---:`) is dropped. A callout whose icon is a picture is written with its emoji (💡 if it has
+a table. A table without a header row, with a header column, fitted to the page's width or with a
+caption has a comment before it saying so
+(`<!-- table no-header-row header-column fit-width caption=Sales%20by%20month -->`); a column's
+alignment (`:---:`) is dropped. A code block's caption is in its fence's first line, after its
+language (` ```rust caption=main.rs `); in both, a space is `%20` (and `%`, `-`, `>` and a
+backtick are written the same way). A callout whose icon is a picture is written with its emoji (💡 if it has
 none).
+
+A callout of a [kind](pages.md#callouts) is a GitHub alert, `> [!NOTE]` (`> [!TIP|★]` with a
+symbol of its own), and a GitHub alert written in a file becomes one. Formulas are `$…$` in a line
+and `$$` on lines of their own around a formula block; a `$` in ordinary text is written `\$`.
+[Columns](pages.md#columns) are callouts of their own kind, one after another, each holding its
+column's blocks:
+
+```markdown
+> [!column]
+> The left column's text.
+
+> [!column|40]
+> The right one's, 40% of the row.
+```
+
+Colours and text direction aren't Markdown: a file doesn't have them, and editing it leaves the
+page's as they are.
 
 ## Databases
 

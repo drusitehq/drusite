@@ -32,7 +32,7 @@ const isPlain = (n: Node) => n.type === blockType && attrsOf(n).kind.type === "p
 /** The editor's `transformPasted`. */
 export function fitPaste(slice: Slice, state: EditorState): Slice {
   const { $from } = state.selection;
-  if ($from.depth !== 1) return slice;
+  if ($from.parent.type !== blockType) return slice;
   const host = $from.parent;
   const kind = attrsOf(host).kind;
   if (kind.type === "code") {

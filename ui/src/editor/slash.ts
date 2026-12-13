@@ -6,7 +6,7 @@
 // make. Also here: the hints on empty blocks ("Press / to insert blocks", "Heading 1", "List" …).
 
 import type { Node as PMNode } from "prosemirror-model";
-import { Plugin, PluginKey, type EditorState, TextSelection, type Transaction } from "prosemirror-state";
+import { NodeSelection, Plugin, PluginKey, type EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 
 import type { BlockKind } from "../core/types";
@@ -20,7 +20,10 @@ import { MAKE_DATABASE } from "./database.svelte";
 import { PICK_FOR_BLOCK } from "./mention";
 import { MAKE_SUBPAGE, TURN_INTO_PAGE } from "./pages";
 import { defaultQueryJson } from "./query";
-import { blockType } from "./schema";
+import { wrapInColumns } from "./columns";
+import { editEquation, insertInlineFormula } from "./formula";
+import { blockType, columnType } from "./schema";
+import { blockDepth, forEachBlock } from "./tree";
 import { emptyTable } from "./table";
 
 interface Item {
@@ -47,7 +50,10 @@ interface Item {
     | "fullDatabase"
     | "linkPage"
     | "linkedDatabase"
-    | "turnIntoPage";
+    | "turnIntoPage"
+    | "inlineFormula"
+    | "columns2"
+    | "columns3";
 }
 
 export const SLASH_ITEMS: Item[] = [
@@ -61,7 +67,16 @@ export const SLASH_ITEMS: Item[] = [
   { get label() { return t("Toggle"); }, en: "Toggle", icon: "list-collapse", keywords: "fold collapse disclosure", kind: { type: "toggle" } },
   { get label() { return t("Quote"); }, en: "Quote", icon: "text-quote", hint: ">", keywords: "blockquote citation", kind: { type: "quote" } },
   { get label() { return t("Callout"); }, en: "Callout", icon: "message-square-text", hint: "!", keywords: "note tip info aside", kind: { type: "callout", icon: "💡" } },
+  { get label() { return t("Note"); }, en: "Note", icon: "info", keywords: "callout alert info note", kind: { type: "callout", icon: "", variant: "note" } },
+  { get label() { return t("Tip"); }, en: "Tip", icon: "lightbulb", keywords: "callout alert hint tip", kind: { type: "callout", icon: "", variant: "tip" } },
+  { get label() { return t("Important"); }, en: "Important", icon: "circle-alert", keywords: "callout alert important", kind: { type: "callout", icon: "", variant: "important" } },
+  { get label() { return t("Warning"); }, en: "Warning", icon: "triangle-alert", keywords: "callout alert warning", kind: { type: "callout", icon: "", variant: "warning" } },
+  { get label() { return t("Caution"); }, en: "Caution", icon: "octagon-alert", keywords: "callout alert caution danger", kind: { type: "callout", icon: "", variant: "caution" } },
   { get label() { return t("Code"); }, en: "Code", icon: "code", hint: "```", keywords: "snippet pre monospace", kind: { type: "code", language: "" } },
+  { get label() { return t("Block equation"); }, en: "Block equation", icon: "sigma", hint: "$$", keywords: "math formula latex equation tex katex", kind: { type: "equation" } },
+  { get label() { return t("Inline formula"); }, en: "Inline formula", icon: "radical", hint: "$", keywords: "math formula latex equation inline tex katex", kind: "inlineFormula" },
+  { get label() { return t("2 columns"); }, en: "2 columns", icon: "columns-2", keywords: "columns side layout two", kind: "columns2" },
+  { get label() { return t("3 columns"); }, en: "3 columns", icon: "columns-3", keywords: "columns side layout three", kind: "columns3" },
   { get label() { return t("Divider"); }, en: "Divider", icon: "minus", hint: "---", keywords: "rule line hr separator", kind: "divider" },
   { get label() { return t("Table"); }, en: "Table", icon: "grid-3x3", keywords: "table grid cells rows columns simple", kind: "table" },
   { get label() { return t("Page"); }, en: "Page", icon: "file-text", keywords: "subpage sub-page new page child", kind: "subpage" },
@@ -104,9 +119,11 @@ function trigger(state: EditorState): { from: number; query: string } | null {
   const kind = attrsOf($from.parent).kind.type;
   if (kind === "code" || kind === "divider" || kind === "query" || kind === "attachment" || kind === "page") return null;
   const before = $from.parent.textBetween(Math.max(0, $from.parentOffset - 22), $from.parentOffset, undefined, "\ufffc");
-  const m = /\/([^\s/]{0,20})$/.exec(before);
+  // One space may follow a word that names something ("/2 col", "/heading 2"), as in Notion.
+  const two = /\/([^\s/]{1,20}) ([^\s/]{0,20})$/.exec(before);
+  const m = two && matches(two[1]!).length > 0 ? two : /\/([^\s/]{0,20})$/.exec(before);
   if (!m) return null;
-  const query = m[1]!;
+  const query = m === two ? `${two[1]} ${two[2]}` : m[1]!;
   const slash = $from.parentOffset - query.length - 1;
   // Only at the block's start, or after a space, so a URL's or a path's slashes don't open it.
   if (slash > 0 && !/\s/.test($from.parent.textBetween(slash - 1, slash, undefined, "\ufffc"))) return null;
@@ -119,12 +136,18 @@ const UNTYPED: ReadonlySet<BlockKind["type"]> = new Set(["meetingSection", "divi
 export function matches(query: string): Item[] {
   const q = query.toLowerCase();
   if (q === "") return SLASH_ITEMS;
-  return SLASH_ITEMS.filter(
-    // The shown name, and the English one too, so "/heading" works in any language.
-    (i) =>
-      [i.label, i.en].some((name) => name.toLowerCase().includes(q) || name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").startsWith(q)) ||
-      i.keywords.includes(q),
-  );
+  // A name that starts with what's typed comes first ("/note" is Note before Callout, whose
+  // keywords say note), then one that has it, then one whose keywords do.
+  const rank = (i: Item): number => {
+    const names = [i.label, i.en].map((n) => n.toLowerCase());
+    if (names.some((n) => n.startsWith(q) || n.replace(/[^\p{L}\p{N}]/gu, "").startsWith(q))) return 0;
+    if (names.some((n) => n.includes(q))) return 1;
+    return i.keywords.includes(q) ? 2 : 3;
+  };
+  return SLASH_ITEMS.map((i) => ({ i, r: rank(i) }))
+    .filter((x) => x.r < 3)
+    .sort((a, b) => a.r - b.r)
+    .map((x) => x.i);
 }
 
 /** Removes the `/query` and makes the block (or a new one below it) `item`. */
@@ -133,7 +156,7 @@ function apply(view: EditorView, from: number, item: Item) {
   const to = state.selection.from;
   const tr: Transaction = state.tr.delete(from, to);
   const $at = tr.doc.resolve(from);
-  let pos = $at.before(1);
+  let pos = $at.before(blockDepth($at));
   const block = tr.doc.nodeAt(pos)!;
   const indent = attrsOf(block).indent;
   if (item.kind === "turnIntoPage") {
@@ -147,6 +170,31 @@ function apply(view: EditorView, from: number, item: Item) {
     // A page or full-page database under this one, opened at once; an `@` mention of it goes
     // where "/page" was typed.
     view.dispatch(tr.setMeta(MAKE_SUBPAGE, item.kind === "subpage" ? "page" : "database").scrollIntoView());
+    view.focus();
+    return;
+  }
+  if (item.kind === "inlineFormula") {
+    view.dispatch(tr);
+    insertInlineFormula(view.state, view.dispatch, view);
+    return;
+  }
+  if (item.kind === "columns2" || item.kind === "columns3") {
+    const count = item.kind === "columns2" ? 2 : 3;
+    // Columns don't go inside columns: a row goes below the row this block's in.
+    const $pos = tr.doc.resolve(pos);
+    if ($pos.parent.type === columnType) {
+      pos = $pos.before($pos.depth - 1);
+      const row = tr.doc.nodeAt(pos)!;
+      pos += row.nodeSize;
+      tr.insert(pos, blockType.create({ id: null, kind: { type: "paragraph" }, indent: 0 }));
+    } else if (block.content.size > 0) {
+      pos += block.nodeSize;
+      tr.insert(pos, blockType.create({ id: null, kind: { type: "paragraph" }, indent }));
+    }
+    wrapInColumns(tr, pos, pos + tr.doc.nodeAt(pos)!.nodeSize, count);
+    if (!tr.doc.nodeAt(pos + tr.doc.nodeAt(pos)!.nodeSize)) tr.insert(tr.doc.content.size, blockType.create({ id: null, kind: { type: "paragraph" }, indent: 0 }));
+    tr.setSelection(TextSelection.create(tr.doc, pos + 3));
+    view.dispatch(tr.scrollIntoView());
     view.focus();
     return;
   }
@@ -199,6 +247,14 @@ function apply(view: EditorView, from: number, item: Item) {
     tr.setMeta(MAKE_DATABASE, item.kind === "tasks" ? "tasks" : "empty");
     paragraphAfter();
     tr.setSelection(TextSelection.create(tr.doc, pos + 1));
+  } else if (item.kind.type === "equation") {
+    tr.setNodeAttribute(pos, "kind", item.kind);
+    if (!tr.doc.nodeAt(pos + tr.doc.nodeAt(pos)!.nodeSize)) paragraphAfter();
+    tr.setSelection(NodeSelection.create(tr.doc, pos));
+    view.dispatch(tr.scrollIntoView());
+    const at = pos;
+    requestAnimationFrame(() => editEquation(view, at, true));
+    return;
   } else {
     tr.setNodeAttribute(pos, "kind", item.kind);
   }
@@ -516,12 +572,13 @@ export function emptyHints(state: EditorState): DecorationSet | null {
   const { $from, empty } = state.selection;
   // A page whose only block is an empty line has the longer hint (blocks.ts `empty-hint`) instead.
   const onlyLine = state.doc.childCount === 1 && attrsOf(state.doc.firstChild!).kind.type === "paragraph";
-  const current = empty && $from.depth >= 1 && !onlyLine ? $from.before(1) : -1;
+  const depth = blockDepth($from);
+  const current = empty && depth >= 1 && !onlyLine ? $from.before(depth) : -1;
   // Asked on every update, cursor moves included: the same document and block give the same set.
   const memo = hintMemo.get(state.doc);
   if (memo && memo.current === current) return memo.set;
   const decos: Decoration[] = [];
-  state.doc.forEach((block, pos) => {
+  forEachBlock(state.doc, (block, pos) => {
     if (block.content.size !== 0 || block.type.name !== "block") return;
     const kind = attrsOf(block).kind.type;
     if (UNTYPED.has(kind)) return;

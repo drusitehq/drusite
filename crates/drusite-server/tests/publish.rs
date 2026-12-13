@@ -319,6 +319,7 @@ async fn world(overrides: &[(&str, &str)]) -> Option<World> {
             (BlockKind::Todo { checked: true }, 0, "Book the train", None),
             (
                 BlockKind::Code {
+                    caption: String::new(),
                     language: "rust".into(),
                     wrap: false,
                 },

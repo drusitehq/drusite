@@ -47,7 +47,9 @@ fn with_sealed(kind: &BlockKind, sealed: Option<drusite_model::SealedFile>) -> B
         BlockKind::Callout {
             icon,
             image: Some(file),
+            variant,
         } => BlockKind::Callout {
+            variant: *variant,
             icon: icon.clone(),
             image: Some(drusite_model::PageFile {
                 sealed,

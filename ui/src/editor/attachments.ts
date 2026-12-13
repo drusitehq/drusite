@@ -14,6 +14,7 @@ import { locale, t } from "../lib/i18n/i18n";
 import { iconSvg } from "../lib/icons/icons";
 import { attrsOf } from "./convert";
 import { blockType } from "./schema";
+import { blockDepth } from "./tree";
 
 type Attachment = Extract<BlockKind, { type: "attachment" }>;
 
@@ -90,8 +91,9 @@ export async function insertFiles(view: EditorView, files: File[], pos?: number)
   }
   const state = view.state;
   const $at = state.doc.resolve(Math.min(pos ?? state.selection.from, state.doc.content.size));
-  const block = $at.depth >= 1 ? $at.node(1) : state.doc.firstChild!;
-  const after = $at.depth >= 1 ? $at.after(1) : state.doc.content.size;
+  const depth = blockDepth($at);
+  const block = depth >= 1 ? $at.node(depth) : state.doc.firstChild!;
+  const after = depth >= 1 ? $at.after(depth) : state.doc.content.size;
   const indent = attrsOf(block).indent;
   const empty = block.content.size === 0 && attrsOf(block).kind.type === "paragraph";
   let tr = state.tr;
@@ -99,7 +101,7 @@ export async function insertFiles(view: EditorView, files: File[], pos?: number)
   let at = after;
   let first = 0;
   if (empty) {
-    tr = tr.setNodeAttribute($at.before(1), "kind", kinds[0]!);
+    tr = tr.setNodeAttribute($at.before(depth), "kind", kinds[0]!);
     first = 1;
   }
   for (const kind of kinds.slice(first)) {

@@ -62,9 +62,4 @@ export function changedRegion(oldDoc: Node, newDoc: Node, steps: readonly Step[]
   return { start: before, oldEnd: oldCount - after, newEnd: newCount - after };
 }
 
-/** The top-level blocks from `from` to `to`. */
-export function blocksIn(doc: Node, from: number, to: number): Node[] {
-  const out: Node[] = [];
-  for (let i = from; i < to; i++) out.push(doc.child(i));
-  return out;
-}
+export { itemsIn as blocksIn } from "./tree";

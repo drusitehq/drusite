@@ -22,10 +22,12 @@ import { type IconName, iconSvg } from "../lib/icons/icons";
 import { clampX, visibleBottom, visibleTop } from "../lib/ui/floating";
 import { hideHint, hint, showHint } from "../lib/ui/hint";
 import { menuRows } from "../lib/ui/menu-rows";
+import { captionField } from "./caption";
 import { attrsOf } from "./convert";
 import { LANGUAGES, type Language, PLAIN, languageOf, quickGuess } from "./languages";
 import { copyText } from "./links";
 import { blockDom, blockType } from "./schema";
+import { blockDepth, forEachBlock } from "./tree";
 import { openTurnInto } from "./selection-toolbar";
 import { pipeTable, turnIntoTable } from "./table";
 
@@ -87,7 +89,7 @@ const key = new PluginKey<CodeState>("code-blocks");
 /** Whether the document has a code block, so the highlighter is worth loading. */
 function hasCode(doc: Node): boolean {
   let found = false;
-  doc.forEach((n) => {
+  forEachBlock(doc, (n) => {
     if (!found && attrsOf(n).kind.type === "code") found = true;
   });
   return found;
@@ -97,8 +99,9 @@ function decorate(state: EditorState, previous: DecorationSet | null, now: boole
   const decos: Decoration[] = [];
   let waiting = false;
   const head = state.selection.$head;
-  const current = head.depth >= 1 ? head.before(1) : -1;
-  state.doc.forEach((node, pos) => {
+  const depth = blockDepth(head);
+  const current = depth >= 1 ? head.before(depth) : -1;
+  forEachBlock(state.doc, (node, pos) => {
     const kind = attrsOf(node).kind;
     if (kind.type !== "code") return;
     const code = node.textContent;
@@ -145,8 +148,9 @@ export function codeBlocks(): Plugin<CodeState> {
       handleKeyDown(view, e) {
         if (!(e.key === "F10" && e.altKey)) return false;
         const { $head } = view.state.selection;
-        if ($head.depth < 1 || attrsOf($head.node(1)).kind.type !== "code") return false;
-        const dom = view.nodeDOM($head.before(1)) as HTMLElement | null;
+        const depth = blockDepth($head);
+        if (depth < 1 || attrsOf($head.node(depth)).kind.type !== "code") return false;
+        const dom = view.nodeDOM($head.before(depth)) as HTMLElement | null;
         const first = dom?.querySelector<HTMLButtonElement>(".code-toolbar button:not([hidden])");
         if (!first) return false;
         dom!.classList.add("code-focus");
@@ -286,7 +290,8 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
   });
   bar.append(toTable, lang, copy, wrap, more);
   const contentDOM = document.createElement("code");
-  dom.append(bar, contentDOM);
+  const caption = captionField(view, getPos);
+  dom.append(bar, contentDOM, caption.dom);
   arrowsMove(bar, "button", ["ArrowLeft", "ArrowRight"]);
   bar.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
@@ -328,6 +333,7 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
   };
   detected = detectedIn(decorations);
   render();
+  caption.update(kind.caption);
   /** Redraws the open language list, if any; gives the current language's row. */
   let draw = (): number => -1;
 
@@ -448,7 +454,7 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
           const current = state.doc.nodeAt(pos)!;
           const tr = state.tr;
           // The page keeps a line to type on.
-          if (state.doc.childCount === 1) tr.replaceWith(pos, pos + current.nodeSize, blockType.create({ id: null, kind: { type: "paragraph" }, indent: 0 }));
+          if (state.doc.childCount === 1 && state.doc.firstChild === current) tr.replaceWith(pos, pos + current.nodeSize, blockType.create({ id: null, kind: { type: "paragraph" }, indent: 0 }));
           else tr.delete(pos, pos + current.nodeSize);
           tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(pos, tr.doc.content.size - 1))));
           view.dispatch(tr.scrollIntoView());
@@ -473,10 +479,11 @@ export function codeBlockView(node: Node, view: EditorView, getPos: () => number
       detected = detectedIn(decos);
       setAttrs(next);
       render();
+      caption.update(k.caption);
       return true;
     },
-    stopEvent: (e) => bar.contains(e.target as globalThis.Node),
+    stopEvent: (e) => bar.contains(e.target as globalThis.Node) || caption.dom.contains(e.target as globalThis.Node),
     // The toolbar, and the block's own classes (code-focus), aren't the text: no edit to read back.
-    ignoreMutation: (m) => (m.type === "attributes" && m.target === dom) || bar.contains(m.target as globalThis.Node) || m.target === bar,
+    ignoreMutation: (m) => (m.type === "attributes" && m.target === dom) || bar.contains(m.target as globalThis.Node) || m.target === bar || caption.dom.contains(m.target as globalThis.Node),
   };
 }

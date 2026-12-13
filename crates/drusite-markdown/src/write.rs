@@ -151,6 +151,20 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
             Some("> "),
         ),
         BlockKind::Quote => (vec![with_id("> ")], Some("> ")),
+        // A callout of a kind: GitHub's alert, in capitals (`[!TIP]`), and the symbol chosen.
+        BlockKind::Callout {
+            icon,
+            variant: Some(v),
+            ..
+        } => {
+            let name = v.name().to_ascii_uppercase();
+            let marker = if icon.is_empty() {
+                format!("> [!{name}] ")
+            } else {
+                format!("> [!{name}|{}] ", icon.replace([']', '\n'], ""))
+            };
+            (vec![with_id(&marker)], Some("> "))
+        }
         BlockKind::Callout { icon, .. } => {
             let marker = match CALLOUTS.iter().find(|(_, i)| i == icon) {
                 Some((kind, _)) => format!("> [!{kind}] "),
@@ -159,9 +173,16 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
             };
             (vec![with_id(&marker)], Some("> "))
         }
-        BlockKind::Code { language, .. } => {
+        BlockKind::Code {
+            language, caption, ..
+        } => {
             let code: String = b.spans.iter().map(|s| s.text.as_str()).collect();
-            (id_line(fenced(language, &code)), None)
+            let info = if caption.is_empty() {
+                language.clone()
+            } else {
+                format!("{language} caption={}", crate::caption_word(caption))
+            };
+            (id_line(fenced(&info, &code)), None)
         }
         BlockKind::Query { query } => (id_line(fenced(QUERY_LANG, query)), None),
         BlockKind::Database { database, view } => {
@@ -187,6 +208,33 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
         BlockKind::CanvasText { .. } if text.is_empty() => (vec![format!("<!-- ^{id} -->")], None),
         BlockKind::CanvasText { .. } => (vec![with_id("")], None),
         BlockKind::Divider => (id_line(vec!["---".to_owned()]), None),
+        // A formula: `$$`, its LaTeX, `$$`.
+        BlockKind::Equation => {
+            let latex: String = b.spans.iter().map(|s| s.text.as_str()).collect();
+            let mut v = vec!["$$".to_owned()];
+            v.extend(
+                latex
+                    .split('\n')
+                    .filter(|l| !l.trim().is_empty())
+                    .map(str::to_owned),
+            );
+            v.push("$$".to_owned());
+            (id_line(v), None)
+        }
+        // A column: a callout of its own kind holding the column's blocks (`|40` its width).
+        BlockKind::Column { width } => {
+            let marker = if *width == 0 {
+                "> [!column]".to_owned()
+            } else {
+                format!("> [!column|{width}]")
+            };
+            let line = if ids {
+                format!("{marker} ^{id}")
+            } else {
+                marker
+            };
+            (vec![line], Some("> "))
+        }
         // A table: a GFM pipe table, the first row its header. GFM tables always have one, so a
         // table without a header row, or with a header column, says so in a comment before it.
         BlockKind::Table {
@@ -194,9 +242,16 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
             header_column,
             fit_width,
             widths,
+            caption,
         } => {
             let mut v = Vec::new();
-            if ids && (!*header_row || *header_column || *fit_width || !widths.is_empty()) {
+            if ids
+                && (!*header_row
+                    || *header_column
+                    || *fit_width
+                    || !widths.is_empty()
+                    || !caption.is_empty())
+            {
                 let mut flags = String::from("<!-- table");
                 if !*header_row {
                     flags.push_str(" no-header-row");
@@ -211,6 +266,10 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
                     let list: Vec<String> = widths.iter().map(u16::to_string).collect();
                     flags.push_str(" widths=");
                     flags.push_str(&list.join(","));
+                }
+                if !caption.is_empty() {
+                    flags.push_str(" caption=");
+                    flags.push_str(&crate::caption_word(caption));
                 }
                 flags.push_str(" -->");
                 v.push(flags);
@@ -431,6 +490,11 @@ fn inline_md(spans: &[Span], r: &dyn Resolver, d: &Delims) -> String {
             let first = out.is_empty() && inner.is_empty() && link.is_none();
             if s.marks.code {
                 inner.push_str(&wrap(code_span(&s.text), &s.marks, d));
+                continue;
+            }
+            if s.marks.math {
+                let latex = s.text.replace(['\n', '$'], " ");
+                inner.push_str(&wrap(format!("${}$", latex.trim()), &s.marks, d));
                 continue;
             }
             let lead: String = s.text.chars().take_while(|c| c.is_whitespace()).collect();

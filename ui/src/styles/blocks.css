@@ -1,0 +1,757 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* Blocks as blocks: the handle beside each, the block menu, blocks selected and dragged, columns,
+   formulas, kinds of callout, and blocks' colours (editor/handle.ts, columns.ts, formula.ts). */
+
+/* ---- The handle ---- */
+
+.block-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  will-change: transform;
+}
+
+.block-handle[hidden] {
+  display: none;
+}
+
+.block-handle button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.block-handle .block-handle-grip {
+  width: 18px;
+  cursor: grab;
+  touch-action: none;
+}
+
+@media (hover: hover) {
+  .block-handle button:hover {
+    background: var(--bg-hover);
+    color: var(--text-2);
+  }
+}
+
+.block-handle.menu-open .block-handle-grip,
+.block-handle.dragging .block-handle-grip {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.block-handle.dragging .block-handle-grip {
+  cursor: grabbing;
+}
+
+/* On a touch screen: only the grip, larger, beside the block being typed in. */
+.block-handle.touch .block-handle-add {
+  display: none;
+}
+
+.block-handle.touch .block-handle-grip {
+  width: 16px;
+  height: 28px;
+  background: var(--bg-subtle);
+  color: var(--text-2);
+}
+
+/* ---- The block menu ---- */
+
+.popover.block-menu {
+  padding-top: 0;
+}
+
+.popover.block-menu:not(.pick-sheet) {
+  width: 270px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+}
+
+/* On a phone, a sheet with room for most of its actions. */
+.popover.block-menu.pick-sheet {
+  max-height: min(80vh, calc(100dvh - var(--keyboard-cover, 0px) - var(--inset-top) - var(--space-6)));
+}
+
+.block-menu .block-menu-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 calc(-1 * var(--space-1)) var(--space-1);
+  background: var(--bg-elevated);
+}
+
+.block-menu .menu-label {
+  padding-top: var(--space-1);
+}
+
+.block-menu .menu-item kbd {
+  margin-left: var(--space-2);
+  white-space: nowrap;
+}
+
+.block-menu .menu-item:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.block-menu .menu-item:disabled .icon {
+  color: var(--text-3);
+}
+
+.block-menu .menu-item.open {
+  background: var(--bg-hover);
+}
+
+.block-menu .menu-item > .icon:last-child {
+  color: var(--text-3);
+}
+
+.popover.block-submenu {
+  width: 240px;
+  padding-top: var(--space-1);
+}
+
+/* A colour's sample: an "A" in the colour, or on it. */
+.block-menu-swatch {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-xs);
+  box-shadow: inset 0 0 0 1px var(--divider);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+}
+
+.block-menu-none {
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-3);
+}
+
+.block-menu-back .menu-item-label {
+  font-weight: var(--weight-medium);
+}
+
+/* ---- Blocks selected, dragged, dropped ---- */
+
+/* A tint over the block, so a coloured block shows it's selected too. */
+.editor .block-selected,
+.editor .columns.block-selected {
+  background-image: linear-gradient(var(--block-select), var(--block-select));
+}
+
+.editor {
+  --block-select: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.editor.has-block-selection {
+  caret-color: transparent;
+}
+
+.editor.has-block-selection ::selection {
+  background: transparent;
+}
+
+.editor .block.block-selected.block-callout,
+.editor .block.block-selected.block-code {
+  box-shadow: 0 0 0 2px var(--accent-soft-2);
+}
+
+/* "Select several": each block a circle to tick. */
+.editor.picking-blocks > .block,
+.editor.picking-blocks .column-content > .block {
+  cursor: pointer;
+}
+
+.block-pick-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  /* Under the menu it opens. */
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lg);
+  transform: translateX(-50%);
+}
+
+.block-pick-bar[hidden] {
+  display: none;
+}
+
+/* Over a phone's tab bar, as the toasts are. */
+@media (max-width: 700px) {
+  .block-pick-bar {
+    bottom: calc(var(--tabbar) + var(--inset-bottom) + var(--space-3));
+  }
+}
+
+.block-pick-count {
+  margin-right: var(--space-2);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.block-select-band {
+  position: fixed;
+  z-index: var(--z-popover);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  pointer-events: none;
+}
+
+.block-select-band[hidden] {
+  display: none;
+}
+
+.block-drop-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  height: 3px;
+  margin-top: -1px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.block-drop-line.vertical {
+  width: 3px;
+  margin-top: 0;
+}
+
+.block-drop-line[hidden] {
+  display: none;
+}
+
+.block-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-popover);
+  width: min(420px, 60vw);
+  max-height: 160px;
+  overflow: hidden;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-page);
+  opacity: 0.85;
+  pointer-events: none;
+  white-space: pre-wrap;
+}
+
+.block-drag-ghost > * {
+  margin: 0 !important;
+}
+
+.editor.dragging-blocks .being-dragged {
+  opacity: 0.4;
+}
+
+/* ---- Columns ---- */
+
+.editor .columns {
+  display: flex;
+  gap: var(--space-6);
+  margin: var(--space-1) 0;
+  margin-left: calc(var(--indent, 0px));
+}
+
+.editor .columns[data-indent="1"] { --indent: 26px; }
+.editor .columns[data-indent="2"] { --indent: 52px; }
+.editor .columns[data-indent="3"] { --indent: 78px; }
+.editor .columns[data-indent="4"] { --indent: 104px; }
+
+.editor .column {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.editor .column-content > h1:first-child,
+.editor .column-content > h2:first-child,
+.editor .column-content > h3:first-child {
+  margin-top: 0;
+}
+
+/* The gap before a column: dragged, it trades width with the column before. */
+.editor .column-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--space-6));
+  width: var(--space-6);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.editor .column-resize::after {
+  content: "";
+  position: absolute;
+  top: var(--space-1);
+  bottom: var(--space-1);
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background var(--dur) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .editor[contenteditable="true"] .column-resize:hover::after {
+    background: var(--divider);
+  }
+}
+
+.editor .columns.resizing .column-resize::after {
+  background: var(--accent);
+}
+
+.editor .column-resize[hidden],
+.editor[contenteditable="false"] .column-resize {
+  display: none;
+}
+
+.editor .column-empty {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: 1.6em;
+  padding: 3px var(--space-0);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  cursor: text;
+}
+
+.editor .column-empty[hidden] {
+  display: none;
+}
+
+@media (hover: hover) {
+  .editor .column-empty:hover {
+    background: var(--bg-hover);
+  }
+}
+
+/* Narrow: one under another, each column's blocks together, once a column would have less than
+   about 190 px. By the page's own width: a phone's, a tablet's beside the sidebar, a narrow window. */
+.editor {
+  container: page / inline-size;
+}
+
+@container page (max-width: 420px) {
+  .editor .columns {
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .editor .columns > .column {
+    flex-grow: 1 !important;
+  }
+
+  .editor .columns > .column + .column {
+    padding-top: var(--space-2);
+    border-top: 1px dashed var(--divider);
+  }
+
+  .editor .columns .column-resize {
+    display: none;
+  }
+}
+
+@container page (max-width: 620px) {
+  .editor .columns:is([data-count="3"], [data-count="4"], [data-count="5"]) {
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .editor .columns:is([data-count="3"], [data-count="4"], [data-count="5"]) > .column {
+    flex-grow: 1 !important;
+  }
+
+  .editor .columns:is([data-count="3"], [data-count="4"], [data-count="5"]) > .column + .column {
+    padding-top: var(--space-2);
+    border-top: 1px dashed var(--divider);
+  }
+
+  .editor .columns:is([data-count="3"], [data-count="4"], [data-count="5"]) .column-resize {
+    display: none;
+  }
+}
+
+@container page (max-width: 820px) {
+  .editor .columns:is([data-count="4"], [data-count="5"]) {
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .editor .columns:is([data-count="4"], [data-count="5"]) > .column {
+    flex-grow: 1 !important;
+  }
+
+  .editor .columns:is([data-count="4"], [data-count="5"]) > .column + .column {
+    padding-top: var(--space-2);
+    border-top: 1px dashed var(--divider);
+  }
+
+  .editor .columns:is([data-count="4"], [data-count="5"]) .column-resize {
+    display: none;
+  }
+}
+
+@container page (max-width: 1020px) {
+  .editor .columns[data-count="5"] {
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .editor .columns[data-count="5"] > .column {
+    flex-grow: 1 !important;
+  }
+
+  .editor .columns[data-count="5"] > .column + .column {
+    padding-top: var(--space-2);
+    border-top: 1px dashed var(--divider);
+  }
+
+  .editor .columns[data-count="5"] .column-resize {
+    display: none;
+  }
+}
+
+/* ---- Formulas ---- */
+
+.editor .formula {
+  display: inline-block;
+  padding: 0 2px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  line-height: 1;
+  vertical-align: baseline;
+}
+
+@media (hover: hover) {
+  .editor[contenteditable="true"] .formula:hover {
+    background: var(--bg-hover);
+  }
+}
+
+.editor .formula.selected,
+.editor .ProseMirror-selectednode.formula {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.editor .formula .katex {
+  font-size: 1.08em;
+}
+
+.math-pending,
+.math-error {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.math-error {
+  color: var(--danger);
+  text-decoration: underline wavy color-mix(in srgb, var(--danger) 50%, transparent);
+}
+
+.editor .block-equation {
+  margin: var(--space-1) 0;
+}
+
+.editor .equation-shown {
+  display: flex;
+  justify-content: center;
+  min-height: 2.4em;
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.editor .equation-shown .katex-display {
+  margin: 0;
+}
+
+@media (hover: hover) {
+  .editor[contenteditable="true"] .equation-shown:hover {
+    background: var(--bg-hover);
+  }
+}
+
+.editor .block-equation.ProseMirror-selectednode .equation-shown,
+.editor .block-equation.block-selected .equation-shown {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.editor .block-equation.ProseMirror-selectednode {
+  outline: none;
+}
+
+/* Selected whole, a formula is tinted, not covered by the selection of its (hidden) LaTeX. */
+.editor .block-equation::selection,
+.editor .block-equation *::selection,
+.editor .formula::selection,
+.editor .formula *::selection {
+  background: transparent;
+}
+
+.editor .equation-shown.equation-empty {
+  justify-content: flex-start;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 0;
+  background: var(--bg-subtle);
+  color: var(--text-3);
+}
+
+.editor[contenteditable="false"] .equation-shown {
+  cursor: default;
+}
+
+/* The editor (lib/page/FormulaEditor.svelte). */
+.formula-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-2);
+}
+
+.formula-title {
+  font-weight: var(--weight-semibold);
+}
+
+.formula-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.formula-part {
+  min-width: 34px;
+  height: 30px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-family: "KaTeX_Main", var(--font);
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .formula-part:hover {
+    background: var(--bg-hover);
+  }
+}
+
+.formula-field {
+  width: 100%;
+  min-height: 3.2em;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  resize: vertical;
+}
+
+.formula-field:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.formula-preview {
+  display: flex;
+  justify-content: center;
+  min-height: 3em;
+  max-height: 160px;
+  padding: var(--space-2);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.formula-preview .katex-display {
+  margin: 0;
+}
+
+.formula-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.formula-actions .btn.primary kbd {
+  margin-left: var(--space-1);
+  color: inherit;
+  opacity: 0.75;
+}
+
+/* ---- Kinds of callout ---- */
+
+/* A callout of a kind: its symbol, then its title over its text. */
+.editor .block-callout[class*="callout-"] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-2);
+}
+
+.editor .block-callout[class*="callout-"] > .callout-icon {
+  grid-row: 1 / span 2;
+}
+
+.editor .block-callout[class*="callout-"] > .callout-title,
+.editor .block-callout[class*="callout-"] > .block-text {
+  grid-column: 2;
+}
+
+.editor .callout-title {
+  margin-bottom: 1px;
+  font-weight: var(--weight-semibold);
+  line-height: 1.6;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.editor .callout-title[hidden] {
+  display: none;
+}
+
+.editor .block-callout.callout-note { --callout-ink: var(--ink-blue); --callout-bg: var(--tag-blue); }
+.editor .block-callout.callout-tip { --callout-ink: var(--ink-green); --callout-bg: var(--tag-green); }
+.editor .block-callout.callout-important { --callout-ink: var(--ink-purple); --callout-bg: var(--tag-purple); }
+.editor .block-callout.callout-warning { --callout-ink: var(--ink-yellow); --callout-bg: var(--tag-yellow); }
+.editor .block-callout.callout-caution { --callout-ink: var(--ink-red); --callout-bg: var(--tag-red); }
+
+.editor .block-callout[class*="callout-"] {
+  background: color-mix(in srgb, var(--callout-bg) 70%, var(--bg));
+  box-shadow: inset 3px 0 0 var(--callout-ink);
+}
+
+.editor .block-callout[class*="callout-"] .callout-title,
+.editor .block-callout[class*="callout-"] .callout-icon {
+  color: var(--callout-ink);
+}
+
+/* ---- Colours ---- */
+
+.editor [data-color="gray"] { color: var(--ink-gray); }
+.editor [data-color="brown"] { color: var(--ink-brown); }
+.editor [data-color="orange"] { color: var(--ink-orange); }
+.editor [data-color="yellow"] { color: var(--ink-yellow); }
+.editor [data-color="green"] { color: var(--ink-green); }
+.editor [data-color="blue"] { color: var(--ink-blue); }
+.editor [data-color="purple"] { color: var(--ink-purple); }
+.editor [data-color="pink"] { color: var(--ink-pink); }
+.editor [data-color="red"] { color: var(--ink-red); }
+
+.editor [data-background="gray"] { --block-bg: var(--tag-gray); }
+.editor [data-background="brown"] { --block-bg: var(--tag-brown); }
+.editor [data-background="orange"] { --block-bg: var(--tag-orange); }
+.editor [data-background="yellow"] { --block-bg: var(--tag-yellow); }
+.editor [data-background="green"] { --block-bg: var(--tag-green); }
+.editor [data-background="blue"] { --block-bg: var(--tag-blue); }
+.editor [data-background="purple"] { --block-bg: var(--tag-purple); }
+.editor [data-background="pink"] { --block-bg: var(--tag-pink); }
+.editor [data-background="red"] { --block-bg: var(--tag-red); }
+
+.editor .block[data-background],
+.editor .block-table[data-background] td {
+  background: var(--block-bg);
+}
+
+/* A callout coloured: its box takes the colour, whatever kind it is. */
+.editor .block-callout[data-background] {
+  --callout-bg: var(--block-bg);
+  background: var(--block-bg);
+}
+
+.editor .block-callout[data-color] {
+  --callout-ink: currentColor;
+}
+
+/* A list's marker in the text's colour. */
+.editor .block[data-color]::after,
+.editor .block[data-color] .todo-box {
+  accent-color: currentColor;
+}
+
+/* ---- A code block's or a table's caption ---- */
+
+/* A quiet line under the block, in the interface's font (not the code's); none until it has one
+   or one is being added. */
+.block-caption {
+  display: none;
+  margin-top: var(--space-1);
+  white-space: normal;
+  font-family: var(--font);
+}
+
+.block-caption.has-caption,
+.block-caption.adding,
+.block-caption:focus-within {
+  display: block;
+}
+
+.block-caption-input {
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  outline: none;
+}
+
+.block-caption-input::placeholder {
+  color: var(--text-3);
+}
+
+/* In a code block, under the code, inside its box. */
+.block-code > .block-caption {
+  margin-top: var(--space-2);
+}
+
+/* Under a table, past the room its "add a row" bar keeps below it. */
+.block-table > .block-caption {
+  margin-top: 0;
+}

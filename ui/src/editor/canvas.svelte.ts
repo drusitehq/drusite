@@ -9,6 +9,7 @@ import { mount, unmount } from "svelte";
 
 import type { PageId, PageInfo, ShapeId } from "../core/types";
 import { attrsOf } from "./convert";
+import { blockAround } from "./tree";
 import { canvasBlocked } from "../lib/updates-check";
 import { queryHost } from "./query";
 import { blockDom } from "./schema";
@@ -99,7 +100,8 @@ export async function makeCanvas(view: EditorView, page: PageId): Promise<void> 
   if (blocked) throw new Error(blocked);
   const canvas = await host.client.createCanvas(page, "Canvas", true);
   const { state } = view;
-  const at = state.selection.$from.before(1);
+  const at = blockAround(state.selection.$from)?.pos;
+  if (at === undefined) return;
   if (!state.doc.nodeAt(at)) return;
   view.dispatch(state.tr.setNodeAttribute(at, "kind", { type: "canvas", canvas: canvas.id, frame: null, height: 360 }));
 }

@@ -13,6 +13,7 @@ use drusite_model::table::{self, CELL, ROW};
 use drusite_model::{Block, BlockId, BlockKind, Marks, Span};
 
 const TABLE: BlockKind = BlockKind::Table {
+    caption: String::new(),
     header_row: true,
     header_column: false,
     fit_width: false,
@@ -51,6 +52,7 @@ fn a_table_keeps_its_kind_and_cells() {
 fn a_tables_resized_column_widths_are_kept() {
     let (mut page, id) = page_with_table();
     let sized = BlockKind::Table {
+        caption: String::new(),
         header_row: true,
         header_column: false,
         fit_width: false,
@@ -104,6 +106,7 @@ fn a_row_added_on_one_device_and_a_column_on_another_make_a_whole_table() {
 #[test]
 fn a_template_copies_a_table_with_its_formatting() {
     let block = Block {
+        style: Default::default(),
         id: BlockId::new(),
         kind: TABLE,
         indent: 0,
