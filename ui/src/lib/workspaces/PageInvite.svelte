@@ -289,7 +289,7 @@
       {/if}
     {/each}
     {#if access.canShare && access.tree !== null && addable.length > 0}
-      <form class="share-invite" onsubmit={shareWithGroup}>
+      <form class="share-invite share-group-pick" onsubmit={shareWithGroup}>
         <Select
           value={groupChoice}
           options={[{ value: "", label: t("Share with a group…") }, ...addable.map((o) => ({ value: offerKey(o), label: o.providerName ? `${o.name} · ${o.providerName}` : o.name }))]}
