@@ -284,7 +284,8 @@
  },
  "Actions": {
   "files": [
-   "editor/handle.ts"
+   "editor/handle.ts",
+   "lib/database/Database.svelte"
   ]
  },
  "Active": {
@@ -716,6 +717,12 @@
   "files": [
    "lib/database/util.ts"
   ]
+ },
+ "Arrange {n} records in the view “{view}”.": {
+  "files": [
+   "lib/database/MoveRecord.svelte"
+  ],
+  "one": "Arrange {n} records in the view “{view}”."
  },
  "Arrange “{record}” in the view “{view}”.": {
   "files": [
@@ -2201,6 +2208,7 @@
    "editor/query.ts",
    "lib/TokenReveal.svelte",
    "lib/database/CellEditor.svelte",
+   "lib/database/Database.svelte",
    "lib/database/PeopleList.svelte",
    "lib/database/util.ts",
    "lib/home/Home.svelte",
@@ -4475,6 +4483,12 @@
   ],
   "one": "Moved {n} item"
  },
+ "Moved {n} pages to the trash": {
+  "files": [
+   "App.svelte"
+  ],
+  "one": "Moved {n} pages to the trash"
+ },
  "Moved “{title}” to the trash": {
   "files": [
    "App.svelte"
@@ -6709,7 +6723,13 @@
   "files": [
    "lib/Search.svelte",
    "lib/canvas/Board.svelte",
+   "lib/database/Database.svelte",
    "lib/database/util.ts"
+  ]
+ },
+ "Select all": {
+  "files": [
+   "lib/database/Database.svelte"
   ]
  },
  "Select an option or create one": {
@@ -6720,6 +6740,16 @@
  "Select several": {
   "files": [
    "editor/handle.ts"
+  ]
+ },
+ "Select “{title}”": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "Selected rows": {
+  "files": [
+   "lib/database/Database.svelte"
   ]
  },
  "Selected version": {
@@ -10238,7 +10268,8 @@
  "{n} selected": {
   "files": [
    "editor/handle.ts",
-   "lib/canvas/Board.svelte"
+   "lib/canvas/Board.svelte",
+   "lib/database/Database.svelte"
   ],
   "one": "{n} selected"
  },

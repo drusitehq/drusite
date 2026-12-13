@@ -251,7 +251,8 @@
     else if (askMode === "full") askMode = "overlay";
   }
   /** The page just moved to the trash, for the Undo toast. */
-  let trashed = $state<{ id: PageId; title: string } | null>(null);
+  /** What was just moved to the trash, for its Undo: a page, or the rows picked together. */
+  let trashed = $state<{ ids: PageId[]; title: string } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   /** The block a search hit points at, for the editor to show; bumped so the same one can repeat. */
   let reveal = $state<{ block: BlockId; seq: number } | null>(null);
@@ -781,12 +782,14 @@
     if (!pages.some((p) => p.id === page.id)) pages = [...pages, page];
   }
 
-  async function deletePage(id: PageId) {
+  async function deletePage(which: PageId | PageId[]) {
+    const ids = Array.isArray(which) ? which : [which];
+    if (!ids.length) return;
     try {
-      const page = pages.find((p) => p.id === id);
+      const page = pages.find((p) => p.id === ids[0]);
       const parent = page?.parent ?? null;
-      await client.deletePage(id);
-      trashed = { id, title: page?.title || t("Untitled") };
+      for (const id of ids) await client.deletePage(id);
+      trashed = { ids, title: page?.title || t("Untitled") };
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => (trashed = null), 6000);
       // The pages inside go to the trash with it, and may include the open one.
@@ -802,11 +805,11 @@
 
   async function undoDelete() {
     if (!trashed) return;
-    const { id } = trashed;
+    const { ids } = trashed;
     trashed = null;
     try {
-      await client.restorePage(id);
-      select(id);
+      for (const id of ids) await client.restorePage(id);
+      if (ids.length === 1) select(ids[0] ?? null);
     } catch (e) {
       show(e);
     }
@@ -1555,7 +1558,11 @@
 {#if trashed}
   <div class="toast" role="status">
     <Icon name="trash-2" />
-    <span class="toast-text">{t("Moved “{title}” to the trash", { title: trashed.title })}</span>
+    <span class="toast-text"
+      >{trashed.ids.length === 1
+        ? t("Moved “{title}” to the trash", { title: trashed.title })
+        : plural(trashed.ids.length, "Moved {n} pages to the trash", "Moved {n} pages to the trash")}</span
+    >
     <button class="toast-action" onclick={undoDelete}>{t("Undo")}</button>
   </div>
 {/if}

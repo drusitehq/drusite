@@ -18,15 +18,28 @@ grouping and visible properties.
 
 ### A row's menu
 
-Hover a row and click its handle (**⋮⋮**, beside its title), or right-click the row or a card, for
-its menu, as in Notion: a search field over **Open**, **Edit icon**, **Edit property** (one of the
-row's properties, to change in place), **Copy link**, **Duplicate**, **Move…** and **Delete**.
+Hover a row and click its handle (**⋮⋮**, in the margin to its left), or right-click the row or a
+card, for its menu, as in Notion: a search field over **Open**, **Edit icon**, **Edit property** (one
+of the row's properties, to change in place), **Copy link**, **Duplicate**, **Move…**, **Select**
+(in a table) and **Delete**.
 
 Dragging the handle moves the row, in a view without a sort. In a long database **Move…** is
 quicker, as in Flowplan: **To the top**, **Up**, **Down** and **To the end** move it at once, and
 **Position** (before or after) and **Reference record** (any row the view shows, searchable when
 there are many) with **Move here** put it beside that row. The order is the database's own, which
 every view without a sort shows; rows a view hides keep their places.
+
+### Several rows at once
+
+In a table, each row has a checkbox beside its handle. Tick rows to work on them together, as in
+Notion: Shift-click ticks every row from the last one ticked, and the checkbox above the rows ticks
+them all. A bar at the bottom says how many are ticked; its **Actions** has **Edit property** (a
+value set on all of them, the first row's shown to start from), **Duplicate**, **Move…** (they go
+together, in their order) and **Delete** (one **Undo** brings them all back). **Done** or Escape
+lets them go.
+
+On a phone the checkboxes appear once you choose **Select** in a row's menu (press and hold the
+row); then a tap on a row ticks it rather than opening it.
 
 ## Properties
 

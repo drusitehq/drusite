@@ -2097,5 +2097,14 @@
  "{key}-click to add one above": "{key}-点击在上方添加",
  "{n} blocks": {
   "other": "{n} 个块"
+ },
+ "Select all": "全选",
+ "Select “{title}”": "选择“{title}”",
+ "Selected rows": "已选择的行",
+ "Arrange {n} records in the view “{view}”.": {
+  "other": "在视图“{view}”中排列 {n} 条记录。"
+ },
+ "Moved {n} pages to the trash": {
+  "other": "已将 {n} 个页面移至回收站"
  }
 }

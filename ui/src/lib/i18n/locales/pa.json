@@ -2164,5 +2164,16 @@
  "{n} blocks": {
   "one": "{n} ਬਲਾਕ",
   "other": "{n} ਬਲਾਕ"
+ },
+ "Select all": "ਸਭ ਚੁਣੋ",
+ "Select “{title}”": "“{title}” ਚੁਣੋ",
+ "Selected rows": "ਚੁਣੀਆਂ ਕਤਾਰਾਂ",
+ "Arrange {n} records in the view “{view}”.": {
+  "one": "{n} ਰਿਕਾਰਡ ਨੂੰ ਵਿਊ “{view}” ਵਿੱਚ ਤਰਤੀਬ ਦਿਓ।",
+  "other": "{n} ਰਿਕਾਰਡਾਂ ਨੂੰ ਵਿਊ “{view}” ਵਿੱਚ ਤਰਤੀਬ ਦਿਓ।"
+ },
+ "Moved {n} pages to the trash": {
+  "one": "{n} ਪੇਜ ਟ੍ਰੈਸ਼ ਵਿੱਚ ਲਿਜਾਇਆ",
+  "other": "{n} ਪੇਜ ਟ੍ਰੈਸ਼ ਵਿੱਚ ਲਿਜਾਏ"
  }
 }

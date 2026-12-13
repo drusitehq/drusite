@@ -23,7 +23,7 @@ export interface QueryHost {
   openBlock?: (page: PageId, block: string) => void;
   pages: () => PageInfo[];
   /** Moves a page to the trash, with the app's Undo. */
-  remove?: (id: PageId) => void | Promise<void>;
+  remove?: (pages: PageId | PageId[]) => void | Promise<void>;
   /** Says what went wrong, as the app does for a page's own controls. */
   error?: (e: unknown) => void;
 }

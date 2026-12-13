@@ -2164,5 +2164,16 @@
  "{n} blocks": {
   "one": "{n} బ్లాక్",
   "other": "{n} బ్లాక్‌లు"
+ },
+ "Select all": "అన్నీ ఎంచుకో",
+ "Select “{title}”": "“{title}”ను ఎంచుకో",
+ "Selected rows": "ఎంచుకున్న వరుసలు",
+ "Arrange {n} records in the view “{view}”.": {
+  "one": "{n} రికార్డును “{view}” వ్యూలో అమర్చు.",
+  "other": "{n} రికార్డులను “{view}” వ్యూలో అమర్చు."
+ },
+ "Moved {n} pages to the trash": {
+  "one": "{n} పేజీ ట్రాష్‌కు తరలించబడింది",
+  "other": "{n} పేజీలు ట్రాష్‌కు తరలించబడ్డాయి"
  }
 }

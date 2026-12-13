@@ -633,6 +633,20 @@
   transform: rotate(-45deg);
 }
 
+/* Some of what it stands for ticked, not all (a table's "Select all"). */
+.checkbox:indeterminate {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.checkbox:indeterminate::after {
+  content: "";
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: #fff;
+}
+
 /* ---- Radio (a choice in a group of options) ---- */
 
 .choice {

@@ -2164,5 +2164,16 @@
  "{n} blocks": {
   "one": "{n} ब्लॉक",
   "other": "{n} ब्लॉक"
+ },
+ "Select all": "सर्व निवडा",
+ "Select “{title}”": "“{title}” निवडा",
+ "Selected rows": "निवडलेल्या ओळी",
+ "Arrange {n} records in the view “{view}”.": {
+  "one": "{n} रेकॉर्ड व्ह्यू “{view}” मध्ये लावा.",
+  "other": "{n} रेकॉर्ड व्ह्यू “{view}” मध्ये लावा."
+ },
+ "Moved {n} pages to the trash": {
+  "one": "{n} पेज ट्रॅशमध्ये हलवले",
+  "other": "{n} पेज ट्रॅशमध्ये हलवले"
  }
 }

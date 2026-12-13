@@ -52,7 +52,7 @@
     onopened: () => void;
     onerror: (e: unknown) => void;
     /** Moves a page (a database's row) to the trash, with the app's Undo. */
-    ondelete?: (page: PageId) => void | Promise<void>;
+    ondelete?: (pages: PageId | PageId[]) => void | Promise<void>;
   } = $props();
 
   // This editor's page, fixed when it's made. The `page` prop is live: once the app switches to

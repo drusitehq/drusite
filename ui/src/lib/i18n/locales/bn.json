@@ -2164,5 +2164,16 @@
  "{n} blocks": {
   "one": "{n}টি ব্লক",
   "other": "{n}টি ব্লক"
+ },
+ "Select all": "সব নির্বাচন",
+ "Select “{title}”": "“{title}” নির্বাচন",
+ "Selected rows": "নির্বাচিত সারি",
+ "Arrange {n} records in the view “{view}”.": {
+  "one": "{n}টি রেকর্ড “{view}” ভিউতে সাজান।",
+  "other": "{n}টি রেকর্ড “{view}” ভিউতে সাজান।"
+ },
+ "Moved {n} pages to the trash": {
+  "one": "{n}টি পেজ ট্র্যাশে সরানো হয়েছে",
+  "other": "{n}টি পেজ ট্র্যাশে সরানো হয়েছে"
  }
 }

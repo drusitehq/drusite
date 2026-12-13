@@ -114,7 +114,7 @@ test("every icon-only button has a hint: a database, its views and a row's cells
     missing.push(...(await withoutHints(page)).map((m) => `${name}: ${m}`));
     await page.keyboard.press("Escape");
   }
-  const due = page.locator(".db-table tbody tr").first().locator("td").nth(3);
+  const due = page.locator(".db-table tbody tr").first().locator("td").nth(4);
   await due.click();
   missing.push(...(await withoutHints(page)).map((m) => `date editor: ${m}`));
   await page.keyboard.press("Escape");

@@ -2097,5 +2097,14 @@
  "{key}-click to add one above": "{key}-클릭하여 위에 추가",
  "{n} blocks": {
   "other": "블록 {n}개"
+ },
+ "Select all": "모두 선택",
+ "Select “{title}”": "“{title}” 선택",
+ "Selected rows": "선택한 행",
+ "Arrange {n} records in the view “{view}”.": {
+  "other": "“{view}” 보기에서 레코드 {n}개의 위치를 정합니다."
+ },
+ "Moved {n} pages to the trash": {
+  "other": "페이지 {n}개를 휴지통으로 옮겼습니다"
  }
 }

@@ -2097,5 +2097,14 @@
  "{key}-click to add one above": "{key}-クリックで上に追加",
  "{n} blocks": {
   "other": "{n} ブロック"
+ },
+ "Select all": "すべて選択",
+ "Select “{title}”": "「{title}」を選択",
+ "Selected rows": "選択中の行",
+ "Arrange {n} records in the view “{view}”.": {
+  "other": "ビュー「{view}」で {n} 件のレコードの位置を変更します。"
+ },
+ "Moved {n} pages to the trash": {
+  "other": "{n} ページをゴミ箱に移動しました"
  }
 }

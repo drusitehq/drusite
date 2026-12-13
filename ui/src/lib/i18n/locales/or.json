@@ -2164,5 +2164,16 @@
  "{n} blocks": {
   "one": "{n}ଟି ବ୍ଲକ",
   "other": "{n}ଟି ବ୍ଲକ"
+ },
+ "Select all": "ସବୁ ଚୟନ",
+ "Select “{title}”": "“{title}” ଚୟନ",
+ "Selected rows": "ଚୟନିତ ଧାଡ଼ି",
+ "Arrange {n} records in the view “{view}”.": {
+  "one": "{n}ଟି ରେକର୍ଡକୁ “{view}” ଭ୍ୟୁରେ ସଜାନ୍ତୁ।",
+  "other": "{n}ଟି ରେକର୍ଡକୁ “{view}” ଭ୍ୟୁରେ ସଜାନ୍ତୁ।"
+ },
+ "Moved {n} pages to the trash": {
+  "one": "{n}ଟି ପେଜ ଟ୍ରାସକୁ ଘୁଞ୍ଚାଯାଇଛି",
+  "other": "{n}ଟି ପେଜ ଟ୍ରାସକୁ ଘୁଞ୍ଚାଯାଇଛି"
  }
 }

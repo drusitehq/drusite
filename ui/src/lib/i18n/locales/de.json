@@ -2164,5 +2164,16 @@
  "{n} blocks": {
   "one": "{n} Block",
   "other": "{n} Blöcke"
+ },
+ "Select all": "Alle auswählen",
+ "Select “{title}”": "„{title}“ auswählen",
+ "Selected rows": "Ausgewählte Zeilen",
+ "Arrange {n} records in the view “{view}”.": {
+  "one": "{n} Eintrag in der Ansicht „{view}“ anordnen.",
+  "other": "{n} Einträge in der Ansicht „{view}“ anordnen."
+ },
+ "Moved {n} pages to the trash": {
+  "one": "{n} Seite in den Papierkorb verschoben",
+  "other": "{n} Seiten in den Papierkorb verschoben"
  }
 }

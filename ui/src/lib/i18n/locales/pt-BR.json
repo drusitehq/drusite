@@ -2231,5 +2231,18 @@
   "one": "{n} bloco",
   "many": "{n} blocos",
   "other": "{n} blocos"
+ },
+ "Select all": "Selecionar tudo",
+ "Select “{title}”": "Selecionar “{title}”",
+ "Selected rows": "Linhas selecionadas",
+ "Arrange {n} records in the view “{view}”.": {
+  "one": "Posicione {n} registro na visualização “{view}”.",
+  "many": "Posicione {n} registros na visualização “{view}”.",
+  "other": "Posicione {n} registros na visualização “{view}”."
+ },
+ "Moved {n} pages to the trash": {
+  "one": "{n} página foi movida para a lixeira",
+  "many": "{n} páginas foram movidas para a lixeira",
+  "other": "{n} páginas foram movidas para a lixeira"
  }
 }

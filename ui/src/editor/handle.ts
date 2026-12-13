@@ -643,7 +643,7 @@ function addBlock(view: EditorView, u: Unit, dir: -1 | 1): void {
 }
 
 /** Opens the block menu for the blocks starting at `starts`, by `anchor` (their handle). */
-export function openMenuFor(view: EditorView, starts: number[], anchor?: HTMLElement, focus = true): void {
+export function openMenuFor(view: EditorView, starts: number[], anchor?: HTMLElement, focus = true, side: "left" | "below" = "left"): void {
   const units = unitsAt(view.state.doc, starts);
   if (units.length === 0) return;
   closeMenu?.();
@@ -663,7 +663,7 @@ export function openMenuFor(view: EditorView, starts: number[], anchor?: HTMLEle
     };
     const app = mount(BlockMenu, {
       target,
-      props: { anchor: at, title: titleOf(units), items: menuItems(view, units), onclose: close, focus },
+      props: { anchor: at, title: titleOf(units), items: menuItems(view, units), onclose: close, focus, side },
     });
     closeMenu = close;
     hosts.get(view)?.menuOpened();
@@ -963,7 +963,8 @@ class HandleView {
     actions.className = "btn";
     actions.textContent = t("Actions");
     actions.disabled = s.starts.length === 0;
-    actions.addEventListener("click", () => openMenuFor(this.view, selectedStarts(this.view.state), actions, false));
+    // Over the bar, not beside it on its left, over its count.
+    actions.addEventListener("click", () => openMenuFor(this.view, selectedStarts(this.view.state), actions, false, "below"));
     const done = document.createElement("button");
     done.type = "button";
     done.className = "btn primary";

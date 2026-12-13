@@ -7,6 +7,7 @@
 -->
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
 
   import type { CoreClient } from "../../core/client";
   import type { DateValue, Filter, Layout, PageId, PageInfo, Person, PropertyDef, RowGroup, RowView, Value, View, ViewAdjust, ViewResult, ViewSort } from "../../core/types";
@@ -76,7 +77,8 @@
     /** The view shown changed (an inline block keeps it). */
     onview?: (view: string) => void;
     /** Moves a row to the trash, as the app does (with its Undo); without one, the core is asked. */
-    ondelete?: (page: PageId) => void | Promise<void>;
+    /** Moves rows to the trash: one, or several picked together (one Undo brings them all back). */
+    ondelete?: (pages: PageId | PageId[]) => void | Promise<void>;
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -257,7 +259,8 @@
   const pageOf = (id: PageId) => byPage.get(id);
 
   // ---- Editing ----
-  let editing = $state<{ row: RowView; prop: PropertyDef; anchor: HTMLElement } | null>(null);
+  /** The cell being edited; `also`, the other rows picked, which get what it's set to. */
+  let editing = $state<{ row: RowView; prop: PropertyDef; anchor: HTMLElement; also?: PageId[] } | null>(null);
   let propForm = $state<{ prop: PropertyDef | null; anchor: HTMLElement; column?: boolean } | null>(null);
   let settings = $state<{ anchor: HTMLElement; section: "root" | "layout" | "properties" | "group" } | null>(null);
   /** The filter's popover: the whole list, or one rule under its pill (`only`). */
@@ -294,7 +297,6 @@
   let sizing = $state<{ id: string; width: number } | null>(null);
   const widthOf = (p: PropertyDef) => (sizing?.id === p.id ? sizing.width : (view?.properties.find((x) => x.id === p.id)?.width ?? defaultWidth(p)));
   /** The table's width: its columns', and the last one's room for Add a property. */
-  const tableWidth = $derived(shown.reduce((sum, p) => sum + widthOf(p), 0) + 40);
   /** Whether a column wraps its long cells: its own choice, or the view's. */
   const wrapOf = (p: PropertyDef) => view?.properties.find((x) => x.id === p.id)?.wrap ?? view?.wrap ?? false;
   const MIN_COLUMN = 80;
@@ -433,13 +435,15 @@
     { label: t("Copy link"), icon: "link-2", group: true, run: () => void copyRowLink(row.id) },
     // A journal has one entry a day: there's no copy of one.
     ...(pageOf(row.id)?.day ? [] : [{ label: t("Duplicate"), icon: "copy" as const, hint: undefined, run: () => void duplicateRow(row.id) }]),
-    { label: t("Move…"), icon: "move-vertical", keywords: "order up down top end position", disabled: locked || !ordered, run: () => (moving = row) },
+    { label: t("Move…"), icon: "move-vertical", keywords: "order up down top end position", disabled: locked || !ordered, run: () => (moving = [row]) },
+    // A table's rows are picked to be done to together; on a phone this shows their checkboxes.
+    ...(view?.layout === "table" ? [{ label: t("Select"), icon: "circle-check" as const, keywords: "pick several many bulk", run: () => pick(row.id) }] : []),
     { label: t("Delete"), icon: "trash-2", danger: true, group: true, disabled: locked, run: () => void deleteRow(row.id) },
   ];
   /** The row whose icon is being chosen, by what opened its menu. */
   let iconFor = $state<{ row: RowView; anchor: HTMLElement } | null>(null);
-  /** The row being moved with Move record. */
-  let moving = $state<RowView | null>(null);
+  /** The rows being moved with Move record: one, or the rows picked. */
+  let moving = $state<RowView[] | null>(null);
   async function copyRowLink(id: PageId) {
     try {
       await navigator.clipboard.writeText(`drusite:page/${id}`);
@@ -453,18 +457,197 @@
     const seen = new Set<string>();
     return (result?.groups ?? []).flatMap((g) => g.rows).filter((r) => !seen.has(r.id) && (seen.add(r.id), true));
   });
-  /** Puts a row just before another the view shows, or after the last it shows. */
-  async function moveRecord(id: PageId, before: string | null) {
+  /** Puts rows (in the view's order) together just before another the view shows, or after the
+   *  last it shows. A row is put at an index among the others, so they go one at a time, each
+   *  after the one it's to follow. */
+  async function moveRecords(ids: PageId[], before: string | null) {
     try {
-      const order = pages.find((p) => p.id === database)?.children ?? [];
-      const rest = order.filter((r) => r !== id);
-      const last = viewRows.filter((r) => r.id !== id).at(-1);
+      let order = [...(pages.find((p) => p.id === database)?.children ?? [])];
+      const rest = order.filter((r) => !ids.includes(r));
+      const last = viewRows.filter((r) => !ids.includes(r.id)).at(-1);
       const index = before ? rest.indexOf(before as PageId) : last ? rest.indexOf(last.id) + 1 : rest.length;
-      if (index >= 0) await client.movePage(id, database, index);
+      if (index >= 0) {
+        const after = [...rest.slice(0, index), ...ids, ...rest.slice(index)];
+        for (const id of ids) {
+          const prev = after[after.indexOf(id) - 1];
+          order = order.filter((r) => r !== id);
+          const at = prev ? order.indexOf(prev) + 1 : 0;
+          await client.movePage(id, database, at);
+          order.splice(at, 0, id);
+        }
+      }
       await load();
     } catch (e) {
       onerror(e);
     }
+  }
+
+  // ---- Rows picked with their checkboxes, and what's done to them together ----
+  /** A table's rows ticked in the margin beside them, done to together (Notion's). */
+  const ticked = new SvelteSet<PageId>();
+  /** A phone's table shows its checkboxes once Select is chosen from a row's menu. */
+  let selecting = $state(false);
+  const gutter = $derived(!touch || selecting);
+  /** The margin column a row's handle and checkbox are in (styles/database-views.css's --pick-col);
+   *  a touch screen's has no handle. */
+  const PICK_COL = touch ? 36 : 48;
+  const tableWidth = $derived(shown.reduce((sum, p) => sum + widthOf(p), 0) + 40 + (gutter ? PICK_COL : 0));
+  /** The row last ticked, for a shift-click to tick every row from it. */
+  let lastPicked: PageId | null = null;
+  const pickedRows = $derived(viewRows.filter((r) => ticked.has(r.id)));
+  const allPicked = $derived(viewRows.length > 0 && viewRows.every((r) => ticked.has(r.id)));
+  let pickActions = $state<HTMLElement | null>(null);
+  // A row the view no longer shows (filtered out, deleted, another view open) isn't picked.
+  $effect(() => {
+    const shown = new Set(viewRows.map((r) => r.id));
+    untrack(() => {
+      for (const id of [...ticked]) if (!shown.has(id)) ticked.delete(id);
+      if (!ticked.size) selecting = false;
+    });
+  });
+  // Another view open: none picked. (Its ID, not the view, which is new each time it loads.)
+  $effect(() => {
+    void viewId;
+    untrack(clearPicked);
+  });
+  function clearPicked() {
+    ticked.clear();
+    lastPicked = null;
+    selecting = false;
+    pickActions = null;
+  }
+  function pick(id: PageId) {
+    ticked.add(id);
+    lastPicked = id;
+    if (touch) selecting = true;
+  }
+  /** Ticks a row or unticks it; with shift, ticks every row from the last one ticked. */
+  function togglePicked(id: PageId, range = false) {
+    const ids = viewRows.map((r) => r.id);
+    const from = range && lastPicked ? ids.indexOf(lastPicked) : -1;
+    const to = ids.indexOf(id);
+    if (from >= 0 && to >= 0) for (const r of ids.slice(Math.min(from, to), Math.max(from, to) + 1)) ticked.add(r);
+    else if (ticked.has(id)) ticked.delete(id);
+    else ticked.add(id);
+    lastPicked = id;
+    if (!ticked.size) selecting = false;
+  }
+  function pickAll() {
+    if (allPicked) clearPicked();
+    else for (const r of viewRows) ticked.add(r.id);
+  }
+  async function setPicked(prop: string, value: Value | null) {
+    try {
+      for (const r of pickedRows) await client.setCell(r.id, prop, value);
+      await load();
+    } catch (e) {
+      onerror(e);
+    }
+  }
+  async function duplicatePicked() {
+    const ids = pickedRows.map((r) => r.id);
+    clearPicked();
+    try {
+      for (const id of ids) await client.duplicateRow(id);
+      await load();
+    } catch (e) {
+      onerror(e);
+    }
+  }
+  async function deletePicked() {
+    const ids = pickedRows.map((r) => r.id);
+    clearPicked();
+    try {
+      if (ondelete) await ondelete(ids);
+      else for (const id of ids) await client.deletePage(id);
+      await load();
+    } catch (e) {
+      onerror(e);
+    }
+  }
+  /** What's done to the rows picked: a property set on all of them, and the row menu's own. */
+  const pickedActions = (anchor: HTMLElement): BlockMenuItem[] => [
+    {
+      label: t("Edit property"),
+      icon: "list",
+      disabled: locked,
+      items: (schema?.properties ?? [])
+        .filter((p) => editable(p) && p.id !== "title")
+        .map((p) =>
+          p.kind.type === "checkbox"
+            ? {
+                label: p.name || t("Untitled"),
+                icon: kindIcon(p.kind),
+                items: [
+                  { label: t("Checked"), icon: "square-check", run: () => void setPicked(p.id, { type: "checkbox", value: true }) },
+                  { label: t("Unchecked"), icon: "square", run: () => void setPicked(p.id, { type: "checkbox", value: false }) },
+                ],
+              }
+            : {
+                label: p.name || t("Untitled"),
+                icon: kindIcon(p.kind),
+                run: () =>
+                  void tick().then(() => {
+                    const [first, ...rest] = pickedRows;
+                    if (first) editing = { row: first, prop: p, anchor, also: rest.map((r) => r.id) };
+                  }),
+              },
+        ),
+    },
+    // A journal has one entry a day: there's no copy of one.
+    { label: t("Duplicate"), icon: "copy", group: true, disabled: pickedRows.some((r) => pageOf(r.id)?.day), run: () => void duplicatePicked() },
+    { label: t("Move…"), icon: "move-vertical", keywords: "order up down top end position", disabled: locked || !ordered, run: () => (moving = pickedRows) },
+    { label: t("Delete"), icon: "trash-2", danger: true, group: true, disabled: locked, run: () => void deletePicked() },
+  ];
+  function pickKey(e: KeyboardEvent) {
+    if (e.key !== "Escape" || !ticked.size || rowMenu || editing || moving || pickActions) return;
+    if ((e.target as HTMLElement | null)?.closest?.("input:not(.row-check), textarea, [contenteditable='true']")) return;
+    clearPicked();
+  }
+  /** A press and hold on a touch screen's table row opens its menu, as a right-click does: iOS
+   *  sends no contextmenu for one. A finger that moves (a scroll) first lets it be. */
+  function holdForMenu(node: HTMLElement, row: RowView) {
+    let timer = 0;
+    let at = { x: 0, y: 0 };
+    let held = false;
+    const cancel = () => clearTimeout(timer);
+    const down = (e: PointerEvent) => {
+      if (e.pointerType !== "touch" || selecting) return;
+      at = { x: e.clientX, y: e.clientY };
+      held = false;
+      timer = window.setTimeout(() => {
+        held = true;
+        rowMenu = { row, anchor: node };
+      }, 500);
+    };
+    const move = (e: PointerEvent) => {
+      if (Math.hypot(e.clientX - at.x, e.clientY - at.y) > 8) cancel();
+    };
+    // The tap the hold ends in doesn't open the row too.
+    const click = (e: MouseEvent) => {
+      if (!held) return;
+      held = false;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    node.addEventListener("pointerdown", down);
+    node.addEventListener("pointermove", move);
+    node.addEventListener("pointerup", cancel);
+    node.addEventListener("pointercancel", cancel);
+    node.addEventListener("click", click, true);
+    return {
+      update(next: RowView) {
+        row = next;
+      },
+      destroy() {
+        cancel();
+        node.removeEventListener("pointerdown", down);
+        node.removeEventListener("pointermove", move);
+        node.removeEventListener("pointerup", cancel);
+        node.removeEventListener("pointercancel", cancel);
+        node.removeEventListener("click", click, true);
+      },
+    };
   }
   /** A right-click (or a long press) on a row or a card opens its menu. */
   function contextMenu(e: MouseEvent, row: RowView) {
@@ -1259,9 +1442,10 @@
       {/if}
     {/each}
   {:else}
-    <div class="table-scroll">
-      <table class="db-table" class:resizing={!!sizing} style:min-width="{tableWidth}px">
+    <div class="table-scroll" class:gutter>
+      <table class="db-table" class:resizing={!!sizing} class:picking={ticked.size > 0} style:min-width="{tableWidth}px">
         <colgroup>
+          {#if gutter}<col class="pick-col" style:width="{PICK_COL}px" />{/if}
           {#each shown as p (p.id)}
             <col style:width="{widthOf(p)}px" />
           {/each}
@@ -1269,6 +1453,13 @@
         </colgroup>
         <thead>
           <tr>
+            {#if gutter}
+              <th class="row-pick">
+                <span class="row-pick-tools">
+                  <input type="checkbox" class="checkbox row-check" aria-label={t("Select all")} checked={allPicked} indeterminate={ticked.size > 0 && !allPicked} disabled={!viewRows.length} onchange={(e) => (pickAll(), (e.currentTarget.checked = allPicked), (e.currentTarget.indeterminate = ticked.size > 0 && !allPicked))} />
+                </span>
+              </th>
+            {/if}
             {#each shown as p (p.id)}
               <th>
                 <button class="th-btn" disabled={locked} onclick={(e) => (propForm = { prop: p, anchor: e.currentTarget, column: true })}
@@ -1300,11 +1491,51 @@
         {#each groups as g (g.key)}
           <tbody data-drop={g.key}>
             {#if grouped}
-              <tr class="group-row"><td colspan={shown.length + 1}><div class="db-group-head">{@render fold(g)}{@render groupHead(g)}</div></td></tr>
+              <tr class="group-row">{#if gutter}<td class="row-pick"></td>{/if}<td colspan={shown.length + 1}><div class="db-group-head">{@render fold(g)}{@render groupHead(g)}</div></td></tr>
             {/if}
             {#if !folded(g)}
             {#each g.rows as r (r.id)}
-              <tr data-card={r.id} oncontextmenu={(e) => contextMenu(e, r)}>
+              <tr
+                data-card={r.id}
+                class:picked={ticked.has(r.id)}
+                oncontextmenu={(e) => contextMenu(e, r)}
+                use:holdForMenu={r}
+                onclickcapture={selecting
+                  ? (e) => {
+                      // A phone picking rows: a tap anywhere on a row ticks it, rather than editing it.
+                      if ((e.target as HTMLElement).closest(".row-pick")) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      togglePicked(r.id);
+                    }
+                  : undefined}
+              >
+                {#if gutter}
+                  <td class="row-pick">
+                    <span class="row-pick-tools">
+                      {#if !touch}
+                        <!-- The row's handle: a click opens its menu, a drag moves it (where the
+                             view keeps the order rows are put in). -->
+                        <button
+                          class="icon-btn row-handle"
+                          aria-label={t("Row actions")}
+                          title={ordered ? t("Drag to move, click for actions") : t("Row actions")}
+                          aria-haspopup="menu"
+                          aria-expanded={rowMenu?.row.id === r.id}
+                          use:draggable={{ id: r.id, ondrop: dropCard, disabled: !ordered, source: () => document.querySelector<HTMLElement>(`.db-table tr[data-card="${r.id}"]`), label: r.title || t("Untitled"), place: true }}
+                          onclick={(e) => (rowMenu = { row: r, anchor: e.currentTarget })}><Icon name="grip-vertical" size={14} /></button
+                        >
+                      {/if}
+                      <input
+                        type="checkbox"
+                        class="checkbox row-check"
+                        aria-label={t("Select “{title}”", { title: r.title || t("Untitled") })}
+                        checked={ticked.has(r.id)}
+                        onclick={(e) => (togglePicked(r.id, e.shiftKey), (e.currentTarget.checked = ticked.has(r.id)))}
+                      />
+                    </span>
+                  </td>
+                {/if}
                 {#each shown as p (p.id)}
                   {@const c = cellOf(r, p.id)}
                   <td class:wrap={wrapOf(p)}>
@@ -1312,19 +1543,6 @@
                       <div class="title-cell">
                         <button class="cell-btn" data-no-hint onclick={(e) => (touch ? onopen(r.id) : editCell(r, p, e.currentTarget))}>{@render title(r)}</button>
                         <span class="row-tools">
-                          {#if !touch}
-                            <!-- The row's handle: a click opens its menu, a drag moves it (where the
-                                 view keeps the order rows are put in). -->
-                            <button
-                              class="icon-btn row-handle"
-                              aria-label={t("Row actions")}
-                              title={ordered ? t("Drag to move, click for actions") : t("Row actions")}
-                              aria-haspopup="menu"
-                              aria-expanded={rowMenu?.row.id === r.id}
-                              use:draggable={{ id: r.id, ondrop: dropCard, disabled: !ordered, source: () => document.querySelector<HTMLElement>(`.db-table tr[data-card="${r.id}"]`), label: r.title || t("Untitled"), place: true }}
-                              onclick={(e) => (rowMenu = { row: r, anchor: e.currentTarget })}><Icon name="grip-vertical" size={14} /></button
-                            >
-                          {/if}
                           <button class="btn small ghost open-row" onclick={() => onopen(r.id)}><Icon name="arrow-up-right" size={14} />{t("Open")}</button>
                         </span>
                       </div>
@@ -1369,8 +1587,9 @@
               </tr>
             {/each}
             <!-- In a table the rows' place says there are none, above its New. -->
-            {#if nothing && !grouped}<tr class="none-row"><td colspan={shown.length + 1}>{@render none()}</td></tr>{/if}
+            {#if nothing && !grouped}<tr class="none-row">{#if gutter}<td class="row-pick"></td>{/if}<td colspan={shown.length + 1}>{@render none()}</td></tr>{/if}
             <tr class="new-row">
+              {#if gutter}<td class="row-pick"></td>{/if}
               <td colspan={shown.length + 1}><button class="db-new-row" onclick={() => newRow(grouped ? g : null)}><span class="db-new-label"><Icon name="plus" size={14} />{t("New")}</span></button></td>
             </tr>
             {/if}
@@ -1401,6 +1620,19 @@
     onclose={() => ((addingView = null), void tick().then(showOpenTab))}
   />
 {/if}
+<svelte:window onkeydown={pickKey} />
+{#if ticked.size && view?.layout === "table" && !editing && !moving}
+  <!-- The rows picked: how many, what's done to them, and Done (the blocks' own bar). Out of
+       the way while what it opened (a value for them all, Move record) is open over it. -->
+  <div class="block-pick-bar" role="toolbar" aria-label={t("Selected rows")}>
+    <span class="block-pick-count">{plural(ticked.size, "{n} selected", "{n} selected")}</span>
+    <button class="btn" aria-haspopup="menu" aria-expanded={!!pickActions} onclick={(e) => (pickActions = e.currentTarget)}>{t("Actions")}</button>
+    <button class="btn primary" onclick={clearPicked}>{t("Done")}</button>
+  </div>
+{/if}
+{#if pickActions}
+  <BlockMenu anchor={pickActions} title={plural(ticked.size, "{n} selected", "{n} selected")} items={pickedActions(pickActions)} onclose={() => (pickActions = null)} focus={!touch} side="below" label={t("Actions")} />
+{/if}
 {#if rowMenu}
   <BlockMenu anchor={rowMenu.anchor} title={t("Page")} items={rowActions(rowMenu.row, rowMenu.anchor)} onclose={() => (rowMenu = null)} focus={!touch} side="below" label={t("Row actions")} />
 {/if}
@@ -1422,10 +1654,10 @@
 {/if}
 {#if moving}
   <MoveRecord
-    record={{ id: moving.id, title: moving.title }}
+    records={moving.map((r) => ({ id: r.id, title: r.title }))}
     view={view?.name ?? ""}
     rows={viewRows.map((r) => ({ id: r.id, title: r.title }))}
-    onmove={(before) => moveRecord(moving!.id, before)}
+    onmove={(before) => moveRecords(moving!.map((r) => r.id), before)}
     onclose={() => (moving = null)}
   />
 {/if}
@@ -1438,6 +1670,7 @@
       prop={editing.prop}
       row={editing.row}
       anchor={editing.anchor}
+      also={editing.also}
       onclose={() => ((editing = null), void load())}
       {onerror}
       {onopen}

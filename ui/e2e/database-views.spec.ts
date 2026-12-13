@@ -496,9 +496,9 @@ test("a row's handle opens its menu: a copy after it, and the trash with Undo", 
   await expect.poll(() => titles(page)).toEqual(["Website redesign", "Mobile onboarding", "Search relevance", "Search relevance (copy)", "Quarterly report", "Billing migration", "Brand refresh"]);
   const copy = page.locator(".db-table tbody tr", { hasText: "Search relevance (copy)" });
   await expect(copy.locator(".status-chip")).toHaveText("In progress");
-  await expect(copy.locator("td").nth(5)).toHaveText("13");
+  await expect(copy.locator("td").nth(6)).toHaveText("13");
   // A right-click opens the same menu.
-  await copy.locator("td").nth(5).click({ button: "right" });
+  await copy.locator("td").nth(6).click({ button: "right" });
   await page.getByRole("menu", { name: "Row actions" }).getByRole("menuitem", { name: "Delete" }).click();
   await expect(page.locator(".db-table tbody tr .row-title")).toHaveCount(6);
   // Undo puts it back, and opens it.
@@ -535,6 +535,84 @@ test("a row is dragged by its handle to another place, where the view isn't sort
   await page.mouse.move(h.x + 8, h.y + 120, { steps: 5 });
   await page.mouse.up();
   await expect.poll(() => titles(page)).toEqual(["Billing migration", "Brand refresh", "Mobile onboarding", "Quarterly report", "Search relevance", "Website redesign"]);
+});
+
+test("rows are ticked in the margin and done to together from the bar", async ({ page }) => {
+  await projects(page);
+  const row = (title: string) => page.locator(".db-table tbody tr", { hasText: title });
+  const tick = (title: string) => page.getByRole("checkbox", { name: `Select “${title}”` });
+  const bar = page.getByRole("toolbar", { name: "Selected rows" });
+  // The handle and checkbox are in the page's margin: the table's rules start where they did.
+  await row("Website redesign").hover();
+  const box = (await tick("Website redesign").boundingBox())!;
+  const title = (await row("Website redesign").locator(".row-title").boundingBox())!;
+  expect(box.x + box.width).toBeLessThan(title.x);
+  await tick("Website redesign").click();
+  await expect(bar).toContainText("1 selected");
+  // Shift ticks every row from the last one ticked.
+  await tick("Search relevance").click({ modifiers: ["Shift"] });
+  await expect(bar).toContainText("3 selected");
+  for (const t of ["Website redesign", "Mobile onboarding", "Search relevance"]) await expect(tick(t)).toBeChecked();
+  await expect(tick("Quarterly report")).not.toBeChecked();
+  const all = page.getByRole("checkbox", { name: "Select all" });
+  expect(await all.evaluate((el: HTMLInputElement) => el.indeterminate)).toBe(true);
+
+  // A value set on all of them; they stay ticked.
+  await bar.getByRole("button", { name: "Actions" }).click();
+  const menu = page.getByRole("menu", { name: "Actions" });
+  await menu.getByRole("menuitem", { name: "Edit property" }).click();
+  await page.getByRole("menuitem", { name: "Status", exact: true }).click();
+  await page.getByRole("option", { name: "Done" }).click();
+  for (const t of ["Website redesign", "Mobile onboarding", "Search relevance"]) await expect(row(t).locator(".status-chip")).toHaveText("Done");
+  await expect(bar).toContainText("3 selected");
+
+  // Moved together, in their order, to the end.
+  await bar.getByRole("button", { name: "Actions" }).click();
+  await page.getByRole("menu", { name: "Actions" }).getByRole("menuitem", { name: "Move…" }).click();
+  const move = page.getByRole("dialog", { name: "Move record" });
+  await expect(move).toContainText("Arrange 3 records");
+  await move.getByRole("button", { name: "To the end" }).click();
+  await expect.poll(() => titles(page)).toEqual(["Quarterly report", "Billing migration", "Brand refresh", "Website redesign", "Mobile onboarding", "Search relevance"]);
+  await move.getByRole("button", { name: "Close" }).click();
+
+  // To the trash together, and back with one Undo.
+  await bar.getByRole("button", { name: "Actions" }).click();
+  await page.getByRole("menu", { name: "Actions" }).getByRole("menuitem", { name: "Delete" }).click();
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveCount(3);
+  await expect(bar).toHaveCount(0);
+  await expect(page.locator(".toast")).toContainText("Moved 3 pages to the trash");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".db-table tbody tr .row-title")).toHaveCount(6);
+
+  // Select all, then Escape lets them go.
+  await page.locator(".db-table thead").hover();
+  await all.click();
+  await expect(bar).toContainText("6 selected");
+  await page.keyboard.press("Escape");
+  await expect(bar).toHaveCount(0);
+  await expect(page.locator(".db-table tr.picked")).toHaveCount(0);
+});
+
+test("on a phone, Select in a row's menu shows the checkboxes, and a tap ticks a row", async ({ browser, browserName }) => {
+  test.skip(browserName === "firefox", "Firefox has no touch phone to emulate");
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await projects(page);
+  await expect(page.locator(".db-table .row-check")).toHaveCount(0);
+  await page.locator(".db-table tbody tr", { hasText: "Mobile onboarding" }).locator("td").nth(2).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Select", exact: true }).click();
+  const bar = page.getByRole("toolbar", { name: "Selected rows" });
+  await expect(bar).toContainText("1 selected");
+  await expect(page.locator(".db-table tbody .row-check")).toHaveCount(6);
+  // A tap on a row ticks it rather than opening it.
+  await page.locator(".db-table tbody tr", { hasText: "Brand refresh" }).locator(".row-title").tap();
+  await expect(bar).toContainText("2 selected");
+  await expect(page.locator(".db-table tr.picked")).toHaveCount(2);
+  // The bar is in sight, over the tab bar.
+  await expect(bar).toBeInViewport({ ratio: 1 });
+  await bar.getByRole("button", { name: "Done" }).click();
+  await expect(page.locator(".db-table .row-check")).toHaveCount(0);
+  await context.close();
 });
 
 test("a gallery's cards: their size, and their cover or none", async ({ page }) => {

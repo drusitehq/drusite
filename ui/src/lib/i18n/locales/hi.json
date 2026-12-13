@@ -2164,5 +2164,16 @@
  "{n} blocks": {
   "one": "{n} ब्लॉक",
   "other": "{n} ब्लॉक"
+ },
+ "Select all": "सभी चुनें",
+ "Select “{title}”": "“{title}” चुनें",
+ "Selected rows": "चुनी गई पंक्तियाँ",
+ "Arrange {n} records in the view “{view}”.": {
+  "one": "{n} रिकॉर्ड को व्यू “{view}” में व्यवस्थित करें।",
+  "other": "{n} रिकॉर्ड को व्यू “{view}” में व्यवस्थित करें।"
+ },
+ "Moved {n} pages to the trash": {
+  "one": "{n} पेज ट्रैश में ले जाया गया",
+  "other": "{n} पेज ट्रैश में ले जाए गए"
  }
 }
