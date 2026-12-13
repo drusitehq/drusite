@@ -93,7 +93,10 @@
 
   async function load() {
     try {
-      view = await client.api<View>("GET", "ws/members");
+      const got = await client.api<View>("GET", "ws/members");
+      // A server older than roles from groups sends neither: everyone is a direct member.
+      got.members = got.members.map((m) => ({ ...m, direct: m.direct ?? null, groups: m.groups ?? [] }));
+      view = got;
       linkRole = view.inviteLink ?? "off";
       domains = view.inviteLinkDomains;
       problem = null;
