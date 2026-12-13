@@ -14,7 +14,7 @@ use drusite_model::database::{
     TITLE, Value, View, ViewProperty, short_id,
 };
 use drusite_model::journal::{DATE_COLUMN, MOOD_COLUMN};
-use drusite_model::{Day, PageId, PageKind};
+use drusite_model::{BlockKind, Day, PageId, PageKind};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -74,6 +74,32 @@ pub struct FormulaCheck {
 
 fn invalid(m: impl Into<String>) -> ApiError {
     ApiError::new(ErrorCode::Invalid, m)
+}
+
+/// Why property `def` won't take `value` (`None` clears it), if it won't: a computed property
+/// takes nothing, and a stored one only a value of its type, an option only one it has.
+fn refusal(def: &PropertyDef, value: Option<&Value>) -> Option<ApiError> {
+    match &def.kind {
+        PropertyKind::Title
+        | PropertyKind::Relation {
+            twin: Some(_),
+            mirror: true,
+            ..
+        } => None,
+        kind if kind.is_stored() => match value {
+            Some(v) if !v.fits(kind) => Some(invalid(format!(
+                "a {} property can't hold that value ({v:?})",
+                kind.name()
+            ))),
+            Some(Value::Select(id) | Value::Status(id))
+                if !def.options.iter().any(|o| &o.id == id) =>
+            {
+                Some(invalid("no such option"))
+            }
+            _ => None,
+        },
+        _ => Some(invalid("that property is computed, not set")),
+    }
 }
 
 fn option(name: &str, color: Color, group: Option<StatusGroup>, position: f64) -> SelectOption {
@@ -193,6 +219,7 @@ impl Core {
             hidden: vec![String::new()],
             hide_empty: false,
             date_unit: None,
+            collapsed: Vec::new(),
         });
         board.properties = shown(&[TITLE, &due.id, &priority.id, &assignee.id]);
         self.workspace.put_view(db, &board)?;
@@ -280,7 +307,7 @@ impl Core {
                 v
             }),
         };
-        let db_ = compute::Db::new(&self.workspace, clock.now, clock.utc_offset);
+        let db_ = compute::Db::new(&self.workspace, clock.now, clock.utc_offset).seen_by(self.me());
         db_.query(db, &view, clock.now.day)
             .ok_or_else(|| invalid("that page isn't a database"))
     }
@@ -438,6 +465,9 @@ impl Core {
             .ok_or_else(|| invalid("no such property"))?
             .clone();
         let value = value.filter(|v| !v.is_empty());
+        if let Some(e) = refusal(&def, value.as_ref()) {
+            return Err(e);
+        }
         match &def.kind {
             PropertyKind::Title => {
                 let title = match &value {
@@ -481,21 +511,10 @@ impl Core {
             }
             kind if kind.is_stored() => {
                 let mut value = value;
-                if let (Some(v), false) = (&value, value.as_ref().is_none_or(|v| v.fits(kind))) {
-                    return Err(invalid(format!(
-                        "a {} property can't hold that value ({v:?})",
-                        kind.name()
-                    )));
-                }
                 if let (PropertyKind::Relation { single: true, .. }, Some(Value::Relation(p))) =
                     (kind, &mut value)
                 {
                     p.truncate(1);
-                }
-                if let Some(Value::Select(id) | Value::Status(id)) = &value
-                    && !def.options.iter().any(|o| &o.id == id)
-                {
-                    return Err(invalid("no such option"));
                 }
                 self.workspace.set_value(row, prop, value.as_ref())?;
                 // A journal entry is named after its day, so a new Date renames it.
@@ -539,16 +558,275 @@ impl Core {
             .ok_or_else(|| ApiError::new(ErrorCode::Internal, "row vanished"))
     }
 
+    /// A copy of `row`, after it in its database: the same values (but its own ID number and
+    /// its own created and edited history), the same icon and cover, and the same content. An
+    /// inline database or a canvas on its page is copied too, under the copy, so the copy's page
+    /// shows its own (as Notion's Duplicate does), not the row's. It's made whole or not at
+    /// all.
+    pub(crate) fn duplicate_row(&mut self, row: PageId) -> Result<PageInfo, ApiError> {
+        let db = self.workspace.database_of(row).ok_or_else(|| {
+            ApiError::new(ErrorCode::UnknownPage, "that page isn't a database's row")
+        })?;
+        if self.is_journal_database(db)? {
+            return Err(ApiError::new(
+                ErrorCode::Invalid,
+                "a journal has one entry a day: it can't be copied",
+            ));
+        }
+        let schema = self.workspace.schema(db)?;
+        let values: Vec<(String, Value)> = self
+            .values_to_copy(row, &schema)?
+            .into_iter()
+            .filter(|(id, v)| {
+                // Its own number comes next; a value its property no longer takes (an option
+                // deleted since) shows as nothing, and the copy leaves it out.
+                schema.property(id).is_some_and(|p| {
+                    !matches!(p.kind, PropertyKind::UniqueId { .. })
+                        && refusal(p, Some(v)).is_none()
+                })
+            })
+            .collect();
+        let title = format!("{} (copy)", self.workspace.title(row)?);
+        let mut page = self.new_row(db, &title, values, Some(row))?;
+        let copy = page.id();
+        if let Err(e) = self.copy_into(row, &mut page) {
+            self.take_back_row(db, copy);
+            return Err(e);
+        }
+        self.save_workspace()?;
+        self.pages()?
+            .into_iter()
+            .find(|p| p.id == copy)
+            .ok_or_else(|| ApiError::new(ErrorCode::Internal, "row vanished"))
+    }
+
+    /// A row's values as a copy of it takes them: a two-way relation's links held on the other
+    /// side too (they aren't stored on this row).
+    fn values_to_copy(
+        &self,
+        row: PageId,
+        schema: &Schema,
+    ) -> Result<Vec<(String, Value)>, ApiError> {
+        let mut values: Vec<(String, Value)> = self
+            .workspace
+            .row(row, schema)?
+            .values
+            .into_iter()
+            .collect();
+        let db = compute::Db::new(&self.workspace, Clock::utc().now, 0);
+        for p in &schema.properties {
+            if let PropertyKind::Relation {
+                database,
+                twin: Some(twin),
+                mirror: true,
+                ..
+            } = &p.kind
+            {
+                let links = db.far_side(row, *database, twin);
+                if !links.is_empty() {
+                    values.push((p.id.clone(), Value::Relation(links)));
+                }
+            }
+        }
+        // In schema order, so a copy is made the same way every time.
+        values.sort_by_key(|(id, _)| schema.properties.iter().position(|p| &p.id == id));
+        Ok(values)
+    }
+
+    /// Gives `to` (a new page) what's on `from`'s page: its icon and cover, its content, and a
+    /// copy of each inline database and canvas that content shows from under `from`; then
+    /// stores `to` and every page made for it. A database or canvas shown from elsewhere stays
+    /// a view of that one, as does a page card or a link to a page.
+    fn copy_into(&mut self, from: PageId, to: &mut drusite_crdt::Page) -> Result<(), ApiError> {
+        let mut made = Vec::new();
+        self.copy_content(from, to, &mut made)?;
+        self.store.create_page(to)?;
+        for page in &made {
+            self.store.create_page(page)?;
+        }
+        Ok(())
+    }
+
+    fn copy_content(
+        &mut self,
+        from: PageId,
+        to: &mut drusite_crdt::Page,
+        made: &mut Vec<drusite_crdt::Page>,
+    ) -> Result<(), ApiError> {
+        let mut blocks = self.page_blocks(from)?;
+        let mut gone = Vec::new();
+        for b in &mut blocks {
+            let shown = match &b.kind {
+                BlockKind::Database { database: p, .. } | BlockKind::Canvas { canvas: p, .. } => *p,
+                _ => continue,
+            };
+            if self.workspace.parent(shown).ok().flatten() != Some(from) {
+                continue;
+            }
+            if self.workspace.is_trashed(shown)? {
+                // Nothing to show: the copy leaves the line out.
+                gone.push(b.id);
+                continue;
+            }
+            match &mut b.kind {
+                BlockKind::Database { database, .. } => {
+                    *database = self.copy_database(shown, to.id(), made)?;
+                }
+                BlockKind::Canvas { canvas, .. } => {
+                    *canvas = self.copy_canvas(shown, to.id(), made)?;
+                }
+                _ => {}
+            }
+        }
+        blocks.retain(|b| !gone.contains(&b.id));
+        to.fill_from(&blocks, str::to_owned)?;
+        let icon = self.workspace.icon(from)?;
+        let cover = self.workspace.cover(from)?;
+        self.workspace.set_icon(to.id(), icon.as_ref())?;
+        self.workspace.set_cover(to.id(), cover.as_ref())?;
+        Ok(())
+    }
+
+    /// A copy of canvas `from` under `parent`: its shapes, their text included.
+    fn copy_canvas(
+        &mut self,
+        from: PageId,
+        parent: PageId,
+        made: &mut Vec<drusite_crdt::Page>,
+    ) -> Result<PageId, ApiError> {
+        let title = self.workspace.title(from)?;
+        let mut page =
+            self.workspace
+                .create_page_of(Some(parent), &title, PageKind::Canvas, &[])?;
+        let shapes = self.page_copy_any(from)?.shapes()?;
+        let edits: Vec<_> = shapes
+            .into_iter()
+            .map(|s| drusite_model::canvas::ShapeEdit::Put { shape: Box::new(s) })
+            .collect();
+        page.edit_shapes(&edits)?;
+        let id = page.id();
+        made.push(page);
+        Ok(id)
+    }
+
+    /// A copy of database `from` under `parent`: its properties, views and rows (each with its
+    /// values and content). A relation to its own rows links the copy's rows; a two-way relation
+    /// with another database becomes a one-way one holding the same links, since that
+    /// database's side can only show the original.
+    fn copy_database(
+        &mut self,
+        from: PageId,
+        parent: PageId,
+        made: &mut Vec<drusite_crdt::Page>,
+    ) -> Result<PageId, ApiError> {
+        let old = self.workspace.schema(from)?;
+        let inline = self.workspace.is_inline(from)?;
+        let (page, fresh) = self
+            .workspace
+            .create_database(Some(parent), &old.title, inline)?;
+        let db = page.id();
+        made.push(page);
+        for v in &fresh.views {
+            self.workspace.delete_view(db, &v.id)?;
+        }
+        let icon = self.workspace.icon(from)?;
+        let cover = self.workspace.cover(from)?;
+        self.workspace.set_icon(db, icon.as_ref())?;
+        self.workspace.set_cover(db, cover.as_ref())?;
+        let mut schema = old.clone();
+        for p in &mut schema.properties {
+            if let PropertyKind::Relation {
+                database,
+                twin,
+                mirror,
+                ..
+            } = &mut p.kind
+            {
+                if *database == from {
+                    *database = db;
+                } else if twin.is_some() {
+                    *twin = None;
+                    *mirror = false;
+                }
+            }
+            self.workspace.put_property(db, p)?;
+        }
+        for v in &old.views {
+            self.workspace.put_view(db, v)?;
+        }
+        let rows = self.workspace.rows(from)?;
+        let mut copies: Vec<drusite_crdt::Page> = Vec::with_capacity(rows.len());
+        for r in &rows {
+            let title = self.workspace.title(*r)?;
+            let kind = self.workspace.kind(*r)?;
+            copies.push(self.workspace.create_page_of(Some(db), &title, kind, &[])?);
+        }
+        let ids: std::collections::HashMap<PageId, PageId> = rows
+            .iter()
+            .copied()
+            .zip(copies.iter().map(|c| c.id()))
+            .collect();
+        let new_id = |r: &PageId| ids.get(r).copied();
+        let me = self.me();
+        for (r, mut page) in rows.iter().zip(copies) {
+            let to = page.id();
+            for (prop, value) in self.values_to_copy(*r, &old)? {
+                let Some(def) = schema.property(&prop) else {
+                    continue;
+                };
+                let value = match (&def.kind, value) {
+                    // A two-way relation among its own rows: the side that holds the links is
+                    // copied, and this one shows them.
+                    (PropertyKind::Relation { mirror: true, .. }, _) => continue,
+                    // Links among its own rows go to their copies.
+                    (PropertyKind::Relation { database, .. }, Value::Relation(links))
+                        if *database == db =>
+                    {
+                        Value::Relation(links.iter().filter_map(new_id).collect())
+                    }
+                    (_, value) => value,
+                };
+                if prop != TITLE {
+                    self.workspace.set_value(to, &prop, Some(&value))?;
+                }
+            }
+            self.workspace.set_row_history(
+                to,
+                None,
+                me.as_ref(),
+                Some(Self::now_ms()),
+                me.as_ref(),
+            )?;
+            if self.workspace.is_template(*r)? {
+                self.workspace.set_template(to, true)?;
+            }
+            self.copy_content(*r, &mut page, made)?;
+            made.push(page);
+        }
+        Ok(db)
+    }
+
     /// A new row's page, with its values set, not yet stored or saved. A row of the journal's
-    /// database is a journal entry.
+    /// database is a journal entry. Values are checked before anything is made, and should
+    /// setting one fail anyway, the row is taken back: there's no half-made row.
     pub(crate) fn new_row(
         &mut self,
         db: PageId,
         title: &str,
-        values: Vec<(String, Value)>,
+        mut values: Vec<(String, Value)>,
         after: Option<PageId>,
     ) -> Result<drusite_crdt::Page, ApiError> {
         let schema = self.workspace.schema(db)?;
+        for (prop, value) in &values {
+            let def = schema
+                .property(prop)
+                .ok_or_else(|| invalid("no such property"))?;
+            if let Some(e) = refusal(def, Some(value).filter(|v| !v.is_empty())) {
+                return Err(e);
+            }
+        }
+        // The title first: a journal entry's may be refused before anything else is set.
+        values.sort_by_key(|(id, _)| id != TITLE);
         let kind = if self.is_journal_database(db)? {
             PageKind::Journal
         } else {
@@ -556,10 +834,41 @@ impl Core {
         };
         let page = self.workspace.create_page_of(Some(db), title, kind, &[])?;
         let row = page.id();
+        match self.fill_row(db, row, &schema, values, after) {
+            Ok(()) => Ok(page),
+            Err(e) => {
+                self.take_back_row(db, row);
+                Err(e)
+            }
+        }
+    }
+
+    /// Takes a row being made back out of the workspace, its subpages with it, after something
+    /// failed: the links other databases' rows were given to it go first. Best effort, as the
+    /// failure is what gets reported.
+    fn take_back_row(&mut self, db: PageId, row: PageId) {
+        if let Ok(schema) = self.workspace.schema(db) {
+            for p in &schema.properties {
+                if matches!(p.kind, PropertyKind::Relation { mirror: true, .. }) {
+                    let _ = self.set_cell_unsaved(row, &p.id, None);
+                }
+            }
+        }
+        let _ = self.workspace.delete_page(row);
+    }
+
+    fn fill_row(
+        &mut self,
+        db: PageId,
+        row: PageId,
+        schema: &Schema,
+        values: Vec<(String, Value)>,
+        after: Option<PageId>,
+    ) -> Result<(), ApiError> {
         if let Some(after) = after
-            && let Some(i) = self.workspace.rows(db)?.iter().position(|r| *r == after)
+            && self.workspace.database_of(after) == Some(db)
         {
-            self.workspace.move_page(row, Some(db), i + 1)?;
+            self.workspace.move_page_after(row, after)?;
         }
         let me = self.me();
         self.workspace.set_row_history(
@@ -593,7 +902,7 @@ impl Core {
         for (prop, value) in values {
             self.set_cell_unsaved(row, &prop, Some(value))?;
         }
-        Ok(page)
+        Ok(())
     }
 
     pub(crate) fn check_formula(

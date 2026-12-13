@@ -234,11 +234,11 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 | `.btn` | default (hairline), `.primary` (accent fill), `.ghost` (no fill), `.danger`, `.danger.solid`, `.small`. Hover is `--bg-hover`, pressed is `--bg-active`, disabled is 45% opacity. |
 | `.icon-btn` | Square, `--row` sized, `--text-3` at rest. On hover, `--bg-hover` and `--text-2`. Always has `aria-label`. |
 | `.input` | Filled `--bg-subtle` with a hairline. On focus: `--bg`, an accent hairline and a 3 px `--focus` ring. |
-| `Select.svelte` | A button and a listbox popover. Inline (quiet, in rows) or `boxed` (in forms). Keys: ↑ ↓ Home End, Enter or Space to pick, Esc (back to the button), and type a letter to jump. The selected option shows a tick. An option can carry a colour's swatch: a 14 px square of its `--tag-*`, radius 3, with a hairline. Disabled, its value stays readable and the chevron goes. For a long list, `search` puts a search field over it (as the model menu's): typing filters by every word, ↑ ↓ Enter pick, the list is 360 px with its right edge on the button's, the chosen one centred when it opens, and a bottom sheet on phones. |
-| `PickList.svelte` | A listbox opened from a button that's already there (a property's type): 260 px, rows of a 16 px `--text-2` icon and the name, under groups' names (`.menu-label`), the current one ticked. Over 8 rows it has a search box at the top that takes the focus and filters as it's typed into. Keys as a select's; Esc closes it alone and puts the focus back. On phones it's a sheet from the bottom (radius 16, at most 70 vh) over a dimmed backdrop, the list focused rather than the box, so no keyboard comes up over it. |
+| `Select.svelte` | A button and a listbox popover. Inline (quiet, in rows) or `boxed` (in forms). Keys: ↑ ↓ Home End, Enter or Space to pick, Esc (back to the button), and type a letter to jump. The selected option shows a tick. An option can carry a colour's swatch: a 14 px square of its `--tag-*`, radius 3, with a hairline. Disabled, its value stays readable and the chevron goes. For a long list, `search` puts a search field over it (as the model menu's): typing filters by every word, ↑ ↓ Enter pick, the list is 360 px reaching 4 px past the button's right edge, so its tick is under the chevron (a framed field's, 280 px from the field's left, §7.11), the chosen one centred when it opens, and a bottom sheet on phones headed by what it chooses. A list opens with the chosen option lit; the pointer lights another only by moving. |
+| `PickList.svelte` | A listbox opened from a button that's already there (a property's type): 260 px, rows of a 16 px `--text-2` icon and the name, under groups' names (`.menu-label`), the current one ticked. Over 8 rows it has a search box at the top that takes the focus and filters as it's typed into. Keys as a select's; Esc closes it alone and puts the focus back. Cut short by the room under its button, it ends halfway down a row. On phones it's a sheet from the bottom (radius 16, at most 70 vh) over a dimmed backdrop, headed by what it picks ("Sort by"), the list focused rather than the box, so no keyboard comes up over it. |
 | `Switch.svelte` | `role="switch"`, 32×18 (44×26 on touch). The accent means on. |
 | `.checkbox` | 16 px, 3 px radius. Checked: an accent fill with a white tick. |
-| `Menu.svelte` | A popover of `menuitem`s with an icon, label and optional shortcut, and `.danger` for destructive items. A switch row (`checked`: Lock page, Expand in sidebar) is a `menuitemcheckbox` with the switch drawn at its end; choosing it keeps the menu open so the switch is seen to move. It opens with nothing lit, as native menus do; the pointer lights an item, Down lights the first and Up the last. Arrow keys move, Enter runs the lit item, Esc closes and returns focus to the button. |
+| `Menu.svelte` | A popover of `menuitem`s with an icon, label and optional shortcut, and `.danger` for destructive items. A switch row (`checked`: Lock page, Expand in sidebar) is a `menuitemcheckbox` with the switch drawn at its end; choosing it keeps the menu open so the switch is seen to move. It opens with nothing lit, as native menus do; the pointer lights an item, Down lights the first and Up the last. Arrow keys move, Enter runs the lit item, Esc closes and returns focus to the button. On phones it's a bottom sheet headed by its name ("Row actions"), as every sheet is. A list's or menu's row is lit only by the one lit row the pointer moves by moving (never by a resting pointer, nor a finger); a plain row is lit by hovering, where there's a hover. |
 | `Modal.svelte` | On desktop, a centred card (`sm` 400, `md` 480, `lg` 1040×760, `palette` 640). On phones, a bottom sheet with a grabber (`phone="sheet"`) or the full screen (`phone="full"`). Esc or the backdrop closes it, and focus goes back to where it was. |
 | Toast | Dark pill at the bottom centre (above the tab bar on phones). Icon, message, one action. 6 s. |
 | Empty state | `.empty`: a 28 px `--text-3` icon and one line of `--text-2`. |
@@ -491,25 +491,97 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
 - **Where**: a full-page database shows its views under its title, using the window's width, with no
   document of its own. An inline one sits in a page as a block (slash menu: Database, Task board),
   under its title as a button that opens it. A row's page shows its properties under its title.
-- **Bar**: the views as tabs (layout icon and name; the current one underlined in `--text`), + to add
-  one; then Filter, Sort (accent when set), view settings, and a small primary **New**.
+- **Font**: a database is drawn in the interface's font (`--font`) whatever font the page's text
+  has, as its popovers are: its tabs, headers, cells and cards are controls, not prose.
+- **Bar**: the views as tabs (layout icon and name; the current one underlined in `--text`; tabs
+  past the bar's room scroll sideways and fade out at its edge), + to add one (a menu of the five
+  layouts); then Search, Filter, Sort, view settings, and a small primary **New**. The open view's
+  tab opens its settings; ← → Home End move between tabs. Filter and Sort are `--accent-text` on
+  `--accent-soft` while something is set; each button says `aria-expanded` while what it opened is
+  open, and pressing it again closes it.
+- **What filters and sorts the view** shows under the bar while anything does, as a row of 24 px
+  pills (32 px on touch screens, `--radius-full`, `--text-sm`): one for the sorts (`arrow-up` or
+  `arrow-down` and the property, or "2 sorts"), one for each rule of the filter (the property's
+  icon, its name, then what the rule says in medium weight: `Status: Done`, `Due: This week`,
+  `Files: Is not empty`), then a quiet **+ Filter**. A pill is `--accent-text` on `--accent-soft`;
+  a rule still waiting for its value filters nothing and is a hairline pill in `--text-2`. Rules
+  joined by "or" read as one thing and show as one pill, "3 rules". A pill opens what it says: the
+  sorts, or that rule alone.
+- **Search** finds rows by their title and by anything the view shows of them. A search or a filter
+  that leaves nothing says so in place of the rows ("No rows match this view's filter.") with the
+  way back (Delete filter, Clear search): in a table centred in the part of it in sight, over a
+  calendar's month, under a board's, a list's or a gallery's groups. Under the view: "3 of 12 shown" while a filter hides
+  rows, and "2 in hidden groups", which opens the groups.
 - **Table**: 34 px rows of hairline cells; headers are `--text-2` with the type icon, and open the
-  property's form. The title cell shows **Open** on hover (always on touch). Numbers are tabular and
-  right-aligned. Groups are sections with the group's chip and count.
+  property's form. Wider than the page, it (and a board) scrolls sideways and fades out at an edge
+  with more past it (a board over 48 px, so a column cut there fades rather than shows as a
+  strip). On a database's own page a board runs out to the page area's edges, as Notion's. The
+  tab bar's rule over a table bleeds as the table does, so it starts and ends with the rows'
+  lines. The title cell shows **Open** on hover; on a touch screen the title itself opens
+  the row. Numbers are tabular and right-aligned.
+- **Folding a group**: every group's head starts with a `chevron-down` (22 px, `--text-3`, no fill
+  at rest) that folds the group away; folded, it's `chevron-right`. A table's, list's or gallery's
+  folded group is its head alone. A board's folded column is a 44 px strip: the chevron, the
+  group's name running down it, its count under that; a card dropped on the strip goes into the
+  group. Which groups are folded is the view's (`Grouping.collapsed`), so every device shows the
+  same. A board's column is tinted with its group's colour (`--tag-<colour>` at 45% over
+  `--bg-subtle`), and its head has a + (on hover; always on touch) that adds a card at its end.
+- **A row's handle** (`grip-vertical`, 22 px, on `--bg-elevated`) shows beside Open with the
+  pointer on the row. A click opens the row's menu: Open, Duplicate (a copy after it, with its
+  values, look and content, titled "… (copy)"), and Delete under a hairline, which goes to the
+  trash with the app's Undo. A drag moves the row, where the view isn't sorted: its title follows
+  the pointer as a small card, and a 2 px accent line shows where it lands. A right-click on a row
+  or a card in any layout opens the same menu. On touch screens there's no handle: a row's own
+  page has the same actions.
+- **A group's head** is the same in every layout: what its rows have, drawn as a cell draws it (a
+  status as its pill with the dot, a tag as its chip, a person by their initial and name, anything
+  else in `--text-sm` medium), then the count in `--text-3`. The group without a value is
+  "No Status" in `--text-2`. A row made under a group gets the group's value, and one made in a
+  filtered view gets what each "is" rule asks for, so it stays where it was made.
 - **Board**: columns 260 px on `--bg-subtle`, radius 8, headed by the group's chip and count; cards
   are `--bg` with `--shadow-sm`, the title 500 and the shown properties below. Cards drag by pointer
   (a press and hold on touch, so a swipe still scrolls): a ghost follows, the column under it gets an
   accent outline, and the card lands before the card under the pointer.
-- **Calendar**: a month of days, Monday first, other months' days on `--bg-sidebar`, today's number
-  on the accent; rows are small cards that drag between days (keeping their time and length). A
-  row with a time has it under its title in `--text-xs` `--text-2`: `10:30 → 11:05 AM` on a day it
-  starts and ends, the start alone on the first of several days, `→ 11:05 AM` on the last.
-- **List and gallery**: rows with the shown properties at the right; cards in a grid, 220 px wide.
+- **Calendar**: a month of days, its weeks starting on the day Settings starts a week on, other
+  months' days on `--bg-sidebar`, today's number on the accent, the weekdays over the numbers. A
+  row is a bar from its first day to its last, cut square where it runs past the week's end, in
+  as many lanes as the week needs: three show, and a busier day says "2 more", which opens the
+  week. Bars drag between days by the day they're held by (keeping their time and length); a
+  calendar by Created time or Last edited time has nothing to drag or add. A row with a time has
+  it under its title in `--text-xs` `--text-2`: `10:30 → 11:05 AM` on a day it starts and ends,
+  the start alone when it runs on. On phones a bar is its title alone, cut at the day's edge
+  without "…", and the grid's frame is drawn over the bars, so one cut square stops at it.
+- **List and gallery**: rows with the shown properties at the right, each whole or left out, so
+  every row's end is on one edge (only free text, a text, link, formula or rollup, stops at 200 px
+  with "…"); a date range that wraps on a card breaks before its arrow, `→ December 18, 2026`;
+  cards in a grid, 220 px wide (160 small, 300 large: the view's menu, Card size), under their
+  cover when any row has one. Card cover says what that is: the row's page cover, the first
+  picture in a files property, or none. On a card a checkbox
+  has its property's name beside it, and every value says its property on a hover.
 - **Chips**: options are 20 px chips on `--tag-<colour>` (ten colours, chosen for Drusite); status chips
-  are pills with a dot. People are an initial on `--accent-soft-2` and the name.
+  are pills with a dot in the colour's ink (`--ink-<colour>`). People are an initial on
+  `--accent-soft-2` and the name, 8 px from the next person, twice an initial's gap to its name.
+- **Editors are one family**: a typed value's field covers its cell at the cell's width (200 px at
+  least), a number on the right as the column shows it, and, taller than its row in a table, ends
+  on a row's line below, never partway down a row; the rest are 280 px wide, or 340 for
+  people, a relation and a date with a time;
+  a list's rows are one height; in a phone's sheet, and under a cell, an editor is headed by its
+  property's icon and name. A field over its cell has an input's corners (radius 6), and what's
+  said under it ends on a row's line too. In a phone's sheet, whatever the pointer, every row,
+  field and button is 44 px (`--row-touch`), the switches 44×26 and the text 16 px, and the head
+  ends in Done (a date's Done is under its form). What's typed and can't be read (a number that isn't one, a web address
+  that isn't one) is said under the field in `--danger` and nothing is written; leaving a second
+  time gives it up. A status is never empty: a row without one has the first. Enter or Space on a
+  cell opens it, Tab saves and moves on, and the focus goes back to the cell when its editor
+  closes; Tab inside a popover stays inside it.
 - **Editing**: a cell edits in a popover by it (a sheet on phones): a field; a searchable list of
   options where Enter makes a new one; a date with an optional end and time; people; the related
-  database's rows. A property's form has its name, type, and what the type needs; a formula is
+  database's rows. Below the cell, or above it, it never covers the value it edits (only a text's,
+  a number's or an option list's field opens over the cell, its chips where the cell's were):
+  with room on neither side, the page scrolls to fit it under the cell (as it opens or grows,
+  never against a hand's scroll; the page keeps room at its foot for this), else it's whole beside
+  the cell, else on the side with more room, shorter (never under 320 px: over its row then), and
+  what's in it scrolls, fading under its Clear and Done, pinned to its foot under a hairline. A property's form has its name, type, and what the type needs; a formula is
   checked as it's typed ("Gives a number", or the error in `--danger`).
 - **People** (`PeopleList.svelte`, `people.ts`), as Notion's person picker: the property's name and
   count with Copy, a search field, the people chosen (24 px initial, name, email in `--text-3`,
@@ -526,8 +598,11 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   phone sheet, whose field is 16 px.
 - **A date** (`CellEditor.svelte`, `dates.ts`): a grid of a Start row and, with an end, an End
   row, each a `--text-2` label, the day and (with a time) the time, so the end's fields sit under
-  the start's; then a hairline and two Switch rows, End date and Include time; then Clear and
-  Done. 280 px, 340 with a time; on phones a sheet whose fields are 16 px and 44 px tall. Include
+  the start's. The day and time are the browser's own date and time fields, so they're written
+  as the device writes dates (`12/13/2026`, `13.12.2026`), not as a cell shows them, and the
+  phone's own picker opens from them; the part being typed is lit in `--accent-soft-2` and
+  `--accent-text` in every engine (controls.css), and the calendar is the app's. Then a hairline and two Switch rows, End date and Include time; then Clear and
+  Done. 280 px, 340 with a time; on phones a sheet of 44 px controls, its days 44 px too. Include
   time gives a date 9:00 AM; a new end is an hour after a timed start, or the start's day. Moving
   the start moves the end with it, keeping the length; an end typed before the start turns the
   fields' hairlines `--danger`, says "The end is before the start." and isn't saved. Turning the
@@ -557,13 +632,67 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   - **Delete property**, for a property that's there: a `.menu-item.danger` row with `trash-2`,
     under a hairline. It confirms inline: "Its values go from every row too." and a solid danger
     "Delete property".
+  - **What's saved with Save**: everything in the form, a column's Wrap content too. Options
+    need a name each, and no two the same; a name another property has is refused, each said
+    in `--danger` by what it's about.
   - **Foot**, under a hairline, pinned while the rest scrolls: Cancel (ghost) and Add or Save
     (primary), at the right. Enter in a field adds or saves; Esc or a click outside cancels. Esc
     with the type list or a setting's select open closes only that.
-- **View settings**: tabs for Layout, Properties (shown ones in order, hidden ones greyed), Filter
-  (conditions joined by "and"), Sort and Group.
-- **Phones** (Notion mobile's shapes): the board shows one column at a time (82 vw) and snaps between
-  them; the table scrolls sideways with the title column held; popovers are sheets.
+- **A view's controls** (`database-views.css`) share one grammar. Every control of a rule is a
+  field a row tall (`--row`: 28 px, 40 on touch screens) with a `--border-strong` hairline
+  (`Select`'s `framed`), on the popover's 8 px padding, so a row's fields are one height and line
+  up down the list; sections are divided by hairlines that run to the popover's edges; "Add …" and
+  "Delete …" are quiet rows at the left (`.menu-item.prop-add-row`). A field's list opens 4 px
+  under the field's focus ring, 4 px past it on each side, so its options' icons and words (and a
+  searchable list's search field's) sit on the field's, its tick under the field's chevron; what "Add …" opens goes 4 px past the popover's foot. Each change is saved as it's
+  made. Opened from the bar's buttons they line their right edge up with the button; from a pill,
+  their left with the pill.
+  - **Filter** (`FilterPopover.svelte`, `FilterRule.svelte`, `filters.ts`), 680 px: a row a rule,
+    in five columns: "Where" (then "And" or "Or", chosen on the second row for all of them), the
+    property (with its type's icon), the condition, the value, ×. Then **Add a filter**, which
+    asks for the property first (the type list's `PickList`), so nothing is filtered before a rule
+    says what by; and **Delete filter**. With no rules the Filter button opens that list directly.
+    A rule opened from its pill is a 300 px card (340 for a range or a group): the property's
+    name and the condition on one line with `trash-2`, the value under them, focused. The
+    first column takes the room its word needs ("Where", "And", "Oder"), at least 60 px, the same
+    on every row (a subgrid).
+  - **The value is the property's type's**: a choice with its colour for a select, multi-select or
+    status (a status also offers its three groups); a person, with their initial, for Person,
+    Created by and Last edited by ("Me" first, which is whoever is looking, then everyone who can
+    open the database, then anyone its rows name);
+    a row for a relation; Checked or Unchecked; a day for a date; a field for text and numbers,
+    applied 250 ms after the typing stops or on Enter. A formula or rollup is filtered as what it
+    gives. Lists longer than 8 have a search field.
+  - **A date's conditions**: Is, Is before, Is after, Is on or before, Is on or after, Is between
+    (two days, `→` between them), Is within (The past week … This month … The next year), Is
+    empty, Is not empty. **A day** (`DayField.svelte`) is a field that opens a 400 px card: the
+    days counted from today down the left (Today, Tomorrow, Yesterday, One week ago …), which move
+    with the calendar, beside a month to pick a fixed day from (`MonthGrid.svelte`, the date
+    editor's: the day chosen on the accent, a range's days between on `--accent-soft`, arrow keys
+    by a day or a week, Page Up and Down by a month).
+  - **Sort** (`SortPopover.svelte`), 380 px (440 with several): a row a sort, its property and its direction
+    (`arrow-up` Ascending, `arrow-down` Descending), ×; with several, `arrow-up` and `arrow-down`
+    buttons at the row's start say which decides first. **Add a sort** offers the properties not
+    sorted by yet; **Delete sort**.
+  - **The view's menu** (`ViewSettings.svelte`), 300 px, from the view-settings button or the open
+    view's tab: the layout's icon in a `--control` square beside the name's field; then a row each
+    for Layout, Properties, Filter, Sort and Group (its icon, its name, what's set in `--text-3`,
+    `chevron-right`); then what the layout alone has (Wrap cells with a Switch; a calendar's
+    Show by); then Move left, Move right, Duplicate view and Delete view (which confirms inline).
+    Layout, Properties and Group are pages of the same menu, headed by ← and their name: the five
+    layouts as tiles; the properties **Shown** (Move up and down on hover, `eye` to hide; Hide
+    all) and **Hidden** (`eye-off` to show; Show all); Group by, Date by (Day, Week, Month, Year)
+    for a date, Hide empty groups, and the groups with an `eye` each to hide or show one. Filter
+    and Sort open their own popovers.
+- **Phones** (Notion mobile's shapes): the bar's tools go on a line above the tabs, so the tabs
+  sit on the rule over their view; the board shows one column at a time (82 vw) and snaps
+  between them; the table scrolls sideways, its title column with the rest, its first column's
+  text on the title's edge; popovers are sheets.
+  The filter, the sorts and the view's menu are headed by their name and Done; a rule is a small
+  card (the property and the condition side by side, the value under them); a day's sheet has the
+  month first and the days counted from today under it; a rule's choices are a sheet headed by
+  its property's name; the pills scroll sideways, fading at whichever edge has more past it (the
+  open view's tab, like a pill scrolled to, stops clear of the fade).
 
 ### 7.12 Meeting notes (`lib/meeting/`, `meeting.css`)
 

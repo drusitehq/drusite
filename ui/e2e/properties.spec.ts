@@ -64,7 +64,7 @@ test.describe("a database row", () => {
   test.beforeEach(async ({ page }) => {
     await openApp(page);
     await page.getByRole("button", { name: "New task board" }).click();
-    await page.locator(".board-col").first().getByRole("button", { name: "New" }).click();
+    await page.locator(".board-col").first().getByRole("button", { name: "New", exact: true }).click();
     await expect(page.getByLabel("Page title")).toBeFocused();
     await page.keyboard.type("Mulch the beds");
     await page.keyboard.press("Enter");

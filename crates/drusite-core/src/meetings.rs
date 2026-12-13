@@ -218,7 +218,7 @@ impl Core {
     }
 
     /// A copy of a page, from the open one if it's open.
-    fn page_copy_any(&self, id: PageId) -> Result<Page, ApiError> {
+    pub(crate) fn page_copy_any(&self, id: PageId) -> Result<Page, ApiError> {
         if let Some(open) = self.open.get(&id) {
             return Ok(Page::load(&open.page.export_snapshot()?)?);
         }

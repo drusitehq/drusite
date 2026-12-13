@@ -735,9 +735,10 @@ button.crumb:hover {
     height: calc(var(--tabbar) + var(--inset-bottom));
     padding: 0 max(var(--space-2), var(--inset-right)) var(--inset-bottom)
       max(var(--space-2), var(--inset-left));
-    background: color-mix(in srgb, var(--bg) 92%, transparent);
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
+    /* Opaque: see-through, the page under it (a row's properties, say) reads through the tabs'
+       names wherever the blur isn't drawn, as in WebKit's captures. The content's padding lets
+       the page's end scroll clear of it. */
+    background: var(--bg);
     box-shadow: 0 -1px 0 var(--divider);
   }
 

@@ -7,10 +7,10 @@
 use std::collections::BTreeMap;
 
 use drusite_crdt::Workspace;
-use drusite_db::compute::{Db, utc_now};
+use drusite_db::compute::{Db, shift, utc_now};
 use drusite_db::markdown::{row_properties, value_from_property};
 use drusite_model::database::{
-    Layout, PropertyDef, PropertyKind, StatusGroup, TITLE, View, ViewProperty, short_id,
+    DateTime, Layout, PropertyDef, PropertyKind, StatusGroup, TITLE, View, ViewProperty, short_id,
 };
 use drusite_model::{PageId, Property, PropertyValue};
 use schemars::JsonSchema;
@@ -26,6 +26,10 @@ pub(crate) struct QueryDatabase {
     pub(crate) database: String,
     /// A view's name or ID; the database's first view if left out.
     pub(crate) view: Option<String>,
+    /// The person's time zone, as minutes ahead of UTC (330 for India, -300 for New York in
+    /// winter), so that today, this_week and the like in a view's filter fall on their days,
+    /// and times read as theirs. UTC if left out.
+    pub(crate) utc_offset: Option<i32>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -180,6 +184,27 @@ fn values_of(map: &BTreeMap<String, Option<String>>) -> Vec<Property> {
         .collect()
 }
 
+/// The time on the clock of someone `offset` minutes ahead of UTC: the clock a view's "today"
+/// is read from.
+fn local_now(offset: i32) -> ToolResult<DateTime> {
+    local_time(utc_now(), offset)
+}
+
+/// `utc` as that clock shows it, which may be the day before or the day after.
+fn local_time(utc: DateTime, offset: i32) -> ToolResult<DateTime> {
+    // No place is further from UTC than fourteen hours.
+    if offset.abs() > 14 * 60 {
+        return Err(ToolError::Invalid(format!(
+            "utc_offset is in minutes ahead of UTC, between -840 and 840, not {offset}"
+        )));
+    }
+    let minutes = i32::from(utc.minutes.unwrap_or(0)) + offset;
+    Ok(DateTime {
+        day: shift(utc.day, i64::from(minutes.div_euclid(24 * 60))),
+        minutes: u16::try_from(minutes.rem_euclid(24 * 60)).ok(),
+    })
+}
+
 fn cell_text(s: &str) -> String {
     s.replace('|', "\\|").replace('\n', " ")
 }
@@ -206,8 +231,9 @@ impl<N: Notes> Tools<'_, N> {
                 .cloned()
                 .unwrap_or_else(|| View::new(short_id(), "Table", Layout::Table)),
         };
-        let now = utc_now();
-        let db = Db::new(&at.ws, now, 0);
+        let offset = a.utc_offset.unwrap_or(0);
+        let now = local_now(offset)?;
+        let db = Db::new(&at.ws, now, offset);
         let result = db
             .query(at.node.id, &view, now.day)
             .ok_or_else(|| ToolError::Server("the view couldn't be computed".to_owned()))?;
@@ -241,7 +267,7 @@ impl<N: Notes> Tools<'_, N> {
             .iter()
             .map(|v| format!("{} ({})", v.name, v.layout.name()))
             .collect::<Vec<_>>();
-        let how = crate::schema::describe_view(&schema, &view);
+        let how = crate::schema::describe_view(&at.ws, &schema, &view);
         out.push_str(&format!(
             "\nViews: {}. Showing {}{}: {} of {} rows.\n",
             views.join(", "),
@@ -601,6 +627,7 @@ fn tasks_template(
         hidden: vec![String::new()],
         hide_empty: false,
         date_unit: None,
+        collapsed: Vec::new(),
     });
     board.properties = shown(&[TITLE, &due.id, &priority.id, &assignee.id]);
     ws.put_view(db, &board)?;
@@ -611,4 +638,40 @@ fn tasks_template(
     ws.put_view(db, &calendar)?;
     let _ = page_id;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use drusite_model::Day;
+
+    use super::*;
+
+    fn at(day: &str, hour: u16, minute: u16) -> DateTime {
+        DateTime {
+            day: day.parse::<Day>().unwrap(),
+            minutes: Some(hour * 60 + minute),
+        }
+    }
+
+    #[test]
+    fn a_clock_ahead_of_utc_or_behind_it_can_be_on_another_day() {
+        let late = at("2026-03-31", 23, 30);
+        assert_eq!(local_time(late, 0).unwrap(), late);
+        // Half past eleven at night in UTC is already the first of April in India.
+        assert_eq!(local_time(late, 330).unwrap(), at("2026-04-01", 5, 0));
+        assert_eq!(local_time(late, -300).unwrap(), at("2026-03-31", 18, 30));
+        // And half past midnight is still the day before in New York, across the new year.
+        let early = at("2026-01-01", 0, 30);
+        assert_eq!(local_time(early, -300).unwrap(), at("2025-12-31", 19, 30));
+        assert_eq!(local_time(early, 840).unwrap(), at("2026-01-01", 14, 30));
+        assert_eq!(local_time(early, -840).unwrap(), at("2025-12-31", 10, 30));
+        // A time with no clock is read as midnight.
+        let day = DateTime {
+            day: "2026-06-10".parse().unwrap(),
+            minutes: None,
+        };
+        assert_eq!(local_time(day, -60).unwrap(), at("2026-06-09", 23, 0));
+        assert!(local_time(late, 841).is_err());
+        assert!(local_time(late, -841).is_err());
+    }
 }

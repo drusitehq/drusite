@@ -107,22 +107,34 @@
   });
 </script>
 
-{#if journal}
+{#snippet mood()}
+  <MoodPicker disabled={readOnly} score={moodOf(page)?.score ?? null} onpick={(s) => set(MOOD, s === null ? null : { type: "number", value: s })} />
+{/snippet}
+
+{#if journal && entryDate && page.title !== dayTitle(entryDate)}
+  <p class="journal-date">{dateOf(entryDate).toLocaleDateString(locale(), { dateStyle: "full" })}</p>
+{/if}
+
+<!-- An entry's mood is a property row like those under it: its icon and name in the names'
+     column, the faces in the values'. In the journal's database (`headOnly`) the rows under it
+     are RowProperties', so it's drawn as theirs; otherwise as this list's. -->
+{#if journal && headOnly}
   <div class="journal-head">
-    {#if entryDate && page.title !== dayTitle(entryDate)}
-      <span class="journal-date">{dateOf(entryDate).toLocaleDateString(locale(), { dateStyle: "full" })}</span>
-    {/if}
-    <span class="journal-mood-label">{t("Mood")}</span>
-    <MoodPicker
-      disabled={readOnly}
-      score={moodOf(page)?.score ?? null}
-      onpick={(s) => set(MOOD, s === null ? null : { type: "number", value: s })}
-    />
+    <div class="prop-row journal-mood">
+      <span class="prop-name"><Icon name="smile" size={16} /><span>{t("Mood")}</span></span>
+      <div class="journal-mood-value">{@render mood()}</div>
+    </div>
   </div>
 {/if}
 
-{#if !headOnly && (listed.length > 0 || adding)}
+{#if !headOnly && (journal || listed.length > 0 || adding)}
   <dl class="properties">
+    {#if journal}
+      <div class="property journal-mood">
+        <dt><Icon name="smile" size={15} /><span class="property-name">{t("Mood")}</span></dt>
+        <dd>{@render mood()}</dd>
+      </div>
+    {/if}
     {#each listed as p (p.name)}
       <div class="property">
         <dt><Icon name={ICON[p.value.type]} size={15} /><span class="property-name">{p.name}</span></dt>

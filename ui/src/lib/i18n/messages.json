@@ -16,6 +16,7 @@
  },
  "(you)": {
   "files": [
+   "lib/database/FilterRule.svelte",
    "lib/database/PeopleList.svelte"
   ]
  },
@@ -44,6 +45,11 @@
    "lib/history/VersionHistory.svelte"
   ]
  },
+ "A board groups its cards by a property. Add a Status or Select property, or choose what to group by.": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
  "A browser can't keep providers of its own: add one to your account instead.": {
   "files": [
    "lib/Ai.svelte"
@@ -56,7 +62,8 @@
  },
  "A calendar needs a date property.": {
   "files": [
-   "lib/database/Database.svelte"
+   "lib/database/Database.svelte",
+   "lib/database/ViewSettings.svelte"
   ]
  },
  "A copy of a template, with its {date}, {title} and {weekday} filled in.": {
@@ -64,11 +71,33 @@
    "lib/Settings.svelte"
   ]
  },
+ "A database keeps at least one view.": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "A day counted from today moves with the calendar.": {
+  "files": [
+   "lib/database/DayField.svelte"
+  ]
+ },
+ "A deleted property": {
+  "files": [
+   "lib/database/Database.svelte",
+   "lib/database/FilterRule.svelte",
+   "lib/database/SortPopover.svelte"
+  ]
+ },
  "A device": {
   "files": [
    "lib/security/ApprovalDialog.svelte",
    "lib/security/Security.svelte",
    "lib/security/requests.svelte.ts"
+  ]
+ },
+ "A group of conditions, from Notion or an agent. It still applies.": {
+  "files": [
+   "lib/database/FilterRule.svelte"
   ]
  },
  "A journal entry is named after its day": {
@@ -101,6 +130,11 @@
  "A new token replaces this one, with the same name and permissions.": {
   "files": [
    "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "A number": {
+  "files": [
+   "lib/database/FilterRule.svelte"
   ]
  },
  "A password needs at least {n} characters.": {
@@ -275,7 +309,8 @@
  },
  "Add a filter": {
   "files": [
-   "lib/database/ViewSettings.svelte"
+   "lib/database/Database.svelte",
+   "lib/database/FilterPopover.svelte"
   ]
  },
  "Add a model by ID": {
@@ -326,7 +361,7 @@
  },
  "Add a sort": {
   "files": [
-   "lib/database/ViewSettings.svelte"
+   "lib/database/SortPopover.svelte"
   ]
  },
  "Add a task board inside": {
@@ -413,7 +448,18 @@
  },
  "Advanced": {
   "files": [
+   "lib/database/filters.ts",
    "lib/database/util.ts"
+  ]
+ },
+ "Advanced filter": {
+  "files": [
+   "lib/database/FilterRule.svelte"
+  ]
+ },
+ "Agent": {
+  "files": [
+   "lib/database/FilterRule.svelte"
   ]
  },
  "Agent token": {
@@ -518,6 +564,11 @@
    "lib/updates/UpdatesPanel.svelte"
   ]
  },
+ "And": {
+  "files": [
+   "lib/database/FilterPopover.svelte"
+  ]
+ },
  "Another device is checking it now, so this one asked again: compare the new code.": {
   "files": [
    "lib/security/requests.svelte.ts"
@@ -526,6 +577,11 @@
  "Another meeting is being recorded": {
   "files": [
    "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "Another property has this name.": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
   ]
  },
  "Answers come from this page and the pages inside it": {
@@ -603,6 +659,11 @@
    "lib/history/words.ts"
   ]
  },
+ "Argentine peso": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "Arrow at the end": {
   "files": [
    "lib/canvas/Board.svelte"
@@ -625,7 +686,7 @@
  },
  "Ascending": {
   "files": [
-   "lib/database/ViewSettings.svelte"
+   "lib/database/SortPopover.svelte"
   ]
  },
  "Ask": {
@@ -766,6 +827,7 @@
  },
  "Back": {
   "files": [
+   "lib/database/ViewSettings.svelte",
    "lib/page/IconPicker.svelte",
    "panel/panel.ts"
   ]
@@ -783,6 +845,11 @@
  "Bad": {
   "files": [
    "journal/mood.ts"
+  ]
+ },
+ "Baht": {
+  "files": [
+   "lib/database/util.ts"
   ]
  },
  "Basic": {
@@ -871,11 +938,6 @@
    "lib/PhoneToolbar.svelte"
   ]
  },
- "By": {
-  "files": [
-   "lib/database/ViewSettings.svelte"
-  ]
- },
  "By address": {
   "files": [
    "lib/calendar/Calendars.svelte"
@@ -918,6 +980,11 @@
    "lib/calendar/Calendars.svelte"
   ]
  },
+ "Call": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
  "Callout": {
   "files": [
    "editor/slash.ts"
@@ -958,6 +1025,7 @@
    "lib/ai/ProviderModels.svelte",
    "lib/calendar/Calendars.svelte",
    "lib/database/PropertyForm.svelte",
+   "lib/database/ViewSettings.svelte",
    "lib/history/VersionHistory.svelte",
    "lib/meeting/MeetingControls.svelte",
    "lib/page/PageHeader.svelte",
@@ -997,6 +1065,16 @@
    "lib/canvas/CanvasBlock.svelte"
   ]
  },
+ "Card cover": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Card size": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
  "Change": {
   "files": [
    "lib/Ask.svelte",
@@ -1026,6 +1104,11 @@
  "Change provider": {
   "files": [
    "lib/Ai.svelte"
+  ]
+ },
+ "Change the sign": {
+  "files": [
+   "lib/database/CellEditor.svelte"
   ]
  },
  "Change type": {
@@ -1102,7 +1185,9 @@
  "Checked": {
   "files": [
    "lib/Properties.svelte",
-   "lib/database/ViewSettings.svelte",
+   "lib/database/Database.svelte",
+   "lib/database/FilterRule.svelte",
+   "lib/database/filters.ts",
    "lib/database/util.ts"
   ]
  },
@@ -1124,6 +1209,11 @@
  "Checking…": {
   "files": [
    "lib/Ai.svelte"
+  ]
+ },
+ "Chilean peso": {
+  "files": [
+   "lib/database/util.ts"
   ]
  },
  "Chinese": {
@@ -1166,15 +1256,35 @@
    "lib/meeting/MeetingControls.svelte"
   ]
  },
+ "Choose a page": {
+  "files": [
+   "lib/database/FilterRule.svelte"
+  ]
+ },
+ "Choose a person": {
+  "files": [
+   "lib/database/FilterRule.svelte"
+  ]
+ },
  "Choose a picture: a PNG, JPEG, GIF, WebP or SVG file.": {
   "files": [
    "lib/page/IconPicker.svelte",
    "lib/page/covers.ts"
   ]
  },
+ "Choose a relation": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
  "Choose a transcription model and a chat model in Settings › AI, then try again.": {
   "files": [
    "lib/meeting/Unfinished.svelte"
+  ]
+ },
+ "Choose an option": {
+  "files": [
+   "lib/database/FilterRule.svelte"
   ]
  },
  "Choose the folder for your pages": {
@@ -1197,9 +1307,9 @@
    "editor/table.ts"
   ]
  },
- "Clear the filter": {
+ "Clear search": {
   "files": [
-   "lib/database/ViewSettings.svelte"
+   "lib/database/Database.svelte"
   ]
  },
  "Close": {
@@ -1262,6 +1372,16 @@
    "lib/PageTree.svelte"
   ]
  },
+ "Collapse {name}": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "Colombian peso": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "Colour of {name}": {
   "files": [
    "lib/database/PropertyForm.svelte"
@@ -1310,12 +1430,13 @@
  "Complete": {
   "files": [
    "lib/database/CellEditor.svelte",
-   "lib/database/PropertyForm.svelte"
+   "lib/database/PropertyForm.svelte",
+   "lib/database/filters.ts"
   ]
  },
  "Condition": {
   "files": [
-   "lib/database/ViewSettings.svelte"
+   "lib/database/FilterRule.svelte"
   ]
  },
  "Connect": {
@@ -1383,6 +1504,11 @@
  "Connector from {from} to {to}": {
   "files": [
    "lib/canvas/shapes.ts"
+  ]
+ },
+ "Contains": {
+  "files": [
+   "lib/database/filters.ts"
   ]
  },
  "Copied": {
@@ -1539,9 +1665,19 @@
    "lib/security/AgentTokens.svelte"
   ]
  },
+ "Currencies": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "Current version": {
   "files": [
    "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Danish krone": {
+  "files": [
+   "lib/database/util.ts"
   ]
  },
  "Dark": {
@@ -1568,8 +1704,12 @@
  "Date": {
   "files": [
    "editor/mention.ts",
-   "lib/database/ViewSettings.svelte",
    "lib/database/util.ts"
+  ]
+ },
+ "Date by": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
   ]
  },
  "Date grouping": {
@@ -1584,6 +1724,7 @@
  },
  "Day": {
   "files": [
+   "lib/database/FilterRule.svelte",
    "lib/database/ViewSettings.svelte",
    "lib/updates/ViewsChart.svelte"
   ]
@@ -1627,6 +1768,8 @@
    "editor/codeblock.ts",
    "lib/Ask.svelte",
    "lib/canvas/Board.svelte",
+   "lib/database/Database.svelte",
+   "lib/database/ViewSettings.svelte",
    "lib/meeting/Unfinished.svelte",
    "lib/workspaces/General.svelte"
   ]
@@ -1652,6 +1795,12 @@
    "editor/table.ts"
   ]
  },
+ "Delete filter": {
+  "files": [
+   "lib/database/Database.svelte",
+   "lib/database/FilterPopover.svelte"
+  ]
+ },
  "Delete forever": {
   "files": [
    "lib/Trash.svelte"
@@ -1672,9 +1821,19 @@
    "editor/table.ts"
   ]
  },
+ "Delete sort": {
+  "files": [
+   "lib/database/SortPopover.svelte"
+  ]
+ },
  "Delete table": {
   "files": [
    "editor/table.ts"
+  ]
+ },
+ "Delete this view?": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
   ]
  },
  "Delete view": {
@@ -1762,7 +1921,7 @@
  "Descending": {
   "files": [
    "editor/query.ts",
-   "lib/database/ViewSettings.svelte"
+   "lib/database/SortPopover.svelte"
   ]
  },
  "Details": {
@@ -1793,7 +1952,12 @@
  },
  "Direction": {
   "files": [
-   "lib/database/ViewSettings.svelte"
+   "lib/database/SortPopover.svelte"
+  ]
+ },
+ "Dirham": {
+  "files": [
+   "lib/database/util.ts"
   ]
  },
  "Discard the recording": {
@@ -1820,6 +1984,11 @@
    "editor/slash.ts"
   ]
  },
+ "Does not contain": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
  "Don't allow": {
   "files": [
    "lib/updates/UpdatesPanel.svelte"
@@ -1829,7 +1998,10 @@
   "files": [
    "editor/query.ts",
    "lib/TokenReveal.svelte",
-   "lib/database/CellEditor.svelte"
+   "lib/database/CellEditor.svelte",
+   "lib/database/PeopleList.svelte",
+   "lib/database/util.ts",
+   "lib/ui/Popover.svelte"
   ]
  },
  "Download": {
@@ -1865,6 +2037,11 @@
  "Drag the picture, or use the arrow keys, to move it": {
   "files": [
    "lib/page/PageHeader.svelte"
+  ]
+ },
+ "Drag to move, click for actions": {
+  "files": [
+   "lib/database/Database.svelte"
   ]
  },
  "Drag to resize": {
@@ -1936,7 +2113,13 @@
   "files": [
    "editor/codeblock.ts",
    "editor/table.ts",
-   "lib/canvas/Board.svelte"
+   "lib/canvas/Board.svelte",
+   "lib/database/Database.svelte"
+  ]
+ },
+ "Duplicate view": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
   ]
  },
  "Duration": {
@@ -2161,6 +2344,11 @@
    "lib/Settings.svelte"
   ]
  },
+ "Ends with": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
  "English": {
   "files": [
    "lib/meeting/MeetingSettings.svelte"
@@ -2236,11 +2424,6 @@
    "lib/Fonts.svelte"
   ]
  },
- "Exact date": {
-  "files": [
-   "lib/database/ViewSettings.svelte"
-  ]
- },
  "Expand": {
   "files": [
    "lib/PageTree.svelte"
@@ -2255,6 +2438,11 @@
  "Expand to full page": {
   "files": [
    "lib/Ask.svelte"
+  ]
+ },
+ "Expand {name}": {
+  "files": [
+   "lib/database/Database.svelte"
   ]
  },
  "Expired": {
@@ -2336,12 +2524,19 @@
   "files": [
    "editor/slash.ts",
    "lib/database/Database.svelte",
+   "lib/database/FilterPopover.svelte",
    "lib/database/ViewSettings.svelte"
   ]
  },
- "Filter ({n})": {
+ "Filter and sort": {
   "files": [
    "lib/database/Database.svelte"
+  ]
+ },
+ "Filter by": {
+  "files": [
+   "lib/database/Database.svelte",
+   "lib/database/FilterPopover.svelte"
   ]
  },
  "Filter fonts": {
@@ -2352,6 +2547,11 @@
  "Filter installed fonts": {
   "files": [
    "lib/Fonts.svelte"
+  ]
+ },
+ "Filter on {name}": {
+  "files": [
+   "lib/database/FilterRule.svelte"
   ]
  },
  "Fingers draw too": {
@@ -2449,6 +2649,11 @@
    "lib/NotionImport.svelte"
   ]
  },
+ "Forint": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "Format": {
   "files": [
    "editor/selection-toolbar.ts",
@@ -2501,6 +2706,11 @@
    "lib/meeting/MeetingSettings.svelte"
   ]
  },
+ "From": {
+  "files": [
+   "lib/database/FilterRule.svelte"
+  ]
+ },
  "Full release notes": {
   "files": [
    "lib/About.svelte"
@@ -2530,6 +2740,11 @@
  "Get pre-releases": {
   "files": [
    "lib/About.svelte"
+  ]
+ },
+ "Give every option a name.": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
   ]
  },
  "Gives {type}": {
@@ -2599,9 +2814,20 @@
    "lib/history/VersionHistory.svelte"
   ]
  },
+ "Group by…": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
  "Group of {name}": {
   "files": [
    "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Groups": {
+  "files": [
+   "lib/database/FilterRule.svelte",
+   "lib/database/ViewSettings.svelte"
   ]
  },
  "Guest": {
@@ -2648,6 +2874,16 @@
    "editor/slash.ts"
   ]
  },
+ "Hidden": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Hide all": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
  "Hide empty groups": {
   "files": [
    "lib/database/ViewSettings.svelte"
@@ -2678,9 +2914,19 @@
    "lib/meeting/MeetingSettings.svelte"
   ]
  },
+ "Hong Kong dollar": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "How Drusite looks: the theme on this device, and your fonts on every device.": {
   "files": [
    "lib/Settings.svelte"
+  ]
+ },
+ "How the rules combine": {
+  "files": [
+   "lib/database/FilterPopover.svelte"
   ]
  },
  "How typing in a page behaves on this device.": {
@@ -2807,7 +3053,9 @@
  "In progress": {
   "files": [
    "lib/database/CellEditor.svelte",
-   "lib/database/PropertyForm.svelte"
+   "lib/database/PropertyForm.svelte",
+   "lib/database/filters.ts",
+   "lib/database/util.ts"
   ]
  },
  "In shared ones, the other members see that your safety code changed, and give you access again once they accept it.": {
@@ -2923,6 +3171,56 @@
  "Invite people": {
   "files": [
    "lib/workspaces/Members.svelte"
+  ]
+ },
+ "Is": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
+ "Is after": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
+ "Is before": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
+ "Is between": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
+ "Is empty": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
+ "Is not": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
+ "Is not empty": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
+ "Is on or after": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
+ "Is on or before": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
+ "Is within": {
+  "files": [
+   "lib/database/filters.ts"
   ]
  },
  "Isn't available any more": {
@@ -3159,6 +3457,11 @@
    "lib/meeting/MeetingSettings.svelte"
   ]
  },
+ "Koruna": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "Krona": {
   "files": [
    "lib/database/util.ts"
@@ -3183,6 +3486,11 @@
  "Languages": {
   "files": [
    "editor/codeblock.ts"
+  ]
+ },
+ "Large": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
   ]
  },
  "Last 12 months": {
@@ -3285,6 +3593,11 @@
    "lib/Settings.svelte"
   ]
  },
+ "Leu": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "Library": {
   "files": [
    "lib/workspaces/Icons.svelte"
@@ -3354,6 +3667,11 @@
    "editor/slash.ts"
   ]
  },
+ "Lira": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "List": {
   "files": [
    "editor/editor.ts",
@@ -3373,6 +3691,7 @@
  },
  "Loading…": {
   "files": [
+   "lib/database/CellEditor.svelte",
    "lib/database/Database.svelte",
    "lib/database/PeopleList.svelte",
    "lib/history/VersionHistory.svelte",
@@ -3511,6 +3830,12 @@
    "lib/history/words.ts"
   ]
  },
+ "Me": {
+  "files": [
+   "lib/database/FilterRule.svelte",
+   "lib/database/filters.ts"
+  ]
+ },
  "Median": {
   "files": [
    "lib/database/util.ts"
@@ -3518,7 +3843,8 @@
  },
  "Medium": {
   "files": [
-   "lib/canvas/Board.svelte"
+   "lib/canvas/Board.svelte",
+   "lib/database/ViewSettings.svelte"
   ]
  },
  "Meeting": {
@@ -3583,6 +3909,11 @@
  "Mention": {
   "files": [
    "editor/mention.ts"
+  ]
+ },
+ "Mexican peso": {
+  "files": [
+   "lib/database/util.ts"
   ]
  },
  "Microsoft calendars need your server's admin to register an app first. Until then, Google's and Outlook's secret iCal addresses work with By address.": {
@@ -3687,7 +4018,8 @@
  },
  "Move left": {
   "files": [
-   "editor/table.ts"
+   "editor/table.ts",
+   "lib/database/ViewSettings.svelte"
   ]
  },
  "Move pages to the trash (you can restore them)": {
@@ -3697,7 +4029,8 @@
  },
  "Move right": {
   "files": [
-   "editor/table.ts"
+   "editor/table.ts",
+   "lib/database/ViewSettings.svelte"
   ]
  },
  "Move to Private": {
@@ -3723,11 +4056,13 @@
  },
  "Move {name} down": {
   "files": [
+   "lib/database/SortPopover.svelte",
    "lib/database/ViewSettings.svelte"
   ]
  },
  "Move {name} up": {
   "files": [
+   "lib/database/SortPopover.svelte",
    "lib/database/ViewSettings.svelte"
   ]
  },
@@ -3761,7 +4096,6 @@
   "files": [
    "lib/Agents.svelte",
    "lib/Ai.svelte",
-   "lib/database/ViewSettings.svelte",
    "lib/security/AgentTokens.svelte",
    "lib/workspaces/NewWorkspace.svelte"
   ]
@@ -3807,6 +4141,16 @@
    "lib/database/Database.svelte"
   ]
  },
+ "New Taiwan dollar": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "New Zealand dollar": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "New canvas": {
   "files": [
    "lib/PageTree.svelte"
@@ -3825,6 +4169,11 @@
  "New entries start from": {
   "files": [
    "lib/Settings.svelte"
+  ]
+ },
+ "New in {name}": {
+  "files": [
+   "lib/database/Database.svelte"
   ]
  },
  "New journal entries can start from this page (Settings → Journal)": {
@@ -3906,8 +4255,8 @@
  "Next month": {
   "files": [
    "lib/JournalViews.svelte",
-   "lib/database/CellEditor.svelte",
-   "lib/database/Database.svelte"
+   "lib/database/Database.svelte",
+   "lib/ui/MonthGrid.svelte"
   ]
  },
  "Night": {
@@ -3986,6 +4335,11 @@
  "No emoji or icon called that.": {
   "files": [
    "lib/page/IconPicker.svelte"
+  ]
+ },
+ "No filters yet. Add one to show only the rows that match.": {
+  "files": [
+   "lib/database/FilterPopover.svelte"
   ]
  },
  "No frames yet. Draw one with the Frame tool (F).": {
@@ -4074,9 +4428,24 @@
    "lib/database/PeopleList.svelte"
   ]
  },
+ "No option matches.": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
+ "No options yet. Type a name to make one.": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
  "No page has that name.": {
   "files": [
    "editor/mention.ts"
+  ]
+ },
+ "No page matches “{query}”.": {
+  "files": [
+   "lib/database/CellEditor.svelte"
   ]
  },
  "No page or person has that name.": {
@@ -4094,10 +4463,30 @@
    "App.svelte"
   ]
  },
+ "No pages yet. Type a name to make one.": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
  "No provider here transcribes audio. OpenAI, Mistral, Google and most self-hosted Whisper servers do.": {
   "files": [
    "lib/Ai.svelte",
    "lib/meeting/MeetingSettings.svelte"
+  ]
+ },
+ "No rows match this view's filter.": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "No rows match “{query}”.": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
+ "No sorts yet. Rows are in the order you put them in.": {
+  "files": [
+   "lib/database/SortPopover.svelte"
   ]
  },
  "No sound": {
@@ -4132,7 +4521,8 @@
  },
  "No value": {
   "files": [
-   "lib/database/Database.svelte"
+   "lib/database/Database.svelte",
+   "lib/database/ViewSettings.svelte"
   ]
  },
  "No views in the last 12 months.": {
@@ -4146,6 +4536,11 @@
   ],
   "one": "No views in the last {n} day."
  },
+ "No {name}": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
  "None": {
   "files": [
    "lib/database/ViewSettings.svelte"
@@ -4154,6 +4549,11 @@
  "None yet. Add .woff2, .woff, .ttf or .otf files, up to {size} each; add a family's bold and italic files too.": {
   "files": [
    "lib/Fonts.svelte"
+  ]
+ },
+ "Norwegian krone": {
+  "files": [
+   "lib/database/util.ts"
   ]
  },
  "Not installed: {reasons}": {
@@ -4180,6 +4580,11 @@
  "Not signed in to a server.": {
   "files": [
    "lib/About.svelte"
+  ]
+ },
+ "Not started": {
+  "files": [
+   "lib/database/util.ts"
   ]
  },
  "Not syncing": {
@@ -4304,6 +4709,11 @@
    "editor/slash.ts"
   ]
  },
+ "Numbers": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "OK": {
   "files": [
    "App.svelte"
@@ -4390,14 +4800,24 @@
    "lib/security/Conversion.svelte"
   ]
  },
+ "One month ago": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
+ "One month from now": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
  "One week ago": {
   "files": [
-   "lib/database/ViewSettings.svelte"
+   "lib/database/filters.ts"
   ]
  },
  "One week from now": {
   "files": [
-   "lib/database/ViewSettings.svelte"
+   "lib/database/filters.ts"
   ]
  },
  "Only if you've lost every device that had your keys and your recovery key.": {
@@ -4503,6 +4923,11 @@
    "lib/updates/UpdatesPanel.svelte"
   ]
  },
+ "Open link": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
  "Open sidebar": {
   "files": [
    "App.svelte"
@@ -4556,7 +4981,7 @@
  },
  "Option": {
   "files": [
-   "lib/database/ViewSettings.svelte"
+   "lib/database/FilterRule.svelte"
   ]
  },
  "Option name": {
@@ -4574,6 +4999,11 @@
    "lib/Share.svelte",
    "lib/database/CellEditor.svelte",
    "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Or": {
+  "files": [
+   "lib/database/FilterPopover.svelte"
   ]
  },
  "Orange": {
@@ -4623,7 +5053,8 @@
   "files": [
    "editor/slash.ts",
    "lib/canvas/Board.svelte",
-   "lib/canvas/shapes.ts"
+   "lib/canvas/shapes.ts",
+   "lib/database/FilterRule.svelte"
   ]
  },
  "Page actions": {
@@ -4638,6 +5069,7 @@
  },
  "Page cover": {
   "files": [
+   "lib/database/ViewSettings.svelte",
    "lib/page/CoverPicker.svelte"
   ]
  },
@@ -4736,6 +5168,7 @@
  "People": {
   "files": [
    "editor/mention.ts",
+   "lib/database/FilterRule.svelte",
    "lib/database/PeopleList.svelte",
    "lib/page/IconPicker.svelte"
   ]
@@ -4787,12 +5220,23 @@
  },
  "Person": {
   "files": [
+   "lib/database/FilterRule.svelte",
+   "lib/database/util.ts"
+  ]
+ },
+ "Philippine peso": {
+  "files": [
    "lib/database/util.ts"
   ]
  },
  "Phone": {
   "files": [
    "lib/database/util.ts"
+  ]
+ },
+ "Pick a day": {
+  "files": [
+   "lib/database/DayField.svelte"
   ]
  },
  "Pick a mood on your entries to see it here.": {
@@ -4868,8 +5312,8 @@
  "Previous month": {
   "files": [
    "lib/JournalViews.svelte",
-   "lib/database/CellEditor.svelte",
-   "lib/database/Database.svelte"
+   "lib/database/Database.svelte",
+   "lib/ui/MonthGrid.svelte"
   ]
  },
  "Private": {
@@ -4892,8 +5336,8 @@
  "Property": {
   "files": [
    "editor/query.ts",
-   "lib/database/PropertyForm.svelte",
-   "lib/database/ViewSettings.svelte"
+   "lib/database/FilterRule.svelte",
+   "lib/database/PropertyForm.svelte"
   ]
  },
  "Property name": {
@@ -4976,6 +5420,11 @@
  "Quote": {
   "files": [
    "editor/slash.ts"
+  ]
+ },
+ "Rand": {
+  "files": [
+   "lib/database/util.ts"
   ]
  },
  "Random": {
@@ -5186,6 +5635,11 @@
    "lib/database/util.ts"
   ]
  },
+ "Relative to today": {
+  "files": [
+   "lib/database/DayField.svelte"
+  ]
+ },
  "Release notes": {
   "files": [
    "lib/About.svelte"
@@ -5235,13 +5689,17 @@
  },
  "Remove condition": {
   "files": [
-   "editor/query.ts",
-   "lib/database/ViewSettings.svelte"
+   "editor/query.ts"
   ]
  },
  "Remove family…": {
   "files": [
    "lib/Fonts.svelte"
+  ]
+ },
+ "Remove filter": {
+  "files": [
+   "lib/database/FilterRule.svelte"
   ]
  },
  "Remove from this device": {
@@ -5257,7 +5715,7 @@
  },
  "Remove sort": {
   "files": [
-   "lib/database/ViewSettings.svelte"
+   "lib/database/SortPopover.svelte"
   ]
  },
  "Remove them": {
@@ -5430,6 +5888,16 @@
    "lib/security/AgentTokens.svelte"
   ]
  },
+ "Ringgit": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Riyal": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "Role": {
   "files": [
    "lib/workspaces/Members.svelte"
@@ -5461,6 +5929,11 @@
    "lib/security/AgentTokens.svelte"
   ]
  },
+ "Row actions": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
  "Row options": {
   "files": [
    "editor/table.ts"
@@ -5474,6 +5947,16 @@
  "Row {n} options": {
   "files": [
    "editor/table.ts"
+  ]
+ },
+ "Rows that have an option taken off here lose it when this is saved.": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
+ "Ruble": {
+  "files": [
+   "lib/database/util.ts"
   ]
  },
  "Run it in a terminal where Claude Code is installed.": {
@@ -5601,14 +6084,25 @@
    "lib/Share.svelte"
   ]
  },
+ "Search for a format": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
  "Search for a language": {
   "files": [
    "editor/codeblock.ts"
   ]
  },
- "Search for a page…": {
+ "Search for a page": {
   "files": [
    "lib/database/CellEditor.svelte"
+  ]
+ },
+ "Search for a page…": {
+  "files": [
+   "lib/database/CellEditor.svelte",
+   "lib/database/FilterRule.svelte"
   ]
  },
  "Search for a person": {
@@ -5618,6 +6112,7 @@
  },
  "Search for a person…": {
   "files": [
+   "lib/database/FilterRule.svelte",
    "lib/database/PeopleList.svelte"
   ]
  },
@@ -5642,9 +6137,20 @@
    "lib/ai/ProviderModels.svelte"
   ]
  },
+ "Search options…": {
+  "files": [
+   "lib/database/FilterRule.svelte"
+  ]
+ },
  "Search pages": {
   "files": [
    "lib/canvas/Board.svelte"
+  ]
+ },
+ "Search properties…": {
+  "files": [
+   "lib/database/FilterRule.svelte",
+   "lib/database/ViewSettings.svelte"
   ]
  },
  "Search this database": {
@@ -5847,9 +6353,19 @@
    "lib/PageTree.svelte"
   ]
  },
+ "Shekel": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "Show": {
   "files": [
    "lib/canvas/CanvasBlock.svelte"
+  ]
+ },
+ "Show all": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
   ]
  },
  "Show as": {
@@ -5865,6 +6381,11 @@
  "Show code": {
   "files": [
    "lib/security/SafetyCodes.svelte"
+  ]
+ },
+ "Show fewer": {
+  "files": [
+   "lib/database/Database.svelte"
   ]
  },
  "Show on the other database too": {
@@ -5898,6 +6419,11 @@
   ]
  },
  "Show {name}": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "Shown": {
   "files": [
    "lib/database/ViewSettings.svelte"
   ]
@@ -6020,6 +6546,11 @@
    "lib/security/Security.svelte"
   ]
  },
+ "Singapore dollar": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "Skip": {
   "files": [
    "lib/security/RecoveryWords.svelte"
@@ -6033,6 +6564,11 @@
  "Slate": {
   "files": [
    "lib/page/covers.ts"
+  ]
+ },
+ "Small": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
   ]
  },
  "Smileys": {
@@ -6079,18 +6615,25 @@
  "Sort": {
   "files": [
    "lib/database/Database.svelte",
+   "lib/database/SortPopover.svelte",
    "lib/database/ViewSettings.svelte"
   ]
  },
  "Sort by": {
   "files": [
    "editor/query.ts",
-   "lib/database/ViewSettings.svelte"
+   "lib/database/Database.svelte",
+   "lib/database/SortPopover.svelte"
   ]
  },
  "Sort by (a property, or title)": {
   "files": [
    "editor/query.ts"
+  ]
+ },
+ "Sort by {name}": {
+  "files": [
+   "lib/database/SortPopover.svelte"
   ]
  },
  "Source code": {
@@ -6106,6 +6649,11 @@
  "Sources": {
   "files": [
    "lib/Ask.svelte"
+  ]
+ },
+ "Span": {
+  "files": [
+   "lib/database/FilterRule.svelte"
   ]
  },
  "Spanish": {
@@ -6181,10 +6729,20 @@
    "lib/notify/NotifySettings.svelte"
   ]
  },
+ "Starts with": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
  "Status": {
   "files": [
    "lib/Account.svelte",
    "lib/database/util.ts"
+  ]
+ },
+ "Statuses": {
+  "files": [
+   "lib/database/FilterRule.svelte"
   ]
  },
  "Sticky note": {
@@ -6388,6 +6946,11 @@
    "lib/canvas/Board.svelte"
   ]
  },
+ "That isn't a number.": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "That page is gone": {
   "files": [
    "lib/Ask.svelte"
@@ -6513,6 +7076,21 @@
    "lib/meeting/recorder.ts"
   ]
  },
+ "The next month": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
+ "The next week": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
+ "The next year": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
  "The old one stops working at once, and the workspace keys it could open are replaced, so give the agent the new one.": {
   "files": [
    "lib/security/AgentTokens.svelte"
@@ -6546,6 +7124,21 @@
  "The pages inside are published too, as a small site.": {
   "files": [
    "lib/Share.svelte"
+  ]
+ },
+ "The past month": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
+ "The past week": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
+ "The past year": {
+  "files": [
+   "lib/database/filters.ts"
   ]
  },
  "The picture couldn't be kept.": {
@@ -6593,6 +7186,11 @@
    "lib/meeting/MeetingControls.svelte"
   ]
  },
+ "The title always shows.": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
  "The token stays on this device.": {
   "files": [
    "lib/NotionImport.svelte"
@@ -6606,6 +7204,11 @@
  "The trash is empty.": {
   "files": [
    "lib/Trash.svelte"
+  ]
+ },
+ "The values already in it aren't converted: they stay as they were typed.": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
   ]
  },
  "The web app, served by your server. It updates when your server does.": {
@@ -6750,6 +7353,11 @@
    "lib/Share.svelte"
   ]
  },
+ "This month": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
  "This opens your end-to-end encrypted workspaces if every device is gone.": {
   "files": [
    "lib/security/RecoveryWords.svelte"
@@ -6785,9 +7393,9 @@
    "lib/Ask.svelte"
   ]
  },
- "This view's filter has nested groups (from Notion). It still applies.": {
+ "This week": {
   "files": [
-   "lib/database/ViewSettings.svelte"
+   "lib/database/filters.ts"
   ]
  },
  "This workspace": {
@@ -6810,6 +7418,11 @@
    "lib/Settings.svelte"
   ]
  },
+ "This year": {
+  "files": [
+   "lib/database/filters.ts"
+  ]
+ },
  "Through your server": {
   "files": [
    "lib/Agents.svelte"
@@ -6828,6 +7441,11 @@
  "Title": {
   "files": [
    "lib/database/util.ts"
+  ]
+ },
+ "To": {
+  "files": [
+   "lib/database/FilterRule.svelte"
   ]
  },
  "To change this, use the Drusite app on a computer or phone. The browser can't convert a workspace.": {
@@ -6850,7 +7468,8 @@
    "editor/editor.ts",
    "lib/PhoneToolbar.svelte",
    "lib/database/CellEditor.svelte",
-   "lib/database/PropertyForm.svelte"
+   "lib/database/PropertyForm.svelte",
+   "lib/database/filters.ts"
   ]
  },
  "To-do list": {
@@ -6864,9 +7483,9 @@
    "editor/mention.ts",
    "lib/JournalViews.svelte",
    "lib/calendar/feed.svelte.ts",
-   "lib/database/CellEditor.svelte",
    "lib/database/Database.svelte",
-   "lib/database/ViewSettings.svelte"
+   "lib/database/filters.ts",
+   "lib/ui/MonthGrid.svelte"
   ]
  },
  "Today at {time}": {
@@ -6905,7 +7524,7 @@
   "files": [
    "editor/mention.ts",
    "lib/calendar/feed.svelte.ts",
-   "lib/database/ViewSettings.svelte"
+   "lib/database/filters.ts"
   ]
  },
  "Tomorrow · {date}": {
@@ -7064,14 +7683,40 @@
    "lib/Ai.svelte"
   ]
  },
+ "Two options have the same name.": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
  "Type": {
   "files": [
    "lib/database/PropertyHead.svelte"
   ]
  },
+ "Type a length of time, like 45 min or 1:30:00.": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
+ "Type a value…": {
+  "files": [
+   "lib/database/FilterRule.svelte"
+  ]
+ },
+ "Type a web address, like example.com.": {
+  "files": [
+   "lib/database/CellEditor.svelte",
+   "lib/database/util.ts"
+  ]
+ },
  "Type an address, or the name of a page.": {
   "files": [
    "editor/linkedit.ts"
+  ]
+ },
+ "Type an email address, like name@example.com.": {
+  "files": [
+   "lib/database/util.ts"
   ]
  },
  "Type the provider's address, such as https://example.com/v1.": {
@@ -7121,7 +7766,9 @@
  },
  "Unchecked": {
   "files": [
-   "lib/database/ViewSettings.svelte",
+   "lib/database/Database.svelte",
+   "lib/database/FilterRule.svelte",
+   "lib/database/filters.ts",
    "lib/database/util.ts"
   ]
  },
@@ -7198,7 +7845,9 @@
    "lib/database/CellEditor.svelte",
    "lib/database/CellValue.svelte",
    "lib/database/Database.svelte",
+   "lib/database/FilterRule.svelte",
    "lib/database/PropertyForm.svelte",
+   "lib/database/filters.ts",
    "lib/history/VersionHistory.svelte",
    "lib/history/VersionPage.svelte",
    "lib/page/Backlinks.svelte",
@@ -7306,6 +7955,11 @@
    "lib/workspaces/Icons.svelte"
   ]
  },
+ "Uruguayan peso": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "Use British spelling": {
   "files": [
    "lib/Ai.svelte"
@@ -7370,7 +8024,7 @@
   "files": [
    "editor/query.ts",
    "lib/Properties.svelte",
-   "lib/database/ViewSettings.svelte"
+   "lib/database/FilterRule.svelte"
   ]
  },
  "Verified": {
@@ -7577,6 +8231,11 @@
    "lib/notify/NotifySettings.svelte"
   ]
  },
+ "Where": {
+  "files": [
+   "lib/database/FilterPopover.svelte"
+  ]
+ },
  "Where entries go and what they start from. These sync, so every device you sign in on has them.": {
   "files": [
    "lib/Settings.svelte"
@@ -7704,6 +8363,11 @@
    "lib/database/Database.svelte"
   ]
  },
+ "Write an email": {
+  "files": [
+   "lib/database/CellEditor.svelte"
+  ]
+ },
  "Write notes, or press / to insert blocks": {
   "files": [
    "editor/editor.ts"
@@ -7762,7 +8426,7 @@
  "Yesterday": {
   "files": [
    "editor/mention.ts",
-   "lib/database/ViewSettings.svelte"
+   "lib/database/filters.ts"
   ]
  },
  "Yesterday at {time}": {
@@ -8031,6 +8695,11 @@
    "lib/database/util.ts"
   ]
  },
+ "Zloty": {
+  "files": [
+   "lib/database/util.ts"
+  ]
+ },
  "Zoom in": {
   "files": [
    "lib/canvas/Board.svelte"
@@ -8220,13 +8889,7 @@
  },
  "contains": {
   "files": [
-   "editor/query.ts",
-   "lib/database/ViewSettings.svelte"
-  ]
- },
- "does not contain": {
-  "files": [
-   "lib/database/ViewSettings.svelte"
+   "editor/query.ts"
   ]
  },
  "e.g. TASK": {
@@ -8237,11 +8900,6 @@
  "empty": {
   "files": [
    "lib/canvas/shapes.ts"
-  ]
- },
- "ends with": {
-  "files": [
-   "lib/database/ViewSettings.svelte"
   ]
  },
  "first {n}": {
@@ -8267,34 +8925,12 @@
  },
  "is": {
   "files": [
-   "editor/query.ts",
-   "lib/database/ViewSettings.svelte"
-  ]
- },
- "is after": {
-  "files": [
-   "lib/database/ViewSettings.svelte"
-  ]
- },
- "is before": {
-  "files": [
-   "lib/database/ViewSettings.svelte"
-  ]
- },
- "is empty": {
-  "files": [
-   "lib/database/ViewSettings.svelte"
+   "editor/query.ts"
   ]
  },
  "is not": {
   "files": [
-   "editor/query.ts",
-   "lib/database/ViewSettings.svelte"
-  ]
- },
- "is not empty": {
-  "files": [
-   "lib/database/ViewSettings.svelte"
+   "editor/query.ts"
   ]
  },
  "is not set": {
@@ -8302,34 +8938,9 @@
    "editor/query.ts"
   ]
  },
- "is on or after": {
-  "files": [
-   "lib/database/ViewSettings.svelte"
-  ]
- },
- "is on or before": {
-  "files": [
-   "lib/database/ViewSettings.svelte"
-  ]
- },
  "is set": {
   "files": [
    "editor/query.ts"
-  ]
- },
- "is this week": {
-  "files": [
-   "lib/database/ViewSettings.svelte"
-  ]
- },
- "is within the next week": {
-  "files": [
-   "lib/database/ViewSettings.svelte"
-  ]
- },
- "is within the past week": {
-  "files": [
-   "lib/database/ViewSettings.svelte"
   ]
  },
  "joined {date}": {
@@ -8420,11 +9031,6 @@
    "lib/workspaces/Members.svelte"
   ]
  },
- "starts with": {
-  "files": [
-   "lib/database/ViewSettings.svelte"
-  ]
- },
  "text": {
   "files": [
    "lib/database/PropertyForm.svelte"
@@ -8500,6 +9106,11 @@
  "webcal://… or https://….ics": {
   "files": [
    "lib/calendar/Calendars.svelte"
+  ]
+ },
+ "whoever is looking": {
+  "files": [
+   "lib/database/FilterRule.svelte"
   ]
  },
  "yellow": {
@@ -8629,6 +9240,11 @@
    "lib/ai/ProviderModels.svelte"
   ]
  },
+ "{mood}: click to clear": {
+  "files": [
+   "lib/MoodPicker.svelte"
+  ]
+ },
  "{names} and {n} more": {
   "files": [
    "lib/calendar/Agenda.svelte"
@@ -8674,6 +9290,11 @@
    "lib/meeting/MeetingSettings.svelte"
   ]
  },
+ "{name} copy": {
+  "files": [
+   "lib/database/Database.svelte"
+  ]
+ },
  "{name} was deleted by its owner, so this device deleted its copy.": {
   "files": [
    "App.svelte"
@@ -8693,6 +9314,7 @@
  "{name}: {value}": {
   "files": [
    "lib/database/Database.svelte",
+   "lib/database/FilterRule.svelte",
    "lib/database/RowProperties.svelte"
   ]
  },
@@ -8835,6 +9457,12 @@
   ],
   "one": "{n} hour ago"
  },
+ "{n} in hidden groups": {
+  "files": [
+   "lib/database/Database.svelte"
+  ],
+  "one": "{n} in hidden groups"
+ },
  "{n} links or embeds pointed at nothing.": {
   "files": [
    "lib/Settings.svelte"
@@ -8872,6 +9500,12 @@
   ],
   "one": "{n} model shown"
  },
+ "{n} more": {
+  "files": [
+   "lib/database/Database.svelte"
+  ],
+  "one": "{n} more"
+ },
  "{n} moved to the trash": {
   "files": [
    "lib/Settings.svelte"
@@ -8906,11 +9540,30 @@
   ],
   "one": "{n} row"
  },
+ "{n} rules": {
+  "files": [
+   "lib/database/Database.svelte",
+   "lib/database/ViewSettings.svelte"
+  ],
+  "one": "{n} rule"
+ },
  "{n} selected": {
   "files": [
    "lib/canvas/Board.svelte"
   ],
   "one": "{n} selected"
+ },
+ "{n} shown": {
+  "files": [
+   "lib/database/ViewSettings.svelte"
+  ]
+ },
+ "{n} sorts": {
+  "files": [
+   "lib/database/Database.svelte",
+   "lib/database/ViewSettings.svelte"
+  ],
+  "one": "{n} sort"
  },
  "{n} styles": {
   "files": [

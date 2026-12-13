@@ -147,14 +147,43 @@ an agent allowed to edit; the journal, the trash and publishing each need your l
 | `set_page_property`, `set_page_icon`, `set_page_cover`, `set_page_description` | One property, the icon (an emoji, an icon of the workspace's [library](pages.md#the-workspaces-icon-library) as `:name:`, or a picture on the page), the cover (a gradient, or a picture on the page, moved up or down), the description |
 | `set_page_template` | Mark a page or a database's row as a [template](journal.md#templates), or take the mark off |
 | `delete_page`, `list_trash`, `restore_page` | Move a page to the trash, see the trash, and bring a page back: only if you allowed the trash |
-| `query_database` | Read a database through one of its views (its filter, sorts and groups are said in words) |
+| `query_database` | Read a database through one of its views. What the view filters, sorts and groups by is said in words, with names in place of IDs: an option, a person, a related row. "Today" in a filter is the day in UTC unless the agent gives your time zone |
 | `create_database` | Make a database, with its properties, or the tasks template |
 | `add_row`, `update_row`, `set_row_value`, `delete_row` | Add rows, change their values (several, or one), and move a row to the trash. A row an agent adds or changes shows that agent in Created by and Last edited by |
 | `add_property`, `update_property`, `delete_property` | A database's properties: add one of any type, rename it, change its type or its options, take it out |
-| `add_view`, `update_view`, `delete_view` | A database's views: table, board, calendar, list or gallery, with a filter, sorts and grouping |
+| `add_view`, `update_view`, `delete_view` | A database's views: table, board, calendar, list or gallery, with a [filter](#filters-an-agent-writes), sorts, grouping, hidden groups and the properties shown. Changing a view keeps what the agent didn't name: the widths you gave its columns, the groups you hid |
 | `write_journal` | Write in a day's journal entry, made from your [template](journal.md#templates) if the day has none: only if you allowed the journal |
 | `read_canvas`, `add_canvas_shapes`, `update_canvas_shape`, `delete_canvas_shapes` | Read a canvas, and draw notes, shapes, connectors, frames and page cards on it |
 | `publish_page` | Publish a page, only if you allowed it |
+
+### Filters an agent writes
+
+A view an agent filters is the view you would have made in the app: the filter shows there, rule
+by rule, and you can change it. So an agent's conditions are held to the same rules as yours. Each
+takes the operators of its property's type, and a value where the operator needs one. One that
+doesn't fit is refused, and the agent is told which do.
+
+| A property that holds | Takes | Compared with |
+|---|---|---|
+| Text, a URL, an email, a phone number | `contains`, `not_contains`, `equals`, `not_equals`, `starts_with`, `ends_with` | Text |
+| A number, an ID | `equals`, `not_equals`, `greater`, `less`, `greater_or_equal`, `less_or_equal` | A number, with a point for a decimal (`1.5`) and commas only between thousands (`1,000`); an ID also as its cell shows it (`TASK-12`) |
+| A checkbox | `equals`, `not_equals` | `true` or `false`, in any case, bare or as text |
+| A select, a status | `equals`, `not_equals` | An option's name; for a status also `to_do`, `in_progress` or `complete`, for every option of that group |
+| A multi-select | `contains`, `not_contains` | An option's name |
+| People, Created by, Last edited by | `contains`, `not_contains` for people; `equals`, `not_equals` for the other two | A person, by name or email, among the people the database's rows name; or anyone, by email |
+| A relation | `contains`, `not_contains` | A row of the related database, by title or page ID |
+| A date, Created time, Last edited time | `equals`, `before`, `after`, `on_or_before`, `on_or_after`, `between` | A day (`2026-03-01`), or `today`, `tomorrow`, `yesterday`, `one_week_ago`, `one_week_from_now`, `one_month_ago`, `one_month_from_now`; `between` takes a first and a last day |
+| The same | `past_week`, `past_month`, `past_year`, `this_week`, `this_month`, `this_year`, `next_week`, `next_month`, `next_year` | Nothing |
+| Files | `is_empty`, `is_not_empty` | Nothing |
+
+Every type but a checkbox also takes `is_empty` and `is_not_empty`. A formula or a rollup takes the
+operators of what it works out: a number, a date, a checkbox, or else text. The conditions must
+all hold, or (`match: "any"`) any one of them.
+
+The groups a view hides are named the same way, by what heads them: an option, a person, a
+month (`January 2026` or `2026-01`), or `No value` for the rows without one. A name no group has
+is refused, with the groups there are. A board always groups its rows, so an agent can change
+what a board groups by but not stop it grouping.
 
 Pages reach agents in the [Markdown folder's dialect](markdown-folder.md): a line linking to a
 page is an embed of the page, and a mention is a link titled `mention`. An agent writes either the

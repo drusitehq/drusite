@@ -850,6 +850,11 @@ export class CoreClient {
     await this.call({ type: "setCell", row, property, value }, "done");
   }
 
+  /** A copy of a database's row, after it: its values, its look and its content. */
+  async duplicateRow(row: PageId): Promise<PageInfo> {
+    return (await this.call({ type: "duplicateRow", row }, "pageCreated")).page;
+  }
+
   async createRow(
     database: PageId,
     title: string,

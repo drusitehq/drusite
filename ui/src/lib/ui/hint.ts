@@ -6,7 +6,9 @@
 //
 // One hint shows at a time. The first waits a moment; moving straight on to the next button shows
 // its hint at once, as in Notion. A press, a key, scrolling or leaving the button hides it. A
-// finger never shows one (a tap is a press): touch screens have long-press menus for that.
+// finger never shows one (a tap is a press): touch screens have long-press menus for that. A
+// button whose popover is open (`aria-expanded`) shows none: what it says is already in view,
+// and the hint would sit over the popover's backdrop.
 
 import { safeInsets } from "../../core/insets";
 import { clampX } from "./floating";
@@ -19,6 +21,12 @@ let el: HTMLDivElement | null = null;
 let owner: HTMLElement | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let hiddenAt = 0;
+/** Hides the hint when its button opens what it's for (`aria-expanded` turns true). */
+let opened: MutationObserver | null = null;
+
+/** Whether what the button opens (a popup: a menu, a list, a dialog) is open. A button that
+ *  only shows or folds a section (no `aria-haspopup`) still says what it does. */
+const expanded = (b: HTMLElement): boolean => b.getAttribute("aria-expanded") === "true" && b.hasAttribute("aria-haspopup") && b.getAttribute("aria-haspopup") !== "false";
 
 function tooltip(): HTMLDivElement {
   if (!el) {
@@ -35,6 +43,7 @@ function hide(): void {
   if (!owner) return;
   owner.removeAttribute("aria-describedby");
   owner = null;
+  opened?.disconnect();
   el?.remove();
   hiddenAt = performance.now();
   window.removeEventListener("scroll", hide, true);
@@ -58,7 +67,7 @@ function onKey(e: KeyboardEvent): void {
 
 function show(button: HTMLElement): void {
   const label = button.dataset.hint;
-  if (!label || !button.isConnected) return;
+  if (!label || !button.isConnected || expanded(button)) return;
   const tip = tooltip();
   tip.replaceChildren(document.createTextNode(label));
   const keys = button.dataset.hintKeys;
@@ -77,6 +86,10 @@ function show(button: HTMLElement): void {
   tip.style.left = `${clampX(r.left + r.width / 2 - w / 2, w, 4)}px`;
   owner = button;
   button.setAttribute("aria-describedby", tip.id);
+  opened ??= new MutationObserver(() => {
+    if (owner && expanded(owner)) hide();
+  });
+  opened.observe(button, { attributes: true, attributeFilter: ["aria-expanded"] });
   window.addEventListener("scroll", hide, true);
   window.addEventListener("blur", hide);
   document.addEventListener("keydown", onKey, true);
@@ -84,7 +97,7 @@ function show(button: HTMLElement): void {
 }
 
 function want(button: HTMLElement): void {
-  if (owner === button) return;
+  if (owner === button || expanded(button)) return;
   const warm = owner !== null || performance.now() - hiddenAt < WARM;
   hide();
   if (warm) show(button);

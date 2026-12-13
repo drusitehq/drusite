@@ -13,7 +13,7 @@
   import Icon from "../ui/Icon.svelte";
   import { hint, showHint } from "../ui/hint";
   import { t } from "../i18n/i18n";
-  import { type Candidate, type Directory, known, samePerson, whoCanOpen } from "./people";
+  import { type Candidate, type Directory, known, noted, samePerson, whoCanOpen } from "./people";
 
   let {
     client,
@@ -21,6 +21,7 @@
     name,
     current: given,
     onset,
+    ondone,
   }: {
     client: CoreClient;
     /** The database the cell is in: who can open it can be picked. */
@@ -29,6 +30,8 @@
     name: string;
     current: Person[];
     onset: (people: Person[]) => void;
+    /** On a phone's sheet, its Done: the sheet has no other head to close it from. */
+    ondone?: () => void;
   } = $props();
 
   // The cell's people as they stand here: the row the popover opened on isn't read again until
@@ -92,6 +95,8 @@
 
   function set(list: Person[]) {
     current = list;
+    // With no server's list, whoever is typed in here is offered on the other rows from now on.
+    if (directory && !directory.server) noted(database, list);
     onset(list);
   }
 
@@ -135,13 +140,15 @@
 
 <div class="people-pop">
   <div class="people-head">
-    <span class="people-title">{name}{#if current.length}<span class="people-count">{current.length}</span>{/if}</span>
+    <span class="people-title editor-title"><Icon name="users" size={14} /><span>{name}</span>{#if current.length}<span class="people-count">{current.length}</span>{/if}</span>
     {#if current.length}
       <button class="icon-btn" bind:this={copyButton} use:tip={t("Copy all")} onclick={copy}><Icon name="copy" size={15} /></button>
     {/if}
+    {#if ondone}<button class="btn small primary" onclick={ondone}>{t("Done")}</button>{/if}
   </div>
   <input
     class="input cell-input people-input"
+    data-autofocus
     placeholder={directory && !directory.server ? t("Search, or type an email…") : t("Search for a person…")}
     aria-label={t("Search for a person")}
     role="combobox"

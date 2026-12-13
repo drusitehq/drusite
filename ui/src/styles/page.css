@@ -674,24 +674,53 @@
 
 /* ---- A journal entry's date and mood ---- */
 
-.journal-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  margin: 0 0 var(--space-3);
+.journal-date {
+  margin: 0 0 var(--space-2);
   color: var(--text-2);
   font-size: var(--text-md);
 }
 
-.journal-date {
-  flex-basis: 100%;
-  color: var(--text-2);
+/* The mood is a property row (Properties.svelte), the first of the list under it: in the
+   journal's database, a row of `.row-props`' (database.css), whose top margin it takes, so the
+   rows keep their 34 px pitch from it down. */
+.journal-head {
+  margin: var(--space-2) 0 var(--space-4);
 }
 
-.journal-mood-label {
-  color: var(--text-2);
-  min-width: 40px;
+.journal-head:has(+ .row-props) {
+  margin-bottom: 0;
+}
+
+.journal-head + .row-props {
+  margin-top: 0;
+}
+
+/* Its name opens nothing: no hover, no pointer. */
+.prop-row.journal-mood > .prop-name {
+  cursor: default;
+}
+
+.prop-row.journal-mood > .prop-name:hover {
+  background: none;
+}
+
+/* The faces, 36 px round, keep their own look; a face's circle starts on the value column's
+   edge, so its glyph is on the values' text line, and they overhang the 34 px row by 1 px a side
+   rather than make it taller. */
+.journal-mood-value,
+.property.journal-mood dd {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding-left: 0;
+}
+
+.journal-mood .mood-picker {
+  margin-block: -1px;
+}
+
+.property.journal-mood dd:hover {
+  background: none;
 }
 
 .mood-picker {
@@ -699,23 +728,48 @@
   gap: var(--space-1);
 }
 
+/* A mood: its face at rest in --text-3. The pointer on it shows its colour (a tint behind the
+   face, the face in the colour), so what a click picks is seen first; picked, it's filled with
+   its colour, and stays filled under the pointer, so a click is seen to take at once. */
 .mood {
+  --mood: var(--text-3);
   display: grid;
   place-items: center;
   width: 36px;
   height: 36px;
   border-radius: var(--radius-full);
   color: var(--text-3);
-  transition: background var(--dur-fast), color var(--dur-fast), transform var(--dur-fast);
+  transition: background var(--dur-fast), color var(--dur-fast), box-shadow var(--dur-fast), transform var(--dur-fast);
 }
 
-.mood:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text-2);
+.mood-1 {
+  --mood: var(--mood-1);
+}
+.mood-2 {
+  --mood: var(--mood-2);
+}
+.mood-3 {
+  --mood: var(--mood-3);
+}
+.mood-4 {
+  --mood: var(--mood-4);
+}
+.mood-5 {
+  --mood: var(--mood-5);
+}
+
+.mood:hover:not(:disabled, .picked) {
+  background: color-mix(in srgb, var(--mood) 16%, transparent);
+  color: var(--mood);
 }
 
 .mood:active:not(:disabled) {
-  transform: scale(0.92);
+  transform: scale(0.9);
+}
+
+.mood:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--focus);
 }
 
 /* A locked entry's mood shows and doesn't change. */
@@ -723,24 +777,30 @@
   cursor: default;
 }
 
+/* Its face is drawn in a dark ink of its own colour, not white: white on the lighter moods (the
+   yellow, the light green) is near 2:1 and the face blurs into its circle. The ink is at least
+   4:1 on every mood's fill in both themes, and 3:1 on the darker fill under the pointer. */
 .mood.picked {
-  color: #fff;
+  background: var(--mood);
+  color: color-mix(in srgb, var(--mood) 25%, #000);
+  animation: mood-picked var(--dur) var(--ease-out);
 }
 
-.mood-1.picked {
-  background: var(--mood-1);
+/* Under the pointer a picked mood darkens a little: a click there takes it off again. */
+.mood.picked:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--mood) 86%, #000);
 }
-.mood-2.picked {
-  background: var(--mood-2);
+
+@keyframes mood-picked {
+  from {
+    transform: scale(0.8);
+  }
 }
-.mood-3.picked {
-  background: var(--mood-3);
-}
-.mood-4.picked {
-  background: var(--mood-4);
-}
-.mood-5.picked {
-  background: var(--mood-5);
+
+@media (prefers-reduced-motion: reduce) {
+  .mood.picked {
+    animation: none;
+  }
 }
 
 @media (pointer: coarse) {

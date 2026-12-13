@@ -130,6 +130,55 @@ test("options: what's chosen is at the top with ×, Backspace takes the last off
   await expect(tdOf(page, "Tags")).not.toContainText("Travel");
 });
 
+test("options made one after another in the open editor are all kept", async ({ page }) => {
+  await everything(page);
+  await cellOf(page, "Tags").click();
+  const editor = page.getByRole("dialog", { name: "Edit Tags" });
+  const head = editor.locator(".option-head");
+  for (const name of ["Sailing", "Chess"]) {
+    await page.keyboard.type(name);
+    await expect(editor.getByRole("option", { name: `Create ${name}` })).toBeVisible();
+    await page.keyboard.press("Enter");
+    // Chosen, and shown as chosen, without closing and opening again.
+    await expect(head.locator(".option-picked", { hasText: name })).toHaveCount(1);
+  }
+  // The second once took the first out of the property: both are still options.
+  await expect(editor.getByRole("option", { name: "Sailing" })).toHaveAttribute("aria-selected", "true");
+  await expect(editor.getByRole("option", { name: "Chess" })).toHaveAttribute("aria-selected", "true");
+  // The same name again is that option, not another.
+  await page.keyboard.type("sailing");
+  await expect(editor.getByRole("option", { name: /^Create/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(tdOf(page, "Tags").locator(".chip")).toHaveCount(6);
+  await expect(tdOf(page, "Tags")).toContainText("Sailing");
+  await expect(tdOf(page, "Tags")).toContainText("Chess");
+  // And they're the property's, in its form.
+  await page.locator(".db-table th", { hasText: "Tags" }).getByRole("button").first().click();
+  const names = page.getByRole("dialog", { name: "Edit Tags" }).getByLabel("Option name");
+  await expect(names).toHaveCount(6);
+  await expect(names.nth(4)).toHaveValue("Sailing");
+  await expect(names.nth(5)).toHaveValue("Chess");
+});
+
+test("something that isn't a number isn't saved as an empty cell", async ({ page }) => {
+  await everything(page);
+  await cellOf(page, "Number").click();
+  const editor = page.getByRole("dialog", { name: "Edit Number" });
+  const field = editor.getByLabel("Number");
+  await expect(field).toHaveValue("42");
+  await field.fill("42 kg");
+  await page.keyboard.press("Enter");
+  // It once cleared the cell without a word.
+  await expect(editor.getByRole("alert")).toHaveText("That isn't a number.");
+  await expect(field).toBeFocused();
+  await field.fill("1,250.5");
+  await page.keyboard.press("Enter");
+  await expect(editor).toHaveCount(0);
+  await expect(tdOf(page, "Number")).toContainText("1250.5");
+  // The keyboard is back on the cell it left, so Enter opens it again.
+  await expect(cellOf(page, "Number")).toBeFocused();
+});
+
 test("a status is picked from its groups", async ({ page }) => {
   await everything(page);
   await cellOf(page, "Stage").click();
@@ -163,6 +212,50 @@ test("a worked-out value opens to be read in full", async ({ page }) => {
   await expect(view.locator(".cell-computed")).toHaveText("TASK-1");
 });
 
+test("on the row's page, a worked-out value opens too, with Space as with Enter, and the keyboard goes back to it", async ({ page }) => {
+  await everything(page);
+  await page.locator(".db-table td", { hasText: "Every value" }).hover();
+  await page.getByRole("button", { name: "Open", exact: true }).first().click();
+  await expect(page.getByLabel("Page title")).toHaveValue("Every value");
+  const id = page.getByRole("list", { name: "Properties" }).getByRole("button", { name: /^ID: / });
+  // A formula, a rollup, an ID or a time did nothing here, though it opens in the table.
+  await id.focus();
+  await page.keyboard.press("Space");
+  const view = page.getByRole("dialog", { name: "Edit ID" });
+  await expect(view.locator(".cell-computed")).toHaveText("TASK-1");
+  await page.keyboard.press("Escape");
+  await expect(view).toHaveCount(0);
+  await expect(id).toBeFocused();
+});
+
+test("the relation's editor lists every page of its database, and is worked with the keyboard", async ({ page }) => {
+  await everything(page);
+  // The related database's first view hides a row: it can still be linked.
+  await page.evaluate(async () => {
+    const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+    const pages = await core.handle({ type: "listPages" });
+    if (pages.type !== "pages") throw new Error("no pages");
+    const projects = pages.pages.find((p) => p.kind === "database" && p.title === "Projects")!.id;
+    const got = await core.handle({ type: "database", database: projects });
+    if (got.type !== "database") throw new Error("no schema");
+    const view = got.schema.views[0]!;
+    await core.handle({ type: "putView", database: projects, view: { ...view, filter: { type: "condition", property: "title", op: "contains", value: { type: "text", value: "Trip" } } } as never });
+  });
+  const box = (await cellOf(page, "Projects").boundingBox())!;
+  await cellOf(page, "Projects").click({ position: { x: box.width - 6, y: box.height / 2 } });
+  const editor = page.getByRole("dialog", { name: "Edit Projects" });
+  await expect(editor.getByRole("option")).toHaveCount(3);
+  await expect(editor.getByRole("option").first()).toContainText("Trip to Lisbon");
+  await expect(editor.getByRole("option", { name: "Kitchen garden" })).toHaveAttribute("aria-selected", "false");
+  const search = editor.getByRole("combobox", { name: "Search for a page" });
+  await expect(search).toBeFocused();
+  await page.keyboard.type("read");
+  await page.keyboard.press("Enter");
+  await expect(editor.getByRole("option", { name: "Reading list" })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Escape");
+  await expect(tdOf(page, "Projects")).toContainText("Reading list");
+});
+
 test("the relation's editor lists the linked pages first", async ({ page }) => {
   await everything(page);
   // Beside the linked page's chip, which opens that page.
@@ -176,7 +269,7 @@ test("the relation's editor lists the linked pages first", async ({ page }) => {
 test("the list shows every row's title, and its values at their own widths", async ({ page }) => {
   await everything(page);
   await page.getByRole("button", { name: "Add a view" }).click();
-  await page.getByRole("button", { name: "List", exact: true }).click();
+  await page.getByRole("menuitem", { name: "List", exact: true }).click();
   const title = page.locator(".db-list-row .row-title", { hasText: "Every value" });
   await expect(title).toBeVisible();
   expect((await title.boundingBox())!.width).toBeGreaterThan(60);
@@ -189,7 +282,7 @@ test("the list shows every row's title, and its values at their own widths", asy
 test("on a board, a number reads from the left and a long text stops at three lines", async ({ page }) => {
   await everything(page);
   await page.getByRole("button", { name: "Add a view" }).click();
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Board", exact: true }).click();
   const card = page.locator(".card", { hasText: "Every value" });
   await expect(card).toBeVisible();
   expect(await card.locator(".cell-text.number").evaluate((el) => getComputedStyle(el).textAlign)).not.toBe("right");
@@ -202,7 +295,7 @@ test("on a phone, every view's tab is in sight", async ({ page }) => {
   await everything(page);
   for (const layout of ["Board", "List", "Gallery"]) {
     await page.getByRole("button", { name: "Add a view" }).click();
-    await page.getByRole("button", { name: layout, exact: true }).click();
+    await page.getByRole("menuitem", { name: layout, exact: true }).click();
   }
   await page.setViewportSize({ width: 375, height: 812 });
   for (const tab of await page.getByRole("tab").all()) {

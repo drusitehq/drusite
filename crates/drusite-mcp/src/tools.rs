@@ -159,8 +159,10 @@ pub const TOOLS: &[ToolSpec] = &[
         description: "Reads a database (a page whose rows are pages, as in Notion): its \
                       properties and their types, then its rows as a table, through one of its \
                       views (its filter, sorts and groups; a board's columns are its groups). \
-                      Formulas and rollups are computed. Each row has its page ID, for \
-                      read_page and update_row.",
+                      It says in words what the view filters, sorts and groups by. Formulas \
+                      and rollups are computed. Each row has its page ID, for read_page and \
+                      update_row. A filter on today or this week reads the day in UTC unless \
+                      you give the person's `utc_offset`.",
         read_only: true,
         destructive: false,
         schema: schema::<crate::databases::QueryDatabase>,
@@ -352,7 +354,7 @@ pub const TOOLS: &[ToolSpec] = &[
     ToolSpec {
         name: "add_view",
         title: "Add a view to a database",
-        description: "Adds a view: a table, board, calendar, list or gallery, with an optional filter (conditions that must all, or any, hold), sorts, grouping and the properties it shows.",
+        description: "Adds a view: a table, board, calendar, list or gallery, with an optional filter (conditions that must all, or any, hold), sorts, grouping and the properties it shows. A condition takes the operators of its property's type: text contains, a number is greater, a date is before a day, between two, or in this_week, this_month or this_year, a person is someone by name or email. One that doesn't fit the type, or lacks its value, is refused with the ones that do.",
         read_only: false,
         destructive: false,
         schema: schema::<crate::schema::AddView>,
@@ -360,7 +362,7 @@ pub const TOOLS: &[ToolSpec] = &[
     ToolSpec {
         name: "update_view",
         title: "Change a database view",
-        description: "Changes a view's name, layout, filter (null takes it away), sorts, grouping (null stops it) or the properties it shows.",
+        description: "Changes a view's name, layout, filter (null takes it away), sorts, grouping (null stops it, but for a board, which always groups), hidden groups or the properties it shows. What you leave out stays as it is, with the widths the person gave its columns and the groups they hid. Conditions are checked as add_view checks them.",
         read_only: false,
         destructive: false,
         schema: schema::<crate::schema::UpdateView>,
@@ -922,6 +924,7 @@ impl<N: Notes> Tools<'_, N> {
                 .query_database(crate::databases::QueryDatabase {
                     database: node.id.to_string(),
                     view: None,
+                    utc_offset: None,
                 })
                 .await;
         }

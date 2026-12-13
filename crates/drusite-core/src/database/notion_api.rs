@@ -986,6 +986,7 @@ impl Core {
                     hidden: Vec::new(),
                     hide_empty: false,
                     date_unit: None,
+                    collapsed: Vec::new(),
                 });
                 board.properties = shown;
                 self.workspace.put_view(db, &board)?;

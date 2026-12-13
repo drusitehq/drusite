@@ -25,6 +25,8 @@ async function iconButtons(page: Page): Promise<string[]> {
       if (b.closest("[data-no-hint]")) continue;
       // A switch is named by the words beside it, as Notion's toggles are.
       if (b.getAttribute("role") === "switch") continue;
+      // A button whose popup is open shows it, not a hint about it.
+      if (b.getAttribute("aria-expanded") === "true" && b.hasAttribute("aria-haspopup")) continue;
       if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
       // What's on top at its middle is it (or inside it): not a button under a popover.
       const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);

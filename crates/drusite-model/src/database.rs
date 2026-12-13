@@ -813,6 +813,25 @@ pub struct View {
     pub cover: Cover,
     /// Whether a table wraps long cells.
     pub wrap: bool,
+    /// How big a gallery's cards are; none is medium. Left out when none, so an app from before
+    /// it reads the view as it always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub card_size: Option<CardSize>,
+    /// Whether a gallery's cards leave out their cover (with [`Cover::None`], a card shows its
+    /// row's own page cover). Left out when none, as [`View::card_size`] is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub hide_cover: Option<bool>,
+}
+
+/// How big a gallery's cards are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CardSize {
+    Small,
+    Medium,
+    Large,
 }
 
 impl View {
@@ -828,6 +847,8 @@ impl View {
             properties: Vec::new(),
             date_property: None,
             cover: Cover::None,
+            card_size: None,
+            hide_cover: None,
             wrap: false,
         }
     }
@@ -878,6 +899,12 @@ pub struct Grouping {
     pub hide_empty: bool,
     /// For a date property: group by day, week, month or year.
     pub date_unit: Option<DateUnit>,
+    /// Groups folded away (by key, as [`Grouping::hidden`]): their heads still show, with their
+    /// counts, and their rows don't, a board's column narrowed to its name. Left out when none,
+    /// so an app from before it reads the view as it always did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[specta(optional)]
+    pub collapsed: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
@@ -938,6 +965,25 @@ pub enum FilterOp {
     NextMonth,
     NextYear,
     ThisWeek,
+    /// Newer than the others: stored for older apps as [`FilterOp::older_reading`] says.
+    ThisMonth,
+    /// As [`FilterOp::ThisMonth`].
+    ThisYear,
+}
+
+impl FilterOp {
+    /// What an app from before this operator reads a condition with it as, for one it doesn't
+    /// know; `None` for one every app knows. An app that meets an operator it can't read drops
+    /// the whole view, so the workspace stores such a condition under this operator, with the
+    /// exact one beside it (`drusite_crdt` does it): an older app then shows the view, its
+    /// condition loosened to one that keeps every row the exact one would (a row due this month
+    /// has a due date), never hiding one it should show.
+    pub const fn older_reading(self) -> Option<Self> {
+        match self {
+            Self::ThisMonth | Self::ThisYear => Some(Self::IsNotEmpty),
+            _ => None,
+        }
+    }
 }
 
 /// A value a filter compares with.

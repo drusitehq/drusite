@@ -19,7 +19,7 @@
       role="radio"
       aria-checked={score === m.score}
       aria-label={m.label}
-      title={m.label}
+      title={score === m.score ? t("{mood}: click to clear", { mood: m.label }) : m.label}
       {disabled}
       onclick={() => onpick(score === m.score ? null : m.score)}
     >

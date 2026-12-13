@@ -404,6 +404,9 @@ export type CalendarEvent = {
 	link?: string | null,
 };
 
+/**  How big a gallery's cards are. */
+export type CardSize = "small" | "medium" | "large";
+
 /**  One cell, ready to show. */
 export type Cell = {
 	property: string,
@@ -1026,6 +1029,12 @@ model?: string | null } |
  */
 { type: "createRow"; database: PageId; title: string; values: CellValue[]; after: PageId | null } | 
 /**
+ *  A copy of a database's row, placed after it: its values (an ID gets the next number), its
+ *  icon and cover, and its page's content, titled "… (copy)". Answered with
+ *  [`Response::PageCreated`]. A journal entry can't be copied: there's one a day.
+ */
+{ type: "duplicateRow"; row: PageId } | 
+/**
  *  Whether a formula reads and type-checks, against a database's properties. Answered with
  *  [`Response::FormulaCheck`].
  */
@@ -1286,7 +1295,11 @@ export type FilterCondition = {
 };
 
 /**  How a condition tests a value. Each works on the property types Notion offers it for. */
-export type FilterOp = "equals" | "notEquals" | "contains" | "notContains" | "startsWith" | "endsWith" | "isEmpty" | "isNotEmpty" | "greater" | "less" | "greaterOrEqual" | "lessOrEqual" | "before" | "after" | "onOrBefore" | "onOrAfter" | "pastWeek" | "pastMonth" | "pastYear" | "nextWeek" | "nextMonth" | "nextYear" | "thisWeek";
+export type FilterOp = "equals" | "notEquals" | "contains" | "notContains" | "startsWith" | "endsWith" | "isEmpty" | "isNotEmpty" | "greater" | "less" | "greaterOrEqual" | "lessOrEqual" | "before" | "after" | "onOrBefore" | "onOrAfter" | "pastWeek" | "pastMonth" | "pastYear" | "nextWeek" | "nextMonth" | "nextYear" | "thisWeek" | 
+/**  Newer than the others: stored for older apps as [`FilterOp::older_reading`] says. */
+"thisMonth" | 
+/**  As [`FilterOp::ThisMonth`]. */
+"thisYear";
 
 /**  A value a filter compares with. */
 export type FilterValue = { type: "text"; value: string } | { type: "number"; value: number } | { type: "checkbox"; value: boolean } | { type: "date"; value: string } | 
@@ -1327,6 +1340,12 @@ export type Grouping = {
 	hideEmpty: boolean,
 	/**  For a date property: group by day, week, month or year. */
 	dateUnit: DateUnit | null,
+	/**
+	 *  Groups folded away (by key, as [`Grouping::hidden`]): their heads still show, with their
+	 *  counts, and their rows don't, a board's column narrowed to its name. Left out when none,
+	 *  so an app from before it reads the view as it always did.
+	 */
+	collapsed?: string[],
 };
 
 /**  Heading levels 1 to 3, as in Notion. Serialized as `"h1"`, `"h2"`, `"h3"`. */
@@ -2114,6 +2133,16 @@ export type View = {
 	cover: Cover,
 	/**  Whether a table wraps long cells. */
 	wrap: boolean,
+	/**
+	 *  How big a gallery's cards are; none is medium. Left out when none, so an app from before
+	 *  it reads the view as it always did.
+	 */
+	cardSize?: CardSize | null,
+	/**
+	 *  Whether a gallery's cards leave out their cover (with [`Cover::None`], a card shows its
+	 *  row's own page cover). Left out when none, as [`View::card_size`] is.
+	 */
+	hideCover?: boolean | null,
 };
 
 /**  A property a view shows. */

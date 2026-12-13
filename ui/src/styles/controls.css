@@ -130,6 +130,17 @@
   transition: box-shadow var(--dur-fast), background var(--dur-fast);
 }
 
+/* A one-line field and a boxed select (a status option's name and its group, side by side) set
+   their text on a line box as tall as the box itself, so nothing centres the line in the box and
+   the text sits by the line's own leading, which both take the same way in every engine. (With
+   the body's fractional leading each engine rounded a field's text and a button's apart; with a
+   shorter line of whole pixels Chromium still centred a field's line a pixel lower than a flex
+   button's.) As a date's fields already are (database.css). */
+.input:where(input),
+.select.boxed {
+  line-height: var(--control);
+}
+
 /* 16px on touch screens, or iOS zooms in on focus. */
 @media (pointer: coarse) {
   .input,
@@ -155,6 +166,109 @@
 
 .input:disabled {
   opacity: 0.6;
+}
+
+/* A date or time field's part being typed in (the month, the hour) is lit in the accent, as
+   the field's ring is, not in the system's blue. */
+/* (A rule a part and a state: an engine drops a whole selector list over one part it doesn't
+   know, and Chromium knows no "meridiem", WebKit no "ampm". WebKit lights the part being typed
+   in with :focus, Chromium with :focus-within; neither matches the other's.) */
+.input::-webkit-datetime-edit-month-field:focus {
+  border-radius: 2px;
+  background: var(--accent-soft-2);
+  color: var(--accent-text);
+  outline: none;
+}
+
+.input::-webkit-datetime-edit-month-field:focus-within {
+  border-radius: 2px;
+  background: var(--accent-soft-2);
+  color: var(--accent-text);
+  outline: none;
+}
+
+.input::-webkit-datetime-edit-day-field:focus {
+  border-radius: 2px;
+  background: var(--accent-soft-2);
+  color: var(--accent-text);
+  outline: none;
+}
+
+.input::-webkit-datetime-edit-day-field:focus-within {
+  border-radius: 2px;
+  background: var(--accent-soft-2);
+  color: var(--accent-text);
+  outline: none;
+}
+
+.input::-webkit-datetime-edit-year-field:focus {
+  border-radius: 2px;
+  background: var(--accent-soft-2);
+  color: var(--accent-text);
+  outline: none;
+}
+
+.input::-webkit-datetime-edit-year-field:focus-within {
+  border-radius: 2px;
+  background: var(--accent-soft-2);
+  color: var(--accent-text);
+  outline: none;
+}
+
+.input::-webkit-datetime-edit-hour-field:focus {
+  border-radius: 2px;
+  background: var(--accent-soft-2);
+  color: var(--accent-text);
+  outline: none;
+}
+
+.input::-webkit-datetime-edit-hour-field:focus-within {
+  border-radius: 2px;
+  background: var(--accent-soft-2);
+  color: var(--accent-text);
+  outline: none;
+}
+
+.input::-webkit-datetime-edit-minute-field:focus {
+  border-radius: 2px;
+  background: var(--accent-soft-2);
+  color: var(--accent-text);
+  outline: none;
+}
+
+.input::-webkit-datetime-edit-minute-field:focus-within {
+  border-radius: 2px;
+  background: var(--accent-soft-2);
+  color: var(--accent-text);
+  outline: none;
+}
+
+.input::-webkit-datetime-edit-meridiem-field:focus {
+  border-radius: 2px;
+  background: var(--accent-soft-2);
+  color: var(--accent-text);
+  outline: none;
+}
+
+.input::-webkit-datetime-edit-meridiem-field:focus-within {
+  border-radius: 2px;
+  background: var(--accent-soft-2);
+  color: var(--accent-text);
+  outline: none;
+}
+
+.input::-webkit-datetime-edit-ampm-field:focus {
+  border-radius: 2px;
+  background: var(--accent-soft-2);
+  color: var(--accent-text);
+  outline: none;
+}
+
+.input::-webkit-datetime-edit-ampm-field:focus-within {
+  border-radius: 2px;
+  background: var(--accent-soft-2);
+  color: var(--accent-text);
+  outline: none;
 }
 
 .input[type="date"] {
@@ -253,12 +367,124 @@
   cursor: default;
 }
 
-.select:disabled .icon {
+.select:disabled .select-chevron {
   display: none;
 }
 
+.select-chevron {
+  display: inline-grid;
+  flex: none;
+}
+
+/* Nothing chosen yet: what to choose, quieter. */
+.select.unset .select-value {
+  color: var(--text-3);
+}
+
+/* A field of a row of controls (a filter's rule, a sort): a hairline box a row tall that fills
+   its place, so the row's controls are one height and one frame; its chevron at its end. */
+.select.framed {
+  width: 100%;
+  min-width: 0;
+  justify-content: space-between;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  font-size: var(--text-sm);
+  transition: background var(--dur-fast), box-shadow var(--dur-fast);
+}
+
+.select.framed .select-value {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.select.framed:hover:not(:disabled, [aria-expanded="true"]) {
+  background: var(--bg-hover);
+}
+
+/* Open, it's the field being worked in: the focus ring, as a field being typed in has, not a
+   grey fill that reads as disabled. */
+.select.framed:focus-visible,
+.select.framed[aria-expanded="true"] {
+  outline: none;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--focus);
+}
+
+/* What's before an option's label (Select.svelte's `lead`): a swatch, an icon or an avatar, in a
+   column of one width, kept empty for an option without one, so every label starts on one line.
+   14 px, or an avatar's 18 when the list has people. */
+.select-lead {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--icon-sm);
+}
+
+.select-lead.wide {
+  width: 18px;
+}
+
+/* A person's initial before their name, in a select and its list; among people, an option drawn
+   by an icon ("Me") is its glyph in the same circle. */
+.select-avatar {
+  width: 18px;
+  height: 18px;
+}
+
+.menu-item .select-avatar .icon,
+.select .select-avatar .icon {
+  color: inherit;
+}
+
+/* A framed field's list (a rule's condition, And or Or): in the field's size, as wide as the
+   field and the 4 px it reaches past each side (`--field-width`, set as it opens), wider only for
+   what its words and tick need, so And's list stops where the next column's field starts. */
+.popover.select-list-field {
+  min-width: var(--field-width, 0px);
+  font-size: var(--text-sm);
+}
+
+/* An option of a select's list: what's before its label and the label are as far apart as in the
+   select itself, so with the list placed 4 px out (Select.svelte) its icon and words are on the
+   select's, and don't move as it opens. */
+.menu-item.select-option {
+  gap: var(--space-1);
+}
+
+/* A list's tick ends on the line its select's chevron ends on, right above it (the list reaches
+   4 px past the select, whose chevron is 4 px in from its edge), rather than 4 px short: a plain
+   list's, and a searchable one's at the select's right. (A framed field's searchable list opens
+   rightwards, past the field: no chevron over its ticks.) */
+.popover:not(.pick-sheet) > .select-option .menu-item-check,
+.popover.select-menu:not(.pick-sheet, .select-menu-field) .select-option .menu-item-check {
+  margin-right: calc(-1 * var(--space-1));
+}
+
+/* A searchable list's options under its search field: glyph under glyph and word under word, the
+   menus' 8 px apart. A framed field's (`.select-menu-field`, a rule's property) keeps the field's
+   4 px instead, and its search field takes them, so its words are on the field's too. */
+.popover.select-menu .menu-item.select-option {
+  gap: var(--space-2);
+}
+
+.popover.select-menu-field .menu-item.select-option,
+.popover.select-menu-field .select-search {
+  gap: var(--space-1);
+}
+
+.select-hint {
+  color: var(--text-3);
+}
+
+/* A field's searchable list is as wide as a person's name and email need, not a time zone's. */
+.popover.select-menu.select-menu-field {
+  width: 280px;
+}
+
 /* A select with a search field over its list (`search`): the time zones. The field stays put and
-   the options scroll under it; on phones it's a sheet from the bottom, as the model menu is. */
+   the options scroll under it; on phones it's a sheet from the bottom (`.pick-sheet`). */
 .popover.select-menu {
   display: flex;
   flex-direction: column;
@@ -278,9 +504,12 @@
   color: var(--text-3);
 }
 
+/* No padding (Chromium gives a text field 1px 2px): what's typed starts where the options' words
+   do, 2 px further right otherwise. */
 .select-search input {
   flex: 1;
   min-width: 0;
+  padding: 0;
   border: 0;
   background: none;
   color: var(--text);
@@ -302,22 +531,6 @@
   padding: var(--space-3);
   color: var(--text-2);
   font-size: var(--text-sm);
-}
-
-@media (max-width: 700px) {
-  .popover.select-menu {
-    top: auto !important;
-    left: 0 !important;
-    right: 0;
-    bottom: 0;
-    width: auto;
-    min-width: 0 !important;
-    max-width: none;
-    max-height: 70vh;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    padding-bottom: var(--inset-bottom);
-    transform-origin: bottom center;
-  }
 }
 
 /* A colour, as a select's option shows it: a square of the chip's colour. */
@@ -473,6 +686,54 @@
   }
 }
 
+/* A popover of content cut short to stay clear of what opened it (Popover.svelte: a date's editor
+   under a row near the window's foot) scrolls, and its buttons (Clear, Done) stay pinned to its
+   foot on its surface, out to its edges and over its bottom padding, so what scrolls goes under
+   them. Laid out the same when nothing scrolls. A property's form pins its own foot
+   (`.prop-form-foot`); a phone's sheet is as tall as it needs. Pinned to the card's own edge
+   (`bottom` past the padding, which sticking keeps clear of): at 0 it stopped a padding short,
+   and what scrolled showed under it. */
+.popover.db-popover:not(.db-sheet) .form-actions:last-child:not(.prop-form-foot) {
+  position: sticky;
+  bottom: calc(-1 * var(--popover-pad));
+  z-index: 1;
+  margin: 0 calc(-1 * var(--popover-pad)) calc(-1 * var(--popover-pad));
+  padding-inline: var(--popover-pad);
+  padding-bottom: var(--popover-pad);
+  background: var(--bg-elevated);
+}
+
+/* While what's in it scrolls (`.scrolls`), the foot says so: a hairline to the card's edges, as a
+   property form's foot has, the buttons a gap under it, and what goes on under it fading into it
+   while there's more (where the browser can tell how far it's scrolled), so a row cut by the foot
+   reads as more to scroll to, not as a row sliced in half. */
+.popover.db-popover.scrolls:not(.db-sheet) .form-actions:last-child:not(.prop-form-foot) {
+  padding-top: var(--space-2);
+  box-shadow: inset 0 1px 0 var(--divider);
+}
+
+@supports (animation-timeline: scroll()) {
+  .popover.db-popover.scrolls:not(.db-sheet) .form-actions:last-child:not(.prop-form-foot)::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    height: var(--space-6);
+    background: linear-gradient(to bottom, transparent, var(--bg-elevated));
+    pointer-events: none;
+    animation: fade-at-end linear both;
+    animation-timeline: scroll(nearest block);
+    animation-range: calc(100% - var(--space-6)) 100%;
+  }
+
+  @keyframes fade-at-end {
+    to {
+      opacity: 0;
+    }
+  }
+}
+
 .menu-label {
   padding: var(--space-2) var(--space-2) var(--space-1);
   font-size: var(--text-xs);
@@ -480,6 +741,8 @@
   color: var(--text-2);
 }
 
+/* A row is the 28 px `--row` exactly, 4 + 20 + 4, so a list's rows step by whole pixels; on a touch
+   screen `--row` is 40 and the minimum height makes it. */
 .menu-item {
   display: flex;
   align-items: center;
@@ -487,6 +750,7 @@
   width: 100%;
   min-height: var(--row);
   padding: var(--space-1) var(--space-2);
+  line-height: calc(var(--row) - 2 * var(--space-1));
   border-radius: var(--radius-sm);
   color: var(--text);
   text-align: left;
@@ -494,9 +758,26 @@
   user-select: none;
 }
 
-.menu-item.active,
-.menu-item:hover {
+@media (pointer: coarse) {
+  .menu-item {
+    line-height: var(--leading-ui);
+  }
+}
+
+/* One row lit. A list's or a menu's row (`role` option or menuitem: Select, PickList, Menu, the
+   slash, @ and code menus) is lit by its `.active` alone, which the pointer moves only by moving
+   over a row (and a finger never): a list opening under a resting pointer (a phone's sheet under
+   the finger that tapped its field) lights its chosen row, not that one too. A plain row (a
+   popover's "Add a sort") is lit by the hover, only where there's a hover: on a touch screen it
+   would stay on the row last tapped. */
+.menu-item.active {
   background: var(--bg-hover);
+}
+
+@media (hover: hover) {
+  .menu-item:hover:not([role="option"], [role^="menuitem"]) {
+    background: var(--bg-hover);
+  }
 }
 
 .menu-item .icon {
@@ -672,6 +953,7 @@ kbd,
 .model-menu-search input {
   flex: 1;
   min-width: 0;
+  padding: 0;
   border: 0;
   background: none;
   color: var(--text);
@@ -748,11 +1030,13 @@ kbd,
 
 /* ---- A list to pick from (PickList.svelte): a property's type ---- */
 
+/* At most the search field and 14½ rows (446 px), so a list longer than that is cut through a
+   row, which reads as more to scroll to, not through the gap between two. */
 .pick-list {
   display: flex;
   flex-direction: column;
   width: 260px;
-  max-height: min(440px, 70vh);
+  max-height: min(calc(15.5 * var(--row) + 3 * var(--space-1)), 70vh);
   overflow: hidden;
   padding: 0;
 }
@@ -772,6 +1056,7 @@ kbd,
   flex: 1;
   min-width: 0;
   height: var(--row);
+  padding: 0;
   border: 0;
   background: none;
   color: var(--text);
@@ -792,6 +1077,35 @@ kbd,
   outline: none;
 }
 
+/* Where the browser can tell how far a list is scrolled, its bottom fades while there's more
+   under it, wherever a window's height or the room left cuts it: never a sliver of a row's icon
+   on the popover's edge. */
+@supports (animation-timeline: scroll()) {
+  @property --more-below {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+  }
+
+  @keyframes more-below {
+    from {
+      --more-below: var(--space-6);
+    }
+    to {
+      --more-below: 0px;
+    }
+  }
+
+  .pick-options,
+  .select-options {
+    mask-image: linear-gradient(to top, transparent, #000 var(--more-below));
+    -webkit-mask-image: linear-gradient(to top, transparent, #000 var(--more-below));
+    animation: more-below linear both;
+    animation-timeline: scroll(self block);
+    animation-range: calc(100% - var(--space-6)) 100%;
+  }
+}
+
 .pick-group + .pick-group {
   margin-top: var(--space-1);
 }
@@ -803,8 +1117,10 @@ kbd,
   font-size: var(--text-sm);
 }
 
-/* Over a property's form, which is a sheet itself on a phone. */
-.pick-sheet {
+/* On a phone, every list and menu (PickList, Select, Menu): a sheet from the bottom over a dimmed
+   backdrop (`.sheet-backdrop.pick-backdrop`), over a popover's sheet too (a property's form, the
+   filter). Its rows' texts are 16 px in from its edges, the search field's with them. */
+.popover.pick-sheet {
   top: auto;
   left: 0;
   right: 0;
@@ -818,8 +1134,39 @@ kbd,
   animation: sheet-in var(--dur-slow) var(--ease-out);
 }
 
-.pick-sheet .pick-options {
+/* A menu's or a plain select's sheet: its rows on the sheet's 16 px line, as a popover's sheet
+   has (`.db-sheet`), from under the radius at the top to the bottom. */
+.popover.pick-sheet:not(.pick-list, .select-menu) {
+  padding: var(--space-4) var(--space-2) calc(var(--space-4) + var(--inset-bottom));
+}
+
+/* A plain select's sheet says what it chooses ("Direction"), and a menu's what it is ("Row
+   actions"), in a sheet's heading type, its text on the rows'. */
+.select-sheet-head {
+  padding: 0 var(--space-2) var(--space-2);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+/* A sheet with a search field (PickList's, a searchable Select's) has the same heading ("Sort by",
+   "Group by"), under the sheet's radius on the 16 px line, the search field under it. */
+.popover.pick-sheet:is(.pick-list, .select-menu):has(> .select-sheet-head) {
+  padding-top: var(--space-4);
+}
+
+.popover.pick-sheet:is(.pick-list, .select-menu) > .select-sheet-head {
+  flex: none;
+  padding-inline: var(--space-4);
+}
+
+.pick-sheet .pick-options,
+.pick-sheet .select-options {
   padding: var(--space-2);
+}
+
+.pick-sheet .pick-search,
+.pick-sheet .select-search {
+  padding-inline: var(--space-4);
 }
 
 @media (max-width: 700px) {

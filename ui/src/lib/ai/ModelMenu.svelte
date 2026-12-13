@@ -197,7 +197,9 @@
               role="option"
               aria-selected={m.ref === value}
               tabindex="-1"
-              onpointerenter={() => (active = i)}
+              onpointermove={(e) => {
+                if (e.pointerType !== "touch") active = i;
+              }}
               onclick={() => pick(m.ref)}
               onkeydown={() => {}}
             >

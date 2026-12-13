@@ -351,7 +351,10 @@ impl Core {
     }
 
     /// A page's blocks, from its open copy if it's open.
-    fn page_blocks(&mut self, id: PageId) -> Result<Vec<drusite_model::Block>, ApiError> {
+    pub(crate) fn page_blocks(
+        &mut self,
+        id: PageId,
+    ) -> Result<Vec<drusite_model::Block>, ApiError> {
         if let Some(open) = self.open.get(&id) {
             return Ok(open.page.blocks()?);
         }

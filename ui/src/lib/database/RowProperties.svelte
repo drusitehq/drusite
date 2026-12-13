@@ -12,7 +12,7 @@
   import CellValue from "./CellValue.svelte";
   import PropertyForm from "./PropertyForm.svelte";
   import { type Directory, known, samePerson, whoCanOpen } from "./people";
-  import { cellOf, editable, kindIcon } from "./util";
+  import { cellOf, editable, hasValue, kindIcon } from "./util";
   import { t } from "../i18n/i18n";
 
   let {
@@ -36,6 +36,9 @@
   } = $props();
   /** Whether a property's value can be changed here. */
   const changeable = (p: PropertyDef) => !readOnly && editable(p);
+  /** Whether a value opens on a click, as the table's cells do: to be edited, or (a worked-out
+   *  one: a formula, a rollup, an ID, a time) to be read in full, a formula's error too. */
+  const opens = (p: PropertyDef, r: RowView) => p.kind.type !== "checkbox" && (changeable(p) || (!editable(p) && (!!cellOf(r, p.id)?.text || !!cellOf(r, p.id)?.error)));
   /** The row's database is locked: its properties (the columns) stay as they are. */
   const schemaLocked = $derived(readOnly || !!pages.find((p) => p.id === schema?.database)?.locked);
 
@@ -117,17 +120,20 @@
         <div
           class="prop-value cell-btn"
           data-no-hint
-          role={changeable(p) && p.kind.type !== "checkbox" ? "button" : undefined}
-          tabindex={changeable(p) && p.kind.type !== "checkbox" ? 0 : undefined}
-          aria-label={changeable(p) && p.kind.type !== "checkbox" ? t("{name}: {value}", { name: p.name, value: cellOf(r, p.id)?.text || t("Empty") }) : undefined}
+          role={opens(p, r) ? "button" : undefined}
+          tabindex={opens(p, r) ? 0 : undefined}
+          aria-label={opens(p, r) ? t("{name}: {value}", { name: p.name, value: cellOf(r, p.id)?.error ?? (cellOf(r, p.id)?.text || t("Empty")) }) : undefined}
           onclick={(e) => {
-            if (p.kind.type !== "checkbox" && changeable(p)) editing = { prop: p, anchor: e.currentTarget };
+            if (opens(p, r)) editing = { prop: p, anchor: e.currentTarget };
           }}
           onkeydown={(e) => {
-            if (e.key === "Enter" && p.kind.type !== "checkbox" && changeable(p)) editing = { prop: p, anchor: e.currentTarget };
+            // As a button: Enter or Space, on the value itself (not on a link or a chip in it).
+            if ((e.key !== "Enter" && e.key !== " ") || e.target !== e.currentTarget || !opens(p, r)) return;
+            e.preventDefault();
+            editing = { prop: p, anchor: e.currentTarget };
           }}
         >
-          {#if cellOf(r, p.id)?.text || cellOf(r, p.id)?.value || cellOf(r, p.id)?.error || p.kind.type === "checkbox"}
+          {#if hasValue(p, cellOf(r, p.id)) || p.kind.type === "checkbox"}
             <CellValue
               prop={p}
               cell={cellOf(r, p.id)}
@@ -135,7 +141,6 @@
               {who}
               onweb={(href) => void openWebLink(client, href).catch(onerror)}
               wrap
-              max={p.kind.type === "people" ? 3 : Infinity}
               link={linkOf(p)}
               ontoggle={p.kind.type === "checkbox" && !readOnly ? (v) => void client.setCell(r.id, p.id, { type: "checkbox", value: v }).then(load).catch(onerror) : undefined}
             />
@@ -162,7 +167,11 @@
 {/if}
 
 {#if editing && schema && row}
-  <CellEditor {client} {schema} prop={editing.prop} {row} anchor={editing.anchor} onclose={() => ((editing = null), void load())} {onerror} {onopen} />
+  <!-- An editor is of the property it was opened on: another property's value clicked while it's
+       open (it stays open to say a number isn't one) gets an editor of its own. -->
+  {#key editing.prop.id}
+    <CellEditor {client} {schema} prop={editing.prop} {row} anchor={editing.anchor} onclose={() => ((editing = null), void load())} {onerror} {onopen} />
+  {/key}
 {/if}
 {#if propForm && schema}
   <PropertyForm {client} {schema} prop={propForm.prop} anchor={propForm.anchor} {databases} onclose={() => (propForm = null)} {onerror} onsaved={() => void load()} />

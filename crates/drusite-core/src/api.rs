@@ -762,6 +762,12 @@ pub enum Command {
         values: Vec<CellValue>,
         after: Option<PageId>,
     },
+    /// A copy of a database's row, placed after it: its values (an ID gets the next number), its
+    /// icon and cover, and its page's content, titled "… (copy)". Answered with
+    /// [`Response::PageCreated`]. A journal entry can't be copied: there's one a day.
+    DuplicateRow {
+        row: PageId,
+    },
     /// Whether a formula reads and type-checks, against a database's properties. Answered with
     /// [`Response::FormulaCheck`].
     CheckFormula {
