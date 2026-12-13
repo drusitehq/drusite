@@ -698,7 +698,7 @@ async fn the_server_ai_choice_survives_a_restart() {
         assert_eq!(here.server_ai, d.core.lock().unwrap().server_ai_here());
         here.server_ai
     };
-    // On from the start (1.2.1), and still on after a restart.
+    // On from the start (0.3.1), and still on after a restart.
     assert!(server_ai(&mac));
     mac.restart();
     mac.wait_for(SyncPhase::Online).await;

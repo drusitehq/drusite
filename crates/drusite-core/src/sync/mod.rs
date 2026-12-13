@@ -1004,7 +1004,7 @@ impl Core {
     /// This device now trusts more than it did (it learned its account's earlier keys, or someone's
     /// changed keys were accepted): checks the certificates it kept again, opens what it held back,
     /// and fetches the open workspace's documents again from the start, once, for what a device
-    /// before 1.6.2 skipped and didn't keep.
+    /// before 0.7.2 skipped and didn't keep.
     pub(crate) fn trust_grew(&mut self, refetch: bool) -> Result<()> {
         crate::e2ee::recheck_certificates(&mut self.store)
             .map_err(|e| Error::Corrupt(e.message))?;
@@ -1229,7 +1229,7 @@ impl Core {
                 }),
                 // Not openable yet (the key or the signer's certificate isn't trusted here yet),
                 // or doesn't check out: never applied as it is, but kept, and opened once this
-                // device learns what it lacked. (1.6.1 dropped these for good once a later entry
+                // device learns what it lacked. (0.7.1 dropped these for good once a later entry
                 // came, and everything that built on them stayed waiting.)
                 Err(e) => {
                     let bad = matches!(e, crate::e2ee::OpenError::Bad(_));
@@ -1261,7 +1261,7 @@ impl Core {
         if let Some(c) = &u.compacted {
             // What the server is known to have held through the snapshot's sequence number.
             // Not everything this device knows the server has: changes logged after the
-            // snapshot aren't in it, and needn't be (checking those made 1.2.0 devices report
+            // snapshot aren't in it, and needn't be (checking those made 0.3.0 devices report
             // good snapshots as bad).
             let mut known = VersionVector::default();
             if let Some(sub) = self.sync.as_mut().and_then(|s| s.subscribed.get_mut(&doc)) {

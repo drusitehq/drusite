@@ -166,7 +166,7 @@ doesn't fit is refused, and the agent is told which do.
 | A property that holds | Takes | Compared with |
 |---|---|---|
 | Text, a URL, an email, a phone number | `contains`, `not_contains`, `equals`, `not_equals`, `starts_with`, `ends_with` | Text |
-| A number, an ID | `equals`, `not_equals`, `greater`, `less`, `greater_or_equal`, `less_or_equal` | A number, with a point for a decimal (`1.5`) and commas only between thousands (`1,000`); an ID also as its cell shows it (`TASK-12`) |
+| A number, an ID | `equals`, `not_equals`, `greater`, `less`, `greater_or_equal`, `less_or_equal` | A number, with a point for a decimal (`0.6`) and commas only between thousands (`1,000`); an ID also as its cell shows it (`TASK-12`) |
 | A checkbox | `equals`, `not_equals` | `true` or `false`, in any case, bare or as text |
 | A select, a status | `equals`, `not_equals` | An option's name; for a status also `to_do`, `in_progress` or `complete`, for every option of that group |
 | A multi-select | `contains`, `not_contains` | An option's name |

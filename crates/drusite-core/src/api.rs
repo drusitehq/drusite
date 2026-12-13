@@ -609,7 +609,7 @@ pub enum Command {
     /// Transcribes a meeting's recording with this model (as `place:provider/model`): on the
     /// server for server and account models, here for a device's. Its transcript goes under the
     /// recording in the Transcript tab. With `summaries`, it's summarised after (as apps before
-    /// 1.6.4 did); without, the person asks for a summary with [`Command::SummarizeMeeting`].
+    /// 0.7.4 did); without, the person asks for a summary with [`Command::SummarizeMeeting`].
     /// Answered with [`Response::Done`] once started; progress shows in the row's Status.
     TranscribeMeeting {
         page: PageId,
@@ -1679,7 +1679,7 @@ pub struct CalendarEvent {
     pub end: Option<drusite_model::database::DateTime>,
     /// Names, or addresses where there's no name.
     pub attendees: Vec<String>,
-    /// The attendees with their names and emails, as the calendar gives them (apps from 1.6.4;
+    /// The attendees with their names and emails, as the calendar gives them (apps from 0.7.4;
     /// `attendees` is read when this is empty).
     #[serde(default)]
     pub people: Vec<EventPerson>,

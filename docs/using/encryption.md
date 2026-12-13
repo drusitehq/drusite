@@ -55,7 +55,7 @@ waiting for your keys. A browser counts as a device, and signing out of one forg
 
 A device approved after your keys were replaced reads everything, including what devices you
 signed out of since, and agent tokens, wrote before. It learns your earlier keys from your other
-devices; any of them with Drusite 1.6.2 or later gives them the next time it's online. Until
+devices; any of them with Drusite 0.7.2 or later gives them the next time it's online. Until
 then, those changes wait on the new device, and appear by themselves once it has them.
 
 ## Losing a device

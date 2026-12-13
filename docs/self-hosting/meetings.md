@@ -6,7 +6,7 @@ action items is written from the transcript and their notes. Each recording is a
 the page. With a model from the server's or the person's account providers, transcribing and
 summarizing each run as a **job on the server** (`POST …/meetings/{page}/transcribe`, then
 `…/summarize`), so the app can be closed or the phone locked. With a model kept on the device, they
-run on the device, which must stay open. Apps before 1.6.4 ask for both at once, and still get
+run on the device, which must stay open. Apps before 0.7.4 ask for both at once, and still get
 both. How it looks to people is in [Meeting notes](../using/meetings.md).
 
 ## What it needs

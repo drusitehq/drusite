@@ -20,7 +20,7 @@
 //!   from an app (after new keys that leave it out, when it was lost).
 //! - `POST /api/v1/account/approvals`, `GET …/approvals`, `GET …/approvals/{id}`, and
 //!   `POST …/approvals/{id}/{answer,reveal,approve,deny}`: the approval exchange (§3.3).
-//!   `GET …/approvals?all=true` lists every open request of the account (from 1.7.0, each
+//!   `GET …/approvals?all=true` lists every open request of the account (from 0.8.0, each
 //!   approving device keeps them in a list), `GET …/approvals/mine` is the asking device's own,
 //!   and `POST …/approvals/{id}/release` hands back a request this or another device took up.
 
@@ -655,7 +655,7 @@ struct EarlierKeys {
 }
 
 /// The earlier versions' keys, sealed by the current root key, from a device that holds them: for
-/// an account whose keys were rotated before rotations carried them (1.6.2). A device gives them
+/// an account whose keys were rotated before rotations carried them (0.7.2). A device gives them
 /// only when it holds more versions than what's here, so this replaces what was.
 async fn earlier_keys(
     State(state): State<AppState>,
@@ -803,7 +803,7 @@ struct ApprovalView {
     mine: bool,
     /// The account's key version now: the one an approving device must sign with.
     account_version: Option<i32>,
-    /// What the asking device runs on ("macos", "ios", "web", …), or "" from apps before 1.7.0.
+    /// What the asking device runs on ("macos", "ios", "web", …), or "" from apps before 0.8.0.
     platform: String,
     /// The device checking it, once one has taken it up, and its name.
     approver: Option<Uuid>,
@@ -897,7 +897,7 @@ struct AskApproval {
     signing_public: B64,
     encryption_public: B64,
     commitment: B64,
-    /// What the asking device runs on, for the approving device to show (apps from 1.7.0).
+    /// What the asking device runs on, for the approving device to show (apps from 0.8.0).
     #[serde(default)]
     platform: String,
 }
@@ -961,7 +961,7 @@ async fn ask_approval(
 
 #[derive(Debug, Deserialize)]
 struct ListQuery {
-    /// Every open request of the account, including those another device is checking (1.7.0),
+    /// Every open request of the account, including those another device is checking (0.8.0),
     /// rather than only those waiting for this one.
     #[serde(default)]
     all: bool,
@@ -1068,7 +1068,7 @@ async fn my_approval(
 /// Before the new device revealed its nonce, the request just waits again. After, that nonce is
 /// out, and a new approver's nonce must never meet it (a server in the middle would get a fresh
 /// try at the code each time): the request ends as `restart`, and the new device asks again with
-/// a new commitment (apps from 1.7.0 do so by themselves).
+/// a new commitment (apps from 0.8.0 do so by themselves).
 async fn release_approval(
     State(state): State<AppState>,
     auth: Authenticated,

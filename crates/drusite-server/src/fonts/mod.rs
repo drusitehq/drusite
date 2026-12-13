@@ -8,7 +8,7 @@
 //! - `PUT /api/v1/fonts/choices`: `{"interface", "pages", "code"}`, each `default`, `system`,
 //!   `serif`, `mono` or `font:<family>` (an installed family).
 //!
-//! Apps of 1.3.3 knew body text, headings and code instead. The choices still carry `body` (the
+//! Apps of 0.4.3 knew body text, headings and code instead. The choices still carry `body` (the
 //! same as `pages`) and `heading` (always `default`: headings follow the page), and a `PUT` of
 //! `{"body", "heading", "code"}` sets pages and code and leaves the interface as it was.
 //! - `POST /api/v1/fonts`: `{"fileName", "data"}` (base64) installs a font. It is checked first
@@ -87,16 +87,16 @@ impl Default for Choices {
     }
 }
 
-/// [`Choices`] as apps read them: by area, and as 1.3.3's apps read them, by kind of text.
+/// [`Choices`] as apps read them: by area, and as 0.4.3's apps read them, by kind of text.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChoicesView {
     interface: String,
     pages: String,
     code: String,
-    /// For 1.3.3's apps: their body text is the page's.
+    /// For 0.4.3's apps: their body text is the page's.
     body: String,
-    /// For 1.3.3's apps: headings follow the page.
+    /// For 0.4.3's apps: headings follow the page.
     heading: &'static str,
 }
 
@@ -112,7 +112,7 @@ impl From<Choices> for ChoicesView {
     }
 }
 
-/// A change of choices: by area, or as a 1.3.3 app sends it (`body`, `heading`, `code`).
+/// A change of choices: by area, or as a 0.4.3 app sends it (`body`, `heading`, `code`).
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ChoicesChange {
@@ -255,7 +255,7 @@ async fn set_choices(
             .await?;
     let before = choices(&mut tx, user).await?;
     let want = Choices {
-        // A 1.3.3 app doesn't know the interface has a font of its own: it stays as it was.
+        // A 0.4.3 app doesn't know the interface has a font of its own: it stays as it was.
         interface: change.interface.unwrap_or(before.interface),
         pages: change
             .pages

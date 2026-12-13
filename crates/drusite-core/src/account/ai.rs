@@ -298,7 +298,7 @@ impl Supervisor {
     }
 
     /// Starts transcribing a meeting's recording on the server, with a server or account model;
-    /// with `summaries`, summarising it after (as apps before 1.6.4 did).
+    /// with `summaries`, summarising it after (as apps before 0.7.4 did).
     #[allow(clippy::too_many_arguments)]
     pub async fn transcribe_meeting(
         &self,

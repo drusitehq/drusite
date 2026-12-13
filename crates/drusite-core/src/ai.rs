@@ -401,7 +401,7 @@ impl Core {
 }
 
 /// Transcribes a meeting's recording with a model kept on this device, then writes the
-/// transcript under it in the page; with `summaries`, summarises it after (as apps before 1.6.4
+/// transcript under it in the page; with `summaries`, summarises it after (as apps before 0.7.4
 /// asked). Progress goes into the meeting's row; `stop` ends it early.
 #[allow(clippy::too_many_arguments)]
 pub async fn transcribe_meeting(

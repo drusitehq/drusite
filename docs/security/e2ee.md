@@ -10,8 +10,8 @@ To report a vulnerability, see [`SECURITY.md`](../../SECURITY.md). For reviewers
 
 ## Status
 
-- **Format 1, suite 1.** This is the format 1.0 ships with. From 1.0 a format changes only
-  through its format and suite bytes, and every 1.x app reads every format any 1.x app wrote.
+- **Format 1, suite 1.** This is the format 0.1 ships with. From 0.1 a format changes only
+  through its format and suite bytes, and every 0.x app reads every format any 0.x app wrote.
 - **No independent review yet.** The design and `drusite-e2ee` are waiting for one. Until then,
   treat this as a careful design that nobody outside the project has checked.
 - **Dependencies.** The newer cryptography crates (`hpke`, `x-wing`, `ml-kem` and the crates
@@ -161,7 +161,7 @@ another purpose or place:
 | Root key to a device (approval) | 1 | user, root key version, device |
 | Root key to the recovery key | 2 | user, root key version |
 | Container key to a member | 3 | container, epoch, user, their key version |
-| (retired in 1.2.1; never reused) | 4 | |
+| (retired in 0.3.1; never reused) | 4 | |
 | A server-made result to an account (opt-in meeting notes) | 5 | job, user, their key version |
 | Container key to an agent token (§6.9) | 6 | container, epoch, token, 0 |
 
@@ -180,10 +180,10 @@ whole history and nobody needs a wrap per epoch.
   certificate from that person's current or a previous key version.
 - **Key change**: a new key version, signed by the previous signing key, so the people you share
   with accept it without a warning.
-- **Earlier account keys sealed by the root key** (1.6.2): for each version before this one, its
+- **Earlier account keys sealed by the root key** (0.7.2): for each version before this one, its
   number and its three seeds, sealed with XChaCha20-Poly1305 under this version's root key
   (associated data `drusite earlier account keys v1`, the user and this version). A rotation
-  carries it; a device that holds earlier versions gives it for an account rotated before 1.6.2
+  carries it; a device that holds earlier versions gives it for an account rotated before 0.7.2
   (`POST /api/v1/account/keys/earlier`). A reset carries none.
 
 ### 5.4 Safety codes
@@ -208,7 +208,7 @@ Numeric comparison with a commitment, the pattern of Bluetooth pairing and ZRTP:
 
 The new device is bound to its nonce before it sees the approver's, so a server in the middle
 gets one guess at a six-digit code, one in a million, rather than a search. A request lasts 30
-minutes (10 before 1.7.0). A device that took a request up and didn't finish can hand it back
+minutes (10 before 0.8.0). A device that took a request up and didn't finish can hand it back
 (`POST /api/v1/account/approvals/<id>/release`). Once the new device has revealed its nonce, that
 request ends (as `restart`) instead of meeting another approver's nonce, and the new device asks
 again with a new commitment, so a server in the middle never gets a second guess.
@@ -265,14 +265,14 @@ The server can't merge ciphertext, so devices compact: a device writes a sealed 
 document and the server replaces the log it covers. A device checks afterwards that the snapshot
 covers what it knows the server held **up to the snapshot's sequence number**: entries the server
 sent it, and its own pushes the server stored, through `through_seq`. Changes logged after a
-snapshot aren't in it and needn't be; 1.2.0 counted them, and reported good snapshots as bad.
+snapshot aren't in it and needn't be; 0.3.0 counted them, and reported good snapshots as bad.
 Replaced entries are kept 14 days, so a bad snapshot can be healed. Version history survives: it's
 in the Loro document.
 
 The server takes a reported snapshot away only if every entry it replaced is still there (from
 the previous snapshot, or from the first entry). Otherwise the snapshot is the only copy of the
 document's start, and it's kept. A document whose log doesn't start at 1 and has no snapshot
-covering the rest (as 1.2.0 could leave one) is **healed by the next device that holds it**: when
+covering the rest (as 0.3.0 could leave one) is **healed by the next device that holds it**: when
 a device that may edit it subscribes, the server asks it for a snapshot (`compact_wanted`), lifts
 any `bad_compactor` mark, and the device's snapshot of everything it has becomes the base again.
 
@@ -312,7 +312,7 @@ when someone is invited could receive the wrap meant for them.
 An encrypted workspace exists sealed on the server and whole on its members' devices, and nowhere
 else. Agents don't get a copy: they reach it through the server's `/mcp` with a token that
 carries its key (§6.9), or through the desktop app's local MCP, which serves the app's own data.
-(1.2.0 also had headless processes with their own synced copy; 1.2.1 removed them, signed out any
+(0.3.0 also had headless processes with their own synced copy; 0.3.1 removed them, signed out any
 that were enrolled, and replaced the keys they held.)
 
 ### 6.6 Converting a workspace
@@ -382,7 +382,7 @@ dropped with it. If a key doesn't unwrap, the call fails: nothing falls back to 
   every live token whose certificate it can check: against its person's pinned key, or for the
   device's own account, against any version it holds, earlier ones included (§6.10). One left
   out (by an older app, or a device approved after the person's keys were replaced and before
-  1.6.2) gets the current key later from a device that may share it, and reads the epochs in
+  0.7.2) gets the current key later from a device that may share it, and reads the epochs in
   between through the chain. A token's certificate stays at the version it was made under:
   replacing the account's keys doesn't certify tokens again, because every device checks it
   against that version's key. Revoking a token, or its running out, deletes its wraps at once and
@@ -416,7 +416,7 @@ Entries are signed by the device (or token) that made them, and each device's ce
 signed by its account's key at the version it was certified under. Devices kept through a
 rotation are certified again under the new version; a device signed out before it, and an agent
 token, keep only their old certificate. A device that lived through the rotation holds the old
-version and checks those. Before 1.6.2 a device approved or recovered afterwards held only the
+version and checks those. Before 0.7.2 a device approved or recovered afterwards held only the
 current version: it never trusted those devices, dropped their entries, and every later change
 that built on one of them waited for it forever.
 
@@ -428,8 +428,8 @@ that built on one of them waited for it forever.
   sign a chain from them that ends at the real v3.
 - **Giving them**: every device that holds the keys syncs its account's keys when it comes online,
   and gives the earlier versions it holds if the server's record lacks some; the server then tells
-  the account's other devices to look again. So an account whose keys were replaced before 1.6.2
-  gets its record once any of its 1.6.2 devices that lived through the rotations is online, and a
+  the account's other devices to look again. So an account whose keys were replaced before 0.7.2
+  gets its record once any of its 0.7.2 devices that lived through the rotations is online, and a
   device approved after them catches up within seconds.
 - **Key work after catching up**: a device that adopts a newer version subscribes to the workspace
   again, for the key work the server offered while it was behind (the rotation that follows a
@@ -440,7 +440,7 @@ that built on one of them waited for it forever.
   someone's changed keys; what built on it applies with it. Certificates that didn't check out
   are kept too, and checked again then.
 - **Fetched again once**: when a device learns its earlier keys, it subscribes to the open
-  workspace's documents again from the start, once, for what an app before 1.6.2 dropped.
+  workspace's documents again from the start, once, for what an app before 0.7.2 dropped.
 - **Approving after a rotation**: a request says the account's current version, and a device that
   hasn't caught up neither takes it up nor approves it, so another device can.
 

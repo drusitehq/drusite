@@ -262,7 +262,7 @@ impl Core {
                 let synced = crate::e2ee::sync(&mut self.store, &keys)?;
                 if synced.learned_earlier {
                     // Certificates made under the earlier keys check out now: what was held back
-                    // for want of them opens, and what a device before 1.6.2 dropped comes again.
+                    // for want of them opens, and what a device before 0.7.2 dropped comes again.
                     self.trust_grew(true)
                         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
                 } else if before != synced.status
@@ -853,7 +853,7 @@ impl Core {
                 clock,
                 adjust,
             } => {
-                // A meetings database from before 1.6.4 is shown with its columns' types.
+                // A meetings database from before 0.7.4 is shown with its columns' types.
                 if self.old_meetings(database) {
                     self.upgrade_meetings(database)?;
                 }

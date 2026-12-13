@@ -33,12 +33,12 @@ cp -r drusite/deploy/compose /srv/drusite && cd /srv/drusite
 
 ## 2. Choose the version
 
-`compose.yaml` runs `ghcr.io/drusitehq/drusite-server:${DRUSITE_VERSION:-1}`: the newest 1.x
+`compose.yaml` runs `ghcr.io/drusitehq/drusite-server:${DRUSITE_VERSION:-0}`: the newest 0.x
 release whenever the image is pulled. To choose when you upgrade, pin a full version in a `.env`
 file beside `compose.yaml`:
 
 ```bash
-echo DRUSITE_VERSION=1.8.3 > .env
+echo DRUSITE_VERSION=0.10.0 > .env
 ```
 
 ## 3. Edit `drusite.toml`

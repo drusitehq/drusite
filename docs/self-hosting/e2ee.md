@@ -64,8 +64,8 @@ without the master key, because the members' devices hold its keys. A workspace 
 encryption stays readable in backups made before the conversion, with the master key of that
 time, until those backups expire.
 
-## Upgrading to 1.0
+## Upgrading to 0.1
 
-Encrypted workspaces need a 1.0 server and 1.0 apps. Upgrade the server first, then the apps.
+Encrypted workspaces need a 0.1 server and 0.1 apps. Upgrade the server first, then the apps.
 Standard workspaces keep working with older apps, on sync protocol 1, until a release says
 otherwise in its notes.

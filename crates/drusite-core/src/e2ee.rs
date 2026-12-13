@@ -193,7 +193,7 @@ struct ServerAccount {
     root_wrapped_recovery: String,
     #[serde(default)]
     key_changes: Vec<ServerKeyChange>,
-    /// The earlier versions' keys, sealed by this version's root key (1.6.2).
+    /// The earlier versions' keys, sealed by this version's root key (0.7.2).
     #[serde(default)]
     sealed_earlier: Option<String>,
     device: Option<ServerWrap>,
@@ -488,7 +488,7 @@ fn chained(
     from == held.current.version
 }
 
-/// Takes the earlier versions' keys the server keeps for the current version (§3.4, 1.6.2):
+/// Takes the earlier versions' keys the server keeps for the current version (§3.4, 0.7.2):
 /// sealed by the current root key, which the server doesn't have, so it can't slip in keys of its
 /// own; and each version only if [`chained`] to the current key, so keys from before a reset are
 /// never taken. A version this device already holds stays as it is. Answers whether it learned
@@ -527,7 +527,7 @@ fn take_earlier(held: &mut Held, account: &ServerAccount) -> Result<bool, ApiErr
 }
 
 /// The body for `POST /api/v1/account/keys/earlier`, if this device holds earlier versions the
-/// server's sealed history for the current one lacks (an account rotated before 1.6.2, or a
+/// server's sealed history for the current one lacks (an account rotated before 0.7.2, or a
 /// history some other device wrote with fewer): every one it holds, sealed by the current root
 /// key, so a device approved or recovered later trusts what was certified under them. `None`
 /// when there's nothing to add.
@@ -742,7 +742,7 @@ struct ServerApproval {
     new_nonce: Option<String>,
     approver_certificate: Option<String>,
     device: String,
-    /// The account's key version now (servers from 1.6.2 say).
+    /// The account's key version now (servers from 0.7.2 say).
     #[serde(default)]
     account_version: Option<u32>,
 }
@@ -1348,7 +1348,7 @@ pub(crate) fn mark_encrypted(store: &mut Store, ws: &Uuid) -> Result<(), ApiErro
     let mut c = containers(store)?;
     let id = ws.to_string();
     if !c.encrypted.contains(&id) {
-        // The server's AI reads pages when asked unless an owner turns it off (1.2.1), so Ask
+        // The server's AI reads pages when asked unless an owner turns it off (0.3.1), so Ask
         // works in a workspace made here before the server lists it. The listing then says.
         if !c.server_ai.contains(&id) {
             c.server_ai.push(id.clone());
@@ -2418,7 +2418,7 @@ pub(crate) fn hold_back(store: &mut Store, more: Vec<HeldBack>) -> Result<(), Ap
 const REFETCH: &str = "refetch";
 
 /// Documents to subscribe to again from the start, once: entries this device skipped before it
-/// could hold them back (1.6.1 and earlier dropped what it couldn't open), or held back past
+/// could hold them back (0.7.1 and earlier dropped what it couldn't open), or held back past
 /// [`MAX_HELD_BACK`].
 pub(crate) fn refetch(store: &Store) -> Result<BTreeSet<String>, ApiError> {
     Ok(load(store, REFETCH)?.unwrap_or_default())

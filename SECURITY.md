@@ -49,4 +49,4 @@ results are.
 
 ## Supported versions
 
-The latest release. Before 1.0, only the newest alpha gets fixes.
+The latest release. Before 0.1, only the newest alpha gets fixes.

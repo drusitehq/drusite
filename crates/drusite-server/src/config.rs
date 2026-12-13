@@ -227,8 +227,8 @@ pub struct E2eeConfig {
     /// off for the workspace. On unless set; off means it never reads any.
     #[serde(default = "yes")]
     pub server_ai: bool,
-    /// Read and ignored, so a config written for 1.2.0 still loads: what it turned on was
-    /// removed in 1.2.1.
+    /// Read and ignored, so a config written for 0.3.0 still loads: what it turned on was
+    /// removed in 0.3.1.
     #[serde(default, rename = "agent_devices")]
     #[schemars(skip)]
     pub retired_agent_devices: Option<bool>,

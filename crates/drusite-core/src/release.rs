@@ -20,7 +20,7 @@ pub const REPO: &str = match option_env!("DRUSITE_RELEASES_REPO") {
     None => "drusitehq/drusite",
 };
 
-/// The repository's earlier name: it was `pranavajk1/drusite` until 1.3.1, and links to it still
+/// The repository's earlier name: it was `pranavajk1/drusite` until 0.4.1, and links to it still
 /// lead to the same releases. A fork's build accepts only its own repository.
 const ALSO: &[&str] = match option_env!("DRUSITE_RELEASES_REPO") {
     Some(_) => &[],

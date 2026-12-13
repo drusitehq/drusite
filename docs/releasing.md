@@ -4,25 +4,25 @@ Everything is built on GitHub, by merging a **release pull request**: one that c
 version. Nobody builds a release on their own machine.
 
 ```bash
-git switch -c release-1.9.0
-cargo xtask bump 1.9.0     # one version everywhere: Cargo.toml, tauri.conf.json, the iOS Info.plist, the Helm chart, the README, the docs that name the release
-git commit -sS -am "Release 1.9.0" && git push -u origin release-1.9.0   # then open the PR
+git switch -c release-0.11.0
+cargo xtask bump 0.11.0     # one version everywhere: Cargo.toml, tauri.conf.json, the iOS Info.plist, the Helm chart, the README, the docs that name the release
+git commit -sS -am "Release 0.11.0" && git push -u origin release-0.11.0   # then open the PR
 ```
 
 When it's merged, `release.yml` sees a version with no tag yet and releases it:
 - **The apps:** it builds every app, in the table below.
-- **The server image:** published as `ghcr.io/drusitehq/drusite-server:1.9.0`, with `1.9`, `1`
+- **The server image:** published as `ghcr.io/drusitehq/drusite-server:0.11.0`, with `0.11`, `0`
   and `latest` moved to it, and signed. It's pushed untagged first and scanned with Trivy: a high
   or critical vulnerability that has a fix stops the release before anything is tagged
   ([Security scanning](security/scanning.md)).
-- **The Helm chart:** published to `oci://ghcr.io/drusitehq/charts/drusite` at `1.9.0`, signed.
-- **The GitHub release:** it makes the release, and with it the tag `v1.9.0` on the merged commit.
+- **The Helm chart:** published to `oci://ghcr.io/drusitehq/charts/drusite` at `0.11.0`, signed.
+- **The GitHub release:** it makes the release, and with it the tag `v0.11.0` on the merged commit.
 
 Other details:
 - Every release is a full release, the one Check for Updates offers everyone, whatever its version
-  looks like: `1.10.0-beta.1` included. To make a **pre-release** instead, offered only to people
+  looks like: `0.12.0-beta.1` included. To make a **pre-release** instead, offered only to people
   who turned pre-releases on, add the `pre-release` label to the release pull request before
-  merging. Its image then gets only its own tag, not `1.9`, `1` or `latest`.
+  merging. Its image then gets only its own tag, not `0.11`, `0` or `latest`.
 - Any other push to main runs one small job that finds the version already tagged, and builds
   nothing. No build runs on pull requests.
 - If a build fails, re-run the workflow, or merge the fix: that push releases the same version
@@ -44,18 +44,18 @@ Other details:
 
 The release also has `latest.json`, which the desktop updater reads, and `SHA256SUMS`.
 
-Its notes are its own section of `.github/release-notes.md` (`## 1.2.3` down to the next
+Its notes are its own section of `.github/release-notes.md` (`## 0.3.3` down to the next
 release's heading, as `.github/scripts/release-notes.sh` reads it), followed by the pull requests
 GitHub lists since the last release. Add the new release's section at the top of that file in each
 release pull request, saying what it brings and anything people must do to upgrade; earlier
 sections stay there, but don't go into the release. A release without its section stops before
 anything is built.
 
-**Upgrading across 1.0.** The server goes first, then the apps: encrypted workspaces need a 1.0
-server and 1.0 apps. Standard workspaces keep working with older apps, on sync protocol 1, until a
-release says otherwise in its notes. From 1.0, sync protocol 2 and the sealed formats (`docs/security/e2ee.md`) are stable: a
-format changes only through its format and suite bytes, and every 1.x app reads every format any
-1.x app wrote.
+**Upgrading across 0.1.** The server goes first, then the apps: encrypted workspaces need a 0.1
+server and 0.1 apps. Standard workspaces keep working with older apps, on sync protocol 1, until a
+release says otherwise in its notes. From 0.1, sync protocol 2 and the sealed formats (`docs/security/e2ee.md`) are stable: a
+format changes only through its format and suite bytes, and every 0.x app reads every format any
+0.x app wrote.
 
 The iOS build runs beside the others. The release doesn't wait for it, and if its keys aren't in
 Doppler it builds nothing and says so in the run's summary.
@@ -127,10 +127,10 @@ Drusite (or whatever's free; names are unique across the store), the bundle ID i
 once Apple has processed it, usually in 10–30 minutes. App Store Connect asks two things about
 each build:
 - **Export compliance.** Drusite uses encryption: HTTPS, SQLCipher for the database, and, from
-  1.0, end-to-end encryption built from standard algorithms (XChaCha20-Poly1305, Ed25519, HPKE
+  0.1, end-to-end encryption built from standard algorithms (XChaCha20-Poly1305, Ed25519, HPKE
   with X25519 and ML-KEM-768; see `docs/security/e2ee.md`), not only the operating system's. So
   the answer to "does it use encryption" is yes, and to "proprietary or non-standard algorithms"
-  no. Before the first App Store or Play upload of 1.0, check whether the US mass-market
+  no. Before the first App Store or Play upload of 0.1, check whether the US mass-market
   self-classification report (EAR §740.17(b)(1)) applies to an open-source app published this
   way, and keep the answer in App Store Connect's export compliance documentation.
 - **Store listing.** Before you send a build for review: screenshots, a privacy policy URL, and

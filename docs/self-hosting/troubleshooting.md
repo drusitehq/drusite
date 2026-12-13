@@ -106,7 +106,7 @@ the credentials can't list the bucket: see [Object storage](storage.md#what-the-
 | The workspace needs a newer app | The workspace is end-to-end encrypted and the app speaks sync protocol 1. Update the app. |
 | `changes from this device couldn't be checked; restart Drusite` | The server refused a push it couldn't attribute to this device. Restarting makes the device write as a new peer. |
 | You can view this workspace but not edit it. | The person is a viewer; the edit is rolled back. |
-| A new canvas can't be made | The server is older than 1.0. |
+| A new canvas can't be made | The server is older than 0.1. |
 | Search by meaning finds nothing new | The embedding model is down or changed; the server re-embeds in the background, and sweeps for missed pages every ten minutes. |
 | Ask isn't set up | No chat model: [Ask your notes](ask.md). |
 
