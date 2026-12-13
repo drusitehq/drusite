@@ -23,14 +23,15 @@
   import CellValue from "./CellValue.svelte";
   import { cardTime, showDate } from "./dates";
   import { type Drop, draggable } from "./drag";
-  import FilterPopover from "./FilterPopover.svelte";
   import { type Computed, type FilterContext, type FilterPerson, type Rule, complete, filterKind, filterOf, newRule, ruleSummary, rulesOf, valuesFor } from "./filters";
   import { type Directory, known, samePerson, whoCanOpen } from "./people";
   import PropertyForm from "./PropertyForm.svelte";
-  import SortPopover from "./SortPopover.svelte";
-  import ViewSettings from "./ViewSettings.svelte";
   import { LAYOUTS, cellOf, editable, hasValue, kindIcon, shortId, todayIso } from "./util";
   import { weekStart } from "../week.svelte";
+
+  /** The Filter, Sort and View settings popovers: their own chunk, loaded the first time one opens. */
+  let toolsLoading: Promise<typeof import("./view-tools")> | null = null;
+  const viewTools = () => (toolsLoading ??= import("./view-tools"));
 
   /** A layout's name, as it's shown (util's LAYOUTS keeps the English). */
   const LAYOUT_NAMES: Record<Layout, string> = {
@@ -1357,6 +1358,8 @@
   />
 {/if}
 {#if settings && schema && view}
+  {#await viewTools() then { ViewSettings }}
+    {#if settings}
   <ViewSettings
     {schema}
     {view}
@@ -1373,12 +1376,22 @@
     ondelete={deleteView}
     onclose={() => (settings = null)}
   />
+    {/if}
+  {/await}
 {/if}
 {#if filtering && view}
-  <FilterPopover filter={view.filter} {ctx} anchor={filtering.anchor} align={filtering.anchor === filterButton ? "end" : "start"} only={filtering.only} onchange={setFilter} onclose={() => (filtering = null)} />
+  {#await viewTools() then { FilterPopover }}
+    {#if filtering}
+      <FilterPopover filter={view.filter} {ctx} anchor={filtering.anchor} align={filtering.anchor === filterButton ? "end" : "start"} only={filtering.only} onchange={setFilter} onclose={() => (filtering = null)} />
+    {/if}
+  {/await}
 {/if}
 {#if sorting && view}
-  <SortPopover sorts={view.sorts} properties={schema?.properties ?? []} anchor={sorting} align={sorting === sortButton ? "end" : "start"} onchange={setSorts} onclose={() => (sorting = null)} />
+  {#await viewTools() then { SortPopover }}
+    {#if sorting}
+      <SortPopover sorts={view.sorts} properties={schema?.properties ?? []} anchor={sorting} align={sorting === sortButton ? "end" : "start"} onchange={setSorts} onclose={() => (sorting = null)} />
+    {/if}
+  {/await}
 {/if}
 {#if picking && schema && view}
   <PickList

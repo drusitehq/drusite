@@ -346,7 +346,10 @@
                 aria-label={t("Remove {name}", { name: o.name })}
                 title={t("Remove")}
                 disabled={status && def.options.length === 1}
-                onclick={() => ((def.options = def.options.filter((x) => x.id !== o.id)), (seeded = false))}
+                onclick={() => {
+                  def.options = def.options.filter((x) => x.id !== o.id);
+                  seeded = false;
+                }}
               >
                 <Icon name="x" size={14} />
               </button>

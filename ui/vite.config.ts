@@ -98,6 +98,9 @@ export default defineConfig(({ mode }) => ({
           // A meeting's controls and settings, and the New meeting sheet: loaded when a meeting
           // page opens or one is started.
           if (/\/src\/lib\/meeting\/(MeetingControls|MeetingSettings|MeetingStart)\.svelte$/.test(id)) return "meetings";
+          // A view's Filter, Sort and View settings popovers, with the filter's rules and day
+          // picker (lib/database/view-tools.ts): loaded the first time one opens.
+          if (/\/src\/lib\/database\/(view-tools\.ts|FilterPopover\.svelte|SortPopover\.svelte|ViewSettings\.svelte|FilterRule\.svelte|DayField\.svelte)$/.test(id)) return "viewtools";
           // All upcoming events and Settings → Calendars: loaded when one opens.
           if (/\/src\/lib\/calendar\/(Agenda|Calendars)\.svelte$/.test(id)) return "calendars";
           // What runs while signed in: notifications, meeting reminders, the menu bar's list, and

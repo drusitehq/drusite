@@ -288,7 +288,10 @@
   /** A field as tall as its text, up to half the window; past that it scrolls. The caret starts
    *  at the end, where Notion puts it. */
   function grow(node: HTMLTextAreaElement) {
+    let gone = false;
     const fit = () => {
+      // A frame asked for before the editor closed: the cell it was of may be gone with it.
+      if (gone) return;
       node.style.height = "auto";
       const max = Math.max(120, Math.round(window.innerHeight * 0.5));
       // Its text and padding, and its border if it has one: one line is the field's own height.
@@ -300,7 +303,7 @@
     fit();
     end();
     // Once it's where it shows (the popover moves to the page's end, or opens as a sheet).
-    requestAnimationFrame(fit);
+    const placed = requestAnimationFrame(fit);
     node.addEventListener("input", fit);
     node.addEventListener("focus", end, { once: true });
     // Narrower or wider (the popover placed, the window resized), its lines change: fitted again,
@@ -316,8 +319,10 @@
     resized.observe(node);
     return {
       destroy() {
+        gone = true;
         node.removeEventListener("input", fit);
         resized.disconnect();
+        cancelAnimationFrame(placed);
         cancelAnimationFrame(frame);
       },
     };

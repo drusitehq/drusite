@@ -50,8 +50,16 @@ const BUDGET = {
    *  (lib/database/CellActions), uploading to a files cell, the options editor with what's
    *  chosen at its top, the date editor's calendar (lib/database/dates.ts), agents in Created by
    *  and Last edited by, and resizing a page table's columns (editor/table.ts): a database or a
-   *  table can be on the first page shown. */
-  js: 245_000,
+   *  table can be on the first page shown. Raised from 245 000 for database views as Notion's,
+   *  about 11.5 kB: filters that fit each property's type, shown as pills under the view's bar
+   *  (lib/database/filters.ts: the rule model, its summaries and relative days), the filter
+   *  engine's twin for the in-memory core's people and dates, collapsible groups and board
+   *  columns, a table row's handle and menu (drag into order, duplicate, delete), the calendar's
+   *  bars across days, a gallery's cover and size, the add-view menu, the month grid shared by the
+   *  date editor and the filter's day picker (lib/ui/MonthGrid), and one placement rule for every
+   *  popover and list (lib/ui/Popover, floating.ts): what a database shows, so it loads with it.
+   *  The Filter, Sort and View settings popovers themselves load on their own (`viewtools`). */
+  js: 259_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
@@ -61,6 +69,9 @@ const BUDGET = {
   agents: 4_500,
   /** The icon and cover pickers with the emoji (lib/page/), and Settings → Icons, loaded when one opens. */
   pickers: 26_000,
+  /** A database view's Filter, Sort and View settings popovers, with the filter's rules and day
+   *  picker (lib/database/view-tools.ts), loaded the first time one opens. */
+  viewtools: 12_000,
   /** All upcoming events and Settings → Calendars (lib/calendar/), loaded when one opens. */
   calendars: 8_000,
   /** A meeting's controls in its tab bar, their settings, and the New meeting sheet
@@ -108,6 +119,9 @@ const CALENDARS = /^(calendars|Agenda|Calendars)-[\w-]+\.js$/;
 /** Notifications, reminders and their settings, and their stubs. */
 const NOTIFY = /^(notify|Background|NotifySettings)-[\w-]+\.js$/;
 
+/** A view's Filter, Sort and View settings popovers, a chunk of their own. */
+const VIEWTOOLS = /^viewtools-[\w-]+\.js$/;
+
 /** The Fonts settings screen, a chunk of its own. */
 const FONTS = /^Fonts-[\w-]+\.js$/;
 
@@ -118,7 +132,7 @@ const HIGHLIGHT = /^highlight-[\w-]+\.js$/;
 const codes = readdirSync(new URL("../src/lib/i18n/locales/", import.meta.url)).map((f) => f.replace(/\.json$/, ""));
 const LANGUAGE = new RegExp(`^(${codes.join("|")})-[\\w-]+\\.js$`);
 
-const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0, meetings: 0, notify: 0, fonts: 0, highlight: 0, language: 0 };
+const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, pickers: 0, calendars: 0, viewtools: 0, meetings: 0, notify: 0, fonts: 0, highlight: 0, language: 0 };
 for (const path of files(root)) {
   if (/\.(br|gz)$/.test(path)) continue;
   if (!/\.(js|css|wasm|html|svg|json)$/.test(path)) continue;
@@ -132,6 +146,7 @@ for (const path of files(root)) {
   else if (AGENTS.test(path.split("/").pop())) sizes.agents += br.length;
   else if (PICKERS.test(path.split("/").pop())) sizes.pickers += br.length;
   else if (CALENDARS.test(path.split("/").pop())) sizes.calendars += br.length;
+  else if (VIEWTOOLS.test(path.split("/").pop())) sizes.viewtools += br.length;
   else if (MEETINGS.test(path.split("/").pop())) sizes.meetings += br.length;
   else if (NOTIFY.test(path.split("/").pop())) sizes.notify += br.length;
   else if (FONTS.test(path.split("/").pop())) sizes.fonts += br.length;
