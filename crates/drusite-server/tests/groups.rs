@@ -50,6 +50,10 @@ mod provider {
         pub(super) down: bool,
         /// Refreshes answer without an ID token, so userinfo is asked.
         pub(super) no_id_token: bool,
+        /// ID tokens carry no groups claim: only userinfo has it.
+        pub(super) groups_in_userinfo_only: bool,
+        /// Neither ID tokens nor userinfo carry the groups claim (a misconfigured mapper).
+        pub(super) no_groups: bool,
     }
 
     #[derive(Clone)]
@@ -85,7 +89,11 @@ mod provider {
             if let Some(n) = nonce {
                 claims["nonce"] = json!(n);
             }
+            let switches = self.switches.lock().unwrap().clone();
             for (k, v) in self.people.lock().unwrap()[sub].as_object().unwrap() {
+                if k == "groups" && (switches.groups_in_userinfo_only || switches.no_groups) {
+                    continue;
+                }
                 claims[k] = v.clone();
             }
             let header = URL_SAFE_NO_PAD
@@ -211,7 +219,11 @@ mod provider {
             .unwrap()
             .trim_start_matches("Bearer at-")
             .to_owned();
-        axum::Json(p.people.lock().unwrap()[&sub].clone())
+        let mut claims = p.people.lock().unwrap()[&sub].clone();
+        if p.switches.lock().unwrap().no_groups {
+            claims.as_object_mut().unwrap().remove("groups");
+        }
+        axum::Json(claims)
     }
 }
 
@@ -372,6 +384,8 @@ async fn read_again(state: &AppState) {
     .await
     .unwrap();
     drusite_server::auth::refresh_groups(state).await.unwrap();
+    // Changed groups are applied by the worker's next step.
+    drusite_server::groups::run_pending(state).await.unwrap();
 }
 
 /// `user`'s role in `ws`, read as the database's owner.
@@ -620,12 +634,33 @@ async fn groups_give_and_take_roles() {
     );
     idp.switches.lock().unwrap().down = false;
 
-    // Dan is disabled at the provider: out, and signed out everywhere.
+    // Dan is disabled at the provider: signed out everywhere, and his memberships stay as last
+    // read (a refusal can be the provider's mistake, and taking him out deletes what's his).
     idp.switches.lock().unwrap().refused.insert("dan".into());
+    idp.groups("dan", &["users"]);
     read_again(state).await;
-    assert_eq!(role(&server, family, dan).await, None);
     let (status, _) = dan_phone.api(url, "GET", "api/v1/me", None).await;
     assert_eq!(status, 401, "his device is signed out");
+    assert_eq!(role(&server, family, dan).await.as_deref(), Some("editor"));
+    let (_, report) = ada_mac
+        .api(
+            url,
+            "GET",
+            "api/v1/admin/accounts?email=dan@example.com",
+            None,
+        )
+        .await;
+    assert!(
+        report["identities"][0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("refused"),
+        "{report}"
+    );
+    // Enabled again: signing in reads his groups afresh, and family's role goes.
+    idp.switches.lock().unwrap().refused.remove("dan");
+    sign_in(&server, &idp, "dan").await;
+    assert_eq!(role(&server, family, dan).await, None);
 
     // Refreshes without an ID token read userinfo instead.
     idp.switches.lock().unwrap().no_id_token = true;
@@ -637,11 +672,21 @@ async fn groups_give_and_take_roles() {
     assert_eq!(role(&server, family, erin).await.as_deref(), Some("editor"));
     idp.switches.lock().unwrap().no_id_token = false;
 
-    // Out of every group allowed to sign in: signed out now, not at the next sign-in.
+    // Out of every group allowed to sign in: signed out now, not at the next sign-in. Her
+    // groups are as read (still "family"), so her role there stays until she leaves it.
     let erin_phone = Device::new(state, erin).await;
     idp.groups("erin", &["family"]);
     read_again(state).await;
     assert_eq!(erin_phone.api(url, "GET", "api/v1/me", None).await.0, 401);
+    assert_eq!(role(&server, family, erin).await.as_deref(), Some("editor"));
+    idp.groups("erin", &[]);
+    sqlx::query(
+        "UPDATE oidc_identities SET groups = '{}', groups_pending = true WHERE subject = 'erin'",
+    )
+    .execute(state.db().pool())
+    .await
+    .unwrap();
+    drusite_server::groups::run_pending(state).await.unwrap();
     assert_eq!(role(&server, family, erin).await, None);
 
     // The last owner is never taken out by a group. Fay is an owner through "owners"; Ada
@@ -964,4 +1009,150 @@ async fn a_mapping_reaches_hundreds_from_two_nodes_at_once() {
         1,
         "only Ada, who made it"
     );
+}
+
+/// Sign-in reads groups from userinfo when the ID token has none, and a sign-in with no groups
+/// claim at all keeps the last ones read. Removing a mapping waits while its workspace is being
+/// deleted, and an owner can't change an admin's mapping of a group not opened to them.
+#[tokio::test(flavor = "multi_thread")]
+async fn sign_in_reads_userinfo_and_removals_never_skip_anyone() {
+    let idp = provider::start().await;
+    let issuer = idp.issuer.clone();
+    let Some(server) = common::serve(&[
+        ("DRUSITE__AUTH__OIDC__IDP__DISPLAY_NAME", "Test IdP"),
+        ("DRUSITE__AUTH__OIDC__IDP__ISSUER", &issuer),
+        ("DRUSITE__AUTH__OIDC__IDP__CLIENT_ID", "drusite"),
+        ("DRUSITE__AUTH__OIDC__IDP__CLIENT_SECRET", "s3cret"),
+        ("DRUSITE__AUTH__OIDC__IDP__AUTO_CREATE", "true"),
+        (
+            "DRUSITE__AUTH__OIDC__IDP__SCOPES",
+            r#"["openid", "email", "profile", "offline_access"]"#,
+        ),
+        ("DRUSITE__AUTH__OIDC__IDP__ADMIN_GROUPS", r#"["admins"]"#),
+    ])
+    .await
+    else {
+        return;
+    };
+    let url = &server.url;
+    let state = &server.state;
+    let person = |sub: &str, groups: &[&str]| {
+        idp.person(
+            sub,
+            json!({ "email": format!("{sub}@example.com"), "email_verified": true,
+                    "name": sub, "groups": groups }),
+        );
+    };
+    person("ada", &["admins"]);
+    let ada = sign_in(&server, &idp, "ada").await;
+    let ada_mac = Device::new(state, ada).await;
+    let team = workspace(&server, &ada_mac, "Team").await;
+    let base = format!("api/v1/workspaces/{team}");
+    let (status, made) = ada_mac
+        .api(
+            url,
+            "POST",
+            &format!("{base}/group-mappings"),
+            Some(json!({ "provider": "idp", "group": "team", "role": "editor" })),
+        )
+        .await;
+    assert_eq!(status, 200, "{made}");
+    apply_mappings(state).await;
+
+    // Groups only in userinfo are read at sign-in too.
+    idp.switches.lock().unwrap().groups_in_userinfo_only = true;
+    person("ivy", &["team"]);
+    let ivy = sign_in(&server, &idp, "ivy").await;
+    assert_eq!(role(&server, team, ivy).await.as_deref(), Some("editor"));
+    idp.switches.lock().unwrap().groups_in_userinfo_only = false;
+
+    // No groups claim anywhere at the next sign-in: her last groups are kept.
+    idp.switches.lock().unwrap().no_groups = true;
+    sign_in(&server, &idp, "ivy").await;
+    assert_eq!(role(&server, team, ivy).await.as_deref(), Some("editor"));
+    idp.switches.lock().unwrap().no_groups = false;
+
+    // Jon, an owner too, didn't get "team" opened to him: Ada's mapping stays Ada's to change.
+    person("jon", &[]);
+    let jon = sign_in(&server, &idp, "jon").await;
+    let jon_mac = Device::new(state, jon).await;
+    for sql in [
+        "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+        "INSERT INTO member_sources (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+    ] {
+        sqlx::query(sql)
+            .bind(team.as_uuid())
+            .bind(jon.as_uuid())
+            .execute(server.db.admin.pool())
+            .await
+            .unwrap();
+    }
+    let mapping = made["id"].as_str().unwrap();
+    let (status, error) = jon_mac
+        .api(
+            url,
+            "PATCH",
+            &format!("{base}/group-mappings/{mapping}"),
+            Some(json!({ "role": "owner" })),
+        )
+        .await;
+    assert_eq!(
+        (status, error["error"].clone()),
+        (403, json!("group_not_opened"))
+    );
+
+    // An owner changing Ivy's role while her groups are applied, over and over: the two lock
+    // in the same order, so neither fails.
+    let changes = (0..10).map(|n| {
+        let ada_mac = &ada_mac;
+        let path = format!("{base}/members/{ivy}");
+        async move {
+            let role = if n % 2 == 0 { "owner" } else { "editor" };
+            ada_mac
+                .api(url, "PATCH", &path, Some(json!({ "role": role })))
+                .await
+                .0
+        }
+    });
+    let applies = (0..10).map(|_| drusite_server::groups::apply_user(state, *ivy.as_uuid()));
+    let (statuses, applied) = tokio::join!(
+        futures_util::future::join_all(changes),
+        futures_util::future::join_all(applies)
+    );
+    assert!(statuses.iter().all(|s| *s == 200), "{statuses:?}");
+    assert!(applied.iter().all(Result::is_ok));
+
+    // The workspace is deleted, then the group forgotten: its removal waits, keeping Ivy's
+    // source from the group, until the workspace is restored; then it goes (she stays, kept
+    // directly by the role changes above).
+    let (status, _) = ada_mac.api(url, "DELETE", &base, None).await;
+    assert_eq!(status, 200);
+    let (status, _) = ada_mac
+        .api(url, "DELETE", "api/v1/admin/groups/idp/team", None)
+        .await;
+    assert_eq!(status, 200);
+    drusite_server::groups::run_mappings(state).await.unwrap();
+    let from_groups = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM member_sources
+             WHERE workspace_id = $1 AND user_id = $2 AND mapping_id IS NOT NULL",
+        )
+        .bind(team.as_uuid())
+        .bind(ivy.as_uuid())
+        .fetch_one(server.db.admin.pool())
+        .await
+        .unwrap()
+    };
+    assert_eq!(
+        from_groups().await,
+        1,
+        "kept while the workspace is being deleted"
+    );
+    let (status, _) = ada_mac
+        .api(url, "POST", &format!("{base}/restore"), None)
+        .await;
+    assert_eq!(status, 200);
+    apply_mappings(state).await;
+    assert_eq!(from_groups().await, 0);
+    assert!(role(&server, team, ivy).await.is_some(), "kept directly");
 }

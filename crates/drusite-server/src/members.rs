@@ -674,8 +674,13 @@ async fn change_role(
     owner(role_of(&state, auth.user, ws).await?)?;
     let wanted = role_name(&change.role)?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    // The workspace before its member's row: the order every membership change locks in.
+    crate::groups::lock_workspaces(&mut tx, &[ws])
+        .await
+        .map_err(internal)?;
     let current: Option<String> = sqlx::query_scalar(
-        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 FOR UPDATE",
+        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2
+         FOR NO KEY UPDATE",
     )
     .bind(ws)
     .bind(user)
@@ -749,8 +754,13 @@ async fn remove_member(
         owner(role)?;
     }
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    // The workspace first, so the owners counted below can't change meanwhile.
+    crate::groups::lock_workspaces(&mut tx, &[ws])
+        .await
+        .map_err(internal)?;
     let current: Option<String> = sqlx::query_scalar(
-        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 FOR UPDATE",
+        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2
+         FOR NO KEY UPDATE",
     )
     .bind(ws)
     .bind(user)
@@ -1213,6 +1223,9 @@ async fn add_member(
     user: Uuid,
     role: &str,
 ) -> Result<(), AuthError> {
+    crate::groups::lock_workspaces(conn, &[ws])
+        .await
+        .map_err(internal)?;
     sqlx::query(
         "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, $3)
          ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = CASE

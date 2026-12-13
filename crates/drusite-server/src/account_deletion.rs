@@ -141,10 +141,23 @@ async fn delete_account(
     }
 
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    // Memberships can't change under it.
+    // Memberships can't change under it: their groups aren't applied meanwhile, and nobody
+    // in their workspaces changes roles (so the owners counted stay counted).
+    crate::groups::lock_person(&mut tx, user)
+        .await
+        .map_err(internal)?;
     sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
         .bind(user)
         .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    let theirs: Vec<Uuid> =
+        sqlx::query_scalar("SELECT workspace_id FROM workspace_members WHERE user_id = $1")
+            .bind(user)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(internal)?;
+    crate::groups::lock_workspaces(&mut tx, &theirs)
         .await
         .map_err(internal)?;
     let plan = plan(&mut tx, user).await.map_err(internal)?;

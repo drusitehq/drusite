@@ -106,6 +106,46 @@ pub(crate) fn clean_group(name: &str) -> Option<&str> {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Locks
+//
+// Every path that changes memberships takes its locks in one order, so two of them (on any
+// nodes) never wait on each other in a circle: a person (an advisory lock, see [`lock_person`]),
+// then workspaces' rows (by id), then `workspace_members` rows. The row locks are `NO KEY
+// UPDATE`, which doesn't stop anyone inserting rows that refer to them (pages, edits,
+// sessions): only other membership changes wait.
+
+/// Serializes the membership changes of one person: applying their groups, deleting their
+/// account. An advisory lock, not the `users` row, so their own writes never wait on it.
+pub(crate) async fn lock_person(conn: &mut PgConnection, user: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('drusite person ' || $1::text, 0))")
+        .bind(user)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Locks workspaces' rows, in id order, before any of their members' rows.
+pub(crate) async fn lock_workspaces(
+    conn: &mut PgConnection,
+    ids: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT id FROM workspaces WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE")
+        .bind(ids)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// A deadlock or a serialization failure: the transaction can simply be tried again.
+fn retryable(error: &AuthError) -> bool {
+    matches!(error, AuthError::Internal(e)
+        if e.downcast_ref::<sqlx::Error>().and_then(|e| match e {
+            sqlx::Error::Database(db) => db.code().map(|c| c == "40P01" || c == "40001"),
+            _ => None,
+        }) == Some(true))
+}
+
+// ---------------------------------------------------------------------------------------------
 // Sources and settling
 
 /// Sets `user`'s direct source in `ws` to `role`, or removes it (`None`). The membership row
@@ -195,20 +235,19 @@ async fn log(
 
 /// Brings `user`'s role in `ws` in line with their sources: the highest of them, or out of the
 /// workspace with none. The last owner is never demoted or removed: they keep a direct owner
-/// source instead, and that's logged. Locks the workspace's row, so two people settling at once
-/// can't both decide they aren't the last owner. `cause` names what changed, for the log.
+/// source instead, and that's logged. Locks the workspace's row (callers lock it before any
+/// member's row, see [`lock_workspaces`]), so two people settling at once can't both decide
+/// they aren't the last owner. `cause` names what changed, for the log.
 pub(crate) async fn settle(
     conn: &mut PgConnection,
     ws: Uuid,
     user: Uuid,
     cause: &str,
 ) -> Result<Settled, AuthError> {
-    sqlx::query("SELECT 1 FROM workspaces WHERE id = $1 FOR UPDATE")
-        .bind(ws)
-        .execute(&mut *conn)
-        .await?;
+    lock_workspaces(conn, &[ws]).await?;
     let current: Option<String> = sqlx::query_scalar(
-        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 FOR UPDATE",
+        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2
+         FOR NO KEY UPDATE",
     )
     .bind(ws)
     .bind(user)
@@ -306,11 +345,25 @@ async fn groups_of(
 
 /// Brings `user`'s mapped sources in line with their groups and the mappings, in every
 /// workspace, and settles each workspace that changed. Their connections start over if
-/// anything did.
+/// anything did. Tried again on a deadlock; on success their groups are no longer pending.
 pub async fn apply_user(state: &AppState, user: Uuid) -> Result<(), AuthError> {
+    let mut tries = 0u64;
+    loop {
+        match apply_user_once(state, user).await {
+            Err(error) if tries < 3 && retryable(&error) => {
+                tries += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(50 * tries)).await;
+            }
+            done => return done,
+        }
+    }
+}
+
+async fn apply_user_once(state: &AppState, user: Uuid) -> Result<(), AuthError> {
     let mut tx = state.db().as_system().await.map_err(internal)?;
     // One at a time per person: a sign-in, a refresh and a mapping's job may race.
-    sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
+    lock_person(&mut tx, user).await?;
+    sqlx::query("UPDATE oidc_identities SET groups_pending = false WHERE user_id = $1")
         .bind(user)
         .execute(&mut *tx)
         .await?;
@@ -357,10 +410,20 @@ pub async fn apply_user(state: &AppState, user: Uuid) -> Result<(), AuthError> {
         return Ok(());
     }
     let ids: Vec<Uuid> = touched.keys().copied().collect();
-    sqlx::query("SELECT id FROM workspaces WHERE id = ANY($1) ORDER BY id FOR UPDATE")
-        .bind(&ids)
-        .execute(&mut *tx)
-        .await?;
+    lock_workspaces(&mut tx, &ids).await?;
+    // A membership made by a server older than sources has none: it's direct. (Without this,
+    // losing a group would take such a member out.)
+    sqlx::query(
+        "INSERT INTO member_sources (workspace_id, user_id, role)
+         SELECT m.workspace_id, m.user_id, m.role FROM workspace_members m
+         WHERE m.user_id = $1 AND m.workspace_id = ANY($2)
+           AND NOT EXISTS (SELECT 1 FROM member_sources s
+                           WHERE s.workspace_id = m.workspace_id AND s.user_id = m.user_id)",
+    )
+    .bind(user)
+    .bind(&ids)
+    .execute(&mut *tx)
+    .await?;
 
     let mut changed = false;
     for d in &desired {
@@ -451,10 +514,13 @@ pub async fn run_mappings(state: &AppState) -> anyhow::Result<usize> {
         let mut tx = state.db().as_system().await?;
         let claimed: Option<(Uuid, String, String, i32, bool)> = sqlx::query_as(
             "UPDATE group_mappings SET applying_until = now() + make_interval(mins => $1)
-             WHERE id = (SELECT id FROM group_mappings
-                         WHERE (removing OR applied_version < version)
-                           AND (applying_until IS NULL OR applying_until < now())
-                         ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+             WHERE id = (SELECT m.id FROM group_mappings m
+                         JOIN workspaces w ON w.id = m.workspace_id
+                         -- A workspace being deleted waits: restoring it applies them again.
+                         WHERE (m.removing OR m.applied_version < m.version)
+                           AND (m.applying_until IS NULL OR m.applying_until < now())
+                           AND w.deleting_at IS NULL
+                         ORDER BY m.created_at LIMIT 1 FOR UPDATE OF m SKIP LOCKED)
              RETURNING id, provider, group_name, version, removing",
         )
         .bind(LEASE_MINUTES)
@@ -475,29 +541,41 @@ pub async fn run_mappings(state: &AppState) -> anyhow::Result<usize> {
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
+        let mut failed = 0usize;
         for (n, person) in people.iter().enumerate() {
             if let Err(error) = apply_user(state, *person).await {
                 tracing::warn!(%error, mapping = %id, user = %person, "applying a group mapping");
+                failed += 1;
             }
             if n % 200 == 199 {
                 // Still at it: keep the lease.
+                let mut tx = state.db().as_system().await?;
                 sqlx::query(
                     "UPDATE group_mappings SET applying_until = now() + make_interval(mins => $2)
                      WHERE id = $1",
                 )
                 .bind(id)
                 .bind(LEASE_MINUTES)
-                .execute(state.db().pool())
-                .await
-                .ok();
+                .execute(&mut *tx)
+                .await?;
+                tx.commit().await?;
             }
         }
         let mut tx = state.db().as_system().await?;
-        if removing {
-            sqlx::query("DELETE FROM group_mappings WHERE id = $1 AND removing")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
+        let finished = if failed > 0 {
+            false
+        } else if removing {
+            // Gone only once nobody holds a source from it: the cascade must never take one
+            // away unsettled.
+            sqlx::query(
+                "DELETE FROM group_mappings WHERE id = $1 AND removing
+                   AND NOT EXISTS (SELECT 1 FROM member_sources WHERE mapping_id = $1)",
+            )
+            .bind(id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+                == 1
         } else {
             // A change made meanwhile has a higher version: it stays pending.
             sqlx::query(
@@ -509,11 +587,47 @@ pub async fn run_mappings(state: &AppState) -> anyhow::Result<usize> {
             .bind(version)
             .execute(&mut *tx)
             .await?;
+            true
+        };
+        if !finished {
+            // Someone failed (or it was added again while being removed): try again in a
+            // minute, or at once if it's no longer being removed.
+            sqlx::query(
+                "UPDATE group_mappings SET applying_until =
+                     CASE WHEN removing OR $2 THEN now() + interval '1 minute' END
+                 WHERE id = $1",
+            )
+            .bind(id)
+            .bind(failed > 0)
+            .execute(&mut *tx)
+            .await?;
         }
         tx.commit().await?;
-        tracing::info!(mapping = %id, people = people.len(), removing, "group mapping applied");
-        done += 1;
+        if finished {
+            tracing::info!(mapping = %id, people = people.len(), removing, "group mapping applied");
+            done += 1;
+        } else {
+            tracing::warn!(mapping = %id, failed, removing, "group mapping not finished; trying again");
+        }
     }
+}
+
+/// Applies the groups of people whose groups changed but weren't applied yet (a sign-in or a
+/// read whose apply failed, or groups read again), a batch at a time.
+pub async fn run_pending(state: &AppState) -> anyhow::Result<usize> {
+    let mut tx = state.db().as_system().await?;
+    let people: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT user_id FROM oidc_identities WHERE groups_pending LIMIT 200",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    for person in &people {
+        if let Err(error) = apply_user(state, *person).await {
+            tracing::warn!(%error, user = %person, "applying someone's groups");
+        }
+    }
+    Ok(people.len())
 }
 
 /// Starts [`run_mappings`] now, in the background (the worker would get to it within a minute).
@@ -535,6 +649,9 @@ pub fn spawn_worker(state: AppState) -> tokio::task::JoinHandle<()> {
             }
             if let Err(error) = crate::auth::refresh_groups(&state).await {
                 tracing::warn!(%error, "reading groups again");
+            }
+            if let Err(error) = run_pending(&state).await {
+                tracing::warn!(%error, "applying changed groups");
             }
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         }
@@ -823,13 +940,23 @@ async fn add_mapping(
             "a server admin hasn't opened that group to you",
         ));
     }
-    if crate::access::is_encrypted(&state, ws).await? {
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    // Locked and checked in the same transaction as the insert, so the workspace can't start
+    // converting to encrypted in between (conversion locks it too).
+    lock_workspaces(&mut tx, &[ws]).await?;
+    let standard: bool = sqlx::query_scalar(
+        "SELECT encryption = 'standard' AND converting IS NULL FROM workspaces WHERE id = $1",
+    )
+    .bind(ws)
+    .fetch_optional(&mut *tx)
+    .await?
+    .unwrap_or(false);
+    if !standard {
         return Err(AuthError::Forbidden(
             "encrypted",
             "groups can't give roles in an end-to-end encrypted workspace yet",
         ));
     }
-    let mut tx = state.db().as_system().await.map_err(internal)?;
     let (count, exists): (i64, bool) = sqlx::query_as(
         "SELECT count(*) FILTER (WHERE NOT removing),
                 coalesce(bool_or(provider = $2 AND group_name = $3), false)
@@ -882,6 +1009,23 @@ async fn change_mapping(
     owner_of(&state, &auth, ws).await?;
     let role = role_name(&change.role)?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    let mapping: Option<(String, String)> = sqlx::query_as(
+        "SELECT provider, group_name FROM group_mappings
+         WHERE id = $1 AND workspace_id = $2 AND NOT removing",
+    )
+    .bind(id)
+    .bind(ws)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (provider, group) = mapping.ok_or(AuthError::NotFound)?;
+    // As when adding it: an admin's mapping of a group not opened to this owner stays the
+    // admin's to change.
+    if !may_map(&state, auth.user, &provider, &group).await? {
+        return Err(AuthError::Forbidden(
+            "group_not_opened",
+            "a server admin hasn't opened that group to you",
+        ));
+    }
     let changed = sqlx::query(
         "UPDATE group_mappings SET role = $3, version = version + 1
          WHERE id = $1 AND workspace_id = $2 AND NOT removing",
@@ -940,8 +1084,10 @@ async fn keep_member(
     writable(&auth)?;
     owner_of(&state, &auth, ws).await?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    lock_workspaces(&mut tx, &[ws]).await?;
     let role: Option<String> = sqlx::query_scalar(
-        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 FOR UPDATE",
+        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2
+         FOR NO KEY UPDATE",
     )
     .bind(ws)
     .bind(user)
@@ -1172,6 +1318,8 @@ async fn admin_groups(
     .await?;
     tx.commit().await.map_err(internal)?;
     let mut workspace_names: BTreeMap<Uuid, String> = BTreeMap::new();
+    // shortcut: a name lives in its workspace's document, so each is a load; at most one per
+    // workspace mapping a listed group. Keep names in a column if this page grows slow.
     for (_, _, ws, _) in &mapped {
         if !workspace_names.contains_key(ws) {
             workspace_names.insert(
@@ -1445,16 +1593,10 @@ async fn admin_refresh_account(
 ) -> Result<Json<AccountReport>, AuthError> {
     writable(&auth)?;
     admin(&state, &auth).await?;
-    sqlx::query(
-        "UPDATE oidc_identities SET refresh_due_at = now()
-         WHERE user_id = $1 AND refresh_sealed IS NOT NULL",
-    )
-    .bind(user)
-    .execute(state.db().pool())
-    .await?;
-    crate::auth::refresh_groups(&state)
+    crate::auth::refresh_user(&state, user)
         .await
         .map_err(internal)?;
+    apply_user(&state, user).await?;
     report(&state, UserId::from_uuid(user)).await.map(Json)
 }
 

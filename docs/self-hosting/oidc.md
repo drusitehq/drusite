@@ -39,7 +39,8 @@ examples here; Zitadel, Kanidm, Authelia, Okta, Entra ID and Auth0 are set up th
 [Roles from groups](groups.md). With `offline_access` in `scopes`, groups are read again every
 [`refresh_groups_minutes`](../reference/config.md#auth-oidc-id-refresh-groups-minutes), so someone
 taken out of every `allowed_groups`, or disabled at the provider, is signed out of all their
-devices within that time. Without it, devices that are already signed in stay signed in until
+devices within that time (their workspaces stay as last read: [When groups are
+read](groups.md#when-groups-are-read)). Without it, devices that are already signed in stay signed in until
 their tokens lapse ([`device_idle_days`](../reference/config.md#auth-device-idle-days)); sign them
 out from the account page, or delete the account, to cut someone off at once.
 
@@ -128,7 +129,7 @@ sign in, or leave `auto_create` off and [invite](accounts.md#invitations) people
 | `allowed_groups` | `[]` (any) | Only members of these groups |
 | `groups_claim` | `"groups"` | The claim that lists them: a name or a dot path ([more](groups.md#the-groups-claim)) |
 | `admin_groups` | `[]` | Their members are the server's [admins](groups.md) |
-| `refresh_groups_minutes` | `60` | Read groups again this often; needs `offline_access` in `scopes` |
+| `refresh_groups_minutes` | `60` | Read groups again this often (at most 10080; `0`: only at sign-in); needs `offline_access` in `scopes` |
 | `enabled` | `true` | Hide the provider without deleting its settings |
 
 The [configuration reference](../reference/config.md#authoidcid) has them all, with their

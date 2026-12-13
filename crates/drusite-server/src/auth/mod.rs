@@ -49,7 +49,7 @@ pub const PASSKEYS_PATH: &str = "/api/v1/auth/passkeys";
 pub const MAGIC_LINK_PATH: &str = "/api/v1/auth/magic-link";
 pub const OIDC_PATH: &str = "/api/v1/auth/oidc";
 
-pub use oidc::refresh_groups;
+pub use oidc::{refresh_groups, refresh_user};
 
 /// The account with this email, if any.
 pub async fn users_by_email(

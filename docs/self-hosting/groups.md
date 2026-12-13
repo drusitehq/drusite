@@ -45,7 +45,9 @@ Owners see each change a group made (joined, role changed, left, kept as the las
 
 ## When groups are read
 
-- **At every sign-in**, from the ID token.
+- **At every sign-in**, from the ID token, or from userinfo when the ID token has no groups claim.
+  A sign-in whose answer has no groups claim at all keeps the groups last read: a provider's mistake
+  never takes anyone out of a workspace.
 - **Again on a schedule**, every `refresh_groups_minutes` (60 by default), with the provider's
   refresh token. This needs `offline_access` in the provider's `scopes`; the provider then gives
   Drusite a refresh token, which it keeps sealed with the account's data key. Without it, groups are
@@ -55,20 +57,27 @@ Owners see each change a group made (joined, role changed, left, kept as the las
 When groups are read again:
 
 - **The provider refuses the refresh token** (`invalid_grant`: the account was disabled or deleted
-  there, or its access was revoked): Drusite drops that person's groups from the provider, which
-  takes away every role they gave, and **signs them out of every device and browser**.
-- **They're in none of `allowed_groups` any more**: the same.
+  there, its access was revoked, or the token expired): Drusite **signs them out of every device and
+  browser** and stops reading their groups. Their workspaces stay as last read, because taking
+  someone out of a workspace deletes what's theirs there (their pages shared with them, their Ask
+  conversations) and a refusal can be a mistake. They can't use any of it without signing in again,
+  which reads their groups afresh. To take them out now, remove them from the group and have an
+  owner remove them, or delete the account.
+- **They're in none of `allowed_groups` any more**: signed out of every device and browser the same
+  way. The groups that were read still count, so they leave the workspaces of groups they left.
 - **The provider can't be reached, or answers with an error**: nothing changes, and it's tried again
   within 15 minutes. An outage never takes anyone's roles away.
 - **The answer has no groups claim** (no ID token, and userinfo without the claim): the groups from
   the last read are kept, and the admins' page says why.
 
-A changed mapping is applied in the background to everyone it concerns, by whichever server
-replica gets to it first; a restart part-way loses nothing.
+Changed groups, and a changed mapping, are applied in the background by whichever server replica
+gets to them first. Someone whose change fails (a replica stops part-way, say) is tried again a
+minute later, so a restart loses nothing. A mapping taken off a workspace that is being deleted
+waits until the workspace is restored (and then goes) or is gone for good.
 
 ## The groups claim
 
-`groups_claim` names the claim, in the ID token or userinfo:
+`groups_claim` names the claim, in the ID token or, when the ID token doesn't have it, userinfo:
 
 - a name, such as `groups` (Authentik, Keycloak with the Group Membership mapper) or a namespaced
   one (`https://example.com/groups`, as Auth0 does);
@@ -80,8 +89,10 @@ use names that don't change, or the provider's IDs (Entra ID sends group object 
 groups are kept per account; the ones mapped, opened or named in the settings come first.
 
 **Entra ID** sends no groups claim when someone is in too many groups (the "overage"); Drusite then
-asks Microsoft Graph with the sign-in's access token, which needs `GroupMember.Read.All`. Better
-still, set the app registration to send only the groups assigned to the application.
+asks Microsoft Graph with the sign-in's access token, which needs `GroupMember.Read.All`. Only an
+Entra ID issuer (`login.microsoftonline.com`) is asked: another provider's token never goes to
+Microsoft. If Graph can't list them, the groups last read are kept. Better still, set the app
+registration to send only the groups assigned to the application.
 
 ## Setting it up
 
@@ -112,7 +123,9 @@ still, set the app registration to send only the groups assigned to the applicat
 4. In a workspace: **Settings → Members → Groups → Add group**.
 
 An admin can look up any account's groups under **Settings → Groups → An account's groups**, see
-when they were read and whether the last read failed, and read them again at once.
+when they were read and whether the last read failed, and read them again at once. For a group
+deleted at the provider, or one that should never have been mapped, **Take out of every
+workspace** removes every mapping of it and closes it to everyone.
 
 ## Encrypted workspaces
 

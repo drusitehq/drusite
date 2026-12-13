@@ -62,13 +62,24 @@
   const listId = `groups-${Math.random().toString(36).slice(2, 9)}`;
   const known = $derived(view?.groups.filter((g) => g.provider === provider) ?? []);
 
+  // One look-again at a time, and none once the panel is gone.
+  let again: ReturnType<typeof setTimeout> | undefined;
+  let gone = false;
+  $effect(() => () => {
+    gone = true;
+    clearTimeout(again);
+  });
+
   async function load() {
     try {
       view = await client.api<View>("GET", "ws/group-mappings");
       if (!view.providers.some((p) => p.provider === provider)) provider = view.providers[0]?.provider ?? "";
       problem = null;
       // Still being applied: look again shortly, and the member list with it.
-      if (view.mappings.some((m) => m.pending)) setTimeout(() => void load().then(onchange), 1500);
+      clearTimeout(again);
+      if (!gone && view.mappings.some((m) => m.pending)) {
+        again = setTimeout(() => void load().then(onchange), 1500);
+      }
     } catch (e) {
       problem = reportError(e);
     }

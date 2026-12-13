@@ -248,6 +248,10 @@ async fn start(
         ));
     }
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    // Locked, so a group can't be mapped between the check below and the conversion.
+    crate::groups::lock_workspaces(&mut tx, &[ws])
+        .await
+        .map_err(internal)?;
     let (encrypted, converting) = state_of(&mut tx, ws)
         .await
         .map_err(internal)?

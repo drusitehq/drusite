@@ -7,7 +7,9 @@
 
 -- What the provider last said about each account: its groups (at most 500, as read), when,
 -- and whether the claim was there at all. The provider's refresh token, when it gave one, is
--- sealed with the account's data key, never kept in the clear.
+-- sealed with the account's data key, never kept in the clear. `groups_pending`: the groups
+-- changed and aren't applied to workspaces yet (the worker applies them, so a failure retries).
+-- `refresh_claimed_until`: a node is using the refresh token; no other may until then.
 ALTER TABLE oidc_identities
     ADD COLUMN groups text[] NOT NULL DEFAULT '{}',
     ADD COLUMN groups_read_at timestamptz,
@@ -15,8 +17,11 @@ ALTER TABLE oidc_identities
         CHECK (groups_claim IN ('unknown', 'present', 'missing', 'overage')),
     ADD COLUMN refresh_sealed bytea,
     ADD COLUMN refresh_due_at timestamptz,
+    ADD COLUMN refresh_claimed_until timestamptz,
     ADD COLUMN refresh_error text,
-    ADD COLUMN refresh_failed_at timestamptz;
+    ADD COLUMN refresh_failed_at timestamptz,
+    ADD COLUMN groups_pending boolean NOT NULL DEFAULT false;
+CREATE INDEX oidc_identities_pending ON oidc_identities (user_id) WHERE groups_pending;
 CREATE INDEX oidc_identities_groups ON oidc_identities USING gin (groups);
 CREATE INDEX oidc_identities_refresh_due ON oidc_identities (refresh_due_at)
     WHERE refresh_sealed IS NOT NULL;
