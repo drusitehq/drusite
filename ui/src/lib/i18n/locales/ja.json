@@ -735,6 +735,7 @@
  "Move up": "上に移動",
  "Move {name} down": "{name} を下に移動",
  "Move {name} up": "{name} を上に移動",
+ "Move {name}": "{name} を移動",
  "Moved": "移動",
  "Moved a block": "ブロックを移動しました",
  "Moved {n} items": {
@@ -2031,6 +2032,7 @@
  "Delete formula": "数式を削除",
  "Dot": "乗算の点",
  "Down": "下へ",
+ "Drag to move": "ドラッグして移動",
  "Drag to move · Click to open menu": "ドラッグで移動 · クリックでメニューを開く",
  "Drag to resize the columns; double-click to make them equal": "ドラッグで列の幅を変更、ダブルクリックで均等に",
  "Edit caption": "キャプションを編集",

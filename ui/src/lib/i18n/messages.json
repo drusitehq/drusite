@@ -2266,6 +2266,11 @@
    "lib/page/PageHeader.svelte"
   ]
  },
+ "Drag to move": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
+  ]
+ },
  "Drag to move · Click to open menu": {
   "files": [
    "editor/handle.ts"
@@ -4463,6 +4468,11 @@
   "files": [
    "editor/table.ts",
    "lib/home/Home.svelte"
+  ]
+ },
+ "Move {name}": {
+  "files": [
+   "lib/database/PropertyForm.svelte"
   ]
  },
  "Move {name} down": {

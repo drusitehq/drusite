@@ -745,6 +745,7 @@
  "Move up": "ଉପରକୁ ଘୁଞ୍ଚାନ୍ତୁ",
  "Move {name} down": "{name} ତଳକୁ ଘୁଞ୍ଚାନ୍ତୁ",
  "Move {name} up": "{name} ଉପରକୁ ଘୁଞ୍ଚାନ୍ତୁ",
+ "Move {name}": "{name} ଘୁଞ୍ଚାନ୍ତୁ",
  "Moved": "ଘୁଞ୍ଚାଯାଇଛି",
  "Moved a block": "ଏକ ବ୍ଲକ ଘୁଞ୍ଚାଯାଇଛି",
  "Moved {n} items": {
@@ -2097,6 +2098,7 @@
  "Delete formula": "ଫର୍ମୁଲା ଡିଲିଟ କରନ୍ତୁ",
  "Dot": "ବିନ୍ଦୁ",
  "Down": "ତଳକୁ",
+ "Drag to move": "ଘୁଞ୍ଚାଇବାକୁ ଟାଣନ୍ତୁ",
  "Drag to move · Click to open menu": "ଘୁଞ୍ଚାଇବାକୁ ଟାଣନ୍ତୁ · ମେନୁ ଖୋଲିବାକୁ କ୍ଲିକ କରନ୍ତୁ",
  "Drag to resize the columns; double-click to make them equal": "ସ୍ତମ୍ଭର ଆକାର ବଦଳାଇବାକୁ ଟାଣନ୍ତୁ; ସମାନ କରିବାକୁ ଡବଲ-କ୍ଲିକ କରନ୍ତୁ",
  "Edit caption": "କ୍ୟାପସନ ଏଡିଟ କରନ୍ତୁ",
