@@ -79,15 +79,18 @@ link. Turn it on only for a server meant to be open, or one only trusted people 
 ## Roles
 
 Accounts don't have roles; workspace memberships do. Everyone in a workspace is an **owner**, an
-**editor** or a **viewer**, set by the invitation or invite link they joined with and changed by
-owners. [Workspaces, roles and sharing](../using/workspaces.md#roles) has what each can do. The
-server has no "admin" account: whoever runs it administers it from the command line and the
-config.
+**editor** or a **viewer**, set by the invitation or invite link they joined with, by owners, or by
+[groups at your identity provider](groups.md). [Workspaces, roles and
+sharing](../using/workspaces.md#roles) has what each can do. Whoever runs the server administers it
+from the command line and the config; with single sign-on, the members of a provider's
+[`admin_groups`](groups.md) are its admins in the apps too, for groups.
 
 ## Removing people
 
 - From a workspace: owners remove them in **Settings → Members**. It takes effect at once on the
-  server; their devices delete their copy when they next connect.
+  server; their devices delete their copy when they next connect. Someone a
+  [group](groups.md) keeps in is removed by taking them out of the group, or the group out of the
+  workspace.
 - The whole account: people delete their own in **Settings → Account & sync → Delete account**.
   Drusite has no server command to delete someone else's account; remove them from every workspace,
   and stop them signing in (at the OIDC provider, or by removing their sign-in methods with them).

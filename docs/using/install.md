@@ -105,7 +105,8 @@ where windows go, so its place isn't kept; its size, maximized and full screen a
 
 Drusite opens straight into a workspace on the device, which works without a server, on a
 **Welcome to Drusite** page: a short quick start, with links to these docs. It's an ordinary
-page, so change it, move it or send it to the trash; once it's gone, it doesn't come back.
+page, so change it, move it or send it to the trash; once it's gone, it doesn't come back. After
+that, Drusite opens on [Home](pages.md#home).
 
 To keep your notes in sync with your other devices, sign in: **Settings → Account & sync**, give
 the **Server address** (from whoever runs it), and sign in. The pages you already made, the

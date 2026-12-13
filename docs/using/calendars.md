@@ -1,7 +1,7 @@
 # Calendars
 
-Connect your calendars to see what's coming up in the sidebar, under **Upcoming events**, and to
-take notes for a meeting with one click.
+Connect your calendars to see what's coming up in the sidebar and on Home, under **Upcoming
+events**, and to take notes for a meeting with one click.
 
 ## Connecting a calendar
 

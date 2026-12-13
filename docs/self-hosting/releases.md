@@ -55,7 +55,7 @@ The images and the chart are signed with cosign by the workflow that built them,
 and build provenance:
 
 ```bash
-cosign verify ghcr.io/drusitehq/drusite-server:1 \
+cosign verify ghcr.io/drusitehq/drusite-server:0 \
   --certificate-identity-regexp '^https://github.com/(drusitehq|pranavajk1)/drusite/\.github/workflows/image\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

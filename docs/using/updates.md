@@ -27,6 +27,10 @@ An update that isn't signed with Drusite's release key is refused.
 - **Get pre-releases**: alphas, betas and release candidates as well as stable releases. Off by
   default on stable builds. Nothing ever goes back to an older version.
 
+An app installed before 0.10.0 calls itself 1.x (releases were renumbered to 0.x then), so it
+sees 0.10.0 and later as older and doesn't offer them. Install the new version over it once, by
+hand; your notes stay.
+
 ## Your server's version
 
 The app and the server share a version number. If your server is older than the app, some

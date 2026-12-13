@@ -31,7 +31,7 @@ test("switches in Settings and Share say what they do, not whether they're on", 
   await page.getByLabel("Page title").fill("Recipes");
   const sheet = await openSettings(page, "Journal");
   const row = sheet.locator(".set-row").filter({ has: page.getByRole("switch", { name: "Ask your notes reads the journal" }) });
-  await expect(row.locator(".set-desc")).toHaveText("Lets answers use journal entries. For this account, on every device.");
+  await expect(row.locator(".set-desc")).toHaveText("Lets answers use journal entries. For everyone in this workspace.");
   await sameEitherWay(row, row.locator(".set-desc"));
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();

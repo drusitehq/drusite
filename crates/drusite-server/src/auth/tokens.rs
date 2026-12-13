@@ -401,6 +401,29 @@ pub async fn revoke_grant(state: &AppState, grant: GrantId, reason: &str) -> Res
     Ok(())
 }
 
+/// Signs `user` out of every device, agent and browser at once, and drops their live
+/// connections.
+pub async fn sign_out_everywhere(
+    state: &AppState,
+    user: drusite_model::UserId,
+    reason: &str,
+) -> Result<(), AuthError> {
+    let grants: Vec<uuid::Uuid> =
+        sqlx::query_scalar("SELECT id FROM oauth_grants WHERE user_id = $1 AND revoked_at IS NULL")
+            .bind(user.as_uuid())
+            .fetch_all(state.db().pool())
+            .await?;
+    for grant in grants {
+        revoke_grant(state, GrantId(grant), reason).await?;
+    }
+    sqlx::query("DELETE FROM browser_sessions WHERE user_id = $1")
+        .bind(user.as_uuid())
+        .execute(state.db().pool())
+        .await?;
+    crate::members::notify_member(state, user).await;
+    Ok(())
+}
+
 /// Deletes what has expired. Run now and then by any node.
 pub async fn sweep(state: &AppState) -> Result<(), sqlx::Error> {
     let pool = state.db().pool();

@@ -31,8 +31,8 @@ it). This brings every page shared with the integration and keeps much more: eve
 type and options, status groups, formulas, rollups, two-way relations, unique IDs, and who made
 and edited each row and when. Subpages and **Link to page** blocks become lines linking to the
 pages, mentions of pages stay mentions, equations (on a line or in one) stay
-[formulas](pages.md#formulas), columns stay [columns](pages.md#columns), and blocks keep their
-text and background colours. Notion's API doesn't give views, so these get a table and a board
+[formulas](pages.md#formulas), columns stay [columns](pages.md#columns), code blocks keep their
+captions, and blocks keep their text and background colours. Notion's API doesn't give views, so these get a table and a board
 too.
 
 The token is kept in the device's key store (the Keychain on Apple devices), sent only to Notion,

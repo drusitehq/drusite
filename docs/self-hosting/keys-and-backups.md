@@ -7,7 +7,9 @@ Read this before you put real notes on a server.
 Every standard workspace has its own key, which seals its documents, history and files. The
 server keeps those keys in the database **wrapped** (encrypted) by the **master key**, so a copy
 of the database alone opens nothing. The master key also wraps each account's own data key,
-which seals the API keys people save for [their own AI providers](ai.md#peoples-own-providers).
+which seals the API keys people save for [their own AI providers](ai.md#peoples-own-providers),
+what their [calendar connections](calendars.md) sign in with, and the refresh tokens that
+[read their groups again](groups.md#when-groups-are-read).
 
 [End-to-end encrypted workspaces](e2ee.md) are different: their keys live on the members'
 devices, and the master key opens none of them.
@@ -37,7 +39,7 @@ path = "/run/secrets/master_key"
 For both, make a key with:
 
 ```bash
-docker run --rm ghcr.io/drusitehq/drusite-server:1 keys generate
+docker run --rm ghcr.io/drusitehq/drusite-server:0 keys generate
 ```
 
 It prints one entry, `mk-1a2b3c4d:<32 bytes in base64>`: an ID, a colon and the key. The variable or

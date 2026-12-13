@@ -478,10 +478,13 @@ async fn password_logins_are_limited_and_can_require_totp() {
         )
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // Kept: worked out again later, it would be the next window's (unused) code if the window
+    // turned meanwhile.
+    let used = code_at(0);
     let (status, done) = browser
         .post(
             "/api/v1/auth/password/totp-setup",
-            json!({ "challenge": setup["challenge"], "code": code_at(0) }),
+            json!({ "challenge": setup["challenge"], "code": used }),
         )
         .await;
     assert_eq!(
@@ -504,7 +507,7 @@ async fn password_logins_are_limited_and_can_require_totp() {
     let (status, _) = other
         .post(
             "/api/v1/auth/password/totp",
-            json!({ "challenge": step["challenge"], "code": code_at(0) }),
+            json!({ "challenge": step["challenge"], "code": used }),
         )
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "a code works once");

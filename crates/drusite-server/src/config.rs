@@ -1101,12 +1101,44 @@ pub struct OidcProviderConfig {
     #[serde(default)]
     pub allowed_email_domains: Vec<String>,
     /// Only members of these provider groups may sign in through this provider (empty: any).
-    /// Checked at every sign-in, so removing someone from the group locks them out.
+    /// Checked at every sign-in, and whenever groups are read again (`refresh_groups_minutes`):
+    /// someone taken out of every one of them is signed out of all their devices.
     #[serde(default)]
     pub allowed_groups: Vec<String>,
-    /// The ID-token claim that lists the user's groups.
+    /// The claim that lists the user's groups, in the ID token or userinfo: a name
+    /// (`groups`, or a namespaced one such as `https://example.com/groups`) or a dot path
+    /// (`realm_access.roles`). Its value is a list of names, one name, or an object whose keys
+    /// are the names. Empty: groups aren't read.
     #[serde(default = "default_groups_claim")]
     pub groups_claim: String,
+    /// Members of these provider groups are the server's admins: they open groups to workspace
+    /// owners, map any group in workspaces they own, and see what each account's groups are.
+    /// Checked whenever groups are read, so leaving the group ends it.
+    #[serde(default)]
+    pub admin_groups: Vec<String>,
+    /// How often, in minutes, to read each person's groups again with the provider's refresh
+    /// token, so leaving a group takes its roles away without signing in. Needs
+    /// `offline_access` in `scopes` (the provider then gives a refresh token); without it,
+    /// groups are read only at sign-in. 0 reads them only at sign-in.
+    #[serde(default = "default_refresh_groups_minutes")]
+    pub refresh_groups_minutes: u32,
+    /// Where Microsoft Graph is read for an Entra ID overage, instead of Microsoft's (for tests).
+    #[serde(default)]
+    #[schemars(skip)]
+    pub graph_api: Option<String>,
+}
+
+impl OidcProviderConfig {
+    /// Whether sign-ins ask the provider for a refresh token, to read groups again later.
+    pub fn refreshes_groups(&self) -> bool {
+        self.refresh_groups_minutes > 0
+            && !self.groups_claim.is_empty()
+            && self.scopes.iter().any(|s| s == "offline_access")
+    }
+}
+
+const fn default_refresh_groups_minutes() -> u32 {
+    60
 }
 
 fn default_scopes() -> Vec<String> {
@@ -1493,6 +1525,14 @@ impl Config {
             if !provider.allowed_groups.is_empty() && provider.groups_claim.is_empty() {
                 return invalid(format!(
                     "[auth.oidc.{id}] allowed_groups needs groups_claim"
+                ));
+            }
+            if !provider.admin_groups.is_empty() && provider.groups_claim.is_empty() {
+                return invalid(format!("[auth.oidc.{id}] admin_groups needs groups_claim"));
+            }
+            if provider.refresh_groups_minutes > 7 * 24 * 60 {
+                return invalid(format!(
+                    "[auth.oidc.{id}] refresh_groups_minutes is at most 10080 (a week)"
                 ));
             }
         }

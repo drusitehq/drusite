@@ -72,7 +72,7 @@ with the server.
 - **0.7.2**: update the server, then every device, so a device approved after your keys were
   replaced reads everything again.
 
-## Upgrading to 0.1 from a 0.x or 0.1 pre-release
+## Upgrading to 0.1 from a 0.1 pre-release
 
 Encrypted workspaces need a 0.1 server and 0.1 apps, so upgrade the server first. Standard
 workspaces keep working with older apps on sync protocol 1, so people can update their apps at

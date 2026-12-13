@@ -1,10 +1,12 @@
 # Security scanning
 
-What's checked automatically, when, and where to see the results. The checks live in two
+What's checked automatically, when, and where to see the results. Most checks live in two
 workflows: [`ci.yml`](https://github.com/drusitehq/drusite/blob/main/.github/workflows/ci.yml)
 for the supply chain, and
 [`security.yml`](https://github.com/drusitehq/drusite/blob/main/.github/workflows/security.yml)
-for everything else.
+for everything else, which runs the weekly image scan in
+[`image-scan.yml`](https://github.com/drusitehq/drusite/blob/main/.github/workflows/image-scan.yml).
+The release and Android builds run their own checks, as the table says.
 
 ## What runs when
 
@@ -14,8 +16,8 @@ for everything else.
 | **zizmor** | The workflows: injection, token permissions, unpinned actions, cache poisoning | Every pull request, every push to main | Code scanning |
 | **gitleaks** (secrets) | A pull request's own commits; the whole history weekly | Every pull request; weekly | The job's log, redacted |
 | **Dependency review** | Dependencies a pull request adds or changes: known high or critical vulnerabilities, and licences that don't combine with AGPL-3.0 | Every pull request | The job's summary |
-| **cargo deny, cargo vet, cargo audit, npm audit** | The Rust and npm lock files: advisories, licences, audits, sources | Every pull request (`ci.yml`) | The job's log |
-| **Trivy** | The published server image, `ghcr.io/drusitehq/drusite-server:latest`: its operating system's packages, and secrets or misconfiguration in it | Weekly | Code scanning, and the job's summary |
+| **cargo deny, cargo vet, cargo audit, npm audit** | The Rust and npm lock files: advisories, licences, audits, sources | Every pull request that changes code, every push to main, and weekly (`ci.yml`) | The job's log |
+| **Trivy** | The published server image, `ghcr.io/drusitehq/drusite-server:latest`: its operating system's packages, and secrets or misconfiguration in it (`image-scan.yml`) | Weekly | Code scanning, and the job's summary |
 | **Trivy** (release gate) | A release's server image, pushed but not yet tagged (`image.yml`) | Every release, before it is published | The build job's summary; a finding stops the release |
 | **Gradle wrapper validation** | The Android project's `gradle-wrapper.jar`, against Gradle's published checksums | Every Android build (`android.yml`) | The job's log |
 | **OWASP ZAP** (DAST) | A running server (PostgreSQL, an S3 store), through the routes anyone can reach without signing in | Weekly | The job's summary, and the `zap-report` artifact |

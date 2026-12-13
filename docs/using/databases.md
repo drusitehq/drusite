@@ -49,6 +49,35 @@ On a phone the checkboxes appear once you choose **Select** in a row's menu (pre
 row or card; a board's card held and let go without moving, since holding and moving drags it);
 then a tap on a row or card ticks it rather than opening it.
 
+## Views
+
+A database's views are tabs above its rows. **Add a view** (+ after the tabs) adds a **Table**,
+**Board**, **Calendar**, **List** or **Gallery**. Click the open view's tab for **View settings**:
+its name, **Layout**, **Properties** (which show, and in what order; the title always shows),
+**Filter**, **Sort** and **Group**, then **Move left**, **Move right**, **Duplicate view** and
+**Delete view** (a database keeps at least one). A table also has **Wrap cells**, a calendar
+**Show by** (the date it's laid out by), and a gallery **Card cover** and **Card size**. A view's
+settings are saved for everyone; the search field isn't.
+
+- **Filter**: each rule is a property, a condition and a value that fit the property's type:
+  people from a list with **Me** first, dates from a calendar or as days such as **Today** and
+  **One week ago**, a status by its option or its group, and a formula or rollup by what it works
+  out. A date can also be **Is between** two days or **Is within** a span (**The past week**,
+  **This month**, **The next year**…); a date with an end matches if its range overlaps. The
+  second rule chooses **And** or **Or** for all of them. A rule not filled in yet filters nothing.
+  Rules show as pills under the toolbar: click one to change it, or **+ Filter** for another.
+- **Sort**: **Add a sort**, by any property, **Ascending** or **Descending**; the first sort
+  counts most. Text sorts as people read it (`Item 2` before `Item 10`), and empty values go
+  last either way. With a sort on, rows can't be dragged into order.
+- **Group**: **Group by** a property (a board always groups); dates group by **Day**, **Week**,
+  **Month** or **Year**. **Hide empty groups**, or hide any group under **Groups**. The arrow by a
+  group's name folds it: a board's column to a narrow strip, a table's section to its heading.
+  Folded and hidden groups are saved in the view.
+
+Weeks, in filters and groups, start on the day set in **Settings → Journal → Weeks start on**. On
+a [locked](pages.md#locking-a-page) database, View settings don't open, and a filter or sort you
+set is only for you, on that screen.
+
 ## Properties
 
 Text, number, select, multi-select, status, date, person, files, checkbox, URL, email, phone,

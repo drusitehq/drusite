@@ -182,6 +182,18 @@ struct Member {
     /// Unix milliseconds.
     added_at: i64,
     you: bool,
+    /// The role they have directly (an invitation, a link, an owner's choice), if any.
+    direct: Option<String>,
+    /// The groups that give them a role here, highest first.
+    groups: Vec<MemberGroup>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MemberGroup {
+    provider_name: String,
+    group: String,
+    role: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -262,6 +274,15 @@ async fn list_members(
         } else {
             Vec::new()
         };
+    let sources: Vec<(Uuid, String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT s.user_id, s.role, m.provider, m.group_name FROM member_sources s
+         LEFT JOIN group_mappings m ON m.id = s.mapping_id
+         WHERE s.workspace_id = $1",
+    )
+    .bind(ws)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(internal)?;
     let tokens = crate::agent_tokens::readers_of(&mut tx, ws)
         .await
         .map_err(internal)?;
@@ -278,6 +299,37 @@ async fn list_members(
         members: rows
             .into_iter()
             .map(|(user, name, email, role, added)| Member {
+                direct: sources
+                    .iter()
+                    .find(|s| s.0 == user && s.2.is_none())
+                    .map(|s| s.1.clone()),
+                groups: {
+                    let mut groups: Vec<MemberGroup> = sources
+                        .iter()
+                        .filter(|s| s.0 == user)
+                        .filter_map(|s| {
+                            Some(MemberGroup {
+                                provider_name: state
+                                    .config()
+                                    .auth
+                                    .oidc
+                                    .get(s.2.as_deref()?)
+                                    .map_or_else(
+                                        || s.2.clone().unwrap_or_default(),
+                                        |c| c.display_name.clone(),
+                                    ),
+                                group: s.3.clone()?,
+                                role: s.1.clone(),
+                            })
+                        })
+                        .collect();
+                    groups.sort_by(|a, b| {
+                        crate::groups::rank(&b.role)
+                            .cmp(&crate::groups::rank(&a.role))
+                            .then(a.group.cmp(&b.group))
+                    });
+                    groups
+                },
                 you: user == *auth.user.as_uuid(),
                 name: if name.is_empty() {
                     email.split('@').next().unwrap_or(&email).to_owned()
@@ -622,8 +674,13 @@ async fn change_role(
     owner(role_of(&state, auth.user, ws).await?)?;
     let wanted = role_name(&change.role)?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    // The workspace before its member's row: the order every membership change locks in.
+    crate::groups::lock_workspaces(&mut tx, &[ws])
+        .await
+        .map_err(internal)?;
     let current: Option<String> = sqlx::query_scalar(
-        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 FOR UPDATE",
+        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2
+         FOR NO KEY UPDATE",
     )
     .bind(ws)
     .bind(user)
@@ -637,15 +694,49 @@ async fn change_role(
             "make someone else an owner first: a workspace needs one",
         ));
     }
-    sqlx::query("UPDATE workspace_members SET role = $3 WHERE workspace_id = $1 AND user_id = $2")
-        .bind(ws)
-        .bind(user)
-        .bind(wanted)
-        .execute(&mut *tx)
+    // A group's role is a floor: an owner can raise someone above it, not below.
+    let mapped = crate::groups::mapped_roles(&mut tx, ws, user)
         .await
         .map_err(internal)?;
+    if let Some((floor, _, group)) = mapped.first()
+        && crate::groups::rank(wanted) < crate::groups::rank(floor)
+    {
+        let as_role = match floor.as_str() {
+            "owner" => "an owner",
+            "editor" => "an editor",
+            _ => "a viewer",
+        };
+        return Err(AuthError::bad(
+            "role_from_group",
+            format!(
+                "they're {as_role} through the group {group}: change that group's role, or take \
+                 them out of the group, to give them less"
+            ),
+        ));
+    }
+    // Equal to what a group gives, for someone not kept: the group alone goes on deciding (no
+    // direct source is made). Someone kept stays kept, at the new role.
+    let kept: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM member_sources
+                        WHERE workspace_id = $1 AND user_id = $2 AND mapping_id IS NULL)",
+    )
+    .bind(ws)
+    .bind(user)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(internal)?;
+    let direct = match mapped.first() {
+        Some((floor, _, _)) if floor == wanted && !kept => None,
+        _ => Some(wanted),
+    };
+    crate::groups::set_direct(&mut tx, ws, user, direct)
+        .await
+        .map_err(internal)?;
+    let settled = crate::groups::settle(&mut tx, ws, user, "").await?;
     tx.commit().await.map_err(internal)?;
-    notify_member(&state, UserId::from_uuid(user)).await;
+    if settled.changed {
+        notify_member(&state, UserId::from_uuid(user)).await;
+    }
     Ok(())
 }
 
@@ -663,8 +754,13 @@ async fn remove_member(
         owner(role)?;
     }
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    // The workspace first, so the owners counted below can't change meanwhile.
+    crate::groups::lock_workspaces(&mut tx, &[ws])
+        .await
+        .map_err(internal)?;
     let current: Option<String> = sqlx::query_scalar(
-        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 FOR UPDATE",
+        "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2
+         FOR NO KEY UPDATE",
     )
     .bind(ws)
     .bind(user)
@@ -676,6 +772,25 @@ async fn remove_member(
         return Err(AuthError::bad(
             "last_owner",
             "make someone else an owner first: a workspace needs one",
+        ));
+    }
+    let mapped = crate::groups::mapped_roles(&mut tx, ws, user)
+        .await
+        .map_err(internal)?;
+    if let Some((_, _, group)) = mapped.first() {
+        return Err(AuthError::bad(
+            "member_from_group",
+            if leaving {
+                format!(
+                    "you're a member through your group {group} at your sign-in provider; ask \
+                     its administrators, or this workspace's owners, to take you out"
+                )
+            } else {
+                format!(
+                    "they're a member through the group {group}: take them out of the group, \
+                     or remove the group from this workspace"
+                )
+            },
         ));
     }
     remove_in(&mut tx, ws, user).await?;
@@ -1108,6 +1223,9 @@ async fn add_member(
     user: Uuid,
     role: &str,
 ) -> Result<(), AuthError> {
+    crate::groups::lock_workspaces(conn, &[ws])
+        .await
+        .map_err(internal)?;
     sqlx::query(
         "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, $3)
          ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = CASE
@@ -1121,6 +1239,21 @@ async fn add_member(
     .execute(&mut *conn)
     .await
     .map_err(internal)?;
+    // Their direct source: the higher of what they had directly and this.
+    sqlx::query(
+        "INSERT INTO member_sources (workspace_id, user_id, role) VALUES ($1, $2, $3)
+         ON CONFLICT (workspace_id, user_id) WHERE mapping_id IS NULL DO UPDATE SET role = CASE
+             WHEN member_sources.role = 'owner' OR excluded.role = 'owner' THEN 'owner'
+             WHEN member_sources.role = 'editor' OR excluded.role = 'editor' THEN 'editor'
+             ELSE 'viewer' END",
+    )
+    .bind(ws)
+    .bind(user)
+    .bind(role)
+    .execute(&mut *conn)
+    .await
+    .map_err(internal)?;
+    crate::groups::settle(conn, ws, user, "").await?;
     sqlx::query("DELETE FROM workspace_guests WHERE workspace_id = $1 AND user_id = $2")
         .bind(ws)
         .bind(user)
@@ -1234,6 +1367,8 @@ async fn restore_workspace(
         execute
     )
     .map_err(internal)?;
+    // Groups were left alone while it was deleted: bring everyone in line again.
+    crate::groups::reapply_workspace(&state, ws).await;
     Ok(())
 }
 

@@ -847,6 +847,59 @@ p.set-desc {
   font-size: var(--text-sm);
 }
 
+/* Kept in the workspace whatever their groups say. */
+.member-row .icon-btn[aria-pressed="true"] {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+/* A workspace's groups and the admins' groups page. */
+.group-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.group-add .input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.group-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.group-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--bg-active);
+  font-size: var(--text-sm);
+}
+
+.group-events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+
+.group-events li {
+  padding: var(--space-1) 0;
+}
+
+.group-warning {
+  color: var(--warning);
+}
+
 @media (max-width: 700px) {
   .invite-row,
   .workspace-name-controls {
@@ -856,6 +909,7 @@ p.set-desc {
 
 /* A boxed role menu beside the address field keeps to its own width. */
 .invite-row .select.boxed,
+.group-add .select.boxed,
 .share-invite .select.boxed {
   width: auto;
   flex: none;

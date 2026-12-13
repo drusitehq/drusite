@@ -44,8 +44,9 @@ for comparing the codes.
 
 With **Keep running when the window is closed** on (the default), closing Drusite's window leaves
 it in the menu bar (macOS) or the system tray (Windows, Linux), so reminders and requests still
-come. Its menu lists the upcoming meetings (each with Join and transcribe, Join only, Transcribe
-and Open meeting notes), devices asking for your keys, Open Drusite, and Quit. Clicking Drusite in
+come. Its menu lists the upcoming meetings (each with Join and transcribe, Join only, Transcribe only
+and Open meeting notes; Transcribe and Open meeting notes without a call link), devices asking for
+your keys, Open Drusite, Notification settings…, and Quit Drusite. Clicking Drusite in
 the Dock or starting it again brings the window back.
 
 **Open at login** starts Drusite in the menu bar or tray when you log in, without a window.

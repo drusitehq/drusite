@@ -248,10 +248,25 @@ async fn start(
         ));
     }
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    // Locked, so a group can't be mapped between the check below and the conversion.
+    crate::groups::lock_workspaces(&mut tx, &[ws])
+        .await
+        .map_err(internal)?;
     let (encrypted, converting) = state_of(&mut tx, ws)
         .await
         .map_err(internal)?
         .ok_or(AuthError::NotFound)?;
+    if body.to == To::Encrypted
+        && crate::groups::has_mappings(&mut tx, ws)
+            .await
+            .map_err(internal)?
+    {
+        return Err(AuthError::bad(
+            "has_group_mappings",
+            "take its groups off first (Settings → Members): groups can't give roles in an \
+             end-to-end encrypted workspace yet",
+        ));
+    }
     match (body.to, encrypted, converting.as_deref()) {
         (To::Encrypted, false, None) => {
             sealed::create_keys(&mut tx, auth.user, Some(auth.grant.0), ws, &body.keys)

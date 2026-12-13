@@ -53,6 +53,9 @@ records `http.server.request.duration` for every request, by route and status.
 
 - `/readyz` from outside, through your proxy.
 - Warnings in the log: `readiness check failed` (with the check's name), and errors from the
-  background jobs (search indexing, meetings, deleting old workspaces).
+  background jobs (search indexing, meetings, deleting old workspaces, and
+  [roles from groups](groups.md): `applying group mappings`, `reading groups again`,
+  `applying changed groups`, and `group mapping not finished; trying again`, which repeats
+  while someone's change keeps failing).
 - PostgreSQL's disk and connections, and the bucket's size.
 - Certificate expiry on your proxy.

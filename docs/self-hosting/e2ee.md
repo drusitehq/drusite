@@ -48,6 +48,7 @@ full list, and what encryption doesn't protect against.
 | Agents | Through the server's `/mcp` with a [token that carries the workspace's key](agents.md#encrypted-workspaces-through-mcp), made in the app, or the desktop app's local MCP |
 | Publish to web | The editor's device uploads a readable copy of each published page |
 | Analytics | Off unless an owner turns it on |
+| [Roles from groups](groups.md) | Not yet: mappings are refused, and a workspace with mappings can't be converted until they're removed |
 
 ### The server's AI
 

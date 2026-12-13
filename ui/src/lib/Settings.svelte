@@ -23,6 +23,7 @@
     | "ai"
     | "agents"
     | "calendars"
+    | "groups"
     | "about";
   /** Where Settings opens: a section, or "home" (the first section on desktops, the list on phones). */
   export type Opening = Section | "home";
@@ -67,6 +68,13 @@
     { id: "ai", get label() { return t("AI"); }, icon: "sparkles", get group() { return t("Connections"); }, get desc() { return t("Models that answer questions about your notes."); } },
     { id: "agents", get label() { return t("Agents"); }, icon: "bot", get group() { return t("Connections"); }, get desc() { return t("Agents that work with your notes over MCP."); } },
     { id: "calendars", get label() { return t("Calendars"); }, icon: "calendar", get group() { return t("Connections"); }, get desc() { return t("Your upcoming events, and meeting notes from them."); } },
+    {
+      id: "groups",
+      get label() { return t("Groups"); },
+      icon: "key-round",
+      get group() { return t("Server"); },
+      get desc() { return t("Groups at the sign-in provider: who may add them to workspaces, and each account's groups."); },
+    },
     { id: "about", get label() { return t("About"); }, icon: "info", group: "Drusite", get desc() { return t("This app's version, your server's, and updates."); } },
   ];
 </script>
@@ -158,8 +166,24 @@
     return stop;
   });
 
+  // The server's admins see its groups (DRU-13): asked when Settings opens, and again when the
+  // account it's signed in as changes (signing in from Settings, say), not on every sync status.
+  let admin = $state(false);
+  const signedInAs = $derived(account.phase === "signedOut" || !account.server || !account.email ? null : `${account.server}\n${account.email}`);
+  $effect(() => {
+    if (signedInAs === null) {
+      admin = false;
+      return;
+    }
+    let current = true;
+    client.api<{ admin: boolean }>("GET", "api/v1/admin").then(
+      (a) => current && (admin = a.admin),
+      () => current && (admin = false),
+    );
+    return () => (current = false);
+  });
   // Importing from Notion works everywhere; the Markdown folder only where there's a bridge.
-  const shown = $derived(SECTIONS.filter((s) => s.id !== "markdown" || bridge !== null));
+  const shown = $derived(SECTIONS.filter((s) => (s.id !== "markdown" || bridge !== null) && (s.id !== "groups" || admin)));
   // On phones a section is a screen of its own: Back goes to the list.
   $effect(() => {
     if (section !== "home" && (window.matchMedia?.("(max-width: 700px)").matches ?? false))
@@ -454,7 +478,7 @@
             <div class="set-row-text">
               <label class="set-label" for="ask-journal">{t("Ask your notes reads the journal")}</label>
               <span class="set-desc">
-                {t("Lets answers use journal entries. For this account, on every device.")}
+                {t("Lets answers use journal entries. For everyone in this workspace.")}
               </span>
             </div>
             <Switch id="ask-journal" checked={settings.askJournal} onchange={(on) => set({ type: "askJournal", value: on })} />
@@ -525,6 +549,8 @@
         {/if}
       {:else if current === "members"}
         <Members {client} {account} name={workspaces.find((w) => w.current)?.name ?? t("this workspace")} />
+      {:else if current === "groups"}
+        {#await import("./workspaces/ServerGroups.svelte") then { default: ServerGroups }}<ServerGroups {client} />{/await}
       {:else if current === "icons"}
         {#await import("./workspaces/Icons.svelte") then { default: Icons }}<Icons {client} {onerror} />{/await}
       {:else if current === "ai"}

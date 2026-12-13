@@ -1,7 +1,7 @@
 # Command line
 
-Drusite has two command-line programs. Their reference pages are generated from the programs'
-own definitions, so every flag, default and environment variable there is the code's.
+Drusite has one command-line program. Its reference page is generated from the program's own
+definitions, so every flag, default and environment variable there is the code's.
 
 | Program | What it does | Reference |
 |---|---|---|

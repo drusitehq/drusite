@@ -40,13 +40,14 @@ Water the [Garden](Projects/Garden.md "mention") at dusk.
 ```
 
 A table is a GFM pipe table, its first row the header, and a pipe table written in a file becomes
-a table. A table without a header row, with a header column, fitted to the page's width or with a
-caption has a comment before it saying so
-(`<!-- table no-header-row header-column fit-width caption=Sales%20by%20month -->`); a column's
-alignment (`:---:`) is dropped. A code block's caption is in its fence's first line, after its
+a table. A table without a header row, with a header column, fitted to the page's width, with
+columns you resized or with a caption has a comment before it saying so
+(`<!-- table no-header-row header-column fit-width widths=120,0,200 caption=Sales%20by%20month -->`,
+the widths in pixels, 0 for a column left as it was); a column's alignment (`:---:`) is dropped. A code block's caption is in its fence's first line, after its
 language (` ```rust caption=main.rs `); in both, a space is `%20` (and `%`, `-`, `>` and a
-backtick are written the same way). A callout whose icon is a picture is written with its emoji (💡 if it has
-none).
+backtick are written the same way). A plain callout is an Obsidian callout, `> [!tip]`, or
+`> [!note|🎉]` for an emoji Obsidian has no type for, and a toggle is `> [!toggle]-`. A callout
+whose icon is a picture is written with its emoji (💡 if it has none).
 
 A callout of a [kind](pages.md#callouts) is a GitHub alert, `> [!NOTE]` (`> [!TIP|★]` with a
 symbol of its own), and a GitHub alert written in a file becomes one. Formulas are `$…$` in a line

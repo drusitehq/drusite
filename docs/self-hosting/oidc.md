@@ -35,11 +35,14 @@ examples here; Zitadel, Kanidm, Authelia, Okta, Entra ID and Auth0 are set up th
 - **Every sign-in** checks `allowed_groups` and `allowed_email_domains`, so removing someone from
   a group at the provider stops their next sign-in.
 
-**Groups only gate sign-in.** They decide who may sign in through a provider, not what anyone can
-do once in. Roles in a workspace come only from invitations and invite links. Devices that are
-already signed in stay signed in until their tokens lapse
-([`device_idle_days`](../reference/config.md#auth-device-idle-days)); sign them out from the account
-page, or delete the account, to cut someone off at once.
+**Groups can also give roles** in workspaces, and make the server's admins: see
+[Roles from groups](groups.md). With `offline_access` in `scopes`, groups are read again every
+[`refresh_groups_minutes`](../reference/config.md#auth-oidc-id-refresh-groups-minutes), so someone
+taken out of every `allowed_groups`, or disabled at the provider, is signed out of all their
+devices within that time (their workspaces stay as last read: [When groups are
+read](groups.md#when-groups-are-read)). Without it, devices that are already signed in stay signed in until
+their tokens lapse ([`device_idle_days`](../reference/config.md#auth-device-idle-days)); sign them
+out from the account page, or delete the account, to cut someone off at once.
 
 ## Authentik
 
@@ -47,7 +50,10 @@ page, or delete the account, to cut someone off at once.
    - Client type: **Confidential**.
    - Redirect URIs: `https://notes.example.com/api/v1/auth/oidc/authentik/callback` (strict).
    - Scopes: keep `openid`, `email` and `profile`. Authentik's default profile mapping puts the
-     user's groups in a `groups` claim.
+     user's groups in a `groups` claim. Add `offline_access` too to have groups read again on a
+     schedule ([Roles from groups](groups.md)).
+   - Grant types (2026.11 and later): allow `authorization_code`, and `refresh_token` with
+     `offline_access`.
 2. **Applications → Applications → Create**, named Drusite, with that provider. Bind the groups
    or users that may use it, if you like: Authentik then refuses others itself.
 3. Copy the client ID and secret. The issuer is shown on the provider's page as
@@ -121,7 +127,9 @@ sign in, or leave `auto_create` off and [invite](accounts.md#invitations) people
 | `link_by_verified_email` | `false` | See above |
 | `allowed_email_domains` | `[]` (any) | Only verified emails in these domains |
 | `allowed_groups` | `[]` (any) | Only members of these groups |
-| `groups_claim` | `"groups"` | The ID token's claim that lists them |
+| `groups_claim` | `"groups"` | The claim that lists them: a name or a dot path ([more](groups.md#the-groups-claim)) |
+| `admin_groups` | `[]` | Their members are the server's [admins](groups.md) |
+| `refresh_groups_minutes` | `60` | Read groups again this often (at most 10080; `0`: only at sign-in); needs `offline_access` in `scopes` |
 | `enabled` | `true` | Hide the provider without deleting its settings |
 
 The [configuration reference](../reference/config.md#authoidcid) has them all, with their

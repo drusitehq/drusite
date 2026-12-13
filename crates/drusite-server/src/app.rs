@@ -197,6 +197,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::meetings::routes())
         .merge(crate::calendars::routes())
         .merge(crate::fonts::routes())
+        .merge(crate::groups::routes())
         .merge(crate::mcp::routes(&state))
         .merge(crate::publish::routes())
         .merge(crate::members::routes())

@@ -63,6 +63,10 @@ One binary with its modules inside:
 
 - **Sign-in** (`auth`): passkeys, passwords with TOTP, magic links and OIDC, all ending in an
   OAuth 2.1 authorization for the app, with DPoP-bound tokens.
+- **Roles from groups** (`groups`): workspace roles mapped from an OIDC provider's groups, read at
+  each sign-in and again by a background worker with the provider's refresh token.
+- **Calendars** (`calendars`): calendars people connect, fetched when a device asks for events;
+  no event is stored.
 - **Sync** (`sync`): a hub per workspace that takes pushes, checks them against the policy,
   stores them, and fans them out; it compacts each document's log into snapshots.
 - **Keys** (`keys`, `crypto`): each standard workspace has its own key, wrapped by the master key;
