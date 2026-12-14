@@ -433,8 +433,8 @@ Blocks can sit side by side, in two to five columns:
 Each column is a column of blocks of every kind (but not of columns). **Drag the gap** between two
 columns to make one wider (each keeps at least a seventh of the row); **double-click** it, or
 **Equal widths** in the row's menu, to make them all as wide. **Backspace** at the start of an
-empty column's only line takes the column away, and a row left with one column becomes ordinary
-blocks again, as does **Unstack columns**. On a phone, and in a narrow window, columns show one
+empty column's only line takes the column away, and so does moving or deleting the last block in
+a column; a row left with one column becomes ordinary blocks again, as does **Unstack columns**. On a phone, and in a narrow window, columns show one
 under another.
 
 Markdown has no columns, so each column is written as a callout of its own kind,

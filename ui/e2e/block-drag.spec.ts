@@ -193,3 +193,19 @@ test("in a column, a block moves up and down by its grip and stays in its column
   await expect(first.locator(".block")).toHaveText(["Two", "One"]);
   await expect(page.locator(".editor .columns .column")).toHaveCount(2);
 });
+
+test("the only block dragged out of a column takes the column, and the row, with it", async ({ page }) => {
+  await dragGrip(page, "Three", (b) => ({ x: b.x + b.width - 10, y: b.y + b.height / 2 }), "One");
+  await expect(page.locator(".editor .columns .column")).toHaveCount(2);
+  // Three, alone in the right column, back under Two by its grip.
+  const three = page.locator(".editor .column .block", { hasText: /^Three$/ });
+  await three.hover();
+  const g = (await page.locator(".block-handle-grip").boundingBox())!;
+  const two = (await block(page, "Two").boundingBox())!;
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(two.x - 10, two.y + two.height - 4, { steps: 12 });
+  await page.mouse.up();
+  await expectBlocks(page, ["One", "Two", "Three"].map((text) => ({ kind: bulleted, text, indent: 0 })));
+  await expect(page.locator(".editor .columns")).toHaveCount(0);
+});
