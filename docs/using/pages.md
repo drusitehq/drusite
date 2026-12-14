@@ -123,10 +123,13 @@ Drusite has no highlight, so `==text==` stays as typed.
 Every block has a handle on its left, as in Notion and Flowplan: hover a block and **⋮⋮** shows
 beside it, with **+** before it.
 
-- **Drag ⋮⋮** to move the block, and the blocks nested under it with it. A line shows where it
-  will land; drag well into a block's text to nest it under that block. Drop it on the **left or
-  right edge** of another block to put the two side by side in [columns](#columns), or on the
-  edge of a block in a column to add a column there. Hold ⌥ (Alt) as you drop to copy instead.
+- **Drag ⋮⋮** to move the block, and the blocks nested under it with it. A line across shows
+  where it will land: dragging up or down the page's margin, as from the handle, only ever moves
+  it between blocks. Drag well into a block's text, on its lower half, to nest it under that
+  block. To put the two side by side in [columns](#columns), drop it on another block's **right
+  edge**, or on its **first letters** (a little way into its text, past any bullet or checkbox);
+  an upright line shows on that side. On the edge of a block in a column it adds a column there.
+  Hold ⌥ (Alt) as you drop to copy instead.
 - **Click ⋮⋮** for the block menu. **+** adds an empty line below with the `/` menu open (⌥-click:
   above).
 - On a phone, **⋮⋮** in the bar above the keyboard opens the menu of the block you're typing in
@@ -424,7 +427,7 @@ Blocks can sit side by side, in two to five columns:
 
 - `/` → **2 columns** or **3 columns** (or **Turn into** → 2 or 3 columns, which puts the block in
   the first);
-- drag a block's handle to the left or right edge of another block;
+- drag a block's handle onto another block's right edge, or its first letters;
 - select several blocks and choose **Side by side**.
 
 Each column is a column of blocks of every kind (but not of columns). **Drag the gap** between two

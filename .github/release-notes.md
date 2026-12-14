@@ -1,7 +1,14 @@
 ## 0.11.3
 
-**A database follows your page font again, and the block handle's hint fits in its box.**
+**A database follows your page font again, blocks move up and down without turning into
+columns, and the block handle's hint fits in its box.**
 
+- **Fixed: dragging a block up or down by its handle put it in columns.** Since 0.11.0 a block
+  dragged straight up or down from its ⋮⋮ landed beside the block it passed, in two columns,
+  because the side drop started out in the margin where the handle is. The margin, the bullet or
+  checkbox, and the first letters now only move a block between others, even if your hand
+  wanders a little. To put two side by side, drop on a block's right edge or a little way into its
+  text; an upright line shows when it will.
 - **Fixed: a database ignored the page font.** Since 0.10.0 a database was drawn wholly in the
   interface's font, so with **Pages** set to Serif (or any font of yours) its title, cells and
   cards stayed sans-serif. They follow the page's font again; its view tabs, tools, column headers
