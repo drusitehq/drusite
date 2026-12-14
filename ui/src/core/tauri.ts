@@ -7,6 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import type { NativeRecorder, NativeShell, Transport } from "./client";
+import { type MenuEdit, menuEdit } from "./menu-edit";
 import type { Command, Event, Response } from "./types";
 
 /** The Tauri event the core's events arrive on (see crates/drusite-app). */
@@ -72,6 +73,9 @@ const shell: NativeShell = {
 
 /** The Tauri event that says a notification or the menu bar was clicked. */
 const SHELL_EVENT = "drusite://shell";
+
+// The Mac menu bar's Undo and Redo, for what has the focus (crates/drusite-app/src/shell.rs).
+void listen<MenuEdit>("drusite://edit", (e) => menuEdit(e.payload));
 
 export const tauriTransport: Transport = {
   ...(mobile ? {} : pickers),

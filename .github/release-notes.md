@@ -1,7 +1,7 @@
 ## 0.11.3
 
 **A database follows your page font again, blocks move up and down without turning into
-columns, and the block handle's hint fits in its box.**
+columns, the Mac menu bar's Undo works, and the block handle's hint fits in its box.**
 
 - **Fixed: dragging a block up or down by its handle put it in columns.** Since 0.11.0 a block
   dragged straight up or down from its ⋮⋮ landed beside the block it passed, in two columns,
@@ -12,6 +12,9 @@ columns, and the block handle's hint fits in its box.**
 - **Fixed: a block moved out of a column left an empty column behind,** a thin line beside the
   others with a blank line in it. Moving or deleting the last block in a column now takes the
   column away, and a row left with one column becomes ordinary blocks again, as in Notion.
+- **Fixed: Edit → Undo and Redo in the Mac app's menu bar did nothing in a page.** ⌘Z and ⇧⌘Z
+  worked; the menu's items didn't. They now do what the keys do wherever you are: a page, a
+  canvas, or a text box.
 - **Fixed: a database ignored the page font.** Since 0.10.0 a database was drawn wholly in the
   interface's font, so with **Pages** set to Serif (or any font of yours) its title, cells and
   cards stayed sans-serif. They follow the page's font again; its view tabs, tools, column headers

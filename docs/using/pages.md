@@ -283,7 +283,7 @@ Markdown writes it as a GFM pipe table.
 | → at the end of formatting | Step out of it |
 | Escape | Type plain from here; close a menu or the link box; select the block (pressed again) |
 | Alt+F10 | Into the formatting toolbar, a code block's toolbar, or a table row's handle |
-| ⌘Z, ⌘⇧Z | Undo, redo |
+| ⌘Z, ⌘⇧Z | Undo, redo (in the Mac app, **Edit → Undo** and **Redo** in the menu bar too) |
 | ⌘J | Ask |
 | ⌘\ | Show or hide the sidebar |
 | ⌘, | Settings |

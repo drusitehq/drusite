@@ -963,6 +963,11 @@ pub fn run() {
     // The window keeps its size and place between runs (see `window`), on desktops.
     #[cfg(desktop)]
     let builder = builder.plugin(window::plugin());
+    // The menu bar's Undo and Redo reach the editor (see `shell::app_menu`).
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(shell::app_menu::build)
+        .on_menu_event(shell::app_menu::clicked);
     let app = builder
         .invoke_handler(tauri::generate_handler![core, recorder, shell])
         .setup(|app| {
