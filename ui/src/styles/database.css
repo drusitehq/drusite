@@ -1088,6 +1088,13 @@ tr:hover .open-row,
   opacity: 0.4;
 }
 
+/* While a card is held (drag.ts), nothing on the page is selected. */
+.holding-card,
+.holding-card * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
 /* On the body, over everything: `body >` so a card's own position (relative, for its checkbox)
    doesn't put the ghost back in the page's flow, below the window. */
 body > .drag-ghost {

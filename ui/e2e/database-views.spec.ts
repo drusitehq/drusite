@@ -834,10 +834,17 @@ test("a card dragged to another column follows the pointer and selects no text",
     const end = { x: b.x + 40, y: b.y + 60 };
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
-    for (let i = 1; i <= 20; i++) {
-      const x = from.x + ((end.x - from.x) * i) / 20;
-      const y = from.y + ((end.y - from.y) * i) / 20;
+    // Up to the heads' row, along it over the other columns' heads and counts, then down into the
+    // column: 20 unhurried steps, as a hand moves.
+    const head = (await col(to).locator(".board-col-head").boundingBox())!;
+    const row = head.y + head.height / 2;
+    const path: [number, number][] = [];
+    for (let i = 1; i <= 3; i++) path.push([from.x, from.y + ((row - from.y) * i) / 3]);
+    for (let i = 1; i <= 14; i++) path.push([from.x + ((end.x - from.x) * i) / 14, row]);
+    for (let i = 1; i <= 3; i++) path.push([end.x, row + ((end.y - row) * i) / 3]);
+    for (const [i, [x, y]] of path.entries()) {
       await page.mouse.move(x, y);
+      await page.waitForTimeout(16);
       if (i === 10) {
         // Halfway there: the card goes with the pointer, and nothing on the board is selected.
         const ghost = (await page.locator(".drag-ghost").boundingBox())!;
@@ -847,9 +854,17 @@ test("a card dragged to another column follows the pointer and selects no text",
       }
     }
     await expect(col(to)).toHaveClass(/drop-over/);
+    const counts = await page.locator(".board-col").evaluateAll((cols) => cols.map((c) => c.querySelectorAll(".card").length));
+    const fromIndex = await page.locator(".board-col").evaluateAll((cols, t) => cols.findIndex((c) => [...c.querySelectorAll(".card")].some((k) => k.textContent?.includes(t))), title);
+    const toIndex = await page.locator(".board-col").evaluateAll((cols, name) => cols.findIndex((c) => c.querySelector(".board-col-head")?.textContent?.includes(name)), to);
     await page.mouse.up();
     await expect(page.locator(".drag-ghost")).toHaveCount(0);
     await expect(col(to).locator(".card", { hasText: title })).toHaveCount(1);
+    // Only that card moved: every other column keeps what it had.
+    counts[fromIndex]! -= 1;
+    counts[toIndex]! += 1;
+    await page.waitForTimeout(500);
+    expect(await page.locator(".board-col").evaluateAll((cols) => cols.map((c) => c.querySelectorAll(".card").length))).toEqual(counts);
     expect(await selected()).toBe("");
   };
   await drag("Mobile onboarding", "Done");
