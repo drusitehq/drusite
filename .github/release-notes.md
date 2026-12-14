@@ -8,6 +8,8 @@ group your sign-in provider knows.**
   dragging a property's options had the same fault. It follows the pointer again, held where you
   picked it up. Dragging a card, or drawing a box to tick cards, no longer selects the board's
   text.
+- **Fixed: on a phone, a board opened with its first column faded at the left** (its cards' first
+  letters cut), a little left of the title. It now opens on that column, whole and in line.
 - **Fixed: Settings → Groups listed every group anyone had signed in with.** A directory such as
   Authentik or Entra ID sends each person's groups for every app, so the page filled with groups
   that mean nothing to Drusite. It now lists the groups in use: opened to someone, mapped in a

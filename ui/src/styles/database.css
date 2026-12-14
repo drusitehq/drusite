@@ -671,7 +671,7 @@ button.chip {
 
   1%,
   to {
-    --table-fade-start: var(--edge-fade, var(--space-4));
+    --table-fade-start: var(--edge-fade-start, var(--edge-fade, var(--space-4)));
   }
 }
 
@@ -2806,16 +2806,26 @@ button.prop-form-icon[aria-expanded="true"] {
     margin-left: auto;
   }
 
-  /* One column at a time, swiped between, as on Notion's phone apps. */
-  .board {
+  /* One column at a time, swiped between, as on Notion's phone apps. A database's own page too
+     (`.database-page .board`, the desktop's run-out to the window's edges): without its padding
+     the first column snapped to the board's very edge, so a board at rest was scrolled by the
+     page's padding, its left fade on over the first column's cards. */
+  .board,
+  .database-page .board {
+    /* At the left only over the page's padding: a column snapped to the title's edge is whole,
+       the sliver of the one before it faded. */
+    --edge-fade-start: var(--page-pad);
     scroll-snap-type: x mandatory;
     margin: 0 calc(-1 * var(--page-pad));
     padding-left: var(--page-pad);
-    padding-right: var(--page-pad);
+    /* Room after the last column for it to snap to the title's edge as the others do, rather
+       than stop at the right with a wide strip of the one before it (its + and all) at the left. */
+    padding-right: max(var(--page-pad), calc(18vw - var(--page-pad)));
     scroll-padding: 0 var(--page-pad);
   }
 
   .board-col {
+    /* With the board's padding after the last column (18vw less the page's): keep them in step. */
     flex-basis: 82vw;
     scroll-snap-align: start;
   }
