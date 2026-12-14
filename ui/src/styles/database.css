@@ -1088,7 +1088,9 @@ tr:hover .open-row,
   opacity: 0.4;
 }
 
-.drag-ghost {
+/* On the body, over everything: `body >` so a card's own position (relative, for its checkbox)
+   doesn't put the ghost back in the page's flow, below the window. */
+body > .drag-ghost {
   position: fixed;
   z-index: var(--z-popover);
   pointer-events: none;

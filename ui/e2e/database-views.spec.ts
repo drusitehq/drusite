@@ -816,3 +816,51 @@ test("groups fold away: a board's column to a strip that still takes a card, a t
   await expect(page.locator(".db-table tbody tr .row-title")).toHaveCount(4);
   await expect(page.locator(".db-group-head", { hasText: "In progress" }).locator(".board-count")).toHaveText("3");
 });
+
+test("a card dragged to another column follows the pointer and selects no text", async ({ page }) => {
+  await projects(page);
+  await page.getByRole("button", { name: "Add a view" }).click();
+  await page.getByRole("menuitem", { name: "Board" }).click();
+  const col = (name: string) => page.locator(".board-col", { has: page.locator(".board-col-head", { hasText: name }) });
+  const selected = () => page.evaluate(() => String(window.getSelection()));
+  const drag = async (title: string, to: string) => {
+    const card = page.locator(".board .card", { hasText: title });
+    const a = (await card.locator(".row-title").boundingBox())!;
+    const c = (await card.boundingBox())!;
+    const b = (await col(to).boundingBox())!;
+    // Pressed on the title's words, and moved as a hand does: in small steps.
+    const from = { x: a.x + 10, y: a.y + a.height / 2 };
+    // Into its first 40px: a column at the right may run past the window.
+    const end = { x: b.x + 40, y: b.y + 60 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 20; i++) {
+      const x = from.x + ((end.x - from.x) * i) / 20;
+      const y = from.y + ((end.y - from.y) * i) / 20;
+      await page.mouse.move(x, y);
+      if (i === 10) {
+        // Halfway there: the card goes with the pointer, and nothing on the board is selected.
+        const ghost = (await page.locator(".drag-ghost").boundingBox())!;
+        expect(Math.abs(ghost.x - (x - (from.x - c.x)))).toBeLessThan(12);
+        expect(Math.abs(ghost.y - (y - (from.y - c.y)))).toBeLessThan(12);
+        expect(await selected()).toBe("");
+      }
+    }
+    await expect(col(to)).toHaveClass(/drop-over/);
+    await page.mouse.up();
+    await expect(page.locator(".drag-ghost")).toHaveCount(0);
+    await expect(col(to).locator(".card", { hasText: title })).toHaveCount(1);
+    expect(await selected()).toBe("");
+  };
+  await drag("Mobile onboarding", "Done");
+  // Again at once, and back: a drag left nothing behind that stops the next.
+  await drag("Mobile onboarding", "In progress");
+  // A box drawn from between the cards ticks them, and selects no text either.
+  const box = (await col("In progress").boundingBox())!;
+  await page.mouse.move(box.x + 4, box.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width + 300, box.y + 200, { steps: 12 });
+  expect(await selected()).toBe("");
+  await page.mouse.up();
+  expect(await selected()).toBe("");
+});

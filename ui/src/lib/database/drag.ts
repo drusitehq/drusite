@@ -193,7 +193,8 @@ export function draggable(node: HTMLElement, params: Dragging) {
     if (!ghost && start && armed) {
       const dx = Math.abs(e.clientX - (start.x as number));
       const dy = Math.abs(e.clientY - (start.y as number));
-      if (e.pointerType !== "touch" && dx + dy > MOVE) begin(e.clientX, e.clientY);
+      // Held by where it was pressed, not where the pointer is once it has moved a little.
+      if (e.pointerType !== "touch" && dx + dy > MOVE) begin(start.x, start.y);
     }
     if (!ghost || !start) return;
     e.preventDefault();

@@ -699,6 +699,9 @@
     const start = { x: e.clientX, y: e.clientY };
     const keep = e.shiftKey || e.metaKey || e.ctrlKey ? new Set(ticked) : new Set<PageId>();
     let drawing = false;
+    // A box, not a text selection across the column heads and counts it passes over.
+    const noSelect = (ev: Event) => ev.preventDefault();
+    document.addEventListener("selectstart", noSelect);
     const move = (m: PointerEvent) => {
       const w = m.clientX - start.x;
       const h = m.clientY - start.y;
@@ -720,6 +723,7 @@
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
+      document.removeEventListener("selectstart", noSelect);
       band = null;
       if (drawing) {
         // The click that ends the box isn't a click on what's under it.
