@@ -81,8 +81,16 @@ function reindented(nodes: readonly Node[], first: number): Node[] {
   return nodes.map((n) => n.type.create({ ...n.attrs, indent: Math.max(0, Math.min(MAX_INDENT, attrsOf(n).indent + by)) }, n.content, n.marks));
 }
 
+/**
+ * Marks a change that takes blocks away from where they were (a move, a delete, a cut): a column
+ * it leaves with nothing in it goes, as in Notion, rather than keeping a blank line beside the
+ * others (editor/columns.ts, `tidy`). A column made empty on purpose ("Add a column") keeps one.
+ */
+export const TAKES_BLOCKS = "takesBlocks";
+
 /** Deletes units, keeping a line to type on when the page would be empty. */
 export function deleteUnits(tr: Transaction, units: readonly Unit[]): void {
+  tr.setMeta(TAKES_BLOCKS, true);
   // From the last, so the positions of the ones before still hold.
   for (const u of [...units].sort((a, b) => b.pos - a.pos)) tr.delete(u.pos, u.end);
   if (tr.doc.childCount === 0 || tr.doc.content.size === 0) tr.insert(0, blockType.create());
@@ -122,6 +130,7 @@ export function moveUnits(tr: Transaction, units: readonly Unit[], target: numbe
   const base = attrsOf(units[0]!.node).indent;
   const moved = groups.map((g) => reindented(g, Math.max(0, indent + attrsOf(g[0]!).indent - base)));
   const from = tr.steps.length;
+  tr.setMeta(TAKES_BLOCKS, true);
   for (const u of [...units].reverse()) tr.delete(u.pos, u.end);
   const at = tr.mapping.slice(from).map(target, -1);
   tr.insert(at, moved.flat());

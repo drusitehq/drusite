@@ -14,8 +14,8 @@ Each area has its own list:
 
 | Area | What it covers |
 |---|---|
-| **Interface** | Everything outside a page's content: the sidebar and page list, settings, menus (the `/` menu included, even opened in a page), dialogs, the journal's calendar. |
-| **Pages** | Everything in a page: its title, headings, text, lists, tables, a database's cells, canvas text, and earlier versions in its history. |
+| **Interface** | Everything outside a page's content: the sidebar and page list, settings, menus (the `/` menu included, even opened in a page), dialogs, the journal's calendar, and a database's controls: its view tabs, tools, column headers and **New** buttons. |
+| **Pages** | Everything in a page: its title, headings, text, lists, tables, a database's title, cells and cards, canvas text, and earlier versions in its history. |
 | **Code** | Inline code and code blocks, everywhere. |
 
 The choices for each:

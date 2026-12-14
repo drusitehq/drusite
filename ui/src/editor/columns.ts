@@ -13,6 +13,7 @@ import type { EditorView, NodeView } from "prosemirror-view";
 import type { BlockKind } from "../core/types";
 import { t } from "../lib/i18n/i18n";
 import { iconSvg } from "../lib/icons/icons";
+import { TAKES_BLOCKS } from "./blockops";
 import { attrsOf } from "./convert";
 import { FROM_CORE } from "./sync";
 import { type BlockAttrs, blockType, columnType, columnsType } from "./schema";
@@ -284,13 +285,15 @@ function typingOnly(step: Step, doc: Node): boolean {
 }
 
 /**
- * Keeps the rows of columns whole: an emptied column gets an empty line to write in, and a row
- * left with one column is taken apart. Only rows a change touched are looked at.
+ * Keeps the rows of columns whole. A column a move or a delete left with nothing in it goes (a
+ * row left with one column is taken apart, one with none goes); any other empty column (one just
+ * added) gets an empty line to write in, and a row left with one column is taken apart.
  */
 function tidy(state: EditorState, trs: readonly Transaction[]): Transaction | null {
   const local = trs.filter((t) => t.docChanged && t.getMeta(FROM_CORE) !== true);
   // Typing in a line never changes a row's columns: that costs nothing here.
   if (local.every((t) => t.steps.every((step, i) => typingOnly(step, t.docs[i]!)))) return null;
+  const takes = local.some((t) => t.getMeta(TAKES_BLOCKS) === true);
   let tr: Transaction | null = null;
   const fix: { pos: number; row: Node }[] = [];
   state.doc.forEach((row, pos) => {
@@ -303,7 +306,23 @@ function tidy(state: EditorState, trs: readonly Transaction[]): Transaction | nu
   });
   for (const { pos } of fix.reverse()) {
     tr ??= state.tr;
-    const row = tr.doc.nodeAt(pos)!;
+    let row = tr.doc.nodeAt(pos)!;
+    if (takes) {
+      // The emptied columns go, from the last so the earlier ones' positions hold.
+      const ends: number[] = [];
+      let p = pos + 1;
+      row.forEach((c) => {
+        if (c.childCount === 0) ends.push(p);
+        p += c.nodeSize;
+      });
+      for (const at of ends.reverse()) tr.delete(at, at + 2);
+      row = tr.doc.nodeAt(pos)!;
+      if (row.childCount === 0) {
+        tr.delete(pos, pos + row.nodeSize);
+        if (tr.doc.childCount === 0) tr.insert(0, blockType.create());
+        continue;
+      }
+    }
     if (row.childCount < 2) {
       unwrapColumns(tr, pos);
       continue;

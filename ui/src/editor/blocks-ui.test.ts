@@ -11,7 +11,7 @@ import { MemoryCore } from "../core/memory";
 import type { Block, BlockKind, Edit } from "../core/types";
 import { deleteUnits, duplicateUnits, moveUnits, stepUnits, styleUnits, unitAt, unitsAt } from "./blockops";
 import { editCaption } from "./caption";
-import { deleteColumn, unwrapColumns, wrapInColumns } from "./columns";
+import { deleteColumn, sideBySide, unwrapColumns, wrapInColumns } from "./columns";
 import { docNode, marksFromCore, unitsOfNode } from "./convert";
 import { type Editor, createEditor } from "./editor";
 import { linkedBlock, linkedPage } from "./links";
@@ -139,17 +139,42 @@ describe("columns", () => {
     expect(kinds(t)[0]).toBe("paragraph:0:b");
   });
 
-  it("an emptied column gets a line to write in", async () => {
+  it("a block moved out of a column takes the column with it; a row left with one goes back to the page", async () => {
     const t = await setup(["a", "b", "c"]);
-    run(t, (tr) => wrapInColumns(tr, top(t, 1), top(t, 2), 2));
-    await t.editor.sync.flush();
+    // b and c side by side, each in a column of its own, under a.
+    run(t, (tr) => {
+      const [b, c] = [tr.doc.child(1), tr.doc.child(2)];
+      tr.replaceWith(top(t, 1), tr.doc.content.size, sideBySide([[b], [c]], 0));
+    });
+    await agree(t);
+    expect(kinds(t)).toEqual(["paragraph:0:a", "column:0:", "paragraph:1:b", "column:0:", "paragraph:1:c"]);
     run(t, (tr) => moveUnits(tr, unitsAt(tr.doc, [top(t, 1) + 2]), 0, 0));
     await agree(t);
-    // "b" went to the top: the row is third now.
-    const row = t.editor.view.state.doc.child(2);
+    // "b" went to the top; its column went, and the row with it: no blank line, no hairline.
+    expect(kinds(t)).toEqual(["paragraph:0:b", "paragraph:0:a", "paragraph:0:c"]);
+  });
+
+  it("a block deleted from a column of three takes its column; the other two stay", async () => {
+    const t = await setup(["a", "b", "c"]);
+    run(t, (tr) => {
+      const [a, b, c] = [tr.doc.child(0), tr.doc.child(1), tr.doc.child(2)];
+      tr.replaceWith(0, tr.doc.content.size, sideBySide([[a], [b], [c]], 0));
+    });
+    await agree(t);
+    const second = 1 + t.editor.view.state.doc.child(0).child(0).nodeSize;
+    run(t, (tr) => deleteUnits(tr, unitsAt(tr.doc, [second + 1])));
+    await agree(t);
+    expect(kinds(t)).toEqual(["column:0:", "paragraph:1:a", "column:0:", "paragraph:1:c"]);
+  });
+
+  it("an added column (empty on purpose) gets a line to write in", async () => {
+    const t = await setup(["a", "b"]);
+    run(t, (tr) => wrapInColumns(tr, top(t, 1), top(t, 2), 2));
+    await agree(t);
+    const row = t.editor.view.state.doc.child(1);
     expect(row.type).toBe(columnsType);
-    expect(row.child(0).childCount).toBe(1);
-    expect(row.child(0).child(0).type).toBe(blockType);
+    expect(row.child(1).childCount).toBe(1);
+    expect(row.child(1).child(0).type).toBe(blockType);
   });
 
   it("taking a column away from two leaves the other's blocks in the page", async () => {

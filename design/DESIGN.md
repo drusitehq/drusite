@@ -500,8 +500,9 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
 - **Where**: a full-page database shows its views under its title, using the window's width, with no
   document of its own. An inline one sits in a page as a block (slash menu: Database, Task board),
   under its title as a button that opens it. A row's page shows its properties under its title.
-- **Font**: a database is drawn in the interface's font (`--font`) whatever font the page's text
-  has, as its popovers are: its tabs, headers, cells and cards are controls, not prose.
+- **Font**: a database's chrome (tabs, tools, rules, column headers, New buttons, counts) is drawn
+  in the interface's font (`--font`) whatever font the page's text has, as its popovers are. Its
+  title, cells and cards are content and keep the page's font (`--font-page`), as in Notion.
 - **Bar**: the views as tabs (layout icon and name; the current one underlined in `--text`; tabs
   past the bar's room scroll sideways and fade out at its edge), + to add one (a menu of the five
   layouts); then Search, Filter, Sort, view settings, and a small primary **New**. The open view's

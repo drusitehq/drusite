@@ -77,6 +77,8 @@ function show(button: HTMLElement): void {
     k.textContent = keys;
     tip.append(k);
   }
+  // Measured at the left edge: where the last hint sat would leave it less room, and wrap it.
+  tip.style.left = "0px";
   document.body.append(tip);
   const r = button.getBoundingClientRect();
   const w = tip.offsetWidth;

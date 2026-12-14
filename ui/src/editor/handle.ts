@@ -38,6 +38,7 @@ import {
   unitsAt,
   unitsToEdge,
   withoutIds,
+  TAKES_BLOCKS,
 } from "./blockops";
 import { CALLOUT_VARIANTS, pickCalloutIcon, withIcon } from "./callout-icon.svelte";
 import { editCaption } from "./caption";
@@ -1180,11 +1181,15 @@ class Drag {
     const rows = this.units.some((u) => u.node.type === columnsType);
     const $pos = view.state.doc.resolve(pos);
     const inColumn = $pos.parent.type === columnType;
-    // Beside a block (its outer edges): columns. Not for a row, nor beside one.
+    // Beside a block (well onto its text's first letters, or its right edge): columns. Not for a
+    // row, nor beside one. The margin left of the text (the grip, a bullet or a checkbox) and the
+    // text's first 24px are where a hand drags a block up or down from its grip, wandering a
+    // little: there it only ever moves between blocks. 48px in is where nesting under it starts.
+    const textLeft = b.left + (parseFloat(getComputedStyle(el).paddingLeft) || 0);
     const zone = Math.min(48, b.width * 0.15);
     if (!rows && node.type !== columnsType) {
       const rowFull = inColumn && $pos.node($pos.depth - 1).childCount >= MAX_COLUMNS;
-      if (!rowFull && x < b.left + zone && x >= b.left - 30) return { beside: { pos, side: "left" } };
+      if (!rowFull && x >= textLeft + 24 && x < textLeft + 48) return { beside: { pos, side: "left" } };
       if (!rowFull && x > b.right - zone) return { beside: { pos, side: "right" } };
     }
     if (rows && inColumn) {
@@ -1200,7 +1205,6 @@ class Drag {
     // After it: nested under it when the pointer is well into its text (dragging down the margin
     // keeps the depth), as in Notion.
     const u = unitAt(view.state.doc, pos)!;
-    const textLeft = b.left + (parseFloat(getComputedStyle(el).paddingLeft) || 0);
     const nest = node.type === blockType && x > textLeft + 48 && !rows;
     if (nest) return { at: pos + node.nodeSize, indent: a.indent + 1 };
     return { at: u.end, indent: a.indent };
@@ -1266,7 +1270,10 @@ function besideDrop(tr: Transaction, units: Unit[], pos: number, side: "left" | 
   const moving = units.flatMap((u) => nodesOf(doc, u)).map((n) => (copy ? withoutIds(n) : n));
   const $pos = doc.resolve(pos);
   const since = tr.steps.length;
-  if (!copy) for (const u of [...units].reverse()) tr.delete(u.pos, u.end);
+  if (!copy) {
+    tr.setMeta(TAKES_BLOCKS, true);
+    for (const u of [...units].reverse()) tr.delete(u.pos, u.end);
+  }
   const map = (p: number, assoc = 1) => tr.mapping.slice(since).map(p, assoc);
   const columnNode = columnOf(reindent(moving, -attrsOf(moving[0]!).indent));
   if ($pos.parent.type === columnType) {

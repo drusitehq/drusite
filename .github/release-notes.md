@@ -1,3 +1,32 @@
+## 0.11.3
+
+**A database follows your page font again, blocks move up and down without turning into
+columns, the Mac menu bar's Undo works, and the block handle's hint fits in its box.**
+
+- **Fixed: dragging a block up or down by its handle put it in columns.** Since 0.11.0 a block
+  dragged straight up or down from its ⋮⋮ landed beside the block it passed, in two columns,
+  because the side drop started out in the margin where the handle is. The margin, the bullet or
+  checkbox, and the first letters now only move a block between others, even if your hand
+  wanders a little. To put two side by side, drop on a block's right edge or a little way into its
+  text; an upright line shows when it will.
+- **Fixed: a block moved out of a column left an empty column behind,** a thin line beside the
+  others with a blank line in it. Moving or deleting the last block in a column now takes the
+  column away, and a row left with one column becomes ordinary blocks again, as in Notion.
+- **Fixed: Edit → Undo and Redo in the Mac app's menu bar did nothing in a page.** ⌘Z and ⇧⌘Z
+  worked; the menu's items didn't. They now do what the keys do wherever you are: a page, a
+  canvas, or a text box.
+- **Fixed: a database ignored the page font.** Since 0.10.0 a database was drawn wholly in the
+  interface's font, so with **Pages** set to Serif (or any font of yours) its title, cells and
+  cards stayed sans-serif. They follow the page's font again; its view tabs, tools, column headers
+  and **New** buttons stay in the interface's font, as its menus are.
+- **Fixed: the hint on a block's + ran out of its box.** Its second line (⌥-click, or Alt-click,
+  to add a block above) was drawn past the hint's edge, cut off. Hints now keep to their box: a
+  label's lines are the hint's lines, and a long one, such as a button naming a person's email,
+  wraps inside it.
+
+**Upgrading:** update the apps. The server is unchanged; its image is
+`ghcr.io/drusitehq/drusite-server:0.11.3` (or `0.11`, `0` or `latest`).
+
 ## 0.11.2
 
 **Cards move visibly again on a board, and group lists show the groups Drusite uses, not every

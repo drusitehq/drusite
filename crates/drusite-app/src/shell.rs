@@ -651,6 +651,58 @@ fn round_corners(window: &tauri::WebviewWindow) {
     });
 }
 
+// ---- The Mac's menu bar ----
+
+/// Tauri's own menu bar, but its Edit → Undo and Redo do what ⌘Z and ⇧⌘Z do in the page. Its
+/// built-in ones send WebKit's `undo:`, which has nothing to undo: the editor (ProseMirror) and
+/// the canvas keep histories of their own. These ask the page (ui/src/core/menu-edit.ts). A ⌘Z
+/// typed still goes to the page first, as before, and comes here only when nothing there took it.
+#[cfg(target_os = "macos")]
+pub(crate) mod app_menu {
+    use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemKind};
+    use tauri::{AppHandle, Emitter, Runtime};
+
+    /// The event the menu bar's Undo and Redo reach the page on ("undo" or "redo").
+    const EVENT: &str = "drusite://edit";
+    const UNDO: &str = "edit:undo";
+    const REDO: &str = "edit:redo";
+
+    pub(crate) fn build<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+        let menu = Menu::default(handle)?;
+        for item in menu.items()? {
+            let MenuItemKind::Submenu(edit) = item else {
+                continue;
+            };
+            // Tauri's Edit menu starts with its Undo and Redo.
+            if edit.text()? != "Edit"
+                || !matches!(edit.items()?.first(), Some(MenuItemKind::Predefined(_)))
+            {
+                continue;
+            }
+            edit.remove_at(0)?;
+            edit.remove_at(0)?;
+            edit.insert(
+                &MenuItem::with_id(handle, UNDO, "Undo", true, Some("CmdOrCtrl+Z"))?,
+                0,
+            )?;
+            edit.insert(
+                &MenuItem::with_id(handle, REDO, "Redo", true, Some("CmdOrCtrl+Shift+Z"))?,
+                1,
+            )?;
+        }
+        Ok(menu)
+    }
+
+    pub(crate) fn clicked<R: Runtime>(handle: &AppHandle<R>, event: MenuEvent) {
+        let action = match event.id().as_ref() {
+            UNDO => "undo",
+            REDO => "redo",
+            _ => return,
+        };
+        let _ = handle.emit(EVENT, action);
+    }
+}
+
 // ---- The menu bar or tray (desktops) ----
 
 #[cfg(desktop)]
