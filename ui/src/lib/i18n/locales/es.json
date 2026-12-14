@@ -2324,6 +2324,7 @@
  "Make token": "Crear token",
  "New SCIM token…": "Nuevo token SCIM…",
  "No groups yet: they appear as people sign in, or as a provider pushes them.": "Aún no hay grupos: aparecen cuando las personas inician sesión o cuando un proveedor los envía.",
+ "Only groups in use are listed: search to find any other group by name.": "Solo se muestran los grupos en uso: busca por nombre para encontrar cualquier otro grupo.",
  "No token yet: make one for {provider}'s SCIM client.": "Aún no hay token: crea uno para el cliente SCIM de {provider}.",
  "Provisioning (SCIM)": "Aprovisionamiento (SCIM)",
  "SCIM address": "Dirección SCIM",

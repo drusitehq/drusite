@@ -27,7 +27,7 @@
   import CellEditor from "./CellEditor.svelte";
   import CellValue from "./CellValue.svelte";
   import { cardTime, showDate } from "./dates";
-  import { type Drop, draggable } from "./drag";
+  import { type Drop, draggable, holdSelection } from "./drag";
   import { type Computed, type FilterContext, type FilterPerson, type Rule, complete, filterKind, filterOf, newRule, ruleSummary, rulesOf, valuesFor } from "./filters";
   import { type Directory, known, samePerson, whoCanOpen } from "./people";
   import PropertyForm from "./PropertyForm.svelte";
@@ -699,6 +699,8 @@
     const start = { x: e.clientX, y: e.clientY };
     const keep = e.shiftKey || e.metaKey || e.ctrlKey ? new Set(ticked) : new Set<PageId>();
     let drawing = false;
+    // A box, not a text selection across the column heads and counts it passes over.
+    holdSelection(true);
     const move = (m: PointerEvent) => {
       const w = m.clientX - start.x;
       const h = m.clientY - start.y;
@@ -720,6 +722,7 @@
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
+      holdSelection(false);
       band = null;
       if (drawing) {
         // The click that ends the box isn't a click on what's under it.

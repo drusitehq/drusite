@@ -2324,6 +2324,7 @@
  "Make token": "Créer le jeton",
  "New SCIM token…": "Nouveau jeton SCIM…",
  "No groups yet: they appear as people sign in, or as a provider pushes them.": "Aucun groupe pour l’instant : ils apparaissent quand des personnes se connectent, ou quand un fournisseur les envoie.",
+ "Only groups in use are listed: search to find any other group by name.": "Seuls les groupes utilisés sont listés : cherchez par nom pour trouver tout autre groupe.",
  "No token yet: make one for {provider}'s SCIM client.": "Aucun jeton pour l’instant : créez-en un pour le client SCIM de {provider}.",
  "Provisioning (SCIM)": "Provisionnement (SCIM)",
  "SCIM address": "Adresse SCIM",

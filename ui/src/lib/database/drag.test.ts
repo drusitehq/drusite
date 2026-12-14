@@ -62,3 +62,26 @@ describe("letting go outside every target", () => {
     expect(drops).toEqual([]);
   });
 });
+
+describe("text while a card is held", () => {
+  it("can't be selected from the press to the release, and what was selected is let go", () => {
+    const { handle } = list(false);
+    const text = document.createElement("p");
+    text.textContent = "In progress 0";
+    document.body.append(text);
+    window.getSelection()!.selectAllChildren(text);
+    const at = (type: string, y: number, target: EventTarget) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: 10, clientY: y, button: 0, pointerType: "mouse" }));
+    at("pointerdown", 110, handle("a"));
+    expect(String(window.getSelection())).toBe("");
+    expect(document.documentElement.classList.contains("holding-card")).toBe(true);
+    const start = new Event("selectstart", { cancelable: true, bubbles: true });
+    text.dispatchEvent(start);
+    expect(start.defaultPrevented).toBe(true);
+    at("pointermove", 130, window);
+    at("pointerup", 130, window);
+    expect(document.documentElement.classList.contains("holding-card")).toBe(false);
+    const after = new Event("selectstart", { cancelable: true, bubbles: true });
+    text.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+  });
+});

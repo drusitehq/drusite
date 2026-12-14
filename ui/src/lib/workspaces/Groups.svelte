@@ -79,7 +79,8 @@
   let approving = $state(false);
 
   const listId = `groups-${Math.random().toString(36).slice(2, 9)}`;
-  const known = $derived(view?.groups.filter((g) => g.provider === provider) ?? []);
+  // An admin's suggestions are every group people have: offered once they type, not as one long list.
+  const known = $derived(view?.groups.filter((g) => g.provider === provider && (!view?.admin || group.trim())) ?? []);
 
   // One look-again at a time, and none once the panel is gone.
   let again: ReturnType<typeof setTimeout> | undefined;

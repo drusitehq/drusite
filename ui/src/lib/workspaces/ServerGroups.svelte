@@ -197,6 +197,7 @@
       {t("A group opened to someone can be added to the workspaces they own. Admins can add any group to their own workspaces.")}
     </p>
     <input class="input" type="search" autocapitalize="off" spellcheck="false" placeholder={t("Find a group")} aria-label={t("Find a group")} bind:value={query} oninput={search} />
+    {#if !query.trim()}<p class="set-desc">{t("Only groups in use are listed: search to find any other group by name.")}</p>{/if}
     {#each view.groups as g (key(g))}
       <div class="set-row">
         <div class="set-row-text">
@@ -239,7 +240,7 @@
         </div>
       </div>
     {:else}
-      <p class="set-desc">{t("No groups yet: they appear as people sign in, or as a provider pushes them.")}</p>
+      {#if query.trim()}<p class="set-desc">{t("No groups yet: they appear as people sign in, or as a provider pushes them.")}</p>{/if}
     {/each}
     {#if view.more}<p class="set-desc">{t("More groups match: search to narrow them down.")}</p>{/if}
   </div>

@@ -40,6 +40,20 @@ function step(at: number, low: number, high: number): number {
   return 0;
 }
 
+/** While a card is held (or a box drawn over cards), no text anywhere is selected. A card itself can't be, but WebKit (the
+ *  Mac and iOS apps) still starts a selection in the text around a press on one and stretches it
+ *  over the column heads and counts the pointer passes, so the whole page stops selecting for
+ *  the drag and anything already selected by it is let go. */
+function noSelect(e: Event) {
+  e.preventDefault();
+}
+export function holdSelection(on: boolean) {
+  document.documentElement.classList.toggle("holding-card", on);
+  if (on) document.addEventListener("selectstart", noSelect, true);
+  else document.removeEventListener("selectstart", noSelect, true);
+  window.getSelection()?.removeAllRanges();
+}
+
 export interface Dragging {
   id: string;
   ondrop: (id: string, drop: Drop) => void;
@@ -193,7 +207,8 @@ export function draggable(node: HTMLElement, params: Dragging) {
     if (!ghost && start && armed) {
       const dx = Math.abs(e.clientX - (start.x as number));
       const dy = Math.abs(e.clientY - (start.y as number));
-      if (e.pointerType !== "touch" && dx + dy > MOVE) begin(e.clientX, e.clientY);
+      // Held by where it was pressed, not where the pointer is once it has moved a little.
+      if (e.pointerType !== "touch" && dx + dy > MOVE) begin(start.x, start.y);
     }
     if (!ghost || !start) return;
     e.preventDefault();
@@ -221,6 +236,7 @@ export function draggable(node: HTMLElement, params: Dragging) {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", end);
     window.removeEventListener("pointercancel", end);
+    if (armed) holdSelection(false);
     armed = false;
     over?.classList.remove("drop-over");
     over = null;
@@ -266,6 +282,7 @@ export function draggable(node: HTMLElement, params: Dragging) {
     armed = true;
     travelled = false;
     start = { x: e.clientX, y: e.clientY };
+    holdSelection(true);
     window.addEventListener("pointermove", move, { passive: false });
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", end);
@@ -304,6 +321,7 @@ export function draggable(node: HTMLElement, params: Dragging) {
       window.removeEventListener("keydown", escape, true);
       cancelAnimationFrame(frame);
       unsnap();
+      if (armed) holdSelection(false);
       ghost?.remove();
     },
   };

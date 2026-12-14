@@ -111,8 +111,11 @@ with by name keeps what the group gives when you remove their name.
 Two kinds of group:
 
 - **Groups at your sign-in provider**: the ones mapped in the workspace
-  ([Roles from groups](#roles-from-groups)) and the ones you're in. Your provider decides who's
-  in them.
+  ([Roles from groups](#roles-from-groups)), and the ones you're in that are in use on the server:
+  mapped in any workspace, opened to someone, shared with already, or named in the server's
+  config. Your provider decides who's in them. A group of yours that isn't offered (most of a
+  directory's groups are for other apps) is offered once a server admin opens it to someone, you
+  for instance.
 - **Groups of this workspace**, made by its owners under **Settings → Members → Groups of this
   workspace**: **Make group**, then **Add a member…** to it. Renaming one changes nothing about
   who has what; deleting one takes away only what it gave.

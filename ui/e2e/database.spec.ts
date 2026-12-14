@@ -276,3 +276,36 @@ test("a task board goes inline in a page from the slash menu", async ({ page }) 
   const kinds = await page.evaluate(() => [...document.querySelectorAll(".editor > [data-kind]")].map((e) => JSON.parse(e.getAttribute("data-kind")!).type));
   expect(kinds).toContain("database");
 });
+
+test("on a phone-width screen, a board at rest shows its first column whole, unfaded at the left", async ({ page }) => {
+  await newBoard(page);
+  await addCard(page, "Not started", "Sow the seeds");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  const menu = page.locator(".topbar-menu");
+  if ((await menu.getAttribute("aria-expanded")) === "true") await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  // Drawn afresh at a phone's width, as a phone opens it: a board drawn wider keeps the fade's
+  // lengths it started with when the window shrinks under it.
+  await page.getByRole("tab", { name: "All tasks" }).click();
+  await page.getByRole("tab", { name: "Board" }).click();
+  const board = page.locator(".board");
+  const state = () =>
+    board.evaluate((b) => {
+      const cols = [...b.querySelectorAll(".board-col")].map((c) => Math.round(c.getBoundingClientRect().left));
+      return { scrollLeft: Math.round(b.scrollLeft), fade: getComputedStyle(b).getPropertyValue("--table-fade-start").trim(), cols };
+    });
+  const title = Math.round((await page.getByLabel("Page title").boundingBox())!.x);
+  // At rest: not scrolled, so no fade at the left, and the first column on the title's edge.
+  await expect.poll(state).toMatchObject({ scrollLeft: 0, fade: "0px" });
+  expect((await state()).cols[0]).toBe(title);
+  // Swiped to the next column, it snaps to the same edge, and the one before it fades.
+  await board.evaluate((b) => b.scrollBy({ left: 200 }));
+  await expect.poll(async () => (await state()).cols[1]).toBe(title);
+  // The fade covers the page's padding, where the one before it shows, and none of this column.
+  if (await page.evaluate(() => CSS.supports("animation-timeline: scroll()"))) await expect.poll(async () => (await state()).fade).toBe(`${title}px`);
+  // The last column snaps there too, rather than stopping at the right with a wide strip of the
+  // one before it at the left.
+  await board.evaluate((b) => b.scrollTo({ left: b.scrollWidth }));
+  await expect.poll(async () => (await state()).cols.at(-1)).toBe(title);
+});

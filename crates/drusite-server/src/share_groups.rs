@@ -479,7 +479,8 @@ struct GroupView {
 }
 
 /// The groups the asker can share this workspace's pages with: its local groups, and the
-/// directory groups mapped in it, shared with in it already, or that the asker is in.
+/// directory groups mapped in it, shared with in it already, or that the asker is in and are in
+/// use on the server (a directory gives everyone their groups for every app).
 async fn list_groups(
     State(state): State<AppState>,
     auth: Authenticated,
@@ -509,15 +510,26 @@ async fn list_groups(
     .bind(ws)
     .fetch_all(&mut *tx)
     .await?;
-    // Directory groups not shared with yet: those mapped here, and the asker's own.
+    // Directory groups not shared with yet: those mapped here, and the asker's own that are in
+    // use (mapped, opened, shared with, or named in the config).
     let (providers, groups) = crate::groups::groups_of(&state, &mut tx, *auth.user.as_uuid())
         .await
         .map_err(internal)?;
+    let (named_providers, named_groups) = crate::groups::configured_groups(&state);
     let more: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT x.provider, x.g, coalesce(sg.display_name, x.g) FROM (
              SELECT provider, group_name AS g FROM group_mappings
              WHERE workspace_id = $1 AND NOT removing
-             UNION SELECT * FROM unnest($2::text[], $3::text[])
+             UNION SELECT o.p, o.g FROM unnest($2::text[], $3::text[]) AS o(p, g)
+             LEFT JOIN scim_groups og ON og.provider = o.p AND og.id::text = o.g
+             WHERE EXISTS (SELECT 1 FROM group_mappings m
+                           WHERE m.provider = o.p AND m.group_name = o.g AND NOT m.removing)
+                OR EXISTS (SELECT 1 FROM idp_group_grants r
+                           WHERE r.provider = o.p AND r.group_name = o.g)
+                OR EXISTS (SELECT 1 FROM share_groups s
+                           WHERE s.kind = 'directory' AND s.provider = o.p AND s.group_name = o.g)
+                OR (o.p, coalesce(og.display_name, o.g))
+                   IN (SELECT * FROM unnest($4::text[], $5::text[]))
          ) x
          LEFT JOIN scim_groups sg ON sg.provider = x.provider AND sg.id::text = x.g
          WHERE NOT EXISTS (SELECT 1 FROM share_groups s
@@ -528,6 +540,8 @@ async fn list_groups(
     .bind(ws)
     .bind(&providers)
     .bind(&groups)
+    .bind(&named_providers)
+    .bind(&named_groups)
     .fetch_all(&mut *tx)
     .await?;
     let mut out: Vec<GroupView> = rows
