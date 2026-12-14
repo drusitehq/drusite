@@ -411,13 +411,13 @@ test("the view's menu: its name, its properties, its group, a copy, and its plac
   await expect(page.getByRole("tab", { name: "Everything" })).toHaveAttribute("aria-selected", "true");
 });
 
-test("a database is drawn in the interface's font, whatever the page's", async ({ page }) => {
+test("a database's chrome is in the interface's font; its title and cells in the page's", async ({ page }) => {
   await projects(page);
   await page.evaluate(() => document.documentElement.style.setProperty("--font-page", "Georgia, serif"));
   const fonts = await page.evaluate(() =>
     [".db-tab", ".db-new", ".th-btn", ".db-table td .row-title", ".page-title"].map((s) => getComputedStyle(document.querySelector(s)!).fontFamily.includes("Georgia")),
   );
-  expect(fonts).toEqual([false, false, false, false, true]);
+  expect(fonts).toEqual([false, false, false, true, true]);
 });
 
 test("on a touch phone the filter is a sheet, and a rule a card of fields a thumb can hit", async ({ browser, browserName }) => {

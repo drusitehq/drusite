@@ -656,9 +656,25 @@
 
 /* ---- The database's chrome and its layouts ---- */
 
-/* A database is drawn in the interface's font, as its popovers are, whatever font the page's
-   text has: its tabs, headers, cells and cards are controls, not prose. */
-.database {
+/* A database's chrome is drawn in the interface's font, as its popovers are, whatever font the
+   page's text has: its tabs, tools, rules, column headers and New buttons are controls. Its title,
+   cells and cards are the page's content and keep the page's font, as in Notion. */
+.db-bar,
+.db-rules,
+.db-table thead,
+.db-foot,
+.db-new-row,
+.db-none,
+.db-loading,
+.board-count,
+.board-col-add,
+.board-new,
+.cal-head,
+.cal-weekdays,
+.cal-add,
+.cal-more,
+.cal-fewer,
+.gallery-new {
   font-family: var(--font);
 }
 

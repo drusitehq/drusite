@@ -4,7 +4,7 @@
 // a small dark hint, with its shortcut when it has one. Cells' Copy says "Copy to clipboard",
 // then "Copied".
 
-import { type Page, expect, test } from "@playwright/test";
+import { type Locator, type Page, expect, test } from "@playwright/test";
 
 import { openApp, openSettings, createFromSidebar } from "./helpers";
 
@@ -40,7 +40,30 @@ async function iconButtons(page: Page): Promise<string[]> {
   });
 }
 
-/** Rests the pointer on each icon button, and says which showed no hint. */
+/**
+ * What's wrong with the hint showing for `button`, if anything: words outside its box, a line
+ * more than its label has (too long a label, wrapped), off the screen, or not beside its button
+ * (centred over it, unless held in from the window's edge).
+ */
+async function misfit(page: Page, button: Locator): Promise<string | null> {
+  const box = await button.boundingBox();
+  return hintBox(page).evaluate((tip, b) => {
+    const r = tip.getBoundingClientRect();
+    const label = tip.firstChild?.textContent ?? "";
+    const line = parseFloat(getComputedStyle(tip).lineHeight);
+    const pad = parseFloat(getComputedStyle(tip).paddingTop) + parseFloat(getComputedStyle(tip).paddingBottom);
+    if (tip.scrollWidth > tip.clientWidth + 1 || tip.scrollHeight > tip.clientHeight + 1) return "words outside its box";
+    if (Math.round((r.height - pad) / line) > label.split("\n").length) return "wraps: too long a label";
+    if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) return "off the screen";
+    if (!b) return null;
+    const beside = Math.abs(r.bottom + 6 - b.y) <= 2 || Math.abs(b.y + b.height + 6 - r.top) <= 2;
+    const held = r.left <= 5 || r.right >= innerWidth - 5;
+    if (!beside || (!held && Math.abs(r.left + r.width / 2 - (b.x + b.width / 2)) > 1)) return "not at its button";
+    return null;
+  }, box);
+}
+
+/** Rests the pointer on each icon button, and says which showed no hint, or one that doesn't fit. */
 async function withoutHints(page: Page): Promise<string[]> {
   const names = await iconButtons(page);
   expect(names.length).toBeGreaterThan(0);
@@ -54,7 +77,10 @@ async function withoutHints(page: Page): Promise<string[]> {
       await expect(hintBox(page)).not.toHaveText("");
     } catch {
       missing.push(names[i]!);
+      continue;
     }
+    const wrong = await misfit(page, b);
+    if (wrong) missing.push(`${names[i]!} (${wrong})`);
   }
   // Off everything, ready for the next screen.
   await page.mouse.move(1, 1);
