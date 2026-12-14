@@ -133,6 +133,7 @@ sign in, or leave `auto_create` off and [invite](accounts.md#invitations) people
 | `groups_claim` | `"groups"` | The claim that lists them: a name or a dot path ([more](groups.md#the-groups-claim)) |
 | `admin_groups` | `[]` | Their members are the server's [admins](groups.md) |
 | `refresh_groups_minutes` | `60` | Read groups again this often (at most 10080; `0`: only at sign-in); needs `offline_access` in `scopes` |
+| `scim` | `false` | Let the provider push accounts and groups to `/scim/v2/<id>` ([more](scim.md)) |
 | `enabled` | `true` | Hide the provider without deleting its settings |
 
 The [configuration reference](../reference/config.md#authoidcid) has them all, with their

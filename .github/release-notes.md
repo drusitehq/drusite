@@ -1,3 +1,49 @@
+## 0.11.0
+
+**Blocks you can grab, move and style as in Notion, with callouts, formulas and columns; and
+roles, members and shared pages that follow your sign-in provider's groups.**
+
+- **A handle and a menu on every block.** Hover a block for **⋮⋮** and **+**: drag ⋮⋮ to move it
+  with what's nested under it, or onto another block's side to put the two in columns; click it
+  for a searchable menu (Turn into, Colour, Move, Duplicate, Copy link to block, and more for
+  to-dos, callouts, formulas, images and columns). Select several blocks with Escape, ⇧↑/⇧↓, ⌘A
+  or a box dragged from the margin, then move, indent, copy or delete them together. On a phone,
+  **⋮⋮** in the bar above the keyboard opens the menu.
+- **Callout kinds:** Note, Tip, Important, Warning and Caution, each coloured and titled
+  (`/note` … `/caution`; GitHub's `> [!NOTE]` in Markdown).
+- **Formulas** typeset with KaTeX: inline (`$x^2$`, ⌘⇧E) and as a block (`$$`), with an editor
+  and a live preview. Published pages show them as MathML.
+- **Columns:** two to five side by side, resizable, stacked when the page is too narrow.
+- **Text and background colours and text direction** for any block, and **links to a block**
+  (⌘⇧L) that open the page at it.
+- **Captions** on code blocks and tables.
+- **Databases:** a row's handle or right-click opens a menu (Open, Duplicate, **Move…** to the top,
+  the end, or before or after a chosen row, Delete). Tick rows with a checkbox, Shift-click or a
+  box, then edit a property on all of them, duplicate, move or delete them at once. A property's
+  options can be put in any order, and a board's columns follow it.
+- **Home** shows Recently edited and Recently viewed in place of Recently visited.
+- **Roles from your sign-in provider's groups** (Authentik, Keycloak, Entra ID or any OIDC
+  provider): a workspace owner maps a group to a role under Members › Groups, and everyone in it
+  has that role, now and as people join or leave. Server admins come from the provider's
+  `admin_groups` and choose which groups each owner may map, under Settings › Groups.
+  ([Roles from groups](https://docs.drusite.dev/self-hosting/groups.html))
+- **SCIM provisioning and back-channel logout.** A provider with `scim = true` pushes accounts and
+  groups to Drusite, so a change there reaches every workspace in seconds; deactivating someone
+  signs them out everywhere. A provider's back-channel logout signs someone out of every device.
+  ([SCIM](https://docs.drusite.dev/self-hosting/scim.html))
+- **In an encrypted workspace, a group's new members wait for an owner's approval** before they
+  join and get the workspace's key; leaving the group still removes them straight away.
+- **Share a page with a group:** a provider's group, or a group the workspace's owners keep
+  under Members. Joining or leaving the group gives or takes the page. Guests never get a page
+  through a group.
+- **Fixed:** sharing a page now checks that it belongs to the workspace the request names.
+
+**Upgrading:** update the server first: it applies new database migrations when it starts
+(`ghcr.io/drusitehq/drusite-server:0.11.0`, or `0.11`, `0` or `latest`), then every device.
+Nothing in the config has to change. To use groups, add `offline_access` to a provider's `scopes`
+and set its `admin_groups` ([Roles from groups](https://docs.drusite.dev/self-hosting/groups.html)).
+Apps before 0.11.0 show a page's columns one under another.
+
 ## 0.10.0
 
 **Drusite is numbered 0.x until it's stable, and this release brings Home, database views that

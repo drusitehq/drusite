@@ -19,6 +19,10 @@ What to look at, in order, and the questions already known. The design is
 4. **Agent tokens that carry their key** (§6.9): `drusite-e2ee`'s `token.rs` (the derivations
    and sealed summaries), and the server's `agent_tokens.rs`, the one place the server opens an
    encrypted workspace, with a token's keys, for one request.
+5. **Groups** (§6.11, §6.12): the server's `groups.rs`, whose waiting list and approvals keep
+   anyone a group would add or raise off an encrypted workspace's access list until an owner
+   approves, and `share_groups.rs`, which gives a page shared with a group only to existing
+   members and rotates the tree's key when someone loses it.
 
 ## Known questions
 
