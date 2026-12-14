@@ -1,3 +1,19 @@
+## 0.11.3
+
+**A database follows your page font again, and the block handle's hint fits in its box.**
+
+- **Fixed: a database ignored the page font.** Since 0.10.0 a database was drawn wholly in the
+  interface's font, so with **Pages** set to Serif (or any font of yours) its title, cells and
+  cards stayed sans-serif. They follow the page's font again; its view tabs, tools, column headers
+  and **New** buttons stay in the interface's font, as its menus are.
+- **Fixed: the hint on a block's + ran out of its box.** Its second line (⌥-click, or Alt-click,
+  to add a block above) was drawn past the hint's edge, cut off. Hints now keep to their box: a
+  label's lines are the hint's lines, and a long one, such as a button naming a person's email,
+  wraps inside it.
+
+**Upgrading:** update the apps. The server is unchanged; its image is
+`ghcr.io/drusitehq/drusite-server:0.11.3` (or `0.11`, `0` or `latest`).
+
 ## 0.11.2
 
 **Cards move visibly again on a board, and group lists show the groups Drusite uses, not every
