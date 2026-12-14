@@ -2281,5 +2281,20 @@
   "one": "{n} wartet",
   "other": "{n} warten"
  },
- "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "Dieser Arbeitsbereich ist Ende-zu-Ende-verschlüsselt: Personen, die eine Gruppe hinzufügt, warten auf die Genehmigung eines Inhabers, bevor sie beitreten. Entfernungen gelten weiterhin sofort und ersetzen die Schlüssel."
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "Dieser Arbeitsbereich ist Ende-zu-Ende-verschlüsselt: Personen, die eine Gruppe hinzufügt, warten auf die Genehmigung eines Inhabers, bevor sie beitreten. Entfernungen gelten weiterhin sofort und ersetzen die Schlüssel.",
+ "A group of this workspace": "Eine Gruppe dieses Arbeitsbereichs",
+ "Add a member to {group}": "Mitglied zu {group} hinzufügen",
+ "Add a member…": "Mitglied hinzufügen …",
+ "Delete the group {group}": "Gruppe {group} löschen",
+ "Groups of this workspace": "Gruppen dieses Arbeitsbereichs",
+ "Its pages are taken away from whoever had them only through it.": "Ihre Seiten werden allen entzogen, die sie nur über diese Gruppe hatten.",
+ "Make group": "Gruppe erstellen",
+ "New group, e.g. Design": "Neue Gruppe, z. B. Design",
+ "Nobody in it is a member of this workspace yet.": "Noch niemand darin ist Mitglied dieses Arbeitsbereichs.",
+ "Rename {group}": "{group} umbenennen",
+ "Share pages with a group as with a person: everyone in it has them, and whoever joins later gets them too.": "Teile Seiten mit einer Gruppe wie mit einer Person: Alle darin haben sie, und wer später beitritt, bekommt sie auch.",
+ "Share with a group": "Mit einer Gruppe teilen",
+ "Share with a group…": "Mit einer Gruppe teilen …",
+ "Take {name} out of {group}": "{name} aus {group} entfernen",
+ "The group's access": "Zugriff der Gruppe"
 }

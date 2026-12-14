@@ -95,6 +95,26 @@ impl Device {
                 // Joining until the workspace is here, as the supervisor works it out each time.
                 let here = core.lock().unwrap().workspace_id();
                 let joining = join.filter(|w| *w != here);
+                // As the supervisor does before each connection: the trees this person can reach
+                // now (once the workspace is here; a guest's or a new one's are listed later).
+                if joining.is_none() {
+                    let url = server
+                        .join(&format!("api/v1/workspaces/{here}/trees"))
+                        .unwrap();
+                    let proof =
+                        drusite_core::auth::proof(&key, "GET", &url, Some(&access), now()).unwrap();
+                    if let Ok(r) = reqwest::Client::new()
+                        .get(url)
+                        .header("authorization", format!("DPoP {access}"))
+                        .header("dpop", proof)
+                        .send()
+                        .await
+                        && r.status().is_success()
+                        && let Ok(trees) = r.json::<Vec<drusite_core::trees::TreeAccess>>().await
+                    {
+                        let _ = core.lock().unwrap().set_trees(&trees);
+                    }
+                }
                 let _ = drusite_core::sync::net::run(
                     Arc::clone(&core),
                     &server,
@@ -4593,4 +4613,158 @@ async fn a_group_adds_nobody_to_an_encrypted_workspace_until_an_owner_approves()
     })
     .await;
     mac.disconnect();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_shared_with_a_group_gets_a_new_key_when_someone_leaves_the_group() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let sam = account(&server.state, "sam@example.com").await;
+    let alex = account(&server.state, "alex@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    let mut laptop = Device::new(&server, alex, "Laptop").await;
+    set_up(&laptop).await;
+
+    mac.handle(Command::CreateWorkspace {
+        name: "Team".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let plan = mac.create_page("Plan");
+    mac.type_text(plan, "launch in may");
+    mac.connect(None);
+    eventually_db("the page on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM documents WHERE id = $1")
+                .bind(plan.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                == 1
+        }
+    })
+    .await;
+    let (_, invited) = mac
+        .api(
+            "POST",
+            &format!("api/v1/workspaces/{ws}/invites"),
+            Some(json!({"emails": ["alex@example.com"], "role": "editor"})),
+        )
+        .await;
+    let link = invited[0]["link"].as_str().unwrap().to_owned();
+    assert_eq!(
+        join(&server.url, &browser(&server.state, alex).await, &link).await,
+        200
+    );
+    laptop.connect(Some(ws));
+
+    // The plan goes to Sam's Private: only Sam has its tree's key.
+    let (status, moved) = mac
+        .move_page(ws, plan, drusite_core::trees::MoveTarget::Private)
+        .await;
+    assert_eq!(status, 200, "{moved}");
+    let tree = uuid::Uuid::parse_str(moved["tree"].as_str().unwrap()).unwrap();
+    mac.refresh_trees(ws).await;
+    laptop.refresh_trees(ws).await;
+    eventually("the plan not on Alex's laptop", || {
+        !laptop.titles().contains(&"Plan".to_owned())
+    })
+    .await;
+
+    // Sam shares it with a group of the workspace that Alex is in: Sam's Mac gives Alex the key.
+    let (status, group) = mac
+        .api(
+            "POST",
+            &format!("api/v1/workspaces/{ws}/share-groups"),
+            Some(json!({"name": "Launch"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{group}");
+    let group = group["id"].as_str().unwrap().to_owned();
+    let (status, _) = mac
+        .api(
+            "PUT",
+            &format!("api/v1/workspaces/{ws}/share-groups/{group}/members/{alex}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, 200);
+    let (status, shared) = mac
+        .api(
+            "PUT",
+            &format!("api/v1/workspaces/{ws}/pages/{plan}/access/groups"),
+            Some(json!({"id": group, "role": "editor"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{shared}");
+    eventually_db("the tree's key for Alex", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM e2ee_container_keys WHERE container = $1 AND user_id = $2",
+            )
+            .bind(tree)
+            .bind(alex.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+                > 0
+        }
+    })
+    .await;
+    laptop.refresh_trees(ws).await;
+    eventually("the plan on Alex's laptop, through the group", || {
+        laptop.text(plan).is_some_and(|t| t.contains("may"))
+    })
+    .await;
+    let epoch: i32 =
+        sqlx::query_scalar("SELECT max(epoch) FROM e2ee_container_keys WHERE container = $1")
+            .bind(tree)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    // Alex leaves the group: the tree's key is replaced, for Sam only, and Alex loses the page.
+    let (status, _) = mac
+        .api(
+            "DELETE",
+            &format!("api/v1/workspaces/{ws}/share-groups/{group}/members/{alex}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, 200);
+    eventually_db("a new epoch of the tree, without Alex", || {
+        let pool = pool.clone();
+        async move {
+            let who: Vec<uuid::Uuid> = sqlx::query_scalar(
+                "SELECT user_id FROM e2ee_container_keys WHERE container = $1 AND epoch = $2",
+            )
+            .bind(tree)
+            .bind(epoch + 1)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            who == vec![*sam.as_uuid()]
+        }
+    })
+    .await;
+    laptop.refresh_trees(ws).await;
+    eventually("the plan gone from Alex's laptop", || {
+        !laptop.titles().contains(&"Plan".to_owned())
+    })
+    .await;
+    // Sam keeps writing, under the new key, and nothing is quarantined.
+    mac.type_text(plan, " or june");
+    eventually("the edit on Sam's Mac", || {
+        mac.text(plan).is_some_and(|t| t.contains("june"))
+    })
+    .await;
+    assert_eq!(mac.quarantined(), 0);
+    mac.disconnect();
+    laptop.disconnect();
 }

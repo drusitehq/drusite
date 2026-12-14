@@ -302,6 +302,9 @@
     {#await import("./Groups.svelte") then { default: Groups }}
       <Groups {client} onchange={load} />
     {/await}
+    {#await import("./LocalGroups.svelte") then { default: LocalGroups }}
+      <LocalGroups {client} members={view.members} />
+    {/await}
   {/if}
 
   {#if view.invites.length > 0}

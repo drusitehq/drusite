@@ -263,7 +263,7 @@
     {/if}
 
     {#if events === null}
-      <button class="btn small ghost" onclick={showEvents}>{t("Recent changes from groups")}</button>
+      <button class="btn small ghost groups-events" onclick={showEvents}>{t("Recent changes from groups")}</button>
     {:else if events.length === 0}
       <p class="set-desc">{t("Groups haven't changed anyone's role here yet.")}</p>
     {:else}
@@ -277,6 +277,11 @@
 {/if}
 
 <style>
+  /* A link-like button: its text lines up with the panel's, its padding outside the column. */
+  .groups-events {
+    align-self: flex-start;
+    margin-inline-start: calc(-1 * var(--space-2));
+  }
   .group-waiting {
     display: flex;
     flex-direction: column;

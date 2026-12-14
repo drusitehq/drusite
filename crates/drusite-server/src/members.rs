@@ -841,12 +841,38 @@ pub(crate) async fn remove_in(
     .execute(&mut *conn)
     .await
     .map_err(internal)?;
+    // Their trees locked first (after the workspace's, which callers hold), so a group share
+    // settling them meanwhile can't put a row back after this.
+    let trees: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT tree_id FROM page_access WHERE workspace_id = $1 AND user_id = $2
+         UNION SELECT a.tree_id FROM page_group_access a
+         JOIN share_group_members m ON m.group_id = a.group_id
+         WHERE a.workspace_id = $1 AND m.user_id = $2",
+    )
+    .bind(ws)
+    .bind(user)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(internal)?;
+    crate::share_groups::lock_trees(conn, &trees)
+        .await
+        .map_err(internal)?;
     sqlx::query("DELETE FROM page_access WHERE workspace_id = $1 AND user_id = $2")
         .bind(ws)
         .bind(user)
         .execute(&mut *conn)
         .await
         .map_err(internal)?;
+    // Out of the workspace's own groups too (DRU-16).
+    sqlx::query(
+        "DELETE FROM share_group_members m USING share_groups g
+         WHERE g.id = m.group_id AND g.workspace_id = $1 AND g.kind = 'local' AND m.user_id = $2",
+    )
+    .bind(ws)
+    .bind(user)
+    .execute(&mut *conn)
+    .await
+    .map_err(internal)?;
     sqlx::query("DELETE FROM page_viewers WHERE workspace_id = $1 AND user_id = $2")
         .bind(ws)
         .bind(user)
@@ -1256,6 +1282,10 @@ async fn add_member(
     .await
     .map_err(internal)?;
     crate::groups::settle(conn, ws, user, "").await?;
+    // Pages shared with a group they're in (DRU-16).
+    crate::share_groups::settle_people(conn, Some(&[ws]), &[user])
+        .await
+        .map_err(internal)?;
     sqlx::query("DELETE FROM workspace_guests WHERE workspace_id = $1 AND user_id = $2")
         .bind(ws)
         .bind(user)

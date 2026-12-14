@@ -94,10 +94,11 @@ const BUDGET = {
   /** What runs once signed in: notifications, meeting reminders and Settings → Notifications
    *  (lib/notify/), loaded once signed in. */
   notify: 10_000,
-  /** Roles from groups (lib/workspaces/Groups, ServerGroups, ScimTokens): a workspace's Groups
+  /** Roles from groups (lib/workspaces/Groups, ServerGroups, ScimTokens, LocalGroups): a workspace's Groups
    *  panel, and Settings → Server → Groups with SCIM's tokens; loaded only when one opens.
-   *  About 5 kB, with room for about 2 kB more. */
-  groups: 7_000,
+   *  With the groups made in a workspace (LocalGroups) about 7 kB, with room for about 2 kB
+   *  more. */
+  groups: 9_000,
   /** Settings → Appearance → Fonts (lib/Fonts.svelte), loaded only when Appearance opens. */
   fonts: 4_000,
   /** Code blocks' highlighting (editor/highlight.ts, highlight.js and its languages), loaded
@@ -107,8 +108,9 @@ const BUDGET = {
    *  loaded when a page first shows a formula. */
   math: 68_000,
   /** One language's words (lib/i18n/locales/), fetched before the app draws, and only by someone
-   *  using that language: the largest one counts. */
-  language: 40_000,
+   *  using that language: the largest one counts. Raised from 40 000 for roles from groups,
+   *  SCIM and sharing with groups (about 90 strings; Malayalam's are the longest, ~1.6 kB more). */
+  language: 42_000,
 };
 
 /** The chunks that are the canvas's, by the module each is named after. */
@@ -128,7 +130,7 @@ const SECURITY = /^(security|Security|ApprovalDialog|ApprovalRequests|Asking|req
 const AGENTS = /^AgentTokens-[\w-]+\.js$/;
 
 /** Roles from groups: the owners' panel and the admins' page, each loaded when it opens. */
-const GROUPS = /^(groups|Groups|ServerGroups|ScimTokens)-[\w-]+\.js$/;
+const GROUPS = /^(groups|Groups|ServerGroups|ScimTokens|LocalGroups)-[\w-]+\.js$/;
 
 /** The pickers' chunk and the stubs that load each from it (Settings → Icons too). */
 const PICKERS = /^(pickers|IconPicker|CoverPicker|emoji|Icons)-[\w-]+\.js$/;

@@ -140,6 +140,9 @@ pub async fn run_observed(
         other => return Err(NetError::Protocol(format!("no welcome: {other:?}"))),
     };
     on_open(&version);
+    if join.is_none() {
+        list_trees(&core, server, access_token, key).await;
+    }
 
     let changed = Arc::new(Notify::new());
     let first = {
@@ -177,6 +180,7 @@ pub async fn run_observed(
     let mut files = super::files::Files::default();
     // Published pages of an encrypted workspace, a minute after an edit (docs/phase11.md §6).
     let copies = super::copies::Copies::default();
+    let mut joining = join;
     let result = async {
         queue_all(first);
         files.start(&core, server, &access(), key, &files_done);
@@ -203,6 +207,16 @@ pub async fn run_observed(
                     let message: ServerMessage = drusite_proto::decode(&frame)
                         .map_err(|e| NetError::Protocol(e.to_string()))?;
                     queue_all(lock(&core)?.sync_receive(message)?);
+                    // Joined: the workspace's restricted trees this person has (a page a group
+                    // shares with them already) weren't listed for it. This connection is open,
+                    // so a later change closes it.
+                    if let Some(ws) = joining
+                        && lock(&core)?.workspace_id() == ws
+                    {
+                        joining = None;
+                        list_trees(&core, server, &access(), key).await;
+                        queue_all(lock(&core)?.sync_subscribe_missing().map_err(SyncError::from)?);
+                    }
                 }
                 () = changed.notified() => {
                     queue_all(lock(&core)?.sync_outgoing().map_err(SyncError::from)?);
@@ -254,4 +268,62 @@ where
     .await
     .map_err(|_| NetError::Connect("the connection stopped taking data".to_owned()))?
     .map_err(|e| NetError::Connect(e.to_string()))
+}
+
+/// Looks again at the restricted trees of the open workspace, now the server is listening for
+/// changes to this person's access: one made after the supervisor listed them (whose notice found
+/// no connection to close) shows here, and any later one closes this connection. Keeps the
+/// supervisor's list when the server can't be asked.
+async fn list_trees(
+    core: &Arc<Mutex<Core>>,
+    server: &Url,
+    access: &str,
+    key: &(impl DeviceKey + ?Sized),
+) {
+    // A workspace not on the server yet has no trees there.
+    let Some(ws) = lock(core)
+        .ok()
+        .filter(|c| c.current_on_server())
+        .map(|c| c.workspace_id())
+    else {
+        return;
+    };
+    let Ok(url) = server.join(&format!("api/v1/workspaces/{ws}/trees")) else {
+        return;
+    };
+    let Ok(dpop) = proof(key, "GET", &url, Some(access), now_secs()) else {
+        return;
+    };
+    let authorization = format!("DPoP {access}");
+    let listed = tokio::task::spawn_blocking(move || {
+        let mut response = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(30)))
+            .http_status_as_error(false)
+            .build()
+            .new_agent()
+            .get(url.as_str())
+            .header("authorization", &authorization)
+            .header("dpop", &dpop)
+            .call()
+            .ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        response
+            .body_mut()
+            .read_json::<Vec<crate::trees::TreeAccess>>()
+            .ok()
+    })
+    .await
+    .ok()
+    .flatten();
+    if let (Some(trees), Ok(mut core)) = (listed, lock(core)) {
+        let _ = core.set_trees(&trees);
+    }
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }

@@ -461,13 +461,7 @@ export class Leader {
         }
       }
       // The restricted trees of the open workspace this person can reach.
-      if (list.some((w) => w.id === this.workspace)) {
-        const trees = await server.api<unknown[]>("GET", `/api/v1/workspaces/${this.workspace}/trees`).catch(() => null);
-        if (trees) {
-          this.core.setTrees(JSON.stringify(trees));
-          this.after();
-        }
-      }
+      if (list.some((w) => w.id === this.workspace)) await this.listTrees();
       join = this.core.workspaceToJoin(JSON.stringify(list.filter((w) => w.role !== "guest")));
     } catch (e) {
       this.setStatus("offline", e instanceof Error ? e.message : String(e));
@@ -504,27 +498,54 @@ export class Leader {
         this.guard(() => send(this.core.syncRetry()));
         this.moveFiles();
       }, PING_EVERY);
+      // Frames wait for the start: after the welcome the trees are listed again first.
+      let started: Promise<void> = Promise.resolve();
+      let joining = join === "own" ? null : join;
+      const fail = (e: unknown) => {
+        failed = e instanceof Error ? e.message : String(e);
+        socket.close();
+      };
       socket.onmessage = (m) => {
         heard = Date.now();
         if (!(m.data instanceof ArrayBuffer)) return;
         const frame = new Uint8Array(m.data);
-        try {
-          if (!welcomed) {
+        if (!welcomed) {
+          try {
             const version = WasmCore.welcome(frame);
             welcomed = true;
             this.status = { ...this.status, serverVersion: version.trim() || null };
+          } catch (e) {
+            fail(e);
+            return;
+          }
+          started = (async () => {
+            // Now the server is listening for changes to this person's access, what they can
+            // reach is looked at again: a change since the list above (whose notice found no
+            // connection to close) shows here, and any later one closes this connection.
+            if (join === "own" && this.core.currentOnServer()) await this.listTrees();
+            if (socket.readyState !== WebSocket.OPEN) return;
             this.setStatus("online");
             send(this.core.syncStart(join === "own" ? undefined : join));
             this.after();
             this.moveFiles();
-            return;
-          }
-          send(this.core.syncReceive(frame));
-          this.after();
-        } catch (e) {
-          failed = e instanceof Error ? e.message : String(e);
-          socket.close();
+          })().catch(fail);
+          return;
         }
+        started = started
+          .then(async () => {
+            if (socket.readyState !== WebSocket.OPEN) return;
+            send(this.core.syncReceive(frame));
+            this.after();
+            // Joined: the workspace's restricted trees this person has (a page a group shares
+            // with them already) weren't listed for it. This connection is open, so a later
+            // change closes it.
+            if (joining && this.core.workspaceId() === joining) {
+              joining = null;
+              await this.listTrees();
+              if (socket.readyState === WebSocket.OPEN) send(this.core.syncOutgoing());
+            }
+          })
+          .catch(fail);
       };
       socket.onclose = (c) => {
         clearInterval(ping);
@@ -547,6 +568,15 @@ export class Leader {
         resolve(welcomed ? "online" : "never");
       };
     });
+  }
+
+  /** Gives the core the restricted trees of the open workspace this person can reach. */
+  private async listTrees(): Promise<void> {
+    const trees = await server.api<unknown[]>("GET", `/api/v1/workspaces/${this.workspace}/trees`).catch(() => null);
+    if (trees) {
+      this.core.setTrees(JSON.stringify(trees));
+      this.after();
+    }
   }
 
   /** Runs `f` on the core, closing the connection if it fails. */

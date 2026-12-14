@@ -2205,5 +2205,20 @@
  "{n} waiting": {
   "other": "{n} 人が待機中"
  },
- "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "このワークスペースはエンドツーエンドで暗号化されています。グループが追加する人は、参加する前にオーナーの承認を待ちます。削除はすぐに反映され、鍵も置き換えられます。"
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "このワークスペースはエンドツーエンドで暗号化されています。グループが追加する人は、参加する前にオーナーの承認を待ちます。削除はすぐに反映され、鍵も置き換えられます。",
+ "A group of this workspace": "このワークスペースのグループ",
+ "Add a member to {group}": "{group} にメンバーを追加",
+ "Add a member…": "メンバーを追加…",
+ "Delete the group {group}": "グループ {group} を削除",
+ "Groups of this workspace": "このワークスペースのグループ",
+ "Its pages are taken away from whoever had them only through it.": "このグループ経由でのみ持っていた人からは、そのページが外れます。",
+ "Make group": "グループを作成",
+ "New group, e.g. Design": "新しいグループ（例: デザイン）",
+ "Nobody in it is a member of this workspace yet.": "このグループには、まだこのワークスペースのメンバーがいません。",
+ "Rename {group}": "{group} の名前を変更",
+ "Share pages with a group as with a person: everyone in it has them, and whoever joins later gets them too.": "人と同じようにグループとページを共有できます。グループの全員が持ち、あとから参加した人も持ちます。",
+ "Share with a group": "グループと共有",
+ "Share with a group…": "グループと共有…",
+ "Take {name} out of {group}": "{name} を {group} から外す",
+ "The group's access": "グループのアクセス権"
 }

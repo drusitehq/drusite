@@ -75,6 +75,10 @@ gets to them first. Someone whose change fails (a replica stops part-way, say) i
 minute later, so a restart loses nothing. A mapping taken off a workspace that is being deleted
 waits until the workspace is restored (and then goes) or is gone for good.
 
+Groups also work as **sharing targets**: a page can be shared with a group at the provider, and
+whoever joins or leaves it gains or loses the page
+([Sharing a page with a group](../using/workspaces.md#sharing-a-page-with-a-group)).
+
 A provider can also **push** changes the moment they happen, with SCIM: accounts and groups
 arrive before anyone signs in, and taking someone out of a group applies within seconds. See
 [Provisioning with SCIM](scim.md).

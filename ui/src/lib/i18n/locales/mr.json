@@ -2281,5 +2281,20 @@
   "one": "{n} प्रतीक्षेत",
   "other": "{n} प्रतीक्षेत"
  },
- "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "हे वर्कस्पेस एंड-टू-एंड एन्क्रिप्टेड आहे: ग्रुप ज्यांना जोडतो ते सामील होण्यापूर्वी एखाद्या ओनरच्या मंजुरीची वाट पाहतात. काढून टाकणे अजूनही लगेच होते, आणि की बदलतात."
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "हे वर्कस्पेस एंड-टू-एंड एन्क्रिप्टेड आहे: ग्रुप ज्यांना जोडतो ते सामील होण्यापूर्वी एखाद्या ओनरच्या मंजुरीची वाट पाहतात. काढून टाकणे अजूनही लगेच होते, आणि की बदलतात.",
+ "A group of this workspace": "या वर्कस्पेसचा ग्रुप",
+ "Add a member to {group}": "{group} मध्ये सदस्य जोडा",
+ "Add a member…": "सदस्य जोडा…",
+ "Delete the group {group}": "ग्रुप {group} हटवा",
+ "Groups of this workspace": "या वर्कस्पेसचे ग्रुप",
+ "Its pages are taken away from whoever had them only through it.": "ज्यांच्याकडे ही पेज फक्त या ग्रुपमुळे होती त्यांच्याकडून ती काढली जातात.",
+ "Make group": "ग्रुप बनवा",
+ "New group, e.g. Design": "नवीन ग्रुप, उदा. डिझाइन",
+ "Nobody in it is a member of this workspace yet.": "यात अजून कोणीही या वर्कस्पेसचा सदस्य नाही.",
+ "Rename {group}": "{group} चे नाव बदला",
+ "Share pages with a group as with a person: everyone in it has them, and whoever joins later gets them too.": "एखाद्या व्यक्तीप्रमाणेच ग्रुपसोबत पेज शेअर करा: त्यातील प्रत्येकाकडे ती असतील, आणि नंतर सामील होणाऱ्यांकडेही.",
+ "Share with a group": "ग्रुपसोबत शेअर करा",
+ "Share with a group…": "ग्रुपसोबत शेअर करा…",
+ "Take {name} out of {group}": "{name} ला {group} मधून काढा",
+ "The group's access": "ग्रुपचा ऍक्सेस"
 }

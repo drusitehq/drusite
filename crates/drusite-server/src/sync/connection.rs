@@ -186,13 +186,15 @@ impl Connection {
     }
 
     async fn run(&mut self) -> anyhow::Result<()> {
+        // Listening before the welcome: a device looks at what it can reach once welcomed, so a
+        // change after that always closes this connection.
+        let mut announcements = self.state.hub().subscribe();
         self.send(&ServerMessage::new(Body::Welcome(Welcome {
             protocol_version: if self.protocol2 { 2 } else { 1 },
             server_version: env!("CARGO_PKG_VERSION").to_owned(),
             max_frame_bytes: u32::try_from(MAX_FRAME_BYTES).unwrap_or(u32::MAX),
         })))
         .await?;
-        let mut announcements = self.state.hub().subscribe();
         let mut recheck = tokio::time::interval(RECHECK);
         recheck.tick().await;
         let mut heard = tokio::time::Instant::now();

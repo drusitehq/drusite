@@ -2281,5 +2281,20 @@
   "one": "{n} பேர் காத்திருக்கிறார்கள்",
   "other": "{n} பேர் காத்திருக்கிறார்கள்"
  },
- "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "இந்தப் பணியிடம் முழுமையாக மறையாக்கப்பட்டது: ஒரு குழு சேர்ப்பவர்கள் சேரும் முன் உரிமையாளரின் அனுமதிக்காகக் காத்திருப்பார்கள். நீக்கம் இப்போதும் உடனே நடக்கும், விசைகளும் மாற்றப்படும்."
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "இந்தப் பணியிடம் முழுமையாக மறையாக்கப்பட்டது: ஒரு குழு சேர்ப்பவர்கள் சேரும் முன் உரிமையாளரின் அனுமதிக்காகக் காத்திருப்பார்கள். நீக்கம் இப்போதும் உடனே நடக்கும், விசைகளும் மாற்றப்படும்.",
+ "A group of this workspace": "இந்தப் பணியிடத்தின் குழு",
+ "Add a member to {group}": "{group} இல் உறுப்பினரைச் சேர்",
+ "Add a member…": "உறுப்பினரைச் சேர்…",
+ "Delete the group {group}": "{group} குழுவை நீக்கு",
+ "Groups of this workspace": "இந்தப் பணியிடத்தின் குழுக்கள்",
+ "Its pages are taken away from whoever had them only through it.": "இதன் வழியாக மட்டுமே பக்கங்களைப் பெற்றிருந்தவர்களிடமிருந்து அவை எடுக்கப்படும்.",
+ "Make group": "குழுவை உருவாக்கு",
+ "New group, e.g. Design": "புதிய குழு, எ.கா. வடிவமைப்பு",
+ "Nobody in it is a member of this workspace yet.": "இதில் இன்னும் யாரும் இந்தப் பணியிடத்தின் உறுப்பினர் இல்லை.",
+ "Rename {group}": "{group} பெயரை மாற்று",
+ "Share pages with a group as with a person: everyone in it has them, and whoever joins later gets them too.": "ஒருவருடன் பகிர்வது போலவே குழுவுடன் பக்கங்களைப் பகிருங்கள்: அதில் உள்ள அனைவருக்கும் கிடைக்கும், பின்னர் சேர்பவர்களுக்கும்.",
+ "Share with a group": "குழுவுடன் பகிர்",
+ "Share with a group…": "குழுவுடன் பகிர்…",
+ "Take {name} out of {group}": "{name} ஐ {group} இலிருந்து நீக்கு",
+ "The group's access": "குழுவின் அணுகல்"
 }

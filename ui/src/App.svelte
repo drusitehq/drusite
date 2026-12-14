@@ -46,6 +46,7 @@
   import { windowShrunk } from "./lib/ui/keyboard";
   import Menu, { type MenuItem } from "./lib/ui/Menu.svelte";
   import RightPanel from "./lib/ui/RightPanel.svelte";
+  import { isMoving, moving } from "./lib/workspaces/moving";
 
   let { client }: { client: CoreClient } = $props();
 
@@ -187,6 +188,7 @@
    * it, or in an end-to-end encrypted workspace this device does (docs/phase11.md §5.3).
    */
   async function moveSection(id: PageId, to: "private" | "workspace") {
+    moving(id);
     try {
       if (workspaces.find((w) => w.current)?.encrypted) {
         const flow = await import("./lib/security/flow");
@@ -409,6 +411,11 @@
   let loaded = $state(false);
   /** Pages being made here, each opened by what made it. */
   let making = 0;
+  /** The open page, gone from the list a moment ago: a page moved into a tree of its own (made
+   *  private, or shared with some people) leaves the workspace's pages a moment before its tree
+   *  arrives, so it stays open for a few seconds in case it comes back. */
+  let vanished: { page: (typeof pages)[number]; timer: ReturnType<typeof setTimeout> } | null = null;
+  const VANISHED_FOR = 5000;
 
   function show(e: unknown) {
     error = reportError(e);
@@ -418,6 +425,7 @@
     const stop = client.subscribe((event) => {
       if (event.type === "updateProgress" && updating) updating = { downloaded: event.downloaded, total: event.total };
       if (event.type === "pagesChanged") {
+        const before = pages;
         pages = event.pages;
         // The open page can go away underneath: deleted on another device, or a new device's
         // Welcome page given up for the account's notes.
@@ -433,13 +441,40 @@
             return;
           }
         }
+        if (vanished && pages.some((p) => p.id === vanished?.page.id)) {
+          clearTimeout(vanished.timer);
+          vanished = null;
+        }
+        // While it may come back, it stays as it was: its title, where it's listed.
+        if (vanished && current === vanished.page.id) pages = [...pages, vanished.page];
         // Home stays open while pages come and go; Back from it finds none to return to.
         if (home) {
           if (gone) current = null;
-        } else if (gone || (current === null && loaded && making === 0 && !day)) {
+        } else if (gone && current !== null) {
+          const id = current;
+          const was = isMoving(id) ? before.find((p) => p.id === id) : undefined;
+          if (vanished?.page.id === id) {
+            // Still waiting for it.
+          } else if (was) {
+            if (vanished) clearTimeout(vanished.timer);
+            pages = [...pages, was];
+            vanished = {
+              page: was,
+              timer: setTimeout(() => {
+                vanished = null;
+                pages = pages.filter((p) => p.id !== id || p !== was);
+                if (current !== id || home || pages.some((p) => p.id === id)) return;
+                const first = pages[0];
+                select(first ? first.id : null, "replace");
+              }, VANISHED_FOR),
+            };
+          } else {
+            const first = pages[0];
+            select(first ? first.id : null, "replace");
+          }
+        } else if (current === null && loaded && making === 0 && !day) {
           const first = pages[0];
           if (first) select(first.id, "replace");
-          else if (gone) select(null);
         }
       }
       if (event.type === "accountChanged") {
@@ -531,6 +566,7 @@
     })();
     return () => {
       clearTimeout(later);
+      if (vanished) clearTimeout(vanished.timer);
       clearInterval(every);
       document.removeEventListener("visibilitychange", back);
       setMeetingHost(null);
@@ -1458,6 +1494,8 @@
   <Menu anchor={pageMenu} label={t("Page actions")} onclose={() => (pageMenu = null)} items={pageActions(shown)} />
 {/if}
 {#if sharing && shown}
+  <!-- Opened again for the page it's on when that changes (restricting it redraws the top bar,
+       so the button it opened from may be a new one: it's then placed by that). -->
   {#key shown}
     <ShareSheet
       {client}
@@ -1465,7 +1503,7 @@
       {title}
       invite={signedInHere && !!currentWorkspace?.role}
       workspace={currentWorkspace?.name ?? t("this workspace")}
-      anchor={sharing.anchor}
+      anchor={sharing.anchor && !sharing.anchor.isConnected ? shareButton : sharing.anchor}
       phone={sharing.anchor === null}
       onclose={() => (sharing = null)}
     />

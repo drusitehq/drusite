@@ -97,6 +97,31 @@ with **Can edit** or **Can view**. Add someone by email: a member gets access at
 outside the workspace becomes a **guest**. A lock after a page's title marks a page that isn't for
 everyone.
 
+### Sharing a page with a group
+
+A page that isn't for everyone (**No access** for everyone in the workspace) can also be shared
+with a group: **Share with a group…** under the people, with **Can edit** or **Can view**.
+Everyone in the group who is a member of the workspace has the page, and so does whoever joins the
+group later; someone who leaves the group loses it, unless it was also shared with them by name.
+The group's row says how many people it gives the page to (click it to see who), and each of them
+shows "through *group*" with the role the group gives (change it on the group's row). To take the
+page from one of them, take them out of the group, or the group off the page; someone also shared
+with by name keeps what the group gives when you remove their name.
+
+Two kinds of group:
+
+- **Groups at your sign-in provider**: the ones mapped in the workspace
+  ([Roles from groups](#roles-from-groups)) and the ones you're in. Your provider decides who's
+  in them.
+- **Groups of this workspace**, made by its owners under **Settings → Members → Groups of this
+  workspace**: **Make group**, then **Add a member…** to it. Renaming one changes nothing about
+  who has what; deleting one takes away only what it gave.
+
+A group share reaches the workspace's members only: someone in the group who isn't a member
+doesn't get the page (invite them, or map the group to the workspace). In an encrypted workspace
+the keys are still given person by person, and someone who leaves the group makes the page's key
+change, as when someone is taken off a page.
+
 ## Guests
 
 Guests are people outside the workspace who were given some of its pages. They see only those,

@@ -321,7 +321,7 @@ pub(crate) async fn settle(
 
 /// The (provider, group) pairs that count for `user`: those of providers that are configured,
 /// on, and read groups.
-async fn groups_of(
+pub(crate) async fn groups_of(
     state: &AppState,
     conn: &mut PgConnection,
     user: Uuid,
@@ -471,7 +471,15 @@ async fn apply_user_once(state: &AppState, user: Uuid) -> Result<(), AuthError> 
         }
     }
     if touched.is_empty() {
+        // Their groups may still decide which pages they have (DRU-16); no workspace lock
+        // follows, so the trees' locks come in order.
+        let shared =
+            crate::share_groups::sync_person(&mut tx, user, &providers, &groups, &[]).await?;
         tx.commit().await.map_err(internal)?;
+        if !shared.is_empty() {
+            crate::members::notify_member(state, UserId::from_uuid(user)).await;
+            crate::share_groups::nudge(state, &shared).await;
+        }
         return Ok(());
     }
     let ids: Vec<Uuid> = touched.keys().copied().collect();
@@ -636,7 +644,12 @@ async fn apply_user_once(state: &AppState, user: Uuid) -> Result<(), AuthError> 
             rotate.push(*ws);
         }
     }
+    // The pages their groups share with them (DRU-16), now that the workspaces they're in are
+    // settled: after the workspaces' locks, the trees'.
+    let shared = crate::share_groups::sync_person(&mut tx, user, &providers, &groups, &ids).await?;
+    changed |= !shared.is_empty();
     tx.commit().await.map_err(internal)?;
+    crate::share_groups::nudge(state, &shared).await;
     if changed {
         crate::members::notify_member(state, UserId::from_uuid(user)).await;
         tracing::info!(%user, workspaces = touched.len(), "roles from groups applied");
@@ -1452,6 +1465,8 @@ async fn approve_once(
         .await?;
         settle(&mut tx, ws, *person, &top.3).await?;
     }
+    // The pages their groups share in it (DRU-16), all their trees locked at once.
+    crate::share_groups::settle_people(&mut tx, Some(&[ws]), &people).await?;
     tx.commit().await.map_err(internal)?;
     Ok(people)
 }
@@ -2048,6 +2063,20 @@ pub(crate) async fn rekey_in(
            AND NOT EXISTS (SELECT 1 FROM group_mappings o
                            WHERE o.workspace_id = m.workspace_id AND o.provider = $1
                              AND o.group_name = $3)",
+    )
+    .bind(provider)
+    .bind(name)
+    .bind(key)
+    .execute(&mut *conn)
+    .await?;
+    // Groups pages are shared with (DRU-16), unless this workspace shares with the pushed one
+    // already; their members follow as each person's groups are applied.
+    sqlx::query(
+        "UPDATE share_groups s SET group_name = $3
+         WHERE s.kind = 'directory' AND s.provider = $1 AND s.group_name = $2
+           AND NOT EXISTS (SELECT 1 FROM share_groups o
+                           WHERE o.workspace_id = s.workspace_id AND o.kind = 'directory'
+                             AND o.provider = $1 AND o.group_name = $3)",
     )
     .bind(provider)
     .bind(name)

@@ -483,6 +483,16 @@ raising them. Two limits:
   still claim someone is a member (§2, §6.4). Comparing safety codes shows whose key a wrap goes
   to.
 
+### 6.12 Pages shared with a group
+
+A restricted page's tree can be shared with a group (directory or made in the workspace). The
+server expands it to the group's people who are members of the workspace and puts each on the
+tree's access list, so the tree's key is still wrapped person by person (§6.3) by a device that may
+share it. A group share reaches only people who are already members, who were let in by an owner
+(§6.11 for groups), so a group can't bring in anyone new. Someone who leaves the group (or whom
+the group was the only way to the page) loses the tree, and its key is due to rotate: once for the
+tree, however many leave at once.
+
 ## 7. What the browser can and can't promise
 
 The browser is a device like any other, with keys in its OPFS store that are wiped on sign-out.

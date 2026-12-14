@@ -280,8 +280,8 @@ pub(crate) async fn move_sealed(
         .await
         .map_err(doc)?;
         sqlx::query(
-            "INSERT INTO page_access (tree_id, workspace_id, user_id, role, added_by)
-             VALUES ($1, $2, $3, 'editor', $3)",
+            "INSERT INTO page_access (tree_id, workspace_id, user_id, role, direct_role, added_by)
+             VALUES ($1, $2, $3, 'editor', 'editor', $3)",
         )
         .bind(t)
         .bind(ws)

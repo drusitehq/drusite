@@ -2281,5 +2281,20 @@
   "one": "{n} ଅପେକ୍ଷାରେ",
   "other": "{n} ଅପେକ୍ଷାରେ"
  },
- "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "ଏହି ୱାର୍କସ୍ପେସ ଏଣ୍ଡ-ଟୁ-ଏଣ୍ଡ ଏନକ୍ରିପ୍ଟେଡ: ଗ୍ରୁପ ଯାହାଙ୍କୁ ଯୋଡ଼େ ସେମାନେ ଯୋଗ ଦେବା ପୂର୍ବରୁ ଜଣେ ମାଲିକଙ୍କ ଅନୁମୋଦନ ଅପେକ୍ଷା କରନ୍ତି। ହଟାଇବା ଏବେ ବି ତୁରନ୍ତ ହୁଏ, ଏବଂ କି ବଦଳିଯାଏ।"
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "ଏହି ୱାର୍କସ୍ପେସ ଏଣ୍ଡ-ଟୁ-ଏଣ୍ଡ ଏନକ୍ରିପ୍ଟେଡ: ଗ୍ରୁପ ଯାହାଙ୍କୁ ଯୋଡ଼େ ସେମାନେ ଯୋଗ ଦେବା ପୂର୍ବରୁ ଜଣେ ମାଲିକଙ୍କ ଅନୁମୋଦନ ଅପେକ୍ଷା କରନ୍ତି। ହଟାଇବା ଏବେ ବି ତୁରନ୍ତ ହୁଏ, ଏବଂ କି ବଦଳିଯାଏ।",
+ "A group of this workspace": "ଏହି ୱାର୍କସ୍ପେସର ଗ୍ରୁପ",
+ "Add a member to {group}": "{group}ରେ ସଦସ୍ୟ ଯୋଡ଼ନ୍ତୁ",
+ "Add a member…": "ସଦସ୍ୟ ଯୋଡ଼ନ୍ତୁ…",
+ "Delete the group {group}": "{group} ଗ୍ରୁପ ଡିଲିଟ କରନ୍ତୁ",
+ "Groups of this workspace": "ଏହି ୱାର୍କସ୍ପେସର ଗ୍ରୁପ",
+ "Its pages are taken away from whoever had them only through it.": "କେବଳ ଏହା ମାଧ୍ୟମରେ ପେଜ ପାଇଥିବା ଲୋକଙ୍କଠାରୁ ସେଗୁଡ଼ିକ ହଟିଯାଏ।",
+ "Make group": "ଗ୍ରୁପ ତିଆରି କରନ୍ତୁ",
+ "New group, e.g. Design": "ନୂଆ ଗ୍ରୁପ, ଯେପରି ଡିଜାଇନ",
+ "Nobody in it is a member of this workspace yet.": "ଏଥିରେ ଏପର୍ଯ୍ୟନ୍ତ କେହି ଏହି ୱାର୍କସ୍ପେସର ସଦସ୍ୟ ନୁହନ୍ତି।",
+ "Rename {group}": "{group}ର ନାମ ବଦଳାନ୍ତୁ",
+ "Share pages with a group as with a person: everyone in it has them, and whoever joins later gets them too.": "ଜଣେ ବ୍ୟକ୍ତିଙ୍କ ପରି ଗ୍ରୁପ ସହ ପେଜ ସେୟାର କରନ୍ତୁ: ଏଥିରେ ଥିବା ସମସ୍ତେ ପାଇବେ, ପରେ ଯୋଗ ଦେଉଥିବା ଲୋକେ ବି।",
+ "Share with a group": "ଗ୍ରୁପ ସହ ସେୟାର କରନ୍ତୁ",
+ "Share with a group…": "ଗ୍ରୁପ ସହ ସେୟାର କରନ୍ତୁ…",
+ "Take {name} out of {group}": "{name}ଙ୍କୁ {group}ରୁ ବାହାର କରନ୍ତୁ",
+ "The group's access": "ଗ୍ରୁପର ଆକ୍ସେସ"
 }

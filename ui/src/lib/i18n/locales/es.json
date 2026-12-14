@@ -2357,5 +2357,20 @@
   "many": "{n} esperando",
   "other": "{n} esperando"
  },
- "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "Este espacio de trabajo está cifrado de extremo a extremo: las personas que añade un grupo esperan la aprobación de un propietario antes de unirse. Las salidas siguen siendo inmediatas y reemplazan las claves."
+ "This workspace is end-to-end encrypted: people a group adds wait for an owner's approval before they join. Removals still happen at once, and replace the keys.": "Este espacio de trabajo está cifrado de extremo a extremo: las personas que añade un grupo esperan la aprobación de un propietario antes de unirse. Las salidas siguen siendo inmediatas y reemplazan las claves.",
+ "A group of this workspace": "Un grupo de este espacio de trabajo",
+ "Add a member to {group}": "Añadir un miembro a {group}",
+ "Add a member…": "Añadir un miembro…",
+ "Delete the group {group}": "Eliminar el grupo {group}",
+ "Groups of this workspace": "Grupos de este espacio de trabajo",
+ "Its pages are taken away from whoever had them only through it.": "Sus páginas se quitan a quienes las tenían solo a través de él.",
+ "Make group": "Crear grupo",
+ "New group, e.g. Design": "Grupo nuevo, p. ej. Diseño",
+ "Nobody in it is a member of this workspace yet.": "Nadie en él es miembro de este espacio de trabajo todavía.",
+ "Rename {group}": "Renombrar {group}",
+ "Share pages with a group as with a person: everyone in it has them, and whoever joins later gets them too.": "Comparte páginas con un grupo como con una persona: todos en él las tienen, y quien se una después también.",
+ "Share with a group": "Compartir con un grupo",
+ "Share with a group…": "Compartir con un grupo…",
+ "Take {name} out of {group}": "Quitar a {name} de {group}",
+ "The group's access": "Acceso del grupo"
 }
