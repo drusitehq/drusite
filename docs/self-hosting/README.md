@@ -12,6 +12,7 @@ already have.
    one before you put real notes on the server.
 4. **Put it on HTTPS** behind [a reverse proxy](reverse-proxy.md).
 5. **Decide who gets in.** [Sign-in methods](sign-in.md), [single sign-on with OIDC](oidc.md),
+   [roles from groups](groups.md), [provisioning with SCIM](scim.md),
    [accounts and invitations](accounts.md), and [email](email.md) for magic links and invites.
 6. **Turn on what you want**, all optional: [AI providers](ai.md), [search by meaning](search.md),
    [Ask your notes](ask.md), [meeting transcription](meetings.md), [agents](agents.md),
@@ -58,7 +59,7 @@ devices instead, and no key on the server opens them.
 | `ghcr.io/drusitehq/drusite-server` | The server, with the web app built in. amd64 and arm64, distroless, no shell, running as an unprivileged user (65532). |
 | `oci://ghcr.io/drusitehq/charts/drusite` | The Helm chart. |
 
-Each release is tagged with its version (`0.10.0`). A release also moves `0.10`, `0` and `latest`
+Each release is tagged with its version (`0.11.0`). A release also moves `0.11`, `0` and `latest`
 to it; a pre-release gets only its own tag. Pin `0` to get every 0.x release as you restart, or a
 full version to choose when to upgrade. [Releases and update channels](releases.md) says how to
 check the signatures.
