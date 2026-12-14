@@ -1,3 +1,24 @@
+## 0.11.2
+
+**Cards move visibly again on a board, and group lists show the groups Drusite uses, not every
+group your sign-in provider knows.**
+
+- **Fixed: a board's card being dragged was invisible.** Since 0.11.0 the card that follows the
+  pointer was drawn below the window, so a card seemed to vanish and reappear in its new column;
+  dragging a property's options had the same fault. It follows the pointer again, held where you
+  picked it up. A box drawn from a column's head to tick cards no longer selects the board's text.
+- **Fixed: Settings → Groups listed every group anyone had signed in with.** A directory such as
+  Authentik or Entra ID sends each person's groups for every app, so the page filled with groups
+  that mean nothing to Drusite. It now lists the groups in use: opened to someone, mapped in a
+  workspace, shared with, or named in `admin_groups` or `allowed_groups`. Search by name for any
+  other.
+- **The same in a page's Share sheet and in Members → Groups.** **Share with a group…** offers the
+  groups mapped in the workspace and those of yours in use on the server; **Add group** suggests
+  groups as you type instead of opening on the whole list.
+
+**Upgrading:** update the server (`ghcr.io/drusitehq/drusite-server:0.11.2`, or `0.11`, `0` or
+`latest`) and the apps.
+
 ## 0.11.1
 
 **Approving a device works after the approving device signed in again.**

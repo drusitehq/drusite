@@ -20,7 +20,7 @@ version bytes, and every 0.x app reads what any 0.x app wrote.
 3. Check the new version accepts your config, without starting it. With Docker Compose:
 
    ```bash
-   DRUSITE_VERSION=0.11.1 docker compose run --rm drusite check-config
+   DRUSITE_VERSION=0.11.2 docker compose run --rm drusite check-config
    ```
 
    Elsewhere, run the new image's `check-config` with the same config and secret files the server
@@ -28,7 +28,7 @@ version bytes, and every 0.x app reads what any 0.x app wrote.
 
 ## Upgrading
 
-**Docker Compose**: set the version in `.env` (`DRUSITE_VERSION=0.11.1`), or leave it at `0` for
+**Docker Compose**: set the version in `.env` (`DRUSITE_VERSION=0.11.2`), or leave it at `0` for
 the newest 0.x, then:
 
 ```bash
@@ -39,7 +39,7 @@ docker compose up -d
 **Helm**:
 
 ```bash
-helm upgrade drusite oci://ghcr.io/drusitehq/charts/drusite --version 0.11.1 -n drusite -f values.yaml
+helm upgrade drusite oci://ghcr.io/drusitehq/charts/drusite --version 0.11.2 -n drusite -f values.yaml
 ```
 
 The server applies new database migrations when it starts, before it listens. With several
