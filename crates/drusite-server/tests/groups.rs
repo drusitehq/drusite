@@ -863,6 +863,41 @@ async fn only_admins_open_groups_and_owners_map_only_what_is_opened() {
     assert_eq!(side["openedTo"][0]["email"], "hiro@example.com");
     assert_eq!(side["mappedIn"][0]["name"], "Hiro's");
     assert_eq!(groups["providers"][0]["refreshes"], true);
+    // Without a search it lists only groups in use (opened, mapped or named in the config):
+    // "finance", which only someone has, is found by searching for it.
+    let listed = |view: &Value| -> Vec<String> {
+        let mut names: Vec<String> = view["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| g["group"].as_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let (_, all) = ada_mac.api(url, "GET", "api/v1/admin/groups", None).await;
+    assert_eq!(listed(&all), ["admins", "side"]);
+    let (_, found) = ada_mac
+        .api(url, "GET", "api/v1/admin/groups?q=fin", None)
+        .await;
+    assert_eq!(listed(&found), ["finance"]);
+    // The same in a page's Share sheet: of Ada's own groups, only the one in use is offered.
+    let hers = workspace(&server, &ada_mac, "Ada's").await;
+    let (_, offered) = ada_mac
+        .api(
+            url,
+            "GET",
+            &format!("api/v1/workspaces/{hers}/share-groups"),
+            None,
+        )
+        .await;
+    let offered: Vec<&str> = offered
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|g| g["group"].as_str())
+        .collect();
+    assert_eq!(offered, ["admins"]);
 
     // In an encrypted workspace (DRU-15), a group adds nobody by itself: Kim, in "side", waits
     // outside it until its owner approves her; leaving the group takes her out again.

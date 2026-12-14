@@ -932,6 +932,23 @@ pub async fn is_admin(state: &AppState, user: UserId) -> Result<bool, AuthError>
     Ok(from_claims || from_scim)
 }
 
+/// The groups the config names (`admin_groups`, `allowed_groups`), as (providers, names): in use
+/// whether or not anything in Drusite maps them.
+pub(crate) fn configured_groups(state: &AppState) -> (Vec<String>, Vec<String>) {
+    state
+        .config()
+        .auth
+        .oidc
+        .iter()
+        .flat_map(|(id, c)| {
+            c.admin_groups
+                .iter()
+                .chain(&c.allowed_groups)
+                .map(move |g| (id.clone(), g.clone()))
+        })
+        .unzip()
+}
+
 async fn admin(state: &AppState, auth: &Authenticated) -> Result<(), AuthError> {
     if is_admin(state, auth.user).await? {
         Ok(())
@@ -1834,17 +1851,18 @@ async fn admin_groups(
     Query(q): Query<GroupsQuery>,
 ) -> Result<Json<GroupsView>, AuthError> {
     admin(&state, &auth).await?;
+    let search = q.q.as_deref().unwrap_or("").trim();
     let pattern = format!(
         "%{}%",
-        q.q.as_deref()
-            .unwrap_or("")
-            .trim()
+        search
             .replace('\\', "\\\\")
             .replace('%', "\\%")
             .replace('_', "\\_")
     );
     // Groups people have, and groups opened or mapped that nobody has yet (group_mappings has
-    // row-level security, so all of it is read as the system).
+    // row-level security, so all of it is read as the system). Without a search, only groups in
+    // use (opened, mapped, shared with, or named in the config): a directory gives everyone their
+    // groups for every app, most of them nothing to Drusite.
     let mut tx = state.db().as_system().await.map_err(internal)?;
     // A SCIM provider's groups are the ones it pushed (by ID, named by their display name), not
     // those in its tokens.
@@ -1856,23 +1874,32 @@ async fn admin_groups(
         .filter(|(_, c)| c.enabled && c.scim)
         .map(|(id, _)| id.clone())
         .collect();
+    let (named_providers, named_groups) = configured_groups(&state);
     let mut rows: Vec<(String, String, String, i64)> = sqlx::query_as(
         "SELECT x.provider, x.g, coalesce(min(sg.display_name), x.g), sum(n)::bigint FROM (
-             SELECT provider, g, 1 AS n FROM oidc_identities, unnest(groups) AS g
+             SELECT provider, g, 1 AS n, false AS used FROM oidc_identities, unnest(groups) AS g
                  WHERE NOT (provider = ANY($3))
-             UNION ALL SELECT m.provider, m.group_id::text, 1 FROM scim_group_members m
+             UNION ALL SELECT m.provider, m.group_id::text, 1, false FROM scim_group_members m
                  JOIN scim_users u ON u.provider = m.provider AND u.id = m.member_id
                  WHERE u.active
-             UNION ALL SELECT provider, id::text, 0 FROM scim_groups
-             UNION ALL SELECT provider, group_name, 0 FROM idp_group_grants
-             UNION ALL SELECT provider, group_name, 0 FROM group_mappings WHERE NOT removing
+             UNION ALL SELECT provider, id::text, 0, false FROM scim_groups
+             UNION ALL SELECT provider, group_name, 0, true FROM idp_group_grants
+             UNION ALL SELECT provider, group_name, 0, true FROM group_mappings WHERE NOT removing
+             UNION ALL SELECT provider, group_name, 0, true FROM share_groups
+                 WHERE kind = 'directory'
          ) x LEFT JOIN scim_groups sg ON sg.provider = x.provider AND sg.id::text = x.g
          WHERE coalesce(sg.display_name, x.g) ILIKE $1
-         GROUP BY x.provider, x.g ORDER BY sum(n) DESC, 3 LIMIT $2",
+         GROUP BY x.provider, x.g
+         HAVING $4 OR bool_or(x.used) OR (x.provider, coalesce(min(sg.display_name), x.g))
+             IN (SELECT * FROM unnest($5::text[], $6::text[]))
+         ORDER BY sum(n) DESC, 3 LIMIT $2",
     )
     .bind(&pattern)
     .bind(GROUPS_PAGE + 1)
     .bind(&scim)
+    .bind(!search.is_empty())
+    .bind(&named_providers)
+    .bind(&named_groups)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await.map_err(internal)?;

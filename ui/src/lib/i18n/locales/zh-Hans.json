@@ -2180,6 +2180,7 @@
  "Make token": "创建令牌",
  "New SCIM token…": "新建 SCIM 令牌…",
  "No groups yet: they appear as people sign in, or as a provider pushes them.": "还没有群组：有人登录或提供方推送后就会出现。",
+ "Only groups in use are listed: search to find any other group by name.": "只列出正在使用的群组：按名称搜索可找到其他群组。",
  "No token yet: make one for {provider}'s SCIM client.": "还没有令牌：为 {provider} 的 SCIM 客户端创建一个。",
  "Provisioning (SCIM)": "预配（SCIM）",
  "SCIM address": "SCIM 地址",

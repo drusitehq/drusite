@@ -15,8 +15,11 @@ invite links work beside it, as before.
 | What role a group gives in a workspace | The workspace's owners | **Settings → Members → Groups** |
 
 - **Server admins** are the members of a provider's `admin_groups`. They see **Settings → Groups**:
-  the groups people have, whom each is opened to and where it's mapped, and any account's groups
-  as the provider last sent them. They can map any group in workspaces they own.
+  the groups in use (opened to someone, mapped, shared with, or named in `admin_groups` or
+  `allowed_groups`), whom each is opened to and where it's mapped, and any account's groups as the
+  provider last sent them. Any other group people have is found by searching for its name: a
+  directory sends everyone's groups for every app, most of them nothing to Drusite. They can map
+  any group in workspaces they own.
 - **Opening a group** to someone lets them map it in workspaces *they own*, and nowhere else. On a
   server shared by several teams or organizations, an owner can't pull in a group that isn't
   theirs.
@@ -126,8 +129,8 @@ registration to send only the groups assigned to the application.
      `offline_access` role by default. The Group Membership mapper should be on for the ID token
      and userinfo.
    - **Entra ID**: `offline_access` needs nothing more.
-3. Sign in as a member of `drusite-admins`. **Settings → Groups** lists the groups people have
-   signed in with. Open groups to the owners who need them, or map them in your own workspaces.
+3. Sign in as a member of `drusite-admins`. Under **Settings → Groups**, search for a group people
+   have signed in with. Open groups to the owners who need them, or map them in your own workspaces.
 4. In a workspace: **Settings → Members → Groups → Add group**.
 
 An admin can look up any account's groups under **Settings → Groups → An account's groups**, see

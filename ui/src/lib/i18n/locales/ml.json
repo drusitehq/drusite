@@ -2252,6 +2252,7 @@
  "Make token": "ടോക്കൺ ഉണ്ടാക്കുക",
  "New SCIM token…": "പുതിയ SCIM ടോക്കൺ…",
  "No groups yet: they appear as people sign in, or as a provider pushes them.": "ഇതുവരെ ഗ്രൂപ്പുകളില്ല: ആളുകൾ സൈൻ ഇൻ ചെയ്യുമ്പോഴോ ഒരു പ്രൊവൈഡർ അയയ്ക്കുമ്പോഴോ കാണാം.",
+ "Only groups in use are listed: search to find any other group by name.": "ഉപയോഗത്തിലുള്ള ഗ്രൂപ്പുകൾ മാത്രമേ കാണിക്കുന്നുള്ളൂ: മറ്റേതു ഗ്രൂപ്പും പേരുകൊണ്ട് തിരയുക.",
  "No token yet: make one for {provider}'s SCIM client.": "ഇതുവരെ ടോക്കണില്ല: {provider}-ന്റെ SCIM ക്ലയന്റിനായി ഒന്ന് ഉണ്ടാക്കുക.",
  "Provisioning (SCIM)": "പ്രൊവിഷനിംഗ് (SCIM)",
  "SCIM address": "SCIM വിലാസം",

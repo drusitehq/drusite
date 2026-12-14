@@ -2180,6 +2180,7 @@
  "Make token": "トークンを作成",
  "New SCIM token…": "新しい SCIM トークン…",
  "No groups yet: they appear as people sign in, or as a provider pushes them.": "まだグループはありません。ユーザーがサインインするか、プロバイダーが送ると表示されます。",
+ "Only groups in use are listed: search to find any other group by name.": "使用中のグループだけを表示しています。ほかのグループは名前で検索してください。",
  "No token yet: make one for {provider}'s SCIM client.": "トークンはまだありません。{provider} の SCIM クライアント用に作成してください。",
  "Provisioning (SCIM)": "プロビジョニング（SCIM）",
  "SCIM address": "SCIM アドレス",
