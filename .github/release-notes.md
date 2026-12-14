@@ -1,3 +1,16 @@
+## 0.11.1
+
+**Approving a device works after the approving device signed in again.**
+
+- **Fixed: a device that had signed out and back in couldn't approve another one.** The dialog
+  said the request was "Being checked on" a device with its own name and offered **Check it here
+  instead**, which started the request over, round and round, never reaching **The codes match:
+  approve**. The app remembered its sign-in from before; it now reads it again after signing in.
+  On 0.11.0, quitting and reopening the approving app gets past it.
+
+**Upgrading:** update the apps on the devices that approve others; the server is unchanged
+(`ghcr.io/drusitehq/drusite-server:0.11.1`, or `0.11`, `0` or `latest`).
+
 ## 0.11.0
 
 **Blocks you can grab, move and style as in Notion, with callouts, formulas and columns; and

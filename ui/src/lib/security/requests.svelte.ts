@@ -187,6 +187,8 @@ class Requests {
       await this.lookAtRequests(client);
     } else {
       this.list = [];
+      // Signed in again, or asking for the keys: a new sign-in, so read which one this is anew.
+      this.me = null;
       if (state === "waiting" || this.mine) await this.lookAtMine(client);
     }
   }
