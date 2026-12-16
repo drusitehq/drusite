@@ -1,3 +1,19 @@
+## 0.12.1
+
+**The server image is rebuilt on a newer base, for fixes to the C library (glibc) in it. Nothing
+else changes.**
+
+- **The server image takes Debian's glibc 2.41-12+deb13u6,** through a newer distroless base. It
+  fixes CVE-2026-136270 (privilege escalation in programs run with elevated rights), and
+  CVE-2026-84243, CVE-2026-115819, CVE-2026-121757, CVE-2026-121758, CVE-2026-124024,
+  CVE-2026-100290 and CVE-2026-126765 (crashes and memory corruption in character conversion,
+  regular expressions, `glob` and `scanf`, and a path read from the `LANGUAGE` variable). The
+  server's own code and the web app it serves are unchanged.
+- The apps are the same as 0.12.0; they're rebuilt only to carry the new version.
+
+**Upgrading:** pull `ghcr.io/drusitehq/drusite-server:0.12.1` (or `0.12`, `0` or `latest`) and
+restart. There are no migrations, and updating the apps is optional.
+
 ## 0.12.0
 
 **Every app opens on a splash where the crystals grow out of the rock, pictures paste straight
