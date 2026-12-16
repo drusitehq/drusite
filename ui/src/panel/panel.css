@@ -155,24 +155,35 @@ body {
   display: none;
 }
 
+/* The menu's choices share the card's width: in a longer language they shorten (with an
+   ellipsis) rather than run past its edge. */
 .panel-item {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   height: 32px;
-  padding: 0 12px;
+  padding: 0 10px;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: none;
   color: var(--text);
   font: inherit;
+  text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
 }
 
 .panel-item.back {
+  display: grid;
+  flex: none;
+  place-items: center;
   width: 32px;
   padding: 0;
-  font-size: 18px;
-  line-height: 1;
+  color: var(--text-3);
+}
+
+.panel-item.back:hover {
+  color: var(--text);
 }
 
 .panel-item:hover {

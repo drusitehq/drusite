@@ -64,7 +64,10 @@ const back = document.createElement("button");
 back.type = "button";
 back.className = "panel-item back";
 back.setAttribute("aria-label", t("Back"));
-back.textContent = "‹";
+// An icon, as the card's other buttons have: a "‹" character sits on the text's baseline, low
+// and to the left of the circle's middle.
+back.innerHTML =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>';
 menu.prepend(back);
 
 const more = $("panel-more");
