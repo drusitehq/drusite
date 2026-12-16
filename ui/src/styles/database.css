@@ -147,6 +147,25 @@ button.chip {
   flex: none;
 }
 
+/* The last name shown and "+N", which wrap as one: the name ends in "…" before "+N" leaves the
+   line. */
+.person-tail {
+  display: inline-flex;
+  align-items: center;
+  column-gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.person-tail > .person {
+  flex: 0 1 auto;
+  min-width: 36px;
+}
+
+.person-tail > .person-more {
+  flex: none;
+}
+
 /* A file in a cell: its name, as a link to it. */
 .file-chip {
   display: inline-flex;

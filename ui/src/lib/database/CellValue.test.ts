@@ -59,6 +59,16 @@ describe("people in a cell", () => {
     expect(el.querySelectorAll(".person")).toHaveLength(2);
     expect(el.querySelector(".person-more")?.textContent).toBe("+2");
   });
+
+  it("wrapping, \"+N\" stays with the last name shown", () => {
+    const people = ["a", "b", "c", "d", "e"].map((n) => ({ id: `${n}@x.org`, name: n, email: `${n}@x.org` }));
+    const el = show({ prop: prop({ type: "people" }), cell: cell({ value: { type: "people", value: people }, text: "a, b, c, d, e" }), max: 3, wrap: true });
+    expect(el.querySelectorAll(".person")).toHaveLength(3);
+    const tail = el.querySelector(".person-tail");
+    expect(tail?.querySelector(".person")?.textContent).toContain("c");
+    expect(tail?.querySelector(".person-more")?.textContent).toBe("+2");
+    expect(el.querySelectorAll(".person-more")).toHaveLength(1);
+  });
 });
 
 describe("other values", () => {

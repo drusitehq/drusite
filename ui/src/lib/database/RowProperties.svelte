@@ -106,6 +106,9 @@
     return null;
   }
 
+  /** People on a row's page (a meeting's attendees): the first few and "+N", which opens them all. */
+  const PEOPLE_SHOWN = 3;
+
   const shownProps = $derived(schema?.properties.filter((p) => p.id !== "title" && !hide.includes(p.id)) ?? []);
   const databases = $derived(pages.filter((p) => p.kind === "database"));
 </script>
@@ -141,6 +144,7 @@
               {who}
               onweb={(href) => void openWebLink(client, href).catch(onerror)}
               wrap
+              max={p.kind.type === "people" ? PEOPLE_SHOWN : Infinity}
               link={linkOf(p)}
               ontoggle={p.kind.type === "checkbox" && !readOnly ? (v) => void client.setCell(r.id, p.id, { type: "checkbox", value: v }).then(load).catch(onerror) : undefined}
             />

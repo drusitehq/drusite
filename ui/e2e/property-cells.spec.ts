@@ -66,6 +66,8 @@ async function everything(page: Page) {
             { id: "ada@example.com", name: "Ada Lovelace", email: "ada@example.com" },
             { id: "grace@example.com", name: "Grace Hopper", email: "grace@example.com" },
             { id: "alan@example.com", name: "Alan Turing", email: "alan@example.com" },
+            { id: "katherine@example.com", name: "Katherine Johnson", email: "katherine@example.com" },
+            { id: "edsger@example.com", name: "Edsger Dijkstra", email: "edsger@example.com" },
           ],
         }),
         v("files", { type: "files", value: [{ name: "garden-plan.pdf", url: "https://example.com/garden-plan.pdf", blob: null }] }),
@@ -95,11 +97,11 @@ test("chips keep their width and a long one ends in …; numbers line up on the 
   expect(await select.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   // A number on the right.
   expect(await tdOf(page, "Number").locator(".cell-text").evaluate((el) => getComputedStyle(el).textAlign)).toBe("right");
-  // Two people and "+1", in sight.
+  // Two people and "+3", in sight.
   const people = tdOf(page, "People");
   await people.scrollIntoViewIfNeeded();
   const more = people.locator(".person-more");
-  await expect(more).toHaveText("+1");
+  await expect(more).toHaveText("+3");
   const td = (await people.boundingBox())!;
   const pill = (await more.boundingBox())!;
   expect(pill.x + pill.width).toBeLessThanOrEqual(td.x + td.width + 1);
@@ -226,6 +228,23 @@ test("on the row's page, a worked-out value opens too, with Space as with Enter,
   await page.keyboard.press("Escape");
   await expect(view).toHaveCount(0);
   await expect(id).toBeFocused();
+});
+
+test("on the row's page, people are the first three and \"+N\" on one line, and a click shows them all (DRU-22)", async ({ page }) => {
+  await everything(page);
+  await page.locator(".db-table td", { hasText: "Every value" }).hover();
+  await page.getByRole("button", { name: "Open", exact: true }).first().click();
+  await expect(page.getByLabel("Page title")).toHaveValue("Every value");
+  const value = page.getByRole("list", { name: "Properties" }).getByRole("button", { name: /^People: / });
+  await expect(value.locator(".person")).toHaveCount(3);
+  await expect(value.locator(".person-more")).toHaveText("+2");
+  // All their names on hover, and one line, not a block of every attendee.
+  await expect(value.locator(".people-chips")).toHaveAttribute("title", /Ada Lovelace.*Edsger Dijkstra/);
+  // On one line, level: every chip's middle at the same height ("+N" is shorter than a name).
+  const middles = await value.locator(".person, .person-more").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2)));
+  expect(new Set(middles).size).toBe(1);
+  await value.click();
+  await expect(page.getByRole("dialog", { name: "Edit People" })).toContainText("Edsger Dijkstra");
 });
 
 test("the relation's editor lists every page of its database, and is worked with the keyboard", async ({ page }) => {

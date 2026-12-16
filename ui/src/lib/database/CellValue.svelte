@@ -133,11 +133,16 @@
 {:else if (v && v.type === "people") || cell?.computed?.type === "person"}
   {@const list = (v?.type === "people" ? v.value : cell?.computed?.type === "person" ? [cell.computed.value] : []).map(who)}
   <span class="chips people-chips" class:wrap title={list.length > max ? list.map((p) => p.name).join(", ") : undefined}>
-    {#each list.slice(0, max) as p (p.id)}
-      {@render person(p)}
+    {#each list.slice(0, max) as p, i (p.id)}
+      {#if wrap && list.length > max && i === max - 1}
+        <!-- Wrapping, "+N" goes to a new line with the last name, never on its own. -->
+        <span class="person-tail">{@render person(p)}<span class="person-more">+{list.length - max}</span></span>
+      {:else}
+        {@render person(p)}
+      {/if}
     {/each}
     <!-- How many more, always in sight: the names give up their room first. -->
-    {#if list.length > max}<span class="person-more">+{list.length - max}</span>{/if}
+    {#if !wrap && list.length > max}<span class="person-more">+{list.length - max}</span>{/if}
   </span>
 {:else if cell && cell.pages.length}
   <span class="chips" class:wrap>
