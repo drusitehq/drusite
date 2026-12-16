@@ -1357,6 +1357,12 @@ export class MemoryCore {
         if (data === undefined) fail("notHere", "the file is on its way from the server");
         return { type: "attachmentData", data };
       }
+      case "readPicture": {
+        // No HEIC decoder here: pictures come back as they are.
+        const data = this.files.get(command.blob);
+        if (data === undefined) fail("notHere", "the file is on its way from the server");
+        return { type: "picture", data, mime: null };
+      }
       case "bridgeStatus":
       case "setBridgeFolder":
       case "importFolder":

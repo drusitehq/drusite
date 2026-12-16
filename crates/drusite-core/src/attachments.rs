@@ -143,6 +143,9 @@ fn clean_name(name: &str) -> String {
     }
 }
 
+/// The longest side a picture made for a screen has: sharp on any display, quick to make.
+const PICTURE_SIDE: u32 = 4096;
+
 /// A media type from a file name, for when the caller didn't know one.
 pub fn guess_mime(name: &str) -> &'static str {
     let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
@@ -154,6 +157,7 @@ pub fn guess_mime(name: &str) -> &'static str {
         "avif" => "image/avif",
         "svg" => "image/svg+xml",
         "heic" => "image/heic",
+        "heif" => "image/heif",
         "pdf" => "application/pdf",
         "mp3" => "audio/mpeg",
         "m4a" => "audio/mp4",
@@ -225,11 +229,31 @@ impl Core {
     }
 
     pub(crate) fn read_attachment(&mut self, blob: &str) -> Result<String, ApiError> {
+        Ok(STANDARD.encode(self.attachment_here(blob)?))
+    }
+
+    /// A picture as every screen can show it: a HEIF one as JPEG (with its type), any other
+    /// as it is.
+    pub(crate) fn read_picture(
+        &mut self,
+        blob: &str,
+    ) -> Result<(String, Option<String>), ApiError> {
+        let bytes = self.attachment_here(blob)?;
+        if !drusite_image::is_heif(&bytes) {
+            return Ok((STANDARD.encode(bytes), None));
+        }
+        let jpeg = drusite_image::heif_to_jpeg(&bytes, PICTURE_SIDE)
+            .map_err(|e| ApiError::new(ErrorCode::Invalid, e.to_string()))?;
+        Ok((STANDARD.encode(jpeg), Some("image/jpeg".to_owned())))
+    }
+
+    /// A file's bytes, asking the server for it when it isn't on this device yet.
+    fn attachment_here(&mut self, blob: &str) -> Result<Vec<u8>, ApiError> {
         if !is_blob_id(blob) {
             return Err(ApiError::new(ErrorCode::Invalid, "not an attachment ID"));
         }
         if let Some(bytes) = self.store.blob(blob)? {
-            return Ok(STANDARD.encode(bytes));
+            return Ok(bytes);
         }
         if self.wanted_blobs.insert(blob.to_owned())
             && let Some(notify) = &self.on_change
@@ -519,6 +543,60 @@ mod tests {
 
     use crate::api::{Command, ErrorCode, Response};
     use crate::{Core, StoreKey};
+
+    /// A HEIC picture (a Mac's screenshot) is shown as a JPEG; the file itself stays HEIC, and
+    /// other pictures come back as they are.
+    #[test]
+    fn heic_pictures_are_shown_as_jpeg() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut core =
+            Core::open(dir.path(), &StoreKey::generate().unwrap(), Box::new(|_| {})).unwrap();
+        let shot = include_bytes!("../../drusite-image/testdata/shot.heic");
+        let mut blob_of = |name: &str, bytes: &[u8]| {
+            let Response::Attachment {
+                kind: BlockKind::Attachment { blob, mime, .. },
+            } = core
+                .handle(Command::AddAttachment {
+                    name: name.into(),
+                    mime: String::new(),
+                    data: STANDARD.encode(bytes),
+                })
+                .unwrap()
+            else {
+                panic!()
+            };
+            (blob, mime)
+        };
+        let (heic, mime) = blob_of("Screenshot.heic", shot);
+        let (png, _) = blob_of("a.png", b"\x89PNG\r\n\x1a\nrest");
+        assert_eq!(mime, "image/heic");
+        let Response::Picture { data, mime } = core
+            .handle(Command::ReadPicture { blob: heic.clone() })
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(mime.as_deref(), Some("image/jpeg"));
+        assert!(
+            STANDARD
+                .decode(data)
+                .unwrap()
+                .starts_with(&[0xff, 0xd8, 0xff])
+        );
+        let Response::AttachmentData { data } =
+            core.handle(Command::ReadAttachment { blob: heic }).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(STANDARD.decode(data).unwrap(), shot);
+        let Response::Picture { data, mime } =
+            core.handle(Command::ReadPicture { blob: png }).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(mime, None);
+        assert_eq!(STANDARD.decode(data).unwrap(), b"\x89PNG\r\n\x1a\nrest");
+    }
 
     #[test]
     fn files_are_kept_by_their_hash_and_queued_for_the_server() {

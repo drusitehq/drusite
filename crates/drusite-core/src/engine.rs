@@ -442,6 +442,10 @@ impl Core {
             Command::ReadAttachment { blob } => Ok(Response::AttachmentData {
                 data: self.read_attachment(&blob)?,
             }),
+            Command::ReadPicture { blob } => {
+                let (data, mime) = self.read_picture(&blob)?;
+                Ok(Response::Picture { data, mime })
+            }
             Command::BridgeStatus => Ok(Response::Bridge {
                 status: self.bridge_status()?,
             }),

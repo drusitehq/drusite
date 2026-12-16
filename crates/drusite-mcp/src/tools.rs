@@ -73,8 +73,8 @@ pub const TOOLS: &[ToolSpec] = &[
         title: "Open a picture or file",
         description: "Opens a picture or file on a page, named as read_page shows it \
                       (`drusite:file/<id>`, in an image's link or the page's icon or cover). A \
-                      picture (PNG, JPEG, GIF or WebP, up to 5 MB) comes back as an image you \
-                      can see; a text file (plain text, Markdown, CSV, JSON, SVG, code…) as its \
+                      picture (PNG, JPEG, GIF or WebP, up to 5 MB; HEIC, as a Mac or iPhone \
+                      saves them, sent as JPEG) comes back as an image you can see; a text file (plain text, Markdown, CSV, JSON, SVG, code…) as its \
                       text; anything else as its name, type and size.",
         read_only: true,
         destructive: false,

@@ -1,0 +1,19 @@
+[package]
+name = "drusite-image"
+description = "Pictures some screens can't show (HEIC and HEIF, the Mac's and iPhone's), as JPEG."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Pure Rust, so it builds for phones, the browser and the server alike.
+zune-heic.workspace = true
+jpeg-encoder.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

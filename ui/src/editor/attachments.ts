@@ -41,13 +41,23 @@ function fromBase64(data: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+/**
+ * Pictures not every screen shows (a Mac's screenshots and an iPhone's photos are HEIC: WebKit
+ * shows them, Android and most browsers don't), which the core turns into JPEG to show.
+ */
+function needsTurning(mime: string): boolean {
+  return /^image\/hei[cf](-sequence)?$/i.test(mime);
+}
+
 /** A file's bytes as an object URL, waiting for it if it's still coming from the server. */
 export function attachmentUrl(blob: string, mime: string): Promise<string> {
-  let url = urls.get(blob);
+  // A HEIC picture is shown as a JPEG; a download (asked for with no type) is the file itself.
+  const key = needsTurning(mime) ? `${blob}/picture` : blob;
+  let url = urls.get(key);
   if (!url) {
     url = load(blob, mime);
-    urls.set(blob, url);
-    url.catch(() => urls.delete(blob));
+    urls.set(key, url);
+    url.catch(() => urls.delete(key));
   }
   return url;
 }
@@ -57,6 +67,10 @@ async function load(blob: string, mime: string): Promise<string> {
   if (!c) throw new Error("no core for attachments");
   for (;;) {
     try {
+      if (needsTurning(mime)) {
+        const picture = await c.readPicture(blob);
+        return URL.createObjectURL(new Blob([fromBase64(picture.data)], { type: picture.mime ?? mime }));
+      }
       const data = await c.readAttachment(blob);
       return URL.createObjectURL(new Blob([fromBase64(data)], { type: mime || "application/octet-stream" }));
     } catch (e) {

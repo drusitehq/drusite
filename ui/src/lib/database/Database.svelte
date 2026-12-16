@@ -1046,12 +1046,15 @@
   }
   /** The files property a gallery's cards take their cover from, when the view names one. */
   const coverProp = $derived(view?.cover.type === "property" ? schema?.properties.find((p) => p.id === (view.cover as { property: string }).property && p.kind.type === "files") : undefined);
-  const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i;
+  const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg|bmp|heic|heif)$/i;
+  /** Pictures a browser shows from a link: not HEIC, which only a stored file can be shown as
+   *  (turned into JPEG, editor/attachments.ts). */
+  const LINKED_IMAGE = /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i;
   /** The first picture in a row's cover property: a stored one, or a link to one. */
   function coverFile(r: RowView): { blob: string; mime: string } | { url: string } | null {
     const v = coverProp && cellOf(r, coverProp.id)?.value;
     if (v?.type !== "files") return null;
-    const f = v.value.find((x) => IMAGE.test(x.name) || (!!x.url && IMAGE.test(x.url.split("?")[0]!)));
+    const f = v.value.find((x) => (x.blob ? IMAGE.test(x.name) : !!x.url && (LINKED_IMAGE.test(x.name) || LINKED_IMAGE.test(x.url.split("?")[0]!))));
     if (!f) return null;
     if (f.blob) {
       const ext = IMAGE.exec(f.name)?.[1]?.toLowerCase() ?? "png";

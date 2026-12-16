@@ -56,6 +56,13 @@ crate = "webpki-root-certs"
 allow = ["CDLA-Permissive-2.0"]
 
 [[licenses.exceptions]]
+# The Independent JPEG Group's permissive licence (an acknowledgement in documentation),
+# GPL-compatible, for the tables jpeg-encoder takes from libjpeg. Used to show HEIC pictures as
+# JPEG (crates/drusite-image).
+crate = "jpeg-encoder"
+allow = ["IJG"]
+
+[[licenses.exceptions]]
 # Public-domain-equivalent (more permissive than MIT). lettre uses it to encode email bodies.
 crate = "quoted_printable"
 allow = ["0BSD"]

@@ -16,6 +16,9 @@ use crate::{Notes, ToolError, ToolResult};
 pub(crate) const MAX_IMAGE: usize = 5 * 1024 * 1024;
 /// The most of a text file sent; the rest is cut, and the agent told.
 const MAX_TEXT: usize = 256 * 1024;
+/// The longest side of a HEIC picture sent as JPEG: more than agents look at (Claude, for one,
+/// scales anything over 1568 down), and well under [`MAX_IMAGE`].
+const AGENT_SIDE: u32 = 2048;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(crate) struct ReadFile {
@@ -157,6 +160,29 @@ fn size(n: usize) -> String {
 fn present(name: &str, mime: &str, bytes: Vec<u8>) -> Output {
     let named = quote(name);
     let len = bytes.len();
+    // A Mac's screenshots and an iPhone's photos are HEIC, which MCP clients can't show: sent as
+    // a JPEG made from it.
+    if drusite_image::is_heif(&bytes) {
+        return match drusite_image::heif_to_jpeg(&bytes, AGENT_SIDE) {
+            // At 2048 px it's far smaller, but the limit holds for what's sent all the same.
+            Ok(jpeg) if jpeg.len() > MAX_IMAGE => Output::Text(format!(
+                "{named} is a picture ({mime}, {}), too large to send here (the most is 5 MB).",
+                size(len)
+            )),
+            Ok(jpeg) => Output::Image {
+                data: jpeg,
+                mime: "image/jpeg".to_owned(),
+                about: format!(
+                    "{named}, a picture ({mime}, {}), sent as a JPEG.",
+                    size(len)
+                ),
+            },
+            Err(e) => Output::Text(format!(
+                "{named} is a {mime} picture of {}, but {e}.",
+                size(len)
+            )),
+        };
+    }
     if let Some(kind) = image_type(&bytes) {
         if len > MAX_IMAGE {
             return Output::Text(format!(
@@ -189,8 +215,8 @@ fn present(name: &str, mime: &str, bytes: Vec<u8>) -> Output {
         }
     }
     Output::Text(format!(
-        "{named} is a {mime} file of {}. read_file shows pictures (PNG, JPEG, GIF, WebP) and \
-         text files, not this one.",
+        "{named} is a {mime} file of {}. read_file shows pictures (PNG, JPEG, GIF, WebP, HEIC) \
+         and text files, not this one.",
         size(len)
     ))
 }
@@ -292,5 +318,28 @@ mod tests {
             panic!("sent a huge picture");
         };
         assert!(t.contains("too large"), "{t}");
+    }
+
+    #[test]
+    fn heic_pictures_are_sent_as_jpeg() {
+        let shot = include_bytes!("../../drusite-image/testdata/shot.heic").to_vec();
+        let Output::Image { data, mime, about } = present("Screenshot.heic", "image/heic", shot)
+        else {
+            panic!("not a picture");
+        };
+        assert_eq!(mime, "image/jpeg");
+        assert!(data.starts_with(&[0xff, 0xd8, 0xff]));
+        assert!(
+            about.contains("image/heic") && about.contains("JPEG"),
+            "{about}"
+        );
+        let Output::Text(t) = present(
+            "broken.heic",
+            "image/heic",
+            b"\0\0\0\x18ftypheic\0\0\0\0mif1heic".to_vec(),
+        ) else {
+            panic!("sent a broken picture");
+        };
+        assert!(t.contains("can't be read"), "{t}");
     }
 }

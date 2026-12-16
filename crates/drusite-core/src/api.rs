@@ -84,6 +84,13 @@ pub enum Command {
     ReadAttachment {
         blob: String,
     },
+    /// A picture a page shows, in a format every screen can show: a HEIC or HEIF one (a Mac's
+    /// screenshot, an iPhone's photo) as a JPEG made from it, at most 4096 pixels on a side;
+    /// any other as it is. The file itself doesn't change. Answered with
+    /// [`Response::Picture`], or as [`Command::ReadAttachment`] while it's being fetched.
+    ReadPicture {
+        blob: String,
+    },
     /// The Markdown bridge: its folder and how its last round went. Answered with
     /// [`Response::Bridge`]; [`ErrorCode::Unsupported`] where there is no bridge (phones, the
     /// browser).
@@ -1525,6 +1532,12 @@ pub enum Response {
     /// A file, in base64.
     AttachmentData {
         data: String,
+    },
+    /// A picture, in base64: `mime` is its type when it was made into another (`image/jpeg`),
+    /// absent when it's the file as it is.
+    Picture {
+        data: String,
+        mime: Option<String>,
     },
     Bridge {
         status: BridgeStatus,

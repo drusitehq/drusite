@@ -539,6 +539,15 @@ export class CoreClient {
       .data;
   }
 
+  /**
+   * A picture in a format every screen shows: a HEIC one as a JPEG (with that type), any other
+   * as it is (type null). Fails with code `notHere` while it's still coming from the server.
+   */
+  async readPicture(blob: string): Promise<{ data: string; mime: string | null }> {
+    const { data, mime } = await this.call({ type: "readPicture", blob }, "picture");
+    return { data, mime };
+  }
+
   /** The Markdown bridge, or null where there is none (phones, the browser). */
   async bridgeStatus(): Promise<BridgeStatus | null> {
     try {

@@ -523,6 +523,13 @@ placed?: boolean } | { type: "renamePage"; page: PageId; title: string } |
  */
 { type: "readAttachment"; blob: string } | 
 /**
+ *  A picture a page shows, in a format every screen can show: a HEIC or HEIF one (a Mac's
+ *  screenshot, an iPhone's photo) as a JPEG made from it, at most 4096 pixels on a side;
+ *  any other as it is. The file itself doesn't change. Answered with
+ *  [`Response::Picture`], or as [`Command::ReadAttachment`] while it's being fetched.
+ */
+{ type: "readPicture"; blob: string } | 
+/**
  *  The Markdown bridge: its folder and how its last round went. Answered with
  *  [`Response::Bridge`]; [`ErrorCode::Unsupported`] where there is no bridge (phones, the
  *  browser).
@@ -1779,7 +1786,12 @@ safetyCode: string | null } |
 /**  The server's answer to [`Command::Api`], as JSON text. */
 { type: "api"; body: string } | { type: "version"; version: VersionView } | { type: "attachment"; kind: BlockKind } | 
 /**  A file, in base64. */
-{ type: "attachmentData"; data: string } | { type: "bridge"; status: BridgeStatus } | { type: "imported"; report: ImportReport } | { type: "agents"; local: LocalAgents; tokens: AgentToken[]; 
+{ type: "attachmentData"; data: string } | 
+/**
+ *  A picture, in base64: `mime` is its type when it was made into another (`image/jpeg`),
+ *  absent when it's the file as it is.
+ */
+{ type: "picture"; data: string; mime: string | null } | { type: "bridge"; status: BridgeStatus } | { type: "imported"; report: ImportReport } | { type: "agents"; local: LocalAgents; tokens: AgentToken[]; 
 /**  Newest first. */
 activity: AgentCall[]; 
 /**  Why the server's activity couldn't be listed, if it couldn't. */
