@@ -13,6 +13,7 @@ import { early } from "./lib/i18n/i18n";
 import { loadLanguage } from "./lib/i18n/load";
 import { watchTimeZone } from "./core/time";
 import { hintEverywhere } from "./lib/ui/hint";
+import { AFTER_MOUNT_MS, splashDone } from "./splash/splash";
 
 // Before the first paint, so a dark-mode user never sees a white flash, and text starts in the
 // fonts this device last knew the account to have.
@@ -72,4 +73,7 @@ if (target) {
   const { default: App } = await import("./App.svelte");
   const client = new CoreClient(t);
   mount(App, { target, props: { client } });
+  // The app takes the splash away once its first screen is up (App.svelte); this is in case it
+  // never says so.
+  setTimeout(splashDone, AFTER_MOUNT_MS);
 }

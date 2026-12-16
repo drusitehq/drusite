@@ -1,0 +1,108 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* The splash screen while the app starts (DRU-26): the mark's rock comes up, then its crystals
+   grow out of it, front to back, as a glow rises behind them. It's in index.html, so it
+   shows before any script runs; splash.ts takes it away once the app has drawn its first screen.
+
+   It starts on one colour, the one the phones' and the desktop window's own launch screens show,
+   so it takes over from them with nothing moving. The layers are the mark cut up
+   (design/icon/splash.py, which also writes layers.css). */
+
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: grid;
+  place-items: center;
+  background: #2e195e;
+  /* What's under it is the app, ready or nearly: a click goes to it. */
+  pointer-events: none;
+  transition: opacity 260ms ease, visibility 0s linear 260ms;
+}
+
+/* The glow the crystals give off, rising as they grow. */
+.splash::before {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 46%, rgb(140 100 255 / 0.42), rgb(82 48 154 / 0.18) 34%, transparent 62%);
+  content: "";
+  opacity: 0;
+  animation: splash-glow 900ms 200ms ease-out forwards;
+}
+
+.splash.leaving {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.splash-mark {
+  position: relative;
+  width: min(46vmin, 208px);
+  aspect-ratio: 1;
+}
+
+.splash-layer {
+  position: absolute;
+  display: block;
+  max-width: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Held until the window is on screen (splash.ts): a desktop window opens hidden. */
+.splash:not(.playing) .splash-layer,
+.splash:not(.playing)::before {
+  animation-play-state: paused;
+}
+
+/* The rock in front, so a crystal comes up out of it rather than in front of it. */
+.splash-rock {
+  z-index: 1;
+  animation: splash-rock 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.splash-crystal {
+  animation: splash-grow 520ms cubic-bezier(0.2, 0.9, 0.25, 1.1) both;
+  animation-delay: calc(220ms + var(--order) * 80ms);
+}
+
+@keyframes splash-rock {
+  from {
+    opacity: 0;
+    transform: translateY(8%) scale(0.96);
+  }
+}
+
+@keyframes splash-grow {
+  from {
+    opacity: 0;
+    transform: scale(0.72, 0);
+  }
+
+  30% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes splash-glow {
+  to {
+    opacity: 1;
+  }
+}
+
+/* Without motion: the mark as it is, which fades away when the app is ready. */
+@media (prefers-reduced-motion: reduce) {
+  .splash-layer,
+  .splash::before {
+    animation: none;
+  }
+
+  .splash::before {
+    opacity: 1;
+  }
+}

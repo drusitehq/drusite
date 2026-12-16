@@ -872,6 +872,24 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
 - **Foot**: Cancel (ghost) and Create (primary). Enter creates; Esc and Cancel make nothing. The
   new page opens, its title focused when it has one.
 
+### 7.19 Splash screen (`ui/src/splash/`, `design/icon/splash.py`)
+
+- While the app starts, on every platform and in the browser: the mark on `#2E195E`, the
+  darker end of the icon's gradient. The phones' launch screens (Android's theme and its 12+
+  splash, with no icon; iOS's storyboard) and their webviews are that colour too, so the page's
+  splash takes over with nothing moving; a desktop window shows once the page has drawn it
+  (at the latest after 3 s), and the animation starts only then, from its beginning (a hidden
+  window draws no frames). The phones' status bar icons stay light on it until it goes.
+- The mark is cut into its rock and its five crystals (`splash.py`; laid back together they
+  are the mark, to the pixel). The rock comes up (380 ms), then the crystals grow out of it from
+  their bases, front to back (the two small ones in front, the sides, then the tall one behind),
+  80 ms apart, 520 ms each with a slight overshoot, as an amethyst glow rises behind them: 1.06 s
+  in all. The rock is in front, so a crystal comes up out of it.
+- It's 46% of the shorter side, at most 208 px. It goes (fading, 260 ms) when the app has drawn
+  its first screen and the last crystal has grown, never cutting the animation off; at the
+  latest 3 s after the app mounts. Clicks go through to the app under it. With reduced motion,
+  the mark shows as it is.
+
 ### 7.8 Server pages
 
 Sign-in, account, agent consent, joining a workspace (`/join/<token>`: the workspace, who

@@ -1,0 +1,10 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Android 12 and later draw a splash screen of their own while the app starts: the
+         splash's colour with no icon, so the page's splash (ui/src/splash/), whose crystals then
+         grow out of their rock, takes over from it with nothing moving. -->
+    <style name="Theme.drusite_app.Starting">
+        <item name="android:windowBackground">@color/splash</item>
+        <item name="android:windowSplashScreenBackground">@color/splash</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_none</item>
+    </style>
+</resources>

@@ -7,4 +7,7 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <!-- The splash screen's (ui/src/splash/splash.css): what shows from the tap on the icon until
+         the page draws, so the splash takes over with nothing moving. -->
+    <color name="splash">#FF2E195E</color>
 </resources>

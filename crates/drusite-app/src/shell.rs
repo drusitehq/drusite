@@ -119,6 +119,9 @@ pub(crate) enum Call {
         id: String,
         action: String,
     },
+    /// The page has drawn its first frame (the splash screen): the main window can show, with
+    /// nothing blank or white in it first.
+    Painted,
 }
 
 /// What's kept between runs, in the data folder.
@@ -155,6 +158,9 @@ struct Inner {
 pub(crate) struct Shell {
     inner: Mutex<Inner>,
     file: PathBuf,
+    /// The main window has been shown (it starts hidden until the page has drawn).
+    #[cfg(desktop)]
+    shown: std::sync::atomic::AtomicBool,
     /// Whether this desktop shows a menu bar or tray icon (Linux needs a tray host).
     #[cfg(desktop)]
     tray: bool,
@@ -194,7 +200,25 @@ impl Shell {
             }),
             file,
             #[cfg(desktop)]
+            shown: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(desktop)]
             tray,
+        }
+    }
+
+    /// Shows the main window, once: when the page has drawn its splash screen, or after a few
+    /// seconds whatever happened. Not when the app was started at login to wait in the menu bar.
+    #[cfg(desktop)]
+    pub(crate) fn show_main(&self, handle: &AppHandle) {
+        if self.shown.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let at_login = std::env::args().any(|a| a == BACKGROUND_ARG);
+        if at_login && self.keeps_running() {
+            return;
+        }
+        if let Some(window) = handle.get_webview_window("main") {
+            crate::window::show(&window);
         }
     }
 
@@ -373,6 +397,11 @@ impl Shell {
             }
             Call::PanelAction { id, action } => {
                 self.clicked(handle, &id, &action);
+                Ok(Value::Null)
+            }
+            Call::Painted => {
+                #[cfg(desktop)]
+                self.show_main(handle);
                 Ok(Value::Null)
             }
         }

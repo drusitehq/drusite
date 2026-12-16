@@ -2,6 +2,7 @@
 <script lang="ts">
   import { mount, onMount, unmount, untrack } from "svelte";
 
+  import { splashDone } from "./splash/splash";
   import mark from "./assets/mark-64.png";
   import { type CoreClient, onPageEdited } from "./core/client";
   import type { AccountStatus, BlockId, JournalDraft, PageId, PageInfo, SearchHit, Section, Settings, UpdateCheck, WorkspaceInfo } from "./core/types";
@@ -990,6 +991,7 @@
   function opened() {
     if (readySent) return;
     readySent = true;
+    splashDone();
     void client.ready();
   }
 

@@ -25,17 +25,32 @@ class AuthenticateArgs: Decodable {
 /// Without it they follow the iPhone's own setting, so Drusite set to Light on a dark iPhone had a
 /// grey band behind the status bar (`ui/src/core/theme.ts`). "system" leaves it to the iPhone,
 /// so the page still hears of its changes.
+///
+/// While the splash screen shows (`ui/src/splash/`) the page sends `{choice, splash: true}`: the
+/// window is dark, so the status bar's icons are light on the splash's purple, and the webview
+/// is held to the theme the page will show, so nothing under the splash is drawn in the other.
+/// Once it's gone, the choice alone again.
 private final class ThemeHandler: NSObject, WKScriptMessageHandler {
   func userContentController(
     _ controller: WKUserContentController, didReceive message: WKScriptMessage
   ) {
+    let sent = message.body as? [String: Any]
+    let choice = sent?["choice"] as? String ?? message.body as? String
     let style: UIUserInterfaceStyle =
-      switch message.body as? String {
+      switch choice {
       case "light": .light
       case "dark": .dark
       default: .unspecified
       }
-    message.webView?.window?.overrideUserInterfaceStyle = style
+    guard let webView = message.webView, let window = webView.window else { return }
+    if sent?["splash"] as? Bool == true {
+      webView.overrideUserInterfaceStyle =
+        style == .unspecified ? window.screen.traitCollection.userInterfaceStyle : style
+      window.overrideUserInterfaceStyle = .dark
+    } else {
+      window.overrideUserInterfaceStyle = style
+      webView.overrideUserInterfaceStyle = .unspecified
+    }
   }
 }
 
@@ -57,6 +72,12 @@ class DrusitePlugin: Plugin, ASWebAuthenticationPresentationContextProviding {
   /// class-name prefix ("WKContent"); if that changes, the bar simply comes back.
   override func load(webview: WKWebView) {
     webview.allowsBackForwardNavigationGestures = true
+    // The splash screen's colour (#2E195E, as LaunchScreen.storyboard's) until the page draws its
+    // splash over it, rather than white. Past the page's edges, a bounce shows the page's own
+    // colour, which WebKit takes from it.
+    let splash = UIColor(red: 46 / 255, green: 25 / 255, blue: 94 / 255, alpha: 1)
+    webview.isOpaque = false
+    webview.backgroundColor = splash
     webview.configuration.userContentController.add(ThemeHandler(), name: "drusiteTheme")
     guard
       let content = webview.scrollView.subviews.first(where: {

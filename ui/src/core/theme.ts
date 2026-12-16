@@ -10,7 +10,7 @@ declare global {
     /** Android: sets the system bars' icons for a dark page or a light one (MainActivity.kt). */
     DrusiteSystemBars?: { dark(dark: boolean): void };
     /** iOS: what the page says to the app (DrusitePlugin.swift's `drusiteTheme`). */
-    webkit?: { messageHandlers?: { drusiteTheme?: { postMessage(choice: ThemeChoice): void } } };
+    webkit?: { messageHandlers?: { drusiteTheme?: { postMessage(choice: ThemeChoice | { choice: ThemeChoice; splash: true }): void } } };
   }
 }
 
@@ -40,12 +40,15 @@ export function applyTheme() {
     meta.name = "theme-color";
     document.head.append(meta);
   }
-  meta.content = dark ? "#1b1a1f" : "#ffffff";
+  // While the splash screen shows (index.html, src/splash/), the bars are on its dark purple.
+  const splash = document.getElementById("splash") !== null;
+  meta.content = splash ? "#2e195e" : dark ? "#1b1a1f" : "#ffffff";
   // The Android app's status bar icons, which don't read the meta tag (MainActivity.kt).
-  window.DrusiteSystemBars?.dark(dark);
+  window.DrusiteSystemBars?.dark(dark || splash);
   // The iOS app's status bar, the edge behind it and the keyboard: the choice, not what it
-  // resolves to, so "system" keeps following the iPhone (DrusitePlugin.swift).
-  window.webkit?.messageHandlers?.drusiteTheme?.postMessage(choice);
+  // resolves to, so "system" keeps following the iPhone (DrusitePlugin.swift); with the splash
+  // showing, light icons on it while the page keeps its theme.
+  window.webkit?.messageHandlers?.drusiteTheme?.postMessage(splash ? { choice, splash: true } : choice);
 }
 
 /** Follows the system while the choice is "system". */

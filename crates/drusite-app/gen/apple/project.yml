@@ -49,6 +49,7 @@ targets:
         # A meeting goes on recording with the screen locked.
         UIBackgroundModes: [audio]
         UILaunchStoryboardName: LaunchScreen
+        UIStatusBarStyle: UIStatusBarStyleLightContent
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

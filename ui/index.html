@@ -8,8 +8,23 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/src/assets/icon/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="64x64" href="/src/assets/icon/favicon-64.png" />
     <link rel="apple-touch-icon" href="/src/assets/icon/apple-touch-icon.png" />
+    <!-- The splash's look, before the app's scripts: it shows while they load. -->
+    <link rel="stylesheet" href="/src/splash/layers.css" />
+    <link rel="stylesheet" href="/src/splash/splash.css" />
   </head>
   <body>
+    <!-- The splash screen while the app starts (src/splash/): the mark's crystals grow out of its
+         rock. Here, so it shows before any script runs. -->
+    <div id="splash" class="splash" aria-hidden="true">
+      <div class="splash-mark">
+        <img class="splash-layer splash-crystal splash-crystal-5" src="/src/splash/crystal-5.webp" alt="" />
+        <img class="splash-layer splash-crystal splash-crystal-3" src="/src/splash/crystal-3.webp" alt="" />
+        <img class="splash-layer splash-crystal splash-crystal-4" src="/src/splash/crystal-4.webp" alt="" />
+        <img class="splash-layer splash-crystal splash-crystal-1" src="/src/splash/crystal-1.webp" alt="" />
+        <img class="splash-layer splash-crystal splash-crystal-2" src="/src/splash/crystal-2.webp" alt="" />
+        <img class="splash-layer splash-rock" src="/src/splash/rock.webp" alt="" />
+      </div>
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

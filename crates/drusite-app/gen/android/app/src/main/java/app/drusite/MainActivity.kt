@@ -5,6 +5,7 @@ import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsAnimationCompat
@@ -21,8 +22,17 @@ class MainActivity : TauriActivity() {
   @Volatile private var insets = "0,0,0,0"
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Started in the splash screen's colour (Theme.drusite_app.Starting); the page's splash
+    // covers the window from its first frame, so the app's own theme takes over at once.
+    setTheme(R.style.Theme_drusite_app)
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    // The bars' icons light, on the splash's purple, until the page says what it shows (the
+    // light theme's dark icons a moment early flickered over the splash).
+    WindowCompat.getInsetsController(window, window.decorView).apply {
+      isAppearanceLightStatusBars = false
+      isAppearanceLightNavigationBars = false
+    }
     val content = findViewById<View>(android.R.id.content)
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, all ->
       // Drawn edge to edge, the window no longer shrinks for the keyboard (Android 15 and later
@@ -66,6 +76,8 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     this.webView = webView
+    // The splash screen's colour until the page draws its splash over it (not white).
+    webView.setBackgroundColor(ContextCompat.getColor(this, R.color.splash))
     // Before the first page loads, so the page finds it at start, and again after a reload.
     webView.addJavascriptInterface(InsetsBridge(), "DrusiteInsets")
     webView.addJavascriptInterface(SystemBarsBridge(), "DrusiteSystemBars")

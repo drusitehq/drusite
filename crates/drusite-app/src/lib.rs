@@ -1047,14 +1047,17 @@ pub fn run() {
                     }
                 });
             }
-            // Restored by the window plugin as it was made; shown only now (it starts hidden),
-            // unless the app was started at login to wait in the menu bar.
+            // Restored by the window plugin as it was made, it starts hidden, and shows once
+            // the page has drawn its splash screen (`shell` `painted`), so nothing blank or
+            // white shows first; or after a few seconds whatever happened. Not when the app was
+            // started at login to wait in the menu bar.
             #[cfg(desktop)]
-            if let Some(window) = app.get_webview_window("main") {
-                let at_login = std::env::args().any(|a| a == shell::BACKGROUND_ARG);
-                if !(at_login && app.state::<AppState>().shell.keeps_running()) {
-                    window::show(&window);
-                }
+            {
+                let showing = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                    showing.state::<AppState>().shell.show_main(&showing);
+                });
             }
             // Start opening now rather than at the UI's first command.
             tauri::async_runtime::spawn(async move {

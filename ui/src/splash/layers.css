@@ -1,0 +1,56 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* Where each layer of the mark is, in percent of it, and where each crystal grows from.
+   Made by design/icon/splash.py: change that, not this. */
+
+.splash-rock {
+  left: 13.086%;
+  top: 72.949%;
+  width: 74.219%;
+  height: 21.289%;
+}
+
+.splash-crystal-1 {
+  left: 29.297%;
+  top: 48.242%;
+  width: 20.312%;
+  height: 34.863%;
+  transform-origin: 52.88% 98.60%;
+  --order: 0;
+}
+
+.splash-crystal-2 {
+  left: 53.711%;
+  top: 47.656%;
+  width: 23.340%;
+  height: 36.426%;
+  transform-origin: 47.70% 99.20%;
+  --order: 1;
+}
+
+.splash-crystal-3 {
+  left: 12.891%;
+  top: 30.078%;
+  width: 22.656%;
+  height: 46.289%;
+  transform-origin: 51.72% 99.58%;
+  --order: 2;
+}
+
+.splash-crystal-4 {
+  left: 63.477%;
+  top: 18.945%;
+  width: 23.242%;
+  height: 57.617%;
+  transform-origin: 52.10% 101.02%;
+  --order: 3;
+}
+
+.splash-crystal-5 {
+  left: 33.789%;
+  top: 1.270%;
+  width: 30.664%;
+  height: 76.660%;
+  transform-origin: 51.59% 99.75%;
+  --order: 4;
+}

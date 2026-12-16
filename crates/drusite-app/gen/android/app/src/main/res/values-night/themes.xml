@@ -3,4 +3,11 @@
     <style name="Theme.drusite_app" parent="Theme.Material3.DayNight.NoActionBar">
         <!-- Customize your theme here. -->
     </style>
+
+    <!-- While the app starts (the manifest's theme): the splash screen's colour, which
+         MainActivity swaps for the theme above once it's created, so nothing else (the keyboard's
+         room as it slides in) ever shows it. -->
+    <style name="Theme.drusite_app.Starting">
+        <item name="android:windowBackground">@color/splash</item>
+    </style>
 </resources>
