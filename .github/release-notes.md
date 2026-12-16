@@ -1,3 +1,46 @@
+## 0.12.0
+
+**Every app opens on a splash where the crystals grow out of the rock, pictures paste straight
+from the clipboard, HEIC pictures show everywhere, and Settings → Agents is a log you can page
+through, search and filter.**
+
+- **A splash screen.** Every app, the web app included, opens on the mark: its rock comes up and
+  the five crystals grow out of it, the small ones in front first and the tall one behind them
+  last. It lasts about a second and goes once the app has drawn, never cutting the animation
+  off. With reduced motion on, the mark stays still.
+- **Paste a picture onto a page.** A screenshot or a picture copied in a browser pastes onto a
+  page or a canvas as a picture, kept on the device and synced, as in Notion. A picture with no
+  name of its own is named for when you pasted it ("Pasted image 2026-12-15 at 15.44.png"), and a
+  Mac's TIFF is kept as PNG, so every device can show it.
+- **HEIC pictures show everywhere.** A Mac's screenshots and an iPhone's photos are HEIC, which
+  only the Mac and iOS apps could show: Android, Windows, Linux and most browsers drew an empty
+  block. Every app now shows them, in pages, covers, icons, canvases and gallery cards. The file
+  you stored is unchanged, and a download is still the original.
+- **Agents can open your pictures.** Through the MCP, `read_file` gives an agent a page's picture
+  to look at, HEIC included (as a JPEG), with no need to take over the screen.
+- **What agents changed, a page at a time.** Settings → Agents shows 20 changes to a page, newest
+  first, under a heading for each day, with **Older** and **Newer**. Search by the words in a
+  change or its page's title, and filter by agent, by when (today, the past 7 or 30 days) and by
+  whether it can still be undone. Before, it showed only the newest few hundred, all at once.
+- **Search and Ask come first in the sidebar,** above Home, since they're reached for from
+  anywhere. A phone's tab bar keeps Home first.
+- **Fixed: on a phone, a page with pages inside showed its fold arrow instead of its icon** in
+  the sidebar. The arrow now sits beside the icon, and icons and titles line up on every row.
+- **Fixed: a meeting's page listed every attendee** (since 0.10.0), filling lines with them. It
+  shows the first three and "+N" again; click them for all.
+- **Fixed: a meeting's summary sometimes came out as the model's raw JSON.** Drusite now reads a
+  summary in any of the shapes models give. When the answer has no summary in it, it asks once
+  more, and if that fails too, the meeting says so instead of writing the raw answer on the page.
+- **Fixed: the meeting reminder's back arrow sat low and to the left in its circle,** and in the
+  Mac's font its choices could run past the card's edge.
+- **Fixed: "Open to someone…" in Settings → Groups looked like loose text.** It's a bordered
+  button now, like the buttons beside it.
+
+**Upgrading:** update the server first (`ghcr.io/drusitehq/drusite-server:0.12.0`, or `0.12`, `0`
+or `latest`), then the apps. When it starts, the server adds a column and an index to its record of
+agent changes, which takes a moment on a server with a long history. Apps on 0.12 still work
+with a 0.11 server: Settings → Agents then pages through the server's newest 200 changes.
+
 ## 0.11.3
 
 **A database follows your page font again, blocks move up and down without turning into
