@@ -225,22 +225,38 @@
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 
-/* The page's icon, which turns into the fold chevron on hover when it has pages inside. */
-.tree-caret {
-  position: relative;
+/* The page's icon, which turns into the fold chevron on hover when it has pages inside: the
+   button lies over the icon, in the same 22px square. */
+.tree-lead {
   display: grid;
   place-items: center;
   flex: none;
   width: 22px;
   height: 22px;
-  border-radius: var(--radius-sm);
   color: var(--text-3);
 }
 
-.tree-caret .icon,
-.tree-caret .page-icon {
+.tree-lead > * {
   grid-area: 1 / 1;
+}
+
+.tree-lead .page-icon,
+.tree-lead .icon {
   transition: transform var(--dur) var(--ease-out), opacity var(--dur-fast);
+}
+
+/* A click on the icon is the row's (it opens the page), and never the fold button's under it. */
+.tree-lead > .tree-page-icon {
+  pointer-events: none;
+}
+
+.tree-caret {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
 }
 
 .tree-caret .tree-chevron {
@@ -251,19 +267,22 @@
   transform: rotate(90deg);
 }
 
-.tree-row:hover .tree-caret[aria-expanded] .tree-chevron,
-.tree-caret[aria-expanded]:focus-visible .tree-chevron {
+.tree-row:hover .tree-caret .tree-chevron,
+.tree-caret:focus-visible .tree-chevron {
   opacity: 1;
 }
 
-.tree-row:hover .tree-caret[aria-expanded] .tree-page-icon,
-.tree-caret[aria-expanded]:focus-visible .tree-page-icon {
+.tree-row:hover .tree-lead.parent .tree-page-icon,
+.tree-lead.parent:has(.tree-caret:focus-visible) .tree-page-icon {
   opacity: 0;
 }
 
-.tree-caret:not(:disabled):hover {
-  background: var(--bg-active);
-  color: var(--text-2);
+/* Only where something hovers: a touch screen keeps :hover on what was last tapped. */
+@media (hover: hover) {
+  .tree-caret:hover {
+    background: var(--bg-active);
+    color: var(--text-2);
+  }
 }
 
 .tree-title {
@@ -782,23 +801,33 @@ button.crumb:hover {
     height: 36px;
   }
 
-  .tree-caret {
-    width: 32px;
-    height: 32px;
-  }
-
-  /* The wider button for a finger: still centred on the icon column, the title still level. */
+  /* The fold button beside the icon, not over it: the icon a page was given always shows. The
+     button's column is kept on every row, so icons and titles line up whether a page has pages
+     inside or not. */
   .tree-row {
     gap: 0;
     padding-left: calc(var(--depth, 0) * 16px);
   }
 
-  .tree-caret[aria-expanded] .tree-chevron {
-    opacity: 1;
+  .tree-lead {
+    grid-template-columns: 32px 24px;
+    width: 56px;
+    height: 36px;
   }
 
-  .tree-caret[aria-expanded] .tree-page-icon {
-    opacity: 0;
+  .tree-lead > .tree-caret {
+    grid-area: 1 / 1;
+    width: 32px;
+    height: 36px;
+  }
+
+  .tree-lead > .tree-page-icon {
+    grid-area: 1 / 2;
+  }
+
+  .tree-caret .tree-chevron,
+  .tree-row:hover .tree-lead.parent .tree-page-icon {
+    opacity: 1;
   }
 }
 

@@ -271,20 +271,25 @@
         onclick={() => onselect(id)}
         onkeydown={(e) => e.key === "Enter" && onselect(id)}
       >
-        <button
-          class="tree-caret"
-          aria-label={expanded.has(id) ? t("Collapse") : t("Expand")}
-          aria-expanded={kids(page).length > 0 ? expanded.has(id) : undefined}
-          disabled={kids(page).length === 0}
-          onclick={(e) => {
-            e.stopPropagation();
-            if (expanded.has(id)) expanded.delete(id);
-            else expanded.add(id);
-          }}
-        >
+        <!-- The page's icon, and the fold button when it has pages inside: over the icon on a
+             desktop (shown on hover), beside it on a touch screen, where the icon always shows. -->
+        <span class="tree-lead" class:parent={kids(page).length > 0}>
           <PageIcon icon={page.icon} kind={page.kind} fallback={iconOf(page)} class="tree-page-icon" />
-          {#if kids(page).length > 0}<Icon name="chevron-right" class="tree-chevron" />{/if}
-        </button>
+          {#if kids(page).length > 0}
+            <button
+              class="tree-caret"
+              aria-label={expanded.has(id) ? t("Collapse") : t("Expand")}
+              aria-expanded={expanded.has(id)}
+              onclick={(e) => {
+                e.stopPropagation();
+                if (expanded.has(id)) expanded.delete(id);
+                else expanded.add(id);
+              }}
+            >
+              <Icon name="chevron-right" class="tree-chevron" />
+            </button>
+          {/if}
+        </span>
         <span class="tree-title">{page.title || t("Untitled")}</span>
         {#if page.section !== "workspace" && (page.parent === null || byId.get(page.parent)?.section === "workspace")}
           <span class="tree-published" title={page.section === "private" ? t("Only you can see it") : t("Shared with some people")} aria-label={page.section === "private" ? t("Private") : t("Shared with some people")} role="img"><Icon name="lock" size={12} /></span>
@@ -351,7 +356,7 @@
         }
       }}
     >
-      <span class="tree-caret" aria-hidden="true" aria-expanded={open}><Icon name="chevron-right" class="tree-chevron" /></span>
+      <span class="tree-lead"><span class="tree-caret" aria-hidden="true" aria-expanded={open}><Icon name="chevron-right" class="tree-chevron" /></span></span>
       <span class="tree-title">{label} <span class="tree-count">· {count.toLocaleString(locale())}</span></span>
     </div>
     {#if open}

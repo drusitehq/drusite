@@ -276,7 +276,9 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
   step 16 px. Closing and opening animate the column unless reduced motion is on. When closed, the
   top bar shows an "open sidebar" button.
 - **Tree rows** are 28 px. Indent is 16 px per level. The page icon becomes a chevron on hover when the
-  page has subpages. "…" (Page options: Add a page inside, Move to Trash) and + appear on hover. The
+  page has subpages. On a touch screen the chevron sits beside the icon instead, in a 32 px column
+  under the nav rows' icons that every row keeps, so a page's icon always shows and icons and titles
+  line up; tapping the icon opens the page, tapping the chevron folds it. "…" (Page options: Add a page inside, Move to Trash) and + appear on hover. The
   current page is `--bg-active` with `--text`. While dragging, a drop shows an accent line before or
   after a row, or an accent outline inside it.
 - **Top bar**, 44 px, sticky. It holds the breadcrumb (ancestors, then the current page, each one a
