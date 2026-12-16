@@ -10,6 +10,7 @@ import type {
   CalendarEvent,
   AccountStatus,
   AgentAccess,
+  AgentActivityQuery,
   AgentSource,
   AiCheckStep,
   AiChoice,
@@ -573,6 +574,12 @@ export class CoreClient {
   /** Agents: this computer's endpoint and tokens, and what agents did here and on the server. */
   async agents(): Promise<Omit<Extract<Response, { type: "agents" }>, "type">> {
     const { type: _, ...rest } = await this.call({ type: "agents" }, "agents");
+    return rest;
+  }
+
+  /** What agents changed: one page, newest first, filtered; `next` is where the page after it starts. */
+  async agentActivity(query: AgentActivityQuery): Promise<Omit<Extract<Response, { type: "agentActivity" }>, "type">> {
+    const { type: _, ...rest } = await this.call({ type: "agentActivity", query }, "agentActivity");
     return rest;
   }
 

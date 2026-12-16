@@ -6,6 +6,7 @@
 // The sync loop is `crates/drusite-core/src/sync/net.rs` and the account supervisor's, in the
 // browser: the same pings, silence limit, backoff and "which workspace to join" rule.
 
+import { passes } from "../agent-activity";
 import type { AccountStatus, ApiError, AskStatus, AskUpdate, Command, Event, Response, ShareInfo, SyncPhase } from "../types";
 import init, { WasmCore, wipeStore } from "./wasm/drusite_wasm.js";
 import { forgetKey, remember, remembered, storeKey } from "./keys";
@@ -156,22 +157,20 @@ export class Leader {
       case "signOut":
         await this.signOut();
         return { type: "done" };
-      case "agents": {
-        const r = this.run_core(command);
-        if ("err" in r) throw r.err;
-        if (r.ok.type === "agents" && this.signedIn) {
-          try {
-            // An encrypted workspace's summaries are sealed: the core opens them.
-            const items = await server.agentActivity(this.workspace);
-            const opened = this.run_core({ type: "openServerAgentCalls", items: JSON.stringify(items) });
-            if ("err" in opened) throw opened.err;
-            if (opened.ok.type === "serverAgentCalls") r.ok.activity.push(...opened.ok.activity);
-            r.ok.activity.sort((a, b) => b.at - a.at);
-          } catch (e) {
-            r.ok.serverProblem = e instanceof Error ? e.message : String(e);
-          }
+      case "agentActivity": {
+        // The browser has no agents of its own: the list is the server's.
+        if (!this.signedIn) return { type: "agentActivity", calls: [], next: null, agents: [], serverProblem: null };
+        try {
+          const page = await server.agentActivityPage(this.workspace, command.query);
+          // An encrypted workspace's summaries are sealed: the core opens them, and they're
+          // searched here, as the server couldn't.
+          const opened = this.run_core({ type: "openServerAgentCalls", items: JSON.stringify(page.items) });
+          if ("err" in opened) throw opened.err;
+          const calls = opened.ok.type === "serverAgentCalls" ? opened.ok.activity.filter((c) => passes(command.query, c)) : [];
+          return { type: "agentActivity", calls, next: page.next, agents: page.agents ?? [], serverProblem: null };
+        } catch (e) {
+          return { type: "agentActivity", calls: [], next: null, agents: [], serverProblem: e instanceof Error ? e.message : String(e) };
         }
-        return r.ok;
       }
       case "undoAgentCall": {
         if (command.source !== "server") return null;

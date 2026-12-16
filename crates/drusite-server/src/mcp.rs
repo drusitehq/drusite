@@ -44,6 +44,10 @@ pub fn routes(state: &AppState) -> Router<AppState> {
     let activity = Router::new()
         .route("/api/v1/workspaces/{ws}/agent-activity", get(list_activity))
         .route(
+            "/api/v1/workspaces/{ws}/agent-activity/page",
+            get(page_activity),
+        )
+        .route(
             "/api/v1/workspaces/{ws}/agent-activity/{id}/undo",
             post(undo_activity),
         )
@@ -806,6 +810,18 @@ fn millis(t: OffsetDateTime) -> i64 {
     i64::try_from(t.unix_timestamp_nanos() / 1_000_000).unwrap_or(i64::MAX)
 }
 
+type ActivityPageRow = (
+    i64,
+    Uuid,
+    String,
+    String,
+    Vec<u8>,
+    serde_json::Value,
+    OffsetDateTime,
+    Option<OffsetDateTime>,
+    bool,
+);
+
 type ActivityRow = (
     Uuid,
     String,
@@ -817,19 +833,31 @@ type ActivityRow = (
     bool,
 );
 
+/// The workspace's keys a request has read, by version: a list of agent calls reads each key once
+/// (through the request's transaction, so row-level security decides), not once a call.
+type Keys = HashMap<u32, Arc<crate::crypto::WorkspaceKey>>;
+
 async fn open_summary(
     state: &AppState,
     tx: &mut sqlx::PgConnection,
+    keys: &mut Keys,
     ws: Uuid,
     id: Uuid,
     sealed: &[u8],
 ) -> Result<String, AuthError> {
     let version = crate::crypto::sealed_key_version(sealed).map_err(AuthError::internal)?;
-    let key = state
-        .keys()
-        .version(tx, WorkspaceId::from_uuid(ws), version)
-        .await
-        .map_err(AuthError::internal)?;
+    let key = match keys.get(&version) {
+        Some(key) => Arc::clone(key),
+        None => {
+            let key = state
+                .keys()
+                .version(tx, WorkspaceId::from_uuid(ws), version)
+                .await
+                .map_err(AuthError::internal)?;
+            keys.insert(version, Arc::clone(&key));
+            key
+        }
+    };
     let plain = key
         .decrypt(&activity_context(id), sealed)
         .map_err(AuthError::internal)?;
@@ -857,38 +885,196 @@ async fn list_activity(
     .fetch_all(&mut *tx)
     .await?;
     let mut items = Vec::with_capacity(rows.len());
-    for (id, agent, tool, sealed, effects_json, at, undone, e2ee) in rows {
-        let (summary, sealed_summary) = if e2ee {
-            (String::new(), Some(crate::e2ee::B64(sealed)))
-        } else {
-            (open_summary(&state, &mut tx, ws, id, &sealed).await?, None)
-        };
-        let effects: Vec<drusite_mcp::Effect> =
-            serde_json::from_value(effects_json.clone()).unwrap_or_default();
-        let activity = Activity {
-            tool: tool.clone(),
-            summary: String::new(),
-            effects,
-        };
-        let mut pages: Vec<Uuid> = activity.pages().iter().map(|p| *p.as_uuid()).collect();
-        pages.extend(activity.effects.iter().filter_map(|e| match e {
-            drusite_mcp::Effect::Created { page } => Some(*page.as_uuid()),
-            _ => None,
-        }));
-        items.push(ActivityItem {
-            id,
-            agent,
-            tool,
-            summary,
-            at: millis(at),
-            undone_at: undone.map(millis),
-            pages,
-            effects: e2ee.then_some(effects_json),
-            sealed_summary,
-        });
+    let mut keys = Keys::new();
+    for row in rows {
+        items.push(activity_item(&state, &mut tx, &mut keys, ws, row).await?);
     }
     tx.commit().await?;
     Ok(Json(items))
+}
+
+/// One row of `agent_activity` as the apps list it: its summary opened with the workspace's key,
+/// or left sealed for the device in an end-to-end encrypted workspace.
+async fn activity_item(
+    state: &AppState,
+    tx: &mut sqlx::PgConnection,
+    keys: &mut Keys,
+    ws: Uuid,
+    (id, agent, tool, sealed, effects_json, at, undone, e2ee): ActivityRow,
+) -> Result<ActivityItem, AuthError> {
+    let (summary, sealed_summary) = if e2ee {
+        (String::new(), Some(crate::e2ee::B64(sealed)))
+    } else {
+        (open_summary(state, tx, keys, ws, id, &sealed).await?, None)
+    };
+    let effects: Vec<drusite_mcp::Effect> =
+        serde_json::from_value(effects_json.clone()).unwrap_or_default();
+    let activity = Activity {
+        tool: tool.clone(),
+        summary: String::new(),
+        effects,
+    };
+    let mut pages: Vec<Uuid> = activity.pages().iter().map(|p| *p.as_uuid()).collect();
+    pages.extend(activity.effects.iter().filter_map(|e| match e {
+        drusite_mcp::Effect::Created { page } => Some(*page.as_uuid()),
+        _ => None,
+    }));
+    Ok(ActivityItem {
+        id,
+        agent,
+        tool,
+        summary,
+        at: millis(at),
+        undone_at: undone.map(millis),
+        pages,
+        effects: e2ee.then_some(effects_json),
+        sealed_summary,
+    })
+}
+
+/// Which calls `page_activity` lists: one page, newest first, after `before` (the last call of
+/// the page before), with the filters the apps offer.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PageQuery {
+    #[serde(default = "default_page")]
+    limit: i64,
+    /// The last call shown: its time (unix milliseconds) and ID.
+    before: Option<i64>,
+    before_id: Option<Uuid>,
+    /// One agent's calls, by its name.
+    agent: Option<String>,
+    /// From this time on, and before this one (unix milliseconds).
+    since: Option<i64>,
+    until: Option<i64>,
+    /// Only undone calls (true), or only those that can still be undone (false).
+    undone: Option<bool>,
+    /// Words each call's summary holds, case ignored (`drusite_model::search::summary_matches`).
+    q: Option<String>,
+}
+
+const fn default_page() -> i64 {
+    25
+}
+
+/// Where the next page starts: after this call.
+#[derive(Debug, Serialize)]
+struct Cursor {
+    at: i64,
+    id: Uuid,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ActivityPage {
+    items: Vec<ActivityItem>,
+    /// Set when older calls may match: ask again with it as `before`.
+    next: Option<Cursor>,
+    /// The agents with calls in the workspace, for the agent filter: on the first page only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agents: Option<Vec<String>>,
+}
+
+/// The most rows one request reads looking for a search's matches. Summaries are sealed, so a
+/// search can't be a query: each is opened and read. A rare word in a long history is found a
+/// page at a time, `next` saying where the reading stopped.
+const SEARCH_SCAN: usize = 2_000;
+const SEARCH_BATCH: i64 = 200;
+
+/// `GET /api/v1/workspaces/{ws}/agent-activity/page`: what agents did there, a page at a time,
+/// newest first, filtered (DRU-23). In an end-to-end encrypted workspace a summary can't be read
+/// here: such calls pass the search, and the device that opens them searches them.
+async fn page_activity(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Path(ws): Path<Uuid>,
+    Query(q): Query<PageQuery>,
+) -> Result<Json<ActivityPage>, AuthError> {
+    let limit = q.limit.clamp(1, 100);
+    let search = q.q.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let mut tx = state
+        .db()
+        .as_user(auth.user)
+        .await
+        .map_err(AuthError::internal)?;
+    let agents = match q.before {
+        None => Some(
+            sqlx::query_scalar(
+                "SELECT DISTINCT agent_name FROM agent_activity WHERE workspace_id = $1
+                 ORDER BY agent_name LIMIT 200",
+            )
+            .bind(ws)
+            .fetch_all(&mut *tx)
+            .await?,
+        ),
+        Some(_) => None,
+    };
+    let mut items = Vec::new();
+    let mut keys = Keys::new();
+    let mut after = q.before.map(|at| (at, q.before_id.unwrap_or(Uuid::max())));
+    let mut scanned = 0usize;
+    let next = 'pages: loop {
+        // Without a search every row matches: a page and one more, to know if there are more.
+        let batch = if search.is_some() {
+            SEARCH_BATCH
+        } else {
+            limit + 1
+        };
+        let rows: Vec<ActivityPageRow> = sqlx::query_as(
+            "SELECT at_ms, id, agent_name, tool, summary, effects, created_at, undone_at, e2ee
+             FROM agent_activity
+             WHERE workspace_id = $1
+               AND ($2::bigint IS NULL OR (at_ms, id) < ($2, $3))
+               AND ($4::text IS NULL OR agent_name = $4)
+               AND ($5::bigint IS NULL OR at_ms >= $5)
+               AND ($6::bigint IS NULL OR at_ms < $6)
+               AND ($7::boolean IS NULL OR (undone_at IS NOT NULL) = $7)
+             ORDER BY at_ms DESC, id DESC
+             LIMIT $8",
+        )
+        .bind(ws)
+        .bind(after.map(|(at, _)| at))
+        .bind(after.map(|(_, id)| id))
+        .bind(q.agent.as_deref())
+        .bind(q.since)
+        .bind(q.until)
+        .bind(q.undone)
+        .bind(batch)
+        .fetch_all(&mut *tx)
+        .await?;
+        let read_all = (rows.len() as i64) < batch;
+        for (at_ms, id, agent, tool, summary, effects, created, undone, e2ee) in rows {
+            let row = (id, agent, tool, summary, effects, created, undone, e2ee);
+            let item = activity_item(&state, &mut tx, &mut keys, ws, row).await?;
+            // A sealed summary can't be read here: the device searches it.
+            let found = search.is_none_or(|words| {
+                item.sealed_summary.is_some()
+                    || drusite_model::search::summary_matches(&item.summary, words)
+            });
+            if found && items.len() as i64 == limit {
+                // A match past a full page: there are more, after the page's last call.
+                break 'pages after.map(|(at, id)| Cursor { at, id });
+            }
+            scanned += 1;
+            after = Some((at_ms, id));
+            if found {
+                items.push(item);
+            }
+        }
+        if read_all {
+            break None;
+        }
+        if scanned >= SEARCH_SCAN {
+            // Stopped reading: the next page goes on from the last row read.
+            break after.map(|(at, id)| Cursor { at, id });
+        }
+    };
+    tx.commit().await?;
+    Ok(Json(ActivityPage {
+        items,
+        next,
+        agents,
+    }))
 }
 
 /// `POST /api/v1/workspaces/{ws}/agent-activity/{id}/undone`: a device undid a call in an

@@ -3,6 +3,7 @@
 // An in-memory stand-in for the core, with the same commands and the same edit semantics, for
 // tests and for working on the UI in a plain browser (`npm run dev`). Nothing is saved.
 
+import { newer, passes } from "./agent-activity";
 import { DATE, MOOD } from "../journal/mood";
 import { runQuery } from "../journal/query";
 import { dayTitle } from "../journal/dates";
@@ -1377,9 +1378,24 @@ export class MemoryCore {
             problem: null,
           },
           tokens: this.agentTokens,
-          activity: [...this.serverAgentCalls].sort((a, b) => b.at - a.at),
+        };
+      case "agentActivity": {
+        // As the core: newest first (by time, then ID), filtered, a page after the cursor's call.
+        const q = command.query;
+        const limit = Math.min(Math.max(q.limit ?? 25, 1), 100);
+        const all = [...this.serverAgentCalls].sort((a, b) => (newer(a, b) ? -1 : 1));
+        const after = q.after;
+        const passing = all.filter((c) => passes(q, c) && (after == null || newer(after, c)));
+        const calls = passing.slice(0, limit);
+        const last = calls[calls.length - 1];
+        return {
+          type: "agentActivity",
+          calls,
+          next: passing.length > limit && last ? { at: last.at, id: last.id } : null,
+          agents: [...new Set(all.map((c) => c.agent))].sort(),
           serverProblem: null,
         };
+      }
       case "setLocalAgents":
         this.localAgents = { enabled: command.enabled, port: command.port };
         this.emit({ type: "agentsChanged" });

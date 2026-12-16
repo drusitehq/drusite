@@ -552,6 +552,68 @@ async fn an_agent_connects_reads_writes_and_the_person_undoes_it() {
         .await;
     assert!(list[1]["undoneAt"].is_number(), "{list}");
 
+    // A page at a time (DRU-23): newest first, the next page after the last call shown, with the
+    // agents there are on the first, and filters by words, agent, time and whether it's undone.
+    let page_of = |query: &str| format!("api/v1/workspaces/{ws}/agent-activity/page?{query}");
+    let (status, first) = mac.call(&base, "GET", &page_of("limit=1")).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["items"].as_array().unwrap().len(), 1, "{first}");
+    assert_eq!(first["items"][0]["summary"], "Created “Recipes”");
+    assert_eq!(first["agents"], json!(["Test Agent (127.0.0.1)"]));
+    let next = &first["next"];
+    assert_eq!(next["at"], first["items"][0]["at"], "{first}");
+    let (_, second) = mac
+        .call(
+            &base,
+            "GET",
+            &page_of(&format!(
+                "limit=1&before={}&beforeId={}",
+                next["at"],
+                next["id"].as_str().unwrap()
+            )),
+        )
+        .await;
+    assert_eq!(
+        second["items"][0]["summary"],
+        "Added 2 blocks to “Groceries”"
+    );
+    assert!(
+        second["next"].is_null() && second.get("agents").is_none(),
+        "{second}"
+    );
+    let summaries = |page: &serde_json::Value| -> Vec<String> {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["summary"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    for (query, expected) in [
+        (
+            "q=GROCERIES%20blocks",
+            vec!["Added 2 blocks to “Groceries”"],
+        ),
+        ("q=groceries%20recipes", vec![]),
+        ("undone=true", vec!["Added 2 blocks to “Groceries”"]),
+        ("undone=false", vec!["Created “Recipes”"]),
+        ("agent=Someone%20else", vec![]),
+        (
+            "agent=Test%20Agent%20(127.0.0.1)",
+            vec!["Created “Recipes”", "Added 2 blocks to “Groceries”"],
+        ),
+        ("since=4102444800000", vec![]),
+        (
+            "until=4102444800000&since=0",
+            vec!["Created “Recipes”", "Added 2 blocks to “Groceries”"],
+        ),
+    ] {
+        let (status, page) = mac.call(&base, "GET", &page_of(query)).await;
+        assert_eq!(status, StatusCode::OK, "{query}: {page}");
+        assert_eq!(summaries(&page), expected, "{query}");
+        assert!(page["next"].is_null(), "{query}: {page}");
+    }
+
     // Publishing to the web is off for an agent unless its person allowed it.
     let (said, err) = writer
         .tool(

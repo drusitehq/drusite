@@ -532,15 +532,16 @@ impl Supervisor {
             .map_err(|_| "the core crashed".to_owned())
     }
 
-    /// What agents did through the server in this device's workspace, newest first.
-    /// In an end-to-end encrypted workspace, each call's summary is sealed with the workspace's
-    /// key and opened here.
-    pub async fn server_agent_activity(&self) -> Result<Vec<crate::api::AgentCall>, String> {
+    /// The newest 200 things agents did through the server in this device's workspace, newest
+    /// first, as a server from before `server_agent_activity_page` lists them. In an end-to-end
+    /// encrypted workspace, each call's summary is sealed with the workspace's key and opened
+    /// here.
+    async fn server_agent_activity(&self) -> Result<Vec<crate::api::AgentCall>, String> {
         let ws = self.workspace()?;
         let items: serde_json::Value = self
             .call(
                 "GET",
-                &format!("api/v1/workspaces/{ws}/agent-activity"),
+                &format!("api/v1/workspaces/{ws}/agent-activity?limit=200"),
                 None,
             )
             .await
@@ -548,6 +549,61 @@ impl Supervisor {
         let core = lock(&self.inner.core).map_err(|e| e.to_string())?;
         core.open_server_agent_calls(&items.to_string())
             .map_err(|e| e.message)
+    }
+
+    /// A page of what agents did through the server in this device's workspace (DRU-23),
+    /// newest first, filtered, with the agents there are on the first page. In an end-to-end
+    /// encrypted workspace the server can't read the summaries to search them: this device
+    /// searches them once opened. A server from before these pages lists only its newest 200
+    /// calls, which are filtered here.
+    pub async fn server_agent_activity_page(
+        &self,
+        query: &crate::api::AgentActivityQuery,
+    ) -> Result<(crate::agent_activity::SourcePage, Vec<String>), String> {
+        use crate::agent_activity::SourcePage;
+        #[derive(Deserialize)]
+        struct Page {
+            items: serde_json::Value,
+            next: Option<crate::api::AgentCursor>,
+            agents: Option<Vec<String>>,
+        }
+        let ws = self.workspace()?;
+        let path = format!(
+            "api/v1/workspaces/{ws}/agent-activity/page?{}",
+            activity_params(query)
+        );
+        match self.call::<Page>("GET", &path, None).await {
+            Ok(page) => {
+                let calls = {
+                    let core = lock(&self.inner.core).map_err(|e| e.to_string())?;
+                    core.open_server_agent_calls(&page.items.to_string())
+                        .map_err(|e| e.message)?
+                };
+                // The server let sealed summaries through a search: they're read here.
+                let calls = calls.into_iter().filter(|c| query.passes(c)).collect();
+                Ok((
+                    SourcePage {
+                        calls,
+                        next: page.next,
+                    },
+                    page.agents.unwrap_or_default(),
+                ))
+            }
+            Err(f) if matches!(f.code.as_deref(), Some("404" | "not_found")) => {
+                let mut calls: Vec<crate::api::AgentCall> = self
+                    .server_agent_activity()
+                    .await?
+                    .into_iter()
+                    .filter(|c| query.passes(c) && query.after_cursor(c))
+                    .collect();
+                let mut agents: Vec<String> = calls.iter().map(|c| c.agent.clone()).collect();
+                agents.sort();
+                agents.dedup();
+                calls.sort_by(|a, b| (b.at, &b.id).cmp(&(a.at, &a.id)));
+                Ok((SourcePage { calls, next: None }, agents))
+            }
+            Err(f) => Err(f.message),
+        }
     }
 
     /// Undoes an agent's call on the server; the change comes back here by sync. In an
@@ -597,6 +653,32 @@ impl Supervisor {
             Err(f) => Err(f.message),
         }
     }
+}
+
+/// The query string of `GET ws/agent-activity/page` for a page of agent calls.
+fn activity_params(query: &crate::api::AgentActivityQuery) -> String {
+    let mut params = url::form_urlencoded::Serializer::new(String::new());
+    params.append_pair("limit", &query.page_size().to_string());
+    if let Some(after) = &query.after {
+        params.append_pair("before", &after.at.to_string());
+        params.append_pair("beforeId", &after.id);
+    }
+    if let Some(words) = query.words() {
+        params.append_pair("q", words);
+    }
+    if let Some(agent) = &query.agent {
+        params.append_pair("agent", agent);
+    }
+    if let Some(since) = query.since {
+        params.append_pair("since", &since.to_string());
+    }
+    if let Some(until) = query.until {
+        params.append_pair("until", &until.to_string());
+    }
+    if let Some(undone) = query.undone {
+        params.append_pair("undone", if undone { "true" } else { "false" });
+    }
+    params.finish()
 }
 
 fn set_status(inner: &Inner, mut status: AccountStatus) {

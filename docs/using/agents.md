@@ -223,5 +223,14 @@ property or blocks taken out come back with Undo.
 ## Seeing and undoing what they did
 
 **Settings → Agents → What agents changed** lists each change with its agent, and an **Undo**
-for each. Version history shows agents' edits as "(agent) for (you)". Disconnecting an agent ends
-its access at once.
+for each, newest first under a heading for each day, 20 to a page (**Older** and **Newer** go
+through them). Above the list:
+
+- **Search** finds changes by their words: a page's title, or what was done ("replaced",
+  "created"). Every word must be there; case and accents don't matter.
+- **Agent** shows one agent's changes.
+- **When**: today, the past 7 or 30 days, or any time (in your time zone).
+- **Status**: changes that can still be undone, or those already undone.
+
+**Clear filters** shows them all again. Version history shows agents' edits as "(agent) for (you)".
+Disconnecting an agent ends its access at once.

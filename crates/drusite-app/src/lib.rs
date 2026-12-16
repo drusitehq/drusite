@@ -293,37 +293,66 @@ impl Ready {
         }
     }
 
-    /// The agents' list: this computer's, and what agents did through the server.
+    /// The agents on this computer and its local MCP endpoint.
     async fn agents(&self) -> Result<Response, ApiError> {
         #[cfg(desktop)]
-        let mut response = {
+        {
             let problem = self.agents.lock().await.1.clone();
             self.core
                 .lock()
                 .map_err(|_| internal("the core crashed earlier; restart Drusite"))?
-                .agents(problem)?
-        };
+                .agents(problem)
+        }
         #[cfg(mobile)]
-        let mut response = self
+        self.core
+            .lock()
+            .map_err(|_| internal("the core crashed earlier; restart Drusite"))?
+            .handle(Command::Agents)
+    }
+
+    /// What agents changed, a page at a time (DRU-23): this computer's calls and, signed in,
+    /// the server's, merged into one page newest first.
+    async fn agent_activity(
+        &self,
+        query: drusite_core::api::AgentActivityQuery,
+    ) -> Result<Response, ApiError> {
+        use drusite_core::agent_activity::{SourcePage, merge};
+        let here = self
             .core
             .lock()
             .map_err(|_| internal("the core crashed earlier; restart Drusite"))?
-            .handle(Command::Agents)?;
-        let signed_in = self.supervisor.status().server.is_some();
-        if let Response::Agents {
-            activity,
-            server_problem,
+            .handle(Command::AgentActivity {
+                query: query.clone(),
+            })?;
+        let Response::AgentActivity {
+            calls,
+            next,
+            mut agents,
             ..
-        } = &mut response
-            && signed_in
-        {
-            match self.supervisor.server_agent_activity().await {
-                Ok(list) => activity.extend(list),
-                Err(e) => *server_problem = Some(e),
+        } = here
+        else {
+            return Err(internal("the core answered something else"));
+        };
+        let mut sources = vec![SourcePage { calls, next }];
+        let mut server_problem = None;
+        if self.supervisor.status().server.is_some() {
+            match self.supervisor.server_agent_activity_page(&query).await {
+                Ok((page, names)) => {
+                    sources.push(page);
+                    agents.extend(names);
+                }
+                Err(e) => server_problem = Some(e),
             }
-            activity.sort_by_key(|c| std::cmp::Reverse(c.at));
         }
-        Ok(response)
+        agents.sort();
+        agents.dedup();
+        let (calls, next) = merge(query.page_size() as usize, sources);
+        Ok(Response::AgentActivity {
+            calls,
+            next,
+            agents,
+            server_problem,
+        })
     }
 
     #[cfg(desktop)]
@@ -468,6 +497,7 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
             Ok(Response::Done)
         }
         Command::Agents => ready.agents().await,
+        Command::AgentActivity { query } => ready.agent_activity(query).await,
         Command::AskStatus => Ok(Response::AskStatus {
             status: ready.supervisor.ask_status().await,
         }),

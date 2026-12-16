@@ -5,6 +5,7 @@
 
 #[cfg(feature = "net")]
 pub mod account;
+pub mod agent_activity;
 #[cfg(feature = "mcp")]
 pub mod agents;
 #[cfg(feature = "ai")]

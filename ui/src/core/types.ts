@@ -40,6 +40,27 @@ export type AgentAccess = {
 	journal: boolean,
 };
 
+/**
+ *  Which agent calls [`Command::AgentActivity`] lists: every one, or those a search and filters
+ *  leave, one page after another.
+ */
+export type AgentActivityQuery = {
+	/**  Words each call's summary holds (its page's title is in it), case ignored. */
+	search?: string | null,
+	/**  One agent's calls, by its name. */
+	agent?: string | null,
+	/**  From this time on (unix milliseconds). */
+	since?: number | null,
+	/**  Before this time (unix milliseconds). */
+	until?: number | null,
+	/**  Only undone calls (true), or only those that can still be undone (false). */
+	undone?: boolean | null,
+	/**  The page after this call (the last one shown); the first page if left out. */
+	after?: AgentCursor | null,
+	/**  How many calls to a page: 25 if left out, at most 100. */
+	limit?: number | null,
+};
+
 /**  One agent call that changed something. */
 export type AgentCall = {
 	id: string,
@@ -54,6 +75,16 @@ export type AgentCall = {
 	undoneAt: number | null,
 	/**  The pages it touched. */
 	pages: PageId[],
+};
+
+/**
+ *  Where a page of agent calls ends: its last call's time and ID. Calls are listed by time, then
+ *  by ID, newest first.
+ */
+export type AgentCursor = {
+	/**  Unix milliseconds. */
+	at: number,
+	id: string,
 };
 
 /**  Where an agent call happened. */
@@ -880,10 +911,15 @@ placed?: boolean } |
  */
 { type: "search"; query: string; limit: number } | 
 /**
- *  Agents: the local MCP endpoint, the tokens made for agents on this computer, and what
- *  agents did (here and, on the apps, on the server). Answered with [`Response::Agents`].
+ *  Agents: the local MCP endpoint and the tokens made for agents on this computer. Answered
+ *  with [`Response::Agents`].
  */
 { type: "agents" } | 
+/**
+ *  What agents changed (here and, on the apps, on the server), a page at a time, newest
+ *  first, filtered. Answered with [`Response::AgentActivity`].
+ */
+{ type: "agentActivity"; query: AgentActivityQuery } | 
 /**  Turns the local MCP endpoint (`http://127.0.0.1:<port>/mcp`) on or off. Desktops only. */
 { type: "setLocalAgents"; enabled: boolean; port: number } | 
 /**
@@ -1791,10 +1827,14 @@ safetyCode: string | null } |
  *  A picture, in base64: `mime` is its type when it was made into another (`image/jpeg`),
  *  absent when it's the file as it is.
  */
-{ type: "picture"; data: string; mime: string | null } | { type: "bridge"; status: BridgeStatus } | { type: "imported"; report: ImportReport } | { type: "agents"; local: LocalAgents; tokens: AgentToken[]; 
-/**  Newest first. */
-activity: AgentCall[]; 
-/**  Why the server's activity couldn't be listed, if it couldn't. */
+{ type: "picture"; data: string; mime: string | null } | { type: "bridge"; status: BridgeStatus } | { type: "imported"; report: ImportReport } | { type: "agents"; local: LocalAgents; tokens: AgentToken[] } | { type: "agentActivity"; 
+/**  One page, newest first. */
+calls: AgentCall[]; 
+/**  Set when there are more: the next page is after this call. */
+next: AgentCursor | null; 
+/**  The agents that changed anything, by name, for the agent filter. */
+agents: string[]; 
+/**  Why the server's calls couldn't be listed, if they couldn't. */
 serverProblem: string | null } | { type: "agentToken"; token: string; url: string } | { type: "ai"; 
 /**  Whether this build can reach AI providers. */
 available: boolean; kinds: AiKindInfo[]; providers: AiProvider[]; features: AiFeatureChoice[] } | { type: "aiProviderSaved"; provider: AiProvider } | { type: "accountAi"; ai: AccountAi } | { type: "meetingStarted"; page: PageInfo } | { type: "accountAiProviderSaved"; provider: AiProvider; 

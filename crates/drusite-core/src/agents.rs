@@ -17,12 +17,13 @@ use drusite_crdt::{Page, Workspace};
 use drusite_mcp::{Access, Activity, Agent, Change, Effect};
 use drusite_model::PageId;
 
+use crate::agent_activity::{SourcePage, cursor_of};
 use crate::api::{
-    AgentAccess, AgentCall, AgentSource, AgentToken, ApiError, ErrorCode, Event, LOCAL_AGENTS_PORT,
-    LocalAgents, Response,
+    AgentAccess, AgentActivityQuery, AgentCall, AgentSource, AgentToken, ApiError, ErrorCode,
+    Event, LOCAL_AGENTS_PORT, LocalAgents, Response,
 };
 use crate::engine::{Core, patch_for};
-use crate::store::{AgentActivityRow, AgentTokenRow};
+use crate::store::{AgentActivityFilter, AgentActivityRow, AgentTokenRow};
 
 pub mod local;
 
@@ -102,24 +103,6 @@ impl Core {
                 }
             })
             .collect();
-        let activity = self
-            .store
-            .agent_activity(100)?
-            .into_iter()
-            .map(|row| {
-                let effects: Vec<Effect> = serde_json::from_str(&row.effects).unwrap_or_default();
-                AgentCall {
-                    id: row.id,
-                    source: AgentSource::Device,
-                    agent: row.agent,
-                    tool: row.tool,
-                    summary: row.summary,
-                    at: row.at,
-                    undone_at: row.undone_at,
-                    pages: pages_of(&effects),
-                }
-            })
-            .collect();
         Ok(Response::Agents {
             local: LocalAgents {
                 available: true,
@@ -129,9 +112,76 @@ impl Core {
                 problem,
             },
             tokens,
-            activity,
+        })
+    }
+
+    /// A page of what agents did on this computer (DRU-23), newest first, filtered; the apps add
+    /// the server's (`crate::agent_activity::merge`).
+    pub fn agent_activity(&self, query: &AgentActivityQuery) -> Result<Response, ApiError> {
+        let page = self.device_agent_calls(query)?;
+        Ok(Response::AgentActivity {
+            calls: page.calls,
+            next: page.next,
+            agents: self.store.agent_names()?,
             server_problem: None,
         })
+    }
+
+    /// This computer's calls that pass the query, a page and where it stopped. A search reads the
+    /// summaries, so it goes through the calls the other filters leave a batch at a time.
+    pub fn device_agent_calls(&self, query: &AgentActivityQuery) -> Result<SourcePage, ApiError> {
+        const BATCH: u32 = 200;
+        let limit = query.page_size() as usize;
+        let filter = AgentActivityFilter {
+            agent: query.agent.as_deref(),
+            since: query.since,
+            until: query.until,
+            undone: query.undone,
+        };
+        let mut after = query.after.clone();
+        let mut calls = Vec::new();
+        loop {
+            // Without a search every row passes: a page and one more, to know if there are more.
+            let batch = if query.words().is_some() {
+                BATCH
+            } else {
+                limit as u32 + 1
+            };
+            let rows = self.store.agent_activity_page(
+                &filter,
+                after.as_ref().map(|c| (c.at, c.id.as_str())),
+                batch,
+            )?;
+            let read_all = rows.len() < batch as usize;
+            for row in rows {
+                let effects: Vec<Effect> = serde_json::from_str(&row.effects).unwrap_or_default();
+                let call = AgentCall {
+                    id: row.id,
+                    source: AgentSource::Device,
+                    agent: row.agent,
+                    tool: row.tool,
+                    summary: row.summary,
+                    at: row.at,
+                    undone_at: row.undone_at,
+                    pages: pages_of(&effects),
+                };
+                if !query.passes(&call) {
+                    after = Some(cursor_of(&call));
+                    continue;
+                }
+                if calls.len() == limit {
+                    return Ok(SourcePage {
+                        next: calls.last().map(cursor_of),
+                        calls,
+                    });
+                }
+                after = Some(cursor_of(&call));
+                calls.push(call);
+            }
+            if read_all {
+                return Ok(SourcePage { calls, next: None });
+            }
+        }
     }
 
     /// Makes a token for an agent on this computer. Only its hash is kept.

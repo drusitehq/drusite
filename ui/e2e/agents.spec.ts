@@ -57,7 +57,7 @@ test("what an agent does through the server shows while Agents is open", async (
   await openApp(page);
   const sheet = await openSettings(page, "Agents");
   await expect(sheet.getByRole("heading", { name: "Agents", exact: true })).toBeVisible();
-  const changes = sheet.getByRole("list", { name: "What agents changed" });
+  const changes = sheet.getByRole("group", { name: "What agents changed" });
   await expect(changes).toHaveCount(0);
 
   // An agent's call through the server reaches this device with no event of its own.
@@ -76,4 +76,60 @@ test("what an agent does through the server shows while Agents is open", async (
   await page.clock.runFor(16_000);
   await expect(changes).toContainText("Created “Release notes”");
   await expect(changes).toContainText("Build bot");
+});
+
+test("what agents changed is a page at a time, newest first, searched and filtered (DRU-23)", async ({ page }) => {
+  await openApp(page);
+  // 45 calls over the past days, by two agents, some undone.
+  await page.evaluate(() => {
+    const now = Date.now();
+    for (let i = 0; i < 45; i++) {
+      const at = now - i * 3 * 3_600_000 - 60_000;
+      window.drusiteMemoryCore!.serverAgentCalls.push({
+        id: `call-${String(i).padStart(2, "0")}`,
+        source: "server",
+        agent: i % 3 === 0 ? "Hermes" : "Claude Code",
+        tool: "append_to_page",
+        summary: `Added a block to “${i % 5 === 0 ? "Oracle Cloud" : `Note ${i}`}”`,
+        at,
+        undoneAt: i % 4 === 1 ? at + 1_000 : null,
+        pages: [],
+      });
+    }
+  });
+  const sheet = await openSettings(page, "Agents");
+  const changes = sheet.getByRole("group", { name: "What agents changed" });
+  const rows = changes.getByRole("listitem");
+  const pager = sheet.getByRole("navigation", { name: "Pages" });
+  await expect(rows).toHaveCount(20);
+  await expect(rows.first()).toContainText("Added a block to “Oracle Cloud”");
+  await expect(changes.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(pager.getByText("Page 1")).toBeVisible();
+  await expect(pager.getByRole("button", { name: "Newer" })).toBeDisabled();
+
+  // Older pages, to the last, then back: every call once, newest first.
+  await pager.getByRole("button", { name: "Older" }).click();
+  await expect(pager.getByText("Page 2")).toBeVisible();
+  await expect(rows.nth(1)).toContainText("Note 21");
+  await pager.getByRole("button", { name: "Older" }).click();
+  await expect(rows).toHaveCount(5);
+  await expect(pager.getByRole("button", { name: "Older" })).toBeDisabled();
+  await pager.getByRole("button", { name: "Newer" }).click();
+  await expect(pager.getByText("Page 2")).toBeVisible();
+
+  // A search starts from the first page again, and finds a page by its title.
+  await sheet.getByRole("searchbox", { name: "Search what agents changed" }).fill("oracle");
+  await expect(rows).toHaveCount(9);
+  await expect(pager).toHaveCount(0);
+
+  // An agent, and only what can still be undone.
+  await sheet.getByRole("button", { name: "Agent", exact: true }).click();
+  await page.getByRole("option", { name: "Hermes", exact: true }).click();
+  await expect(rows).toHaveCount(3);
+  await sheet.getByRole("button", { name: "Status", exact: true }).click();
+  await page.getByRole("option", { name: "Undone", exact: true }).click();
+  await expect(sheet.getByText("No changes match.")).toBeVisible();
+  await sheet.getByRole("button", { name: "Clear filters" }).click();
+  await expect(rows).toHaveCount(20);
+  await expect(sheet.getByRole("searchbox", { name: "Search what agents changed" })).toHaveValue("");
 });

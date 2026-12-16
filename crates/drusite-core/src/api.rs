@@ -483,9 +483,14 @@ pub enum Command {
         query: String,
         limit: u32,
     },
-    /// Agents: the local MCP endpoint, the tokens made for agents on this computer, and what
-    /// agents did (here and, on the apps, on the server). Answered with [`Response::Agents`].
+    /// Agents: the local MCP endpoint and the tokens made for agents on this computer. Answered
+    /// with [`Response::Agents`].
     Agents,
+    /// What agents changed (here and, on the apps, on the server), a page at a time, newest
+    /// first, filtered. Answered with [`Response::AgentActivity`].
+    AgentActivity {
+        query: AgentActivityQuery,
+    },
     /// Turns the local MCP endpoint (`http://127.0.0.1:<port>/mcp`) on or off. Desktops only.
     SetLocalAgents {
         enabled: bool,
@@ -1227,6 +1232,47 @@ pub struct AgentCall {
     pub pages: Vec<PageId>,
 }
 
+/// Which agent calls [`Command::AgentActivity`] lists: every one, or those a search and filters
+/// leave, one page after another.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentActivityQuery {
+    /// Words each call's summary holds (its page's title is in it), case ignored.
+    #[serde(default)]
+    pub search: Option<String>,
+    /// One agent's calls, by its name.
+    #[serde(default)]
+    pub agent: Option<String>,
+    /// From this time on (unix milliseconds).
+    #[serde(default)]
+    #[specta(type = Option<u32>)]
+    pub since: Option<i64>,
+    /// Before this time (unix milliseconds).
+    #[serde(default)]
+    #[specta(type = Option<u32>)]
+    pub until: Option<i64>,
+    /// Only undone calls (true), or only those that can still be undone (false).
+    #[serde(default)]
+    pub undone: Option<bool>,
+    /// The page after this call (the last one shown); the first page if left out.
+    #[serde(default)]
+    pub after: Option<AgentCursor>,
+    /// How many calls to a page: 25 if left out, at most 100.
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+/// Where a page of agent calls ends: its last call's time and ID. Calls are listed by time, then
+/// by ID, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentCursor {
+    /// Unix milliseconds.
+    #[specta(type = u32)]
+    pub at: i64,
+    pub id: String,
+}
+
 /// The local MCP endpoint.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -1548,9 +1594,15 @@ pub enum Response {
     Agents {
         local: LocalAgents,
         tokens: Vec<AgentToken>,
-        /// Newest first.
-        activity: Vec<AgentCall>,
-        /// Why the server's activity couldn't be listed, if it couldn't.
+    },
+    AgentActivity {
+        /// One page, newest first.
+        calls: Vec<AgentCall>,
+        /// Set when there are more: the next page is after this call.
+        next: Option<AgentCursor>,
+        /// The agents that changed anything, by name, for the agent filter.
+        agents: Vec<String>,
+        /// Why the server's calls couldn't be listed, if they couldn't.
         server_problem: Option<String>,
     },
     AgentToken {

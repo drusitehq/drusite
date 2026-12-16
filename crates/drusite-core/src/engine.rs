@@ -640,6 +640,8 @@ impl Core {
             #[cfg(feature = "mcp")]
             Command::Agents => self.agents(None),
             #[cfg(feature = "mcp")]
+            Command::AgentActivity { query } => self.agent_activity(&query),
+            #[cfg(feature = "mcp")]
             Command::SetLocalAgents { enabled, port } => {
                 self.set_local_agents(enabled, port)?;
                 Ok(Response::Done)
@@ -669,7 +671,12 @@ impl Core {
                     problem: None,
                 },
                 tokens: Vec::new(),
-                activity: Vec::new(),
+            }),
+            #[cfg(not(feature = "mcp"))]
+            Command::AgentActivity { .. } => Ok(Response::AgentActivity {
+                calls: Vec::new(),
+                next: None,
+                agents: Vec::new(),
                 server_problem: None,
             }),
             #[cfg(not(feature = "mcp"))]

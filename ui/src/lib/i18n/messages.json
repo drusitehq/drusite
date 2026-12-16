@@ -553,6 +553,7 @@
  },
  "Agent": {
   "files": [
+   "lib/Agents.svelte",
    "lib/database/FilterRule.svelte"
   ]
  },
@@ -584,6 +585,11 @@
  "Agents through your server": {
   "files": [
    "lib/security/AgentTokens.svelte"
+  ]
+ },
+ "All agents": {
+  "files": [
+   "lib/Agents.svelte"
   ]
  },
  "All day": {
@@ -696,6 +702,16 @@
  "Answers come from your pages.": {
   "files": [
    "lib/Ask.svelte"
+  ]
+ },
+ "Any status": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "Any time": {
+  "files": [
+   "lib/Agents.svelte"
   ]
  },
  "Anyone with the link can join": {
@@ -1165,6 +1181,11 @@
    "editor/handle.ts"
   ]
  },
+ "Can be undone": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
  "Can edit": {
   "files": [
    "lib/workspaces/PageInvite.svelte"
@@ -1510,6 +1531,11 @@
  "Clear contents": {
   "files": [
    "editor/table.ts"
+  ]
+ },
+ "Clear filters": {
+  "files": [
+   "lib/Agents.svelte"
   ]
  },
  "Clear search": {
@@ -4853,6 +4879,11 @@
    "lib/workspaces/Switcher.svelte"
   ]
  },
+ "Newer": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
  "Next change": {
   "files": [
    "lib/history/VersionPage.svelte"
@@ -4906,6 +4937,11 @@
  "No calendars connected": {
   "files": [
    "lib/calendar/Agenda.svelte"
+  ]
+ },
+ "No changes match.": {
+  "files": [
+   "lib/Agents.svelte"
   ]
  },
  "No changes to the text": {
@@ -5408,6 +5444,11 @@
    "journal/mood.ts"
   ]
  },
+ "Older": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
  "On": {
   "files": [
    "lib/Ai.svelte"
@@ -5776,12 +5817,18 @@
    "lib/PageEditor.svelte"
   ]
  },
+ "Page {n}": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
  "Pages": {
   "files": [
    "App.svelte",
    "editor/linkedit.ts",
    "editor/mention.ts",
    "editor/query.ts",
+   "lib/Agents.svelte",
    "lib/Fonts.svelte",
    "lib/PageTree.svelte",
    "lib/database/CellEditor.svelte"
@@ -5816,6 +5863,16 @@
  "Password set": {
   "files": [
    "lib/Share.svelte"
+  ]
+ },
+ "Past 30 days": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
+ "Past 7 days": {
+  "files": [
+   "lib/Agents.svelte"
   ]
  },
  "Paste a link or search pages": {
@@ -6999,6 +7056,11 @@
    "lib/Search.svelte"
   ]
  },
+ "Search what agents changed": {
+  "files": [
+   "lib/Agents.svelte"
+  ]
+ },
  "Search your pages": {
   "files": [
    "lib/Search.svelte"
@@ -7643,6 +7705,7 @@
  "Status": {
   "files": [
    "lib/Account.svelte",
+   "lib/Agents.svelte",
    "lib/database/util.ts"
   ]
  },
@@ -8500,6 +8563,7 @@
   "files": [
    "App.svelte",
    "editor/mention.ts",
+   "lib/Agents.svelte",
    "lib/JournalViews.svelte",
    "lib/calendar/feed.svelte.ts",
    "lib/database/Database.svelte",
@@ -9301,6 +9365,7 @@
  },
  "When": {
   "files": [
+   "lib/Agents.svelte",
    "lib/notify/NotifySettings.svelte"
   ]
  },
@@ -9536,6 +9601,7 @@
  "Yesterday": {
   "files": [
    "editor/mention.ts",
+   "lib/Agents.svelte",
    "lib/database/filters.ts"
   ]
  },

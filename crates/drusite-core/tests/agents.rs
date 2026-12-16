@@ -8,7 +8,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use drusite_core::api::{AgentAccess, AgentSource, Command, Edit, Response};
+use drusite_core::api::{
+    AgentAccess, AgentActivityQuery, AgentCall, AgentCursor, AgentSource, Command, Edit, Response,
+};
 use drusite_core::{Core, StoreKey};
 use drusite_model::PageId;
 use serde_json::{Value, json};
@@ -27,6 +29,23 @@ impl Fixture {
             core: Arc::new(Mutex::new(core)),
             _dir: dir,
         }
+    }
+
+    /// A page of what agents changed here: its calls, where the next starts, and the agents.
+    fn activity(
+        &self,
+        query: AgentActivityQuery,
+    ) -> (Vec<AgentCall>, Option<AgentCursor>, Vec<String>) {
+        let Response::AgentActivity {
+            calls,
+            next,
+            agents,
+            ..
+        } = self.handle(Command::AgentActivity { query })
+        else {
+            panic!("not a page of agent calls")
+        };
+        (calls, next, agents)
     }
 
     fn handle(&self, command: Command) -> Response {
@@ -191,14 +210,12 @@ async fn an_agent_here_reads_writes_and_is_undone() {
     assert!(!err, "{said}");
     assert_eq!(f.texts(page), ["first", "second"]);
 
-    let Response::Agents {
-        activity, tokens, ..
-    } = f.handle(Command::Agents)
-    else {
+    let Response::Agents { tokens, .. } = f.handle(Command::Agents) else {
         panic!()
     };
     assert_eq!(tokens.len(), 2);
     assert!(tokens.iter().all(|t| t.last_used_at.is_some()));
+    let activity = f.activity(AgentActivityQuery::default()).0;
     assert_eq!(activity.len(), 1);
     assert_eq!(activity[0].agent, "Claude Code");
     assert_eq!(activity[0].summary, "Added a block to “Inbox”");
@@ -209,10 +226,60 @@ async fn an_agent_here_reads_writes_and_is_undone() {
         source: AgentSource::Device,
     });
     assert_eq!(f.texts(page), ["first"]);
-    let Response::Agents { activity, .. } = f.handle(Command::Agents) else {
-        panic!()
-    };
+    let activity = f.activity(AgentActivityQuery::default()).0;
     assert!(activity[0].undone_at.is_some());
+
+    // What agents changed, a page at a time (DRU-23): newest first, each call once, searched
+    // and filtered.
+    for word in ["third", "fourth", "fifth"] {
+        let (said, err) = tool(
+            &url,
+            &writer,
+            "append_to_page",
+            json!({ "page": page.to_string(), "markdown": word }),
+        )
+        .await;
+        assert!(!err, "{said}");
+    }
+    let page_of = |after| AgentActivityQuery {
+        limit: Some(3),
+        after,
+        ..Default::default()
+    };
+    let (first, next, agents) = f.activity(page_of(None));
+    assert_eq!(first.len(), 3);
+    assert_eq!(agents, ["Claude Code"]);
+    assert!(
+        first
+            .windows(2)
+            .all(|w| (w[0].at, &w[0].id) > (w[1].at, &w[1].id))
+    );
+    let (second, next, _) = f.activity(page_of(next));
+    assert_eq!(second.len(), 1);
+    assert!(next.is_none());
+    assert_eq!(second[0].id, activity[0].id);
+    let undone = f
+        .activity(AgentActivityQuery {
+            undone: Some(true),
+            ..Default::default()
+        })
+        .0;
+    assert_eq!(undone.len(), 1);
+    let none = f
+        .activity(AgentActivityQuery {
+            search: Some("inbox journal".into()),
+            ..Default::default()
+        })
+        .0;
+    assert!(none.is_empty());
+    let all = f
+        .activity(AgentActivityQuery {
+            search: Some("INBOX added".into()),
+            agent: Some("Claude Code".into()),
+            ..Default::default()
+        })
+        .0;
+    assert_eq!(all.len(), 4);
 
     // A disconnected agent is out at once.
     let Response::Agents { tokens, .. } = f.handle(Command::Agents) else {

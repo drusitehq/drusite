@@ -19,14 +19,27 @@ pub struct SnippetPart {
     pub highlight: bool,
 }
 
-/// The words of `text`, lower case with accents taken off, for matching.
-pub fn fold_words(text: &str) -> Vec<String> {
-    let folded: String = text
-        .nfd()
+/// `text` in lower case with accents taken off, as searches match it.
+fn fold(text: &str) -> String {
+    text.nfd()
         .filter(|c| !is_combining_mark(*c))
         .flat_map(char::to_lowercase)
-        .collect();
-    folded
+        .collect()
+}
+
+/// Whether a search finds an agent call by its summary (Settings → Agents, What agents
+/// changed): every word of the search is in it (its page's title is, in quotes), case and
+/// accents ignored, a word's start finding the whole. The server and the apps search alike.
+pub fn summary_matches(summary: &str, search: &str) -> bool {
+    let summary = fold(summary);
+    search
+        .split_whitespace()
+        .all(|word| summary.contains(&fold(word)))
+}
+
+/// The words of `text`, lower case with accents taken off, for matching.
+pub fn fold_words(text: &str) -> Vec<String> {
+    fold(text)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .map(str::to_owned)
@@ -100,6 +113,21 @@ pub fn snippet(text: &str, words: &[String]) -> Vec<SnippetPart> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_search_finds_summaries_holding_each_of_its_words() {
+        use super::summary_matches;
+        let s = "Replaced 4 blocks in “Oracle Cloud”";
+        assert!(summary_matches(s, "oracle"));
+        assert!(summary_matches(s, "  cloud   REPLACED "));
+        assert!(summary_matches(s, "orac"));
+        assert!(summary_matches(s, ""));
+        assert!(!summary_matches(s, "oracle journal"));
+        assert!(summary_matches(
+            "Set “Status” on “Café Ünïcode”",
+            "cafe UNICODE"
+        ));
+    }
+
     use super::*;
 
     #[test]

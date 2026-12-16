@@ -6,6 +6,8 @@
 
 import type {
   AccountAi,
+  AgentActivityQuery,
+  AgentCursor,
   AiCheckStep,
   AiChoices,
   AiKind,
@@ -373,6 +375,21 @@ export interface ServerAgentItem {
 
 export async function agentActivity(workspace: string): Promise<ServerAgentItem[]> {
   return json<ServerAgentItem[]>("GET", ws(workspace, "agent-activity?limit=200"));
+}
+
+/** One page of what agents did, newest first, filtered (DRU-23); `next` is where the next starts. */
+export async function agentActivityPage(
+  workspace: string,
+  q: AgentActivityQuery,
+): Promise<{ items: ServerAgentItem[]; next: AgentCursor | null; agents?: string[] }> {
+  const params = new URLSearchParams({ limit: String(Math.min(Math.max(q.limit ?? 25, 1), 100)) });
+  if (q.after) params.set("before", String(q.after.at)), params.set("beforeId", q.after.id);
+  if (q.search?.trim()) params.set("q", q.search.trim());
+  if (q.agent != null) params.set("agent", q.agent);
+  if (q.since != null) params.set("since", String(q.since));
+  if (q.until != null) params.set("until", String(q.until));
+  if (q.undone != null) params.set("undone", String(q.undone));
+  return json("GET", ws(workspace, `agent-activity/page?${params}`));
 }
 
 export async function undoAgentCall(workspace: string, id: string): Promise<void> {

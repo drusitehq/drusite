@@ -29,7 +29,7 @@ use crate::{Error, Result};
 pub const STORE_FILE: &str = "workspace.drusite";
 
 /// The layout of the database itself (not of the documents in it).
-const STORE_SCHEMA: i32 = 15;
+const STORE_SCHEMA: i32 = 16;
 
 /// A vector as kept: page, block, the hash of its text, its scale and its int8 parts.
 pub type VectorRow = (String, String, Vec<u8>, f32, Vec<u8>);
@@ -95,6 +95,15 @@ pub struct AgentActivityRow {
     /// Unix milliseconds.
     pub at: i64,
     pub undone_at: Option<i64>,
+}
+
+/// What [`Store::agent_activity_page`] keeps: one agent's calls, between two times, undone or not.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct AgentActivityFilter<'a> {
+    pub agent: Option<&'a str>,
+    pub since: Option<i64>,
+    pub until: Option<i64>,
+    pub undone: Option<bool>,
 }
 
 fn activity_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AgentActivityRow> {
@@ -518,6 +527,15 @@ impl Store {
                      PRIMARY KEY (workspace, model, page, block)
                  ) STRICT;
                  PRAGMA user_version = 15;",
+            )?;
+            tx.commit()?;
+        }
+        if version < 16 {
+            // What agents changed, a page at a time (DRU-23): newest first, then by ID.
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "CREATE INDEX IF NOT EXISTS agent_activity_recent ON agent_activity (at DESC, id DESC);
+                 PRAGMA user_version = 16;",
             )?;
             tx.commit()?;
         }
@@ -1346,12 +1364,44 @@ impl Store {
     }
 
     /// The newest `limit` calls, newest first.
-    pub fn agent_activity(&self, limit: u32) -> Result<Vec<AgentActivityRow>> {
-        let mut stmt = self.conn.prepare(
+    /// Agent calls newest first (by time, then ID), after `after`'s and passing the filters, at
+    /// most `limit`.
+    pub fn agent_activity_page(
+        &self,
+        filter: &AgentActivityFilter<'_>,
+        after: Option<(i64, &str)>,
+        limit: u32,
+    ) -> Result<Vec<AgentActivityRow>> {
+        let mut stmt = self.conn.prepare_cached(
             "SELECT id, agent, tool, summary, effects, at, undone_at FROM agent_activity
-             ORDER BY at DESC, id DESC LIMIT ?1",
+             WHERE (?1 IS NULL OR at < ?1 OR (at = ?1 AND id < ?2))
+               AND (?3 IS NULL OR agent = ?3)
+               AND (?4 IS NULL OR at >= ?4)
+               AND (?5 IS NULL OR at < ?5)
+               AND (?6 IS NULL OR (undone_at IS NOT NULL) = ?6)
+             ORDER BY at DESC, id DESC LIMIT ?7",
         )?;
-        let rows = stmt.query_map([limit], activity_row)?;
+        let rows = stmt.query_map(
+            params![
+                after.map(|(at, _)| at),
+                after.map(|(_, id)| id),
+                filter.agent,
+                filter.since,
+                filter.until,
+                filter.undone,
+                limit
+            ],
+            activity_row,
+        )?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The agents that called anything here, by name.
+    pub fn agent_names(&self) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT DISTINCT agent FROM agent_activity ORDER BY agent")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
@@ -1848,6 +1898,22 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    /// A new store is made at the newest layout, which this build reads again: a migration that
+    /// ends past `STORE_SCHEMA` would lock the app out of its own store on the next start.
+    #[test]
+    fn a_new_store_is_at_the_newest_layout_and_opens_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.db");
+        let key = StoreKey::generate().unwrap();
+        drop(Store::open(&path, &key).unwrap());
+        let store = Store::open(&path, &key).unwrap();
+        let version: i32 = store
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, STORE_SCHEMA);
+    }
 
     /// A store from before providers had models: the one model typed for "Chat" becomes that
     /// provider's first shown model, and nothing else changes.
