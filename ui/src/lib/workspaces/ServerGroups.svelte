@@ -224,7 +224,8 @@
               <button class="btn small" type="submit">{t("Open")}</button>
               <button class="btn small ghost" type="button" onclick={() => (opening = null)}>{t("Cancel")}</button>
             {:else}
-              <button class="btn small ghost" type="button" onclick={() => (opening = key(g))}><Icon name="plus" size={14} />{t("Open to someone…")}</button>
+              <!-- Bordered, so it lines up as a button under the group's name, not floating text. -->
+              <button class="btn small" type="button" onclick={() => (opening = key(g))}><Icon name="plus" size={14} />{t("Open to someone…")}</button>
             {/if}
             {#if g.mappedIn.length > 0 || g.openedTo.length > 0}
               {#if confirmForget === key(g)}
