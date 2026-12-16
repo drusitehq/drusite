@@ -47,6 +47,10 @@ Plain HTTP is refused except for `localhost`.
 - **Fonts** people install are checked before they're kept (their first bytes, their size, and
   that they unpack within bounds and their tables parse; anything else is refused), then sealed
   with a key of their account's in the file store. See [Fonts](../using/fonts.md).
+- **HEIC and HEIF pictures** (a Mac's screenshots, an iPhone's photos) are decoded by Drusite's
+  own pure-Rust code: on devices that can't show them, and on the server when an agent opens one
+  through `/mcp`. A picture over 16,384 px a side or 100 megapixels is refused before it's
+  decoded. What's shown is a JPEG made from it; the stored file is never changed.
 - **Agents** delete nothing for good: at most, if allowed, they move pages to the trash. What each
   may do is checked on every call, and every change they make is recorded and can be undone. The
   MCP library's own debug logs, which hold page text, are kept out of the logs.

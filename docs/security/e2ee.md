@@ -394,6 +394,9 @@ dropped with it. If a key doesn't unwrap, the call fails: nothing falls back to 
 - **Visibility**: members see each token that can read their workspace, and whose it is. Every
   change it makes is in What agents changed, with its summary sealed under the workspace's key
   (`drusite agent activity key v1`); the server can't undo one, so a member's device does.
+  The server pages that list and filters it by agent, time and whether a change is undone, all of
+  which it holds in the clear anyway. It can't search the sealed summaries: a member's device
+  searches the ones it opens.
 - **Publishing** a page uploads a readable copy of that page (§3), as publishing from a device
   does.
 - **Logs**: the MCP library logs requests and results in full at debug level, so the server holds
