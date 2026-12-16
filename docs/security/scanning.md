@@ -19,7 +19,7 @@ The release and Android builds run their own checks, as the table says.
 | **cargo deny, cargo vet, cargo audit, npm audit** | The Rust and npm lock files: advisories, licences, audits, sources | Every pull request that changes code, every push to main, and weekly (`ci.yml`) | The job's log |
 | **Trivy** | The published server image, `ghcr.io/drusitehq/drusite-server:latest`: its operating system's packages, and secrets or misconfiguration in it (`image-scan.yml`) | Weekly | Code scanning, and the job's summary |
 | **Trivy** (release gate) | A release's server image, pushed but not yet tagged (`image.yml`) | Every release, before it is published | The build job's summary; a finding stops the release |
-| **Gradle wrapper validation** | The Android project's `gradle-wrapper.jar`, against Gradle's published checksums | Every Android build (`android.yml`) | The job's log |
+| **Gradle wrapper validation** | The Android project's `gradle-wrapper.jar`, against Gradle's published checksums | Every pull request, every push to main (`ci.yml`, in the `rustfmt` job), so every commit a release builds from | The job's log |
 | **OWASP ZAP** (DAST) | A running server (PostgreSQL, an S3 store), through the routes anyone can reach without signing in | Weekly | The job's summary, and the `zap-report` artifact |
 | **OpenSSF Scorecard** | The repository's practices: pinning, branch protection, token permissions, reviews | Weekly | Code scanning, and [scorecard.dev](https://scorecard.dev/viewer/?uri=github.com/drusitehq/drusite) |
 
