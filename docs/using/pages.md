@@ -25,9 +25,12 @@ people typing in the same paragraph both keep what they typed.
 - **Trash**: a deleted page goes to the workspace's trash, from the account menu at the foot of
   the sidebar, where it can be restored or deleted forever.
 - **Files**: drop or paste them onto a page. They're synced through your server, up to its size
-  limit (100 MB unless your server says otherwise). Pictures show on the page; a HEIC one (a
-  Mac's screenshots, an iPhone's photos) shows on every device, Android and the browser
-  included, while the file itself stays as it came.
+  limit (100 MB unless your server says otherwise). A picture copied to the clipboard (a
+  screenshot, or **Copy image** in a browser) pastes straight onto the page as a picture, named
+  for when it was pasted ("Pasted image 2026-12-15 at 15.44.png"); a Mac's clipboard gives it as
+  TIFF, which is kept as PNG. Pictures show on the page; a HEIC one (a Mac's screenshots, an
+  iPhone's photos) shows on every device, Android and the browser included, while the file
+  itself stays as it came.
 
 ## Home
 

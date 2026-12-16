@@ -94,12 +94,59 @@ export function formatSize(bytes: number): string {
   return t("{n} MB", { n: n(bytes / 1024 / 1024, 1) });
 }
 
+/**
+ * The files a paste (or, `pasted` false, a drop) carries: its files, or, where a webview lists a
+ * picture copied to the clipboard (a screenshot, "Copy image") only among its items, those. A
+ * pasted picture without a name of its own ("image.png", or none) is named for when it was
+ * pasted, as "Pasted image 2026-12-15 at 15.44.png".
+ */
+export function pastedFiles(data: DataTransfer | null | undefined, pasted = true, now = new Date()): File[] {
+  if (!data) return [];
+  let files = [...data.files];
+  if (files.length === 0) {
+    files = [...(data.items ?? [])].filter((i) => i.kind === "file").flatMap((i) => i.getAsFile() ?? []);
+  }
+  if (!pasted) return files;
+  return files.map((f) => {
+    if (!f.type.startsWith("image/") || (f.name && !/^image\.\w+$/i.test(f.name))) return f;
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const when = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} at ${pad(now.getHours())}.${pad(now.getMinutes())}`;
+    const ext = f.type.split("/")[1]?.replace("jpeg", "jpg").replace("svg+xml", "svg") ?? "png";
+    return new File([f], `Pasted image ${when}.${ext}`, { type: f.type, lastModified: f.lastModified });
+  });
+}
+
+/**
+ * A picture in a format only some screens show, made a PNG as it's added: a Mac's clipboard
+ * gives a copied picture as TIFF, which Android, Windows and most browsers can't show (and
+ * which is many times a PNG's size). Done where it's pasted, which can read it. HEIC is kept as
+ * it is and shown as JPEG (`needsTurning`), as it's a photo's original.
+ */
+export async function portable(file: File): Promise<File> {
+  if (!/^image\/(tiff|bmp|x-ms-bmp)$/i.test(file.type)) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!png) return file;
+    return new File([png], file.name.replace(/\.(tiff?|bmp)$/i, "") + ".png", { type: "image/png" });
+  } catch {
+    // A webview that can't read it keeps the file as it came.
+    return file;
+  }
+}
+
 /** Keeps files on the device and puts an attachment block for each after `pos`'s block. */
 export async function insertFiles(view: EditorView, files: File[], pos?: number): Promise<void> {
   const c = client;
   if (!c || files.length === 0) return;
   const kinds: BlockKind[] = [];
-  for (const file of files) {
+  for (const picked of files) {
+    const file = await portable(picked);
     const data = toBase64(new Uint8Array(await file.arrayBuffer()));
     kinds.push(await c.addAttachment(file.name, file.type, data));
   }

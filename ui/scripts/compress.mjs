@@ -74,8 +74,11 @@ const BUDGET = {
    *  loads on its own (`math`). Raised from 296 000 for picking a database's rows (checkboxes in
    *  every view, a box drawn over them, the keys and the bar's Undo), code blocks' and tables'
    *  captions (editor/caption.ts) and Home's Recently edited and Recently viewed, about 3 kB: a
-   *  database, a page and Home each open at once; with room for about 3 kB more. */
-  js: 300_000,
+   *  database, a page and Home each open at once; with room for about 3 kB more. Raised from
+   *  300 000 for what agents changed a page at a time with its search and filters (lib/Agents),
+   *  the splash screen (splash/), and pictures pasted from the clipboard (editor/attachments.ts),
+   *  about 2.5 kB, which all start with the app; with room for about 3.5 kB more. */
+  js: 304_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */

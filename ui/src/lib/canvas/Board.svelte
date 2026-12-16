@@ -9,7 +9,7 @@
 
   import type { CoreClient } from "../../core/client";
   import type { End, PageId, PageInfo, Shape, ShapeId, ShapeKind } from "../../core/types";
-  import { attachmentUrl } from "../../editor/attachments";
+  import { attachmentUrl, pastedFiles, portable } from "../../editor/attachments";
   import Icon from "./CanvasIcon.svelte";
   import PageIcon from "../page/PageIcon.svelte";
   import Menu, { type MenuItem } from "../ui/Menu.svelte";
@@ -1383,7 +1383,7 @@
 
   function paste(e: ClipboardEvent) {
     if (editing || readOnly) return;
-    const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+    const files = pastedFiles(e.clipboardData).filter((f) => f.type.startsWith("image/"));
     const center = toWorld(camera, { x: width / 2, y: height / 2 });
     if (files.length) {
       e.preventDefault();
@@ -1430,7 +1430,7 @@
     if (readOnly) return;
     e.preventDefault();
     const w = toWorld(camera, local(e));
-    const files = [...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+    const files = pastedFiles(e.dataTransfer, false).filter((f) => f.type.startsWith("image/"));
     if (files.length) return void addImages(files, w);
     const id = e.dataTransfer?.getData("text/plain")?.trim();
     if (id && pages.some((p) => p.id === id)) addPageCard(id as PageId, w);
@@ -1455,8 +1455,9 @@
   async function addImages(files: File[], at: Point) {
     const out: Shape[] = [];
     let z = topZ(shapes);
-    for (const [i, f] of files.entries()) {
+    for (const [i, picked] of files.entries()) {
       try {
+        const f = await portable(picked);
         const bytes = new Uint8Array(await f.arrayBuffer());
         let bin = "";
         for (let j = 0; j < bytes.length; j += 0x8000) bin += String.fromCharCode(...bytes.subarray(j, j + 0x8000));

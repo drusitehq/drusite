@@ -9,7 +9,7 @@ import { EditorView } from "prosemirror-view";
 import type { CoreClient } from "../core/client";
 import type { PageId, PageView, Template } from "../core/types";
 import { t } from "../lib/i18n/i18n";
-import { PICK_FILES, insertFiles, pickFiles } from "./attachments";
+import { PICK_FILES, insertFiles, pastedFiles, pickFiles } from "./attachments";
 import { blockView, displayPlugin } from "./blocks";
 import { drawnCaret } from "./caret";
 import { codeBlocks } from "./codeblock";
@@ -131,7 +131,7 @@ export function createEditor(
     },
     // Files pasted or dropped become attachments. A web address pasted over selected text links it.
     handlePaste: (v, event) => {
-      const files = [...(event.clipboardData?.files ?? [])];
+      const files = pastedFiles(event.clipboardData);
       if (files.length === 0) {
         const text = event.clipboardData?.getData("text/plain").trim() ?? "";
         const { from, to, $from, $to, empty } = v.state.selection;
@@ -157,7 +157,7 @@ export function createEditor(
       return true;
     },
     handleDrop: (v, event) => {
-      const files = [...(event.dataTransfer?.files ?? [])];
+      const files = pastedFiles(event.dataTransfer, false);
       if (files.length === 0) return false;
       const pos = v.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
       insertFiles(v, files, pos).catch((e: unknown) => onError?.(e));
