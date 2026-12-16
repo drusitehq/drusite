@@ -470,3 +470,52 @@ async fn an_unreachable_endpoint_says_so_without_leaking_the_url() {
     assert!(matches!(err, AiError::Network(_)), "{err:?}");
     assert!(!err.to_string().contains("secret"), "{err}");
 }
+
+/// A streamed chat answer whose text is `content`, as an OpenAI-compatible server (LiteLLM, say)
+/// sends it.
+fn chat_stream(content: &str) -> Vec<String> {
+    vec![
+        format!(
+            "data: {}",
+            json!({"choices":[{"index":0,"delta":{"content": content},"finish_reason":"stop"}]})
+        ),
+        "data: [DONE]".to_owned(),
+    ]
+}
+
+/// DRU-25: a meeting's summary once came out as the model's raw JSON. A summary in another shape
+/// is read; JSON that isn't one is asked for again, then reported, never written into the page.
+#[tokio::test]
+async fn a_meeting_summary_is_read_from_any_shape_and_raw_json_is_never_kept() {
+    let s = Server::start().await;
+    let p = s.provider(Kind::OpenAiCompatible, None);
+    let reply = json!({
+        "id": "chatcmpl-1",
+        "query": "Summarize this meeting",
+        "response": {"title": "Standup", "summary": "We shipped it.\n\nNext week: docs.", "actions": ["Sam: tag it"]}
+    })
+    .to_string();
+    let events = chat_stream(&reply);
+    s.sse(
+        &events.iter().map(String::as_str).collect::<Vec<_>>(),
+        1 << 20,
+    );
+    let summary = drusite_ai::meeting::summarise(&p, "qwen", 1000, "Sam: we shipped it", "", None)
+        .await
+        .unwrap();
+    assert_eq!(summary.title.as_deref(), Some("Standup"));
+    assert_eq!(summary.paragraphs, ["We shipped it.", "Next week: docs."]);
+    assert_eq!(summary.actions, ["Sam: tag it"]);
+
+    let before = s.fake.seen.lock().unwrap().len();
+    let events = chat_stream(r#"{"id": "chatcmpl-2", "query": "Summarize this meeting"}"#);
+    s.sse(
+        &events.iter().map(String::as_str).collect::<Vec<_>>(),
+        1 << 20,
+    );
+    let err = drusite_ai::meeting::summarise(&p, "qwen", 1000, "Sam: hi", "", None)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AiError::Malformed(_)), "{err}");
+    assert_eq!(s.fake.seen.lock().unwrap().len() - before, 2, "asked twice");
+}

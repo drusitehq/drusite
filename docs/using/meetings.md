@@ -58,6 +58,11 @@ Nothing is summarized by itself. On the **Summary** tab, **Summarize** writes a 
 summary the button says **Regenerate**, which asks first: a new summary replaces this one, with any
 changes you made to it. Your notes and the transcript are never changed.
 
+Models don't always answer in the shape they're asked for. A summary is read from whatever shape
+the model wrote it in; an answer that holds none is asked for once more, and if the second holds
+none either, the meeting says the summary couldn't be written, rather than putting the model's
+raw answer on the page. Summarize again, or choose another model for summaries.
+
 The first summary also names the meeting, unless you renamed the page, and fills in **Attendees**
 from the names it heard when the calendar gave none. **Settings → AI → Extra instructions for
 summaries** adds your own instructions to every summary in the workspace ("Use British

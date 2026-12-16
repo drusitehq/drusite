@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use drusite_audio::{Part, Parts, part_seconds_for};
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::chat::{ChatRequest, Message, collect};
 use crate::error::AiError;
@@ -273,20 +274,59 @@ pub async fn transcribe(
 }
 
 /// What the summary model is asked to write, as JSON.
-#[derive(Deserialize, Default)]
+#[derive(Default)]
 struct Written {
-    #[serde(default)]
     title: Option<String>,
-    #[serde(default)]
     summary: Vec<String>,
-    #[serde(default)]
     decisions: Vec<String>,
-    #[serde(default)]
     actions: Vec<String>,
-    #[serde(default)]
     attendees: Vec<String>,
 }
 
+impl Written {
+    /// The fields of a JSON object that is a summary, read as forgivingly as models write them:
+    /// a list or one string (split into paragraphs or lines), `null` for none, and anything else
+    /// (an `id`, the prompt echoed back) left out.
+    fn of(object: &serde_json::Map<String, Value>) -> Self {
+        let title = match object.get("title") {
+            Some(Value::String(t)) => Some(t.clone()),
+            _ => None,
+        };
+        Self {
+            title,
+            summary: list(object.get("summary"), "\n\n"),
+            decisions: list(object.get("decisions"), "\n"),
+            actions: list(object.get("actions"), "\n"),
+            attendees: list(object.get("attendees"), "\n"),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.summary.iter().all(|p| p.trim().is_empty())
+            && self.decisions.is_empty()
+            && self.actions.is_empty()
+    }
+}
+
+/// A field that should be a list of strings: a list (its strings), one string (split at
+/// `split`, each piece's bullet taken off), or nothing.
+fn list(value: Option<&Value>, split: &str) -> Vec<String> {
+    let unbullet = |s: &str| {
+        s.trim()
+            .trim_start_matches(['-', '*', '•'])
+            .trim()
+            .to_owned()
+    };
+    match value {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|i| i.as_str())
+            .map(unbullet)
+            .collect(),
+        Some(Value::String(s)) => s.split(split).map(unbullet).collect(),
+        _ => Vec::new(),
+    }
+}
 /// The most transcript sent at once; longer ones are summarised in pieces first.
 const PIECE_CHARS: usize = 48_000;
 
@@ -357,11 +397,49 @@ async fn ask(
     Ok(text)
 }
 
-/// The JSON object in a reply, wherever the model put it (in a code fence, after a preamble).
+/// The summary in a reply, wherever the model put it: in a code fence, after a preamble, or
+/// inside an object of its own (`{"id": …, "query": …, "response": {…}}`), even as a string of
+/// JSON. None if the reply holds no object with a summary's fields.
 fn parse(reply: &str) -> Option<Written> {
     let from = reply.find('{')?;
     let to = reply.rfind('}')?;
-    serde_json::from_str(reply.get(from..=to)?).ok()
+    let value: Value = serde_json::from_str(reply.get(from..=to)?).ok()?;
+    find(&value, 0)
+}
+
+/// Whether a reply is JSON (or holds an object of it), rather than prose: then it's a summary in
+/// a shape not read, to ask for again, never words to keep. A bare list or `null` is JSON too.
+fn json_like(reply: &str) -> bool {
+    let body = reply
+        .trim()
+        .trim_start_matches("```json")
+        .trim_start_matches("```")
+        .trim_end_matches("```")
+        .trim();
+    reply.contains('{') || serde_json::from_str::<Value>(body).is_ok()
+}
+
+/// The first object in `value` (it, or one inside it, a few levels down) with a summary's
+/// fields.
+fn find(value: &Value, depth: u8) -> Option<Written> {
+    const FIELDS: [&str; 4] = ["summary", "title", "decisions", "actions"];
+    if depth > 3 {
+        return None;
+    }
+    match value {
+        Value::Object(object) if FIELDS.iter().any(|f| object.contains_key(*f)) => {
+            let written = Written::of(object);
+            // `{"summary": {…}}`: the summary is one level down.
+            match object.get("summary") {
+                Some(inner @ Value::Object(_)) if written.is_empty() => find(inner, depth + 1),
+                _ => Some(written),
+            }
+        }
+        Value::Object(object) => object.values().find_map(|v| find(v, depth + 1)),
+        Value::Array(items) => items.iter().find_map(|v| find(v, depth + 1)),
+        Value::String(s) if s.trim_start().starts_with('{') => parse(s).filter(|_| depth < 3),
+        _ => None,
+    }
 }
 
 fn clean(list: Vec<String>, max: usize) -> Vec<String> {
@@ -410,17 +488,38 @@ pub async fn summarise(
         user.push_str("\n\nThe note-taker's own notes:\n");
         user.push_str(notes.trim());
     }
-    let reply = ask(provider, model, max_tokens, system(extra), user).await?;
-    let written = parse(&reply).unwrap_or_else(|| Written {
-        // A model that ignored the shape still wrote a summary.
-        summary: reply
-            .split("\n\n")
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
-            .map(str::to_owned)
-            .collect(),
-        ..Written::default()
-    });
+    // A reply in JSON that isn't a summary (cut off, say, or in another shape) is asked for once
+    // more: models vary from one answer to the next. Written into the page as it is, it would be
+    // the raw JSON (DRU-25).
+    let mut written = None;
+    let mut reply = String::new();
+    for _ in 0..2 {
+        reply = ask(provider, model, max_tokens, system(extra), user.clone()).await?;
+        written = parse(&reply).filter(|w| !w.is_empty());
+        if written.is_some() || !json_like(&reply) {
+            break;
+        }
+    }
+    let written = match written {
+        Some(w) => w,
+        // A model that ignored the shape and wrote prose still wrote a summary.
+        None if !json_like(&reply) => Written {
+            summary: reply
+                .split("\n\n")
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .map(str::to_owned)
+                .collect(),
+            ..Written::default()
+        },
+        None => {
+            return Err(AiError::Malformed(
+                "its summary wasn't in the shape asked for, twice. Try again, or choose another \
+                 model for summaries."
+                    .to_owned(),
+            ));
+        }
+    };
     Ok(Summary {
         title: written
             .title
@@ -449,6 +548,47 @@ mod tests {
         assert_eq!(w.title.as_deref(), Some("Q1 budget"));
         assert_eq!(w.actions, ["Sam: draft"]);
         assert!(parse("no json here").is_none());
+    }
+
+    /// DRU-25: a reasoning model answered with the summary inside an object of its own, its
+    /// summary one string, and the whole reply was written into the page as it was.
+    #[test]
+    fn a_summary_is_found_in_other_shapes_and_never_kept_as_json() {
+        let w = parse(
+            r#"{"id": "req-7", "query": "Summarize the meeting", "response": {"title": "Standup", "summary": "We shipped 0.11.3.\n\nNext is DRU-23.", "decisions": null, "actions": "- Sam: tag the release\n- Ana: review"}}"#,
+        )
+        .unwrap();
+        assert_eq!(w.title.as_deref(), Some("Standup"));
+        assert_eq!(w.summary, ["We shipped 0.11.3.", "Next is DRU-23."]);
+        assert!(w.decisions.is_empty());
+        assert_eq!(w.actions, ["Sam: tag the release", "Ana: review"]);
+        // A summary as a string of JSON, inside another object.
+        let w = parse(r#"{"id": 1, "output": "{\"summary\": [\"Short.\"]}"}"#).unwrap();
+        assert_eq!(w.summary, ["Short."]);
+        // One level down, under "summary".
+        let w = parse(r#"{"summary": {"summary": ["Nested."], "title": "T"}}"#).unwrap();
+        assert_eq!(w.summary, ["Nested."]);
+        // An object with no summary in it, or one cut off, isn't one.
+        assert!(parse(r#"{"id": "x", "query": "y"}"#).is_none());
+        assert!(parse(r#"{"title": "Cut", "summary": ["We met and"#).is_none());
+        assert!(parse(r#"{"id": "x"}"#).filter(|w| !w.is_empty()).is_none());
+    }
+
+    /// Any JSON is asked for again rather than kept as prose; only prose is kept as it is.
+    #[test]
+    fn json_of_any_shape_is_not_prose() {
+        for reply in [
+            r#"["We shipped it"]"#,
+            "null",
+            "42",
+            "```json\n[\"a\"]\n```",
+            r#"{"x": 1}"#,
+        ] {
+            assert!(json_like(reply), "{reply}");
+        }
+        for reply in ["We shipped it.\n\nNext: docs.", "Summary: [draft] done"] {
+            assert!(!json_like(reply), "{reply}");
+        }
     }
 
     #[test]
