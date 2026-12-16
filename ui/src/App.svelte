@@ -1103,14 +1103,14 @@
     </div>
     <div class="sidebar-scroll">
       <div class="nav-group">
-        <button class="nav-row" class:current={onHome} aria-current={onHome ? "page" : undefined} onclick={() => openHome()}>
-          <Icon name="house" /><span class="nav-label">{t("Home")}</span>
-        </button>
         <button class="nav-row" aria-keyshortcuts="Meta+K Control+K" onclick={() => ((drawer = false), (showSearch = true))}>
           <Icon name="search" /><span class="nav-label">{t("Search")}</span><kbd>⌘K</kbd>
         </button>
         <button class="nav-row" aria-keyshortcuts="Meta+J Control+J" aria-pressed={askMode === "overlay" || askMode === "full"} onclick={toggleAsk}>
           <Icon name="sparkles" /><span class="nav-label">{t("Ask")}</span><kbd>⌘J</kbd>
+        </button>
+        <button class="nav-row" class:current={onHome} aria-current={onHome ? "page" : undefined} onclick={() => openHome()}>
+          <Icon name="house" /><span class="nav-label">{t("Home")}</span>
         </button>
         <button class="nav-row" class:current={onToday} aria-current={onToday ? "page" : undefined} onclick={() => openDay(today())}>
           <Icon name="calendar-days" /><span class="nav-label">{t("Today")}</span>

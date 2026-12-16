@@ -31,8 +31,8 @@ people typing in the same paragraph both keep what they typed.
 
 ## Home
 
-Drusite opens on **Home** (a new install opens on its Welcome page instead). It's also the first
-row of the sidebar and the first tab on a phone. Home has:
+Drusite opens on **Home** (a new install opens on its Welcome page instead). It's in the sidebar
+under Search and Ask, and the first tab on a phone. Home has:
 
 - a greeting with today's date, and the workspace's name and number of pages;
 - **Recently edited**: large cards for the pages you changed last on this device (their text,

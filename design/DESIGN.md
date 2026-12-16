@@ -256,7 +256,8 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
     button; it opens a menu of the workspaces (the open one ticked, a role after one you don't own,
     ⌘⇧1 to 9 as hints), then New workspace and Workspace settings. Beside it, a "close sidebar" button
     (⌘\\ toggles it);
-  - Home, Search (⌘K), Ask (⌘J), Today, and Journals once there is a journal;
+  - Search (⌘K) and Ask (⌘J) first, the two things reached for from anywhere, then Home, Today,
+    and Journals once there is a journal;
   - one row is lit at a time, the most specific place: Home or Journals on their screens, Today
     on today's entry, and otherwise the open page in the tree;
   - a "Pages" label, with + on hover;
