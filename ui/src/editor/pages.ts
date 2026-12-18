@@ -28,7 +28,7 @@ import { blockDom, blockType, schema } from "./schema";
 import { blockAround, forEachBlock } from "./tree";
 import { queryHost } from "./query";
 import { FROM_CORE } from "./sync";
-import { linkedBlock, linkedPage } from "./links";
+import { linkedBlock, linkedPage, missingPage } from "./links";
 
 const KIND_ICON: Record<PageInfo["kind"], IconName> = {
   page: "file-text",
@@ -123,7 +123,7 @@ export function pageBlockView(node: Node): NodeView {
   const stop = watchPages(render);
   link.addEventListener("mousedown", (e) => e.preventDefault());
   link.addEventListener("click", () => {
-    if (pageState(page) === "here") open?.(page);
+    if (open && !missingPage(page)) open(page);
   });
   return {
     dom,
@@ -170,7 +170,7 @@ export function mentionView(node: Node): NodeView {
   dom.addEventListener("click", (e) => {
     e.preventDefault();
     const open = queryHost()?.open;
-    if (e.button === 0 && open && pageState(page) === "here") open(page as PageId);
+    if (e.button === 0 && open && !missingPage(page)) open(page as PageId);
   });
   return {
     dom,
@@ -309,6 +309,13 @@ class Preview {
     try {
       const blocks = await this.host.client.peekPage(page as PageId, block as BlockId | undefined);
       if (this.shown?.target !== target) return;
+      // The linked block was deleted: the preview is the page's top, and says so.
+      if (block && blocks[0]?.id !== block) {
+        const p = document.createElement("p");
+        p.className = "page-preview-empty";
+        p.textContent = t("This block no longer exists.");
+        body.append(p);
+      }
       const lines = blocks.map((b) => b.spans.map((s) => s.text).join("")).filter((t) => t.trim() !== "");
       for (const line of lines.slice(0, 5)) {
         const p = document.createElement("p");

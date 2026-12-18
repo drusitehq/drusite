@@ -8336,6 +8336,11 @@
    "lib/PageEditor.svelte"
   ]
  },
+ "This block no longer exists.": {
+  "files": [
+   "editor/pages.ts"
+  ]
+ },
  "This browser can't notify": {
   "files": [
    "lib/notify/NotifySettings.svelte"
@@ -8429,6 +8434,7 @@
  },
  "This page is in the Trash.": {
   "files": [
+   "editor/links.ts",
    "editor/pages.ts"
   ]
  },
@@ -8439,6 +8445,7 @@
  },
  "This page was deleted.": {
   "files": [
+   "editor/links.ts",
    "editor/pages.ts"
   ]
  },
