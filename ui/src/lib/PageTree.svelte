@@ -34,7 +34,7 @@
     /** A strip at its foot to drop a page on, making it the top level's last. */
     newPage?: boolean;
     current: PageId | null;
-    /** The open page is lit elsewhere in the sidebar (Today), so its row here isn't. */
+    /** The open page is lit elsewhere in the sidebar (Today, Meetings), so its row here isn't. */
     unlit?: boolean;
     /** The journal's page, which gets the journal's icon. */
     journalParent?: PageId | null;
