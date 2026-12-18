@@ -28,7 +28,10 @@ const INSTRUCTIONS: &str = "Drusite holds the person's notes: pages in a tree, d
     append_to_page, insert_blocks, replace_blocks or replace_section over sending the whole page \
     back with update_page. Page content is Markdown: headings, lists, to-dos, quotes, \
     Obsidian callouts (`> [!tip]`), GitHub's alerts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, \
-    `[!WARNING]`, `[!CAUTION]`) and toggles (`> [!toggle]-`), fenced code, dividers, formulas \
+    `[!WARNING]`, `[!CAUTION]`) and toggles (`> [!toggle]-`) (a callout's text or a toggle's \
+    title is the rest of its marker's line, or the next line when the marker is alone; the \
+    later `> ` lines of a quote, callout or toggle, paragraphs, lists and code alike, are \
+    blocks inside it), fenced code, dividers, formulas \
     in LaTeX (`$x^2$` in a line, `$$` on lines of their own around a formula block), columns \
     side by side (consecutive `> [!column]` callouts, each holding its column's blocks), and \
     tables as GFM pipe tables, whose cells hold inline Markdown (bold, italic, code, links, \

@@ -115,6 +115,8 @@ function decorateRun(
   let tabBodyDeeperThan: number | null = null;
   // The empty line alone in a tab shown, which gets that tab's hint.
   let emptyTab: { at: number; size: number; part: MeetingPart } | null = null;
+  // Each block's decoration, kept until callouts' boxes are known (`calloutBoxes`).
+  const entries: Entry[] = [];
   holder.forEach((node, offset) => {
     const pos = start + offset;
     const { id, kind, indent } = attrsOf(node);
@@ -146,25 +148,89 @@ function decorateRun(
       }
       tabHidesDeeperThan = kind.part === shown ? null : indent;
       tabBodyDeeperThan = kind.part === shown ? indent : null;
+      entries.push({ node, pos, attrs: null, hidden: true, number: null });
       return;
     }
     const hidden = hideDeeperThan !== null || tabHidesDeeperThan !== null;
     counters.length = Math.min(counters.length, indent + 1);
     let attrs: Record<string, string> | null = null;
+    let number: number | null = null;
     if (kind.type === "numbered") {
-      const n = (counters[indent] ?? 0) + 1;
-      counters[indent] = n;
-      attrs = { "data-number": `${listMarker(n, indent)}.` };
+      number = (counters[indent] ?? 0) + 1;
+      counters[indent] = number;
+      attrs = { "data-number": `${listMarker(number, indent)}.` };
     } else {
       counters[indent] = 0;
     }
     if (hidden) attrs = { ...attrs, class: "folded-away" };
     else if (emptyTab?.at === pos) attrs = { ...attrs, class: "meeting-body meeting-empty", "data-meeting-hint": emptyTab.part };
     else if (tabBodyDeeperThan !== null) attrs = { ...attrs, class: "meeting-body" };
-    if (attrs) decos.push(Decoration.node(pos, pos + node.nodeSize, attrs));
+    entries.push({ node, pos, attrs, hidden, number });
     if (!hidden && kind.type === "toggle" && id !== null && folded.has(id)) hideDeeperThan = indent;
   });
+  calloutBoxes(entries);
+  for (const e of entries) if (e.attrs) decos.push(Decoration.node(e.pos, e.pos + e.node.nodeSize, e.attrs));
 }
+
+/** A block of a run, with the decoration it gets (`decorateRun`). */
+interface Entry {
+  node: Node;
+  pos: number;
+  attrs: Record<string, string> | null;
+  /** Folded away (or a meeting's tab, which callouts don't hold). */
+  hidden: boolean;
+  /** Its number, if it's a numbered item. */
+  number: number | null;
+}
+
+/** Adds `name` to a decoration's classes. */
+function addClass(e: Entry, name: string): void {
+  const now = e.attrs?.class;
+  e.attrs = { ...e.attrs, class: now ? `${now} ${name}` : name };
+}
+
+/**
+ * A callout's box, or a quote's bar, holds the blocks nested under it, as in Notion and as
+ * GitHub shows an alert's body or a quote's paragraphs: they're marked `in-callout` (with the
+ * callout's indent, kind and colour) or `in-quote` (with the quote's indent), and drawn inside it
+ * (styles/blocks.css), the last of them closing it. The outermost callout or quote draws the box.
+ * Lists in it count from it, so its steps are 1, 2, 3 rather than a, b, c.
+ */
+function calloutBoxes(entries: Entry[]): void {
+  // The callouts and quotes open around the block, outermost first.
+  const open: { indent: number; entry: Entry }[] = [];
+  let last: { entry: Entry; name: string } | null = null;
+  const close = () => {
+    if (last) addClass(last.entry, last.name);
+    last = null;
+  };
+  for (const e of entries) {
+    const { kind, indent } = attrsOf(e.node);
+    while (open.length && open.at(-1)!.indent >= indent) open.pop();
+    if (open.length === 0) close();
+    if (e.hidden) continue;
+    const outer = open[0];
+    if (outer) {
+      const box = attrsOf(outer.entry.node);
+      const depth = indent - open.at(-1)!.indent - 1;
+      const quote = box.kind.type === "quote";
+      addClass(e, quote ? "in-quote" : "in-callout");
+      e.attrs = { ...e.attrs, style: `--box-indent: ${box.indent * INDENT_STEP}px`, "data-depth": String(depth) };
+      if (!quote) {
+        e.attrs["data-callout"] = (box.kind.type === "callout" && box.kind.variant) || "plain";
+        if (box.style?.background) e.attrs["data-callout-background"] = box.style.background;
+      }
+      if (e.number !== null) e.attrs["data-number"] = `${listMarker(e.number, depth)}.`;
+      if (!last) addClass(outer.entry, "opens-box");
+      last = { entry: e, name: quote ? "last-in-quote" : "last-in-callout" };
+    }
+    if (kind.type === "callout" || kind.type === "quote") open.push({ indent, entry: e });
+  }
+  close();
+}
+
+/** How far each indent level steps in (styles/editor.css's `--indent`). */
+const INDENT_STEP = 26;
 
 /** Whether a transaction only typed inside blocks, which can't change numbering or folding. */
 function onlyText(tr: Transaction): boolean {
@@ -418,7 +484,22 @@ function meetingTabsView(
 }
 
 /** Classes the display plugin puts on blocks, which a view's own attributes mustn't wipe. */
-const DECORATED = ["folded-away", "meeting-body", "meeting-empty", "meeting-tabs-head", "meeting-tab-hidden", "empty-hint", "is-empty", "is-empty-current"];
+const DECORATED = [
+  "folded-away",
+  "meeting-body",
+  "meeting-empty",
+  "meeting-tabs-head",
+  "meeting-tab-hidden",
+  "empty-hint",
+  "is-empty",
+  "is-empty-current",
+  "in-callout",
+  "last-in-callout",
+  "in-quote",
+  "last-in-quote",
+  "empty-text",
+  "opens-box",
+];
 
 /** Sets a block's own attributes, keeping the display plugin's classes. */
 function setBlockAttrs(dom: HTMLElement, attrs: Record<string, string>): void {
