@@ -478,7 +478,8 @@ test("what's nested under a callout is in its box, its text where the callout's 
   const box = (l: Locator) => l.evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect);
   const [c, p] = [await box(callout), await box(para)];
   expect(Math.abs(c.right - p.right)).toBeLessThan(1);
-  expect(p.top - c.bottom).toBeLessThanOrEqual(1);
+  // At most the 1px between blocks, which the box's shadow covers (Firefox rounds it to 1.00002).
+  expect(p.top - c.bottom).toBeLessThan(1.5);
   await page.locator(".editor").screenshot({ path: "test-results/callout-box.png" });
 });
 
