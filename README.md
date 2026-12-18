@@ -46,15 +46,15 @@ server stores what it can't read.
 
 ## Download
 
-Drusite 0.12.3. Every release is on the [releases page](https://github.com/drusitehq/drusite/releases/latest),
+Drusite 0.12.4. Every release is on the [releases page](https://github.com/drusitehq/drusite/releases/latest),
 with `SHA256SUMS`.
 
 | Platform | Download |
 |---|---|
-| macOS (Apple silicon and Intel) | [Drusite-0.12.3-macos-universal.dmg](https://github.com/drusitehq/drusite/releases/download/v0.12.3/Drusite-0.12.3-macos-universal.dmg) |
-| Windows (x64) | [Drusite-0.12.3-windows-x64-setup.exe](https://github.com/drusitehq/drusite/releases/download/v0.12.3/Drusite-0.12.3-windows-x64-setup.exe) |
-| Linux (x86_64) | [AppImage](https://github.com/drusitehq/drusite/releases/download/v0.12.3/Drusite-0.12.3-linux-x86_64.AppImage) · [.deb](https://github.com/drusitehq/drusite/releases/download/v0.12.3/drusite_0.12.3_amd64.deb) · [.rpm](https://github.com/drusitehq/drusite/releases/download/v0.12.3/drusite-0.12.3.x86_64.rpm) · [Arch](https://github.com/drusitehq/drusite/releases/download/v0.12.3/drusite-0.12.3-x86_64.pkg.tar.zst) |
-| Android (arm64) | [drusite-0.12.3-arm64.apk](https://github.com/drusitehq/drusite/releases/download/v0.12.3/drusite-0.12.3-arm64.apk) |
+| macOS (Apple silicon and Intel) | [Drusite-0.12.4-macos-universal.dmg](https://github.com/drusitehq/drusite/releases/download/v0.12.4/Drusite-0.12.4-macos-universal.dmg) |
+| Windows (x64) | [Drusite-0.12.4-windows-x64-setup.exe](https://github.com/drusitehq/drusite/releases/download/v0.12.4/Drusite-0.12.4-windows-x64-setup.exe) |
+| Linux (x86_64) | [AppImage](https://github.com/drusitehq/drusite/releases/download/v0.12.4/Drusite-0.12.4-linux-x86_64.AppImage) · [.deb](https://github.com/drusitehq/drusite/releases/download/v0.12.4/drusite_0.12.4_amd64.deb) · [.rpm](https://github.com/drusitehq/drusite/releases/download/v0.12.4/drusite-0.12.4.x86_64.rpm) · [Arch](https://github.com/drusitehq/drusite/releases/download/v0.12.4/drusite-0.12.4-x86_64.pkg.tar.zst) |
+| Android (arm64) | [drusite-0.12.4-arm64.apk](https://github.com/drusitehq/drusite/releases/download/v0.12.4/drusite-0.12.4-arm64.apk) |
 | iPhone and iPad | TestFlight |
 | Browser | Your server's address |
 | Server | `ghcr.io/drusitehq/drusite-server:0` and the Helm chart `oci://ghcr.io/drusitehq/charts/drusite` |

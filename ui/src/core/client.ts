@@ -308,9 +308,12 @@ export class CoreClient {
     ).page;
   }
 
-  /** A page's first blocks, for a preview; mentions in them read as the pages' titles. */
-  async peekPage(page: PageId): Promise<Block[]> {
-    return (await this.call({ type: "peekPage", page }, "pagePeek")).blocks;
+  /**
+   * A page's first blocks, for a preview; mentions in them read as the pages' titles. With
+   * `from`, for a link to one block, they start at that block (at the top if it's gone).
+   */
+  async peekPage(page: PageId, from?: BlockId): Promise<Block[]> {
+    return (await this.call({ type: "peekPage", page, from: from ?? null }, "pagePeek")).blocks;
   }
 
   /** The pages that link to `page` (links, mentions, blocks showing it). */

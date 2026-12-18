@@ -337,7 +337,8 @@ page is renamed and opens the page on a click. `[[` (as in Obsidian) does the sa
   days, linked to that day's journal entry when there is one.
 
 Hovering a mention, a line linking to a page or a link to a page shows a **preview**: where the
-page is, its title, description and first lines.
+page is, its title, description and first lines. A link to one block shows the page's title and
+its lines from that block on.
 
 ### Backlinks
 

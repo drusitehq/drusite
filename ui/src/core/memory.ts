@@ -63,6 +63,13 @@ type MarkSet = Partial<Record<MarkKey, string | true>>;
 const KEYS: MarkKey[] = ["bold", "italic", "underline", "strikethrough", "code", "link", "math"];
 const GROWS = new Set<MarkKey>(["bold", "italic", "underline", "strikethrough"]);
 
+/** The page a link goes to, if it's a link to a page or to one of its blocks (`…#<block>`). */
+function linkedPage(href: string): PageId | null {
+  if (!href.startsWith("drusite:page/")) return null;
+  const page = href.slice("drusite:page/".length).split("#")[0]!;
+  return page ? (page as PageId) : null;
+}
+
 /** How long the server's word about a meeting takes to sync back to this device: long enough
  *  that a UI waiting for it, rather than saying so itself, is seen to wait. */
 const MEETING_SYNC_MS = 2000;
@@ -575,7 +582,7 @@ export class MemoryCore {
     let out = "";
     for (let i = 0; i < b.text.length; i++) {
       const link = b.marks[i]?.link;
-      const page = typeof link === "string" && link.startsWith("drusite:page/") ? link.slice("drusite:page/".length) : null;
+      const page = typeof link === "string" ? linkedPage(link) : null;
       if (b.text[i] === "\uFFFC" && page !== null) out += this.pages.find((p) => p.id === page)?.title || "Untitled";
       else out += b.text[i];
     }
@@ -587,7 +594,10 @@ export class MemoryCore {
     const out = new Set<PageId>();
     const shown = this.shownPage(b.kind);
     if (shown) out.add(shown);
-    for (const m of b.marks) if (typeof m.link === "string" && m.link.startsWith("drusite:page/")) out.add(m.link.slice("drusite:page/".length) as PageId);
+    for (const m of b.marks) {
+      const page = typeof m.link === "string" ? linkedPage(m.link) : null;
+      if (page) out.add(page);
+    }
     return [...out];
   }
 
@@ -1508,16 +1518,17 @@ export class MemoryCore {
       }
       case "search":
         return { type: "searchResults", hits: this.search(command.query, command.limit) };
-      case "peekPage":
+      case "peekPage": {
+        const all = this.blocks(command.page);
+        const start = Math.max(0, all.findIndex((b) => b.id === command.from));
         return {
           type: "pagePeek",
-          blocks: this.blocks(command.page)
-            .slice(0, 12)
-            .map((b, i) => {
-              const text = this.textWith(this.page(command.page).blocks[i]!);
-              return { ...b, spans: text ? [{ text, marks: toMarks({}) }] : [] };
-            }),
+          blocks: all.slice(start, start + 12).map((b, i) => {
+            const text = this.textWith(this.page(command.page).blocks[start + i]!);
+            return { ...b, spans: text ? [{ text, marks: toMarks({}) }] : [] };
+          }),
         };
+      }
       case "backlinks":
         return { type: "backlinks", links: this.backlinks(command.page) };
       case "turnIntoPage":

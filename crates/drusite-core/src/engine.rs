@@ -619,8 +619,8 @@ impl Core {
                 };
                 Ok(Response::JournalPeek { page, draft })
             }
-            Command::PeekPage { page } => Ok(Response::PagePeek {
-                blocks: self.peek_page(page)?,
+            Command::PeekPage { page, from } => Ok(Response::PagePeek {
+                blocks: self.peek_page(page, from)?,
             }),
             Command::Backlinks { page } => Ok(Response::Backlinks {
                 links: self.backlinks(page)?,

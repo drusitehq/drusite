@@ -391,7 +391,12 @@ fn mentions_and_links_are_backlinks_and_previews_name_them() {
         title: "The Lab".into(),
     })
     .unwrap();
-    let Response::PagePeek { blocks } = core.handle(Command::PeekPage { page: notes }).unwrap()
+    let Response::PagePeek { blocks } = core
+        .handle(Command::PeekPage {
+            page: notes,
+            from: None,
+        })
+        .unwrap()
     else {
         panic!()
     };
@@ -407,4 +412,47 @@ fn mentions_and_links_are_backlinks_and_previews_name_them() {
         panic!()
     };
     assert!(hits.iter().any(|h| h.page == lab));
+}
+
+/// The preview of a link to one block of a page (`drusite:page/<page>#<block>`) starts at that
+/// block, open or closed; a block that's gone shows the page from the top.
+#[test]
+fn a_block_link_previews_from_its_block() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut core, _) = core(dir.path());
+    let day = page(&mut core, None, "Friday", false);
+    let first = open(&mut core, day)[0].id;
+    type_in(&mut core, day, first, "What happened");
+    let Response::Edited { outcome } = core
+        .handle(Command::Edit {
+            page: day,
+            edits: vec![Edit::InsertBlock {
+                after: Some(first),
+                kind: BlockKind::Paragraph,
+            }],
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    let linked = outcome.created[0];
+    type_in(&mut core, day, linked, "Only 10 days left");
+
+    let peek =
+        |core: &mut Core, from| match core.handle(Command::PeekPage { page: day, from }).unwrap() {
+            Response::PagePeek { blocks } => blocks.iter().map(Block::text).collect::<Vec<_>>(),
+            other => panic!("{other:?}"),
+        };
+    assert_eq!(peek(&mut core, Some(linked)), ["Only 10 days left"]);
+    close(&mut core, day);
+    assert_eq!(peek(&mut core, Some(linked)), ["Only 10 days left"]);
+    assert_eq!(
+        peek(&mut core, None),
+        ["What happened", "Only 10 days left"]
+    );
+    let gone = drusite_model::BlockId::new();
+    assert_eq!(
+        peek(&mut core, Some(gone)),
+        ["What happened", "Only 10 days left"]
+    );
 }
