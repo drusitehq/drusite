@@ -887,7 +887,12 @@ placed?: boolean } |
  *  The first blocks of a page, for a preview of it (hovering a link to it). Answered with
  *  [`Response::PagePeek`].
  */
-{ type: "peekPage"; page: PageId } | 
+{ type: "peekPage"; page: PageId; 
+/**
+ *  For a link to one block of the page: the preview starts at that block (from the
+ *  top if it isn't there any more).
+ */
+from?: BlockId | null } | 
 /**
  *  The pages that link to a page: by a link or a mention in their text, or by showing it as
  *  a block. Answered with [`Response::Backlinks`].

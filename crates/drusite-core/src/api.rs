@@ -454,6 +454,11 @@ pub enum Command {
     /// [`Response::PagePeek`].
     PeekPage {
         page: PageId,
+        /// For a link to one block of the page: the preview starts at that block (from the
+        /// top if it isn't there any more).
+        #[serde(default)]
+        #[specta(optional)]
+        from: Option<BlockId>,
     },
     /// The pages that link to a page: by a link or a mention in their text, or by showing it as
     /// a block. Answered with [`Response::Backlinks`].

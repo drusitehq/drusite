@@ -17,7 +17,7 @@ import { type EditorState, NodeSelection, Plugin, PluginKey, TextSelection, type
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "prosemirror-view";
 
 import type { CoreClient } from "../core/client";
-import type { BlockKind, PageId, PageInfo } from "../core/types";
+import type { BlockId, BlockKind, PageId, PageInfo } from "../core/types";
 import { t } from "../lib/i18n/i18n";
 import { type IconName, iconSvg } from "../lib/icons/icons";
 import { placeBelow } from "../lib/ui/floating";
@@ -28,6 +28,7 @@ import { blockDom, blockType, schema } from "./schema";
 import { blockAround, forEachBlock } from "./tree";
 import { queryHost } from "./query";
 import { FROM_CORE } from "./sync";
+import { linkedBlock, linkedPage } from "./links";
 
 const KIND_ICON: Record<PageInfo["kind"], IconName> = {
   page: "file-text",
@@ -203,7 +204,8 @@ const PREVIEW_DELAY = 450;
 class Preview {
   private dom: HTMLDivElement;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private shown: { page: string; anchor: Element } | null = null;
+  /** The link shown, by its target (`<page>` or `<page>#<block>`), and where. */
+  private shown: { target: string; anchor: Element } | null = null;
   private over = false;
   private onOver: (e: MouseEvent) => void;
   private onOut: (e: MouseEvent) => void;
@@ -226,12 +228,18 @@ class Preview {
     this.onOver = (e) => {
       const anchor = (e.target as Element | null)?.closest?.("[data-page-link], a[href^='drusite:page/']");
       if (!anchor || !view.dom.contains(anchor)) return;
-      const page = anchor.getAttribute("data-page-link") ?? anchor.getAttribute("href")!.slice("drusite:page/".length);
-      if (this.shown?.page === page && this.shown.anchor === anchor) {
+      // A link to one block of a page is `drusite:page/<page>#<block>`: its preview is the
+      // page's, from that block on.
+      const href = anchor.getAttribute("href") ?? "";
+      const page = anchor.getAttribute("data-page-link") ?? linkedPage(href);
+      if (!page) return;
+      const block = anchor.hasAttribute("data-page-link") ? undefined : linkedBlock(href)?.block;
+      const target = block ? `${page}#${block}` : page;
+      if (this.shown?.target === target && this.shown.anchor === anchor) {
         clearTimeout(this.timer);
         return;
       }
-      this.later(() => void this.show(page, anchor));
+      this.later(() => void this.show(page, block, anchor));
     };
     this.onOut = (e) => {
       const from = (e.target as Element | null)?.closest?.("[data-page-link], a[href^='drusite:page/']");
@@ -262,10 +270,11 @@ class Preview {
     this.shown = null;
   }
 
-  private async show(page: string, anchor: Element) {
+  private async show(page: string, block: string | undefined, anchor: Element) {
     if (!anchor.isConnected) return;
     const info = pageInfo(page);
-    this.shown = { page, anchor };
+    const target = block ? `${page}#${block}` : page;
+    this.shown = { target, anchor };
     const head = document.createElement("div");
     head.className = "page-preview-head";
     const path = pathOf(page);
@@ -281,7 +290,7 @@ class Preview {
     head.append(title);
     const body = document.createElement("div");
     body.className = "page-preview-body";
-    if (info?.description) {
+    if (info?.description && !block) {
       const d = document.createElement("p");
       d.className = "page-preview-description";
       d.textContent = info.description;
@@ -298,15 +307,15 @@ class Preview {
     this.dom.hidden = false;
     if (!info || info.kind === "database" || info.kind === "canvas") return;
     try {
-      const blocks = await this.host.client.peekPage(page as PageId);
-      if (this.shown?.page !== page) return;
+      const blocks = await this.host.client.peekPage(page as PageId, block as BlockId | undefined);
+      if (this.shown?.target !== target) return;
       const lines = blocks.map((b) => b.spans.map((s) => s.text).join("")).filter((t) => t.trim() !== "");
       for (const line of lines.slice(0, 5)) {
         const p = document.createElement("p");
         p.textContent = line.length > 140 ? `${line.slice(0, 140)}…` : line;
         body.append(p);
       }
-      if (lines.length === 0 && !info.description) {
+      if (lines.length === 0 && (block || !info.description)) {
         const p = document.createElement("p");
         p.className = "page-preview-empty";
         p.textContent = t("Nothing written yet.");

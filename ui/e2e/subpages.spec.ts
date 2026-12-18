@@ -5,8 +5,8 @@
 // made from the sidebar it adds nothing to the parent's text; a line
 // linking to a page (Link to page) is a link, and deleting it leaves the page; inline databases
 // have the toolbar and open as a full page; `@` and `[[` mention pages, and the mention follows
-// renames, opens the page and shows a preview; a page lists its backlinks; and a block turns
-// into a page, leaving a mention of it.
+// renames, opens the page and shows a preview; a link to one block previews its page from that
+// block; a page lists its backlinks; and a block turns into a page, leaving a mention of it.
 
 import { type Page, expect, test } from "@playwright/test";
 
@@ -184,6 +184,53 @@ test("@ and [[ mention a page that follows renames, opens it, previews it and ba
   // A click opens the page.
   await mention.first().click();
   await expect(page.getByLabel("Page title")).toHaveValue("The Lab");
+});
+
+test("a link to a block previews its page from that block", async ({ page }) => {
+  await makePage(page, page.getByRole("button", { name: "Add a page", exact: true }));
+  await page.keyboard.type("Friday");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("What happened");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Only 10 days left");
+  // Copy link to block, caught on its way to the clipboard (WebKit doesn't let a test read it).
+  await page.evaluate(() => {
+    const w = window as { copied?: string[] };
+    w.copied = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: (text: string) => (w.copied!.push(text), Promise.resolve()) },
+    });
+  });
+  const copied = () => page.evaluate(() => (window as { copied?: string[] }).copied!.at(-1));
+  await expect
+    .poll(async () => {
+      await page.keyboard.press("ControlOrMeta+Shift+L");
+      return (await copied()) ?? "";
+    })
+    .toMatch(/^drusite:page\/[^#]+#.+$/);
+  const link = (await copied())!;
+
+  await row(page, "AI OS").locator(".tree-title").click();
+  await page.locator(".editor").click();
+  await page.evaluate((text) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: data });
+    document.querySelector(".editor")!.dispatchEvent(paste);
+  }, link);
+  const anchor = page.locator(".editor a").filter({ hasText: "Friday › Only 10 days left" });
+  await expect(anchor).toHaveAttribute("href", link);
+
+  // Hovering it shows the page, not "deleted", and the lines from the linked block on.
+  await anchor.hover();
+  const preview = page.locator(".page-preview");
+  await expect(preview).toBeVisible();
+  await expect(preview.locator(".page-preview-title")).toHaveText("Friday");
+  await expect(preview).toContainText("Only 10 days left");
+  await expect(preview).not.toContainText("What happened");
+  await expect(preview).not.toContainText("deleted");
 });
 
 test("a block turns into a page holding what was nested under it", async ({ page }) => {

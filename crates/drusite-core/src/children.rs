@@ -104,15 +104,24 @@ impl Core {
         self.workspace.title(page).ok()
     }
 
-    /// The first blocks of a page, each as one plain span with mentions as titles.
-    pub(crate) fn peek_page(&self, page: PageId) -> Result<Vec<drusite_model::Block>, ApiError> {
+    /// The first blocks of a page, each as one plain span with mentions as titles: from block
+    /// `from` on, for a link to that block, when the page still has it.
+    pub(crate) fn peek_page(
+        &self,
+        page: PageId,
+        from: Option<BlockId>,
+    ) -> Result<Vec<drusite_model::Block>, ApiError> {
         self.workspace.title(page)?;
         let blocks = match self.open.get(&page) {
             Some(open) => open.page.blocks()?,
             None => self.store.load_page(page)?.0.blocks()?,
         };
+        let start = from
+            .and_then(|from| blocks.iter().position(|b| b.id == from))
+            .unwrap_or(0);
         Ok(blocks
             .into_iter()
+            .skip(start)
             .take(PEEK_BLOCKS)
             .map(|b| {
                 let text = b.text_with(|p| self.mention_title(p));
