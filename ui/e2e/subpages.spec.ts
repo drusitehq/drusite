@@ -324,7 +324,7 @@ test("a link or a mention of a page in the Trash, or deleted, says so and opens 
 
   // Deleted for good (the Trash's Delete forever).
   await page.evaluate(async () => {
-    const core = window.drusiteMemoryCore!;
+    const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
     const res = (await core.handle({ type: "trash" })) as { pages: { id: string }[] };
     for (const p of res.pages) await core.handle({ type: "deleteForever", page: p.id as never });
   });
