@@ -582,7 +582,10 @@ export function emptyHints(state: EditorState): DecorationSet | null {
     if (block.content.size !== 0 || block.type.name !== "block") return;
     const kind = attrsOf(block).kind.type;
     if (UNTYPED.has(kind)) return;
-    const cls = [ALWAYS_HINTED.has(kind) ? "is-empty" : "", pos === current ? "is-empty-current" : ""].filter(Boolean).join(" ");
+    // An empty callout is marked too: one with blocks in it hides its empty line (blocks.css).
+    const cls = [ALWAYS_HINTED.has(kind) ? "is-empty" : "", kind === "callout" ? "empty-text" : "", pos === current ? "is-empty-current" : ""]
+      .filter(Boolean)
+      .join(" ");
     if (cls) decos.push(Decoration.node(pos, pos + block.nodeSize, { class: cls }));
   });
   const set = decos.length ? DecorationSet.create(state.doc, decos) : null;

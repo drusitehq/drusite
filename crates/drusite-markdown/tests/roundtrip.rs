@@ -503,6 +503,142 @@ fn hand_written_obsidian_reads() {
     assert_eq!(b[9].text(), "Text ending in an escaped ^ref1");
 }
 
+/// An alert as GitHub writes it (DRU-27): the marker alone on its line, then paragraphs and a
+/// list. Its first line is the callout's text, as GitHub shows it; the rest is in the callout
+/// (indent 1, which the editor draws inside its box), the steps numbered from 1. Written back,
+/// it reads the same.
+#[test]
+fn a_github_alert_with_its_marker_alone_keeps_its_text_in_the_box() {
+    let note = "> [!WARNING]\n> **An engine older than a restart can't expand.** The replica waits.\n>\n> Scaling to 0 alone doesn't fix it.\n>\n> 1. Pause Argo CD.\n> 2. Scale the Deployment to 0.\n\nAfter.\n";
+    let page = read(note, &Files);
+    let got: Vec<(&str, u8, String)> = page
+        .blocks
+        .iter()
+        .map(|b| (b.kind.name(), b.indent, b.text()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "callout",
+                0,
+                "An engine older than a restart can't expand. The replica waits.".to_owned()
+            ),
+            (
+                "paragraph",
+                1,
+                "Scaling to 0 alone doesn't fix it.".to_owned()
+            ),
+            ("numbered", 1, "Pause Argo CD.".to_owned()),
+            ("numbered", 1, "Scale the Deployment to 0.".to_owned()),
+            ("paragraph", 0, "After.".to_owned()),
+        ]
+    );
+    assert!(page.blocks[0].spans[0].marks.bold);
+    assert_eq!(
+        page.blocks[0].kind,
+        BlockKind::Callout {
+            variant: Some(drusite_model::CalloutVariant::Warning),
+            icon: String::new(),
+            image: None
+        }
+    );
+    // A titled callout still takes its first line as its text, and the next as its body.
+    let titled = read("> [!WARNING] Careful\n> Body.\n", &Files);
+    let parts: Vec<(u8, String)> = titled.blocks.iter().map(|b| (b.indent, b.text())).collect();
+    assert_eq!(parts, [(0, "Careful".to_owned()), (1, "Body.".to_owned())]);
+    // Written and read again, the alert is as it was.
+    let blocks: Vec<Block> = page
+        .blocks
+        .iter()
+        .map(|b| Block {
+            id: BlockId::new(),
+            kind: b.kind.clone(),
+            indent: b.indent,
+            spans: b.spans.clone(),
+            style: drusite_model::BlockStyle::default(),
+        })
+        .collect();
+    let again = read(&write(&Frontmatter::default(), &blocks, &Files), &Files);
+    let back: Vec<(&str, u8, String)> = again
+        .blocks
+        .iter()
+        .map(|b| (b.kind.name(), b.indent, b.text()))
+        .collect();
+    assert_eq!(back, got);
+}
+
+/// What an agent writes inside a container, as GitHub shows it: each comes back with its text in
+/// the container and the rest inside it (indent 1), never as an empty block over its own text.
+#[test]
+fn containers_written_by_hand_keep_their_text_where_github_shows_it() {
+    let shape = |md: &str| -> Vec<(&'static str, u8, String)> {
+        read(md, &Files)
+            .blocks
+            .iter()
+            .map(|b| (b.kind.name(), b.indent, b.text()))
+            .collect()
+    };
+    let s = |k: &'static str, i: u8, t: &str| (k, i, t.to_owned());
+    // A GitHub alert's first paragraph is all its text, however many lines.
+    assert_eq!(
+        shape("> [!NOTE]\n> line one\n> line two\n"),
+        [s("callout", 0, "line one\nline two")]
+    );
+    // A formula first stays a formula, in the callout.
+    assert_eq!(
+        shape("> [!NOTE]\n> $$\n> x^2\n> $$\n"),
+        [s("callout", 0, ""), s("equation", 1, "x^2")]
+    );
+    // A list or a heading first is in the callout; its text stays empty.
+    assert_eq!(
+        shape("> [!TIP]\n> - one\n> - two\n"),
+        [
+            s("callout", 0, ""),
+            s("bulleted", 1, "one"),
+            s("bulleted", 1, "two")
+        ]
+    );
+    // A toggle with its marker alone: the next line is its title, the rest its body.
+    assert_eq!(
+        shape("> [!toggle]-\n> Title line\n> body\n"),
+        [s("toggle", 0, "Title line"), s("paragraph", 1, "body")]
+    );
+    assert_eq!(
+        shape("> [!toggle]-\n> Only a title\n"),
+        [s("toggle", 0, "Only a title")]
+    );
+    // A column holds blocks: the line after its marker is its first, not lost in the column.
+    assert_eq!(
+        shape("> [!column]\n> left\n\n> [!column]\n> - a\n"),
+        [
+            s("column", 0, ""),
+            s("paragraph", 1, "left"),
+            s("column", 0, ""),
+            s("bulleted", 1, "a")
+        ]
+    );
+    // A quote's later paragraphs, lists and code are in it (drawn inside its bar).
+    assert_eq!(
+        shape("> First.\n>\n> Second.\n>\n> - a\n>\n> ```sh\n> ls\n> ```\n"),
+        [
+            s("quote", 0, "First."),
+            s("paragraph", 1, "Second."),
+            s("bulleted", 1, "a"),
+            s("code", 1, "ls")
+        ]
+    );
+    // Lists and code in a list item are its children.
+    assert_eq!(
+        shape("1. Run:\n\n   ```sh\n   ls\n   ```\n2. Then\n"),
+        [
+            s("numbered", 0, "Run:"),
+            s("code", 1, "ls"),
+            s("numbered", 0, "Then")
+        ]
+    );
+}
+
 #[test]
 fn subpages_are_embeds_and_mentions_are_titled_links() {
     let id = |n: u128| BlockId::from_uuid(Uuid::from_u128(n));

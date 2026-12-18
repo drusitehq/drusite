@@ -28,9 +28,11 @@ people typing in the same paragraph both keep what they typed.
   limit (100 MB unless your server says otherwise). A picture copied to the clipboard (a
   screenshot, or **Copy image** in a browser) pastes straight onto the page as a picture, named
   for when it was pasted ("Pasted image 2026-12-15 at 15.44.png"); a Mac's clipboard gives it as
-  TIFF, which is kept as PNG. Pictures show on the page; a HEIC one (a Mac's screenshots, an
-  iPhone's photos) shows on every device, Android and the browser included, while the file
-  itself stays as it came.
+  TIFF, or as HEIC when the Mac takes HDR screenshots, and either is kept as PNG. Pictures show
+  on the page; a HEIC one (a Mac's screenshots, an iPhone's photos) shows on every device,
+  Android and the browser included, while the file itself stays as it came. A 10-bit HEIC (a
+  Mac's HDR screenshots) shows on a Mac, an iPhone and in Safari, which read it themselves, but
+  not yet on Android or in other browsers.
 
 ## Home
 
@@ -390,7 +392,11 @@ library. A page or callout that uses a removed icon keeps showing it.
 
 A callout is a note set apart, with an icon before it: type `! ` at the start of a line, or `/`
 menu → **Callout**. Click its icon to change it: an emoji, an icon of the workspace's library, or a
-picture of your own, from the same picker a page's icon has.
+picture of your own, from the same picker a page's icon has. Blocks nested under a callout (press
+Tab on the line after it) are inside its box, their text lined up with the callout's, and a list
+in it counts from 1. Blocks nested under a quote are inside its bar the same way. A callout of a
+kind whose own text is empty goes straight from its title to the blocks in it; press ↑ from the
+first of them to write on its empty line.
 
 A callout can also be one of the five kinds GitHub and Obsidian know: **Note** (blue), **Tip**
 (green), **Important** (purple), **Warning** (yellow) and **Caution** (red). Each is coloured as

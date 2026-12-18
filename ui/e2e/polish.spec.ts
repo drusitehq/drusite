@@ -432,3 +432,125 @@ test("the caret is the text's height on every line of a block, as in Notion", as
   await page.locator(".page-title").click();
   await expect(caret).toBeHidden();
 });
+
+test("what's nested under a callout is in its box, its text where the callout's is, lists counted from 1", async ({ page }) => {
+  await openApp(page);
+  await slash(page, "warning", "Warning");
+  await page.keyboard.type("Careful");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Scaling to 0 alone doesn't fix it.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("1. Pause Argo CD.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Scale it to 0.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.type("After");
+  const blocks = page.locator(".editor > .block");
+  await expect(blocks).toHaveCount(5);
+  const [callout, para, one, two, after] = [blocks.nth(0), blocks.nth(1), blocks.nth(2), blocks.nth(3), blocks.nth(4)];
+  await expect(callout).toHaveClass(/opens-box/);
+  for (const b of [para, one, two]) {
+    await expect(b).toHaveClass(/in-callout/);
+    await expect(b).toHaveAttribute("data-callout", "warning");
+  }
+  await expect(two).toHaveClass(/last-in-callout/);
+  await expect(after).not.toHaveClass(/in-callout/);
+  // Numbered 1 and 2, not a and b.
+  await expect(one).toHaveAttribute("data-number", "1.");
+  await expect(two).toHaveAttribute("data-number", "2.");
+  // On the callout's background, its text lined up with the callout's.
+  const bg = (l: Locator) => l.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await bg(para)).toBe(await bg(callout));
+  expect(await bg(after)).not.toBe(await bg(callout));
+  const left = (l: Locator) =>
+    l.evaluate((el) => {
+      const text = document.createTreeWalker(el.querySelector(".block-text") ?? el, NodeFilter.SHOW_TEXT).nextNode()!;
+      const range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, 1);
+      return range.getBoundingClientRect().left;
+    });
+  expect(Math.abs((await left(para)) - (await left(callout)))).toBeLessThan(1);
+  // The box is one: no gap between the callout and what's in it, and its right edges meet.
+  const box = (l: Locator) => l.evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect);
+  const [c, p] = [await box(callout), await box(para)];
+  expect(Math.abs(c.right - p.right)).toBeLessThan(1);
+  // At most the 1px between blocks, which the box's shadow covers (Firefox rounds it to 1.00002).
+  expect(p.top - c.bottom).toBeLessThan(1.5);
+  await page.locator(".editor").screenshot({ path: "test-results/callout-box.png" });
+});
+
+test("what's nested under a quote is inside its bar, its text where the quote's is", async ({ page }) => {
+  await openApp(page);
+  await page.keyboard.type("> First paragraph.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Second paragraph.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("- a point");
+  const blocks = page.locator(".editor > .block");
+  await expect(blocks).toHaveCount(3);
+  const [quote, para, point] = [blocks.nth(0), blocks.nth(1), blocks.nth(2)];
+  await expect(quote).toHaveClass(/opens-box/);
+  await expect(para).toHaveClass(/in-quote/);
+  await expect(point).toHaveClass(/last-in-quote/);
+  const box = (l: Locator) => l.evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect);
+  const textLeft = (l: Locator) =>
+    l.evaluate((el) => {
+      const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
+      const range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, 1);
+      return range.getBoundingClientRect().left;
+    });
+  // The bar runs on: each nested block starts at the quote's edge, with no gap between them.
+  const [q, p, b] = [await box(quote), await box(para), await box(point)];
+  expect(Math.abs(p.left - q.left)).toBeLessThan(1);
+  expect(Math.abs(b.left - q.left)).toBeLessThan(1);
+  expect(p.top - q.bottom).toBeLessThanOrEqual(0.5);
+  expect(b.top - p.bottom).toBeLessThanOrEqual(0.5);
+  for (const l of [para, point]) expect(await l.evaluate((el) => getComputedStyle(el).boxShadow)).toContain("inset");
+  // The second paragraph's text lines up with the first's.
+  expect(Math.abs((await textLeft(para)) - (await textLeft(quote)))).toBeLessThan(1);
+});
+
+test("a callout whose text is empty keeps its box, and a kind of one shows its title over what's in it", async ({ page }) => {
+  await openApp(page);
+  for (const [kind, label] of [["callout", "Callout"], ["tip", "Tip"]] as const) {
+    await slash(page, kind, label);
+    await page.keyboard.type("x");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("- inside");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Enter");
+  }
+  await page.keyboard.type("After");
+  const plain = page.locator(".editor .block-callout:not(.callout-tip)");
+  const tip = page.locator(".editor .block-callout.callout-tip");
+  for (const c of [plain, tip]) {
+    await c.locator(".block-text").click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Backspace");
+  }
+  await page.locator(".editor .block").filter({ hasText: "After" }).click();
+  // The plain one is still a box, not drawn as a kind of callout.
+  await expect(plain).toHaveClass(/opens-box/);
+  expect(await plain.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+  expect(await plain.evaluate((el) => getComputedStyle(el).display)).toBe("flex");
+  // The tip's empty line is collapsed until the caret comes up into it.
+  const height = () => tip.locator(".block-text").evaluate((el) => el.getBoundingClientRect().height);
+  expect(await height()).toBe(0);
+  await page.locator(".editor .block.in-callout").filter({ hasText: "inside" }).last().click();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowUp");
+  await expect(tip).toHaveClass(/is-empty-current/);
+  expect(await height()).toBeGreaterThan(10);
+  await page.keyboard.type("Now it has text");
+  await expect(tip.locator(".block-text")).toHaveText("Now it has text");
+});

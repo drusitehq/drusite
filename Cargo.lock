@@ -2131,7 +2131,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-ai"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2151,8 +2151,9 @@ dependencies = [
 
 [[package]]
 name = "drusite-app"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
+ "base64 0.23.1",
  "drusite-audio",
  "drusite-core",
  "drusite-dpop",
@@ -2160,6 +2161,7 @@ dependencies = [
  "gtk",
  "objc2",
  "objc2-app-kit",
+ "objc2-foundation",
  "objc2-quartz-core",
  "serde",
  "serde_json",
@@ -2176,7 +2178,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-audio"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "symphonia",
  "symphonia-opus",
@@ -2186,7 +2188,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-core"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2240,7 +2242,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-crdt"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "drusite-model",
  "fastrand",
@@ -2254,7 +2256,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-db"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "drusite-crdt",
  "drusite-formula",
@@ -2267,7 +2269,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-dpop"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
@@ -2281,7 +2283,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-e2ee"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "aead-stream",
  "bip39",
@@ -2303,7 +2305,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-formula"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "drusite-model",
  "proptest",
@@ -2315,7 +2317,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-image"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "jpeg-encoder",
  "thiserror 2.0.21",
@@ -2324,7 +2326,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-markdown"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "drusite-model",
  "proptest",
@@ -2335,7 +2337,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-mcp"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "base64 0.23.1",
  "drusite-crdt",
@@ -2357,7 +2359,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-model"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "blake3",
  "serde",
@@ -2371,7 +2373,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-proto"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "prost",
  "ruzstd",
@@ -2381,7 +2383,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-server"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2455,7 +2457,7 @@ dependencies = [
 
 [[package]]
 name = "drusite-wasm"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "base64 0.23.1",
  "drusite-core",
@@ -9343,7 +9345,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-drusite"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "base64 0.23.1",
  "block2",
@@ -11469,7 +11471,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "anyhow",
  "drusite-core",

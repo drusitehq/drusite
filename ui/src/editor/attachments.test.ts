@@ -2,13 +2,14 @@
 
 import { describe, expect, it } from "vitest";
 
-import { pastedFiles } from "./attachments";
+import { pastedFiles, pastesNothing } from "./attachments";
 
-/** A clipboard as a webview gives it: its files, and its items. */
-function clipboard(files: File[], items: File[] = []): DataTransfer {
+/** A clipboard as a webview gives it: its files, its items, and its text. */
+function clipboard(files: File[], items: File[] = [], text: Record<string, string> = {}): DataTransfer {
   return {
     files: files as unknown as FileList,
     items: items.map((f) => ({ kind: "file", type: f.type, getAsFile: () => f })) as unknown as DataTransferItemList,
+    getData: (type: string) => text[type] ?? "",
   } as DataTransfer;
 }
 
@@ -39,5 +40,21 @@ describe("pasted pictures", () => {
     expect(files[0]!.name).toBe("Pasted image 2026-12-15 at 15.44.png");
     expect(pastedFiles(clipboard([]))).toEqual([]);
     expect(pastedFiles(null)).toEqual([]);
+  });
+});
+
+describe("a paste that carries nothing", () => {
+  // WebKit leaves a HEIC picture (a Mac's HDR screenshot) out of a paste: the app is asked for it.
+  it("is one with no file and no text", () => {
+    expect(pastesNothing(clipboard([]))).toBe(true);
+    expect(pastesNothing(null)).toBe(true);
+  });
+
+  it("isn't one with a file, an item or text", () => {
+    const shot = new File(["x"], "image.png", { type: "image/png" });
+    expect(pastesNothing(clipboard([shot]))).toBe(false);
+    expect(pastesNothing(clipboard([], [shot]))).toBe(false);
+    expect(pastesNothing(clipboard([], [], { "text/plain": "hello" }))).toBe(false);
+    expect(pastesNothing(clipboard([], [], { "text/html": "<b>hi</b>" }))).toBe(false);
   });
 });

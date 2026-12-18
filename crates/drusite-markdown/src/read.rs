@@ -52,6 +52,9 @@ struct Extra {
     embed: Option<(BlockKind, usize)>,
     /// The ID an empty paragraph's comment gave it.
     comment_id: Option<BlockRef>,
+    /// The line right after a callout's or toggle's marker alone on its line (GitHub's way):
+    /// if it stays text, it's the callout's text or the toggle's title (`finish`).
+    lift: bool,
 }
 
 struct TableRead {
@@ -527,15 +530,24 @@ impl Reader<'_> {
                 if range.end <= self.skip_until {
                     return;
                 }
-                // A callout's title is its first line; what follows is its body.
+                // A callout's title is its first line; what follows is its body. A column holds
+                // only blocks: what follows its marker is its first. With the marker alone on its
+                // line (as GitHub writes an alert), the next line is marked to be lifted into the
+                // callout's text or the toggle's title, once it's known to be text (`finish`).
                 if let (Some(at), Some(c)) = (self.target, self.containers.last())
                     && c.block == at
                     && matches!(
                         self.out[at].kind,
-                        BlockKind::Callout { .. } | BlockKind::Toggle
+                        BlockKind::Callout { .. } | BlockKind::Toggle | BlockKind::Column { .. }
                     )
                 {
+                    let alone = !matches!(self.out[at].kind, BlockKind::Column { .. })
+                        && self.out[at].spans.iter().all(|s| s.text.trim().is_empty());
+                    if alone {
+                        self.out[at].spans.clear();
+                    }
                     let body = self.push(BlockKind::Paragraph);
+                    self.extra[body].lift = alone;
                     self.target = Some(body);
                     return;
                 }
@@ -791,10 +803,71 @@ impl Reader<'_> {
                     vec![Span::plain(caption)]
                 };
             }
+            // The line after a marker alone on its line, if it's still text (not an equation or
+            // a picture): the callout's text, all of that first paragraph as GitHub shows it, or
+            // the toggle's title, its first line, the rest staying its body.
+            if extra.lift
+                && b.kind == BlockKind::Paragraph
+                && let Some(prev) = out.last_mut()
+                && prev.indent + 1 == b.indent
+                && prev.spans.is_empty()
+            {
+                match prev.kind {
+                    BlockKind::Callout { .. } => {
+                        prev.spans = std::mem::take(&mut b.spans);
+                        if prev.id.is_none() {
+                            prev.id = b.id.take();
+                        }
+                        continue;
+                    }
+                    BlockKind::Toggle => {
+                        let (title, rest) = first_line(std::mem::take(&mut b.spans));
+                        prev.spans = title;
+                        if rest.is_empty() {
+                            if prev.id.is_none() {
+                                prev.id = b.id.take();
+                            }
+                            continue;
+                        }
+                        b.spans = rest;
+                    }
+                    _ => {}
+                }
+            }
             out.push(b);
         }
         out
     }
+}
+
+/// Spans split after their first line: that line, and the rest (without the line break).
+fn first_line(spans: Vec<Span>) -> (Vec<Span>, Vec<Span>) {
+    let mut first = Vec::new();
+    let mut rest = Vec::new();
+    let mut split = false;
+    for span in spans {
+        if split {
+            rest.push(span);
+            continue;
+        }
+        let Some((before, after)) = span.text.split_once('\n') else {
+            first.push(span);
+            continue;
+        };
+        split = true;
+        if !before.is_empty() {
+            first.push(Span {
+                text: before.to_owned(),
+                marks: span.marks.clone(),
+            });
+        }
+        rest.push(Span {
+            text: after.to_owned(),
+            marks: span.marks,
+        });
+    }
+    rest.retain(|s| !s.text.is_empty());
+    (first, rest)
 }
 
 fn block_ref(s: &str) -> Option<BlockRef> {

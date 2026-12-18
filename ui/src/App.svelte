@@ -1027,9 +1027,11 @@
   const shown = $derived(onHome || journals || agenda || dayInfo ? null : current);
   /**
    * One row in the sidebar is lit, the most specific place: Journals for its screen, Today for
-   * today's entry, and otherwise the open page in the tree.
+   * today's entry, Meetings for the meetings database, and otherwise the open page in the tree.
    */
   const onToday = $derived((shown !== null || dayInfo !== null) && info?.kind === "journal" && dateOfEntry(info) === today());
+  /** The meetings database is open: its row above is lit, not its row in the tree. */
+  const onMeetings = $derived(!!settings.meetingsParent && shown === settings.meetingsParent);
   const title = $derived(info?.title ?? "");
   /** The open page's ancestors, outermost first, for the breadcrumb. */
   const trail = $derived.by(() => {
@@ -1124,7 +1126,8 @@
         {/if}
         <button
           class="nav-row"
-          class:current={!!settings.meetingsParent && shown === settings.meetingsParent}
+          class:current={onMeetings}
+          aria-current={onMeetings ? "page" : undefined}
           onclick={() => {
             drawer = false;
             if (settings.meetingsParent) select(settings.meetingsParent);
@@ -1170,7 +1173,7 @@
           section={sectioned ? "workspace" : null}
           label={sectioned ? t("Workspace pages") : t("Pages")}
           current={shown}
-          unlit={onToday}
+          unlit={onToday || onMeetings}
           journalParent={settings.journalParent}
           onselect={select}
           oncreate={createPage}
@@ -1188,7 +1191,7 @@
             label={part.tree}
             newPage={false}
             current={shown}
-            unlit={onToday}
+            unlit={onToday || onMeetings}
             journalParent={settings.journalParent}
             onselect={select}
             oncreate={createPage}

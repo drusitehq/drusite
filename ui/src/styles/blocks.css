@@ -755,3 +755,180 @@
 .block-table > .block-caption {
   margin-top: 0;
 }
+
+/* ---- What a callout holds ---- */
+
+/*
+ * The blocks nested under a callout are in its box, as in Notion and as GitHub shows an alert's
+ * body (editor/blocks.ts, calloutBoxes): their text starts where the callout's does, after its
+ * icon, and the box runs on behind them to its last one. Each block draws its stretch of the box:
+ * its own background, and a shadow reaching back to the callout's edge (its ::before and ::after
+ * are taken by hints and list markers), over the 1px between blocks too.
+ */
+.editor .in-callout {
+  /* From a nested block's start to the callout's text: the callout's padding, icon and gap. */
+  --callout-shift: calc(var(--space-3) + var(--space-2) - 1px);
+  --box: var(--bg-subtle);
+  /* A callout of a kind has a bar down its edge. */
+  --bar: var(--box);
+}
+
+.editor .in-callout[data-callout="note"] { --callout-ink: var(--ink-blue); --callout-bg: var(--tag-blue); }
+.editor .in-callout[data-callout="tip"] { --callout-ink: var(--ink-green); --callout-bg: var(--tag-green); }
+.editor .in-callout[data-callout="important"] { --callout-ink: var(--ink-purple); --callout-bg: var(--tag-purple); }
+.editor .in-callout[data-callout="warning"] { --callout-ink: var(--ink-yellow); --callout-bg: var(--tag-yellow); }
+.editor .in-callout[data-callout="caution"] { --callout-ink: var(--ink-red); --callout-bg: var(--tag-red); }
+
+.editor .in-callout:not([data-callout="plain"]) {
+  --box: color-mix(in srgb, var(--callout-bg) 70%, var(--bg));
+  --bar: var(--callout-ink);
+}
+
+.editor .in-callout[data-callout-background="gray"] { --box: var(--tag-gray); }
+.editor .in-callout[data-callout-background="brown"] { --box: var(--tag-brown); }
+.editor .in-callout[data-callout-background="orange"] { --box: var(--tag-orange); }
+.editor .in-callout[data-callout-background="yellow"] { --box: var(--tag-yellow); }
+.editor .in-callout[data-callout-background="green"] { --box: var(--tag-green); }
+.editor .in-callout[data-callout-background="blue"] { --box: var(--tag-blue); }
+.editor .in-callout[data-callout-background="purple"] { --box: var(--tag-purple); }
+.editor .in-callout[data-callout-background="pink"] { --box: var(--tag-pink); }
+.editor .in-callout[data-callout-background="red"] { --box: var(--tag-red); }
+
+.editor .block.in-callout[data-indent] {
+  /* From this block's edge back to the callout's. */
+  --reach: calc(var(--indent, 0px) + var(--callout-shift) - var(--box-indent) - var(--space-0));
+  margin-left: calc(var(--indent, 0px) + var(--callout-shift));
+  margin-right: var(--space-0);
+  border-radius: 0;
+  box-shadow:
+    calc(4px - var(--reach)) 0 0 1px var(--box),
+    calc(1px - var(--reach)) 0 0 1px var(--bar),
+    -1px 0 0 1px var(--box);
+}
+
+/* A block drawn as a box of its own keeps it, inside the callout's. */
+.editor .block.in-callout:is(.block-callout, .block-code, .block-quote, .block-table)[data-indent] {
+  --reach: calc(var(--indent, 0px) + var(--callout-shift) - var(--box-indent));
+  margin-left: calc(var(--indent, 0px) + var(--space-0) + var(--callout-shift));
+}
+
+.editor .block.in-callout:not(.block-callout, .block-code, [data-background]) {
+  background-color: var(--box);
+}
+
+/* The callout's own box opens at its foot into the blocks below, and the last of them closes it. */
+.editor .block.block-callout.opens-box {
+  margin-bottom: 0;
+  padding-bottom: 3px;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.editor .block.in-callout.last-in-callout {
+  margin-bottom: calc(var(--space-1) + 1px);
+  border-bottom-left-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
+}
+
+.editor .block.in-callout.last-in-callout:not(.block-callout, .block-code, .block-quote, .block-table) {
+  padding-bottom: calc(var(--space-4) - 1px);
+}
+
+/* Lists in a callout count, and change their bullets, from the callout. */
+.editor .block.in-callout.block-bulleted[data-indent]::after {
+  background: currentColor;
+  box-shadow: none;
+  border-radius: 50%;
+}
+
+.editor .block.in-callout.block-bulleted:is([data-depth="1"], [data-depth="4"], [data-depth="7"])::after {
+  background: none;
+  box-shadow: inset 0 0 0 1.25px currentColor;
+}
+
+.editor .block.in-callout.block-bulleted:is([data-depth="2"], [data-depth="5"])::after {
+  border-radius: 1px;
+}
+
+/* A callout of a kind whose text is empty, with blocks in it (as GitHub writes an alert that
+   starts with a list or a heading): its title, then those blocks, without an empty line between.
+   The line opens again once the caret is in it (arrow up from the block below). */
+.editor .block-callout[class*="callout-"].opens-box.empty-text:not(.is-empty-current) > .block-text {
+  /* Collapsed rather than taken away, so the caret can still come up into it. */
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ---- What a quote holds ---- */
+
+/*
+ * The blocks nested under a quote are inside its bar, their text where the quote's is, as GitHub
+ * shows a quote's paragraphs and lists (editor/blocks.ts, calloutBoxes). Each such block reaches
+ * back to the quote's edge, draws its stretch of the bar there, and pads its text back to where
+ * it belongs: `--quote-pad` is how far. A block drawn as a box of its own (code, a table, a
+ * callout) keeps its box, lined up with the quote's text, beside the bar.
+ */
+.editor .in-quote {
+  --quote-pad: calc(var(--indent, 0px) - var(--box-indent) - 26px + var(--space-4) - var(--space-0));
+}
+
+.editor .block.in-quote[data-indent]:not(.block-callout, .block-code, .block-table) {
+  margin: 0 0 0 calc(var(--box-indent) + var(--space-0));
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: calc(var(--space-0) + var(--quote-pad));
+  border-radius: 0;
+  box-shadow: inset 3px 0 0 var(--text);
+}
+
+.editor .block.in-quote:is(.block-bulleted, .block-numbered)[data-indent] {
+  padding-left: calc(26px + var(--space-0) + var(--quote-pad));
+}
+
+.editor .block.in-quote.block-bulleted::after {
+  left: calc(var(--space-0) + 10px + var(--quote-pad));
+}
+
+.editor .block.in-quote.block-numbered::after {
+  left: calc(var(--space-0) + var(--quote-pad));
+}
+
+/* A quote in a quote: the outer bar at the edge, its own where its text would start. */
+.editor .block.in-quote.block-quote[data-indent] {
+  padding-left: calc(var(--space-0) + var(--quote-pad) + var(--space-4));
+  background-image: linear-gradient(var(--text), var(--text));
+  background-position: calc(var(--space-0) + var(--quote-pad)) 0;
+  background-size: 3px 100%;
+  background-repeat: no-repeat;
+}
+
+.editor .block.in-quote:is(.block-callout, .block-code, .block-table)[data-indent] {
+  margin-left: calc(var(--indent, 0px) + var(--space-0) - 26px + var(--space-4));
+}
+
+.editor .block.block-quote.opens-box {
+  margin-bottom: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.editor .block.in-quote.last-in-quote {
+  margin-bottom: var(--space-1);
+}
+
+/* Lists in a quote change their bullets from the quote, as in a callout. */
+.editor .block.in-quote.block-bulleted[data-indent]::after {
+  background: currentColor;
+  box-shadow: none;
+  border-radius: 50%;
+}
+
+.editor .block.in-quote.block-bulleted:is([data-depth="1"], [data-depth="4"], [data-depth="7"])::after {
+  background: none;
+  box-shadow: inset 0 0 0 1.25px currentColor;
+}
+
+.editor .block.in-quote.block-bulleted:is([data-depth="2"], [data-depth="5"])::after {
+  border-radius: 1px;
+}

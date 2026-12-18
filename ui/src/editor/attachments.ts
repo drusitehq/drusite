@@ -68,6 +68,13 @@ async function load(blob: string, mime: string): Promise<string> {
   for (;;) {
     try {
       if (needsTurning(mime)) {
+        // WebKit (the Mac and iPhone apps, Safari) shows HEIC itself, a Mac's 10-bit HDR
+        // screenshots too: there the file is shown as it is. Elsewhere the core makes a JPEG.
+        if (heicShown !== false) {
+          const original = new Blob([fromBase64(await c.readAttachment(blob))], { type: mime });
+          heicShown ??= await shows(original);
+          if (heicShown) return URL.createObjectURL(original);
+        }
         const picture = await c.readPicture(blob);
         return URL.createObjectURL(new Blob([fromBase64(picture.data)], { type: picture.mime ?? mime }));
       }
@@ -84,6 +91,24 @@ async function load(blob: string, mime: string): Promise<string> {
         });
       });
     }
+  }
+}
+
+/** Whether this webview shows HEIC pictures, once one has been tried. */
+let heicShown: boolean | null = null;
+
+/** Whether this webview can draw a picture. */
+async function shows(picture: Blob): Promise<boolean> {
+  const url = URL.createObjectURL(picture);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img.naturalWidth > 0;
+  } catch {
+    return false;
+  } finally {
+    URL.revokeObjectURL(url);
   }
 }
 
@@ -109,21 +134,54 @@ export function pastedFiles(data: DataTransfer | null | undefined, pasted = true
   if (!pasted) return files;
   return files.map((f) => {
     if (!f.type.startsWith("image/") || (f.name && !/^image\.\w+$/i.test(f.name))) return f;
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const when = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} at ${pad(now.getHours())}.${pad(now.getMinutes())}`;
-    const ext = f.type.split("/")[1]?.replace("jpeg", "jpg").replace("svg+xml", "svg") ?? "png";
-    return new File([f], `Pasted image ${when}.${ext}`, { type: f.type, lastModified: f.lastModified });
+    return new File([f], pastedName(f.type, now), { type: f.type, lastModified: f.lastModified });
   });
+}
+
+/** A pasted picture's name, for when it was pasted: "Pasted image 2026-12-15 at 15.44.png". */
+function pastedName(type: string, now: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const when = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} at ${pad(now.getHours())}.${pad(now.getMinutes())}`;
+  const ext = type.split("/")[1]?.replace("jpeg", "jpg").replace("svg+xml", "svg") ?? "png";
+  return `Pasted image ${when}.${ext}`;
+}
+
+/**
+ * Whether a paste carries nothing a page takes (no file, no text). The clipboard may still hold a
+ * picture the webview left out of it: ask `clipboardPicture`.
+ */
+export function pastesNothing(data: DataTransfer | null | undefined): boolean {
+  if (!data) return true;
+  if (data.files.length > 0 || [...(data.items ?? [])].some((i) => i.kind === "file")) return false;
+  return !data.getData("text/plain") && !data.getData("text/html");
+}
+
+/**
+ * The clipboard's picture when the paste left it out, from the app: a Mac's screenshot copied
+ * while it takes HDR shots is HEIC alone, which WebKit doesn't hand a page. Made a PNG, as a
+ * copied TIFF is (`portable`), so every screen shows it, and named for when it was pasted. Null
+ * when there's none, or outside the Mac app.
+ */
+export async function clipboardPicture(now = new Date()): Promise<File | null> {
+  const got = await client?.shell?.clipboardPicture?.().catch(() => null);
+  if (!got) return null;
+  const file = new File([fromBase64(got.data)], pastedName(got.mime, now), { type: got.mime });
+  return (await asPng(file)) ?? file;
 }
 
 /**
  * A picture in a format only some screens show, made a PNG as it's added: a Mac's clipboard
  * gives a copied picture as TIFF, which Android, Windows and most browsers can't show (and
- * which is many times a PNG's size). Done where it's pasted, which can read it. HEIC is kept as
- * it is and shown as JPEG (`needsTurning`), as it's a photo's original.
+ * which is many times a PNG's size). Done where it's pasted, which can read it. A HEIC file is
+ * kept as it is and shown as JPEG (`needsTurning`), as it's a photo's original.
  */
 export async function portable(file: File): Promise<File> {
   if (!/^image\/(tiff|bmp|x-ms-bmp)$/i.test(file.type)) return file;
+  return (await asPng(file)) ?? file;
+}
+
+/** A picture drawn again as a PNG, or null where this webview can't read it. */
+async function asPng(file: File): Promise<File | null> {
   try {
     const bitmap = await createImageBitmap(file);
     const canvas = document.createElement("canvas");
@@ -132,11 +190,10 @@ export async function portable(file: File): Promise<File> {
     canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
     bitmap.close();
     const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-    if (!png) return file;
-    return new File([png], file.name.replace(/\.(tiff?|bmp)$/i, "") + ".png", { type: "image/png" });
+    if (!png) return null;
+    return new File([png], file.name.replace(/\.(tiff?|bmp|heic|heif)$/i, "") + ".png", { type: "image/png" });
   } catch {
-    // A webview that can't read it keeps the file as it came.
-    return file;
+    return null;
   }
 }
 

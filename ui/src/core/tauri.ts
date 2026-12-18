@@ -69,6 +69,7 @@ const shell: NativeShell = {
   },
   status: (s) => shellCall({ type: "status", ...s }),
   setBackground: (b) => shellCall({ type: "setBackground", ...b }),
+  clipboardPicture: () => shellCall({ type: "clipboardPicture" }),
 };
 
 /** The Tauri event that says a notification or the menu bar was clicked. */

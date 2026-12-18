@@ -199,3 +199,31 @@ test("extra instructions for summaries are kept", async ({ page }) => {
     settings.getByLabel("Extra instructions for summaries"),
   ).toHaveValue("Use British spelling");
 });
+
+test("the meetings database lights only the Meetings row, not its row in the tree too", async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() =>
+    window.drusiteMemoryCore!.handle({ type: "startMeeting", title: "Planning", at: "2026-12-08T10:00" }),
+  );
+  const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+  const lit = sidebar.locator(".nav-row.current, .tree-row.current");
+  const meetingsRow = sidebar.locator(".nav-row", { hasText: "Meetings" });
+  const tree = page.getByRole("navigation", { name: "Pages" }).getByRole("treeitem", { name: "Meetings" });
+
+  // From the Meetings row above, and from its row in the tree: either way only Meetings is lit.
+  await meetingsRow.click();
+  await expect(page.locator(".database")).toContainText("Planning");
+  await expect(meetingsRow).toHaveClass(/current/);
+  await expect(meetingsRow).toHaveAttribute("aria-current", "page");
+  await expect(lit).toHaveCount(1);
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await expect(lit).not.toContainText("Meetings");
+  await tree.click();
+  await expect(meetingsRow).toHaveClass(/current/);
+  await expect(lit).toHaveCount(1);
+
+  // A meeting in it is another page: the Meetings row is no longer lit.
+  await page.locator(".database").getByRole("button", { name: "Open" }).first().click({ force: true });
+  await expect(page.getByLabel("Page title")).toHaveValue("Planning");
+  await expect(meetingsRow).not.toHaveClass(/current/);
+});

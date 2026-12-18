@@ -1,3 +1,34 @@
+## 0.12.2
+
+**A Mac's HDR screenshots show and paste, what's inside a callout or a quote is drawn inside it,
+and Markdown an agent writes reads as GitHub shows it.**
+
+- **Fixed: a Mac's HDR screenshots showed as green stripes,** on a page and to an agent's
+  `read_file`. With HDR screenshots on, a Mac saves them as 10-bit HEIC, which the decoder read as
+  8-bit. The Mac and iPhone apps now show the picture as it is, HDR included; on a Mac or an iPhone
+  the JPEG made for other screens and agents comes from the system. On Android and in browsers
+  other than Safari such a picture can't be shown yet: it reads "This file isn't available"
+  instead of showing stripes.
+- **Fixed: pasting a Mac screenshot did nothing** when the Mac takes HDR screenshots, since the
+  clipboard then holds only HEIC, which WebKit leaves out of a paste. The Mac app now reads it
+  from the clipboard, and it's kept as PNG like any pasted screenshot.
+- **What's in a callout is inside its box,** as in Notion and as GitHub shows an alert: blocks
+  nested under a callout sit on its background with its text lined up, and a list in it counts
+  1, 2, 3 (it was lettered a, b, c, outside the box). A quote's paragraphs and lists are inside its
+  bar the same way. A Note, Tip or other kind of callout whose own text is empty goes straight from
+  its title to what's in it.
+- **Markdown written by hand reads as GitHub shows it,** through the MCP and the Markdown folder:
+  an alert with its marker alone on the first line takes the next paragraph as its text (it was an
+  empty box over the text), a `> [!toggle]-` alone takes the next line as its title, and a formula
+  or picture first stays one. **Fixed: a column's text after `> [!column]` was lost;** it's the
+  column's first block now. The MCP's instructions say how quotes, callouts and toggles hold what
+  follows them.
+- **Fixed: opening Meetings lit two rows in the sidebar,** the Meetings row and the database's own
+  row under Pages. Only the Meetings row is lit now, as Journals is.
+
+**Upgrading:** update the server (`ghcr.io/drusitehq/drusite-server:0.12.2`, or `0.12`, `0` or
+`latest`) for agents' pictures and Markdown, and the apps for the rest. There are no migrations.
+
 ## 0.12.1
 
 **The server image is rebuilt on a newer base, for fixes to the C library (glibc) in it. Nothing

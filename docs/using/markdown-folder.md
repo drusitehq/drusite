@@ -50,7 +50,10 @@ backtick are written the same way). A plain callout is an Obsidian callout, `> [
 whose icon is a picture is written with its emoji (💡 if it has none).
 
 A callout of a [kind](pages.md#callouts) is a GitHub alert, `> [!NOTE]` (`> [!TIP|★]` with a
-symbol of its own), and a GitHub alert written in a file becomes one. Formulas are `$…$` in a line
+symbol of its own), and a GitHub alert written in a file becomes one. A callout's text, or a
+toggle's title, is the rest of its marker's line, or, when the marker is alone on its line as
+GitHub writes it, the paragraph after it (a toggle takes that paragraph's first line); the `> `
+lines after that, in a quote too, are the blocks inside it. Formulas are `$…$` in a line
 and `$$` on lines of their own around a formula block; a `$` in ordinary text is written `\$`.
 [Columns](pages.md#columns) are callouts of their own kind, one after another, each holding its
 column's blocks:
