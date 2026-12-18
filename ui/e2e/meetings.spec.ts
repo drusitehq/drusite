@@ -200,7 +200,7 @@ test("extra instructions for summaries are kept", async ({ page }) => {
   ).toHaveValue("Use British spelling");
 });
 
-test("the meetings database lights only the Meetings row, not its row in the tree too", async ({ page }) => {
+test("the meetings database lights the row it was opened from, and only that one", async ({ page }) => {
   await openApp(page);
   await page.evaluate(() =>
     window.drusiteMemoryCore!.handle({ type: "startMeeting", title: "Planning", at: "2026-12-08T10:00" }),
@@ -210,19 +210,34 @@ test("the meetings database lights only the Meetings row, not its row in the tre
   const meetingsRow = sidebar.locator(".nav-row", { hasText: "Meetings" });
   const tree = page.getByRole("navigation", { name: "Pages" }).getByRole("treeitem", { name: "Meetings" });
 
-  // From the Meetings row above, and from its row in the tree: either way only Meetings is lit.
+  // From the Meetings row above, that row is lit and not its row in the tree.
   await meetingsRow.click();
   await expect(page.locator(".database")).toContainText("Planning");
   await expect(meetingsRow).toHaveClass(/current/);
   await expect(meetingsRow).toHaveAttribute("aria-current", "page");
   await expect(lit).toHaveCount(1);
+
+  // From its row in the tree, even while it is open, that row is lit and not the one above.
+  await tree.click();
+  await expect(tree).toHaveAttribute("aria-selected", "true");
+  await expect(meetingsRow).not.toHaveClass(/current/);
+  await expect(lit).toHaveCount(1);
+
+  // And back again with the Meetings row above.
+  await meetingsRow.click();
+  await expect(meetingsRow).toHaveClass(/current/);
+  await expect(tree).toHaveAttribute("aria-selected", "false");
+  await expect(lit).toHaveCount(1);
+
+  // Away and back through the tree: still its row in the tree.
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await expect(lit).not.toContainText("Meetings");
   await tree.click();
-  await expect(meetingsRow).toHaveClass(/current/);
+  await expect(page.locator(".database")).toContainText("Planning");
+  await expect(tree).toHaveAttribute("aria-selected", "true");
   await expect(lit).toHaveCount(1);
 
-  // A meeting in it is another page: the Meetings row is no longer lit.
+  // A meeting in it is another page: neither Meetings row is lit.
   await page.locator(".database").getByRole("button", { name: "Open" }).first().click({ force: true });
   await expect(page.getByLabel("Page title")).toHaveValue("Planning");
   await expect(meetingsRow).not.toHaveClass(/current/);

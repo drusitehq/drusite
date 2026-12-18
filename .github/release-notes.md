@@ -1,3 +1,15 @@
+## 0.12.3
+
+**Fixed: the meetings database's row under Pages couldn't be lit.**
+
+- **Fixed: clicking the meetings database's row under Pages lit the Meetings row above instead,**
+  so that row looked as if it couldn't be selected (0.12.2's fix for two lit rows went too far).
+  Now the row you open it from is lit, and only that one: the Meetings row above, or its row under
+  Pages. Opened from a search or a link, its row under Pages is lit.
+
+**Upgrading:** update the apps, and the server (`ghcr.io/drusitehq/drusite-server:0.12.3`, or
+`0.12`, `0` or `latest`) for the web app it serves. There are no migrations.
+
 ## 0.12.2
 
 **A Mac's HDR screenshots show and paste, what's inside a callout or a quote is drawn inside it,

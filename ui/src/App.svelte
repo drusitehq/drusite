@@ -1027,11 +1027,24 @@
   const shown = $derived(onHome || journals || agenda || dayInfo ? null : current);
   /**
    * One row in the sidebar is lit, the most specific place: Journals for its screen, Today for
-   * today's entry, Meetings for the meetings database, and otherwise the open page in the tree.
+   * today's entry, Meetings for the meetings database opened from it, and otherwise the open page
+   * in the tree.
    */
   const onToday = $derived((shown !== null || dayInfo !== null) && info?.kind === "journal" && dateOfEntry(info) === today());
-  /** The meetings database is open: its row above is lit, not its row in the tree. */
-  const onMeetings = $derived(!!settings.meetingsParent && shown === settings.meetingsParent);
+  /**
+   * The meetings database was opened from the Meetings row above, so that row is lit and not its
+   * row in the tree. Opened from the tree, a search or a link, its row in the tree is lit instead.
+   */
+  let meetingsFromNav = $state(false);
+  $effect(() => {
+    if (shown !== settings.meetingsParent) meetingsFromNav = false;
+  });
+  const onMeetings = $derived(meetingsFromNav && !!settings.meetingsParent && shown === settings.meetingsParent);
+  /** Opens a page from anywhere but the Meetings row above, so its row in the tree is lit. */
+  function openPage(id: PageId) {
+    meetingsFromNav = false;
+    select(id);
+  }
   const title = $derived(info?.title ?? "");
   /** The open page's ancestors, outermost first, for the breadcrumb. */
   const trail = $derived.by(() => {
@@ -1130,8 +1143,10 @@
           aria-current={onMeetings ? "page" : undefined}
           onclick={() => {
             drawer = false;
-            if (settings.meetingsParent) select(settings.meetingsParent);
-            else newMeeting = { link: null };
+            if (settings.meetingsParent) {
+              meetingsFromNav = true;
+              select(settings.meetingsParent);
+            } else newMeeting = { link: null };
           }}
         >
           <Icon name="mic" /><span class="nav-label">{t("Meetings")}</span>
@@ -1175,7 +1190,7 @@
           current={shown}
           unlit={onToday || onMeetings}
           journalParent={settings.journalParent}
-          onselect={select}
+          onselect={openPage}
           oncreate={createPage}
           ondelete={deletePage}
           onmove={movePage}
@@ -1193,7 +1208,7 @@
             current={shown}
             unlit={onToday || onMeetings}
             journalParent={settings.journalParent}
-            onselect={select}
+            onselect={openPage}
             oncreate={createPage}
             ondelete={deletePage}
             onmove={movePage}
@@ -1351,7 +1366,7 @@
           workspace={currentWorkspace?.name ?? "Drusite"}
           journalParent={settings.journalParent}
           mayEdit={mayEdit}
-          onselect={select}
+          onselect={openPage}
           onnew={(kind) => createPage(null, kind)}
           ontoday={() => openDay(today())}
           onmeeting={() => (newMeeting = { link: null })}
@@ -1386,7 +1401,7 @@
                 {pages}
                 {reveal}
                 readOnly={currentWorkspace?.role === "viewer" || !!info?.locked}
-                onselect={select}
+                onselect={openPage}
                 onopened={opened}
                 onerror={show}
               />
@@ -1401,7 +1416,7 @@
               {reveal}
               day={day && day.page === null ? day : null}
               oncreated={dayCreated}
-              onselect={select}
+              onselect={openPage}
               onopened={opened}
               onerror={show}
               ondelete={deletePage}
