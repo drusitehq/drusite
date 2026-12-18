@@ -48,7 +48,7 @@ edits there first. The server is where devices meet, and where the work that nee
 | `drusite-e2ee` | End-to-end encryption's keys and formats, with golden test vectors; no I/O |
 | `drusite-ai` | The AI provider interface and its adapters: chat, embeddings, transcription |
 | `drusite-audio` | Audio decoding and cutting for meeting transcription |
-| `drusite-image` | HEIC and HEIF pictures (a Mac's screenshots, an iPhone's photos) as JPEG, for screens and agents that can't show them |
+| `drusite-image` | HEIC and HEIF pictures (a Mac's screenshots, an iPhone's photos) as JPEG, for screens and agents that can't show them: in Rust, or with ImageIO on a Mac or an iPhone |
 | `drusite-mcp` | The MCP tools, shared by the server and the desktop app |
 | `drusite-dpop` | Proof-of-possession tokens (DPoP) for devices |
 | `drusite-server` | The server binary |

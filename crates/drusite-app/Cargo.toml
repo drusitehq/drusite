@@ -38,10 +38,13 @@ tauri-plugin-dialog.workspace = true
 tauri-plugin-updater.workspace = true
 tauri-plugin-window-state.workspace = true
 
-# The meeting reminder's panel as a rounded card (src/shell.rs).
+# The meeting reminder's panel as a rounded card, and a HEIC picture on the clipboard, which a
+# paste in WebKit leaves out (src/shell.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
+base64.workspace = true
 objc2.workspace = true
-objc2-app-kit = { workspace = true, features = ["NSColor", "NSResponder", "NSView", "NSWindow", "objc2-quartz-core"] }
+objc2-app-kit = { workspace = true, features = ["NSColor", "NSPasteboard", "NSResponder", "NSView", "NSWindow", "objc2-quartz-core"] }
+objc2-foundation = { workspace = true, features = ["NSData", "NSString"] }
 objc2-quartz-core = { workspace = true, features = ["CALayer"] }
 
 # The meeting reminder's panel held at its size (src/shell.rs).

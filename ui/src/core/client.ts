@@ -198,6 +198,9 @@ export interface NativeShell {
   /** What the menu bar's or tray's menu lists. */
   status(s: { meetings: { id: string; title: string; when: string; link: boolean; data: string }[]; approvals: { id: string; name: string }[] }): Promise<void>;
   setBackground(b: { running: boolean; atLogin: boolean }): Promise<ShellInfo>;
+  /** The clipboard's picture when a paste in the webview leaves it out (a Mac's HEIC screenshot),
+   *  in base64; null when there's none. The Mac app only. */
+  clipboardPicture?(): Promise<{ mime: string; data: string } | null>;
 }
 
 /** Carries commands to the core and events back. */

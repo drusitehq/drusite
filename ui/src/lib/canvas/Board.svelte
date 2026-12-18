@@ -9,7 +9,7 @@
 
   import type { CoreClient } from "../../core/client";
   import type { End, PageId, PageInfo, Shape, ShapeId, ShapeKind } from "../../core/types";
-  import { attachmentUrl, pastedFiles, portable } from "../../editor/attachments";
+  import { attachmentUrl, clipboardPicture, pastedFiles, pastesNothing, portable } from "../../editor/attachments";
   import Icon from "./CanvasIcon.svelte";
   import PageIcon from "../page/PageIcon.svelte";
   import Menu, { type MenuItem } from "../ui/Menu.svelte";
@@ -1388,6 +1388,12 @@
     if (files.length) {
       e.preventDefault();
       void addImages(files, center);
+      return;
+    }
+    // A picture the webview left out of the paste (a Mac's HEIC screenshot), from the app.
+    if (pastesNothing(e.clipboardData)) {
+      e.preventDefault();
+      void clipboardPicture().then((file) => file && addImages([file], center));
       return;
     }
     const text = e.clipboardData?.getData("text/plain") ?? "";

@@ -122,6 +122,10 @@ pub(crate) enum Call {
     /// The page has drawn its first frame (the splash screen): the main window can show, with
     /// nothing blank or white in it first.
     Painted,
+    /// A picture on the clipboard that a paste in the webview doesn't carry: a Mac's screenshot
+    /// copied while it takes HDR shots is HEIC alone, and WebKit hands a page only PNG, JPEG,
+    /// GIF and TIFF. Its type and bytes (base64), or null.
+    ClipboardPicture,
 }
 
 /// What's kept between runs, in the data folder.
@@ -404,6 +408,10 @@ impl Shell {
                 self.show_main(handle);
                 Ok(Value::Null)
             }
+            Call::ClipboardPicture => Ok(clipboard_picture().map_or(
+                Value::Null,
+                |(mime, data)| json!({ "mime": mime, "data": data }),
+            )),
         }
     }
 
@@ -681,6 +689,29 @@ fn round_corners(window: &tauri::WebviewWindow) {
 }
 
 // ---- The Mac's menu bar ----
+
+/// The clipboard's picture, if it's one a paste in the webview leaves out (see
+/// `Call::ClipboardPicture`): its type, and its bytes in base64.
+#[cfg(target_os = "macos")]
+fn clipboard_picture() -> Option<(&'static str, String)> {
+    use base64::Engine as _;
+    use objc2_app_kit::NSPasteboard;
+    use objc2_foundation::NSString;
+    const KINDS: [(&str, &str); 2] = [("public.heic", "image/heic"), ("public.heif", "image/heif")];
+    let board = NSPasteboard::generalPasteboard();
+    KINDS.iter().find_map(|(uti, mime)| {
+        let data = board.dataForType(&NSString::from_str(uti))?;
+        Some((
+            *mime,
+            base64::engine::general_purpose::STANDARD.encode(data.to_vec()),
+        ))
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn clipboard_picture() -> Option<(&'static str, String)> {
+    None
+}
 
 /// Tauri's own menu bar, but its Edit → Undo and Redo do what ⌘Z and ⇧⌘Z do in the page. Its
 /// built-in ones send WebKit's `undo:`, which has nothing to undo: the editor (ProseMirror) and

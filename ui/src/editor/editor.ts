@@ -9,7 +9,7 @@ import { EditorView } from "prosemirror-view";
 import type { CoreClient } from "../core/client";
 import type { PageId, PageView, Template } from "../core/types";
 import { t } from "../lib/i18n/i18n";
-import { PICK_FILES, insertFiles, pastedFiles, pickFiles } from "./attachments";
+import { PICK_FILES, clipboardPicture, insertFiles, pastedFiles, pastesNothing, pickFiles } from "./attachments";
 import { blockView, displayPlugin } from "./blocks";
 import { drawnCaret } from "./caret";
 import { codeBlocks } from "./codeblock";
@@ -132,6 +132,13 @@ export function createEditor(
     // Files pasted or dropped become attachments. A web address pasted over selected text links it.
     handlePaste: (v, event) => {
       const files = pastedFiles(event.clipboardData);
+      // A picture the webview left out of the paste (a Mac's HEIC screenshot), from the app.
+      if (pastesNothing(event.clipboardData) && client.shell?.clipboardPicture) {
+        void clipboardPicture()
+          .then((file) => (file ? insertFiles(v, [file]) : undefined))
+          .catch((e: unknown) => onError?.(e));
+        return true;
+      }
       if (files.length === 0) {
         const text = event.clipboardData?.getData("text/plain").trim() ?? "";
         const { from, to, $from, $to, empty } = v.state.selection;

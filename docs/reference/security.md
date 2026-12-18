@@ -50,7 +50,9 @@ Plain HTTP is refused except for `localhost`.
 - **HEIC and HEIF pictures** (a Mac's screenshots, an iPhone's photos) are decoded by Drusite's
   own pure-Rust code: on devices that can't show them, and on the server when an agent opens one
   through `/mcp`. A picture over 16,384 px a side or 100 megapixels is refused before it's
-  decoded. What's shown is a JPEG made from it; the stored file is never changed.
+  decoded, and so is a 10-bit one (a Mac's HDR screenshots), which that code can't read. On a Mac
+  or an iPhone the system's own ImageIO decodes them instead, and the apps there show the file as
+  WebKit draws it. What's shown is a JPEG made from it; the stored file is never changed.
 - **Agents** delete nothing for good: at most, if allowed, they move pages to the trash. What each
   may do is checked on every call, and every change they make is recorded and can be undone. The
   MCP library's own debug logs, which hold page text, are kept out of the logs.
