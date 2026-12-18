@@ -1,3 +1,15 @@
+## 0.12.4
+
+**Fixed: hovering a link to a block said its page was deleted.**
+
+- **Fixed: hovering a link to one block of a page (Copy link to block, ⌘⇧L) showed "Deleted
+  page"** even though the page and the block were there: the preview read the block's part of
+  the link as part of the page's. Now it shows the page, where it is and its title, and its lines
+  from the linked block on. Links to whole pages and mentions preview as before.
+
+**Upgrading:** update the apps, and the server (`ghcr.io/drusitehq/drusite-server:0.12.4`, or
+`0.12`, `0` or `latest`) for the web app it serves. There are no migrations.
+
 ## 0.12.3
 
 **Fixed: the meetings database's row under Pages couldn't be lit.**
