@@ -79,6 +79,9 @@ test("what an agent does through the server shows while Agents is open", async (
 });
 
 test("what agents changed is a page at a time, newest first, searched and filtered (DRU-23)", async ({ page }) => {
+  // Midday on 18 December 2026, whatever time the tests run: the newest call, a minute ago, is
+  // under Today. Just after midnight it would fall on the day before.
+  await page.clock.setFixedTime(new Date(2026, 11, 18, 12));
   await openApp(page);
   // 45 calls over the past days, by two agents, some undone.
   await page.evaluate(() => {
