@@ -252,7 +252,7 @@
   /** A citation: its page, at its block. On a phone the panel gives way to the page; filling the page, it shrinks. */
   function openCited(page: PageId, block: BlockId | null) {
     select(page);
-    reveal = block ? { block, seq: (reveal?.seq ?? 0) + 1 } : null;
+    if (block) revealIn(page, block);
     if (phone()) askMode = null;
     else if (askMode === "full") askMode = "overlay";
   }
@@ -260,8 +260,19 @@
   /** What was just moved to the trash, for its Undo: a page, or the rows picked together. */
   let trashed = $state<{ ids: PageId[]; title: string } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  /** The block a search hit points at, for the editor to show; bumped so the same one can repeat. */
-  let reveal = $state<{ block: BlockId; seq: number } | null>(null);
+  /**
+   * The block a search hit, a link to a block or a citation points at, for the editor to show;
+   * bumped so the same one can repeat. It belongs to its page: opening any page forgets it, and
+   * only that page is given it, so another page never looks for it (and says it's gone).
+   */
+  let reveal = $state<{ page: PageId; block: BlockId; seq: number } | null>(null);
+  /** Counts every block shown, so a page already open shows the next one too. */
+  let revealSeq = 0;
+  function revealIn(page: PageId, block: BlockId) {
+    reveal = { page, block, seq: ++revealSeq };
+  }
+  /** The block for the open page to show, if it's that page's. */
+  const revealHere = $derived(reveal && reveal.page === current && !(day && day.page === null) ? reveal : null);
   let settings = $state<Settings>({
     journalParent: null,
     journalTemplate: null,
@@ -401,7 +412,7 @@
   /** A link to a block: its page, showing the block. */
   function openBlock(page: PageId, block: BlockId) {
     select(page);
-    reveal = { block, seq: (reveal?.seq ?? 0) + 1 };
+    revealIn(page, block);
   }
   let shareButton = $state<HTMLElement | null>(null);
   /** Share to web: open, from the top bar's button (desktops) or the page actions (phones). */
@@ -586,6 +597,7 @@
    */
   function select(id: PageId | null, how: "push" | "replace" | "none" = "push") {
     if (id === null || current === null) how = how === "none" ? "none" : "replace";
+    reveal = null;
     if (how === "push" && id) pushPage(id);
     else if (how === "replace") replacePage(id);
     current = id;
@@ -694,7 +706,7 @@
   function openHit(hit: SearchHit) {
     showSearch = false;
     select(hit.page);
-    reveal = hit.block ? { block: hit.block, seq: (reveal?.seq ?? 0) + 1 } : null;
+    if (hit.block) revealIn(hit.page, hit.block);
   }
 
   function globalKey(e: KeyboardEvent) {
@@ -1399,7 +1411,7 @@
                 page={current!}
                 {title}
                 {pages}
-                {reveal}
+                reveal={revealHere}
                 readOnly={currentWorkspace?.role === "viewer" || !!info?.locked}
                 onselect={openPage}
                 onopened={opened}
@@ -1413,7 +1425,7 @@
               {title}
               {info}
               {pages}
-              {reveal}
+              reveal={revealHere}
               day={day && day.page === null ? day : null}
               oncreated={dayCreated}
               onselect={openPage}

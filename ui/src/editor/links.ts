@@ -89,8 +89,23 @@ export interface LinkOpener {
   page?: (id: PageId) => void;
 }
 
+/**
+ * Whether `page` is missing: in the Trash, or deleted (or not on this device). A link to it
+ * doesn't open a page that isn't there; this says why instead, as its preview does.
+ */
+export function missingPage(page: string): boolean {
+  const state = pageState(page);
+  if (state === "here") return false;
+  const detail = state === "trash" ? t("This page is in the Trash.") : t("This page was deleted.");
+  window.dispatchEvent(new CustomEvent("drusite:notice", { detail }));
+  return true;
+}
+
 /** Follows `href`, if it's a link Drusite follows. Whether it did. */
 export function follow(opener: LinkOpener, href: string): boolean {
+  const target = linkedPage(href);
+  // A link to a page, or one of its blocks, that's gone opens nothing and says so.
+  if (target && opener.page && missingPage(target)) return true;
   const block = linkedBlock(href);
   const openBlock = queryHost()?.openBlock;
   if (block && openBlock) {

@@ -6,9 +6,10 @@
 // linking to a page (Link to page) is a link, and deleting it leaves the page; inline databases
 // have the toolbar and open as a full page; `@` and `[[` mention pages, and the mention follows
 // renames, opens the page and shows a preview; a link to one block previews its page from that
-// block; a page lists its backlinks; and a block turns into a page, leaving a mention of it.
+// block, and following it shows the block, which no other page then looks for; a page lists its
+// backlinks; and a block turns into a page, leaving a mention of it.
 
-import { type Page, expect, test } from "@playwright/test";
+import { type Locator, type Page, expect, test } from "@playwright/test";
 
 import { expectTree, leaf, lineKey, makePage, openApp } from "./helpers";
 
@@ -186,14 +187,17 @@ test("@ and [[ mention a page that follows renames, opens it, previews it and ba
   await expect(page.getByLabel("Page title")).toHaveValue("The Lab");
 });
 
-test("a link to a block previews its page from that block", async ({ page }) => {
+/**
+ * Makes "Friday" with two lines, copies a link to its second (caught on its way to the
+ * clipboard: WebKit doesn't let a test read it) and pastes it on its own into AI OS. The link.
+ */
+async function linkToBlock(page: Page): Promise<{ link: string; anchor: Locator }> {
   await makePage(page, page.getByRole("button", { name: "Add a page", exact: true }));
   await page.keyboard.type("Friday");
   await page.keyboard.press("Enter");
   await page.keyboard.type("What happened");
   await page.keyboard.press("Enter");
   await page.keyboard.type("Only 10 days left");
-  // Copy link to block, caught on its way to the clipboard (WebKit doesn't let a test read it).
   await page.evaluate(() => {
     const w = window as { copied?: string[] };
     w.copied = [];
@@ -222,7 +226,11 @@ test("a link to a block previews its page from that block", async ({ page }) => 
   }, link);
   const anchor = page.locator(".editor a").filter({ hasText: "Friday › Only 10 days left" });
   await expect(anchor).toHaveAttribute("href", link);
+  return { link, anchor };
+}
 
+test("a link to a block previews its page from that block", async ({ page }) => {
+  const { anchor } = await linkToBlock(page);
   // Hovering it shows the page, not "deleted", and the lines from the linked block on.
   await anchor.hover();
   const preview = page.locator(".page-preview");
@@ -231,6 +239,101 @@ test("a link to a block previews its page from that block", async ({ page }) => 
   await expect(preview).toContainText("Only 10 days left");
   await expect(preview).not.toContainText("What happened");
   await expect(preview).not.toContainText("deleted");
+});
+
+test("following a link to a block shows the block, and only that page looks for it", async ({ page }) => {
+  const { anchor } = await linkToBlock(page);
+  // Every notice the app shows, as it shows it (each lasts only a few seconds).
+  await page.evaluate(() => {
+    const w = window as { notices?: string[] };
+    w.notices = [];
+    window.addEventListener("drusite:notice", (e) => w.notices!.push(String((e as CustomEvent).detail)));
+  });
+  const notices = () => page.evaluate(() => (window as { notices?: string[] }).notices!.filter((n) => /no longer exists/.test(n)).length);
+  const linked = page.locator(".editor [data-block-id]", { hasText: "Only 10 days left" });
+  /** Opens a page from the sidebar and waits for its text to be drawn. */
+  const openRow = async (title: string) => {
+    await row(page, title).locator(".tree-title").click();
+    await expect(page.getByLabel("Page title")).toHaveValue(title);
+    await expect(page.locator(".editor .block").first()).toBeVisible();
+  };
+
+  // The cursor goes to the linked block.
+  const cursorIn = () => page.evaluate(() => window.getSelection()?.anchorNode?.parentElement?.closest(".block")?.textContent ?? "");
+  await anchor.click();
+  await expect(page.getByLabel("Page title")).toHaveValue("Friday");
+  await expect.poll(cursorIn).toBe("Only 10 days left");
+  // Pages opened after it don't look for its block, so none says it's gone.
+  await openRow("AI OS");
+  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await expect(page.getByLabel("Page title")).not.toHaveValue("AI OS");
+  await expect(page.locator(".editor").first()).toBeVisible();
+  await openRow("Friday");
+  await openRow("AI OS");
+  await page.waitForTimeout(300);
+  expect(await notices()).toBe(0);
+
+  // A block that's really gone still opens its page and says so.
+  await openRow("Friday");
+  await linked.click();
+  await lineKey(page, "end");
+  for (let i = 0; i < "Only 10 days left".length + 1; i++) await page.keyboard.press("Backspace");
+  await expect(linked).toHaveCount(0);
+  await openRow("AI OS");
+  // Its preview is the page's top, and says the block is gone.
+  await anchor.hover();
+  const preview = page.locator(".page-preview");
+  await expect(preview).toContainText("What happened");
+  await expect(preview).toContainText("This block no longer exists.");
+  await page.mouse.move(0, 0);
+  await anchor.click();
+  await expect(page.getByLabel("Page title")).toHaveValue("Friday");
+  await expect.poll(notices).toBe(1);
+});
+
+test("a link or a mention of a page in the Trash, or deleted, says so and opens nothing", async ({ page }) => {
+  const { anchor } = await linkToBlock(page);
+  await page.keyboard.type(" and @frid");
+  await page.keyboard.press("Enter");
+  const mention = page.locator(".editor a.mention");
+  await expect(mention).toHaveText("Friday");
+  await page.evaluate(() => {
+    const w = window as { notices?: string[] };
+    w.notices = [];
+    window.addEventListener("drusite:notice", (e) => w.notices!.push(String((e as CustomEvent).detail)));
+  });
+  /** The notices since the last call. */
+  const notices = () => page.evaluate(() => (window as { notices?: string[] }).notices!.splice(0));
+  const title = page.getByLabel("Page title");
+
+  await row(page, "Friday").hover();
+  await row(page, "Friday").getByRole("button", { name: "Page options" }).click();
+  await page.getByRole("menuitem", { name: "Move to Trash" }).click();
+  await expect(row(page, "Friday")).toHaveCount(0);
+  await expect(title).toHaveValue("AI OS");
+  // Each click on its own: two quick ones in a row are the editor's double-click, which selects.
+  const click = async (link: Locator) => {
+    await page.waitForTimeout(600);
+    await link.click();
+  };
+  for (const link of [anchor, mention]) {
+    await click(link);
+    await expect.poll(notices).toEqual(["This page is in the Trash."]);
+    await expect(title).toHaveValue("AI OS");
+  }
+
+  // Deleted for good (the Trash's Delete forever).
+  await page.evaluate(async () => {
+    const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+    const res = (await core.handle({ type: "trash" })) as { pages: { id: string }[] };
+    for (const p of res.pages) await core.handle({ type: "deleteForever", page: p.id as never });
+  });
+  await expect(mention).toHaveText("Deleted page");
+  for (const link of [anchor, mention]) {
+    await click(link);
+    await expect.poll(notices).toEqual(["This page was deleted."]);
+    await expect(title).toHaveValue("AI OS");
+  }
 });
 
 test("a block turns into a page holding what was nested under it", async ({ page }) => {

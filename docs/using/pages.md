@@ -338,7 +338,9 @@ page is renamed and opens the page on a click. `[[` (as in Obsidian) does the sa
 
 Hovering a mention, a line linking to a page or a link to a page shows a **preview**: where the
 page is, its title, description and first lines. A link to one block shows the page's title and
-its lines from that block on.
+its lines from that block on, or the page's first lines and *This block no longer exists* when the
+block was deleted. A link, a mention or a line to a page in the trash, or deleted for good, doesn't
+open it: a click says *This page is in the Trash* or *This page was deleted*.
 
 ### Backlinks
 
@@ -493,7 +495,8 @@ the page.
 one block, `drusite:page/<page>#<block>`. Pasted on its own into a page, it becomes a link reading
 "Page › the block's first words"; pasted over selected text, it links the text. Following it
 opens the page, scrolls to the block and briefly highlights it; a block that's gone opens the page
-and says so. The link survives the block being edited, moved or turned into another kind.
+and says so. Only that link scrolls to the block: opening the page, or any other, later starts at
+its top. The link survives the block being edited, moved or turned into another kind.
 
 **Following one**: a click opens a link, as in Notion: a web link in your browser, a link to
 another page in Drusite. **⌘-click** (Ctrl-click) does too. Hovering a link first shows a small
