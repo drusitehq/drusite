@@ -245,30 +245,32 @@ test("the note follows what's done in the text, however long that takes to arriv
   await expect(note).toContainText("2 lines have more than one version.", { timeout: 10_000 });
 });
 
+/** Settles the clash with this answer in the core, as it comes in from another device. */
+function settleElsewhere(page: Page, text: string): Promise<void> {
+  return page.evaluate(async (text) => {
+    const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+    const pages = await core.handle({ type: "listPages" });
+    if (pages.type !== "pages") throw new Error(pages.type);
+    for (const p of pages.pages.filter((p) => p.kind === "journal")) {
+      const r = await core.handle({ type: "pageClashes", page: p.id });
+      if (r.type !== "clashes") throw new Error(r.type);
+      for (const c of r.clashes) {
+        const a = c.answers.find((a) => a.spans.map((s) => s.text).join("") === text);
+        if (a) return void (await core.handle({ type: "settleClash", page: p.id, clash: c.id, keep: a.id }));
+      }
+    }
+    throw new Error("no such answer");
+  }, text);
+}
+
 test("the review shows what another device chose, also over a choice made here", async ({ page }) => {
   await twoEntries(page);
   await page.locator(".same-day").getByRole("button", { name: "Bring them together" }).click();
   await page.locator(".clashes-note").getByRole("button", { name: "Review" }).click();
   const dialog = page.getByRole("dialog", { name: "More than one version" });
-  /** Settles the clash with this answer in the core, as it comes in from another device. */
-  const elsewhere = (text: string) =>
-    page.evaluate(async (text) => {
-      const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
-      const pages = await core.handle({ type: "listPages" });
-      if (pages.type !== "pages") throw new Error(pages.type);
-      for (const p of pages.pages.filter((p) => p.kind === "journal")) {
-        const r = await core.handle({ type: "pageClashes", page: p.id });
-        if (r.type !== "clashes") throw new Error(r.type);
-        for (const c of r.clashes) {
-          const a = c.answers.find((a) => a.spans.map((s) => s.text).join("") === text);
-          if (a) return void (await core.handle({ type: "settleClash", page: p.id, clash: c.id, keep: a.id }));
-        }
-      }
-      throw new Error("no such answer");
-    }, text);
   const energy = dialog.locator(".clash").nth(1);
   await expect(energy).toBeVisible();
-  await elsewhere("Energy: 3");
+  await settleElsewhere(page, "Energy: 3");
   await expect(energy.locator(".clash-answer.kept")).toHaveText(/Energy: 3/);
   await expect(energy).toContainText("Settled on the page or on another device.");
   await expect(energy.getByRole("button", { name: "Undo" })).toHaveCount(0);
@@ -296,4 +298,29 @@ test("the open entry, folded into the day's other one on another device, makes w
   await expect(page.locator(".clashes-note")).toContainText("2 lines have more than one version.");
   await expect(page.locator(".page.journal-page")).toBeVisible();
   await expect(page.locator(".same-day", { hasText: "another entry" })).toHaveCount(0);
+});
+
+test("the cursor stays in its line when a change comes in from another device", async ({ page }) => {
+  await twoEntries(page);
+  await page.locator(".same-day").getByRole("button", { name: "Bring them together" }).click();
+  await expect(page.locator(".clashes-note")).toContainText("2 lines have more than one version.");
+  // In the middle of a word, with a line above it going.
+  const line = page.locator(".editor .block", { hasText: "Energy: 4" });
+  await line.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" at noon");
+  for (let i = 0; i < 2; i += 1) await page.keyboard.press("ArrowLeft");
+  // Browsers report where an arrow key went a moment later.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await settleElsewhere(page, "Slept: 7 hours");
+  await expect(page.locator(".editor .block", { hasText: "Slept: 6.5 hours" })).toHaveCount(0);
+  await page.keyboard.type("--");
+  await expect(line).toHaveText("Energy: 4 at no--on");
+  await expect(page.locator(".editor .block").last()).toHaveText("the sun");
+  // What was typed before it came can still be undone, and only that.
+  await expect(async () => {
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(line).toHaveText("Energy: 4", { timeout: 200 });
+  }).toPass();
+  await expect(page.locator(".editor .block", { hasText: "Slept" })).toHaveCount(1);
 });

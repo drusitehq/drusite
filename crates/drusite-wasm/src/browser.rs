@@ -174,6 +174,14 @@ impl WasmCore {
         self.core.set_account_user(user).map_err(js_error)
     }
 
+    /// The email this browser is signed in with, or none any more: whose changes and rows are "you".
+    #[wasm_bindgen(js_name = setAccountEmail)]
+    pub fn set_account_email(&mut self, email: Option<String>) -> Result<(), JsError> {
+        self.core
+            .set_account_email(email.as_deref())
+            .map_err(js_error)
+    }
+
     /// How many documents and files here the server may not have.
     pub fn unsent(&mut self) -> usize {
         self.core.unsent().unwrap_or(1)

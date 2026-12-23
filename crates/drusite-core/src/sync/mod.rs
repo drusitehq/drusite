@@ -400,6 +400,13 @@ impl Core {
         Ok(())
     }
 
+    /// Notes the email the page this runs in is signed in with, or that it no longer is. A browser's
+    /// core has no account of its own, so without this it takes your other devices for someone else,
+    /// and doesn't know who made a row.
+    pub fn set_account_email(&mut self, email: Option<&str>) -> Result<()> {
+        self.store.set_page_account_email(email)
+    }
+
     /// Forgets what the server had of the open workspace: it doesn't have it (any more).
     fn forget_open_workspace(&mut self) -> Result<()> {
         let ws = self.workspace.id();

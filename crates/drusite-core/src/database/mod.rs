@@ -144,7 +144,7 @@ impl Core {
 
     /// The person this device acts as, for created-by and edited-by: its account, if signed in.
     pub(crate) fn me(&self) -> Option<Person> {
-        let email = self.store.account().ok().flatten()?.email?;
+        let email = self.store.signed_in_email().ok().flatten()?;
         Some(Person {
             id: email.clone(),
             name: email.split('@').next().unwrap_or(&email).to_owned(),

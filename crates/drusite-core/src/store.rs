@@ -1273,6 +1273,20 @@ impl Store {
         self.set_device_value(ACCOUNT_USER, Some(user))
     }
 
+    /// Who is signed in here: by the account, or in a browser, where the page holds the sign-in, as
+    /// it last said ([`Self::set_page_account_email`]).
+    pub fn signed_in_email(&self) -> Result<Option<String>> {
+        match self.account()? {
+            Some(account) => Ok(account.email),
+            None => self.device_value(ACCOUNT_EMAIL),
+        }
+    }
+
+    /// Keeps who the page this runs in is signed in as; `None` when it no longer is.
+    pub fn set_page_account_email(&mut self, email: Option<&str>) -> Result<()> {
+        self.set_device_value(ACCOUNT_EMAIL, email)
+    }
+
     /// Replaces the refresh token after a refresh (each one is good once).
     pub fn set_refresh_token(&mut self, refresh_token: &str) -> Result<()> {
         self.conn.execute(
@@ -2143,6 +2157,7 @@ impl std::fmt::Debug for StoredAccount {
 
 /// Where the signed-in account's ID on its server is kept, among the device's own facts.
 const ACCOUNT_USER: &str = "account-user";
+const ACCOUNT_EMAIL: &str = "account-email";
 
 /// See [`Store::forget_server`].
 fn forget_server_in(tx: &rusqlite::Transaction<'_>) -> Result<()> {

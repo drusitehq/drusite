@@ -16,6 +16,7 @@ import type { CoreClient } from "../core/client";
 import type { Block, Edit, PagePatch, PageView } from "../core/types";
 import { docNode } from "./convert";
 import { type LocalEdit, diffBlocks } from "./diff";
+import { patchDoc } from "./patch";
 import { blocksIn, changedRegion } from "./region";
 import { MAX_INDENT, columnType } from "./schema";
 import { findBlock, setCoreIndent } from "./tree";
@@ -310,11 +311,12 @@ export class PageSync {
     }
   }
 
+  /** Shows these blocks, changing only what differs, so the cursor and what can be undone stay. */
   replace(blocks: Block[]): void {
     const view = this.view;
     if (!view || view.isDestroyed) return;
-    const doc = docNode(blocks);
-    const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content);
+    const tr = patchDoc(view.state.tr, docNode(blocks));
+    if (!tr.docChanged) return;
     tr.setMeta(FROM_CORE, true).setMeta("addToHistory", false);
     view.dispatch(tr);
   }

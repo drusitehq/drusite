@@ -349,7 +349,7 @@ impl Core {
     pub(crate) fn page_history(&mut self, id: PageId, window: u32) -> Result<History, ApiError> {
         let ws_doc = self.workspace.id().to_string();
         let page_doc = id.to_string();
-        let signed_out = self.store.account().ok().flatten().is_none();
+        let signed_out = self.store.account().ok().flatten().is_none() && self.me().is_none();
         let authors = self.authors(&[page_doc, ws_doc]);
         let named = self.workspace.named_versions(id)?;
         let this = Author::this_device(self);

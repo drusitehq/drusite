@@ -448,6 +448,7 @@ export class Leader {
           return;
         }
         this.signedIn = false;
+        this.core.setAccountEmail(null);
         this.status = { ...this.status, server: location.origin + "/", email: null };
         this.setStatus("signedOut", null);
         await this.sleep(FAILED_RETRY);
@@ -459,6 +460,7 @@ export class Leader {
       // Another account than last time, or this server set up again: what it had is forgotten,
       // and everything here is offered to it.
       if (session.user) this.core.setAccountUser(session.user);
+      this.core.setAccountEmail(session.email);
       const ended = await this.connect();
       if (this.stopped) return;
       if (ended === "online") backoff = BACKOFF_MIN;
