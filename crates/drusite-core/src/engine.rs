@@ -467,6 +467,13 @@ impl Core {
             Command::BridgeStatus => Ok(Response::Bridge {
                 status: self.bridge_status()?,
             }),
+            // A browser can't reach folders: the bridge and importing one stay out of its download.
+            #[cfg(target_family = "wasm")]
+            Command::SetBridgeFolder { .. } | Command::ImportFolder { .. } => Err(ApiError::new(
+                ErrorCode::Invalid,
+                "a browser can't use folders on this computer",
+            )),
+            #[cfg(not(target_family = "wasm"))]
             Command::SetBridgeFolder { folder, force } => {
                 let result = self.choose_bridge_folder(folder.as_deref().map(Path::new), force);
                 // Refused before anything changed: how the bridge is doing is as it was.
@@ -478,6 +485,7 @@ impl Core {
                     status: self.bridge_status()?,
                 })
             }
+            #[cfg(not(target_family = "wasm"))]
             Command::ImportFolder { folder } => Ok(Response::Imported {
                 report: self.import_folder(Path::new(&folder))?,
             }),
