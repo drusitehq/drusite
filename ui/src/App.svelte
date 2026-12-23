@@ -12,6 +12,7 @@
   import { setWeekStart } from "./lib/week.svelte";
   import { setPages, setTrashed } from "./editor/names";
   import { today } from "./journal/dates";
+  import { sameDay } from "./journal/entries";
   import { locale, plural, t } from "./lib/i18n/i18n";
   import { dateOfEntry } from "./journal/mood";
   import { phaseLabel } from "./lib/Account.svelte";
@@ -478,13 +479,11 @@
                 vanished = null;
                 pages = pages.filter((p) => p.id !== id || p !== was);
                 if (current !== id || home || pages.some((p) => p.id === id)) return;
-                const first = pages[0];
-                select(first ? first.id : null, "replace");
+                select(instead(was), "replace");
               }, VANISHED_FOR),
             };
           } else {
-            const first = pages[0];
-            select(first ? first.id : null, "replace");
+            select(instead(before.find((p) => p.id === id)), "replace");
           }
         } else if (current === null && loaded && making === 0 && !day) {
           const first = pages[0];
@@ -837,6 +836,11 @@
     // Listed until the core's own list arrives (`pagesChanged`): a list read here could be
     // older than that one, and undo the first change's mood.
     if (!pages.some((p) => p.id === page.id)) pages = [...pages, page];
+  }
+
+  /** What to show when the open page has gone away: a day's other entry, made of the two, or the first page. */
+  function instead(gone: PageInfo | undefined): PageId | null {
+    return ((gone && sameDay(gone, pages)[0]) ?? pages[0])?.id ?? null;
   }
 
   async function deletePage(which: PageId | PageId[]) {

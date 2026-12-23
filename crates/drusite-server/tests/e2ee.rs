@@ -1198,6 +1198,48 @@ async fn a_member_gets_the_key_from_a_device_and_removing_them_replaces_it() {
     .await;
     assert_eq!(mac.quarantined() + laptop.quarantined(), 0);
 
+    // And both answer the same line. Each is told who wrote what, one chooses, and it's settled for
+    // both: all of it sealed, as it's in the page.
+    let asked = |d: &Device| {
+        let Response::Clashes { clashes, .. } = d.handle(Command::PageClashes { page: first })
+        else {
+            panic!()
+        };
+        clashes
+    };
+    mac.disconnect();
+    laptop.disconnect();
+    mac.type_text(first, " was long");
+    laptop.type_text(first, " was short");
+    mac.connect(None);
+    laptop.connect(None);
+    eventually("the question on both", || {
+        asked(&mac).len() == 1 && asked(&laptop).len() == 1 && mac.text(first) == laptop.text(first)
+    })
+    .await;
+    let clash = asked(&mac).remove(0);
+    let reads = |a: &drusite_core::api::ClashAnswer| -> String {
+        a.spans.iter().map(|s| s.text.as_str()).collect()
+    };
+    let by = |text: &str| {
+        let a = clash.answers.iter().find(|a| reads(a) == text).unwrap();
+        (a.id.clone(), a.author.clone().unwrap().you)
+    };
+    assert!(by("the day before was long").1, "Sam's own");
+    let (alexs, you) = by("the day before was short");
+    assert!(!you, "Alex's");
+    mac.handle(Command::SettleClash {
+        page: first,
+        clash: clash.id.clone(),
+        keep: Some(alexs),
+    });
+    eventually("settled on both", || {
+        asked(&laptop).is_empty()
+            && laptop.text(first).as_deref() == Some("the day before was short")
+    })
+    .await;
+    assert_eq!(mac.quarantined() + laptop.quarantined(), 0);
+
     // Each knows the other's safety code, and it's the one the other's own device shows.
     let Response::E2eePeople { people } = mac.handle(Command::E2eePeople) else {
         panic!()

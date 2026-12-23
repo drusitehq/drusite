@@ -13,6 +13,8 @@ import { forgetKey, remember, remembered, storeKey } from "./keys";
 import * as server from "./server";
 
 const PING_EVERY = 30_000;
+/** drusite-core's `SETTLE_EVERY`: two answers to one line that the other device hasn't parted. */
+const SETTLE_EVERY = 3_000;
 const SILENT_FOR = 75_000;
 const BACKOFF_MIN = 1_000;
 const BACKOFF_MAX = 5 * 60_000;
@@ -446,6 +448,7 @@ export class Leader {
           return;
         }
         this.signedIn = false;
+        this.core.setAccountEmail(null);
         this.status = { ...this.status, server: location.origin + "/", email: null };
         this.setStatus("signedOut", null);
         await this.sleep(FAILED_RETRY);
@@ -457,6 +460,7 @@ export class Leader {
       // Another account than last time, or this server set up again: what it had is forgotten,
       // and everything here is offered to it.
       if (session.user) this.core.setAccountUser(session.user);
+      this.core.setAccountEmail(session.email);
       const ended = await this.connect();
       if (this.stopped) return;
       if (ended === "online") backoff = BACKOFF_MIN;
@@ -520,6 +524,7 @@ export class Leader {
         this.guard(() => send(this.core.syncRetry()));
         this.moveFiles();
       }, PING_EVERY);
+      const settle = setInterval(() => started.then(() => this.guard(() => this.core.syncSettle())), SETTLE_EVERY);
       // Frames wait for the start: after the welcome the trees are listed again first.
       let started: Promise<void> = Promise.resolve();
       let joining = join === "own" ? null : join;
@@ -576,6 +581,7 @@ export class Leader {
       };
       socket.onclose = (c) => {
         clearInterval(ping);
+        clearInterval(settle);
         if (this.socket === socket) this.socket = null;
         if (this.stopped) return resolve("never");
         try {

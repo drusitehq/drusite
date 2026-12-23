@@ -2247,5 +2247,27 @@
   "other": "여기서 작성하는 동안 다른 기기에서 페이지 {n}개가 삭제되어 다시 복원했습니다."
  },
  "“{name}” was deleted on another device while you were writing in it here, so it's back.": "여기서 작성하는 동안 다른 기기에서 “{name}”이(가) 삭제되어 다시 복원했습니다.",
- "They're one entry now. The other one is in the trash.": "이제 하나의 항목입니다. 다른 하나는 휴지통에 있습니다."
+ "They're one entry now. The other one is in the trash.": "이제 하나의 항목입니다. 다른 하나는 휴지통에 있습니다.",
+ "A line": "줄",
+ "Another device": "다른 기기",
+ "Brought together, what both have is there once.": "합치면 양쪽에 모두 있는 내용은 한 번만 남습니다.",
+ "Compare": "비교",
+ "Keep all": {
+  "other": "모두 유지"
+ },
+ "Keep this": "이것 유지",
+ "Kept": "유지함",
+ "More than one version": "여러 버전",
+ "Settled on the page or on another device.": "페이지나 다른 기기에서 해결되었습니다.",
+ "That was all of them.": "모두 확인했습니다.",
+ "The other entry": "다른 항목",
+ "These lines were written in two places at once, so the page has every version. Keep the one that's right, or all of them.": "이 줄들은 두 곳에서 동시에 작성되어 페이지에 모든 버전이 있습니다. 맞는 것을 유지하거나 모두 유지하세요.",
+ "This entry": "이 항목",
+ "Two entries for this day. What only one of them has is marked.": "이 날의 항목이 두 개 있습니다. 한쪽에만 있는 내용이 표시되어 있습니다.",
+ "{n} lines have more than one version.": {
+  "other": "{n}개 줄에 여러 버전이 있습니다."
+ },
+ "{n} lines left": {
+  "other": "{n}개 줄 남음"
+ }
 }

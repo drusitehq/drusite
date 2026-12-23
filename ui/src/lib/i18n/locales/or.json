@@ -2325,5 +2325,30 @@
   "other": "ଆପଣ ଏଠାରେ ଲେଖୁଥିବା ବେଳେ {n}ଟି ପୃଷ୍ଠା ଅନ୍ୟ ଏକ ଡିଭାଇସରେ ଡିଲିଟ୍ ହୋଇଥିଲା, ତେଣୁ ସେଗୁଡ଼ିକ ଫେରି ଆସିଛି।"
  },
  "“{name}” was deleted on another device while you were writing in it here, so it's back.": "ଆପଣ ଏଠାରେ “{name}”ରେ ଲେଖୁଥିବା ବେଳେ ଏହା ଅନ୍ୟ ଏକ ଡିଭାଇସରେ ଡିଲିଟ୍ ହୋଇଥିଲା, ତେଣୁ ଏହା ଫେରି ଆସିଛି।",
- "They're one entry now. The other one is in the trash.": "ବର୍ତ୍ତମାନ ଏହା ଗୋଟିଏ ଏଣ୍ଟ୍ରି। ଅନ୍ୟଟି ଟ୍ରାସରେ ଅଛି।"
+ "They're one entry now. The other one is in the trash.": "ବର୍ତ୍ତମାନ ଏହା ଗୋଟିଏ ଏଣ୍ଟ୍ରି। ଅନ୍ୟଟି ଟ୍ରାସରେ ଅଛି।",
+ "A line": "ଗୋଟିଏ ଧାଡ଼ି",
+ "Another device": "ଅନ୍ୟ ଏକ ଡିଭାଇସ",
+ "Brought together, what both have is there once.": "ଏକତ୍ର କଲେ, ଉଭୟରେ ଯାହା ଅଛି ତାହା ଥରେ ମାତ୍ର ରହେ।",
+ "Compare": "ତୁଳନା କରନ୍ତୁ",
+ "Keep all": {
+  "one": "ଉଭୟ ରଖନ୍ତୁ",
+  "other": "ସବୁ ରଖନ୍ତୁ"
+ },
+ "Keep this": "ଏହାକୁ ରଖନ୍ତୁ",
+ "Kept": "ରଖାଗଲା",
+ "More than one version": "ଏକାଧିକ ସଂସ୍କରଣ",
+ "Settled on the page or on another device.": "ପୃଷ୍ଠାରେ କିମ୍ବା ଅନ୍ୟ ଡିଭାଇସରେ ସମାଧାନ ହୋଇସାରିଛି।",
+ "That was all of them.": "ଏତିକି ହିଁ ଥିଲା।",
+ "The other entry": "ଅନ୍ୟ ଏଣ୍ଟ୍ରି",
+ "These lines were written in two places at once, so the page has every version. Keep the one that's right, or all of them.": "ଏହି ଧାଡ଼ିଗୁଡ଼ିକ ଏକା ସମୟରେ ଦୁଇ ଜାଗାରେ ଲେଖାଯାଇଥିଲା, ତେଣୁ ପୃଷ୍ଠାରେ ପ୍ରତ୍ୟେକ ସଂସ୍କରଣ ଅଛି। ଠିକ୍‌ଟିକୁ ରଖନ୍ତୁ, କିମ୍ବା ସବୁ।",
+ "This entry": "ଏହି ଏଣ୍ଟ୍ରି",
+ "Two entries for this day. What only one of them has is marked.": "ଏହି ଦିନର ଦୁଇଟି ଏଣ୍ଟ୍ରି। କେବଳ ଗୋଟିକରେ ଥିବା ଅଂଶ ଚିହ୍ନିତ।",
+ "{n} lines have more than one version.": {
+  "one": "ଗୋଟିଏ ଧାଡ଼ିର ଏକାଧିକ ସଂସ୍କରଣ ଅଛି।",
+  "other": "{n}ଟି ଧାଡ଼ିର ଏକାଧିକ ସଂସ୍କରଣ ଅଛି।"
+ },
+ "{n} lines left": {
+  "one": "{n}ଟି ଧାଡ଼ି ବାକି",
+  "other": "{n}ଟି ଧାଡ଼ି ବାକି"
+ }
 }

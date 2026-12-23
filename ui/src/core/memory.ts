@@ -3,6 +3,7 @@
 // An in-memory stand-in for the core, with the same commands and the same edit semantics, for
 // tests and for working on the UI in a plain browser (`npm run dev`). Nothing is saved.
 
+import { Clashes, compared, rows } from "./memory-clash";
 import { newer, passes } from "./agent-activity";
 import { DATE, MOOD } from "../journal/mood";
 import { runQuery } from "../journal/query";
@@ -176,6 +177,9 @@ export class MemoryCore {
   private readonly open = new Map<PageId, number>();
   /** Attachments, in base64, by ID (here a counter, not a hash: nothing checks it). */
   private readonly files = new Map<string, string>();
+  /** Lines with more than one answer, by page, and what takes back a choice. */
+  private readonly clashes = new Map<PageId, Clashes>();
+  private readonly settled = new Map<string, () => void>();
   /** Files "on this device", in base64 by path: what a native recorder would have written. The
    *  browser tests' stand-in recorder puts its recordings here. */
   readonly recordingFiles = new Map<string, string>();
@@ -546,6 +550,45 @@ export class MemoryCore {
   }
 
   /** An editor showing `page` reads it again. */
+  private clashesOf(page: PageId): Clashes {
+    let c = this.clashes.get(page);
+    if (!c) this.clashes.set(page, (c = new Clashes()));
+    return c;
+  }
+
+  /** A page whose blocks were changed other than by its editor. */
+  private pageRedrawn(page: MemPage): void {
+    if (this.open.has(page.id)) this.emit({ type: "pageReloaded", view: { id: page.id, title: page.title, blocks: this.blocks(page.id), shapes: this.shapes(page.id) }, reason: "restored" });
+    this.emit({ type: "clashesChanged", page: page.id });
+  }
+
+  /** `from`'s blocks go into `into` line by line, as drusite-crdt's page/join does it. */
+  private joinBlocks(into: MemPage, from: MemPage): void {
+    const own = new Map(into.blocks.map((b) => [b.id, b]));
+    const other = new Map(from.blocks.map((b) => [b.id, b]));
+    const out: MemBlock[] = [];
+    for (const { a, b, same } of rows(this.blocks(into.id), this.blocks(from.id))) {
+      const [mine, theirs] = [a && own.get(a.id)!, b && other.get(b.id)!];
+      if (mine) out.push(mine);
+      if (!theirs || !b) continue;
+      const copy = { ...theirs, id: newId() };
+      if (!mine || !a) {
+        if (theirs.text.trim() !== "" || b.kind.type !== "paragraph") out.push(copy);
+        continue;
+      }
+      if (a.kind.type === "todo" && b.kind.type === "todo" && b.kind.checked) mine.kind = b.kind;
+      if (same || mine.text.trim().startsWith(theirs.text.trim())) continue;
+      if (theirs.text.trim().startsWith(mine.text.trim())) {
+        mine.text = theirs.text;
+        mine.marks = theirs.marks;
+        continue;
+      }
+      out.push(copy);
+      this.clashesOf(into.id).add([mine.id, copy.id]);
+    }
+    into.blocks = out;
+  }
+
   private pageChanged(page: PageId): void {
     if (this.open.has(page)) this.emit({ type: "pageChanged", page, patch: { upserted: [], removed: [], order: null, shapes: [], shapesRemoved: [] } });
   }
@@ -1495,17 +1538,38 @@ export class MemoryCore {
         const day = (p: MemPage) => this.info().find((x) => x.id === p.id)?.properties.find((x) => x.name === DATE)?.value;
         const [a, b] = [day(into), day(from)];
         if (into === from || a?.type !== "date" || b?.type !== "date" || a.value !== b.value) fail("invalid", "those aren't two entries for one day");
-        into.blocks.push(...from.blocks.map((x) => ({ ...x, id: newId() })));
+        this.joinBlocks(into, from);
         for (const child of [...from.children]) {
           this.page(child).parent = into.id;
           into.children.push(child);
         }
         from.children = [];
         from.trashedAt ??= Date.now();
-        if (this.open.has(into.id)) this.emit({ type: "pageReloaded", view: { id: into.id, title: into.title, blocks: this.blocks(into.id), shapes: this.shapes(into.id) }, reason: "restored" });
+        this.pageRedrawn(into);
         this.workspaceChanged();
         return { type: "done" };
       }
+      case "compareEntries":
+        return { type: "comparison", rows: compared(this.blocks(command.left), this.blocks(command.right)) };
+      case "pageClashes":
+        return { type: "clashes", clashes: this.clashesOf(command.page).list(this.blocks(command.page)), settled: this.clashesOf(command.page).settled };
+      case "settleClash": {
+        const page = this.page(command.page);
+        const clash = this.clashesOf(page.id).settle(command.clash, command.keep) ?? fail("invalid", "that's settled already");
+        const before = page.blocks;
+        if (command.keep !== null) page.blocks = page.blocks.filter((b) => b.id === command.keep || !clash.blocks.includes(b.id));
+        const undo = newId();
+        this.settled.set(undo, () => {
+          page.blocks = before;
+          this.clashesOf(page.id).add(clash.blocks);
+        });
+        this.pageRedrawn(page);
+        return { type: "clashSettled", undo };
+      }
+      case "unsettleClash":
+        (this.settled.get(command.undo) ?? fail("invalid", "nothing to take back"))();
+        this.pageRedrawn(this.page(command.page));
+        return { type: "done" };
       case "peekJournalDay":
         return { type: "journalPeek", ...this.peekJournalDay(command.date) };
       case "queryPages":

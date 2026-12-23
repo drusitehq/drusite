@@ -2403,5 +2403,33 @@
   "other": "{n} páginas se eliminaron en otro dispositivo mientras escribías en ellas aquí, así que han vuelto."
  },
  "“{name}” was deleted on another device while you were writing in it here, so it's back.": "«{name}» se eliminó en otro dispositivo mientras escribías en ella aquí, así que ha vuelto.",
- "They're one entry now. The other one is in the trash.": "Ahora son una sola entrada. La otra está en la papelera."
+ "They're one entry now. The other one is in the trash.": "Ahora son una sola entrada. La otra está en la papelera.",
+ "A line": "Una línea",
+ "Another device": "Otro dispositivo",
+ "Brought together, what both have is there once.": "Al unirlas, lo que tienen ambas aparece una sola vez.",
+ "Compare": "Comparar",
+ "Keep all": {
+  "one": "Conservar ambas",
+  "many": "Conservar todas",
+  "other": "Conservar todas"
+ },
+ "Keep this": "Conservar esta",
+ "Kept": "Conservada",
+ "More than one version": "Más de una versión",
+ "Settled on the page or on another device.": "Resuelto en la página o en otro dispositivo.",
+ "That was all of them.": "Eso era todo.",
+ "The other entry": "La otra entrada",
+ "These lines were written in two places at once, so the page has every version. Keep the one that's right, or all of them.": "Estas líneas se escribieron en dos sitios a la vez, así que la página tiene todas las versiones. Conserva la correcta o todas.",
+ "This entry": "Esta entrada",
+ "Two entries for this day. What only one of them has is marked.": "Dos entradas para este día. Lo que solo tiene una de ellas está marcado.",
+ "{n} lines have more than one version.": {
+  "one": "Una línea tiene más de una versión.",
+  "many": "{n} líneas tienen más de una versión.",
+  "other": "{n} líneas tienen más de una versión."
+ },
+ "{n} lines left": {
+  "one": "Queda {n} línea",
+  "many": "Quedan {n} líneas",
+  "other": "Quedan {n} líneas"
+ }
 }

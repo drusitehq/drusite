@@ -2325,5 +2325,30 @@
   "other": "நீங்கள் இங்கே எழுதிக்கொண்டிருந்தபோது {n} பக்கங்கள் வேறொரு சாதனத்தில் நீக்கப்பட்டன, எனவே அவை மீண்டும் வந்துள்ளன."
  },
  "“{name}” was deleted on another device while you were writing in it here, so it's back.": "நீங்கள் இங்கே “{name}” இல் எழுதிக்கொண்டிருந்தபோது அது வேறொரு சாதனத்தில் நீக்கப்பட்டது, எனவே அது மீண்டும் வந்துள்ளது.",
- "They're one entry now. The other one is in the trash.": "இப்போது அவை ஒரே பதிவு. மற்றொன்று குப்பைத்தொட்டியில் உள்ளது."
+ "They're one entry now. The other one is in the trash.": "இப்போது அவை ஒரே பதிவு. மற்றொன்று குப்பைத்தொட்டியில் உள்ளது.",
+ "A line": "ஒரு வரி",
+ "Another device": "மற்றொரு சாதனம்",
+ "Brought together, what both have is there once.": "ஒன்றாக்கியதும், இரண்டிலும் உள்ளவை ஒருமுறை மட்டுமே இருக்கும்.",
+ "Compare": "ஒப்பிடு",
+ "Keep all": {
+  "one": "இரண்டையும் வைத்திரு",
+  "other": "அனைத்தையும் வைத்திரு"
+ },
+ "Keep this": "இதை வைத்திரு",
+ "Kept": "வைக்கப்பட்டது",
+ "More than one version": "ஒன்றுக்கு மேற்பட்ட பதிப்புகள்",
+ "Settled on the page or on another device.": "பக்கத்திலோ மற்றொரு சாதனத்திலோ தீர்க்கப்பட்டது.",
+ "That was all of them.": "அவ்வளவுதான்.",
+ "The other entry": "மற்ற பதிவு",
+ "These lines were written in two places at once, so the page has every version. Keep the one that's right, or all of them.": "இந்த வரிகள் ஒரே நேரத்தில் இரண்டு இடங்களில் எழுதப்பட்டன, எனவே பக்கத்தில் எல்லாப் பதிப்புகளும் உள்ளன. சரியானதை, அல்லது அனைத்தையும் வைத்திருங்கள்.",
+ "This entry": "இந்தப் பதிவு",
+ "Two entries for this day. What only one of them has is marked.": "இந்த நாளுக்கு இரண்டு பதிவுகள். ஒன்றில் மட்டும் உள்ளவை குறிக்கப்பட்டுள்ளன.",
+ "{n} lines have more than one version.": {
+  "one": "ஒரு வரிக்கு ஒன்றுக்கு மேற்பட்ட பதிப்புகள் உள்ளன.",
+  "other": "{n} வரிகளுக்கு ஒன்றுக்கு மேற்பட்ட பதிப்புகள் உள்ளன."
+ },
+ "{n} lines left": {
+  "one": "{n} வரி மீதம்",
+  "other": "{n} வரிகள் மீதம்"
+ }
 }

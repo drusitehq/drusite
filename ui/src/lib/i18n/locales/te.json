@@ -2325,5 +2325,30 @@
   "other": "మీరు ఇక్కడ రాస్తున్నప్పుడు {n} పేజీలు మరో పరికరంలో తొలగించబడ్డాయి, కాబట్టి అవి తిరిగి వచ్చాయి."
  },
  "“{name}” was deleted on another device while you were writing in it here, so it's back.": "మీరు ఇక్కడ “{name}”లో రాస్తున్నప్పుడు అది మరో పరికరంలో తొలగించబడింది, కాబట్టి అది తిరిగి వచ్చింది.",
- "They're one entry now. The other one is in the trash.": "ఇప్పుడు అవి ఒకే ఎంట్రీ. మరొకటి ట్రాష్‌లో ఉంది."
+ "They're one entry now. The other one is in the trash.": "ఇప్పుడు అవి ఒకే ఎంట్రీ. మరొకటి ట్రాష్‌లో ఉంది.",
+ "A line": "ఒక వరుస",
+ "Another device": "మరో పరికరం",
+ "Brought together, what both have is there once.": "ఒకటిగా కలిపితే, రెండింటిలో ఉన్నది ఒక్కసారే ఉంటుంది.",
+ "Compare": "పోల్చండి",
+ "Keep all": {
+  "one": "రెండూ ఉంచండి",
+  "other": "అన్నీ ఉంచండి"
+ },
+ "Keep this": "దీన్ని ఉంచండి",
+ "Kept": "ఉంచబడింది",
+ "More than one version": "ఒకటి కంటే ఎక్కువ వెర్షన్లు",
+ "Settled on the page or on another device.": "పేజీలో లేదా మరో పరికరంలో పరిష్కరించబడింది.",
+ "That was all of them.": "అంతే, అన్నీ అయిపోయాయి.",
+ "The other entry": "మరో ఎంట్రీ",
+ "These lines were written in two places at once, so the page has every version. Keep the one that's right, or all of them.": "ఈ వరుసలు ఒకే సమయంలో రెండు చోట్ల రాయబడ్డాయి, కాబట్టి పేజీలో ప్రతి వెర్షన్ ఉంది. సరైనదాన్ని, లేదా అన్నింటినీ ఉంచండి.",
+ "This entry": "ఈ ఎంట్రీ",
+ "Two entries for this day. What only one of them has is marked.": "ఈ రోజుకు రెండు ఎంట్రీలు. ఒకదానిలో మాత్రమే ఉన్నవి గుర్తించబడ్డాయి.",
+ "{n} lines have more than one version.": {
+  "one": "ఒక వరుసకు ఒకటి కంటే ఎక్కువ వెర్షన్లు ఉన్నాయి.",
+  "other": "{n} వరుసలకు ఒకటి కంటే ఎక్కువ వెర్షన్లు ఉన్నాయి."
+ },
+ "{n} lines left": {
+  "one": "{n} వరుస మిగిలింది",
+  "other": "{n} వరుసలు మిగిలాయి"
+ }
 }

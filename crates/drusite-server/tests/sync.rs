@@ -11,9 +11,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use drusite_core::api::{Command, Edit, Event, Response};
+use drusite_core::database::{Clock, Template};
 use drusite_core::sync::net::{self, NetError};
 use drusite_core::{Core, StoreKey};
 use drusite_dpop::SoftwareKey;
+use drusite_model::database::{PropertyDef, PropertyKind};
 use drusite_model::{PageId, UserId, WorkspaceId};
 use drusite_server::app::AppState;
 use drusite_server::auth::session::Method;
@@ -602,6 +604,62 @@ async fn devices_learn_who_wrote_each_change() {
         })
     })
     .await;
+
+    // This one has no account in its store, as a browser's core. Only once the page says who's
+    // signed in does it know that the Mac is theirs too.
+    let mine = || {
+        let versions = history().versions;
+        let mac = versions.iter().filter_map(|v| v.author.as_ref());
+        mac.filter(|a| a.name == "ada").all(|a| a.you)
+    };
+    let email = |email| phone.core.lock().unwrap().set_account_email(email).unwrap();
+    assert!(!mine());
+    email(Some("bo@example.com"));
+    assert!(!mine());
+    email(Some("ada@example.com"));
+    assert!(mine());
+    // And who makes a row.
+    let ada_made = || {
+        let Response::DatabaseCreated { page, .. } = phone.handle(Command::CreateDatabase {
+            parent: None,
+            title: "Tasks".into(),
+            inline: false,
+            template: Template::Empty,
+            placed: true,
+        }) else {
+            panic!()
+        };
+        phone.handle(Command::PutProperty {
+            database: page.id,
+            property: PropertyDef {
+                id: "by".into(),
+                name: "Created by".into(),
+                kind: PropertyKind::CreatedBy,
+                options: Vec::new(),
+                position: 9.0,
+                description: None,
+            },
+            twin_name: None,
+        });
+        let Response::PageCreated { page: row } = phone.handle(Command::CreateRow {
+            database: page.id,
+            title: "Row".into(),
+            after: None,
+            values: Vec::new(),
+        }) else {
+            panic!()
+        };
+        let cells = phone.handle(Command::RowCells {
+            row: row.id,
+            clock: Clock::utc(),
+        });
+        format!("{cells:?}").contains("ada@example.com")
+    };
+    assert!(ada_made());
+    // Signed out, nobody's.
+    email(None);
+    assert!(!mine());
+    assert!(!ada_made());
 }
 
 impl Device {

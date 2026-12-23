@@ -2325,5 +2325,30 @@
   "other": "നിങ്ങൾ ഇവിടെ എഴുതുമ്പോൾ {n} പേജുകൾ മറ്റൊരു ഉപകരണത്തിൽ ഇല്ലാതാക്കി, അതിനാൽ അവ തിരികെ വന്നു."
  },
  "“{name}” was deleted on another device while you were writing in it here, so it's back.": "നിങ്ങൾ ഇവിടെ “{name}” എന്നതിൽ എഴുതുമ്പോൾ അത് മറ്റൊരു ഉപകരണത്തിൽ ഇല്ലാതാക്കി, അതിനാൽ അത് തിരികെ വന്നു.",
- "They're one entry now. The other one is in the trash.": "ഇപ്പോൾ അത് ഒരൊറ്റ എൻട്രിയാണ്. മറ്റേത് ട്രാഷിലുണ്ട്."
+ "They're one entry now. The other one is in the trash.": "ഇപ്പോൾ അത് ഒരൊറ്റ എൻട്രിയാണ്. മറ്റേത് ട്രാഷിലുണ്ട്.",
+ "A line": "ഒരു വരി",
+ "Another device": "മറ്റൊരു ഉപകരണം",
+ "Brought together, what both have is there once.": "ഒന്നാക്കുമ്പോൾ, രണ്ടിലുമുള്ളത് ഒരിക്കൽ മാത്രം ഉണ്ടാകും.",
+ "Compare": "താരതമ്യം ചെയ്യുക",
+ "Keep all": {
+  "one": "രണ്ടും നിലനിർത്തുക",
+  "other": "എല്ലാം നിലനിർത്തുക"
+ },
+ "Keep this": "ഇത് നിലനിർത്തുക",
+ "Kept": "നിലനിർത്തി",
+ "More than one version": "ഒന്നിലധികം പതിപ്പുകൾ",
+ "Settled on the page or on another device.": "പേജിലോ മറ്റൊരു ഉപകരണത്തിലോ തീർപ്പാക്കി.",
+ "That was all of them.": "അത്രയേ ഉള്ളൂ.",
+ "The other entry": "മറ്റേ എൻട്രി",
+ "These lines were written in two places at once, so the page has every version. Keep the one that's right, or all of them.": "ഈ വരികൾ ഒരേ സമയം രണ്ടിടത്ത് എഴുതിയതിനാൽ പേജിൽ എല്ലാ പതിപ്പുകളുമുണ്ട്. ശരിയായത്, അല്ലെങ്കിൽ എല്ലാം നിലനിർത്തുക.",
+ "This entry": "ഈ എൻട്രി",
+ "Two entries for this day. What only one of them has is marked.": "ഈ ദിവസത്തിന് രണ്ട് എൻട്രികൾ. ഒന്നിൽ മാത്രമുള്ളത് അടയാളപ്പെടുത്തിയിരിക്കുന്നു.",
+ "{n} lines have more than one version.": {
+  "one": "ഒരു വരിക്ക് ഒന്നിലധികം പതിപ്പുകളുണ്ട്.",
+  "other": "{n} വരികൾക്ക് ഒന്നിലധികം പതിപ്പുകളുണ്ട്."
+ },
+ "{n} lines left": {
+  "one": "{n} വരി ബാക്കി",
+  "other": "{n} വരികൾ ബാക്കി"
+ }
 }

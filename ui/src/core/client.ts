@@ -7,7 +7,6 @@
 import { clockAt, utcOffset } from "./time";
 import type {
   AccountAi,
-  CalendarEvent,
   AccountStatus,
   AgentAccess,
   AgentActivityQuery,
@@ -26,49 +25,52 @@ import type {
   BlockId,
   BlockKind,
   BridgeStatus,
+  CalendarEvent,
+  CellValue,
+  Clash,
+  Clock,
   Command,
+  ComparedLine,
   Conversation,
   ConversationSummary,
   Edit,
   EditOutcome,
-  ShapeEdit,
-  UpdateCheck,
-  ImportReport,
   Event,
+  FormulaCheck,
+  History,
+  ImportReport,
+  JournalDraft,
+  NotionReport,
   PageCover,
   PageFile,
   PageIcon,
   PageId,
   PageInfo,
-  JournalDraft,
   PageQuery,
   PageView,
+  PendingView,
+  PropertyDef,
   PropertyValue,
   Response,
+  RowView,
+  Schema,
   SearchHit,
   Setting,
   Settings,
+  ShapeEdit,
   ShareChange,
   ShareInfo,
-  TrashItem,
-  History,
-  VersionView,
-  WorkspaceId,
-  WorkspaceIcon,
-  WorkspaceInfo,
-  PendingView,
   Template,
-  Schema,
-  ViewResult,
-  RowView,
-  PropertyDef,
-  View,
+  TrashItem,
+  UpdateCheck,
   Value,
-  CellValue,
-  FormulaCheck,
-  NotionReport,
-  Clock,
+  VersionView,
+  View,
   ViewAdjust,
+  ViewResult,
+  WorkspaceIcon,
+  WorkspaceId,
+  WorkspaceInfo,
 } from "./types";
 
 /** The person's clock, for formulas and "today" in filters: in the app's time zone (core/time). */
@@ -242,7 +244,15 @@ function isApiError(value: unknown): value is ApiError {
 }
 
 export class CoreClient {
+  private readonly edited = new Set<(page: PageId) => void>();
+
   constructor(private readonly transport: Transport) {}
+
+  /** Called with the page each time an edit made here is in the core, which sends no event for it. */
+  onEdited(handler: (page: PageId) => void): () => void {
+    this.edited.add(handler);
+    return () => this.edited.delete(handler);
+  }
 
   subscribe(handler: (event: Event) => void): () => void {
     return this.transport.subscribe(handler);
@@ -964,7 +974,9 @@ export class CoreClient {
   }
 
   async edit(page: PageId, edits: Edit[]): Promise<EditOutcome> {
-    return (await this.call({ type: "edit", page, edits }, "edited")).outcome;
+    const { outcome } = await this.call({ type: "edit", page, edits }, "edited");
+    for (const handler of this.edited) handler(page);
+    return outcome;
   }
 
   async createCanvas(parent: PageId | null, title: string, placed = false): Promise<PageInfo> {
@@ -1040,9 +1052,35 @@ export class CoreClient {
     return { page, created };
   }
 
-  /** Makes one of two entries for the same day: `from`'s text goes into `into`, and `from` to the trash. */
+  /**
+   * Makes one of two entries for the same day, line by line: `from`'s text goes into `into`, and
+   * `from` to the trash. Lines they answer differently are then among `pageClashes`.
+   */
   async joinJournalEntries(into: PageId, from: PageId): Promise<void> {
     await this.call({ type: "joinJournalEntries", into, from }, "done");
+  }
+
+  /** Two pages side by side, line by line. */
+  async compareEntries(left: PageId, right: PageId): Promise<ComparedLine[]> {
+    return (await this.call({ type: "compareEntries", left, right }, "comparison")).rows;
+  }
+
+  /**
+   * The page's lines that two devices answered differently and nobody has chosen between, and which
+   * answer counts of those somebody has, by the clash's ID.
+   */
+  async pageClashes(page: PageId): Promise<{ clashes: Clash[]; settled: Map<string, string> }> {
+    const { clashes, settled } = await this.call({ type: "pageClashes", page }, "clashes");
+    return { clashes, settled: new Map(settled.map((s) => [s.id, s.keep])) };
+  }
+
+  /** Keeps one answer, or all of them (null). Returns what `unsettleClash` takes it back with. */
+  async settleClash(page: PageId, clash: string, keep: string | null): Promise<string> {
+    return (await this.call({ type: "settleClash", page, clash, keep }, "clashSettled")).undo;
+  }
+
+  async unsettleClash(page: PageId, undo: string): Promise<void> {
+    await this.call({ type: "unsettleClash", page, undo }, "done");
   }
 
   /**

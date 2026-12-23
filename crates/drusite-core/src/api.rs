@@ -459,12 +459,35 @@ pub enum Command {
     PeekJournalDay {
         date: Day,
     },
-    /// Makes one of two journal entries for the same day: `from`'s blocks go to the end of `into`,
-    /// with its subpages and the values `into` doesn't have, and `from` goes to the trash. Answered
-    /// with [`Response::Done`].
+    /// Makes one of two journal entries for the same day. What both have is there once, what only
+    /// `from` has goes into `into` where it was, with its subpages and the values `into` doesn't
+    /// have, and a line they answered differently has both answers, as one of
+    /// [`Command::PageClashes`]. `from` goes to the trash. Answered with [`Response::Done`].
     JoinJournalEntries {
         into: PageId,
         from: PageId,
+    },
+    /// Two pages side by side, line by line. Answered with [`Response::Comparison`].
+    CompareEntries {
+        left: PageId,
+        right: PageId,
+    },
+    /// The lines of a page that two devices answered differently, and nobody has chosen between.
+    /// Answered with [`Response::Clashes`].
+    PageClashes {
+        page: PageId,
+    },
+    /// Keeps one of a clash's answers (its ID), or all of them (`None`). Answered with
+    /// [`Response::ClashSettled`].
+    SettleClash {
+        page: PageId,
+        clash: String,
+        keep: Option<String>,
+    },
+    /// Takes back a [`Command::SettleClash`], with what it was answered with.
+    UnsettleClash {
+        page: PageId,
+        undo: String,
     },
     /// The first blocks of a page, for a preview of it (hovering a link to it). Answered with
     /// [`Response::PagePeek`].
@@ -1349,6 +1372,48 @@ pub struct BridgeRound {
     pub error: Option<String>,
 }
 
+/// A line of a page that two devices answered differently: "Energy: 4" and "Energy: 3".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Clash {
+    pub id: String,
+    /// The block it's in, or the first one.
+    pub block: BlockId,
+    /// The heading it's under.
+    pub under: Option<String>,
+    /// Two or more, in the page's order.
+    pub answers: Vec<ClashAnswer>,
+}
+
+/// A [`Clash`] that has been settled, here or on another device: the answer that counts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SettledClash {
+    pub id: String,
+    pub keep: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClashAnswer {
+    pub id: String,
+    pub kind: BlockKind,
+    /// The line with this answer; what the others don't have is `ins`.
+    pub spans: Vec<crate::history::DiffSpan>,
+    pub author: Option<crate::history::Author>,
+    /// When it was written, in Unix seconds; 0 when that isn't known.
+    #[specta(type = u32)]
+    pub at: f64,
+}
+
+/// A line of two pages side by side: on both, or on one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ComparedLine {
+    pub left: Option<crate::history::VersionBlock>,
+    pub right: Option<crate::history::VersionBlock>,
+}
+
 /// A page in [`Event::PagesKept`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -1525,6 +1590,18 @@ pub enum Response {
     JournalPeek {
         page: Option<PageInfo>,
         draft: Option<JournalDraft>,
+    },
+    Comparison {
+        rows: Vec<ComparedLine>,
+    },
+    Clashes {
+        clashes: Vec<Clash>,
+        /// The ones an answer was chosen for.
+        settled: Vec<SettledClash>,
+    },
+    /// A clash was settled: `undo` takes it back ([`Command::UnsettleClash`]).
+    ClashSettled {
+        undo: String,
     },
     /// A page's first blocks, with mentions in their text as the pages' titles.
     PagePeek {
@@ -1727,6 +1804,8 @@ pub enum Event {
     TrashChanged { pages: Vec<TrashItem> },
     /// These pages were deleted on another device while they were written in here, so they're back.
     PagesKept { pages: Vec<KeptPage> },
+    /// The page's [`Command::PageClashes`] may be others now, because of another device.
+    ClashesChanged { page: PageId },
     /// An agent on this computer changed something, or the agents' list changed.
     AgentsChanged,
     /// The AI providers or the features' choices changed.

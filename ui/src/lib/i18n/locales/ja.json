@@ -2247,5 +2247,27 @@
   "other": "{n}ページは、ここで書いている間に別のデバイスで削除されたため、元に戻しました。"
  },
  "“{name}” was deleted on another device while you were writing in it here, so it's back.": "「{name}」は、ここで書いている間に別のデバイスで削除されたため、元に戻しました。",
- "They're one entry now. The other one is in the trash.": "1つのエントリになりました。もう一方はゴミ箱にあります。"
+ "They're one entry now. The other one is in the trash.": "1つのエントリになりました。もう一方はゴミ箱にあります。",
+ "A line": "行",
+ "Another device": "別のデバイス",
+ "Brought together, what both have is there once.": "まとめると、両方にある内容は1つになります。",
+ "Compare": "比較",
+ "Keep all": {
+  "other": "すべて残す"
+ },
+ "Keep this": "これを残す",
+ "Kept": "残しました",
+ "More than one version": "複数のバージョン",
+ "Settled on the page or on another device.": "ページ上または別のデバイスで解決済みです。",
+ "That was all of them.": "これですべてです。",
+ "The other entry": "もう一方のエントリ",
+ "These lines were written in two places at once, so the page has every version. Keep the one that's right, or all of them.": "これらの行は2か所で同時に書かれたため、ページにはすべてのバージョンがあります。正しいもの、またはすべてを残してください。",
+ "This entry": "このエントリ",
+ "Two entries for this day. What only one of them has is marked.": "この日のエントリが2件あります。片方にしかない内容に印が付いています。",
+ "{n} lines have more than one version.": {
+  "other": "{n}行に複数のバージョンがあります。"
+ },
+ "{n} lines left": {
+  "other": "残り{n}行"
+ }
 }

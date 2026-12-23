@@ -2247,5 +2247,27 @@
   "other": "你在这里编写时，有 {n} 个页面在另一台设备上被删除了，因此已将其恢复。"
  },
  "“{name}” was deleted on another device while you were writing in it here, so it's back.": "你在这里编写“{name}”时，它在另一台设备上被删除了，因此已将其恢复。",
- "They're one entry now. The other one is in the trash.": "现在已合并为一篇。另一篇在回收站中。"
+ "They're one entry now. The other one is in the trash.": "现在已合并为一篇。另一篇在回收站中。",
+ "A line": "一行",
+ "Another device": "另一台设备",
+ "Brought together, what both have is there once.": "合并后，两篇都有的内容只保留一份。",
+ "Compare": "比较",
+ "Keep all": {
+  "other": "全部保留"
+ },
+ "Keep this": "保留这个",
+ "Kept": "已保留",
+ "More than one version": "多个版本",
+ "Settled on the page or on another device.": "已在页面上或另一台设备上处理。",
+ "That was all of them.": "已全部处理。",
+ "The other entry": "另一篇日记",
+ "These lines were written in two places at once, so the page has every version. Keep the one that's right, or all of them.": "这些行是在两个地方同时写的，所以页面保留了每个版本。请保留正确的那个，或全部保留。",
+ "This entry": "这篇日记",
+ "Two entries for this day. What only one of them has is marked.": "这一天有两篇日记。只在其中一篇出现的内容已标出。",
+ "{n} lines have more than one version.": {
+  "other": "{n} 行有多个版本。"
+ },
+ "{n} lines left": {
+  "other": "还剩 {n} 行"
+ }
 }

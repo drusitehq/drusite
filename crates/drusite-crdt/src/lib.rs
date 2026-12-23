@@ -49,7 +49,10 @@ mod subpages;
 mod workspace;
 
 pub use error::{Error, Result};
-pub use page::{ChatSummary, JoinOutcome, Page, Patch, ShapePatch};
+pub use page::{
+    Answer, ChatSummary, JoinOutcome, Page, Pair, Parted, Patch, Question, Row, ShapePatch,
+    Written, rows,
+};
 pub use workspace::{
     Entry, NamedVersion, PageNode, RowData, SettingValue, ShareMirror, TrashedPage, Workspace,
 };

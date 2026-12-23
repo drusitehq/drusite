@@ -20,8 +20,10 @@ const BUDGET = {
    *  10 kB more. Raised from 2 265 000 for what two devices change apart (a day of the journal the
    *  same page on every device, names, pages kept that were written in, two answers to one line:
    *  drusite-crdt's names, twins and page/apart, drusite-core's apart), about 27 kB; with room for
-   *  about 10 kB more. */
-  wasm: 2_295_000,
+   *  about 10 kB more. Raised from 2 295 000 for choosing between two answers and lining up a day's
+   *  two entries (page/clash, page/join, and who parts them when), about 47 kB; with room for about
+   *  10 kB more. */
+  wasm: 2_352_000,
   /** Raised from 187 000 for opening links in a page (editor/links.ts), about 1.5 kB; from
    *  190 000 for every page's icon, cover and description (lib/page/) and the sidebar's Upcoming
    *  events (lib/calendar/), about 3.5 kB. Their pickers and screens load on their own. Raised
@@ -80,8 +82,11 @@ const BUDGET = {
    *  database, a page and Home each open at once; with room for about 3 kB more. Raised from
    *  300 000 for what agents changed a page at a time with its search and filters (lib/Agents),
    *  the splash screen (splash/), and pictures pasted from the clipboard (editor/attachments.ts),
-   *  about 2.5 kB, which all start with the app; with room for about 3.5 kB more. */
-  js: 304_000,
+   *  about 2.5 kB, which all start with the app; with room for about 3.5 kB more. Raised from
+   *  304 000 for the notes on a page that a day has two entries, or a line two versions
+   *  (lib/page/SameDay, lib/clash/Clashes), about 1 kB: a page shows them as it opens; with room
+   *  for about 2 kB more. */
+  js: 306_000,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */
@@ -94,6 +99,8 @@ const BUDGET = {
   /** A database view's Filter, Sort and View settings popovers, with the filter's rules and day
    *  picker (lib/database/view-tools.ts), loaded the first time one opens. */
   viewtools: 12_000,
+  /** The versions of a line side by side, and a day's two entries (lib/clash/), loaded when one opens. */
+  clashes: 4_000,
   /** All upcoming events and Settings → Calendars (lib/calendar/), loaded when one opens. */
   calendars: 8_000,
   /** A meeting's controls in its tab bar, their settings, and the New meeting sheet
@@ -156,6 +163,9 @@ const NOTIFY = /^(notify|Background|NotifySettings)-[\w-]+\.js$/;
 /** A view's Filter, Sort and View settings popovers, a chunk of their own. */
 const VIEWTOOLS = /^viewtools-[\w-]+\.js$/;
 
+/** Choosing between versions: the two screens, and what they share. */
+const CLASHES = /^(clashes|Review|Compare)-[\w-]+\.js$/;
+
 /** The Fonts settings screen, a chunk of its own. */
 const FONTS = /^Fonts-[\w-]+\.js$/;
 
@@ -169,7 +179,7 @@ const MATH = /^(math|FormulaEditor)-[\w-]+\.js$/;
 const codes = readdirSync(new URL("../src/lib/i18n/locales/", import.meta.url)).map((f) => f.replace(/\.json$/, ""));
 const LANGUAGE = new RegExp(`^(${codes.join("|")})-[\\w-]+\\.js$`);
 
-const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, groups: 0, pickers: 0, calendars: 0, viewtools: 0, meetings: 0, notify: 0, fonts: 0, highlight: 0, math: 0, language: 0 };
+const sizes = { wasm: 0, js: 0, canvas: 0, security: 0, agents: 0, groups: 0, pickers: 0, calendars: 0, viewtools: 0, clashes: 0, meetings: 0, notify: 0, fonts: 0, highlight: 0, math: 0, language: 0 };
 for (const path of files(root)) {
   if (/\.(br|gz)$/.test(path)) continue;
   if (!/\.(js|css|wasm|html|svg|json)$/.test(path)) continue;
@@ -185,6 +195,7 @@ for (const path of files(root)) {
   else if (PICKERS.test(path.split("/").pop())) sizes.pickers += br.length;
   else if (CALENDARS.test(path.split("/").pop())) sizes.calendars += br.length;
   else if (VIEWTOOLS.test(path.split("/").pop())) sizes.viewtools += br.length;
+  else if (CLASHES.test(path.split("/").pop())) sizes.clashes += br.length;
   else if (MEETINGS.test(path.split("/").pop())) sizes.meetings += br.length;
   else if (NOTIFY.test(path.split("/").pop())) sizes.notify += br.length;
   else if (FONTS.test(path.split("/").pop())) sizes.fonts += br.length;

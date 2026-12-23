@@ -53,12 +53,23 @@ to make the *same* page.
   template's first block's ID, which it can't see in an encrypted workspace, is hashed in with it.
 - **Two answers to one line** become two lines, each as its device had it (`page/apart`). Loro puts
   what both typed at one place one after the other: "Energy: 4" and "Energy: 3" were "Energy: 43",
-  which nobody wrote and nothing pointed out. Every device sees the two texts in the same order; the
-  one that wrote the second moves it, so it's done once, and the first, which its writer may still be
-  adding to, isn't touched. The same answer on both is there once; given by two of three devices, it
-  can be there twice, but never not at all. Whole sentences aren't answers: after a finished
+  which nobody wrote and nothing pointed out. Whole sentences aren't answers: after a finished
   sentence, what was added gets a line without repeating the sentence. Nor is a long line repeated
   (`SHORT`), as finding the difference between two paragraphs is work.
+- **Who parts them.** Doing it twice makes a third line, and moving text someone is still adding to
+  leaves the rest of it behind. Every device sees the two texts in the same order, so the one that
+  wrote the first parts them, right after its own text. The other can't tell whether that one is
+  there. It waits a few seconds (`Core::sync_settle`; what it waits for is in the store, so closing
+  the app doesn't lose it), and then moves its own text out. At first only the second's device did
+  this, at once: with that one closed, the other showed "Energy: 43" until it was opened again. If
+  both do it at the same moment, the line left without an answer is dropped, but only if what it had
+  is in another line now. A line someone has just emptied, to answer it anew, looks the same, and
+  went from under the cursor when anything arrived.
+- **The same answer** from both is there once. That waits too, as one may still be being typed, and
+  it's the later that goes, whoever does it, so two devices can't each give up theirs for the
+  other's. From two of three devices it can be there twice.
+- **What a device repeats** of a line ("Energy: ") is marked as a copy in the page's history. Taken
+  for someone's typing, it clashed with a third device's answer.
 - **Typing in a block that was deleted meanwhile** stays, as Loro has it, but as text at the end of the
   block before ("Top of the listFix the tap"). The device that typed it gives it its block back.
 - **Names**: edits of different parts merge, as before. Of two to the same part, the later stays
@@ -74,11 +85,28 @@ to make the *same* page.
 Left as it was: one value stays of two for the same property (the other is in the version history),
 and rows made apart can share a unique ID, as the docs say.
 
-## Not built: showing what clashed
+## Choosing
 
 Git's way, marks in the text that have to be resolved before anything else works, doesn't suit notes:
 most of what's written apart doesn't clash, marks would turn up in search, on published pages and for
-agents, and two devices resolving them differently clash again. What could come next is a note on the
-page ("2 lines were written on both devices") that opens the two side by side, to keep one or both.
-It would build on the version history, which already compares versions word by word. The page stays
-usable without it, which is why both answers are kept as lines of their own.
+agents, and the page would be unusable meanwhile. So the text has both answers, as lines, and the
+page remembers beside it which those are (`page/clash`): in a map of its own in the page's document,
+so it syncs, also where the server can't read, and an app from before it doesn't see it. The records
+point at the text. A line deleted or made the same since is no question any more.
+
+- **Three answers** are one question: records with a line in common belong together.
+- **Choosing differently on two devices** deletes both lines, as each removes what the other keeps.
+  Every device's choice has an entry of its own beside the records, and one counts for the whole
+  question: the one made knowing of the most others, and of two that didn't know of each other, the
+  higher peer's. It's the same everywhere, but needn't be the later by the clock. (One value per
+  record, the last one winning, wasn't enough: a line with four answers is three records, and each
+  device could win some.) A device that chose and finds the answer gone puts it back, so nothing
+  waits for one that's closed. When two do that at once, the one's copy goes again, unless someone
+  who had it wrote in it. An open review then shows the choice that counts.
+- **Undo** takes back exactly the choice's change (`Page::revert_change`), as an agent's edit is, and
+  the question is open again, also for a device that chose meanwhile. If two devices each settle the
+  same line apart and both undo it, the lines both wrote again run together, as with any change two
+  devices revert. Nothing is lost, and it's rare enough to leave.
+- **Two entries for a day** are lined up before they're made one (`page/join`): the same lines first,
+  then those that answer the same thing (one not filled in, or the same label), then the rest where
+  it was. Added below each other, as at first, a template's headings were there twice.

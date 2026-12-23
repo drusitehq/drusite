@@ -48,9 +48,9 @@ use uuid::Uuid;
 
 const PORT: u16 = 9000;
 const DEVICES: usize = 3;
-/// How often a word can be there, from lines written in at once again and again. It's 7 at most in
+/// How often a word can be there, from lines written in at once again and again. It's 11 at most in
 /// the first 40 seeds; many more would be lines breeding.
-const MOST_REPEATED: usize = 12;
+const MOST_REPEATED: usize = 20;
 /// The model compacts sooner than the real server, so catch-ups from snapshots happen often.
 const COMPACT_AFTER: u64 = 12;
 
@@ -879,6 +879,9 @@ async fn session(
                 }
                 nonce += 1;
                 queue_all(vec![ClientMessage::new(client_message::Body::Ping(drusite_proto::Ping { nonce }))]);
+                if let Err(e) = core.lock().unwrap().sync_settle() {
+                    panic!("settling: {e}");
+                }
                 match core.lock().unwrap().sync_retry() {
                     Ok(out) => queue_all(out),
                     Err(e) => break Err(e.to_string()),

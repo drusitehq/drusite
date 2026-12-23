@@ -1,0 +1,1057 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What two devices answered differently, kept until someone looks.
+//!
+//! `page/apart` keeps both answers in the text, so nothing waits for anyone. Beside the text, in a
+//! map of its own, the page remembers which lines those are, who wrote them and when, so the app can
+//! say so and show them side by side. Being in the page, that syncs, also where the server can't
+//! read. Not being in the text, it's not in search, in exports or on published pages, and an app
+//! from before it doesn't see it.
+//!
+//! The records only point at the text. A line that has been deleted or made the same since is no
+//! question any more, whatever its record says.
+//!
+//! **Two devices can choose differently**, not having heard of each other: each deletes what the
+//! other kept, and both answers would be gone. So every device's choice has an entry of its own, and
+//! one of them counts, the same everywhere ([`Page::choices`]). Whichever of the choosing devices
+//! hears of the other first puts that answer back, so it waits for nobody
+//! ([`Page::keep_chosen`]). When both do, the one's copy goes again.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use drusite_model::{Block, BlockId, BlockKind, Span};
+use loro::{ID, LoroMap, LoroValue, VersionVector};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use super::apart::{COPY, MOVED, cut};
+use super::{Page, Patch, utf16_len};
+use crate::{Error, Result};
+
+const CLASHES: &str = "clashes";
+
+/// How the keys of choices start in that map. The other keys are records'.
+const CHOICE: &str = "choice:";
+
+/// The message of the change that takes back a choice.
+const BACK: &str = "back";
+
+/// Who wrote an answer (a Loro peer), and when, in Unix seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Written {
+    pub peer: u64,
+    pub at: i64,
+}
+
+/// Where two answers are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "in", rename_all = "camelCase")]
+pub(super) enum Place {
+    /// Each is a block.
+    Blocks { a: BlockId, b: BlockId },
+    /// Both are in one block: `a`, then `between`, then `b`.
+    Within {
+        block: BlockId,
+        a: String,
+        between: String,
+        b: String,
+    },
+    /// `a` ends a long line, and `b`, a block of its own, would end it instead.
+    End {
+        block: BlockId,
+        a: String,
+        b: BlockId,
+    },
+}
+
+/// What a device chose for a question.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Choice {
+    /// The question's records.
+    records: Vec<String>,
+    /// `None` once it's taken back: it's a question again.
+    answer: Option<String>,
+    peer: u64,
+    /// The writer's next operation at the time, so whether a version has the choice can be told.
+    n: i32,
+    /// One more than any choice for this question the device knew of. The highest counts, and of
+    /// two that didn't know of each other, the higher peer's.
+    turn: u32,
+    /// The ones taken back that the device knew of (their peers and operations). One it didn't know
+    /// of wrote the answers again, so it's a question after all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    seen: Vec<(u64, i32)>,
+    /// The block that was kept, and who wrote it, for a device that has deleted it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    line: Option<(Block, Option<Written>)>,
+    /// In a block that stays one: the first letter of what was kept (its peer and counter).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    letter: Option<(u64, i32)>,
+    /// The answer was written again with this choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    copy: Option<Copied>,
+}
+
+/// An answer that was written again: the operations that did it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Copied {
+    block: BlockId,
+    /// The block was made for it.
+    whole: bool,
+    peer: u64,
+    from: i32,
+    to: i32,
+}
+
+/// The answer that counts, of the choices for one question; `None` while it's open.
+fn counts(group: &[Choice]) -> Option<&String> {
+    let first = group.first()?;
+    let taken_back = group.iter().filter(|c| c.answer.is_none());
+    let known = |c: &Choice| first.seen.contains(&(c.peer, c.n));
+    first
+        .answer
+        .as_ref()
+        .filter(|_| taken_back.into_iter().all(known))
+}
+
+impl Copied {
+    fn has(&self, id: ID) -> bool {
+        id.peer == self.peer && (self.from..self.to).contains(&id.counter)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Record {
+    #[serde(flatten)]
+    place: Place,
+    by: [Option<Written>; 2],
+    /// Block `b` was started for what someone else had written: how it read without that, and who
+    /// started it (see [`Page::drop_bare`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bare: Option<(String, u64)>,
+    /// Who wrote the lines, noted before a choice: when it's taken back, they're written again by
+    /// whoever does that.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    wrote: Vec<(BlockId, Written)>,
+    /// Both stand by themselves, and nobody has to choose.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    quiet: bool,
+}
+
+/// A line started for someone else's answer: the other one, and how it begins.
+pub(super) struct Started {
+    pub(super) a: BlockId,
+    pub(super) by: Option<Written>,
+    pub(super) start: String,
+    pub(super) quiet: bool,
+}
+
+/// A line with more than one answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    pub id: String,
+    /// The block it's in, or the first one.
+    pub block: BlockId,
+    /// Two or more, each different, in the page's order.
+    pub answers: Vec<Answer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    pub id: String,
+    pub kind: BlockKind,
+    /// The line as it reads with this answer.
+    pub text: String,
+    pub by: Option<Written>,
+}
+
+/// The two in one block, or at a long line's end.
+const FIRST: &str = "a";
+const SECOND: &str = "b";
+
+impl Page {
+    fn clash_map(&self) -> LoroMap {
+        self.inner.doc.get_map(CLASHES)
+    }
+
+    fn entries<T: DeserializeOwned>(&self, choices: bool) -> BTreeMap<String, T> {
+        let mut out = BTreeMap::new();
+        self.clash_map().for_each(|key, value| {
+            // What a later version wrote in another way isn't shown.
+            if key.starts_with(CHOICE) == choices
+                && let Some(LoroValue::String(s)) = value.into_value().ok()
+                && let Ok(r) = serde_json::from_str(&s)
+            {
+                out.insert(key.to_owned(), r);
+            }
+        });
+        out
+    }
+
+    fn records(&self) -> BTreeMap<String, Record> {
+        self.entries(false)
+    }
+
+    /// The choices that were made, those for the same question together, and the one that counts
+    /// first.
+    fn choices(&self) -> Vec<Vec<Choice>> {
+        let mut left: Vec<Choice> = self.entries(true).into_values().collect();
+        left.sort_by_key(|c| std::cmp::Reverse((c.turn, c.peer)));
+        let mut out = Vec::new();
+        while !left.is_empty() {
+            let mut group = vec![left.remove(0)];
+            // One device may have known of an answer more than the other.
+            while let Some(i) = left.iter().position(|c| {
+                let known = |k| group.iter().any(|g| g.records.contains(k));
+                c.records.iter().any(known)
+            }) {
+                group.push(left.remove(i));
+            }
+            group.sort_by_key(|c| std::cmp::Reverse((c.turn, c.peer)));
+            out.push(group);
+        }
+        out
+    }
+
+    fn write_choice(&mut self, choice: &Choice) -> Result<()> {
+        let first = choice.records.first().map_or("", String::as_str);
+        let key = format!("{CHOICE}{}:{first}", choice.peer);
+        self.write_entry(&key, Some(choice))
+    }
+
+    /// This device's next operation.
+    fn next_op(&self) -> i32 {
+        self.version().get(&self.peer()).copied().unwrap_or(0)
+    }
+
+    fn write_entry<T: Serialize>(&mut self, key: &str, entry: Option<&T>) -> Result<()> {
+        let json = entry
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| Error::Invalid(e.to_string()))?;
+        let inner = &mut self.inner;
+        self.guard.run(|| {
+            let map = inner.doc.get_map(CLASHES);
+            match json {
+                Some(json) => map.insert(key, json)?,
+                None => map.delete(key)?,
+            }
+            inner.commit();
+            Ok(())
+        })
+    }
+
+    /// Whether the page remembers any clash, open or not: a cheap look before [`Self::questions`].
+    pub fn has_clashes(&self) -> bool {
+        !self.clash_map().is_empty()
+    }
+
+    pub(super) fn remember_clash(
+        &mut self,
+        place: Place,
+        by: [Option<Written>; 2],
+        bare: Option<String>,
+        quiet: bool,
+    ) -> Result<()> {
+        let key = match &place {
+            Place::Blocks { b, .. } | Place::End { b, .. } => b.to_string(),
+            Place::Within { .. } => BlockId::new().to_string(),
+        };
+        let record = Record {
+            place,
+            by,
+            bare: bare.map(|b| (b, self.peer())),
+            wrote: Vec::new(),
+            quiet,
+        };
+        self.write_entry(&key, Some(&record))
+    }
+
+    /// Remembers that two blocks answer the same thing differently (two entries for a day, made
+    /// one).
+    pub fn remember_blocks_clash(
+        &mut self,
+        a: BlockId,
+        b: BlockId,
+        by: [Option<Written>; 2],
+    ) -> Result<()> {
+        self.remember_clash(Place::Blocks { a, b }, by, None, false)
+    }
+
+    /// What `block` was started for, if it was for someone else's answer.
+    pub(super) fn started_for(&self, block: BlockId) -> Option<Started> {
+        self.records().into_values().find_map(|r| match r.place {
+            Place::Blocks { a, b } if b == block => r.bare.map(|(start, _)| Started {
+                a,
+                by: r.by[0],
+                start,
+                quiet: r.quiet,
+            }),
+            _ => None,
+        })
+    }
+
+    /// Both devices parted the same two answers at once: the one started a line for the other's
+    /// text, and the other moved its text to a line of its own. The first is left without an
+    /// answer, "Energy:", and goes. The device that started it does that, when it hears of it.
+    ///
+    /// A line someone empties, to answer it anew, stays: its answer isn't in another line.
+    pub(super) fn drop_bare(
+        &mut self,
+        before: &VersionVector,
+        mine: impl Fn(u64) -> bool,
+    ) -> Result<Patch> {
+        let mut patch = Patch::default();
+        let mut was = None;
+        for (line, others, by) in self.bare_lines()? {
+            if !mine(by) {
+                continue;
+            }
+            if was.is_none() {
+                was = Some(self.fork_at(before)?);
+            }
+            let Some(was) = &was else { continue };
+            let bare = text_of(self, line);
+            if text_of(was, line) == bare {
+                continue;
+            }
+            // It may have held the answers of two. Each is in another line now, or was the same as
+            // one that is.
+            let there: Vec<(Written, String)> =
+                others.iter().flat_map(|o| self.typed_in(*o)).collect();
+            let elsewhere =
+                |(by, text): (&Written, &String)| there.iter().any(|(b, t)| b == by || t == text);
+            if was.typed_in(line).iter().all(elsewhere) {
+                patch = joined(patch, self.delete_block(line)?);
+            }
+        }
+        Ok(patch)
+    }
+
+    /// This device has just taken an answer out of `line`: if that was a line made for one, and
+    /// nothing is left in it, it goes.
+    pub(super) fn drop_emptied(&mut self, line: BlockId) -> Result<Patch> {
+        if self.bare_lines()?.iter().any(|(b, ..)| *b == line) {
+            return self.delete_block(line);
+        }
+        Ok(Patch::default())
+    }
+
+    /// The lines that were started for an answer and have none: each with the question's other
+    /// lines, and who started it. When it goes, its record stays, as that says the lines on either
+    /// side of it are one question.
+    #[allow(clippy::type_complexity)]
+    fn bare_lines(&self) -> Result<Vec<(BlockId, Vec<BlockId>, u64)>> {
+        let two = |r: &Record| match &r.place {
+            Place::Blocks { a, b } | Place::End { block: a, b, .. } => Some([*a, *b]),
+            Place::Within { .. } => None,
+        };
+        let records = self.records();
+        let mut out = Vec::new();
+        for (key, r) in &records {
+            let (Some([a, b]), Some((bare, by))) = (two(r), &r.bare) else {
+                continue;
+            };
+            if self.position(b).is_none() || self.block(b)?.text() != *bare {
+                continue;
+            }
+            // The lines of the same question, also by way of a third.
+            let mut lines = BTreeSet::from([a, b]);
+            let mut left: Vec<[BlockId; 2]> = records
+                .iter()
+                .filter(|(k, _)| *k != key)
+                .filter_map(|(_, o)| two(o))
+                .collect();
+            while let Some(i) = left
+                .iter()
+                .position(|o| o.iter().any(|o| lines.contains(o)))
+            {
+                lines.extend(left.swap_remove(i));
+            }
+            lines.remove(&b);
+            let others: Vec<BlockId> = lines
+                .into_iter()
+                .filter(|o| self.position(*o).is_some())
+                .collect();
+            if !others.is_empty() {
+                out.push((b, others, *by));
+            }
+        }
+        Ok(out)
+    }
+
+    /// What each typed in a line, and when, without what was only repeated there when two answers
+    /// were parted.
+    fn typed_in(&self, line: BlockId) -> BTreeMap<Written, String> {
+        let mut out: BTreeMap<Written, String> = BTreeMap::new();
+        for l in self.letters(line).unwrap_or_default() {
+            let change = self.inner.doc.get_change(l.id);
+            if change.is_none_or(|c| c.message.as_deref() != Some(COPY)) {
+                out.entry(self.written(l.id)).or_default().push(l.ch);
+            }
+        }
+        out
+    }
+
+    /// Who wrote the last letter of a block, and when: whoever typed it, wherever it was moved or
+    /// copied to since.
+    pub fn last_writer(&self, block: BlockId) -> Option<Written> {
+        let letters = self.letters(block)?;
+        letters
+            .iter()
+            .rev()
+            .filter(|l| !l.ch.is_whitespace())
+            .find_map(|l| {
+                let change = self.inner.doc.get_change(l.id)?;
+                match change.message.as_deref() {
+                    Some(COPY) => None,
+                    Some(BACK) => Some(self.wrote_before(block).unwrap_or(self.written(l.id))),
+                    _ => Some(self.written(l.id)),
+                }
+            })
+    }
+
+    fn wrote_before(&self, block: BlockId) -> Option<Written> {
+        self.records()
+            .into_values()
+            .flat_map(|r| r.wrote)
+            .find_map(|(b, w)| (b == block).then_some(w))
+    }
+
+    pub(super) fn written(&self, id: ID) -> Written {
+        let change = self.inner.doc.get_change(id);
+        let moved = change
+            .as_ref()
+            .and_then(|c| c.message.as_deref()?.strip_prefix(MOVED))
+            .and_then(|by| {
+                let (peer, at) = by.split_once(':')?;
+                Some(Written {
+                    peer: peer.parse().ok()?,
+                    at: at.parse().ok()?,
+                })
+            });
+        moved.unwrap_or(Written {
+            peer: id.peer,
+            at: change.map_or(0, |c| c.timestamp),
+        })
+    }
+
+    /// The lines with more than one answer nobody has looked at yet, in the page's order.
+    pub fn questions(&self) -> Result<Vec<Question>> {
+        Ok(self.open_questions()?.into_iter().map(|(q, _)| q).collect())
+    }
+
+    /// The questions somebody has chosen an answer for: which, by the question's ID.
+    pub fn chosen(&self) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        for group in self.choices() {
+            let Some(answer) = counts(&group) else {
+                continue;
+            };
+            for key in group.iter().flat_map(|c| &c.records) {
+                out.insert(key.clone(), answer.clone());
+            }
+        }
+        out
+    }
+
+    /// The questions, each with its records' keys.
+    fn open_questions(&self) -> Result<Vec<(Question, Vec<String>)>> {
+        let mut out = Vec::new();
+        let mut pairs: Vec<(String, [BlockId; 2], [Option<Written>; 2])> = Vec::new();
+        let chosen = self.chosen();
+        for (key, r) in self.records() {
+            if r.quiet || chosen.contains_key(&key) {
+                continue;
+            }
+            match &r.place {
+                Place::Blocks { a, b } => pairs.push((key, [*a, *b], r.by)),
+                place => {
+                    let Some((block, texts)) = self.both_ways(place)? else {
+                        continue;
+                    };
+                    let [first, second] = texts;
+                    if first.trim() == second.trim() {
+                        continue;
+                    }
+                    let kind = self.block(block)?.kind;
+                    let answer = |id: &str, text: String, by| Answer {
+                        id: id.to_owned(),
+                        kind: kind.clone(),
+                        text,
+                        by,
+                    };
+                    let q = Question {
+                        id: key.clone(),
+                        block,
+                        answers: vec![
+                            answer(FIRST, first, r.by[0]),
+                            answer(SECOND, second, r.by[1]),
+                        ],
+                    };
+                    out.push((q, vec![key]));
+                }
+            }
+        }
+        // Three devices' answers are pairs with a block in common: one question.
+        while let Some((key, blocks, by)) = pairs.pop() {
+            let mut keys = vec![key];
+            let mut who: BTreeMap<BlockId, Option<Written>> = blocks.into_iter().zip(by).collect();
+            while let Some(i) = pairs
+                .iter()
+                .position(|(_, b, _)| b.iter().any(|b| who.contains_key(b)))
+            {
+                let (key, blocks, by) = pairs.swap_remove(i);
+                keys.push(key);
+                for (b, w) in blocks.into_iter().zip(by) {
+                    let known = who.entry(b).or_insert(w);
+                    *known = known.or(w);
+                }
+            }
+            let mut there: Vec<(usize, Block, Option<Written>)> = Vec::new();
+            for (b, w) in who {
+                if let Some(at) = self.position(b) {
+                    there.push((at, self.block(b)?, w));
+                }
+            }
+            there.sort_by_key(|(at, ..)| *at);
+            let mut texts = BTreeSet::new();
+            let answers: Vec<Answer> = there
+                .into_iter()
+                .filter(|(_, b, _)| texts.insert(b.text().trim().to_owned()))
+                // Who wrote what's there now: when it was parted, another's could have been there too.
+                .map(|(_, b, by)| Answer {
+                    id: b.id.to_string(),
+                    text: b.text(),
+                    by: self.last_writer(b.id).or(by),
+                    kind: b.kind,
+                })
+                .collect();
+            let Some(block) = answers.first().and_then(|a| a.id.parse().ok()) else {
+                continue;
+            };
+            if answers.len() < 2 {
+                continue;
+            }
+            keys.sort_unstable();
+            let q = Question {
+                id: keys[0].clone(),
+                block,
+                answers,
+            };
+            out.push((q, keys));
+        }
+        out.sort_by_key(|(q, _)| (self.position(q.block), q.id.clone()));
+        Ok(out)
+    }
+
+    /// The line with the one answer and with the other, for two that are in one block or share its
+    /// beginning. `None` once the text isn't there as it was.
+    fn both_ways(&self, place: &Place) -> Result<Option<(BlockId, [String; 2])>> {
+        Ok(match place {
+            Place::Blocks { .. } => None,
+            Place::Within {
+                block,
+                a,
+                between,
+                b,
+            } => {
+                let Some((text, start)) = self.find_in(*block, &format!("{a}{between}{b}"))? else {
+                    return Ok(None);
+                };
+                if between.contains('\n') {
+                    return Ok(Some((*block, [a.clone(), b.clone()])));
+                }
+                let (before, rest) = text.split_at(start);
+                let after = &rest[a.len() + between.len() + b.len()..];
+                Some((
+                    *block,
+                    [format!("{before}{a}{after}"), format!("{before}{b}{after}")],
+                ))
+            }
+            Place::End { block, a, b } => {
+                let Some((text, start)) = self.find_in(*block, a)? else {
+                    return Ok(None);
+                };
+                if self.position(*b).is_none() {
+                    return Ok(None);
+                }
+                let other = self.block(*b)?.text();
+                Some((*block, [text.clone(), format!("{}{other}", &text[..start])]))
+            }
+        })
+    }
+
+    /// Where the last `what` in a block's text starts, in bytes, and the text.
+    fn find_in(&self, block: BlockId, what: &str) -> Result<Option<(String, usize)>> {
+        if self.position(block).is_none() || what.is_empty() {
+            return Ok(None);
+        }
+        let text = self.block(block)?.text();
+        let at = text.rfind(what);
+        Ok(at.map(|at| (text, at)))
+    }
+
+    /// Settles a question: `keep` is the answer that stays, and the others go; `None` keeps them
+    /// all, as lines of the page like any other. Also gives the version just before, which is what
+    /// [`Self::unsettle`] goes back to.
+    pub fn settle(&mut self, question: &str, keep: Option<&str>) -> Result<(Patch, VersionVector)> {
+        let (q, keys) = self
+            .open_questions()?
+            .into_iter()
+            .find(|(q, _)| q.id == question)
+            .ok_or_else(|| Error::Invalid("that's settled already".into()))?;
+        if keep.is_some_and(|keep| !q.answers.iter().any(|a| a.id == keep)) {
+            return Err(Error::Invalid("that isn't one of the answers".into()));
+        }
+        let mut records = self.records();
+        let Some(keep) = keep else {
+            let before = self.version();
+            for key in keys {
+                self.write_entry::<Record>(&key, None)?;
+            }
+            return Ok((Patch::default(), before));
+        };
+        let wrote: Vec<(BlockId, Written)> = q
+            .answers
+            .iter()
+            .filter_map(|a| Some((a.id.parse().ok()?, a.by?)))
+            .collect();
+        if let Some(record) = records.get_mut(&keys[0])
+            && record.wrote != wrote
+        {
+            record.wrote = wrote;
+            let record = record.clone();
+            self.write_entry(&keys[0], Some(&record))?;
+        }
+        let before = self.version();
+        let earlier = self.choices_for(&keys);
+        let mut choice = Choice {
+            answer: Some(keep.to_owned()),
+            peer: self.peer(),
+            n: self.next_op(),
+            turn: 1 + earlier.iter().map(|c| c.turn).max().unwrap_or(0),
+            seen: earlier
+                .iter()
+                .filter(|c| c.answer.is_none())
+                .map(|c| (c.peer, c.n))
+                .collect(),
+            line: match keep.parse() {
+                Ok(block) => Some((self.block(block)?, self.last_writer(block))),
+                Err(_) => None,
+            },
+            letter: None,
+            copy: None,
+            records: keys,
+        };
+        let mut patch = Patch::default();
+        for key in &choice.records {
+            let Some(record) = records.remove(key) else {
+                continue;
+            };
+            let p = match &record.place {
+                Place::Blocks { a, b } => {
+                    let mut p = Patch::default();
+                    for gone in [a, b] {
+                        if gone.to_string() != keep && self.position(*gone).is_some() {
+                            p = joined(p, self.delete_block(*gone)?);
+                        }
+                    }
+                    p
+                }
+                Place::Within {
+                    block,
+                    a,
+                    between,
+                    b,
+                } => match self.find_in(*block, &format!("{a}{between}{b}"))? {
+                    None => Patch::default(),
+                    Some((text, start)) => {
+                        let (from, gone) = if keep == FIRST {
+                            (start + a.len(), format!("{between}{b}"))
+                        } else {
+                            (start, format!("{a}{between}"))
+                        };
+                        let p =
+                            self.delete_text(*block, utf16_len(&text[..from]), utf16_len(&gone))?;
+                        choice.letter = self.letter_at(*block, utf16_len(&text[..start]));
+                        p
+                    }
+                },
+                Place::End { block, a, b } => match self.find_in(*block, a)? {
+                    None => Patch::default(),
+                    Some((text, start)) if keep == FIRST => {
+                        choice.letter = self.letter_at(*block, utf16_len(&text[..start]));
+                        self.delete_block(*b)?
+                    }
+                    Some((text, start)) => {
+                        let at = utf16_len(&text[..start]);
+                        let spans = self.block(*b)?.spans;
+                        self.delete_text(*block, at, utf16_len(a))?;
+                        let from = self.next_op();
+                        self.write(*block, at, &spans)?;
+                        choice.letter = self.letter_at(*block, at);
+                        choice.copy = Some(self.copy_since(*block, false, from));
+                        let mut p = self.delete_block(*b)?;
+                        p.updated.push(*block);
+                        p
+                    }
+                },
+            };
+            patch = joined(patch, p);
+        }
+        self.write_choice(&choice)?;
+        patch.updated.retain(|b| self.position(*b).is_some());
+        Ok((patch, before))
+    }
+
+    /// What was chosen before for a question.
+    fn choices_for(&self, records: &[String]) -> Vec<Choice> {
+        let of_it = |c: &Choice| c.records.iter().any(|k| records.contains(k));
+        let groups = self.choices().into_iter();
+        groups.filter(|g| g.iter().any(of_it)).flatten().collect()
+    }
+
+    fn letter_at(&self, block: BlockId, at: usize) -> Option<(u64, i32)> {
+        let letter = self.letters(block)?.into_iter().find(|l| l.at == at)?;
+        Some((letter.id.peer, letter.id.counter))
+    }
+
+    /// What this device has written since its operation `from`.
+    fn copy_since(&self, block: BlockId, whole: bool, from: i32) -> Copied {
+        Copied {
+            block,
+            whole,
+            peer: self.peer(),
+            from,
+            to: self.next_op(),
+        }
+    }
+
+    /// Takes a choice back: `before` is what [`Self::settle`] gave, and `after` the version after it.
+    pub fn unsettle(&mut self, before: &VersionVector, after: &VersionVector) -> Result<Patch> {
+        let then = self.fork_at(after)?.choices().into_iter().flatten();
+        let made: Vec<Choice> = then
+            .filter(|c| !before.includes_id(ID::new(c.peer, c.n)))
+            .collect();
+        let of_it = |c: &Choice| {
+            let mut records = made.iter().flat_map(|m| &m.records);
+            records.any(|k| c.records.contains(k))
+        };
+        let groups = self.choices().into_iter();
+        let groups: Vec<Vec<Choice>> = groups.filter(|g| g.iter().any(of_it)).collect();
+        let mut patch = self.labelled(BACK.to_owned(), |page| page.revert_change(before, after))?;
+        for group in groups {
+            patch = joined(patch, self.ask_of_copies(&group)?);
+            let mut records = all_records(&group);
+            records.extend(
+                group
+                    .iter()
+                    .filter_map(|c| Some(c.copy.as_ref()?.block.to_string())),
+            );
+            let known = self.records();
+            records.retain(|k| known.contains_key(k));
+            self.write_choice(&Choice {
+                records,
+                answer: None,
+                peer: self.peer(),
+                n: self.next_op(),
+                turn: group[0].turn + 1,
+                seen: Vec::new(),
+                line: None,
+                letter: None,
+                copy: None,
+            })?;
+        }
+        Ok(patch)
+    }
+
+    /// A question that's open again: an answer that's only there as a copy is one of its answers, and
+    /// a copy of one that's there too goes.
+    fn ask_of_copies(&mut self, group: &[Choice]) -> Result<Patch> {
+        let mut patch = Patch::default();
+        let records = all_records(group);
+        for c in group {
+            let Some(copy) = c.copy.as_ref().filter(|c| c.whole) else {
+                continue;
+            };
+            let known = self.records();
+            if self.position(copy.block).is_none() || known.contains_key(&copy.block.to_string()) {
+                continue;
+            }
+            let there = |b: &BlockId| *b != copy.block && self.position(*b).is_some();
+            let written = c.answer.as_ref().and_then(|a| a.parse().ok());
+            if written.is_some_and(|b| there(&b)) {
+                patch = joined(patch, self.take_out_copy(copy)?);
+                continue;
+            }
+            let other = records.iter().find_map(|k| match known.get(k)?.place {
+                Place::Blocks { a, b } => [a, b].into_iter().find(there),
+                _ => None,
+            });
+            if let Some(other) = other {
+                let by = [self.last_writer(other), self.last_writer(copy.block)];
+                self.remember_blocks_clash(other, copy.block, by)?;
+            }
+        }
+        Ok(patch)
+    }
+
+    /// Of the choices for `answer`, the first whose line or text is on the page: as it was written, or
+    /// else a copy.
+    fn holder<'a>(&self, group: &'a [Choice], answer: &str) -> Option<&'a Choice> {
+        let same = |c: &&Choice| c.answer.as_deref() == Some(answer);
+        let (copies, written): (Vec<_>, Vec<_>) =
+            group.iter().filter(same).partition(|c| c.copy.is_some());
+        written.into_iter().chain(copies).find(|c| self.holds(c))
+    }
+
+    fn holds(&self, c: &Choice) -> bool {
+        if c.line.is_some() {
+            return held(c).is_some_and(|b| self.position(b).is_some());
+        }
+        self.place_of(c)
+            .is_some_and(|(block, _)| self.find_letter(block, c.letter).is_some())
+    }
+
+    /// Where a letter is now, if it's still in the block.
+    fn find_letter(&self, block: BlockId, letter: Option<(u64, i32)>) -> Option<usize> {
+        let (peer, counter) = letter?;
+        let id = ID::new(peer, counter);
+        self.letters(block)?
+            .iter()
+            .find(|l| l.id == id)
+            .map(|l| l.at)
+    }
+
+    /// For an answer in a block that stays one: the block, and the answers with who wrote them.
+    #[allow(clippy::type_complexity)]
+    fn place_of(&self, c: &Choice) -> Option<(BlockId, [(String, Option<Written>); 2])> {
+        let record = self.records().remove(c.records.first()?)?;
+        let [x, y] = record.by;
+        match record.place {
+            Place::Within { block, a, b, .. } => Some((block, [(a, x), (b, y)])),
+            Place::End { block, a, .. } => Some((block, [(a, x), (String::new(), y)])),
+            Place::Blocks { .. } => None,
+        }
+    }
+
+    /// After changes from elsewhere were imported: where devices had chosen differently, and so
+    /// deleted each other's answers, leaves the one that counts, once. If it's gone, a device that
+    /// chose puts it back.
+    pub(super) fn keep_chosen(
+        &mut self,
+        before: &VersionVector,
+        mine: impl Fn(u64) -> bool,
+    ) -> Result<Patch> {
+        let mut patch = Patch::default();
+        let mut was = None;
+        for group in self.choices() {
+            let Some(answer) = counts(&group).cloned() else {
+                patch = joined(patch, self.ask_of_copies(&group)?);
+                continue;
+            };
+            let holder = self.holder(&group, &answer);
+            for c in &group {
+                let Some(copy) = &c.copy else { continue };
+                if holder != Some(c) && !(copy.whole && copy.block.to_string() == answer) {
+                    patch = joined(patch, self.take_out_copy(copy)?);
+                }
+            }
+            let differ = |c: &Choice| c.answer.as_ref().is_some_and(|a| *a != answer);
+            let news = |c: &Choice| !before.includes_id(ID::new(c.peer, c.n));
+            if !group.iter().any(differ) || !group.iter().any(news) {
+                continue;
+            }
+            // Another's answer is still there if taking a choice back had written it again.
+            for (line, _) in group.iter().filter_map(|c| c.line.as_ref()) {
+                if line.id.to_string() != answer
+                    && self.position(line.id).is_some()
+                    && self.block(line.id)?.text() == line.text()
+                {
+                    patch = joined(patch, self.delete_block(line.id)?);
+                }
+            }
+            if holder.is_some() || !group.iter().any(|c| mine(c.peer)) {
+                continue;
+            }
+            if was.is_none() {
+                was = Some(self.fork_at(before)?);
+            }
+            let Some(was) = &was else { continue };
+            let records = all_records(&group);
+            let had = was.holder(&group, &answer);
+            // This device knew that it counts, and the line has been deleted since.
+            if had.is_none() && counts(&was.choices_for(&records)) == Some(&answer) {
+                continue;
+            }
+            let n = self.next_op();
+            let done = if group[0].line.is_some() {
+                self.line_again(was, &group, had)?
+            } else {
+                self.text_again(was, &group, had)?
+            };
+            let Some((copy, letter, p)) = done else {
+                continue;
+            };
+            patch = joined(patch, p);
+            self.write_choice(&Choice {
+                records,
+                peer: self.peer(),
+                n,
+                turn: group[0].turn + 1,
+                letter,
+                copy: Some(copy),
+                ..group[0].clone()
+            })?;
+        }
+        Ok(patch)
+    }
+
+    /// Puts back the block that was chosen (as `had` had it, if any), where it was, or where one of
+    /// the other answers was.
+    #[allow(clippy::type_complexity)]
+    fn line_again(
+        &mut self,
+        was: &Self,
+        group: &[Choice],
+        had: Option<&Choice>,
+    ) -> Result<Option<(Copied, Option<(u64, i32)>, Patch)>> {
+        let Some((line, by)) = &group[0].line else {
+            return Ok(None);
+        };
+        let like = match had.and_then(held) {
+            Some(block) => was.block(block)?,
+            None => line.clone(),
+        };
+        let known = self.records();
+        let of_records = all_records(group).into_iter().filter_map(|k| known.get(&k));
+        let mut spots = had
+            .into_iter()
+            .chain(group)
+            .filter_map(held)
+            .chain(of_records.flat_map(|r| match r.place {
+                Place::Blocks { a, b } => vec![a, b],
+                _ => Vec::new(),
+            }));
+        let order = was.order();
+        let spot = spots.find_map(|b| was.position(b)).unwrap_or(order.len());
+        let there = |b: &&BlockId| self.position(**b).is_some();
+        // After the nearest line above that's still there, or before the nearest one below.
+        let above = match order[..spot].iter().rev().find(there) {
+            Some(above) => Some(*above),
+            None => order[spot..]
+                .iter()
+                .find(there)
+                .and_then(|below| self.block_before(*below)),
+        };
+        let from = self.next_op();
+        let (new, patch) = self.insert_block_after(above, like.kind)?;
+        self.moving(*by, |page| page.write(new, 0, &like.spans))?;
+        if like.indent > 0 {
+            self.set_indent(new, like.indent)?;
+        }
+        self.set_look(new, like.style)?;
+        Ok(Some((self.copy_since(new, true, from), None, patch)))
+    }
+
+    /// Puts back the text that was chosen, in a block that stays one.
+    #[allow(clippy::type_complexity)]
+    fn text_again(
+        &mut self,
+        was: &Self,
+        group: &[Choice],
+        had: Option<&Choice>,
+    ) -> Result<Option<(Copied, Option<(u64, i32)>, Patch)>> {
+        let Some((block, [a, b])) = self.place_of(&group[0]) else {
+            return Ok(None);
+        };
+        let first = group[0].answer.as_deref() == Some(FIRST);
+        let (kept, by) = if first { a } else { b };
+        let (Some(now), Some(then)) = (self.letters(block), was.letters(block)) else {
+            return Ok(None);
+        };
+        if self.position(block).is_none() || kept.is_empty() {
+            return Ok(None);
+        }
+        let spots = had.into_iter().chain(group);
+        let at = spots
+            .filter_map(|c| was.find_letter(block, c.letter))
+            .next();
+        // After the letter that was before it, or the nearest one that's still there.
+        let place = then
+            .iter()
+            .rev()
+            .filter(|l| at.is_none_or(|at| l.at < at))
+            .find_map(|l| now.iter().find(|n| n.id == l.id))
+            .map_or(0, super::apart::Letter::end);
+        let spans = match at.filter(|_| had.is_some()) {
+            Some(at) => cut(&was.block(block)?.spans, at, at + utf16_len(&kept)),
+            None => vec![Span::plain(kept)],
+        };
+        let from = self.next_op();
+        self.moving(by, |page| page.write(block, place, &spans))?;
+        let patch = Patch {
+            updated: vec![block],
+            ..Patch::default()
+        };
+        let letter = self.letter_at(block, place);
+        Ok(Some((self.copy_since(block, false, from), letter, patch)))
+    }
+
+    /// Takes out an answer that was written again, unless someone who had it wrote in its line. What
+    /// was only typed at the same place, before anyone knew of the copy, stays without it.
+    fn take_out_copy(&mut self, copy: &Copied) -> Result<Patch> {
+        let mut patch = Patch::default();
+        if self.position(copy.block).is_none() {
+            return Ok(patch);
+        }
+        let Some(letters) = self.letters(copy.block) else {
+            return Ok(patch);
+        };
+        if copy.whole {
+            let mut others = letters.iter().map(|l| l.id).filter(|&id| !copy.has(id));
+            let made = ID::new(copy.peer, copy.from);
+            if others.clone().next().is_none() {
+                return self.delete_block(copy.block);
+            }
+            if others.any(|id| self.knew(id, made)) {
+                return Ok(patch);
+            }
+        }
+        for l in letters.iter().rev().filter(|l| copy.has(l.id)) {
+            patch = joined(patch, self.delete_text(copy.block, l.at, l.end() - l.at)?);
+        }
+        Ok(patch)
+    }
+}
+
+/// The block a choice's answer is in.
+fn held(c: &Choice) -> Option<BlockId> {
+    match &c.copy {
+        Some(copy) => Some(copy.block),
+        None => c.answer.as_ref()?.parse().ok(),
+    }
+}
+
+/// A line's text, if it's there.
+fn text_of(page: &Page, line: BlockId) -> String {
+    let there = page.position(line).and_then(|_| page.block(line).ok());
+    there.map(|b| b.text()).unwrap_or_default()
+}
+
+fn all_records(group: &[Choice]) -> Vec<String> {
+    let all: BTreeSet<&String> = group.iter().flat_map(|c| &c.records).collect();
+    all.into_iter().cloned().collect()
+}
+
+pub(super) fn joined(mut a: Patch, b: Patch) -> Patch {
+    a.updated.extend(b.updated);
+    a.removed.extend(b.removed);
+    a.order_changed |= b.order_changed;
+    a.updated.sort_unstable();
+    a.updated.dedup();
+    a.removed.sort_unstable();
+    a.removed.dedup();
+    a
+}

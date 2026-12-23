@@ -7,6 +7,7 @@
 <script lang="ts">
   import type { CoreClient } from "../../core/client";
   import type { PageId, PageInfo } from "../../core/types";
+  import { sameDay } from "../../journal/entries";
   import { plural, t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
 
@@ -17,6 +18,7 @@
     readOnly = false,
     onselect,
     onerror,
+    ondelete,
   }: {
     client: CoreClient;
     page: PageInfo;
@@ -24,24 +26,28 @@
     readOnly?: boolean;
     onselect: (id: PageId) => void;
     onerror: (e: unknown) => void;
+    /** Moves a page to the trash, with the app's Undo. */
+    ondelete?: (pages: PageId | PageId[]) => void | Promise<void>;
   } = $props();
 
-  const dayOf = (p: PageInfo) => {
-    const d = p.kind === "journal" && !p.template ? p.properties.find((x) => x.name === "Date")?.value : undefined;
-    return d?.type === "date" ? d.value : null;
-  };
-  const others = $derived.by(() => {
-    const day = dayOf(page);
-    return day === null ? [] : pages.filter((p) => p.id !== page.id && dayOf(p) === day);
-  });
+  const others = $derived(sameDay(page, pages));
 
   let busy = $state(false);
+  let comparing = $state(false);
+
+  /** One of the two is enough. */
+  async function keep(id: PageId, drop: PageId) {
+    comparing = false;
+    if (id !== page.id) onselect(id);
+    await ondelete?.(drop);
+  }
 
   /** Into the one Today shows: the oldest. */
   async function join() {
     const all = [page, ...others].map((p) => p.id).sort();
     const into = all[0]!;
     busy = true;
+    comparing = false;
     try {
       for (const from of all.slice(1)) await client.joinJournalEntries(into, from);
       if (into !== page.id) onselect(into);
@@ -61,8 +67,16 @@
     <span class="same-day-actions">
       <button class="btn small ghost" onclick={() => onselect(others[0]!.id)}>{t("Open it")}</button>
       {#if !readOnly}
+        <button class="btn small ghost" onclick={() => (comparing = true)}>{t("Compare")}</button>
+      {/if}
+      {#if !readOnly}
         <button class="btn small" disabled={busy} onclick={join}>{t("Bring them together")}</button>
       {/if}
     </span>
   </div>
+{/if}
+{#if comparing && others.length > 0}
+  {#await import("../clash/Compare.svelte") then { default: Compare }}
+    <Compare {client} left={page.id} right={others[0]!.id} title={page.title} onkeep={keep} onjoin={join} onclose={() => (comparing = false)} {onerror} />
+  {/await}
 {/if}
