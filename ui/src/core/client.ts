@@ -1040,6 +1040,11 @@ export class CoreClient {
     return { page, created };
   }
 
+  /** Makes one of two entries for the same day: `from`'s text goes into `into`, and `from` to the trash. */
+  async joinJournalEntries(into: PageId, from: PageId): Promise<void> {
+    await this.call({ type: "joinJournalEntries", into, from }, "done");
+  }
+
   /**
    * The journal entry for `date` if there is one, or else how a new one would start (its
    * title and the template's blocks). Nothing is stored: the entry is made by

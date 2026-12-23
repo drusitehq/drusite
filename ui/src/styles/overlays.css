@@ -311,6 +311,40 @@
   animation: toast-in var(--dur-slow) var(--ease-out);
 }
 
+/* One with a sentence to read: as wide as the screen lets it be, its buttons under the text where
+   there's no room beside it. */
+.toast.roomy {
+  right: 0;
+  left: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  width: fit-content;
+  max-width: min(600px, calc(100vw - 2 * var(--space-4)));
+  margin-inline: auto;
+  transform: none;
+  animation-name: toast-rise;
+}
+
+.toast.roomy .toast-text {
+  flex: 1 1 220px;
+  padding-block: var(--space-1);
+  padding-right: var(--space-2);
+  white-space: normal;
+}
+
+.toast-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+@keyframes toast-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
 :root[data-theme="dark"] .toast {
   background: #3a3842;
 }

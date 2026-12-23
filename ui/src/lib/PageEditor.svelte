@@ -14,6 +14,7 @@
   import RowProperties from "./database/RowProperties.svelte";
   import Outline from "./Outline.svelte";
   import Backlinks from "./page/Backlinks.svelte";
+  import SameDay from "./page/SameDay.svelte";
   import PageDescription from "./page/PageDescription.svelte";
   import { autosize, oneLine } from "./ui/autosize";
   import PageHeader from "./page/PageHeader.svelte";
@@ -28,6 +29,7 @@
     reveal = null,
     day = null,
     oncreated,
+    onentry,
     onselect,
     onopened,
     onerror,
@@ -48,6 +50,8 @@
      */
     day?: { date: string; draft: JournalDraft } | null;
     oncreated?: (page: PageInfo) => void;
+    /** The day got its entry from another device, before anything was written here. */
+    onentry?: (page: PageInfo) => void;
     onselect: (id: PageId) => void;
     onopened: () => void;
     onerror: (e: unknown) => void;
@@ -85,6 +89,14 @@
     made.catch(() => (made = null));
     return made;
   }
+
+  $effect(() => {
+    if (!unsaved || id !== null || made) return;
+    const there = pages.find(
+      (p) => p.kind === "journal" && !p.template && p.properties.some((x) => x.name === "Date" && x.value.type === "date" && x.value.value === unsaved.date),
+    );
+    if (there) onentry?.(there);
+  });
 
   let mount = $state<HTMLDivElement>(null!);
   let editor: Editor | null = null;
@@ -320,6 +332,9 @@
   ></textarea>
   {#if info && (info.description || describing)}
     <PageDescription {client} {info} readOnly={locked} focus={describing} ondone={() => (describing = false)} onenter={toBody} {ensure} {onerror} />
+  {/if}
+  {#if entry && id !== null}
+    <SameDay {client} page={info!} {pages} readOnly={locked} {onselect} {onerror} />
   {/if}
   {#if id !== null}
     <Backlinks {client} page={id} {pages} {onselect} />

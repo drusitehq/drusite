@@ -562,6 +562,35 @@
   font-size: var(--text-md);
 }
 
+/* On a journal entry whose day has another one (lib/page/SameDay.svelte). */
+.same-day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-block: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--tag-blue);
+  font-size: var(--text-md);
+}
+
+.same-day > svg {
+  flex: none;
+  color: var(--ink-blue);
+}
+
+.same-day-text {
+  flex: 1 1 200px;
+}
+
+.same-day-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
 /* ---- Properties ---- */
 
 .properties {

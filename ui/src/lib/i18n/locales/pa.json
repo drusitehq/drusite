@@ -2313,5 +2313,17 @@
  "Use it anyway": "ਫਿਰ ਵੀ ਵਰਤੋ",
  "Only on this device": "ਸਿਰਫ਼ ਇਸ ਡਿਵਾਈਸ ’ਤੇ",
  "Signing out removes your notes from this browser. What has synced stays on the server.": "ਸਾਈਨ ਆਊਟ ਕਰਨ ਨਾਲ ਤੁਹਾਡੇ ਨੋਟਸ ਇਸ ਬ੍ਰਾਊਜ਼ਰ ਤੋਂ ਹਟ ਜਾਂਦੇ ਹਨ। ਜੋ ਸਿੰਕ ਹੋ ਚੁੱਕਾ ਹੈ ਉਹ ਸਰਵਰ ’ਤੇ ਰਹਿੰਦਾ ਹੈ।",
- "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "ਤੁਹਾਡੇ ਡਿਵਾਈਸਾਂ ਦੀਆਂ ਐਪਾਂ ਵਿਚਲੇ ਨੋਟਸ ਉਦੋਂ ਤੱਕ ਉੱਥੇ ਰਹਿੰਦੇ ਹਨ ਜਦੋਂ ਤੱਕ ਤੁਸੀਂ ਐਪ ਨਾ ਹਟਾਓ। ਬ੍ਰਾਊਜ਼ਰ ਆਪਣੀ ਕਾਪੀ ਮਿਟਾ ਦਿੰਦੇ ਹਨ।"
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "ਤੁਹਾਡੇ ਡਿਵਾਈਸਾਂ ਦੀਆਂ ਐਪਾਂ ਵਿਚਲੇ ਨੋਟਸ ਉਦੋਂ ਤੱਕ ਉੱਥੇ ਰਹਿੰਦੇ ਹਨ ਜਦੋਂ ਤੱਕ ਤੁਸੀਂ ਐਪ ਨਾ ਹਟਾਓ। ਬ੍ਰਾਊਜ਼ਰ ਆਪਣੀ ਕਾਪੀ ਮਿਟਾ ਦਿੰਦੇ ਹਨ।",
+ "Bring them together": "ਇਕੱਠੀਆਂ ਕਰੋ",
+ "Open it": "ਇਸਨੂੰ ਖੋਲ੍ਹੋ",
+ "There are {n} other entries for this day.": {
+  "one": "ਇਸ ਦਿਨ ਦੀ ਇੱਕ ਹੋਰ ਐਂਟਰੀ ਹੈ।",
+  "other": "ਇਸ ਦਿਨ ਦੀਆਂ {n} ਹੋਰ ਐਂਟਰੀਆਂ ਹਨ।"
+ },
+ "{n} pages were deleted on another device while you were writing in them here, so they're back.": {
+  "one": "ਜਦੋਂ ਤੁਸੀਂ ਇੱਥੇ ਲਿਖ ਰਹੇ ਸੀ, {n} ਪੰਨਾ ਕਿਸੇ ਹੋਰ ਡਿਵਾਈਸ 'ਤੇ ਮਿਟਾ ਦਿੱਤਾ ਗਿਆ ਸੀ, ਇਸ ਲਈ ਉਹ ਵਾਪਸ ਆ ਗਿਆ ਹੈ।",
+  "other": "ਜਦੋਂ ਤੁਸੀਂ ਇੱਥੇ ਲਿਖ ਰਹੇ ਸੀ, {n} ਪੰਨੇ ਕਿਸੇ ਹੋਰ ਡਿਵਾਈਸ 'ਤੇ ਮਿਟਾ ਦਿੱਤੇ ਗਏ ਸਨ, ਇਸ ਲਈ ਉਹ ਵਾਪਸ ਆ ਗਏ ਹਨ।"
+ },
+ "“{name}” was deleted on another device while you were writing in it here, so it's back.": "ਜਦੋਂ ਤੁਸੀਂ ਇੱਥੇ “{name}” ਵਿੱਚ ਲਿਖ ਰਹੇ ਸੀ, ਇਸਨੂੰ ਕਿਸੇ ਹੋਰ ਡਿਵਾਈਸ 'ਤੇ ਮਿਟਾ ਦਿੱਤਾ ਗਿਆ ਸੀ, ਇਸ ਲਈ ਇਹ ਵਾਪਸ ਆ ਗਿਆ ਹੈ।",
+ "They're one entry now. The other one is in the trash.": "ਹੁਣ ਇਹ ਇੱਕੋ ਐਂਟਰੀ ਹੈ। ਦੂਜੀ ਰੱਦੀ ਵਿੱਚ ਹੈ।"
 }

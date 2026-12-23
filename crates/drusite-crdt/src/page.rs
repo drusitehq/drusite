@@ -20,6 +20,7 @@ use crate::guard::Guard;
 use crate::layout::Layout;
 use crate::{Error, MARKER, Result};
 
+mod apart;
 mod canvas;
 mod chats;
 pub use canvas::ShapePatch;
@@ -83,17 +84,71 @@ struct Inner {
     /// On a canvas: which block holds each shape's text, found once and kept up to date by
     /// the shape edits; anything else that may change it (an import) drops it.
     shape_blocks: std::cell::RefCell<Option<HashMap<drusite_model::ShapeId, BlockId>>>,
+    /// While a page is being made the same on every device ([`Page::create_same`]): what the
+    /// next block's ID is worked out from.
+    same: Option<Same>,
+}
+
+/// See [`Inner::same`].
+#[derive(Debug)]
+struct Same {
+    seed: [u8; 32],
+    ms: u64,
+    next: u64,
 }
 
 impl Page {
     /// Creates a new page with one empty paragraph. This is the only way a page comes into
     /// being; every other copy of it is loaded from this one's changes.
     pub fn create() -> Result<Self> {
+        Self::create_by(LoroDoc::new(), PageId::new(), BlockId::new())
+    }
+
+    /// Makes page `id` with copies of `blocks` (a template's, or none), so that two devices that
+    /// each make it without having heard of the other make the same page: what's written in the
+    /// one merges with what's written in the other, as in any page both had.
+    ///
+    /// Two devices do that by writing the very same changes, under writers (Loro peers) worked out
+    /// from what they write: the page's beginning from its ID alone, and the copies from the
+    /// blocks too. So devices whose templates differ still share the beginning, and both
+    /// templates' text is there. The same writer must never write anything else: a change to what
+    /// this writes, or in which order, needs a new [`SAME`].
+    pub fn create_same(id: PageId, blocks: &[Block]) -> Result<Self> {
+        let page = id.as_uuid().as_bytes();
+        // When a UUIDv7 says it was made: its first six bytes.
+        let mut ms = [0; 8];
+        ms[2..].copy_from_slice(&page[..6]);
+        let ms = u64::from_be_bytes(ms);
         let doc = LoroDoc::new();
+        doc.set_peer_id(same_peer(&drusite_model::derive(&[SAME, page])))?;
+        let genesis = BlockId::derived(ms, &[SAME, page, b"first"]);
+        let mut made = Self::create_by(doc, id, genesis)?;
+        if !blocks.is_empty() {
+            // The copies' own IDs are new ones, so a template's don't matter.
+            let mut content = Vec::new();
+            for b in blocks {
+                content.push(serde_json::to_vec(&(&b.kind, &b.spans, b.indent)));
+            }
+            let content: Vec<Vec<u8>> = content
+                .into_iter()
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|e| Error::Invalid(e.to_string()))?;
+            let mut parts: Vec<&[u8]> = vec![SAME, page, b"copy"];
+            parts.extend(content.iter().map(Vec::as_slice));
+            let seed = drusite_model::derive(&parts);
+            made.inner.doc.set_peer_id(same_peer(&seed))?;
+            made.inner.same = Some(Same { seed, ms, next: 0 });
+            made.fill_from(blocks, str::to_owned)?;
+            made.inner.same = None;
+        }
+        // From here on this device writes as itself.
+        made.inner.doc.set_peer_id(LoroDoc::new().peer_id())?;
+        Ok(made)
+    }
+
+    fn create_by(doc: LoroDoc, id: PageId, genesis: BlockId) -> Result<Self> {
         attrs::configure_styles(&doc);
         crate::history::configure(&doc);
-        let id = PageId::new();
-        let genesis = BlockId::new();
         let meta = doc.get_map("meta");
         meta.insert("schema", i64::from(SCHEMA_VERSION))?;
         meta.insert("page", id.to_string())?;
@@ -117,6 +172,7 @@ impl Page {
                 layout,
                 label: None,
                 shape_blocks: Default::default(),
+                same: None,
             },
         })
     }
@@ -163,6 +219,7 @@ impl Page {
                 layout,
                 label: None,
                 shape_blocks: Default::default(),
+                same: None,
             })
         })?;
         Ok(Self { guard, inner })
@@ -202,6 +259,7 @@ impl Page {
                 layout,
                 label: self.inner.label.clone(),
                 shape_blocks: Default::default(),
+                same: None,
             })
         })?;
         Ok(Self { guard, inner })
@@ -330,7 +388,22 @@ impl Page {
     /// `map_text` applied to every span's text. The page's empty first block becomes the first
     /// copy. Meant for a page nobody has edited yet.
     pub fn fill_from(&mut self, blocks: &[Block], map_text: impl Fn(&str) -> String) -> Result<()> {
-        let mut prev: Option<BlockId> = None;
+        self.copy_in(None, blocks, map_text).map(|_| ())
+    }
+
+    /// Adds copies of `blocks`, each with a new ID, at the end of the page; in the place of its
+    /// only block, if that's empty. Returns the copies.
+    pub fn append_from(&mut self, blocks: &[Block]) -> Result<Vec<BlockId>> {
+        self.copy_in(self.order().last().copied(), blocks, str::to_owned)
+    }
+
+    fn copy_in(
+        &mut self,
+        mut prev: Option<BlockId>,
+        blocks: &[Block],
+        map_text: impl Fn(&str) -> String,
+    ) -> Result<Vec<BlockId>> {
+        let mut copies = Vec::new();
         for (i, block) in blocks.iter().enumerate() {
             let id = match (i, self.order().as_slice()) {
                 (0, [only]) if self.text_len(*only)? == 0 => {
@@ -352,9 +425,10 @@ impl Page {
             if block.indent > 0 {
                 self.set_indent(id, block.indent)?;
             }
+            copies.push(id);
             prev = Some(id);
         }
-        Ok(())
+        Ok(copies)
     }
 
     /// Types `text` into block `id` at `pos`.
@@ -760,7 +834,25 @@ impl Page {
     }
 }
 
+/// Which way of making a page the same on every device this is; see [`Page::create_same`].
+const SAME: &[u8] = b"same page 1";
+
+/// The writer worked out from `seed`: never one of the two highest, which Loro keeps for itself.
+fn same_peer(seed: &[u8; 32]) -> u64 {
+    let mut b = [0; 8];
+    b.copy_from_slice(&seed[..8]);
+    u64::from_le_bytes(b) >> 1
+}
+
 impl Inner {
+    fn new_block_id(&mut self) -> BlockId {
+        let Some(s) = &mut self.same else {
+            return BlockId::new();
+        };
+        s.next += 1;
+        BlockId::derived(s.ms, &[&s.seed, &s.next.to_le_bytes()])
+    }
+
     /// Commits what's pending, labelled with the page's label, if any.
     fn commit(&self) {
         if let Some(label) = &self.label {
@@ -894,7 +986,7 @@ impl Inner {
             self.set_attr(owner, "hidden", false)?;
         }
         let indent = self.shown_indent(owner);
-        let id = BlockId::new();
+        let id = self.new_block_id();
         let body = self.body();
         body.insert(at, &MARKER.to_string())?;
         body.mark(at..at + 1, BLOCK_STYLE, id.to_string())?;

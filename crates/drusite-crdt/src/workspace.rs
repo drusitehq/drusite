@@ -24,7 +24,9 @@ use crate::{Error, MARKER, Result, attrs};
 mod database;
 mod entries;
 mod flags;
+mod names;
 mod templates;
+mod twins;
 pub use database::RowData;
 
 /// A page's place in the tree.
@@ -123,6 +125,8 @@ impl Entry {
             "page"
                 | "kind"
                 | "title"
+                | names::NAME
+                | twins::STANDS_FOR
                 | TRASHED
                 | SHARE
                 | "created"
@@ -173,6 +177,12 @@ pub struct Workspace {
     /// ones, or shared with some people), each tree a document of its own that only the people
     /// it's shared with receive. See [`Self::attach_tree`].
     trees: Vec<Tree>,
+    /// Second entries of pages listed twice in one tree, by its slot, and those that were put
+    /// aside (`twins`).
+    twins: Vec<(usize, TreeID, PageId)>,
+    stand_ins: Vec<(usize, TreeID, PageId)>,
+    /// Pages an app from before `names` renamed, to be given the name it wrote.
+    renamed: HashSet<PageId>,
 }
 
 /// A restricted tree: a document laid out as a workspace document, with only pages in it.
@@ -204,6 +214,9 @@ impl Workspace {
             nodes: HashMap::new(),
             slots: HashMap::new(),
             trees: Vec::new(),
+            twins: Vec::new(),
+            stand_ins: Vec::new(),
+            renamed: HashSet::new(),
         })
     }
 
@@ -226,6 +239,9 @@ impl Workspace {
             nodes: HashMap::new(),
             slots: HashMap::new(),
             trees: Vec::new(),
+            twins: Vec::new(),
+            stand_ins: Vec::new(),
+            renamed: HashSet::new(),
         })
     }
 
@@ -275,6 +291,9 @@ impl Workspace {
             nodes: HashMap::new(),
             slots: HashMap::new(),
             trees: Vec::new(),
+            twins: Vec::new(),
+            stand_ins: Vec::new(),
+            renamed: HashSet::new(),
         };
         ws.reindex();
         Ok(ws)
@@ -320,25 +339,36 @@ impl Workspace {
     }
 
     fn reindex(&mut self) {
-        let mut nodes = HashMap::new();
+        let mut nodes: HashMap<PageId, TreeID> = HashMap::new();
         let mut slots = HashMap::new();
+        self.twins.clear();
+        self.stand_ins.clear();
         for slot in 0..=self.trees.len() {
             let tree = self.tree_at(slot);
             for n in tree.nodes() {
                 if tree.is_node_deleted(&n).unwrap_or(true) {
                     continue;
                 }
-                let Some(id) = tree
-                    .get_meta(n)
-                    .ok()
-                    .and_then(|m| attrs::get_str(&m, "page"))
-                    .and_then(|s| s.parse::<PageId>().ok())
-                else {
+                let Ok(meta) = tree.get_meta(n) else {
+                    continue;
+                };
+                let id = |key| attrs::get_str(&meta, key).and_then(|s| s.parse::<PageId>().ok());
+                let Some(id) = id("page") else {
+                    if let Some(of) = id(twins::STANDS_FOR) {
+                        self.stand_ins.push((slot, n, of));
+                    }
                     continue;
                 };
                 // A page listed twice (moved between trees on two devices at once) shows once,
-                // in the workspace's own tree first.
-                if slots.contains_key(&id) {
+                // in the workspace's own tree first. Twice in one tree is the same page made on
+                // two devices at once: see `twins`.
+                if let Some(at) = slots.get(&id) {
+                    if *at == slot
+                        && let Some(first) = nodes.get_mut(&id)
+                    {
+                        self.twins.push((slot, (*first).max(n), id));
+                        *first = (*first).min(n);
+                    }
                     continue;
                 }
                 nodes.insert(id, n);
@@ -384,6 +414,20 @@ impl Workspace {
         } else {
             Page::create()?
         };
+        self.place_page(&page, parent, title, kind, properties)?;
+        Ok(page)
+    }
+
+    /// Lists a page made by [`Page::create_same`] as the last child of `parent`, as
+    /// [`Self::create_page_of`] does one it makes.
+    pub fn place_page(
+        &mut self,
+        page: &Page,
+        parent: Option<PageId>,
+        title: &str,
+        kind: PageKind,
+        properties: &[Property],
+    ) -> Result<()> {
         let id = page.id();
         let slot = self.slot_under(parent)?;
         let node = self.guard.run(|| {
@@ -406,7 +450,7 @@ impl Workspace {
         })?;
         self.nodes.insert(id, node);
         self.slots.insert(id, slot);
-        Ok(page)
+        Ok(())
     }
 
     /// Moves a page to position `index` among `parent`'s children (or the top-level pages).
@@ -549,13 +593,33 @@ impl Workspace {
                 };
                 out.push(TrashedPage {
                     id,
-                    title: self.title_text(id)?.to_string(),
+                    title: self.title_in(id)?,
                     parent,
                     trashed_at: at,
                     subpages: self.descendants(slot, node).len(),
                 });
             }
             out.sort_by(|a, b| b.trashed_at.cmp(&a.trashed_at).then(a.id.cmp(&b.id)));
+            Ok(out)
+        })
+    }
+
+    /// Every page in the trash, itself or under a page that is, with when that was (the latest,
+    /// under several), in Unix milliseconds.
+    pub fn deleted_pages(&self) -> Result<HashMap<PageId, i64>> {
+        self.guard.run(|| {
+            let mut out: HashMap<PageId, i64> = HashMap::new();
+            for (&id, &node) in &self.nodes {
+                let slot = self.slot(id)?;
+                let at = attrs::get_int(&self.tree_at(slot).get_meta(node)?, TRASHED);
+                if at == 0 {
+                    continue;
+                }
+                for page in std::iter::once(id).chain(self.descendants(slot, node)) {
+                    let latest = out.entry(page).or_insert(at);
+                    *latest = (*latest).max(at);
+                }
+            }
             Ok(out)
         })
     }
@@ -599,23 +663,18 @@ impl Workspace {
     }
 
     pub fn title(&self, id: PageId) -> Result<String> {
-        self.guard.run(|| Ok(self.title_text(id)?.to_string()))
+        self.guard.run(|| self.title_in(id))
     }
 
     /// Sets a page's title, changing only the part that differs so a concurrent edit to the
-    /// rest of it survives.
+    /// rest of it survives. Of two to the same part, one does (see `names`).
     pub fn set_title(&mut self, id: PageId, title: &str) -> Result<()> {
         self.guard.run(|| {
+            let was = self.title_in(id)?;
             let text = self.title_text(id)?;
             let old: Vec<char> = text.to_string().chars().collect();
             let new: Vec<char> = clean_title(title).chars().collect();
-            let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
-            let suffix = old[prefix..]
-                .iter()
-                .rev()
-                .zip(new[prefix..].iter().rev())
-                .take_while(|(a, b)| a == b)
-                .count();
+            let (prefix, suffix) = around(&old, &new);
             let removed = old.len() - prefix - suffix;
             if removed > 0 {
                 text.delete(prefix, removed)?;
@@ -624,6 +683,7 @@ impl Workspace {
             if !inserted.is_empty() {
                 text.insert(prefix, &inserted)?;
             }
+            self.write_name(id, was, &clean_title(title))?;
             self.commit_all();
             Ok(())
         })
@@ -956,7 +1016,10 @@ impl Workspace {
                 tree.get_meta(n)
                     .is_ok_and(|m| attrs::get_int(&m, TRASHED) == 0)
             })
-            .filter_map(|n| self.page_of(slot, n))
+            .filter_map(|n| Some((n, self.page_of(slot, n)?)))
+            // Only by the entry that's the page's, when it has several (`twins`).
+            .filter(|(n, id)| self.nodes.get(id) == Some(n))
+            .map(|(_, id)| id)
             .collect()
     }
 
@@ -1010,7 +1073,7 @@ impl Workspace {
                 out.push(PageNode {
                     id,
                     parent,
-                    title: self.title_text(id)?.to_string(),
+                    title: self.title_in(id)?,
                     children,
                     kind: attrs::get_str(&meta, "kind")
                         .map_or(PageKind::Page, |k| PageKind::from_name(&k)),
@@ -1069,6 +1132,7 @@ impl Workspace {
     }
 
     pub fn import(&mut self, bytes: &[u8]) -> Result<()> {
+        let before = self.doc.oplog_vv();
         let result = self.guard.run(|| {
             crate::guard::import_checked(&self.doc, bytes)?;
             Ok(())
@@ -1078,7 +1142,7 @@ impl Workspace {
         }
         result?;
         self.reindex();
-        Ok(())
+        self.note_renames(0, &before)
     }
 
     pub fn export_snapshot(&self) -> Result<Vec<u8>> {
@@ -1181,6 +1245,9 @@ impl Workspace {
             nodes: HashMap::new(),
             slots: HashMap::new(),
             trees: Vec::new(),
+            twins: Vec::new(),
+            stand_ins: Vec::new(),
+            renamed: HashSet::new(),
         };
         ws.reindex();
         Ok(ws)
@@ -1290,6 +1357,9 @@ impl Workspace {
             nodes: HashMap::new(),
             slots: HashMap::new(),
             trees: Vec::new(),
+            twins: Vec::new(),
+            stand_ins: Vec::new(),
+            renamed: HashSet::new(),
         };
         ws.reindex();
         ws.entry(id)
@@ -1372,10 +1442,11 @@ impl Workspace {
 
     pub fn tree_import(&mut self, tree: WorkspaceId, bytes: &[u8]) -> Result<()> {
         let slot = self.tree_slot(tree)?;
+        let before = self.doc_at(slot).oplog_vv();
         self.guard
             .run(|| crate::guard::import_checked(self.doc_at(slot), bytes))?;
         self.reindex();
-        Ok(())
+        self.note_renames(slot, &before)
     }
 
     pub fn tree_export_snapshot(&self, tree: WorkspaceId) -> Result<Vec<u8>> {
@@ -1669,6 +1740,18 @@ fn read_props(meta: &LoroMap) -> Vec<Property> {
 }
 
 /// Titles are one line, without the block marker.
+/// How many letters two names start with alike, and how many more they end with alike.
+fn around(old: &[char], new: &[char]) -> (usize, usize) {
+    let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let suffix = old[prefix..]
+        .iter()
+        .rev()
+        .zip(new[prefix..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    (prefix, suffix)
+}
+
 fn clean_title(title: &str) -> String {
     title
         .chars()

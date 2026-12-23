@@ -92,6 +92,11 @@ impl Day {
         self.0.day()
     }
 
+    /// When the day starts in UTC, in Unix milliseconds; 0 for a day before 1970.
+    pub fn start_ms(self) -> u64 {
+        u64::try_from(self.0.midnight().assume_utc().unix_timestamp()).unwrap_or(0) * 1000
+    }
+
     /// The weekday's English name.
     pub fn weekday(self) -> &'static str {
         use time::Weekday as W;

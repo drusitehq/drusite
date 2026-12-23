@@ -2313,5 +2313,17 @@
  "Use it anyway": "എന്തായാലും ഉപയോഗിക്കുക",
  "Only on this device": "ഈ ഉപകരണത്തിൽ മാത്രം",
  "Signing out removes your notes from this browser. What has synced stays on the server.": "സൈൻ ഔട്ട് ചെയ്യുമ്പോൾ നിങ്ങളുടെ കുറിപ്പുകൾ ഈ ബ്രൗസറിൽ നിന്ന് നീക്കം ചെയ്യും. സിങ്ക് ചെയ്തവ സെർവറിൽ ഉണ്ടാകും.",
- "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "നിങ്ങളുടെ ഉപകരണങ്ങളിലെ ആപ്പുകളിലുള്ള കുറിപ്പുകൾ ആപ്പ് നീക്കം ചെയ്യുന്നതുവരെ അവിടെ ഉണ്ടാകും. ബ്രൗസറുകൾ അവയുടെ പകർപ്പ് ഇല്ലാതാക്കും."
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "നിങ്ങളുടെ ഉപകരണങ്ങളിലെ ആപ്പുകളിലുള്ള കുറിപ്പുകൾ ആപ്പ് നീക്കം ചെയ്യുന്നതുവരെ അവിടെ ഉണ്ടാകും. ബ്രൗസറുകൾ അവയുടെ പകർപ്പ് ഇല്ലാതാക്കും.",
+ "Bring them together": "ഒന്നാക്കുക",
+ "Open it": "അത് തുറക്കുക",
+ "There are {n} other entries for this day.": {
+  "one": "ഈ ദിവസത്തിന് മറ്റൊരു എൻട്രി കൂടിയുണ്ട്.",
+  "other": "ഈ ദിവസത്തിന് മറ്റ് {n} എൻട്രികൾ കൂടിയുണ്ട്."
+ },
+ "{n} pages were deleted on another device while you were writing in them here, so they're back.": {
+  "one": "നിങ്ങൾ ഇവിടെ എഴുതുമ്പോൾ {n} പേജ് മറ്റൊരു ഉപകരണത്തിൽ ഇല്ലാതാക്കി, അതിനാൽ അത് തിരികെ വന്നു.",
+  "other": "നിങ്ങൾ ഇവിടെ എഴുതുമ്പോൾ {n} പേജുകൾ മറ്റൊരു ഉപകരണത്തിൽ ഇല്ലാതാക്കി, അതിനാൽ അവ തിരികെ വന്നു."
+ },
+ "“{name}” was deleted on another device while you were writing in it here, so it's back.": "നിങ്ങൾ ഇവിടെ “{name}” എന്നതിൽ എഴുതുമ്പോൾ അത് മറ്റൊരു ഉപകരണത്തിൽ ഇല്ലാതാക്കി, അതിനാൽ അത് തിരികെ വന്നു.",
+ "They're one entry now. The other one is in the trash.": "ഇപ്പോൾ അത് ഒരൊറ്റ എൻട്രിയാണ്. മറ്റേത് ട്രാഷിലുണ്ട്."
 }

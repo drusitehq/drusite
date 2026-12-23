@@ -2237,5 +2237,15 @@
  "Use it anyway": "それでも使用",
  "Only on this device": "このデバイスのみ",
  "Signing out removes your notes from this browser. What has synced stays on the server.": "サインアウトすると、このブラウザーからノートが削除されます。同期済みのものはサーバーに残ります。",
- "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "デバイスのアプリ内のノートは、アプリを削除するまで残ります。ブラウザーは自分のコピーを削除します。"
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "デバイスのアプリ内のノートは、アプリを削除するまで残ります。ブラウザーは自分のコピーを削除します。",
+ "Bring them together": "1つにまとめる",
+ "Open it": "開く",
+ "There are {n} other entries for this day.": {
+  "other": "この日のエントリがほかに{n}件あります。"
+ },
+ "{n} pages were deleted on another device while you were writing in them here, so they're back.": {
+  "other": "{n}ページは、ここで書いている間に別のデバイスで削除されたため、元に戻しました。"
+ },
+ "“{name}” was deleted on another device while you were writing in it here, so it's back.": "「{name}」は、ここで書いている間に別のデバイスで削除されたため、元に戻しました。",
+ "They're one entry now. The other one is in the trash.": "1つのエントリになりました。もう一方はゴミ箱にあります。"
 }

@@ -1490,6 +1490,22 @@ export class MemoryCore {
       }
       case "openJournalDay":
         return { type: "journalDay", ...this.journalDay(command.date) };
+      case "joinJournalEntries": {
+        const [into, from] = [this.page(command.into), this.page(command.from)];
+        const day = (p: MemPage) => this.info().find((x) => x.id === p.id)?.properties.find((x) => x.name === DATE)?.value;
+        const [a, b] = [day(into), day(from)];
+        if (into === from || a?.type !== "date" || b?.type !== "date" || a.value !== b.value) fail("invalid", "those aren't two entries for one day");
+        into.blocks.push(...from.blocks.map((x) => ({ ...x, id: newId() })));
+        for (const child of [...from.children]) {
+          this.page(child).parent = into.id;
+          into.children.push(child);
+        }
+        from.children = [];
+        from.trashedAt ??= Date.now();
+        if (this.open.has(into.id)) this.emit({ type: "pageReloaded", view: { id: into.id, title: into.title, blocks: this.blocks(into.id), shapes: this.shapes(into.id) }, reason: "restored" });
+        this.workspaceChanged();
+        return { type: "done" };
+      }
       case "peekJournalDay":
         return { type: "journalPeek", ...this.peekJournalDay(command.date) };
       case "queryPages":

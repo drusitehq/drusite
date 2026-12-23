@@ -2237,5 +2237,15 @@
  "Use it anyway": "그래도 사용",
  "Only on this device": "이 기기에만 있음",
  "Signing out removes your notes from this browser. What has synced stays on the server.": "로그아웃하면 이 브라우저에서 노트가 제거됩니다. 동기화된 내용은 서버에 남아 있습니다.",
- "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "기기의 앱에 있는 노트는 앱을 제거할 때까지 그대로 남습니다. 브라우저는 사본을 삭제합니다."
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "기기의 앱에 있는 노트는 앱을 제거할 때까지 그대로 남습니다. 브라우저는 사본을 삭제합니다.",
+ "Bring them together": "하나로 합치기",
+ "Open it": "열기",
+ "There are {n} other entries for this day.": {
+  "other": "이 날짜의 항목이 {n}개 더 있습니다."
+ },
+ "{n} pages were deleted on another device while you were writing in them here, so they're back.": {
+  "other": "여기서 작성하는 동안 다른 기기에서 페이지 {n}개가 삭제되어 다시 복원했습니다."
+ },
+ "“{name}” was deleted on another device while you were writing in it here, so it's back.": "여기서 작성하는 동안 다른 기기에서 “{name}”이(가) 삭제되어 다시 복원했습니다.",
+ "They're one entry now. The other one is in the trash.": "이제 하나의 항목입니다. 다른 하나는 휴지통에 있습니다."
 }

@@ -2237,5 +2237,15 @@
  "Use it anyway": "仍然使用",
  "Only on this device": "仅在此设备上",
  "Signing out removes your notes from this browser. What has synced stays on the server.": "退出登录会从此浏览器中删除你的笔记。已同步的内容仍保留在服务器上。",
- "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "你设备上应用里的笔记会保留，直到你卸载应用。浏览器会删除其副本。"
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "你设备上应用里的笔记会保留，直到你卸载应用。浏览器会删除其副本。",
+ "Bring them together": "合并",
+ "Open it": "打开",
+ "There are {n} other entries for this day.": {
+  "other": "这一天还有另外 {n} 篇日记。"
+ },
+ "{n} pages were deleted on another device while you were writing in them here, so they're back.": {
+  "other": "你在这里编写时，有 {n} 个页面在另一台设备上被删除了，因此已将其恢复。"
+ },
+ "“{name}” was deleted on another device while you were writing in it here, so it's back.": "你在这里编写“{name}”时，它在另一台设备上被删除了，因此已将其恢复。",
+ "They're one entry now. The other one is in the trash.": "现在已合并为一篇。另一篇在回收站中。"
 }

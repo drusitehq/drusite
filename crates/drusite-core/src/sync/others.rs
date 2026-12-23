@@ -313,6 +313,9 @@ impl Core {
             state.server_vv.merge(version);
         }
         self.store.set_sync_state(&key, &state)?;
+        if s.created {
+            self.store.sent(&key, crate::trash::now_ms())?;
+        }
         if s.created && kind == WireKind::Workspace {
             self.now_the_accounts(ws)?;
         }
@@ -389,6 +392,7 @@ impl Core {
             let mut state = self.store.sync_state(&key)?;
             state.server_vv.merge(&version);
             self.store.set_sync_state(&key, &state)?;
+            self.store.sent(&key, crate::trash::now_ms())?;
             self.store.all_sent(&key)?;
         }
         let mut out = vec![unsubscribe(doc)];

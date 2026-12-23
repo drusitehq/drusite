@@ -891,6 +891,12 @@ force?: boolean } |
  */
 { type: "peekJournalDay"; date: string } | 
 /**
+ *  Makes one of two journal entries for the same day: `from`'s blocks go to the end of `into`,
+ *  with its subpages and the values `into` doesn't have, and `from` goes to the trash. Answered
+ *  with [`Response::Done`].
+ */
+{ type: "joinJournalEntries"; into: PageId; from: PageId } | 
+/**
  *  The first blocks of a page, for a preview of it (hovering a link to it). Answered with
  *  [`Response::PagePeek`].
  */
@@ -1307,6 +1313,8 @@ export type Event =
 { type: "pagesChanged"; pages: PageInfo[] } | 
 /**  What's in the trash changed. */
 { type: "trashChanged"; pages: TrashItem[] } | 
+/**  These pages were deleted on another device while they were written in here, so they're back. */
+{ type: "pagesKept"; pages: KeptPage[] } | 
 /**  An agent on this computer changed something, or the agents' list changed. */
 { type: "agentsChanged" } | 
 /**  The AI providers or the features' choices changed. */
@@ -1503,6 +1511,12 @@ export type JournalDraft = {
 	 *  order, under new IDs.
 	 */
 	blocks: Block[],
+};
+
+/**  A page in [`Event::PagesKept`]. */
+export type KeptPage = {
+	id: PageId,
+	title: string,
 };
 
 /**  Someone whose account keys this device knows (docs/phase11.md §3.6), for safety codes. */

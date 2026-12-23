@@ -2313,5 +2313,17 @@
  "Use it anyway": "ಆದರೂ ಬಳಸಿ",
  "Only on this device": "ಈ ಸಾಧನದಲ್ಲಿ ಮಾತ್ರ",
  "Signing out removes your notes from this browser. What has synced stays on the server.": "ಸೈನ್ ಔಟ್ ಮಾಡಿದರೆ ಈ ಬ್ರೌಸರ್‌ನಿಂದ ನಿಮ್ಮ ಟಿಪ್ಪಣಿಗಳು ತೆಗೆದುಹಾಕಲ್ಪಡುತ್ತವೆ. ಸಿಂಕ್ ಆಗಿರುವುದು ಸರ್ವರ್‌ನಲ್ಲಿ ಉಳಿಯುತ್ತದೆ.",
- "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "ನಿಮ್ಮ ಸಾಧನಗಳ ಆ್ಯಪ್‌ಗಳಲ್ಲಿರುವ ಟಿಪ್ಪಣಿಗಳು ನೀವು ಆ್ಯಪ್ ತೆಗೆದುಹಾಕುವವರೆಗೆ ಅಲ್ಲೇ ಇರುತ್ತವೆ. ಬ್ರೌಸರ್‌ಗಳು ತಮ್ಮ ಪ್ರತಿಯನ್ನು ಅಳಿಸುತ್ತವೆ."
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "ನಿಮ್ಮ ಸಾಧನಗಳ ಆ್ಯಪ್‌ಗಳಲ್ಲಿರುವ ಟಿಪ್ಪಣಿಗಳು ನೀವು ಆ್ಯಪ್ ತೆಗೆದುಹಾಕುವವರೆಗೆ ಅಲ್ಲೇ ಇರುತ್ತವೆ. ಬ್ರೌಸರ್‌ಗಳು ತಮ್ಮ ಪ್ರತಿಯನ್ನು ಅಳಿಸುತ್ತವೆ.",
+ "Bring them together": "ಒಂದಾಗಿಸಿ",
+ "Open it": "ಅದನ್ನು ತೆರೆಯಿರಿ",
+ "There are {n} other entries for this day.": {
+  "one": "ಈ ದಿನಕ್ಕೆ ಇನ್ನೊಂದು ನಮೂದು ಇದೆ.",
+  "other": "ಈ ದಿನಕ್ಕೆ ಇನ್ನೂ {n} ನಮೂದುಗಳಿವೆ."
+ },
+ "{n} pages were deleted on another device while you were writing in them here, so they're back.": {
+  "one": "ನೀವು ಇಲ್ಲಿ ಬರೆಯುತ್ತಿದ್ದಾಗ {n} ಪುಟವನ್ನು ಇನ್ನೊಂದು ಸಾಧನದಲ್ಲಿ ಅಳಿಸಲಾಯಿತು, ಆದ್ದರಿಂದ ಅದು ಮರಳಿ ಬಂದಿದೆ.",
+  "other": "ನೀವು ಇಲ್ಲಿ ಬರೆಯುತ್ತಿದ್ದಾಗ {n} ಪುಟಗಳನ್ನು ಇನ್ನೊಂದು ಸಾಧನದಲ್ಲಿ ಅಳಿಸಲಾಯಿತು, ಆದ್ದರಿಂದ ಅವು ಮರಳಿ ಬಂದಿವೆ."
+ },
+ "“{name}” was deleted on another device while you were writing in it here, so it's back.": "ನೀವು ಇಲ್ಲಿ “{name}” ನಲ್ಲಿ ಬರೆಯುತ್ತಿದ್ದಾಗ ಅದನ್ನು ಇನ್ನೊಂದು ಸಾಧನದಲ್ಲಿ ಅಳಿಸಲಾಯಿತು, ಆದ್ದರಿಂದ ಅದು ಮರಳಿ ಬಂದಿದೆ.",
+ "They're one entry now. The other one is in the trash.": "ಈಗ ಅವು ಒಂದೇ ನಮೂದು. ಇನ್ನೊಂದು ಅನುಪಯುಕ್ತದಲ್ಲಿದೆ."
 }

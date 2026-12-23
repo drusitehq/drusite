@@ -202,7 +202,36 @@ impl Workspace {
         title: &str,
         inline: bool,
     ) -> Result<(Page, Schema)> {
-        let page = self.create_page_of(parent, title, PageKind::Database, &[])?;
+        self.make_database(
+            Page::create()?,
+            parent,
+            title,
+            inline,
+            drusite_model::database::short_id(),
+        )
+    }
+
+    /// [`Self::create_database`], from a page made the same on every device
+    /// ([`Page::create_same`]): its first view is the same one too.
+    pub fn create_database_of(
+        &mut self,
+        page: Page,
+        parent: Option<PageId>,
+        title: &str,
+        inline: bool,
+    ) -> Result<(Page, Schema)> {
+        self.make_database(page, parent, title, inline, "table".into())
+    }
+
+    fn make_database(
+        &mut self,
+        page: Page,
+        parent: Option<PageId>,
+        title: &str,
+        inline: bool,
+        first_view: ViewId,
+    ) -> Result<(Page, Schema)> {
+        self.place_page(&page, parent, title, PageKind::Database, &[])?;
         let db = page.id();
         self.put_property(
             db,
@@ -218,11 +247,7 @@ impl Workspace {
         if inline {
             self.with_meta(db, |m| Ok(m.insert(INLINE, true)?))?;
         }
-        let mut view = View::new(
-            drusite_model::database::short_id(),
-            "Table",
-            drusite_model::database::Layout::Table,
-        );
+        let mut view = View::new(first_view, "Table", drusite_model::database::Layout::Table);
         view.properties = vec![drusite_model::database::ViewProperty {
             id: TITLE.into(),
             width: None,
@@ -389,7 +414,7 @@ impl Workspace {
             });
             Ok(Schema {
                 database: db,
-                title: self.title_text(db)?.to_string(),
+                title: self.title_in(db)?,
                 properties,
                 views,
                 inline,

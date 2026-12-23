@@ -160,7 +160,24 @@ impl Core {
         inline: bool,
         template: Template,
     ) -> Result<(PageInfo, Schema), ApiError> {
-        let (page, mut schema) = self.workspace.create_database(parent, title, inline)?;
+        self.create_database_of(None, parent, title, inline, template)
+    }
+
+    /// [`Self::create_database`], from a page made for it (`Page::create_same`).
+    pub(crate) fn create_database_of(
+        &mut self,
+        made: Option<drusite_crdt::Page>,
+        parent: Option<PageId>,
+        title: &str,
+        inline: bool,
+        template: Template,
+    ) -> Result<(PageInfo, Schema), ApiError> {
+        let (page, mut schema) = match made {
+            Some(page) => self
+                .workspace
+                .create_database_of(page, parent, title, inline)?,
+            None => self.workspace.create_database(parent, title, inline)?,
+        };
         let db = page.id();
         self.store.create_page(&page)?;
         match template {
@@ -266,7 +283,8 @@ impl Core {
             descending: true,
         }];
         self.workspace.put_view(db, &table)?;
-        let mut calendar = View::new(short_id(), "Calendar", Layout::Calendar);
+        // An ID of its own, for the one journal two devices make at once.
+        let mut calendar = View::new("calendar".into(), "Calendar", Layout::Calendar);
         calendar.date_property = Some(DATE_COLUMN.into());
         calendar.properties = shown(&[TITLE]);
         self.workspace.put_view(db, &calendar)?;
@@ -819,9 +837,23 @@ impl Core {
         &mut self,
         db: PageId,
         title: &str,
-        mut values: Vec<(String, Value)>,
+        values: Vec<(String, Value)>,
         after: Option<PageId>,
     ) -> Result<drusite_crdt::Page, ApiError> {
+        let page = drusite_crdt::Page::create()?;
+        self.new_row_of(&page, db, title, values, after)?;
+        Ok(page)
+    }
+
+    /// [`Self::new_row`], for a page made already.
+    pub(crate) fn new_row_of(
+        &mut self,
+        page: &drusite_crdt::Page,
+        db: PageId,
+        title: &str,
+        mut values: Vec<(String, Value)>,
+        after: Option<PageId>,
+    ) -> Result<(), ApiError> {
         let schema = self.workspace.schema(db)?;
         for (prop, value) in &values {
             let def = schema
@@ -838,15 +870,11 @@ impl Core {
         } else {
             PageKind::Page
         };
-        let page = self.workspace.create_page_of(Some(db), title, kind, &[])?;
+        self.workspace
+            .place_page(page, Some(db), title, kind, &[])?;
         let row = page.id();
-        match self.fill_row(db, row, &schema, values, after) {
-            Ok(()) => Ok(page),
-            Err(e) => {
-                self.take_back_row(db, row);
-                Err(e)
-            }
-        }
+        self.fill_row(db, row, &schema, values, after)
+            .inspect_err(|_| self.take_back_row(db, row))
     }
 
     /// Takes a row being made back out of the workspace, its subpages with it, after something

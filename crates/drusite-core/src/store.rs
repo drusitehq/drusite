@@ -29,7 +29,7 @@ use crate::{Error, Result};
 pub const STORE_FILE: &str = "workspace.drusite";
 
 /// The layout of the database itself (not of the documents in it).
-const STORE_SCHEMA: i32 = 17;
+const STORE_SCHEMA: i32 = 18;
 
 /// A vector as kept: page, block, the hash of its text, its scale and its int8 parts.
 pub type VectorRow = (String, String, Vec<u8>, f32, Vec<u8>);
@@ -582,6 +582,16 @@ impl Store {
             )?;
             tx.commit()?;
         }
+        if version < 18 {
+            // When the server last got something written here, to tell whether whoever deleted a
+            // page elsewhere could have known of it (`Core::keep_written`).
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "ALTER TABLE sync_state ADD COLUMN sent_at INTEGER NOT NULL DEFAULT 0;
+                 PRAGMA user_version = 18;",
+            )?;
+            tx.commit()?;
+        }
         Ok(())
     }
 
@@ -705,6 +715,12 @@ impl Store {
             }
         }
         Ok(out)
+    }
+
+    /// Whether this device has written `doc` as `peer`.
+    pub fn is_own_peer(&self, doc: &str, peer: u64) -> bool {
+        self.peers(doc)
+            .is_ok_and(|p| p.get(&peer).is_some_and(|author| author == "own"))
     }
 
     /// Records who writers of `doc` are. An `own` peer stays own: the server can't rename it.
@@ -1332,6 +1348,29 @@ impl Store {
             })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(rows)
+    }
+
+    /// The server got something written here in `doc`, at `now` (Unix milliseconds).
+    pub fn sent(&mut self, doc: &str, now: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE sync_state SET sent_at = ?2 WHERE doc = ?1",
+            params![doc, now],
+        )?;
+        Ok(())
+    }
+
+    /// Whether `doc` holds writing from here that the server got only after `at` (Unix
+    /// milliseconds), or hasn't yet.
+    pub fn written_after(&self, doc: &str, at: i64) -> Result<bool> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT s.doc IS NULL OR s.on_server = 0 OR s.unsent = 1 OR s.sent_at > ?2
+                 FROM docs d LEFT JOIN sync_state s ON s.doc = d.id WHERE d.id = ?1",
+            )?
+            .query_row(params![doc, at], |r| r.get(0))
+            .optional()?
+            .unwrap_or(false))
     }
 
     /// The server has everything this device has of `doc`.
@@ -2190,6 +2229,7 @@ mod tests {
                      DROP TABLE bridge_folders;
                      DROP TABLE account_workspaces;
                      ALTER TABLE sync_state DROP COLUMN unsent;
+                     ALTER TABLE sync_state DROP COLUMN sent_at;
                      INSERT INTO ai_providers (id, kind, name, base_url, api_key, created_at)
                          VALUES ('p1', 'openai-compatible', 'Gateway', 'https://x/v1', NULL, 1),
                                 ('p2', 'openai', 'OpenAI', NULL, 'sk-x', 2);
