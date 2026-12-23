@@ -39,7 +39,9 @@ mod write;
 
 use drusite_model::{BlockId, BlockKind, PageId, Span};
 
-pub use front::{Frontmatter, split_frontmatter};
+pub use front::{
+    Frontmatter, SchemaFile, SchemaProperty, SchemaView, read_schema, split_frontmatter,
+};
 pub use ids::{decode_block_id, encode_block_id};
 pub use read::{normalise_spans, read};
 pub use write::write;

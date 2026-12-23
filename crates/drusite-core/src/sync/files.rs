@@ -21,18 +21,26 @@ const TRANSFER_WITHIN: Duration = Duration::from_secs(15 * 60);
 /// How a transfer ended.
 #[derive(Debug)]
 pub(crate) enum Done {
-    Uploaded(String),
+    /// To this workspace.
+    Uploaded(String, String),
+    /// A file of a workspace that isn't open, refused or failed: not tried again on this
+    /// connection.
+    NotTaken(String, String, String),
     Downloaded(String, Vec<u8>),
     /// The server doesn't have it (or won't say).
     Missing(String),
-    /// Try again later.
+    /// Tried again at the next ping.
     Failed(String, String),
 }
 
 impl Done {
     fn blob(&self) -> &str {
         match self {
-            Self::Uploaded(b) | Self::Downloaded(b, _) | Self::Missing(b) | Self::Failed(b, _) => b,
+            Self::Uploaded(_, b)
+            | Self::NotTaken(_, b, _)
+            | Self::Downloaded(b, _)
+            | Self::Missing(b)
+            | Self::Failed(b, _) => b,
         }
     }
 }
@@ -41,6 +49,10 @@ impl Done {
 #[derive(Debug, Default)]
 pub(crate) struct Files {
     moving: HashSet<String>,
+    /// Files of workspaces that aren't open the server didn't take: `(workspace, file)`.
+    not_taken: HashSet<(String, String)>,
+    /// Files that failed, until [`Files::retry`].
+    failed: HashSet<String>,
 }
 
 fn now() -> i64 {
@@ -58,6 +70,11 @@ fn agent() -> ureq::Agent {
 }
 
 impl Files {
+    /// Lets files that failed be tried again.
+    pub(crate) fn retry(&mut self) {
+        self.failed.clear();
+    }
+
     /// Starts what needs moving, up to [`AT_ONCE`] at a time. Each one's end is sent to `done`.
     pub(crate) fn start(
         &mut self,
@@ -69,9 +86,15 @@ impl Files {
     ) {
         let (ws, up, down) = {
             let Ok(mut core) = core.lock() else { return };
+            // Until the server has the workspace, it has nowhere to put its files.
+            let up = if core.current_on_server() {
+                core.attachments_to_upload().unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             (
                 *core.workspace.id().as_uuid(),
-                core.attachments_to_upload().unwrap_or_default(),
+                up,
                 core.attachments_wanted(),
             )
         };
@@ -83,7 +106,7 @@ impl Files {
             if self.moving.len() >= AT_ONCE {
                 break;
             }
-            if self.moving.contains(&blob) {
+            if self.moving.contains(&blob) || self.failed.contains(&blob) {
                 continue;
             }
             // In an encrypted workspace the server knows a file by its sealed ID.
@@ -118,8 +141,63 @@ impl Files {
             let authorization = format!("DPoP {access}");
             let done = done.clone();
             tokio::task::spawn_blocking(move || {
-                let result = transfer(&url, &authorization, &dpop, blob, bytes);
+                let result = transfer(&url, &authorization, &dpop, &ws.to_string(), blob, bytes);
                 let _ = done.send(result);
+            });
+        }
+        self.start_elsewhere(core, server, access, key, done);
+    }
+
+    /// Files of workspaces that aren't open, once the open one's are on their way.
+    fn start_elsewhere(
+        &mut self,
+        core: &Arc<Mutex<Core>>,
+        server: &Url,
+        access: &str,
+        key: &(impl DeviceKey + ?Sized),
+        done: &UnboundedSender<Done>,
+    ) {
+        if self.moving.len() >= AT_ONCE {
+            return;
+        }
+        let files = core
+            .lock()
+            .ok()
+            .and_then(|c| c.attachments_elsewhere().ok())
+            .unwrap_or_default();
+        for (ws, blob) in files {
+            if self.moving.len() >= AT_ONCE {
+                break;
+            }
+            let place = (ws, blob);
+            if self.moving.contains(&place.1) || self.not_taken.contains(&place) {
+                continue;
+            }
+            let (ws, blob) = place.clone();
+            let ready = core
+                .lock()
+                .ok()
+                .and_then(|mut c| c.attachment_for_elsewhere(&ws, &blob).ok().flatten());
+            let Some((address, bytes)) = ready else {
+                self.not_taken.insert(place);
+                continue;
+            };
+            let Ok(url) = server.join(&format!("api/v1/workspaces/{ws}/attachments/{address}"))
+            else {
+                continue;
+            };
+            let Ok(dpop) = proof(key, "PUT", &url, Some(access), now()) else {
+                continue;
+            };
+            self.moving.insert(blob.clone());
+            let authorization = format!("DPoP {access}");
+            let done = done.clone();
+            tokio::task::spawn_blocking(move || {
+                let result = transfer(&url, &authorization, &dpop, &ws, blob, Some(bytes));
+                let _ = done.send(match result {
+                    Done::Failed(blob, why) => Done::NotTaken(ws, blob, why),
+                    other => other,
+                });
             });
         }
     }
@@ -129,8 +207,12 @@ impl Files {
         self.moving.remove(done.blob());
         let Ok(mut core) = core.lock() else { return };
         match done {
-            Done::Uploaded(blob) => {
-                let _ = core.attachment_uploaded(&blob);
+            Done::Uploaded(ws, blob) => {
+                let _ = core.attachment_uploaded_to(&ws, &blob);
+            }
+            Done::NotTaken(ws, blob, why) => {
+                eprintln!("drusite: attachment {blob}: {why}");
+                self.not_taken.insert((ws, blob));
             }
             Done::Downloaded(blob, bytes) => {
                 if let Err(error) = core.attachment_arrived(&blob, &bytes) {
@@ -138,7 +220,10 @@ impl Files {
                 }
             }
             Done::Missing(blob) => core.attachment_unavailable(&blob),
-            Done::Failed(blob, why) => eprintln!("drusite: attachment {blob}: {why}"),
+            Done::Failed(blob, why) => {
+                eprintln!("drusite: attachment {blob}: {why}");
+                self.failed.insert(blob);
+            }
         }
     }
 }
@@ -147,6 +232,7 @@ fn transfer(
     url: &Url,
     authorization: &str,
     dpop: &str,
+    ws: &str,
     blob: String,
     upload: Option<Vec<u8>>,
 ) -> Done {
@@ -170,7 +256,7 @@ fn transfer(
     };
     let status = response.status();
     match (upload.is_some(), status.as_u16()) {
-        (true, 200..=299) => Done::Uploaded(blob),
+        (true, 200..=299) => Done::Uploaded(ws.to_owned(), blob),
         (false, 200..=299) => match response
             .body_mut()
             .with_config()

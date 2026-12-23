@@ -494,7 +494,100 @@ impl Core {
     }
 
     pub fn attachment_uploaded(&mut self, blob: &str) -> Result<(), ApiError> {
-        Ok(self.store.blob_uploaded(blob)?)
+        let ws = self.workspace.id().to_string();
+        Ok(self.store.blob_uploaded(&ws, blob)?)
+    }
+
+    /// Files to send for workspaces that aren't open, as `(workspace, file)`.
+    pub fn attachments_elsewhere(&self) -> Result<Vec<(String, String)>, ApiError> {
+        Ok(self.store.blobs_to_upload_elsewhere()?)
+    }
+
+    /// Where a file of workspace `ws`, which isn't open, goes on the server, and its bytes: sealed
+    /// if the workspace is encrypted. None when it can't go up now: a file without a key yet
+    /// waits until its workspace is opened.
+    pub fn attachment_for_elsewhere(
+        &mut self,
+        ws: &str,
+        blob: &str,
+    ) -> Result<Option<(String, Vec<u8>)>, ApiError> {
+        let id: drusite_model::WorkspaceId = ws
+            .parse()
+            .map_err(|_| ApiError::new(ErrorCode::Invalid, "not a workspace ID"))?;
+        if !crate::e2ee::is_encrypted(&self.store, id.as_uuid())? {
+            return Ok(self.store.blob(blob)?.map(|b| (blob.to_owned(), b)));
+        }
+        let mut there = self.elsewhere(id)?;
+        self.visit(&mut there, |core| {
+            if core.file_ref(blob)?.is_none() {
+                return Ok(None);
+            }
+            let address = core.attachment_address(blob)?;
+            Ok(core.attachment_for_upload(blob)?.map(|b| (address, b)))
+        })
+    }
+
+    /// The server has this file of workspace `ws`.
+    pub fn attachment_uploaded_to(&mut self, ws: &str, blob: &str) -> Result<(), ApiError> {
+        Ok(self.store.blob_uploaded(ws, blob)?)
+    }
+
+    /// The files a page's blocks show.
+    pub(crate) fn files_of_page(&self, id: drusite_model::PageId) -> crate::Result<Vec<String>> {
+        let of = |page: &drusite_crdt::Page| -> crate::Result<Vec<String>> {
+            Ok(page
+                .blocks()?
+                .iter()
+                .filter_map(|b| block_file(&b.kind).map(|(blob, _)| blob.to_owned()))
+                .collect())
+        };
+        if let Some(open) = self.open.get(&id) {
+            return of(&open.page);
+        }
+        if self.store.load(&id.to_string())?.is_none() {
+            return Ok(Vec::new());
+        }
+        of(&self.store.load_page(id)?.0)
+    }
+
+    /// Files from before a file had a workspace (0.12 and earlier) go to the workspaces whose
+    /// pages show them; the rest to the open one. Once, on the first start after updating.
+    pub(crate) fn place_files(&mut self) -> Result<(), ApiError> {
+        let loose: std::collections::HashSet<String> =
+            self.store.unplaced_blobs()?.into_iter().collect();
+        if loose.is_empty() {
+            return Ok(());
+        }
+        fn place(
+            core: &mut Core,
+            loose: &std::collections::HashSet<String>,
+        ) -> Result<(), ApiError> {
+            let mut shown: Vec<String> = entry_files(&core.workspace)
+                .into_iter()
+                .map(|(_, f)| f.blob)
+                .collect();
+            for id in core.store.docs(crate::store::DocKind::Page)? {
+                if let Ok(id) = id.parse() {
+                    // A page that doesn't load is no reason not to start.
+                    shown.extend(core.files_of_page(id).unwrap_or_default());
+                }
+            }
+            for blob in shown.iter().filter(|b| loose.contains(*b)) {
+                core.store.adopt_blob(blob)?;
+            }
+            Ok(())
+        }
+        for ws in self.store.workspaces()? {
+            if ws == self.workspace.id() {
+                place(self, &loose)?;
+            } else if let Ok(mut there) = self.elsewhere(ws) {
+                self.visit(&mut there, |core| place(core, &loose))?;
+            }
+        }
+        for blob in self.store.unplaced_blobs()? {
+            self.store.adopt_blob(&blob)?;
+        }
+        Ok(())
     }
 
     /// Files to fetch from the server: asked for and not here.

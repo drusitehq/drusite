@@ -40,3 +40,33 @@ test("search says when nothing matches, and Escape closes it", async ({ page }) 
   await page.keyboard.press("Escape");
   await expect(box).toBeHidden();
 });
+
+test("search opened while a page is still opening keeps the keyboard", async ({ page }) => {
+  await openApp(page);
+  await page.getByLabel("Page title").fill("Errands");
+  await makePage(page, page.getByRole("button", { name: "Add a page", exact: true }));
+  await page.getByLabel("Page title").fill("Harbour");
+  // Slow to open, as a big page on a slow device: a page takes the cursor once it's there. (The web
+  // app's own core takes its time by itself.)
+  await page.evaluate(() => {
+    const transport = window.drusiteMemoryCore?.transport;
+    if (!transport) return;
+    const call = transport.call.bind(transport);
+    transport.call = async (command) => {
+      if (command.type === "openPage") await new Promise((r) => setTimeout(r, 700));
+      return call(command);
+    };
+  });
+  await page.locator(".tree-title", { hasText: "Errands" }).click();
+  await page.keyboard.press("ControlOrMeta+k");
+  const box = page.getByRole("dialog", { name: "Search" });
+  const field = box.getByLabel("Search your pages");
+  await expect(field).toBeFocused();
+  // The page is open under it.
+  await expect(page.locator(".editor")).toBeVisible();
+  await expect(page.getByLabel("Page title")).toHaveValue("Errands");
+  await expect(field).toBeFocused();
+  await page.keyboard.type("harb");
+  await expect(field).toHaveValue("harb");
+  await expect(box.getByRole("option").first()).toContainText("Harbour");
+});

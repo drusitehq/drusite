@@ -844,7 +844,6 @@
  "Not syncing": "सिंक होत नाही",
  "Not used": "वापरात नाही",
  "Notes": "नोट्स",
- "Notes already on your devices stay there until you sign out or remove the app.": "तुमच्या डिव्हाइसवर आधीपासून असलेल्या नोट्स तुम्ही साइन आउट करेपर्यंत किंवा ॲप काढेपर्यंत तिथेच राहतात.",
  "Nothing from this day in earlier years yet.": "मागील वर्षांतील या दिवसाचे अजून काहीही नाही.",
  "Nothing here transcribes audio yet": "इथे अजून काहीही ऑडिओ ट्रान्सक्राइब करत नाही",
  "Nothing in the next two weeks.": "पुढील दोन आठवड्यांत काहीही नाही.",
@@ -1205,7 +1204,6 @@
  "Signed out everywhere, with your agents and their tokens.": "सगळीकडून साइन आउट, तुमच्या एजंट आणि त्यांच्या टोकनसह.",
  "Signing in…": "साइन इन होत आहे…",
  "Signing out keeps your notes on this device.": "साइन आउट केल्यावरही तुमच्या नोट्स या डिव्हाइसवर राहतात.",
- "Signing out removes your notes from this browser. They stay on the server and your other devices.": "साइन आउट केल्यावर तुमच्या नोट्स या ब्राउझरमधून काढल्या जातात. त्या सर्व्हरवर आणि तुमच्या इतर डिव्हाइसवर राहतात.",
  "Since {time}, approved from another device": "{time} पासून, दुसऱ्या डिव्हाइसवरून मंजूर",
  "Since {time}, kept when keys were replaced": "{time} पासून, की बदलल्या तेव्हा ठेवले",
  "Since {time}, opened with the recovery key": "{time} पासून, रिकव्हरी कीने उघडले",
@@ -2310,5 +2308,10 @@
  "Share with a group": "ग्रुपसोबत शेअर करा",
  "Share with a group…": "ग्रुपसोबत शेअर करा…",
  "Take {name} out of {group}": "{name} ला {group} मधून काढा",
- "The group's access": "ग्रुपचा ऍक्सेस"
+ "The group's access": "ग्रुपचा ऍक्सेस",
+ "Sign out anyway": "तरीही साइन आउट करा",
+ "Use it anyway": "तरीही वापरा",
+ "Only on this device": "फक्त या डिव्हाइसवर",
+ "Signing out removes your notes from this browser. What has synced stays on the server.": "साइन आउट केल्यावर तुमच्या नोट्स या ब्राउझरमधून काढल्या जातात. जे सिंक झाले आहे ते सर्व्हरवर राहते.",
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "तुमच्या डिव्हाइसवरील ॲपमधील नोट्स तुम्ही ॲप काढेपर्यंत तिथेच राहतात. ब्राउझर त्यांची प्रत हटवतात."
 }

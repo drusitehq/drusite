@@ -41,7 +41,7 @@ pub struct Server {
     pub state: AppState,
     pub sent: Arc<Mutex<Vec<SentMail>>>,
     pub db: TestDb,
-    _keys: tempfile::TempDir,
+    pub _keys: tempfile::TempDir,
 }
 
 impl Server {

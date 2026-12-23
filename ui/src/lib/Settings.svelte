@@ -82,7 +82,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import type { CoreClient } from "../core/client";
+  import { type CoreClient, CoreError } from "../core/client";
   import { setThemeChoice, themeChoice, type ThemeChoice } from "../core/theme";
   import { chosenZone, deviceZone, setTimeZone, timeZone, zoneName, zoneOptions } from "../core/time";
   import { LANGUAGES, chosenLanguage, setLanguage, systemLanguage } from "./i18n/i18n";
@@ -260,12 +260,17 @@
     setTimeZone(on ? null : zoneName(deviceZone()));
   }
 
-  async function setFolder(folder: string | null) {
+  /** A folder that holds another workspace's pages: used here only once the person says so. */
+  let othersFolder = $state<{ folder: string; message: string } | null>(null);
+
+  async function setFolder(folder: string | null, force = false) {
     busy = true;
+    othersFolder = null;
     try {
-      bridge = await client.setBridgeFolder(folder);
+      bridge = await client.setBridgeFolder(folder, force);
     } catch (e) {
-      onerror(e);
+      if (folder && e instanceof CoreError && e.code === "otherWorkspace") othersFolder = { folder, message: e.message };
+      else onerror(e);
     } finally {
       busy = false;
     }
@@ -519,6 +524,19 @@
               {/if}
             </div>
           </div>
+          {#if othersFolder}
+            {@const other = othersFolder}
+            <div class="set-row" role="alert">
+              <div class="set-row-text">
+                <code class="set-path">{other.folder}</code>
+                <span class="form-error">{other.message}</span>
+              </div>
+              <div class="button-row">
+                <button class="btn" disabled={busy} onclick={() => (othersFolder = null)}>{t("Cancel")}</button>
+                <button class="btn danger" disabled={busy} onclick={() => setFolder(other.folder, true)}>{t("Use it anyway")}</button>
+              </div>
+            </div>
+          {/if}
           {#if bridge.folder && bridge.last}
             <p class="hint" class:field-error={!!bridge.last.error}>{summary(bridge.last)}</p>
           {/if}

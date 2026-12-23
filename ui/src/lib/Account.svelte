@@ -13,6 +13,8 @@
   let server = $state(localStorage.getItem(LAST_SERVER) ?? "");
   let busy = $state(false);
   let problem = $state<string | null>(null);
+  /** Signing out was refused, because this browser's copy of some notes may be the only one. */
+  let refused = $state(false);
 
   async function act(f: () => Promise<void>) {
     busy = true;
@@ -33,6 +35,23 @@
     localStorage.setItem(LAST_SERVER, typed);
     void act(() => client.signIn(typed));
   }
+
+  async function signOut(force: boolean) {
+    await act(() => client.signOut(force));
+    refused = client.web && problem !== null;
+  }
+
+  // The refusal is over once the session ended by itself (a lost server, say), or the server is
+  // back and what waited goes up.
+  let refusedIn: SyncPhase | null = null;
+  $effect(() => {
+    const phase = status.phase;
+    if (!refused) refusedIn = null;
+    else if (phase === "signedOut" || (phase === "online" && refusedIn !== null && refusedIn !== "online")) {
+      refused = false;
+      problem = null;
+    } else refusedIn ??= phase;
+  });
 
   const message = $derived(problem ?? status.message);
 </script>
@@ -107,19 +126,19 @@
     {/if}
     <div class="set-row">
       <div class="set-row-text"><span class="set-label">{t("Status")}</span></div>
-      <span class="set-value"><span class="dot sync-dot {status.phase}"></span> {phaseLabel(status.phase)}</span>
+      <span class="set-value"><span class="dot sync-dot {status.phase}"></span> {status.phase === "online" && status.message ? t("Not syncing") : phaseLabel(status.phase)}</span>
     </div>
     <div class="set-row">
       <div class="set-row-text">
         <span class="set-label">{t("Sign out")}</span>
         <span class="set-desc">
           {client.web
-            ? t("Signing out removes your notes from this browser. They stay on the server and your other devices.")
+            ? t("Signing out removes your notes from this browser. What has synced stays on the server.")
             : t("Signing out keeps your notes on this device.")}
         </span>
       </div>
-      <button class="btn danger" disabled={busy} onclick={() => act(() => client.signOut())}>
-        <Icon name="log-out" size={15} />{t("Sign out")}
+      <button class={["btn", "danger", refused && "solid"]} disabled={busy} onclick={() => signOut(refused)}>
+        <Icon name="log-out" size={15} />{refused ? t("Sign out anyway") : t("Sign out")}
       </button>
     </div>
     {#if status.email}

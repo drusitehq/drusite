@@ -27,6 +27,10 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/workspaces/{ws}/trees", get(list_trees))
         .route(
+            "/api/v1/workspaces/{ws}/unknown-documents",
+            post(unknown_documents),
+        )
+        .route(
             "/api/v1/workspaces/{ws}/pages/{page}/access",
             get(page_access).patch(set_everyone),
         )
@@ -202,9 +206,7 @@ pub(crate) async fn changed(state: &AppState, ws: Uuid, page: Uuid) {
         Ok(people)
     }
     .await;
-    for user in people.unwrap_or_default() {
-        crate::members::notify_member(state, UserId::from_uuid(user)).await;
-    }
+    crate::members::notify_members(state, people.unwrap_or_default()).await;
 }
 
 /// Whether `ws` is end-to-end encrypted.
@@ -293,6 +295,46 @@ struct TreeAccess {
     role: String,
     private: bool,
     everyone: bool,
+}
+
+/// The most documents one question names.
+const MAX_ASKED: usize = 5000;
+
+#[derive(Debug, Deserialize)]
+struct Asked {
+    docs: Vec<Uuid>,
+}
+
+#[derive(Debug, Serialize)]
+struct Unknown {
+    unknown: Vec<Uuid>,
+}
+
+/// Which of the documents a device names this server doesn't have at all, for anyone. A device
+/// asks before deleting pages it isn't listed for any more: ones taken away from this person are
+/// still here, while ones the server lost (its data is gone, or restored from an older backup)
+/// aren't, and the device sends those back.
+async fn unknown_documents(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Path(ws): Path<Uuid>,
+    Json(asked): Json<Asked>,
+) -> Result<Json<Unknown>, AuthError> {
+    standing(&state, auth.user, ws).await?;
+    if asked.docs.len() > MAX_ASKED {
+        return Err(AuthError::bad("too_many", "ask about fewer documents"));
+    }
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    let unknown = sqlx::query_scalar(
+        "SELECT a.id FROM unnest($1::uuid[]) AS a(id)
+         WHERE NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = a.id)",
+    )
+    .bind(&asked.docs)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    Ok(Json(Unknown { unknown }))
 }
 
 /// The restricted trees of `ws` the asker can reach. Devices keep exactly these.
@@ -868,9 +910,7 @@ pub(crate) async fn move_to(
     .await
     .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
-    for p in people {
-        crate::members::notify_member(state, UserId::from_uuid(p)).await;
-    }
+    crate::members::notify_members(state, people).await;
     tracing::info!(%ws, %page, pages = moved.len(), "moved between trees");
     Ok(now)
 }

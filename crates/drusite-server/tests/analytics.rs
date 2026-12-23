@@ -170,7 +170,11 @@ impl Device {
             .await;
         assert_eq!(status, 200, "{list}");
         let trees: Vec<TreeAccess> = serde_json::from_value(list).unwrap();
-        self.core.lock().unwrap().set_trees(&trees).unwrap();
+        self.core
+            .lock()
+            .unwrap()
+            .set_trees(&trees, Some(&[]))
+            .unwrap();
     }
 }
 

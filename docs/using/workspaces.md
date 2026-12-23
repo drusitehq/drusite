@@ -11,8 +11,10 @@ A workspace is a set of pages with its own members, trash and settings: say, *Pe
 - **New workspace** asks for a name and an icon, and, if your server lets you choose, whether
   it's **standard** or **end-to-end encrypted** ([what that means](encryption.md)). New workspaces
   start empty.
-- Only the open workspace syncs live; another catches up when you open it. Search, Ask and the
-  Markdown folder cover the open workspace.
+- Only the open workspace syncs live. What you changed in the others still goes up, and what's new
+  in them comes when you open them. Search, Ask and the Markdown folder cover the open workspace.
+- A workspace marked **Only on this device** isn't in your account: it was made signed out, or it
+  belongs to another account. Yours goes up the next time the app connects.
 - **Settings → General → Remove from this device** deletes the workspace's copy on this device
   only. It's still in your account, and comes back when you open it again. Unsynced changes stop
   this, unless you choose to lose them.

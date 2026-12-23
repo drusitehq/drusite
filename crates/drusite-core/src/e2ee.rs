@@ -1332,7 +1332,53 @@ impl Drop for Containers {
     }
 }
 
-const CONTAINERS: &str = "containers";
+pub(crate) const CONTAINERS: &str = "containers";
+
+/// What stays of [`Containers`] when a device signs out: which workspaces are encrypted, and no
+/// keys. Without it a workspace still on this device would go up readable to the next server.
+pub(crate) fn without_keys(stored: &[u8]) -> Option<Vec<u8>> {
+    let all: Containers = serde_json::from_slice(stored).ok()?;
+    if all.encrypted.is_empty() {
+        return None;
+    }
+    let mut kept = Containers::default();
+    kept.encrypted.clone_from(&all.encrypted);
+    kept.server_ai.clone_from(&all.server_ai);
+    serde_json::to_vec(&kept).ok()
+}
+
+/// Forgets the keys of `containers`: a server that doesn't have them is offered new ones.
+pub(crate) fn forget_container_keys(
+    store: &mut Store,
+    containers_: &[Uuid],
+) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    let before = c.keys.len();
+    for id in containers_ {
+        c.keys.remove(&id.to_string());
+    }
+    if c.keys.len() != before {
+        save(store, CONTAINERS, Some(&c))?;
+    }
+    Ok(())
+}
+
+/// Makes sure this device holds a key for `container` before offering it to a server that may not
+/// have it: its first key, if there's none. Answers whether it made one.
+pub(crate) fn first_key(store: &mut Store, container: &Uuid) -> Result<bool, ApiError> {
+    let mut c = containers(store)?;
+    if c.keys
+        .get(&container.to_string())
+        .is_some_and(|e| !e.is_empty())
+    {
+        return Ok(false);
+    }
+    let key = SymKey::generate(&mut OsRandom).map_err(crypto)?;
+    c.keys
+        .insert(container.to_string(), HashMap::from([(1, *key.as_bytes())]));
+    save(store, CONTAINERS, Some(&c))?;
+    Ok(true)
+}
 
 fn containers(store: &Store) -> Result<Containers, ApiError> {
     Ok(load::<Containers>(store, CONTAINERS)?.unwrap_or_default())

@@ -1353,9 +1353,7 @@ async fn approve_waiting(
             done => break done?,
         }
     };
-    for person in &people {
-        crate::members::notify_member(&state, UserId::from_uuid(*person)).await;
-    }
+    crate::members::notify_members(&state, people.clone()).await;
     // Their groups are applied again after this, in case one changed while they were approved.
     let mut tx = state.db().as_system().await.map_err(internal)?;
     sqlx::query(

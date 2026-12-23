@@ -75,16 +75,65 @@ macro_rules! sys {
     }};
 }
 
-/// Tells every node that `user`'s access changed, so their connections start over.
+/// Tells every node that `user`'s access changed: see [`notify_members`].
 pub(crate) async fn notify_member(state: &AppState, user: UserId) {
-    let sent = sqlx::query("SELECT pg_notify($1, $2)")
-        .bind(crate::sync::CHANNEL)
-        .bind(user.as_uuid().to_string())
-        .execute(state.db().pool())
-        .await;
-    if sent.is_err() {
-        state.hub().membership_changed(user);
+    notify_members(state, vec![*user.as_uuid()]).await;
+}
+
+/// Tells every node that these people's access changed, so their connections start over. A node that
+/// isn't listening just now sees it from their `access_version` once it is.
+pub(crate) async fn notify_members(state: &AppState, users: Vec<Uuid>) {
+    if users.is_empty() {
+        return;
     }
+    let Err(error) = record_access_change(state, &users).await else {
+        return;
+    };
+    // The change itself is made, and the database went away before this: tell this node now, and
+    // the others once it's back.
+    tracing::warn!(%error, "telling the other nodes that people's access changed");
+    for user in &users {
+        state.hub().membership_changed(UserId::from_uuid(*user));
+    }
+    let state = state.clone();
+    tokio::spawn(async move {
+        for wait in [1, 2, 4, 8, 15, 30, 60] {
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+            if record_access_change(&state, &users).await.is_ok() {
+                return;
+            }
+        }
+    });
+}
+
+async fn record_access_change(state: &AppState, users: &[Uuid]) -> Result<(), sqlx::Error> {
+    let mut tx = state.db().pool().begin().await?;
+    // Locked in order: two changes to the same people at once wait for each other. An account just
+    // deleted has no row, and its connections close all the same.
+    sqlx::query(
+        "WITH locked AS (SELECT id FROM users WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE)
+         UPDATE users u SET access_version = access_version + 1 FROM locked WHERE u.id = locked.id",
+    )
+    .bind(users)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("SELECT pg_notify($1, id::text) FROM unnest($2::uuid[]) AS a(id)")
+        .bind(crate::sync::CHANNEL)
+        .bind(users)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await
+}
+
+/// How many times `user`'s access has changed; `None` when the account is gone.
+pub(crate) async fn access_version(
+    state: &AppState,
+    user: UserId,
+) -> Result<Option<i64>, sqlx::Error> {
+    sqlx::query_scalar("SELECT access_version FROM users WHERE id = $1")
+        .bind(user.as_uuid())
+        .fetch_optional(state.db().pool())
+        .await
 }
 
 fn internal(e: impl std::fmt::Display) -> AuthError {
@@ -1321,33 +1370,41 @@ pub async fn invited(state: &AppState, email: &str) -> bool {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Membership {
-    /// `member`, `guest`, `removed` (it exists, and this person isn't in it), `deleted` (its
-    /// owner deleted it) or `missing` (this server has no such workspace).
+    /// `member`, `guest`, `removed` (this person was in it and isn't any more), `stranger` (it
+    /// exists, and this person never was in it), `deleted` (its owner deleted it) or `missing`
+    /// (this server has no such workspace).
     state: String,
 }
 
 /// What became of a workspace a device holds: still theirs, or removed, deleted or unknown.
-/// A device asks when the workspace isn't in its account's list any more.
+/// A device asks when the workspace isn't in its account's list any more, and deletes its copy if
+/// they were removed or it was deleted. So only someone who really was in it is `removed`: a
+/// `stranger` may hold notes a lost server had, which another of its people brought back first.
 async fn membership(
     State(state): State<AppState>,
     auth: Authenticated,
     Path(ws): Path<Uuid>,
 ) -> Result<Json<Membership>, AuthError> {
-    let row: Option<(Option<OffsetDateTime>, bool, bool)> = sys!(state, sqlx::query_as(
-        "SELECT w.deleting_at,
-                EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = w.id AND m.user_id = $2),
-                EXISTS (SELECT 1 FROM workspace_guests g WHERE g.workspace_id = w.id AND g.user_id = $2)
-         FROM workspaces w WHERE w.id = $1",
-    )
-    .bind(ws)
-    .bind(auth.user.as_uuid()), fetch_optional)
-    .map_err(internal)?;
-    let state = match row {
-        None => "missing",
-        Some((Some(_), _, _)) => "deleted",
-        Some((None, true, _)) => "member",
-        Some((None, false, true)) => "guest",
-        Some((None, false, false)) => "removed",
+    let (here, deleting, member, guest, was_in): (bool, bool, bool, bool, bool) =
+        sys!(state, sqlx::query_as(
+            "SELECT w.id IS NOT NULL, w.deleting_at IS NOT NULL,
+                    EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = $1 AND m.user_id = $2),
+                    EXISTS (SELECT 1 FROM workspace_guests g WHERE g.workspace_id = $1 AND g.user_id = $2),
+                    EXISTS (SELECT 1 FROM workspace_departures d WHERE d.workspace_id = $1 AND d.user_id = $2)
+             FROM (SELECT 1) one LEFT JOIN workspaces w ON w.id = $1",
+        )
+        .bind(ws)
+        .bind(auth.user.as_uuid()), fetch_one)
+        .map_err(internal)?;
+    let state = match (here, deleting) {
+        // Deleted for good since this person was in it.
+        (false, _) if was_in => "deleted",
+        (false, _) => "missing",
+        _ if !member && !guest && !was_in => "stranger",
+        (true, true) => "deleted",
+        _ if member => "member",
+        _ if guest => "guest",
+        _ => "removed",
     };
     Ok(Json(Membership {
         state: state.to_owned(),
@@ -1379,9 +1436,7 @@ async fn delete_workspace(
         fetch_all
     )
     .map_err(internal)?;
-    for m in members {
-        notify_member(&state, UserId::from_uuid(m)).await;
-    }
+    notify_members(&state, members).await;
     tracing::info!(%ws, user = %auth.user, "workspace deleted, restorable for {RESTORE_DAYS} days");
     Ok(())
 }

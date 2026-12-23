@@ -36,8 +36,38 @@ Your server's `/account` page, such as `https://notes.example.com/account`, is w
 
 Each app you sign in on, and each browser you use the web app in, is a device. A device stays
 signed in while it's used, and signs in again after a month unused or a year in any case (your
-server may set other limits). Signing a device out deletes its copy of your notes the next time
-it connects.
+server may set other limits).
+
+What signing out does to the notes on it depends on the device:
+
+- **An app keeps them.** You can go on reading and writing, and they sync when you sign in again,
+  to the same server or another. To take a workspace off a device, use
+  [**Remove from this device**](workspaces.md#workspaces).
+- **A browser deletes its copy**, as it may not be yours: when you sign out in it, and the next
+  time it connects if you signed it out from another device. If it has notes your server doesn't,
+  or can't reach your server to check, it says so first, and signs out only if you choose
+  **Sign out anyway**. When its sign-in just runs out, or its server was lost, it keeps its copy
+  and offers to sign in again.
+
+If you sign in with an account that isn't in the open workspace, the app keeps the workspace on the
+device and says it isn't syncing. Sign in with the account it belongs to, or ask one of its owners
+to invite you.
+
+## If your server is lost
+
+Your devices each have a full copy of your notes, so they are safe without the server, and can
+bring everything back to a new one:
+
+1. Set up the new server, at the old address or another. (If there's a backup, whoever runs it
+   [restores that](../self-hosting/keys-and-backups.md#restoring) first.)
+2. On the device with the newest notes, open **Settings → Account & sync** and sign in. If it's
+   still signed in to the old address, sign out first. In a browser don't sign out, as that
+   deletes its copy: a browser can only bring notes back to a server at the same address.
+3. Leave it open until it says **Synced**. Every workspace on it goes up, not only the open one.
+4. Sign in on your other devices. What only they had is merged in.
+
+[What comes back, and what doesn't](../self-hosting/keys-and-backups.md#without-a-backup-from-peoples-devices)
+matters most for workspaces you share: the first person to sign in with one becomes its owner.
 
 With single sign-on, your server may check your groups at the identity provider again while
 you're signed in. If your account there is disabled, or you're taken out of the groups allowed to
@@ -69,5 +99,5 @@ one of your devices or your recovery key.
   keys, as when someone is removed.
 - If you're the last owner of a workspace that others are in, make someone else an owner first.
 
-Notes already on your devices stay there until you sign out. [Export](export.md) anything you
-want to keep first.
+Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.
+[Export](export.md) anything you want to keep first.

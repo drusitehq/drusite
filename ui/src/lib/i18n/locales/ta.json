@@ -844,7 +844,6 @@
  "Not syncing": "ஒத்திசைக்கவில்லை",
  "Not used": "பயன்படுத்தப்படவில்லை",
  "Notes": "குறிப்புகள்",
- "Notes already on your devices stay there until you sign out or remove the app.": "ஏற்கனவே உங்கள் சாதனங்களில் உள்ள குறிப்புகள், நீங்கள் வெளியேறும் வரை அல்லது ஆப்பை அகற்றும் வரை அங்கேயே இருக்கும்.",
  "Nothing from this day in earlier years yet.": "முந்தைய ஆண்டுகளில் இந்த நாளிலிருந்து இன்னும் எதுவும் இல்லை.",
  "Nothing here transcribes audio yet": "இங்கே இன்னும் எதுவும் ஆடியோவை எழுத்துப்படியாக்குவதில்லை",
  "Nothing in the next two weeks.": "அடுத்த இரண்டு வாரங்களில் எதுவும் இல்லை.",
@@ -1205,7 +1204,6 @@
  "Signed out everywhere, with your agents and their tokens.": "எல்லா இடங்களிலிருந்தும் வெளியேற்றப்படுவீர்கள்; உங்கள் ஏஜென்ட்களும் அவற்றின் டோக்கன்களும் கூட.",
  "Signing in…": "உள்நுழைகிறது…",
  "Signing out keeps your notes on this device.": "வெளியேறினாலும் உங்கள் குறிப்புகள் இந்தச் சாதனத்தில் இருக்கும்.",
- "Signing out removes your notes from this browser. They stay on the server and your other devices.": "வெளியேறினால் இந்த உலாவியிலிருந்து உங்கள் குறிப்புகள் அகற்றப்படும். அவை சர்வரிலும் உங்கள் மற்ற சாதனங்களிலும் இருக்கும்.",
  "Since {time}, approved from another device": "{time} முதல், வேறொரு சாதனத்திலிருந்து அங்கீகரிக்கப்பட்டது",
  "Since {time}, kept when keys were replaced": "{time} முதல், விசைகள் மாற்றப்பட்டபோது வைக்கப்பட்டது",
  "Since {time}, opened with the recovery key": "{time} முதல், மீட்பு விசையால் திறக்கப்பட்டது",
@@ -2310,5 +2308,10 @@
  "Share with a group": "குழுவுடன் பகிர்",
  "Share with a group…": "குழுவுடன் பகிர்…",
  "Take {name} out of {group}": "{name} ஐ {group} இலிருந்து நீக்கு",
- "The group's access": "குழுவின் அணுகல்"
+ "The group's access": "குழுவின் அணுகல்",
+ "Sign out anyway": "இருந்தாலும் வெளியேறு",
+ "Use it anyway": "இருந்தாலும் பயன்படுத்து",
+ "Only on this device": "இந்தச் சாதனத்தில் மட்டும்",
+ "Signing out removes your notes from this browser. What has synced stays on the server.": "வெளியேறினால் இந்த உலாவியிலிருந்து உங்கள் குறிப்புகள் அகற்றப்படும். ஒத்திசைக்கப்பட்டவை சர்வரில் இருக்கும்.",
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "உங்கள் சாதனங்களின் ஆப்களில் உள்ள குறிப்புகள், ஆப்பை அகற்றும் வரை அங்கேயே இருக்கும். உலாவிகள் தங்கள் நகலை நீக்கிவிடும்."
 }

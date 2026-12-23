@@ -118,6 +118,11 @@ pub struct Subscribe {
     /// Protocol 2, for a new encrypted workspace: its first key, wrapped to its creator.
     #[prost(message, repeated, tag = "8")]
     pub create_keys: Vec<ContainerKey>,
+    /// For a restricted tree the server doesn't have (it lost it), made again from this device's
+    /// copy (`create`): every member had it too, as this (`editor` or `viewer`). Empty when only
+    /// some people did.
+    #[prost(string, tag = "9")]
+    pub everyone: String,
 }
 
 /// A container's key at an epoch, wrapped to one person's account key (docs/phase11.md §3.1).

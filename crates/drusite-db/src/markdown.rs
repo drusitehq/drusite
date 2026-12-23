@@ -5,8 +5,9 @@
 //! The form (documented in `docs/markdown-folder.md`):
 //!
 //! - A database is a page file like any other (`Tasks.md`), with `drusite-kind: database` and a
-//!   `drusite-schema` block listing its properties (name, type, options) and views. The schema is
-//!   written for reading: change it in the app or through an agent's tools.
+//!   `drusite-schema` block listing its properties (name, type, options) and views. It's read only
+//!   to make the database again from its file, on a device or server that doesn't have it: change
+//!   an existing one in the app or through an agent's tools.
 //! - Each row is a page file in the database's folder (`Tasks/Water the seedlings.md`). Its
 //!   values are frontmatter, by property name, as text a person would type: an option's name,
 //!   `a, b` for several, `2026-11-27`, `2026-11-27T14:30`, `2026-12-03 → 2026-12-05`, `true`,
@@ -16,7 +17,7 @@
 
 use drusite_crdt::Workspace;
 use drusite_model::database::{
-    DateTime, DateValue, Person, PropertyDef, PropertyKind, Schema, TITLE, Value,
+    DateTime, DateValue, Person, PropertyDef, PropertyKind, Schema, StatusGroup, TITLE, Value,
 };
 use drusite_model::{PageId, Property, PropertyValue};
 
@@ -187,15 +188,26 @@ pub fn value_from_property(
     }))
 }
 
-/// The `drusite-schema` block a database's file carries, for reading.
+/// The `drusite-schema` block a database's file carries (read back by
+/// `drusite_markdown::read_schema`).
 pub fn schema_yaml(schema: &Schema) -> String {
-    let q = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+    let q = |s: &str| {
+        let s = s
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\n', "\\n")
+            .replace('\r', "\\r")
+            .replace('\t', "\\t");
+        format!("\"{s}\"")
+    };
+    let named = |id: &str| schema.property(id).map(|p| q(&p.name));
     let mut out = String::from("drusite-schema:\n  properties:\n");
     for p in &schema.properties {
         out.push_str(&format!(
-            "    - name: {}\n      type: {}\n",
+            "    - name: {}\n      type: {}\n      id: {}\n",
             q(&p.name),
-            p.kind.name()
+            p.kind.name(),
+            q(&p.id)
         ));
         match &p.kind {
             PropertyKind::Formula { expression } => {
@@ -229,6 +241,14 @@ pub fn schema_yaml(schema: &Schema) -> String {
         if !p.options.is_empty() {
             let names: Vec<String> = p.options.iter().map(|o| q(&o.name)).collect();
             out.push_str(&format!("      options: [{}]\n", names.join(", ")));
+            if matches!(p.kind, PropertyKind::Status) {
+                let groups: Vec<&str> = p
+                    .options
+                    .iter()
+                    .map(|o| o.group.unwrap_or(StatusGroup::ToDo).key())
+                    .collect();
+                out.push_str(&format!("      groups: [{}]\n", groups.join(", ")));
+            }
         }
     }
     out.push_str("  views:\n");
@@ -238,6 +258,12 @@ pub fn schema_yaml(schema: &Schema) -> String {
             q(&v.name),
             v.layout.name()
         ));
+        if let Some(group) = v.group.as_ref().and_then(|g| named(&g.property)) {
+            out.push_str(&format!("      group: {group}\n"));
+        }
+        if let Some(date) = v.date_property.as_deref().and_then(named) {
+            out.push_str(&format!("      date: {date}\n"));
+        }
     }
     out
 }

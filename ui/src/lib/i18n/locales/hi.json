@@ -844,7 +844,6 @@
  "Not syncing": "सिंक नहीं हो रहा",
  "Not used": "इस्तेमाल नहीं हो रहा",
  "Notes": "नोट्स",
- "Notes already on your devices stay there until you sign out or remove the app.": "आपके डिवाइसों पर पहले से मौजूद नोट्स तब तक वहीं रहते हैं जब तक आप साइन आउट न करें या ऐप न हटाएँ।",
  "Nothing from this day in earlier years yet.": "पिछले सालों में इस दिन का अभी कुछ नहीं।",
  "Nothing here transcribes audio yet": "यहाँ अभी कुछ भी ऑडियो ट्रांसक्राइब नहीं करता",
  "Nothing in the next two weeks.": "अगले दो हफ़्तों में कुछ नहीं।",
@@ -1205,7 +1204,6 @@
  "Signed out everywhere, with your agents and their tokens.": "हर जगह से साइन आउट, आपके एजेंट और उनके टोकन समेत।",
  "Signing in…": "साइन इन हो रहा है…",
  "Signing out keeps your notes on this device.": "साइन आउट करने पर भी आपके नोट्स इस डिवाइस पर रहते हैं।",
- "Signing out removes your notes from this browser. They stay on the server and your other devices.": "साइन आउट करने पर आपके नोट्स इस ब्राउज़र से हट जाते हैं। वे सर्वर और आपके दूसरे डिवाइसों पर रहते हैं।",
  "Since {time}, approved from another device": "{time} से, दूसरे डिवाइस से मंज़ूरी मिली",
  "Since {time}, kept when keys were replaced": "{time} से, कुंजियाँ बदलने पर बनाए रखा गया",
  "Since {time}, opened with the recovery key": "{time} से, रिकवरी कुंजी से खोला गया",
@@ -2310,5 +2308,10 @@
  "Share with a group": "ग्रुप के साथ शेयर करें",
  "Share with a group…": "ग्रुप के साथ शेयर करें…",
  "Take {name} out of {group}": "{name} को {group} से निकालें",
- "The group's access": "ग्रुप की पहुँच"
+ "The group's access": "ग्रुप की पहुँच",
+ "Sign out anyway": "फिर भी साइन आउट करें",
+ "Use it anyway": "फिर भी इस्तेमाल करें",
+ "Only on this device": "सिर्फ़ इसी डिवाइस पर",
+ "Signing out removes your notes from this browser. What has synced stays on the server.": "साइन आउट करने पर आपके नोट्स इस ब्राउज़र से हट जाते हैं। जो सिंक हो चुका है, वह सर्वर पर रहता है।",
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "आपके डिवाइसों के ऐप में मौजूद नोट्स तब तक वहीं रहते हैं जब तक आप ऐप न हटाएँ। ब्राउज़र अपनी कॉपी मिटा देते हैं।"
 }

@@ -19,7 +19,9 @@ With the Helm chart, use `web.enabled`.
 - It signs in through the server with every method the server has on, and holds no token: the
   server keeps the browser's sign-in, which is listed with the person's devices, and gives the
   browser an `HttpOnly`, `SameSite=Strict` cookie that works only from the server's own pages.
-- Signing out, or signing the browser out from the devices list, deletes its copy.
+- Signing out, or signing the browser out from the devices list, deletes its copy. It says so first
+  if it has notes the server doesn't, or can't reach the server to check. A sign-in that ran out, or
+  that a server set up again doesn't know, leaves the copy.
 - Browsers stay signed in for 14 days unused and 90 at most
   ([`browser_idle_days`, `browser_max_days`](../reference/config.md#auth-browser-idle-days)).
 - It updates when the server does. **Settings → About** says which version it is.

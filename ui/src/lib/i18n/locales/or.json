@@ -844,7 +844,6 @@
  "Not syncing": "ସିଙ୍କ ହେଉନାହିଁ",
  "Not used": "ବ୍ୟବହାର ହୁଏ ନାହିଁ",
  "Notes": "ନୋଟ",
- "Notes already on your devices stay there until you sign out or remove the app.": "ଆପଣଙ୍କ ଡିଭାଇସରେ ପୂର୍ବରୁ ଥିବା ନୋଟ ସାଇନ ଆଉଟ କିମ୍ବା ଆପ ହଟାଇବା ପର୍ଯ୍ୟନ୍ତ ସେଠାରେ ରହିବ।",
  "Nothing from this day in earlier years yet.": "ପୂର୍ବ ବର୍ଷଗୁଡ଼ିକରେ ଏହି ଦିନର ଏପର୍ଯ୍ୟନ୍ତ କିଛି ନାହିଁ।",
  "Nothing here transcribes audio yet": "ଏଠାରେ ଏପର୍ଯ୍ୟନ୍ତ କିଛି ଅଡିଓ ଟ୍ରାନ୍ସକ୍ରାଇବ କରେ ନାହିଁ",
  "Nothing in the next two weeks.": "ଆଗାମୀ ଦୁଇ ସପ୍ତାହରେ କିଛି ନାହିଁ।",
@@ -1205,7 +1204,6 @@
  "Signed out everywhere, with your agents and their tokens.": "ସବୁଠାରୁ ସାଇନ ଆଉଟ, ଆପଣଙ୍କ ଏଜେଣ୍ଟ ଓ ସେମାନଙ୍କ ଟୋକେନ ସହ।",
  "Signing in…": "ସାଇନ ଇନ ହେଉଛି…",
  "Signing out keeps your notes on this device.": "ସାଇନ ଆଉଟ କଲେ ମଧ୍ୟ ଆପଣଙ୍କ ନୋଟ ଏହି ଡିଭାଇସରେ ରହିବ।",
- "Signing out removes your notes from this browser. They stay on the server and your other devices.": "ସାଇନ ଆଉଟ କଲେ ଏହି ବ୍ରାଉଜରରୁ ଆପଣଙ୍କ ନୋଟ ହଟିଯିବ। ସେଗୁଡ଼ିକ ସର୍ଭରରେ ଓ ଆପଣଙ୍କ ଅନ୍ୟ ଡିଭାଇସରେ ରହିବ।",
  "Since {time}, approved from another device": "{time}ରୁ, ଅନ୍ୟ ଡିଭାଇସରୁ ଅନୁମୋଦିତ",
  "Since {time}, kept when keys were replaced": "{time}ରୁ, କି ବଦଳିବା ସମୟରେ ରଖାଯାଇଛି",
  "Since {time}, opened with the recovery key": "{time}ରୁ, ରିକଭରି କି ସହ ଖୋଲାଯାଇଛି",
@@ -2310,5 +2308,10 @@
  "Share with a group": "ଗ୍ରୁପ ସହ ସେୟାର କରନ୍ତୁ",
  "Share with a group…": "ଗ୍ରୁପ ସହ ସେୟାର କରନ୍ତୁ…",
  "Take {name} out of {group}": "{name}ଙ୍କୁ {group}ରୁ ବାହାର କରନ୍ତୁ",
- "The group's access": "ଗ୍ରୁପର ଆକ୍ସେସ"
+ "The group's access": "ଗ୍ରୁପର ଆକ୍ସେସ",
+ "Sign out anyway": "ତଥାପି ସାଇନ ଆଉଟ କରନ୍ତୁ",
+ "Use it anyway": "ତଥାପି ବ୍ୟବହାର କରନ୍ତୁ",
+ "Only on this device": "କେବଳ ଏହି ଡିଭାଇସରେ",
+ "Signing out removes your notes from this browser. What has synced stays on the server.": "ସାଇନ ଆଉଟ କଲେ ଏହି ବ୍ରାଉଜରରୁ ଆପଣଙ୍କ ନୋଟ ହଟିଯିବ। ଯାହା ସିଙ୍କ ହୋଇଛି ତାହା ସର୍ଭରରେ ରହିବ।",
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "ଆପଣଙ୍କ ଡିଭାଇସର ଆପରେ ଥିବା ନୋଟ ଆପ ହଟାଇବା ପର୍ଯ୍ୟନ୍ତ ସେଠାରେ ରହିବ। ବ୍ରାଉଜର ନିଜ କପି ଡିଲିଟ କରିଦିଏ।"
 }

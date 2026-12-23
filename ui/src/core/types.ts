@@ -568,9 +568,10 @@ placed?: boolean } | { type: "renamePage"; page: PageId; title: string } |
 { type: "bridgeStatus" } | 
 /**
  *  Turns the Markdown bridge on with `folder` (a full path) or off. Answered with
- *  [`Response::Bridge`] once the first round has run.
+ *  [`Response::Bridge`] once the first round has run. A folder that holds another
+ *  workspace's pages is refused ([`ErrorCode::OtherWorkspace`]) unless `force`.
  */
-{ type: "setBridgeFolder"; folder: string | null } | 
+{ type: "setBridgeFolder"; folder: string | null; force?: boolean } | 
 /**
  *  Imports a folder of Markdown notes (an Obsidian vault, say) as new pages under a new
  *  top-level page; the folder isn't changed. Answered with [`Response::Imported`]; desktops
@@ -821,7 +822,13 @@ placed?: boolean } |
 /**  Gives up a sign-in still waiting in the browser. */
 { type: "cancelSignIn" } | 
 /**  Signs this device out of its server. Its notes stay on the device. */
-{ type: "signOut" } | 
+{ type: "signOut"; 
+/**
+ *  In a browser, where signing out deletes its copy of the notes: even if some haven't
+ *  reached the server. Refused without it ([`ErrorCode::Invalid`]). An app keeps its
+ *  notes either way.
+ */
+force?: boolean } | 
 /**
  *  Sets a page's icon (an emoji, or an image added with [`Command::AddAttachment`]), or takes
  *  it away. Answered with [`Response::Done`].
@@ -1287,7 +1294,9 @@ export type ErrorCode = "unknownPage" | "unknownBlock" |
 /**  A value the command can't use (an empty property name, a template that isn't a page). */
 "invalid" | 
 /**  The file isn't on this device yet; it's being fetched. */
-"notHere" | "internal";
+"notHere" | 
+/**  The Markdown folder holds another workspace's pages. */
+"otherWorkspace" | "internal";
 
 /**
  *  Something that happened in the core that the UI didn't ask for, or that other views of the

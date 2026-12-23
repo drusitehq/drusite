@@ -48,7 +48,7 @@
       await client.api("DELETE", "api/v1/account/deletion", { email: typed.trim() });
       plan = null;
       // The server forgot this device's sign-in; forget it here too.
-      await client.signOut().catch(() => {});
+      await client.signOut(true).catch(() => {});
     } catch (e) {
       problem = reportError(e);
     } finally {
@@ -91,7 +91,7 @@
             {t("Your AI providers, Ask chats and keys are deleted.")}
           </li>
           <li>
-            {t("Notes already on your devices stay there until you sign out or remove the app.")}
+            {t("Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.")}
             {t("Export anything you want first.")}
           </li>
         </ul>

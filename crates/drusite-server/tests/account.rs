@@ -344,7 +344,7 @@ async fn a_device_signed_out_from_the_server_says_so() {
         status
             .message
             .as_deref()
-            .is_some_and(|m| m.contains("signed this device out")),
+            .is_some_and(|m| m.contains("no longer accepts this device's sign-in")),
         "{status:?}"
     );
     assert_eq!(phone.refresh_token(), None);
@@ -446,7 +446,7 @@ async fn a_connection_closed_as_signed_out_checks_with_the_token_endpoint() {
         status
             .message
             .as_deref()
-            .is_some_and(|m| m.contains("signed this device out (invalid_grant")),
+            .is_some_and(|m| m.contains("no longer accepts this device's sign-in")),
         "{status:?}"
     );
     assert_eq!(phone.refresh_token(), None);

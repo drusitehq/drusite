@@ -160,6 +160,37 @@ start, and `pg_restore` fills it. If you made new secrets by mistake, put the ol
 `db_password` and `database_url`) back before starting the server: the restored workspaces need
 the old master key.
 
+### After restoring an older backup
+
+What people wrote since the backup is still on their devices, and goes up again by itself when
+they connect: edits, new pages and private pages, and files the device has. A device that signed in
+after the backup was made has to sign in again. What was only on the server (below) is as the backup
+has it, so someone you removed since is back in: check the members.
+
+### Without a backup: from people's devices
+
+Every device has a full copy of the workspaces on it, so a new, empty server gets the notes back when
+people [sign in on them](../using/sign-in.md#if-your-server-is-lost), at the old address or another.
+The master key of the old server isn't needed. Before you open the new server to everyone:
+
+1. **Have each workspace's owner sign in first**, on a device that has it. Whoever signs in first
+   with a workspace becomes its owner, even someone who could only read it. Anyone after them isn't
+   in it: their device keeps its copy and says it isn't syncing, until the owner invites them. Then
+   what only they had is merged in.
+2. **Encrypted workspaces** wait until the person who brings them back has set up
+   [end-to-end encryption](../using/encryption.md) on the new server. They never go up readable.
+3. Invite everyone again, and give them their roles.
+
+| Comes back | Doesn't |
+|---|---|
+| Pages, databases, canvases and the journal, with their history as the device has it, and the trash | Members, roles, groups' roles and invitations |
+| Files that someone opened or added on a device | Files no device ever opened |
+| Private pages, for the person they belong to | Who a page was shared with. A page shared with some people comes back private to the first who could edit it, to share again |
+| | Published pages' links, agents' tokens, Ask chats of standard workspaces, calendar connections, and AI providers and fonts kept in the account |
+
+This is a way out, not a backup: it's only as complete as people's devices, and a workspace nobody
+has on a device is gone.
+
 ## Kubernetes and managed services
 
 Use what your platform has: CloudNativePG's backups or your provider's snapshots for PostgreSQL,

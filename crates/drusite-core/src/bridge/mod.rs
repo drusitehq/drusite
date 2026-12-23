@@ -9,10 +9,16 @@
 //! trash the pages whose files were deleted, then writes the pages that changed in the app.
 //! [`watch`] runs a round whenever the folder or the pages change.
 //!
+//! The folder also keeps what it was written from ([`record`]), so one turned off and on again, or
+//! chosen on another device, is compared with the pages instead of going over them. Files of pages
+//! this workspace doesn't have, a folder that's all that's left, make them again ([`rebuild`]).
+//!
 //! The folder holds plain text, outside the encrypted store: it is off until someone picks a
 //! folder, and only on that device.
 
 pub mod paths;
+mod rebuild;
+mod record;
 #[cfg(feature = "watch")]
 pub mod watch;
 
@@ -22,7 +28,7 @@ use std::path::{Path, PathBuf};
 
 use drusite_crdt::{Page, Patch, VersionVector};
 use drusite_markdown::{BlockRef, Frontmatter, MdPage, Resolver};
-use drusite_model::{Block, BlockKind, PageId, PageKind, Property};
+use drusite_model::{Block, BlockKind, PageId, PageKind, Property, WorkspaceId};
 
 use crate::api::{ApiError, ErrorCode, Event};
 use crate::attachments::{blob_id, guess_mime};
@@ -313,6 +319,14 @@ impl Resolver for Links<'_> {
     }
 }
 
+/// Whose pages a folder holds, by its marker.
+fn owner_of(root: &Path) -> Option<WorkspaceId> {
+    std::fs::read_to_string(root.join(MARKER))
+        .ok()?
+        .lines()
+        .find_map(|l| l.strip_prefix("workspace:")?.trim().parse().ok())
+}
+
 /// The frontmatter a page's file carries.
 fn front_of(
     id: PageId,
@@ -398,9 +412,23 @@ impl Core {
         Ok(self.store.bridge_folder()?.map(PathBuf::from))
     }
 
+    /// [`Core::choose_bridge_folder`], refusing another workspace's folder.
+    pub fn set_bridge_folder(&mut self, folder: Option<&Path>) -> Result<Report, ApiError> {
+        self.choose_bridge_folder(folder, false)
+    }
+
     /// Turns the bridge on with `folder` (made if it isn't there), or off. Changing folders
     /// forgets the old one's files; they stay on disk. Runs the first round at once.
-    pub fn set_bridge_folder(&mut self, folder: Option<&Path>) -> Result<Report, ApiError> {
+    ///
+    /// A folder that holds another workspace's pages is refused, unless `force` or this
+    /// workspace has nothing in it yet (the folder is what's left, on a new device): its pages
+    /// would become this one's too.
+    pub fn choose_bridge_folder(
+        &mut self,
+        folder: Option<&Path>,
+        force: bool,
+    ) -> Result<Report, ApiError> {
+        let mut before = Vec::new();
         let folder = match folder {
             Some(f) => {
                 if !f.is_absolute() {
@@ -410,6 +438,19 @@ impl Core {
                     ));
                 }
                 std::fs::create_dir_all(f).map_err(err)?;
+                let another = owner_of(f).is_some_and(|w| w != self.workspace.id());
+                if another && !force && !self.is_untouched()? {
+                    return Err(ApiError::new(
+                        ErrorCode::OtherWorkspace,
+                        "This folder holds another workspace's pages. Using it here copies them \
+                         into this workspace, and the other workspace stops using the folder. \
+                         Choose an empty folder to keep the two apart.",
+                    ));
+                }
+                if !another {
+                    before = record::read(f);
+                }
+                self.store.set_bridge_folder(Some(&f.to_string_lossy()))?;
                 std::fs::write(
                     f.join(MARKER),
                     format!(
@@ -422,12 +463,62 @@ impl Core {
             }
             None => None,
         };
-        self.store.set_bridge_folder(folder.as_deref())?;
-        if folder.is_some() {
-            self.bridge_sync()
-        } else {
-            Ok(Report::default())
+        match folder {
+            Some(f) => {
+                self.bridge_remember(Path::new(&f), before)?;
+                self.bridge_sync()
+            }
+            None => {
+                self.store.set_bridge_folder(None)?;
+                Ok(Report::default())
+            }
         }
+    }
+
+    /// Takes up a folder's record of what its files were written from, so a file nobody changed
+    /// since doesn't go over a page that was, and one that did is merged from there.
+    ///
+    /// Only for files that are there: one gone while the bridge was off isn't a page deleted.
+    /// And not where the record is of a later version than this device has (a server restored
+    /// from a backup): the file is the newer one, and comes in.
+    fn bridge_remember(&mut self, root: &Path, before: Vec<BridgeFile>) -> Result<(), ApiError> {
+        if before.is_empty() {
+            return Ok(());
+        }
+        let known: HashSet<&str> = before.iter().map(|r| r.path.as_str()).collect();
+        let files = scan(root).map_err(err)?;
+        let there: HashSet<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
+        // Files moved since, by the page each says it is.
+        let moved: HashSet<PageId> = files
+            .iter()
+            .filter(|(p, _)| !known.contains(p.as_str()))
+            .filter_map(|(p, _)| {
+                let text = std::fs::read(root.join(p)).ok()?;
+                let text = String::from_utf8_lossy(&text);
+                Frontmatter::parse(drusite_markdown::split_frontmatter(&text).0?).id
+            })
+            .collect();
+        for r in &before {
+            let Ok(id) = r.page.parse::<PageId>() else {
+                continue;
+            };
+            if self.workspace.title(id).is_err()
+                || !(there.contains(r.path.as_str()) || moved.contains(&id))
+            {
+                continue;
+            }
+            let (Ok((_, now)), Ok(then)) =
+                (self.bridge_page(id), VersionVector::decode(&r.version))
+            else {
+                continue;
+            };
+            if now.includes_vv(&then) {
+                self.store.put_bridge_file(r)?;
+                // Looked at again whatever the record says: the page may have changed since.
+                self.bridge_dirty.insert(id);
+            }
+        }
+        Ok(())
     }
 
     /// One round of the bridge (see the module docs). Does nothing while it's off.
@@ -465,6 +556,16 @@ impl Core {
                 ),
             ));
         }
+        if owner_of(&root).is_some_and(|w| w != self.workspace.id()) {
+            return Err(ApiError::new(
+                ErrorCode::OtherWorkspace,
+                format!(
+                    "{} is another workspace's Markdown folder now, so this workspace no longer \
+                     uses it; choose another folder in Settings",
+                    root.display()
+                ),
+            ));
+        }
         let files = scan(&root).map_err(err)?;
         let records: HashMap<String, BridgeFile> = self
             .store
@@ -478,6 +579,7 @@ impl Core {
         let mut workspace_changed = false;
         let on_disk: HashSet<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
         let now = std::time::SystemTime::now();
+        let mut made: Vec<rebuild::Made> = Vec::new();
 
         // Files: what changed comes in.
         for (path, meta) in &files {
@@ -527,6 +629,17 @@ impl Core {
                 continue;
             }
             let text = String::from_utf8_lossy(&bytes).into_owned();
+            // Left as it is until the merge is finished, and its page with it.
+            if rebuild::has_conflict(&text) {
+                if let Some(id) = record.and_then(|r| r.page.parse().ok()) {
+                    seen.insert(id);
+                }
+                report.problems.push(format!(
+                    "{path}: Git couldn't merge this file. Finish the merge, then its changes \
+                     come in"
+                ));
+                continue;
+            }
             match self.bridge_read(&root, path, &text, record, &records, &seen, &on_disk) {
                 // Not remembered as read, so the file isn't written over, and it comes in on
                 // the first round after the page is unlocked.
@@ -557,6 +670,11 @@ impl Core {
                     workspace_changed = true;
                     if created {
                         report.created += 1;
+                        made.push(rebuild::Made {
+                            page: id,
+                            path: path.clone(),
+                            text,
+                        });
                     } else {
                         report.merged += 1;
                     }
@@ -590,12 +708,20 @@ impl Core {
                 report.trashed += 1;
             }
         }
+        if !made.is_empty() {
+            self.bridge_link_up(&root, &made)?;
+        }
         if workspace_changed {
             self.save_workspace()?;
         }
 
         // Pages: what changed goes out.
         self.bridge_write_all(&root, &mut report)?;
+        let record = record::text(&self.store.bridge_files()?);
+        if record != self.bridge_recorded || !record::is_there(&root) {
+            record::write(&root, &record).map_err(err)?;
+            self.bridge_recorded = record;
+        }
         Ok(report)
     }
 
@@ -672,6 +798,9 @@ impl Core {
             merge::merge(&mut page, &base, &wanted_of(&md))?;
             page.set_label(None);
             self.store.create_page(&page)?;
+            if kind == PageKind::Database {
+                self.database_from_file(page.id(), text)?;
+            }
             // A new file in a database's folder is a new row: its frontmatter is its values.
             for p in &md.front.properties {
                 if self.row_property_from_file(page.id(), &p.name, Some(&p.value))? {

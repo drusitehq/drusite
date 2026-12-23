@@ -856,7 +856,6 @@
  "Not syncing": "Sem sincronização",
  "Not used": "Não usado",
  "Notes": "Notas",
- "Notes already on your devices stay there until you sign out or remove the app.": "As notas que já estão nos seus dispositivos ficam lá até você sair ou remover o app.",
  "Nothing from this day in earlier years yet.": "Ainda não há nada deste dia em anos anteriores.",
  "Nothing here transcribes audio yet": "Nada aqui transcreve áudio ainda",
  "Nothing in the next two weeks.": "Nada nas próximas duas semanas.",
@@ -1221,7 +1220,6 @@
  "Signed out everywhere, with your agents and their tokens.": "Desconectado de todos os lugares, junto com seus agentes e os tokens deles.",
  "Signing in…": "Entrando…",
  "Signing out keeps your notes on this device.": "Sair mantém suas notas neste dispositivo.",
- "Signing out removes your notes from this browser. They stay on the server and your other devices.": "Sair remove suas notas deste navegador. Elas continuam no servidor e nos seus outros dispositivos.",
  "Since {time}, approved from another device": "Desde {time}, aprovado em outro dispositivo",
  "Since {time}, kept when keys were replaced": "Desde {time}, mantido quando as chaves foram substituídas",
  "Since {time}, opened with the recovery key": "Desde {time}, aberto com a chave de recuperação",
@@ -2386,5 +2384,10 @@
  "Share with a group": "Compartilhar com um grupo",
  "Share with a group…": "Compartilhar com um grupo…",
  "Take {name} out of {group}": "Tirar {name} de {group}",
- "The group's access": "Acesso do grupo"
+ "The group's access": "Acesso do grupo",
+ "Sign out anyway": "Sair mesmo assim",
+ "Use it anyway": "Usar mesmo assim",
+ "Only on this device": "Só neste dispositivo",
+ "Signing out removes your notes from this browser. What has synced stays on the server.": "Sair remove suas notas deste navegador. O que já foi sincronizado continua no servidor.",
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "As notas nos apps dos seus dispositivos ficam lá até você remover o app. Os navegadores apagam a cópia deles."
 }

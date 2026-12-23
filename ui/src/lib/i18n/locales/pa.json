@@ -844,7 +844,6 @@
  "Not syncing": "ਸਿੰਕ ਨਹੀਂ ਹੋ ਰਿਹਾ",
  "Not used": "ਵਰਤਿਆ ਨਹੀਂ ਜਾਂਦਾ",
  "Notes": "ਨੋਟਸ",
- "Notes already on your devices stay there until you sign out or remove the app.": "ਤੁਹਾਡੇ ਡਿਵਾਈਸਾਂ ’ਤੇ ਪਹਿਲਾਂ ਤੋਂ ਮੌਜੂਦ ਨੋਟਸ ਉਦੋਂ ਤੱਕ ਉੱਥੇ ਰਹਿੰਦੇ ਹਨ ਜਦੋਂ ਤੱਕ ਤੁਸੀਂ ਸਾਈਨ ਆਊਟ ਨਾ ਕਰੋ ਜਾਂ ਐਪ ਨਾ ਹਟਾਓ।",
  "Nothing from this day in earlier years yet.": "ਪਿਛਲੇ ਸਾਲਾਂ ਵਿੱਚ ਇਸ ਦਿਨ ਦਾ ਅਜੇ ਕੁਝ ਨਹੀਂ।",
  "Nothing here transcribes audio yet": "ਇੱਥੇ ਅਜੇ ਕੁਝ ਵੀ ਆਡੀਓ ਟ੍ਰਾਂਸਕ੍ਰਾਈਬ ਨਹੀਂ ਕਰਦਾ",
  "Nothing in the next two weeks.": "ਅਗਲੇ ਦੋ ਹਫ਼ਤਿਆਂ ਵਿੱਚ ਕੁਝ ਨਹੀਂ।",
@@ -1205,7 +1204,6 @@
  "Signed out everywhere, with your agents and their tokens.": "ਹਰ ਥਾਂ ਤੋਂ ਸਾਈਨ ਆਊਟ, ਤੁਹਾਡੇ ਏਜੰਟਾਂ ਅਤੇ ਉਹਨਾਂ ਦੇ ਟੋਕਨਾਂ ਸਮੇਤ।",
  "Signing in…": "ਸਾਈਨ ਇਨ ਹੋ ਰਿਹਾ ਹੈ…",
  "Signing out keeps your notes on this device.": "ਸਾਈਨ ਆਊਟ ਕਰਨ ਨਾਲ ਤੁਹਾਡੇ ਨੋਟਸ ਇਸ ਡਿਵਾਈਸ ’ਤੇ ਰਹਿੰਦੇ ਹਨ।",
- "Signing out removes your notes from this browser. They stay on the server and your other devices.": "ਸਾਈਨ ਆਊਟ ਕਰਨ ਨਾਲ ਤੁਹਾਡੇ ਨੋਟਸ ਇਸ ਬ੍ਰਾਊਜ਼ਰ ਤੋਂ ਹਟ ਜਾਂਦੇ ਹਨ। ਉਹ ਸਰਵਰ ਅਤੇ ਤੁਹਾਡੇ ਹੋਰ ਡਿਵਾਈਸਾਂ ’ਤੇ ਰਹਿੰਦੇ ਹਨ।",
  "Since {time}, approved from another device": "{time} ਤੋਂ, ਕਿਸੇ ਹੋਰ ਡਿਵਾਈਸ ਤੋਂ ਮਨਜ਼ੂਰ",
  "Since {time}, kept when keys were replaced": "{time} ਤੋਂ, ਕੁੰਜੀਆਂ ਬਦਲਣ ਵੇਲੇ ਰੱਖਿਆ",
  "Since {time}, opened with the recovery key": "{time} ਤੋਂ, ਰਿਕਵਰੀ ਕੁੰਜੀ ਨਾਲ ਖੋਲ੍ਹਿਆ",
@@ -2310,5 +2308,10 @@
  "Share with a group": "ਗਰੁੱਪ ਨਾਲ ਸਾਂਝਾ ਕਰੋ",
  "Share with a group…": "ਗਰੁੱਪ ਨਾਲ ਸਾਂਝਾ ਕਰੋ…",
  "Take {name} out of {group}": "{name} ਨੂੰ {group} ਵਿੱਚੋਂ ਕੱਢੋ",
- "The group's access": "ਗਰੁੱਪ ਦੀ ਪਹੁੰਚ"
+ "The group's access": "ਗਰੁੱਪ ਦੀ ਪਹੁੰਚ",
+ "Sign out anyway": "ਫਿਰ ਵੀ ਸਾਈਨ ਆਊਟ ਕਰੋ",
+ "Use it anyway": "ਫਿਰ ਵੀ ਵਰਤੋ",
+ "Only on this device": "ਸਿਰਫ਼ ਇਸ ਡਿਵਾਈਸ ’ਤੇ",
+ "Signing out removes your notes from this browser. What has synced stays on the server.": "ਸਾਈਨ ਆਊਟ ਕਰਨ ਨਾਲ ਤੁਹਾਡੇ ਨੋਟਸ ਇਸ ਬ੍ਰਾਊਜ਼ਰ ਤੋਂ ਹਟ ਜਾਂਦੇ ਹਨ। ਜੋ ਸਿੰਕ ਹੋ ਚੁੱਕਾ ਹੈ ਉਹ ਸਰਵਰ ’ਤੇ ਰਹਿੰਦਾ ਹੈ।",
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "ਤੁਹਾਡੇ ਡਿਵਾਈਸਾਂ ਦੀਆਂ ਐਪਾਂ ਵਿਚਲੇ ਨੋਟਸ ਉਦੋਂ ਤੱਕ ਉੱਥੇ ਰਹਿੰਦੇ ਹਨ ਜਦੋਂ ਤੱਕ ਤੁਸੀਂ ਐਪ ਨਾ ਹਟਾਓ। ਬ੍ਰਾਊਜ਼ਰ ਆਪਣੀ ਕਾਪੀ ਮਿਟਾ ਦਿੰਦੇ ਹਨ।"
 }

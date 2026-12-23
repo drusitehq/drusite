@@ -788,6 +788,8 @@
       await client.signOut();
     } catch (e) {
       show(e);
+      // Notes that haven't reached the server: signing out anyway is offered there.
+      settingsAt = "account";
     }
   }
 

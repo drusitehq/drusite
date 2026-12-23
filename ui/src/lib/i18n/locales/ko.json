@@ -832,7 +832,6 @@
  "Not syncing": "동기화 안 함",
  "Not used": "사용 안 함",
  "Notes": "노트",
- "Notes already on your devices stay there until you sign out or remove the app.": "이미 기기에 있는 노트는 로그아웃하거나 앱을 제거할 때까지 그대로 남습니다.",
  "Nothing from this day in earlier years yet.": "이전 연도의 이날에 작성한 내용이 아직 없습니다.",
  "Nothing here transcribes audio yet": "아직 오디오를 받아쓸 수 있는 항목이 없습니다",
  "Nothing in the next two weeks.": "앞으로 2주 동안 일정이 없습니다.",
@@ -1189,7 +1188,6 @@
  "Signed out everywhere, with your agents and their tokens.": "모든 곳에서 로그아웃되며, 에이전트와 토큰도 함께 로그아웃됩니다.",
  "Signing in…": "로그인 중…",
  "Signing out keeps your notes on this device.": "로그아웃해도 노트는 이 기기에 남습니다.",
- "Signing out removes your notes from this browser. They stay on the server and your other devices.": "로그아웃하면 이 브라우저에서 노트가 제거됩니다. 서버와 다른 기기에는 남아 있습니다.",
  "Since {time}, approved from another device": "{time}부터, 다른 기기에서 승인됨",
  "Since {time}, kept when keys were replaced": "{time}부터, 키 교체 시 유지됨",
  "Since {time}, opened with the recovery key": "{time}부터, 복구 키로 열림",
@@ -2234,5 +2232,10 @@
  "Share with a group": "그룹과 공유",
  "Share with a group…": "그룹과 공유…",
  "Take {name} out of {group}": "{group}에서 {name} 빼기",
- "The group's access": "그룹의 액세스 권한"
+ "The group's access": "그룹의 액세스 권한",
+ "Sign out anyway": "그래도 로그아웃",
+ "Use it anyway": "그래도 사용",
+ "Only on this device": "이 기기에만 있음",
+ "Signing out removes your notes from this browser. What has synced stays on the server.": "로그아웃하면 이 브라우저에서 노트가 제거됩니다. 동기화된 내용은 서버에 남아 있습니다.",
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "기기의 앱에 있는 노트는 앱을 제거할 때까지 그대로 남습니다. 브라우저는 사본을 삭제합니다."
 }

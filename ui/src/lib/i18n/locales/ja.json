@@ -832,7 +832,6 @@
  "Not syncing": "同期していません",
  "Not used": "未使用",
  "Notes": "ノート",
- "Notes already on your devices stay there until you sign out or remove the app.": "すでにデバイス上にあるノートは、サインアウトするかアプリを削除するまで残ります。",
  "Nothing from this day in earlier years yet.": "過去の年のこの日の記録はまだありません。",
  "Nothing here transcribes audio yet": "音声を文字起こしできるものがまだありません",
  "Nothing in the next two weeks.": "今後 2 週間の予定はありません。",
@@ -1189,7 +1188,6 @@
  "Signed out everywhere, with your agents and their tokens.": "すべての場所からサインアウトされ、エージェントとそのトークンも無効になります。",
  "Signing in…": "サインイン中…",
  "Signing out keeps your notes on this device.": "サインアウトしても、ノートはこのデバイスに残ります。",
- "Signing out removes your notes from this browser. They stay on the server and your other devices.": "サインアウトすると、このブラウザーからノートが削除されます。ノートはサーバーと他のデバイスに残ります。",
  "Since {time}, approved from another device": "{time} から、別のデバイスで承認",
  "Since {time}, kept when keys were replaced": "{time} から、キーの置き換え時に保持",
  "Since {time}, opened with the recovery key": "{time} から、リカバリーキーで開いた",
@@ -2234,5 +2232,10 @@
  "Share with a group": "グループと共有",
  "Share with a group…": "グループと共有…",
  "Take {name} out of {group}": "{name} を {group} から外す",
- "The group's access": "グループのアクセス権"
+ "The group's access": "グループのアクセス権",
+ "Sign out anyway": "それでもサインアウト",
+ "Use it anyway": "それでも使用",
+ "Only on this device": "このデバイスのみ",
+ "Signing out removes your notes from this browser. What has synced stays on the server.": "サインアウトすると、このブラウザーからノートが削除されます。同期済みのものはサーバーに残ります。",
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "デバイスのアプリ内のノートは、アプリを削除するまで残ります。ブラウザーは自分のコピーを削除します。"
 }

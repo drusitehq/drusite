@@ -64,6 +64,10 @@
   box-shadow: none;
 }
 
+.btn.danger.solid:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 88%, black);
+}
+
 .btn.ghost {
   box-shadow: none;
   background: transparent;
