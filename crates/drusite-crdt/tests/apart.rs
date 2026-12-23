@@ -108,6 +108,8 @@ fn what_makes_a_page_the_same_is_pinned() {
         for c in json["changes"].as_array_mut().unwrap() {
             c["timestamp"] = 0.into();
         }
+        // Which order `serde_json` keeps keys in depends on what else is in the build.
+        json.sort_all_objects();
         drusite_model::derive(&[json.to_string().as_bytes()])[..8]
             .iter()
             .map(|b| format!("{b:02x}"))
