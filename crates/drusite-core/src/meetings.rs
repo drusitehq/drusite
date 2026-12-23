@@ -258,6 +258,8 @@ impl Core {
         if copy.version() == before {
             return Ok(());
         }
+        // The copy writes as a writer of its own, and that's this device.
+        self.own_peer(&id.to_string(), copy.peer());
         let update = copy.export_updates(&before)?;
         self.import_page_update(id, &update)
     }

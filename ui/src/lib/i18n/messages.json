@@ -137,6 +137,11 @@
    "lib/PageEditor.svelte"
   ]
  },
+ "A line": {
+  "files": [
+   "lib/clash/Review.svelte"
+  ]
+ },
  "A meeting is already being recorded. Stop it first.": {
   "files": [
    "lib/meeting/MeetingControls.svelte",
@@ -674,6 +679,11 @@
    "lib/database/FilterPopover.svelte"
   ]
  },
+ "Another device": {
+  "files": [
+   "lib/clash/words.ts"
+  ]
+ },
  "Another device is checking it now, so this one asked again: compare the new code.": {
   "files": [
    "lib/security/requests.svelte.ts"
@@ -1099,12 +1109,18 @@
  },
  "Bring them together": {
   "files": [
+   "lib/clash/Compare.svelte",
    "lib/page/SameDay.svelte"
   ]
  },
  "Bring to front": {
   "files": [
    "lib/canvas/Board.svelte"
+  ]
+ },
+ "Brought together, what both have is there once.": {
+  "files": [
+   "lib/clash/Compare.svelte"
   ]
  },
  "Brown": {
@@ -1656,6 +1672,11 @@
  "Columns": {
   "files": [
    "editor/handle.ts"
+  ]
+ },
+ "Compare": {
+  "files": [
+   "lib/page/SameDay.svelte"
   ]
  },
  "Compare codes": {
@@ -2319,6 +2340,7 @@
    "editor/handle.ts",
    "editor/query.ts",
    "lib/TokenReveal.svelte",
+   "lib/clash/Review.svelte",
    "lib/database/CellEditor.svelte",
    "lib/database/Database.svelte",
    "lib/database/PeopleList.svelte",
@@ -2633,6 +2655,7 @@
  "Empty": {
   "files": [
    "lib/Properties.svelte",
+   "lib/clash/Line.svelte",
    "lib/database/Database.svelte",
    "lib/database/RowProperties.svelte",
    "lib/updates/UpdatesPanel.svelte"
@@ -3939,6 +3962,12 @@
    "lib/history/words.ts"
   ]
  },
+ "Keep all": {
+  "files": [
+   "lib/clash/Review.svelte"
+  ],
+  "one": "Keep both"
+ },
  "Keep if they leave their groups": {
   "files": [
    "lib/workspaces/Members.svelte"
@@ -3959,6 +3988,12 @@
    "lib/notify/NotifySettings.svelte"
   ]
  },
+ "Keep this": {
+  "files": [
+   "lib/clash/Compare.svelte",
+   "lib/clash/Review.svelte"
+  ]
+ },
  "Keep {name} if they leave their groups": {
   "files": [
    "lib/workspaces/Members.svelte"
@@ -3967,6 +4002,11 @@
  "Keeps property types, formulas, rollups and relations. Make an internal integration at notion.so/my-integrations, share your pages with it, and paste its token.": {
   "files": [
    "lib/NotionImport.svelte"
+  ]
+ },
+ "Kept": {
+  "files": [
+   "lib/clash/Review.svelte"
   ]
  },
  "Kept in your account, a provider works on every device and its key is kept on your server, encrypted.": {
@@ -4612,6 +4652,11 @@
  "More groups match: search to narrow them down.": {
   "files": [
    "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
+ "More than one version": {
+  "files": [
+   "lib/clash/Review.svelte"
   ]
  },
  "More tools": {
@@ -6719,6 +6764,7 @@
  },
  "Review": {
   "files": [
+   "lib/clash/Clashes.svelte",
    "lib/security/ApprovalRequests.svelte"
   ]
  },
@@ -7245,6 +7291,11 @@
  "Settings › Privacy & security › Microphone, and turn on “Let desktop apps access your microphone”": {
   "files": [
    "lib/meeting/recorder.ts"
+  ]
+ },
+ "Settled on the page or on another device.": {
+  "files": [
+   "lib/clash/Review.svelte"
   ]
  },
  "Shape options": {
@@ -8016,6 +8067,11 @@
    "lib/page/covers.ts"
   ]
  },
+ "That was all of them.": {
+  "files": [
+   "lib/clash/Review.svelte"
+  ]
+ },
  "The address changed, so the saved key was removed: a key goes only to the address it was saved for. Type it again if this provider needs one.": {
   "files": [
    "lib/Ai.svelte"
@@ -8164,6 +8220,11 @@
  "The one this device is set to.": {
   "files": [
    "lib/Settings.svelte"
+  ]
+ },
+ "The other entry": {
+  "files": [
+   "lib/clash/Compare.svelte"
   ]
  },
  "The page goes back to how it was then. This is saved as a new change, so the current version stays in history and you can go back to it.": {
@@ -8317,6 +8378,11 @@
    "lib/meeting/MeetingControls.svelte"
   ]
  },
+ "These lines were written in two places at once, so the page has every version. Keep the one that's right, or all of them.": {
+  "files": [
+   "lib/clash/Review.svelte"
+  ]
+ },
  "These {n} sign-ins of {device} are signed out, and your keys are replaced once, so none of them can read anything written from now on.": {
   "files": [
    "lib/security/Security.svelte"
@@ -8411,6 +8477,7 @@
  "This device": {
   "files": [
    "lib/ai/catalog.ts",
+   "lib/clash/words.ts",
    "lib/security/Security.svelte"
   ]
  },
@@ -8432,6 +8499,11 @@
  "This device was removed from your keys on another device. Open them again to go on.": {
   "files": [
    "lib/security/Security.svelte"
+  ]
+ },
+ "This entry": {
+  "files": [
+   "lib/clash/Compare.svelte"
   ]
  },
  "This file isn't available.": {
@@ -8822,6 +8894,11 @@
    "lib/Ai.svelte"
   ]
  },
+ "Two entries for this day. What only one of them has is marked.": {
+  "files": [
+   "lib/clash/Compare.svelte"
+  ]
+ },
  "Two options have the same name.": {
   "files": [
    "lib/database/PropertyForm.svelte"
@@ -8923,6 +9000,7 @@
    "lib/Agents.svelte",
    "lib/PhoneToolbar.svelte",
    "lib/canvas/Board.svelte",
+   "lib/clash/Review.svelte",
    "lib/database/Database.svelte"
   ]
  },
@@ -10814,6 +10892,18 @@
    "lib/database/Database.svelte"
   ],
   "one": "{n} in hidden groups"
+ },
+ "{n} lines have more than one version.": {
+  "files": [
+   "lib/clash/Clashes.svelte"
+  ],
+  "one": "A line has more than one version."
+ },
+ "{n} lines left": {
+  "files": [
+   "lib/clash/Review.svelte"
+  ],
+  "one": "{n} line left"
  },
  "{n} links or embeds pointed at nothing.": {
   "files": [

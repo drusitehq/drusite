@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use drusite_crdt::{Page, Workspace};
+use drusite_crdt::{Page, Pair, Workspace};
 use drusite_model::{Block, BlockKind, PageId, PageKind};
 
 const DAY: u64 = 1_797_811_200_000;
@@ -270,24 +270,47 @@ fn a_page_listed_twice_becomes_one_entry() {
     assert!(b.knew_page(day()));
 }
 
-/// Imports each other's changes, and splits what's this device's to split, as the apps do.
-fn meet(a: &mut Page, b: &mut Page) {
+thread_local! {
+    /// What each device, by the writers it was, waits to do something about.
+    static WAITING: std::cell::RefCell<std::collections::HashMap<u64, Vec<Pair>>> =
+        std::cell::RefCell::default();
+}
+
+/// `to` hears what `from` has, and parts what's its to part, as the apps do.
+fn hear(to: &mut Page, from: &Page, own: &[u64]) {
+    let before = to.version();
+    let patch = to.import(&from.export_updates(&before).unwrap()).unwrap();
+    let parted = to
+        .part_clashes(&before, &patch.updated, &patch.removed, |p| {
+            own.contains(&p)
+        })
+        .unwrap();
+    WAITING.with_borrow_mut(|w| w.entry(own[0]).or_default().extend(parted.waiting));
+}
+
+/// A few seconds have gone by.
+fn wait(page: &mut Page, own: &[u64]) {
+    let waiting = WAITING.with_borrow_mut(|w| w.remove(&own[0]).unwrap_or_default());
+    page.part_waiting(&waiting, |p| own.contains(&p)).unwrap();
+}
+
+/// Imports each other's changes, waits, and does so again.
+fn meet_as(a: &mut Page, b: &mut Page, own: [&[u64]; 2]) {
     for _ in 0..3 {
-        for flip in [false, true] {
-            let (to, from) = if flip {
-                (&mut *b, &mut *a)
-            } else {
-                (&mut *a, &mut *b)
-            };
-            let before = to.version();
-            let patch = to.import(&from.export_updates(&before).unwrap()).unwrap();
-            let me = to.peer();
-            to.part_clashes(&before, &patch.updated, &patch.removed, |p| p == me)
-                .unwrap();
+        for _ in 0..3 {
+            hear(b, a, own[1]);
+            hear(a, b, own[0]);
         }
+        wait(a, own[0]);
+        wait(b, own[1]);
     }
     assert_eq!(a.blocks().unwrap(), b.blocks().unwrap());
     assert!(a.layout_is_consistent() && b.layout_is_consistent());
+}
+
+fn meet(a: &mut Page, b: &mut Page) {
+    let (pa, pb) = (a.peer(), b.peer());
+    meet_as(a, b, [&[pa], &[pb]]);
 }
 
 fn pair(blocks: &[Block]) -> (Page, Page) {
@@ -666,17 +689,8 @@ fn a_line_written_in_two_sittings_is_one_answer() {
         own.push(a.peer());
         let mut b = Page::load(&bytes).unwrap();
         end(&mut b, "Slept", "6.5");
-        for _ in 0..3 {
-            let before = a.version();
-            let p = a.import(&b.export_updates(&before).unwrap()).unwrap();
-            a.part_clashes(&before, &p.updated, &p.removed, |p| own.contains(&p))
-                .unwrap();
-            let before = b.version();
-            let p = b.import(&a.export_updates(&before).unwrap()).unwrap();
-            let me = b.peer();
-            b.part_clashes(&before, &p.updated, &p.removed, |p| p == me)
-                .unwrap();
-        }
+        let me = b.peer();
+        meet_as(&mut a, &mut b, [&own, &[me]]);
         let mut got = texts(&a);
         got.sort();
         assert_eq!(got, ["Slept: 6.5", "Slept: 7 hours"]);
@@ -740,19 +754,13 @@ fn writing_on_before_hearing_stays_in_its_line() {
         meet(&mut a, &mut b);
         end(&mut a, "Slept", "7 h");
         end(&mut b, "Slept", "6 h");
-        let send = |to: &mut Page, from: &Page| {
-            let before = to.version();
-            let patch = to.import(&from.export_updates(&before).unwrap()).unwrap();
-            let me = to.peer();
-            to.part_clashes(&before, &patch.updated, &patch.removed, |p| p == me)
-                .unwrap();
-        };
         let (was_a, was_b) = (a.export_snapshot().unwrap(), b.export_snapshot().unwrap());
         // Both keep typing while the other's is on its way.
         end(&mut a, "Slept", "ours");
         end(&mut b, "Slept", "ours");
-        send(&mut a, &Page::load(&was_b).unwrap());
-        send(&mut b, &Page::load(&was_a).unwrap());
+        let (pa, pb) = (a.peer(), b.peer());
+        hear(&mut a, &Page::load(&was_b).unwrap(), &[pa]);
+        hear(&mut b, &Page::load(&was_a).unwrap(), &[pb]);
         meet(&mut a, &mut b);
         let mut got = texts(&a);
         got.sort();

@@ -29,7 +29,7 @@ use crate::{Error, Result};
 pub const STORE_FILE: &str = "workspace.drusite";
 
 /// The layout of the database itself (not of the documents in it).
-const STORE_SCHEMA: i32 = 18;
+const STORE_SCHEMA: i32 = 19;
 
 /// A vector as kept: page, block, the hash of its text, its scale and its int8 parts.
 pub type VectorRow = (String, String, Vec<u8>, f32, Vec<u8>);
@@ -589,6 +589,16 @@ impl Store {
             tx.execute_batch(
                 "ALTER TABLE sync_state ADD COLUMN sent_at INTEGER NOT NULL DEFAULT 0;
                  PRAGMA user_version = 18;",
+            )?;
+            tx.commit()?;
+        }
+        if version < 19 {
+            // Lines two devices answered differently that another device should part first
+            // (`Core::sync_settle`).
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE clashes_waiting (doc TEXT PRIMARY KEY, pairs TEXT NOT NULL) STRICT;
+                 PRAGMA user_version = 19;",
             )?;
             tx.commit()?;
         }
@@ -1371,6 +1381,30 @@ impl Store {
             .query_row(params![doc, at], |r| r.get(0))
             .optional()?
             .unwrap_or(false))
+    }
+
+    /// The clashes in `doc` that are another device's to part first (`drusite_crdt::Pair`s, as
+    /// JSON), so they're not forgotten when the app is closed; `None` for none.
+    pub fn set_clashes_waiting(&mut self, doc: &str, pairs: Option<&str>) -> Result<()> {
+        match pairs {
+            Some(p) => self.conn.execute(
+                "INSERT INTO clashes_waiting (doc, pairs) VALUES (?1, ?2)
+                 ON CONFLICT (doc) DO UPDATE SET pairs = excluded.pairs",
+                [doc, p],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM clashes_waiting WHERE doc = ?1", [doc])?,
+        };
+        Ok(())
+    }
+
+    pub fn clashes_waiting(&self) -> Result<Vec<(String, String)>> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT doc, pairs FROM clashes_waiting")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<std::result::Result<_, _>>()?)
     }
 
     /// The server has everything this device has of `doc`.
@@ -2230,6 +2264,7 @@ mod tests {
                      DROP TABLE account_workspaces;
                      ALTER TABLE sync_state DROP COLUMN unsent;
                      ALTER TABLE sync_state DROP COLUMN sent_at;
+                     DROP TABLE clashes_waiting;
                      INSERT INTO ai_providers (id, kind, name, base_url, api_key, created_at)
                          VALUES ('p1', 'openai-compatible', 'Gateway', 'https://x/v1', NULL, 1),
                                 ('p2', 'openai', 'OpenAI', NULL, 'sk-x', 2);

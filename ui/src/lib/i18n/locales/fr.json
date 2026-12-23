@@ -2403,5 +2403,33 @@
   "other": "{n} pages ont été supprimées sur un autre appareil pendant que vous y écriviez ici ; elles sont donc de retour."
  },
  "“{name}” was deleted on another device while you were writing in it here, so it's back.": "« {name} » a été supprimée sur un autre appareil pendant que vous y écriviez ici ; elle est donc de retour.",
- "They're one entry now. The other one is in the trash.": "Elles ne forment plus qu’une entrée. L’autre est dans la corbeille."
+ "They're one entry now. The other one is in the trash.": "Elles ne forment plus qu’une entrée. L’autre est dans la corbeille.",
+ "A line": "Une ligne",
+ "Another device": "Un autre appareil",
+ "Brought together, what both have is there once.": "Une fois réunies, ce qu’elles ont en commun n’y figure qu’une fois.",
+ "Compare": "Comparer",
+ "Keep all": {
+  "one": "Garder les deux",
+  "many": "Tout garder",
+  "other": "Tout garder"
+ },
+ "Keep this": "Garder celle-ci",
+ "Kept": "Gardée",
+ "More than one version": "Plusieurs versions",
+ "Settled on the page or on another device.": "Réglé sur la page ou sur un autre appareil.",
+ "That was all of them.": "C’était tout.",
+ "The other entry": "L’autre entrée",
+ "These lines were written in two places at once, so the page has every version. Keep the one that's right, or all of them.": "Ces lignes ont été écrites à deux endroits en même temps, la page contient donc toutes les versions. Gardez la bonne, ou toutes.",
+ "This entry": "Cette entrée",
+ "Two entries for this day. What only one of them has is marked.": "Deux entrées pour ce jour. Ce qui ne figure que dans l’une est surligné.",
+ "{n} lines have more than one version.": {
+  "one": "Une ligne a plusieurs versions.",
+  "many": "{n} lignes ont plusieurs versions.",
+  "other": "{n} lignes ont plusieurs versions."
+ },
+ "{n} lines left": {
+  "one": "{n} ligne restante",
+  "many": "{n} lignes restantes",
+  "other": "{n} lignes restantes"
+ }
 }

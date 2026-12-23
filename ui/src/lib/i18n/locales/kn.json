@@ -2325,5 +2325,30 @@
   "other": "ನೀವು ಇಲ್ಲಿ ಬರೆಯುತ್ತಿದ್ದಾಗ {n} ಪುಟಗಳನ್ನು ಇನ್ನೊಂದು ಸಾಧನದಲ್ಲಿ ಅಳಿಸಲಾಯಿತು, ಆದ್ದರಿಂದ ಅವು ಮರಳಿ ಬಂದಿವೆ."
  },
  "“{name}” was deleted on another device while you were writing in it here, so it's back.": "ನೀವು ಇಲ್ಲಿ “{name}” ನಲ್ಲಿ ಬರೆಯುತ್ತಿದ್ದಾಗ ಅದನ್ನು ಇನ್ನೊಂದು ಸಾಧನದಲ್ಲಿ ಅಳಿಸಲಾಯಿತು, ಆದ್ದರಿಂದ ಅದು ಮರಳಿ ಬಂದಿದೆ.",
- "They're one entry now. The other one is in the trash.": "ಈಗ ಅವು ಒಂದೇ ನಮೂದು. ಇನ್ನೊಂದು ಅನುಪಯುಕ್ತದಲ್ಲಿದೆ."
+ "They're one entry now. The other one is in the trash.": "ಈಗ ಅವು ಒಂದೇ ನಮೂದು. ಇನ್ನೊಂದು ಅನುಪಯುಕ್ತದಲ್ಲಿದೆ.",
+ "A line": "ಒಂದು ಸಾಲು",
+ "Another device": "ಇನ್ನೊಂದು ಸಾಧನ",
+ "Brought together, what both have is there once.": "ಒಂದಾಗಿಸಿದಾಗ, ಎರಡರಲ್ಲೂ ಇರುವುದು ಒಮ್ಮೆ ಮಾತ್ರ ಇರುತ್ತದೆ.",
+ "Compare": "ಹೋಲಿಸಿ",
+ "Keep all": {
+  "one": "ಎರಡನ್ನೂ ಇರಿಸಿ",
+  "other": "ಎಲ್ಲವನ್ನೂ ಇರಿಸಿ"
+ },
+ "Keep this": "ಇದನ್ನು ಇರಿಸಿ",
+ "Kept": "ಇರಿಸಲಾಗಿದೆ",
+ "More than one version": "ಒಂದಕ್ಕಿಂತ ಹೆಚ್ಚು ಆವೃತ್ತಿಗಳು",
+ "Settled on the page or on another device.": "ಪುಟದಲ್ಲಿ ಅಥವಾ ಇನ್ನೊಂದು ಸಾಧನದಲ್ಲಿ ಇತ್ಯರ್ಥವಾಗಿದೆ.",
+ "That was all of them.": "ಅಷ್ಟೇ, ಎಲ್ಲವೂ ಮುಗಿಯಿತು.",
+ "The other entry": "ಇನ್ನೊಂದು ನಮೂದು",
+ "These lines were written in two places at once, so the page has every version. Keep the one that's right, or all of them.": "ಈ ಸಾಲುಗಳನ್ನು ಒಂದೇ ಸಮಯದಲ್ಲಿ ಎರಡು ಕಡೆ ಬರೆಯಲಾಗಿದೆ, ಆದ್ದರಿಂದ ಪುಟದಲ್ಲಿ ಪ್ರತಿ ಆವೃತ್ತಿಯೂ ಇದೆ. ಸರಿಯಾದುದನ್ನು, ಅಥವಾ ಎಲ್ಲವನ್ನೂ ಇರಿಸಿ.",
+ "This entry": "ಈ ನಮೂದು",
+ "Two entries for this day. What only one of them has is marked.": "ಈ ದಿನಕ್ಕೆ ಎರಡು ನಮೂದುಗಳು. ಒಂದರಲ್ಲಿ ಮಾತ್ರ ಇರುವುದನ್ನು ಗುರುತಿಸಲಾಗಿದೆ.",
+ "{n} lines have more than one version.": {
+  "one": "ಒಂದು ಸಾಲಿಗೆ ಒಂದಕ್ಕಿಂತ ಹೆಚ್ಚು ಆವೃತ್ತಿಗಳಿವೆ.",
+  "other": "{n} ಸಾಲುಗಳಿಗೆ ಒಂದಕ್ಕಿಂತ ಹೆಚ್ಚು ಆವೃತ್ತಿಗಳಿವೆ."
+ },
+ "{n} lines left": {
+  "one": "{n} ಸಾಲು ಉಳಿದಿದೆ",
+  "other": "{n} ಸಾಲುಗಳು ಉಳಿದಿವೆ"
+ }
 }

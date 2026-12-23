@@ -23,8 +23,13 @@ use crate::{Error, MARKER, Result};
 mod apart;
 mod canvas;
 mod chats;
+mod clash;
+mod join;
+pub use apart::{Pair, Parted};
 pub use canvas::ShapePatch;
 pub use chats::ChatSummary;
+pub use clash::{Answer, Question, Written};
+pub use join::{Row, rows};
 
 /// What an edit changed, so the editor redraws only that.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -286,6 +286,12 @@ impl WasmCore {
         Ok(frames(self.core.sync_retry().map_err(js_error)?))
     }
 
+    /// Every few seconds while connected (`drusite_core`'s `SETTLE_EVERY`).
+    #[wasm_bindgen(js_name = syncSettle)]
+    pub fn sync_settle(&mut self) -> Result<(), JsError> {
+        self.core.sync_settle().map_err(js_error)
+    }
+
     #[wasm_bindgen(js_name = syncStop)]
     pub fn sync_stop(&mut self) {
         self.core.sync_stop();

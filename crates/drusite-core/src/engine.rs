@@ -39,6 +39,9 @@ pub struct Core {
     pub(crate) wanted_blobs: HashSet<String>,
     /// Pages changed since the Markdown bridge last looked.
     pub(crate) bridge_dirty: HashSet<PageId>,
+    /// Pages with clashes another device may part, and how often this one has looked
+    /// ([`Core::sync_settle`]); `None` until the store has been asked.
+    pub(crate) clashes_seen: Option<HashMap<String, u32>>,
     /// Called when a page changes, so the bridge's watcher knows to run.
     pub(crate) on_bridge_change: Option<Box<dyn Fn() + Send>>,
     /// How the bridge's last round went.
@@ -123,6 +126,7 @@ impl Core {
             search: crate::search::Search::default(),
             wanted_blobs: HashSet::new(),
             bridge_dirty: HashSet::new(),
+            clashes_seen: None,
             on_bridge_change: None,
             bridge_last: None,
             bridge_recorded: String::new(),
@@ -643,6 +647,20 @@ impl Core {
             }
             Command::JoinJournalEntries { into, from } => {
                 self.join_entries(into, from)?;
+                Ok(Response::Done)
+            }
+            Command::CompareEntries { left, right } => Ok(Response::Comparison {
+                rows: self.compare_entries(left, right)?,
+            }),
+            Command::PageClashes { page } => Ok(Response::Clashes {
+                clashes: self.page_clashes(page)?,
+                settled: self.settled_clashes(page)?,
+            }),
+            Command::SettleClash { page, clash, keep } => Ok(Response::ClashSettled {
+                undo: self.settle_clash(page, &clash, keep.as_deref())?,
+            }),
+            Command::UnsettleClash { page, undo } => {
+                self.unsettle_clash(page, &undo)?;
                 Ok(Response::Done)
             }
             Command::PeekJournalDay { date } => {

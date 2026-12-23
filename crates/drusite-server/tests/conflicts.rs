@@ -12,7 +12,10 @@ mod devices;
 use std::time::Duration;
 
 use devices::{ADA, BOB, Device, Front, add_member, eventually};
-use drusite_core::api::{Command, Edit, Event, PageInfo, Response, Setting, SyncPhase};
+use drusite_core::api::{
+    Clash, ClashAnswer, Command, Edit, Event, PageInfo, Response, Setting, SyncPhase,
+};
+use drusite_core::history::BlockStatus;
 use drusite_core::trees::Section;
 use drusite_model::{BlockKind, Day, PageId, PageKind, PropertyValue};
 
@@ -284,23 +287,27 @@ async fn a_day_from_a_template_has_it_once() {
             answer(d, page, "Energy", "4");
         }
         m.back(&mut d, order).await;
-        let text = today(&d[2]);
-        let mut lines: Vec<&str> = text.split('|').filter(|l| !l.is_empty()).collect();
-        lines.sort_unstable();
-        assert_eq!(
-            lines,
-            [
-                "Buy leeks",
-                "Energy (1-5): 4",
-                "Fix the tap",
-                "It's Sunday",
-                "Ship it",
-                "Slept: 6.5 hours",
-                "Slept: 7 hours",
-                "Slept: 8 hours",
-                "To do",
-            ]
-        );
+        let lines = || {
+            let text = today(&d[2]);
+            let mut lines: Vec<String> = text.split('|').map(str::to_owned).collect();
+            lines.retain(|l| !l.is_empty());
+            lines.sort_unstable();
+            lines
+        };
+        // The same answer from all three is there once, a few seconds later: one of them could still
+        // have been typing.
+        let want = [
+            "Buy leeks",
+            "Energy (1-5): 4",
+            "Fix the tap",
+            "It's Sunday",
+            "Ship it",
+            "Slept: 6.5 hours",
+            "Slept: 7 hours",
+            "Slept: 8 hours",
+            "To do",
+        ];
+        eventually!(lines() == want, "{:?}", lines());
         assert_eq!(of_kind(&d[2], PageKind::Journal).len(), 1);
     }
 }
@@ -342,7 +349,12 @@ async fn a_day_from_two_templates_is_two_entries() {
         d[0].synced().await;
         d[1].same_as(&d[0]).await;
         assert_eq!(of_kind(&d[1], PageKind::Journal), [b]);
-        assert!(d[1].text(b).unwrap().ends_with("Energy: 4"));
+        // Lined up: what both have is there once, and there's one line to choose.
+        assert_eq!(
+            d[1].text(b).unwrap(),
+            "|Morning|Energy: 3|Energy: 4|Gratitude|Sun"
+        );
+        assert_eq!(clashes(&d[1], b), [["Energy: 3", "Energy: 4"]]);
     }
 }
 
@@ -608,4 +620,326 @@ async fn a_page_edited_on_two_devices_has_every_edit() {
     lines.sort_unstable();
     assert_eq!(lines, ["Hello from the Mac", "Hello from the phone"]);
     assert!(d[0].text(made[2]).unwrap().contains(" PHONE"));
+}
+
+/// The page's clashes, each as its answers.
+fn clashes(d: &Device, page: PageId) -> Vec<Vec<String>> {
+    asked(d, page)
+        .into_iter()
+        .map(|c| {
+            let mut all: Vec<String> = c.answers.iter().map(reads).collect();
+            all.sort();
+            all
+        })
+        .collect()
+}
+
+fn asked(d: &Device, page: PageId) -> Vec<Clash> {
+    let Response::Clashes { clashes, .. } = d.handle(Command::PageClashes { page }) else {
+        panic!()
+    };
+    clashes
+}
+
+fn reads(a: &ClashAnswer) -> String {
+    a.spans.iter().map(|s| s.text.as_str()).collect()
+}
+
+/// Keeps the answer that reads `text`, and gives what takes that back.
+fn choose(d: &Device, page: PageId, text: &str) -> String {
+    let clash = asked(d, page).remove(0);
+    let keep = clash.answers.iter().find(|a| reads(a) == text).unwrap();
+    let Response::ClashSettled { undo } = d.handle(Command::SettleClash {
+        page,
+        clash: clash.id.clone(),
+        keep: Some(keep.id.clone()),
+    }) else {
+        panic!()
+    };
+    undo
+}
+
+/// A page with a line to fill in, on both, filled in differently with the server away.
+async fn energy(m: &Meeting, d: &[Device], page: PageId) {
+    m.away(d).await;
+    answer(&d[0], page, "Energy", "4");
+    answer(&d[1], page, "Energy", "3");
+}
+
+fn morning(made: &mut Option<PageId>) -> impl FnOnce(&Device) + '_ {
+    |mac| {
+        let page = mac.page(None, "Monday", "");
+        write_lines(
+            mac,
+            page,
+            &[(h2(), "Morning"), (BlockKind::Paragraph, "Energy: ")],
+        );
+        *made = Some(page);
+    }
+}
+
+/// Both know of the clash, and who wrote what on which device. Choosing on one settles it on the
+/// other, and so does taking that back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clash_is_chosen_on_one_device_for_all() {
+    let mut page = None;
+    let Some((m, mut d)) = Meeting::new(2, morning(&mut page)).await else {
+        return;
+    };
+    let page = page.unwrap();
+    energy(&m, &d, page).await;
+    m.back(&mut d, None).await;
+    for d in &d {
+        assert_eq!(clashes(d, page), [["Energy: 3", "Energy: 4"]]);
+        let clash = asked(d, page).remove(0);
+        assert_eq!(clash.under.as_deref(), Some("Morning"));
+        for a in &clash.answers {
+            assert!(a.author.as_ref().unwrap().you);
+            assert!(a.author.as_ref().unwrap().device.is_some());
+            assert!(a.at > 0.0);
+            // What differs is marked, and only that.
+            let marked: String = a
+                .spans
+                .iter()
+                .filter(|s| s.op == "ins")
+                .map(|s| s.text.as_str())
+                .collect();
+            assert_eq!(marked, reads(a)[8..]);
+        }
+        let here =
+            |a: &&ClashAnswer| a.author.as_ref().unwrap().device.as_deref() == Some("This device");
+        assert_eq!(clash.answers.iter().filter(here).count(), 1);
+    }
+    let undo = choose(&d[0], page, "Energy: 3");
+    d[0].synced().await;
+    d[1].same_as(&d[0]).await;
+    assert_eq!(d[1].text(page).unwrap(), "|Morning|Energy: 3");
+    assert!(clashes(&d[1], page).is_empty());
+    d[0].handle(Command::UnsettleClash { page, undo });
+    d[0].synced().await;
+    d[1].same_as(&d[0]).await;
+    assert_eq!(clashes(&d[1], page), [["Energy: 3", "Energy: 4"]]);
+}
+
+/// The first device sent its answer and was closed before the second heard of it, or the other way
+/// round. The one that's there doesn't wait for it to come back, even if it's closed itself in
+/// between.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clash_doesnt_wait_for_a_device_thats_gone() {
+    for first in [0, 1] {
+        for restart in [false, true] {
+            let mut page = None;
+            let Some((m, mut d)) = Meeting::new(2, morning(&mut page)).await else {
+                return;
+            };
+            let page = page.unwrap();
+            energy(&m, &d, page).await;
+            for d in &d {
+                d.supervisor.stop();
+            }
+            m.front.point(Some(&m.server.url));
+            d[first].restart();
+            d[first].synced().await;
+            d[first].supervisor.stop();
+            let here = &mut d[1 - first];
+            here.restart();
+            here.synced().await;
+            if restart {
+                here.restart();
+            }
+            eventually!(
+                clashes(here, page) == [["Energy: 3", "Energy: 4"]],
+                "{:?}",
+                here.text(page)
+            );
+            // Back, the other agrees.
+            d[first].restart();
+            d[first].synced().await;
+            let (a, b) = (&d[first], &d[1 - first]);
+            a.same_as(b).await;
+            assert_eq!(a.text(page), b.text(page));
+            assert_eq!(a.text(page).unwrap().matches("Energy").count(), 2);
+        }
+    }
+}
+
+/// Each chose another, with the server away again. One of the two is there, on both.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clash_chosen_differently_keeps_one_answer() {
+    for order in ORDERS {
+        let mut page = None;
+        let Some((m, mut d)) = Meeting::new(2, morning(&mut page)).await else {
+            return;
+        };
+        let page = page.unwrap();
+        energy(&m, &d, page).await;
+        m.back(&mut d, None).await;
+        m.away(&d).await;
+        choose(&d[0], page, "Energy: 4");
+        choose(&d[1], page, "Energy: 3");
+        m.back(&mut d, order).await;
+        eventually!(
+            d.iter().all(|d| {
+                let text = d.text(page).unwrap();
+                text == "|Morning|Energy: 4" || text == "|Morning|Energy: 3"
+            }) && d[0].text(page) == d[1].text(page),
+            "{:?} {:?}",
+            d[0].text(page),
+            d[1].text(page)
+        );
+        assert!(clashes(&d[0], page).is_empty());
+        // And both are told of the same choice, though one of them made another.
+        assert_eq!(settled(&d[0], page).len(), 1);
+        assert_eq!(settled(&d[0], page), settled(&d[1], page));
+    }
+}
+
+fn settled(d: &Device, page: PageId) -> Vec<drusite_core::api::SettledClash> {
+    let Response::Clashes { settled, .. } = d.handle(Command::PageClashes { page }) else {
+        panic!()
+    };
+    settled
+}
+
+/// The one that chose sent it and is closed. The other had chosen another before hearing of it, and
+/// has one answer without waiting, the one it's told was chosen.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_choice_counts_while_the_device_that_made_it_is_gone() {
+    for first in [0, 1] {
+        let mut page = None;
+        let Some((m, mut d)) = Meeting::new(2, morning(&mut page)).await else {
+            return;
+        };
+        let page = page.unwrap();
+        energy(&m, &d, page).await;
+        m.back(&mut d, None).await;
+        m.away(&d).await;
+        choose(&d[0], page, "Energy: 4");
+        choose(&d[1], page, "Energy: 3");
+        for d in &d {
+            d.supervisor.stop();
+        }
+        m.front.point(Some(&m.server.url));
+        d[first].restart();
+        d[first].synced().await;
+        d[first].supervisor.stop();
+        let here = &mut d[1 - first];
+        here.restart();
+        here.synced().await;
+        eventually!(
+            ["|Morning|Energy: 4", "|Morning|Energy: 3"]
+                .contains(&here.text(page).unwrap().as_str()),
+            "{:?}",
+            here.text(page)
+        );
+        let got = here.text(page);
+        d[first].restart();
+        d[first].synced().await;
+        d[first].same_as(&d[1 - first]).await;
+        assert_eq!(d[first].text(page), got);
+        assert_eq!(settled(&d[0], page), settled(&d[1], page));
+    }
+}
+
+/// Four devices answered two lines, and two chose differently for the first. Settling the second
+/// afterwards leaves the first as it was, and every device is told what's on the page.
+#[tokio::test(flavor = "multi_thread")]
+async fn settling_another_line_later_leaves_the_first() {
+    for by in [0, 1, 2] {
+        let mut page = None;
+        let Some((m, mut d)) = Meeting::new(4, |mac| {
+            let made = mac.page(None, "Monday", "");
+            let lines = ["Slept: ", "Energy: "].map(|t| (BlockKind::Paragraph, t));
+            write_lines(mac, made, &[&[(h2(), "Morning")], &lines[..]].concat());
+            page = Some(made);
+        })
+        .await
+        else {
+            return;
+        };
+        let page = page.unwrap();
+        m.away(&d).await;
+        for (i, d) in d.iter().enumerate() {
+            answer(d, page, "Slept", ["7.5", "6.5", "7", "8"][i]);
+            answer(d, page, "Energy", ["5", "3", "4", "2"][i]);
+        }
+        m.back(&mut d, None).await;
+        eventually!(
+            d.iter()
+                .all(|d| clashes(d, page).iter().map(Vec::len).collect::<Vec<_>>() == [4, 4]),
+            "{:?}",
+            clashes(&d[0], page)
+        );
+        m.away(&d).await;
+        choose(&d[0], page, "Slept: 7.5");
+        choose(&d[1], page, "Slept: 6.5");
+        m.back(&mut d, None).await;
+        let slept = |d: &Device| {
+            let text = d.text(page).unwrap();
+            let all = text.split('|').filter(|l| l.starts_with("Slept"));
+            all.map(str::to_owned).collect::<Vec<_>>()
+        };
+        eventually!(
+            d.iter()
+                .all(|x| slept(x).len() == 1 && slept(x) == slept(&d[0])),
+            "{:?}",
+            d.iter().map(slept).collect::<Vec<_>>()
+        );
+        let first = slept(&d[0]);
+        choose(&d[by], page, "Energy: 4");
+        eventually!(
+            d.iter()
+                .all(|d| d.text(page).unwrap() == format!("|Morning|{}|Energy: 4", first[0])),
+            "{first:?} {:?}",
+            d.iter().map(|d| d.text(page)).collect::<Vec<_>>()
+        );
+        assert!(d.iter().all(|x| settled(x, page) == settled(&d[0], page)));
+    }
+}
+
+/// Two entries for a day, side by side.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_entries_are_compared_line_by_line() {
+    let d = Device::new();
+    let make = |lines: &[(BlockKind, &str)]| {
+        let page = d.page(None, "Entry", "");
+        write_lines(&d, page, lines);
+        page
+    };
+    let left = make(&[
+        (h2(), "Morning"),
+        (BlockKind::Paragraph, "Energy: 4"),
+        (TODO, "Read"),
+    ]);
+    let right = make(&[
+        (h2(), "Morning"),
+        (BlockKind::Paragraph, "Energy: 3"),
+        (TODO, "Read"),
+        (TODO, "Stretch"),
+    ]);
+    let Response::Comparison { rows } = d.handle(Command::CompareEntries { left, right }) else {
+        panic!()
+    };
+    let text = |b: &Option<drusite_core::history::VersionBlock>| {
+        b.as_ref()
+            .map(|b| b.spans.iter().map(|s| s.text.as_str()).collect::<String>())
+    };
+    let got: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            let status = r.left.as_ref().or(r.right.as_ref()).unwrap().status;
+            (text(&r.left), text(&r.right), status)
+        })
+        .filter(|(l, ..)| l.as_deref() != Some(""))
+        .collect();
+    let s = |t: &str| Some(t.to_owned());
+    assert_eq!(
+        got,
+        [
+            (s("Morning"), s("Morning"), BlockStatus::Same),
+            (s("Energy: 4"), s("Energy: 3"), BlockStatus::Changed),
+            (s("Read"), s("Read"), BlockStatus::Same),
+            (None, s("Stretch"), BlockStatus::Added),
+        ]
+    );
 }

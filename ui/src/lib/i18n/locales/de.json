@@ -2325,5 +2325,30 @@
   "other": "{n} Seiten wurden auf einem anderen Gerät gelöscht, während du hier darin geschrieben hast, und sind deshalb wieder da."
  },
  "“{name}” was deleted on another device while you were writing in it here, so it's back.": "„{name}“ wurde auf einem anderen Gerät gelöscht, während du hier darin geschrieben hast, und ist deshalb wieder da.",
- "They're one entry now. The other one is in the trash.": "Es ist jetzt ein Eintrag. Der andere liegt im Papierkorb."
+ "They're one entry now. The other one is in the trash.": "Es ist jetzt ein Eintrag. Der andere liegt im Papierkorb.",
+ "A line": "Eine Zeile",
+ "Another device": "Ein anderes Gerät",
+ "Brought together, what both have is there once.": "Zusammengeführt ist das, was beide haben, nur einmal da.",
+ "Compare": "Vergleichen",
+ "Keep all": {
+  "one": "Beide behalten",
+  "other": "Alle behalten"
+ },
+ "Keep this": "Diese behalten",
+ "Kept": "Behalten",
+ "More than one version": "Mehr als eine Fassung",
+ "Settled on the page or on another device.": "Auf der Seite oder auf einem anderen Gerät erledigt.",
+ "That was all of them.": "Das waren alle.",
+ "The other entry": "Der andere Eintrag",
+ "These lines were written in two places at once, so the page has every version. Keep the one that's right, or all of them.": "Diese Zeilen wurden an zwei Stellen gleichzeitig geschrieben, deshalb enthält die Seite jede Fassung. Behalte die richtige oder alle.",
+ "This entry": "Dieser Eintrag",
+ "Two entries for this day. What only one of them has is marked.": "Zwei Einträge für diesen Tag. Was nur einer davon hat, ist markiert.",
+ "{n} lines have more than one version.": {
+  "one": "Eine Zeile hat mehr als eine Fassung.",
+  "other": "{n} Zeilen haben mehr als eine Fassung."
+ },
+ "{n} lines left": {
+  "one": "Noch {n} Zeile",
+  "other": "Noch {n} Zeilen"
+ }
 }

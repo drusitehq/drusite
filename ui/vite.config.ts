@@ -98,6 +98,9 @@ export default defineConfig(({ mode }) => ({
           // A meeting's controls and settings, and the New meeting sheet: loaded when a meeting
           // page opens or one is started.
           if (/\/src\/lib\/meeting\/(MeetingControls|MeetingSettings|MeetingStart)\.svelte$/.test(id)) return "meetings";
+          // Choosing between a line's versions, and a day's two entries side by side: loaded when one
+          // opens. The note on the page that opens them (Clashes.svelte) is the app's.
+          if (/\/src\/lib\/clash\/(Review|Compare|Line)\.svelte$/.test(id) || id.endsWith("/src/lib/clash/words.ts")) return "clashes";
           // A view's Filter, Sort and View settings popovers, with the filter's rules and day
           // picker (lib/database/view-tools.ts): loaded the first time one opens.
           if (/\/src\/lib\/database\/(view-tools\.ts|FilterPopover\.svelte|SortPopover\.svelte|ViewSettings\.svelte|FilterRule\.svelte|DayField\.svelte)$/.test(id)) return "viewtools";

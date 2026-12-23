@@ -562,7 +562,8 @@
   font-size: var(--text-md);
 }
 
-/* On a journal entry whose day has another one (lib/page/SameDay.svelte). */
+/* On a journal entry whose day has another one (lib/page/SameDay.svelte), and on a page with lines
+   that have more than one version (lib/clash/Clashes.svelte). */
 .same-day {
   display: flex;
   flex-wrap: wrap;
@@ -589,6 +590,214 @@
   flex: none;
   gap: var(--space-1);
   margin-left: auto;
+}
+
+/* ---- Lines with more than one version (lib/clash) ---- */
+
+.modal.clash-review {
+  width: min(760px, 100%);
+}
+
+.modal.clash-compare {
+  width: min(920px, 100%);
+}
+
+.clash-intro {
+  margin: 0 0 var(--space-4);
+  color: var(--text-2);
+  font-size: var(--text-md);
+}
+
+.clash + .clash {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  box-shadow: inset 0 1px 0 var(--divider);
+}
+
+.clash-under {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--text-2);
+}
+
+.clash-answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-2);
+}
+
+.clash-answer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.clash-answer .clash-line {
+  flex: 1;
+  width: 100%;
+}
+
+.clash-answer.kept {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.clash-answer.dropped {
+  opacity: 0.55;
+}
+
+.clash-who {
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+
+.clash-act {
+  display: grid;
+  justify-items: start;
+  align-items: center;
+}
+
+.clash-act > * {
+  grid-area: 1 / 1;
+}
+
+.clash-act .away {
+  visibility: hidden;
+}
+
+.clash-kept {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--accent-text);
+}
+
+.clash-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 28px;
+  margin-top: var(--space-2);
+}
+
+.clash-gone {
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+
+/* A line as the page shows it. */
+.clash-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  font-family: var(--font-page);
+  font-size: var(--text-base);
+  line-height: 1.6;
+}
+
+/* In the middle of the text's first line. */
+.clash-line .checkbox {
+  flex: none;
+  align-self: flex-start;
+  margin-top: calc((1.6em - 16px) / 2);
+}
+
+.clash-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.clash-text mark {
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft-2);
+  color: inherit;
+}
+
+.clash-empty {
+  color: var(--text-3);
+}
+
+.clash-line.kind-heading {
+  font-size: var(--text-h3);
+  font-weight: 600;
+}
+
+.clash-line.kind-bulleted::before,
+.clash-line.kind-numbered::before {
+  content: "•";
+  color: var(--text-2);
+}
+
+.clash-line.kind-quote {
+  padding-left: var(--space-3);
+  box-shadow: inset 3px 0 0 var(--text);
+}
+
+.clash-line.kind-code {
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+}
+
+.clash-line.todo-done .clash-text {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.clash-line hr {
+  flex: 1;
+  border: 0;
+  border-top: 1px solid var(--divider);
+}
+
+.compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-4);
+}
+
+.compare-row {
+  display: contents;
+}
+
+.compare-cell {
+  min-width: 0;
+  padding: var(--space-1) 0;
+}
+
+.compare-cell + .compare-cell {
+  padding-left: var(--space-4);
+  box-shadow: inset 1px 0 0 var(--divider);
+}
+
+/* In sight while a long day scrolls. */
+.compare-head .compare-cell {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  background: var(--bg-elevated);
+}
+
+@media (max-width: 700px) {
+  .compare-head .compare-cell {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 /* ---- Properties ---- */

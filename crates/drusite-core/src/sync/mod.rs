@@ -26,7 +26,7 @@ mod others;
 
 use std::collections::{HashMap, HashSet};
 
-use drusite_crdt::{Page, VersionVector};
+use drusite_crdt::{Page, Pair, VersionVector};
 use drusite_model::{PageId, WorkspaceId};
 use drusite_proto::{
     ClientMessage, DocKind as WireKind, Entry, ErrorCode, Push, ServerMessage, Subscribe,
@@ -38,6 +38,10 @@ use crate::api::Event;
 use crate::engine::{Core, patch_for};
 use crate::store::{DocKind, SyncState};
 use crate::{Error, Result};
+
+/// How often drivers call [`Core::sync_settle`]. A device that's there has parted two answers well
+/// within that.
+pub const SETTLE_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// One connection's worth of sync state; a new connection starts a new session.
 #[derive(Debug, Default)]
@@ -1004,6 +1008,84 @@ impl Core {
         Ok(Some((page.version(), page.export_updates(since)?)))
     }
 
+    /// Remembers clashes another device may part (see `drusite_crdt`'s `page/apart`), to look at
+    /// again in [`Self::sync_settle`].
+    fn wait_with(&mut self, doc: &str, pairs: Vec<Pair>) -> Result<()> {
+        let mut all: Vec<Pair> = self
+            .store
+            .clashes_waiting()?
+            .into_iter()
+            .find(|(d, _)| d == doc)
+            .and_then(|(_, json)| serde_json::from_str(&json).ok())
+            .unwrap_or_default();
+        all.extend(pairs);
+        let json = serde_json::to_string(&all).map_err(|e| Error::Corrupt(e.to_string()))?;
+        self.store.set_clashes_waiting(doc, Some(&json))?;
+        self.clashes_seen
+            .get_or_insert_default()
+            .insert(doc.to_owned(), 0);
+        Ok(())
+    }
+
+    /// Drivers call this every [`SETTLE_EVERY`] while connected. Two answers to one line that the
+    /// device which wrote the first should have parted, and hasn't since the last time this was
+    /// called, are parted by this one: the other isn't there. Cheap when there are none.
+    pub fn sync_settle(&mut self) -> Result<()> {
+        let seen = match &self.clashes_seen {
+            Some(seen) if seen.is_empty() => return Ok(()),
+            Some(seen) => seen.clone(),
+            // Since the app was opened.
+            None => self
+                .store
+                .clashes_waiting()?
+                .into_iter()
+                .map(|(doc, _)| (doc, 0))
+                .collect(),
+        };
+        let mut left = HashMap::new();
+        for (doc, times) in seen {
+            if times == 0 {
+                left.insert(doc, 1);
+            } else {
+                self.settle_page(&doc)?;
+            }
+        }
+        self.clashes_seen = Some(left);
+        Ok(())
+    }
+
+    fn settle_page(&mut self, doc: &str) -> Result<()> {
+        let Ok(id) = doc.parse::<PageId>() else {
+            return Ok(());
+        };
+        // Another workspace's: when that one is open.
+        if !self.workspace.all_pages().contains(&id) {
+            return Ok(());
+        }
+        let pairs: Vec<Pair> = self
+            .store
+            .clashes_waiting()?
+            .into_iter()
+            .find(|(d, _)| d == doc)
+            .and_then(|(_, json)| serde_json::from_str(&json).ok())
+            .unwrap_or_default();
+        self.store.set_clashes_waiting(doc, None)?;
+        let own: HashSet<u64> = self
+            .store
+            .peers(doc)?
+            .into_iter()
+            .filter(|(_, author)| author == "own")
+            .map(|(peer, _)| peer)
+            .collect();
+        self.change_page(id, |page| {
+            page.part_waiting(&pairs, |p| own.contains(&p))?;
+            Ok(())
+        })
+        .map_err(|e| Error::Corrupt(e.message))?;
+        (self.events)(Event::ClashesChanged { page: id });
+        Ok(())
+    }
+
     /// Pushes again what failed on the server. Drivers call this now and then (with their ping),
     /// so a push that met a passing server error goes through without waiting for the next edit.
     pub fn sync_retry(&mut self) -> Result<Vec<ClientMessage>> {
@@ -1834,6 +1916,8 @@ impl Core {
         } else {
             let id = PageId::from_uuid(doc);
             let mut parted = false;
+            let mut waiting = Vec::new();
+            let mut clashes = false;
             if let Some(open) = self.open.get_mut(&id) {
                 let before = open.page.version();
                 let mut updated = Vec::new();
@@ -1850,8 +1934,11 @@ impl Core {
                 let split = open.page.part_clashes(&before, &updated, &removed, |p| {
                     self.store.is_own_peer(&key, p)
                 })?;
-                parted = !split.updated.is_empty();
-                updated.extend(split.updated);
+                parted = !split.patch.is_empty();
+                updated.extend(split.patch.updated);
+                removed.extend(split.patch.removed);
+                waiting = split.waiting;
+                clashes = open.page.has_clashes();
                 updated.sort_unstable();
                 updated.dedup();
                 local = open.page.version();
@@ -1892,10 +1979,11 @@ impl Core {
                     let split = page.part_clashes(&before, &updated, &removed, |p| {
                         self.store.is_own_peer(&key, p)
                     })?;
-                    if !split.updated.is_empty() {
+                    if !split.patch.is_empty() {
                         parted = true;
                         self.own_peer(&key, page.peer());
                     }
+                    waiting = split.waiting;
                     local = page.version();
                     self.store.save_page(&page, &mut at)?;
                 }
@@ -1921,6 +2009,12 @@ impl Core {
             }
             if parted {
                 self.changed(doc);
+            }
+            if !waiting.is_empty() {
+                self.wait_with(&key, waiting)?;
+            }
+            if clashes {
+                (self.events)(Event::ClashesChanged { page: id });
             }
         }
         self.keep_waiting(&key, entries, &local)?;

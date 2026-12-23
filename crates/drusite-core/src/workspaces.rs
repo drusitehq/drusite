@@ -275,6 +275,7 @@ impl Core {
             .map_err(|e| ApiError::new(ErrorCode::Storage, e.to_string()))?;
         self.search.reset();
         self.bridge_dirty.clear();
+        self.clashes_seen = None;
         self.bridge_last = None;
         self.wanted_workspace = None;
         let doc = self.workspace.id().to_string();

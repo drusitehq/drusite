@@ -186,6 +186,7 @@ pub async fn run_observed(
         files.start(&core, server, &access(), key, &files_done);
         let mut ping = tokio::time::interval(PING_EVERY);
         ping.tick().await;
+        let mut settle = tokio::time::interval(super::SETTLE_EVERY);
         let mut nonce = 0;
         let mut heard = tokio::time::Instant::now();
         loop {
@@ -232,6 +233,7 @@ pub async fn run_observed(
                     files.finish(&core, done);
                     files.start(&core, server, &access(), key, &files_done);
                 }
+                _ = settle.tick() => lock(&core)?.sync_settle().map_err(SyncError::from)?,
                 _ = ping.tick() => {
                     if heard.elapsed() > SILENT_FOR {
                         return Err(NetError::Connect("the server stopped answering".to_owned()));

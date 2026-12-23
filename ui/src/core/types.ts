@@ -495,6 +495,27 @@ export type CellValue = {
 	value: Value,
 };
 
+/**  A line of a page that two devices answered differently: "Energy: 4" and "Energy: 3". */
+export type Clash = {
+	id: string,
+	/**  The block it's in, or the first one. */
+	block: BlockId,
+	/**  The heading it's under. */
+	under: string | null,
+	/**  Two or more, in the page's order. */
+	answers: ClashAnswer[],
+};
+
+export type ClashAnswer = {
+	id: string,
+	kind: BlockKind,
+	/**  The line with this answer; what the others don't have is `ins`. */
+	spans: DiffSpan[],
+	author: Author | null,
+	/**  When it was written, in Unix seconds; 0 when that isn't known. */
+	at: number,
+};
+
 /**  The person's clock, which formulas and relative filters ("today") use. */
 export type Clock = {
 	/**  The local date and time, `YYYY-MM-DDTHH:MM`. */
@@ -891,11 +912,26 @@ force?: boolean } |
  */
 { type: "peekJournalDay"; date: string } | 
 /**
- *  Makes one of two journal entries for the same day: `from`'s blocks go to the end of `into`,
- *  with its subpages and the values `into` doesn't have, and `from` goes to the trash. Answered
- *  with [`Response::Done`].
+ *  Makes one of two journal entries for the same day. What both have is there once, what only
+ *  `from` has goes into `into` where it was, with its subpages and the values `into` doesn't
+ *  have, and a line they answered differently has both answers, as one of
+ *  [`Command::PageClashes`]. `from` goes to the trash. Answered with [`Response::Done`].
  */
 { type: "joinJournalEntries"; into: PageId; from: PageId } | 
+/**  Two pages side by side, line by line. Answered with [`Response::Comparison`]. */
+{ type: "compareEntries"; left: PageId; right: PageId } | 
+/**
+ *  The lines of a page that two devices answered differently, and nobody has chosen between.
+ *  Answered with [`Response::Clashes`].
+ */
+{ type: "pageClashes"; page: PageId } | 
+/**
+ *  Keeps one of a clash's answers (its ID), or all of them (`None`). Answered with
+ *  [`Response::ClashSettled`].
+ */
+{ type: "settleClash"; page: PageId; clash: string; keep: string | null } | 
+/**  Takes back a [`Command::SettleClash`], with what it was answered with. */
+{ type: "unsettleClash"; page: PageId; undo: string } | 
 /**
  *  The first blocks of a page, for a preview of it (hovering a link to it). Answered with
  *  [`Response::PagePeek`].
@@ -1165,6 +1201,12 @@ adjust?: ViewAdjust | null } |
 /**  Forgets the kept Notion token. */
 { type: "forgetNotionToken" };
 
+/**  A line of two pages side by side: on both, or on one. */
+export type ComparedLine = {
+	left: VersionBlock | null,
+	right: VersionBlock | null,
+};
+
 /**  How a condition compares a property. */
 export type Comparison = 
 /**  The page has the property, whatever its value. */
@@ -1315,6 +1357,8 @@ export type Event =
 { type: "trashChanged"; pages: TrashItem[] } | 
 /**  These pages were deleted on another device while they were written in here, so they're back. */
 { type: "pagesKept"; pages: KeptPage[] } | 
+/**  The page's [`Command::PageClashes`] may be others now, because of another device. */
+{ type: "clashesChanged"; page: PageId } | 
 /**  An agent on this computer changed something, or the agents' list changed. */
 { type: "agentsChanged" } | 
 /**  The AI providers or the features' choices changed. */
@@ -1825,7 +1869,11 @@ export type Response = { type: "pages"; pages: PageInfo[] } | { type: "pageCreat
 /**  The journal entry for a day; `created` when it was made just now. */
 { type: "journalDay"; page: PageInfo; created: boolean } | 
 /**  A day's entry (`page`), or, when it has none yet, the entry it would start as (`draft`). */
-{ type: "journalPeek"; page: PageInfo | null; draft: JournalDraft | null } | 
+{ type: "journalPeek"; page: PageInfo | null; draft: JournalDraft | null } | { type: "comparison"; rows: ComparedLine[] } | { type: "clashes"; clashes: Clash[]; 
+/**  The ones an answer was chosen for. */
+settled: SettledClash[] } | 
+/**  A clash was settled: `undo` takes it back ([`Command::UnsettleClash`]). */
+{ type: "clashSettled"; undo: string } | 
 /**  A page's first blocks, with mentions in their text as the pages' titles. */
 { type: "pagePeek"; blocks: Block[] } | 
 /**  The pages linking to a page, in page-tree order. */
@@ -1982,6 +2030,12 @@ export type Settings = {
 	meetingsParent: PageId | null,
 	/**  Extra instructions for meeting summaries ("Use British spelling"). */
 	meetingInstructions: string | null,
+};
+
+/**  A [`Clash`] that has been settled, here or on another device: the answer that counts. */
+export type SettledClash = {
+	id: string,
+	keep: string,
 };
 
 /**  A shape on a canvas. */

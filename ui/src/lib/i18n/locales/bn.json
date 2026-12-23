@@ -2325,5 +2325,30 @@
   "other": "আপনি এখানে লেখার সময় অন্য ডিভাইসে {n}টি পেজ মুছে ফেলা হয়েছিল, তাই সেগুলো ফিরে এসেছে।"
  },
  "“{name}” was deleted on another device while you were writing in it here, so it's back.": "আপনি এখানে “{name}”-এ লেখার সময় অন্য ডিভাইসে এটি মুছে ফেলা হয়েছিল, তাই এটি ফিরে এসেছে।",
- "They're one entry now. The other one is in the trash.": "এখন এটি একটিই এন্ট্রি। অন্যটি ট্র্যাশে আছে।"
+ "They're one entry now. The other one is in the trash.": "এখন এটি একটিই এন্ট্রি। অন্যটি ট্র্যাশে আছে।",
+ "A line": "একটি লাইন",
+ "Another device": "অন্য একটি ডিভাইস",
+ "Brought together, what both have is there once.": "একসঙ্গে করলে, দুটিতেই যা আছে তা একবারই থাকে।",
+ "Compare": "তুলনা করুন",
+ "Keep all": {
+  "one": "দুটোই রাখুন",
+  "other": "সবগুলো রাখুন"
+ },
+ "Keep this": "এটি রাখুন",
+ "Kept": "রাখা হয়েছে",
+ "More than one version": "একাধিক সংস্করণ",
+ "Settled on the page or on another device.": "পেজে বা অন্য ডিভাইসে মিটে গেছে।",
+ "That was all of them.": "এগুলোই ছিল সব।",
+ "The other entry": "অন্য এন্ট্রি",
+ "These lines were written in two places at once, so the page has every version. Keep the one that's right, or all of them.": "এই লাইনগুলো একই সময়ে দুই জায়গায় লেখা হয়েছে, তাই পেজে প্রতিটি সংস্করণ আছে। সঠিকটি রাখুন, অথবা সবগুলো।",
+ "This entry": "এই এন্ট্রি",
+ "Two entries for this day. What only one of them has is marked.": "এই দিনের দুটি এন্ট্রি। যা শুধু একটিতে আছে তা চিহ্নিত।",
+ "{n} lines have more than one version.": {
+  "one": "একটি লাইনের একাধিক সংস্করণ আছে।",
+  "other": "{n}টি লাইনের একাধিক সংস্করণ আছে।"
+ },
+ "{n} lines left": {
+  "one": "{n}টি লাইন বাকি",
+  "other": "{n}টি লাইন বাকি"
+ }
 }

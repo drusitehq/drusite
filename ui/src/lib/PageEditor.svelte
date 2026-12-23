@@ -15,6 +15,7 @@
   import Outline from "./Outline.svelte";
   import Backlinks from "./page/Backlinks.svelte";
   import SameDay from "./page/SameDay.svelte";
+  import Clashes from "./clash/Clashes.svelte";
   import PageDescription from "./page/PageDescription.svelte";
   import { autosize, oneLine } from "./ui/autosize";
   import PageHeader from "./page/PageHeader.svelte";
@@ -334,7 +335,10 @@
     <PageDescription {client} {info} readOnly={locked} focus={describing} ondone={() => (describing = false)} onenter={toBody} {ensure} {onerror} />
   {/if}
   {#if entry && id !== null}
-    <SameDay {client} page={info!} {pages} readOnly={locked} {onselect} {onerror} />
+    <SameDay {client} page={info!} {pages} readOnly={locked} {onselect} {onerror} {ondelete} />
+  {/if}
+  {#if id !== null && !isDatabase}
+    <Clashes {client} page={id} readOnly={locked} {onerror} />
   {/if}
   {#if id !== null}
     <Backlinks {client} page={id} {pages} {onselect} />

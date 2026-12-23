@@ -2325,5 +2325,30 @@
   "other": "तुम्ही इथे लिहीत असताना {n} पेज दुसऱ्या डिव्हाइसवर हटवली गेली, म्हणून ती परत आली आहेत."
  },
  "“{name}” was deleted on another device while you were writing in it here, so it's back.": "तुम्ही इथे “{name}” मध्ये लिहीत असताना ते दुसऱ्या डिव्हाइसवर हटवले गेले, म्हणून ते परत आले आहे.",
- "They're one entry now. The other one is in the trash.": "आता ही एकच नोंद आहे. दुसरी ट्रॅशमध्ये आहे."
+ "They're one entry now. The other one is in the trash.": "आता ही एकच नोंद आहे. दुसरी ट्रॅशमध्ये आहे.",
+ "A line": "एक ओळ",
+ "Another device": "दुसरे डिव्हाइस",
+ "Brought together, what both have is there once.": "एकत्र केल्यावर, दोन्हींमध्ये असलेले एकदाच राहते.",
+ "Compare": "तुलना करा",
+ "Keep all": {
+  "one": "दोन्ही ठेवा",
+  "other": "सर्व ठेवा"
+ },
+ "Keep this": "हे ठेवा",
+ "Kept": "ठेवले",
+ "More than one version": "एकापेक्षा जास्त आवृत्त्या",
+ "Settled on the page or on another device.": "पेजवर किंवा दुसऱ्या डिव्हाइसवर निकाली निघाले.",
+ "That was all of them.": "एवढ्याच होत्या.",
+ "The other entry": "दुसरी नोंद",
+ "These lines were written in two places at once, so the page has every version. Keep the one that's right, or all of them.": "या ओळी एकाच वेळी दोन ठिकाणी लिहिल्या गेल्या, त्यामुळे पेजवर प्रत्येक आवृत्ती आहे. बरोबर असलेली ठेवा, किंवा सर्व ठेवा.",
+ "This entry": "ही नोंद",
+ "Two entries for this day. What only one of them has is marked.": "या दिवसाच्या दोन नोंदी. फक्त एकीत असलेले चिन्हांकित केले आहे.",
+ "{n} lines have more than one version.": {
+  "one": "एका ओळीच्या एकापेक्षा जास्त आवृत्त्या आहेत.",
+  "other": "{n} ओळींच्या एकापेक्षा जास्त आवृत्त्या आहेत."
+ },
+ "{n} lines left": {
+  "one": "{n} ओळ बाकी",
+  "other": "{n} ओळी बाकी"
+ }
 }

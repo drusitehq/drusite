@@ -39,12 +39,25 @@ Rows made on two devices while both were offline can have the same
 ### Two answers to one line
 
 Say a line reads "Energy:", and you type 4 on your laptop and 3 on your phone. Once they've
-connected you have two lines, "Energy: 4" and "Energy: 3", and delete the one you don't want. The
-same goes for a word you replaced with two different ones.
+connected you have two lines, "Energy: 4" and "Energy: 3". The same goes for a word you replaced
+with two different ones.
 
-What was added after a finished sentence, or at the end of a long line, goes on a line of its own
-without repeating what's before it. In code and in a table, the second line stays in the block or the
-cell. In the middle of a long line, both texts stay there, side by side.
+The page then says **A line has more than one version**, at the top. **Review** opens the versions
+side by side, with what's different highlighted, who wrote each on which device, and when:
+
+- **Keep this** keeps that one and removes the others.
+- **Keep both** leaves them all, as lines of the page like any other.
+- **Undo** takes a choice back, as long as the review is open.
+
+A choice counts on all your devices. You don't have to make one: the page works as it is, and the
+note goes once you've settled the lines, in the review or by editing the page. If you choose
+differently on two devices that haven't heard of each other, one of the two choices counts, the same
+one everywhere.
+
+What was added after a finished sentence, or on a line that was empty, isn't a question: each stays
+on a line of its own. At the end of a long line, the second text goes on a line of its own without
+repeating the first, and in the middle of one both stay, side by side; the review shows the whole
+line each way. In code and in a table, the second line stays in the block or the cell.
 
 ### A day of the journal
 
@@ -57,8 +70,13 @@ with what you wrote on both. If you had changed the template on one device and t
 of it yet, the day has two entries, one from each version, rather than one with both mixed up.
 
 There can also be two because an app from before Drusite 0.13 made its own, or because you changed an
-entry's **Date** to a day that has one. The entry then says **There's another entry for this day**. **Bring them together** adds the other one's text, subpages and values to the one Today
-shows, and moves the other to the trash.
+entry's **Date** to a day that has one. The entry then says **There's another entry for this day**:
+
+- **Compare** shows the two side by side, line by line, with what only one of them has highlighted.
+  **Keep this** keeps one and moves the other to the trash.
+- **Bring them together** makes one entry of them. What both have, such as the template's headings,
+  is there once, and what only one has goes where it was. Lines they answer differently have both
+  versions, for you to [review](#two-answers-to-one-line). The other entry goes to the trash.
 
 ### Deleted on one device, written in on another
 

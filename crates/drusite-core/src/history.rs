@@ -266,7 +266,7 @@ impl Timeline {
     }
 }
 
-fn encode_id(page: &VersionVector, ws: &VersionVector) -> String {
+pub(crate) fn encode_id(page: &VersionVector, ws: &VersionVector) -> String {
     format!(
         "{}.{}",
         URL_SAFE_NO_PAD.encode(page.encode()),
@@ -274,7 +274,7 @@ fn encode_id(page: &VersionVector, ws: &VersionVector) -> String {
     )
 }
 
-fn decode_id(id: &str) -> Result<(VersionVector, VersionVector), ApiError> {
+pub(crate) fn decode_id(id: &str) -> Result<(VersionVector, VersionVector), ApiError> {
     let bad = || ApiError::new(ErrorCode::Invalid, "That isn't a version of this page.");
     let (p, w) = id.split_once('.').ok_or_else(bad)?;
     let p = URL_SAFE_NO_PAD.decode(p).map_err(|_| bad())?;
@@ -299,7 +299,7 @@ fn version_kind(kind: &Kind) -> VersionKind {
 
 impl Core {
     /// Runs `f` with page `id`'s document, loading it if it isn't open.
-    fn with_page<T>(
+    pub(crate) fn with_page<T>(
         &mut self,
         id: PageId,
         f: impl FnOnce(&mut Self, &Page) -> Result<T, ApiError>,
@@ -320,7 +320,7 @@ impl Core {
     }
 
     /// Who each writer of a document is, as far as this device knows.
-    fn authors(&self, docs: &[String]) -> HashMap<u64, Author> {
+    pub(crate) fn authors(&self, docs: &[String]) -> HashMap<u64, Author> {
         let mine = Author::this_device(self);
         let mut out = HashMap::new();
         for doc in docs {
@@ -826,11 +826,32 @@ pub(crate) fn diff_blocks(old: &[Block], new: &[Block], compared: bool) -> Vec<V
 /// A block's text, old against new, as runs kept, inserted and deleted (by word where it can,
 /// so a changed word reads as one).
 /// A block's text as the history shows it: a table's cells separated by ` | `, a row a line.
-fn shown(b: &Block) -> String {
+pub(crate) fn shown(b: &Block) -> String {
     match b.kind {
         BlockKind::Table { .. } => drusite_model::table::readable(&b.text()),
         _ => b.text(),
     }
+}
+
+/// `text` with what `other` doesn't have marked `ins`, by word.
+pub(crate) fn highlight(text: &str, other: &str) -> Vec<DiffSpan> {
+    let diff = similar::TextDiff::from_words(other, text);
+    let mut out: Vec<DiffSpan> = Vec::new();
+    for change in diff.iter_all_changes() {
+        let op = match change.tag() {
+            similar::ChangeTag::Equal => "same",
+            similar::ChangeTag::Insert => "ins",
+            similar::ChangeTag::Delete => continue,
+        };
+        match out.last_mut() {
+            Some(last) if last.op == op => last.text.push_str(change.value()),
+            _ => out.push(DiffSpan {
+                text: change.value().to_owned(),
+                op: op.to_owned(),
+            }),
+        }
+    }
+    out
 }
 
 fn diff_text(old: &str, new: &str) -> Vec<DiffSpan> {
