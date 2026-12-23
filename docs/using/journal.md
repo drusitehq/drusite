@@ -16,7 +16,8 @@ The journal is a database with one entry per day.
   renamed before this rule keep their names until their Date changes.
 
 A day has one entry, even when you write in it on two devices while your server is away: both texts
-are there once they've connected. An entry whose day has another one says so, and **Bring them
+are there once they've connected. (Two entries, if each device had another version of the
+template.) An entry whose day has another one says so, and **Bring them
 together** makes one of them. See
 [When two devices change the same thing](offline.md#when-two-devices-change-the-same-thing).
 

@@ -188,35 +188,162 @@ async fn a_day_written_on_two_devices_is_one_entry() {
     }
 }
 
-/// Three devices, with a template: its text is there once, and all three writings.
+/// Makes `lines` the journal's template.
+fn use_template(d: &Device, lines: &[(BlockKind, &str)]) -> PageId {
+    let template = d.page(None, "Daily", "");
+    write_lines(d, template, lines);
+    d.handle(Command::SetPageTemplate {
+        page: template,
+        template: true,
+    });
+    d.handle(Command::SetSetting {
+        setting: Setting::JournalTemplate(Some(template)),
+    });
+    template
+}
+
+/// Adds lines at the end of a page.
+fn write_lines(d: &Device, page: PageId, lines: &[(BlockKind, &str)]) {
+    for (kind, text) in lines {
+        let Response::Opened { view } = d.handle(Command::OpenPage { page }) else {
+            panic!()
+        };
+        d.handle(Command::Edit {
+            page,
+            edits: vec![Edit::InsertBlock {
+                after: view.blocks.last().map(|b| b.id),
+                kind: kind.clone(),
+            }],
+        });
+        d.handle(Command::ClosePage { page });
+        if !text.is_empty() {
+            d.type_text(page, text);
+        }
+    }
+}
+
+/// Types at the end of the first line that starts with `line`.
+fn answer(d: &Device, page: PageId, line: &str, text: &str) {
+    let Response::Opened { view } = d.handle(Command::OpenPage { page }) else {
+        panic!()
+    };
+    let block = view
+        .blocks
+        .iter()
+        .find(|b| b.text().starts_with(line))
+        .unwrap();
+    d.handle(Command::Edit {
+        page,
+        edits: vec![Edit::InsertText {
+            block: block.id,
+            pos: u32::try_from(block.text().encode_utf16().count()).unwrap(),
+            text: text.into(),
+        }],
+    });
+    d.handle(Command::ClosePage { page });
+}
+
+fn h2() -> BlockKind {
+    BlockKind::Heading {
+        level: drusite_model::HeadingLevel::H2,
+    }
+}
+
+const TODO: BlockKind = BlockKind::Todo { checked: false };
+
+/// Three devices, with a template: what it says is there once, and all three writings. Where all
+/// three wrote on in the same line, each has its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_day_from_a_template_has_it_once() {
-    let Some((m, mut d)) = Meeting::new(3, |mac| {
-        let template = mac.page(None, "Daily", "Good morning, it's {{weekday}}");
-        mac.handle(Command::SetPageTemplate {
-            page: template,
-            template: true,
-        });
-        mac.handle(Command::SetSetting {
-            setting: Setting::JournalTemplate(Some(template)),
-        });
-    })
-    .await
-    else {
-        return;
-    };
-    m.away(&d).await;
-    let texts = [" from the Mac", " from the phone", " from the tablet"];
-    for (d, text) in d.iter().zip(texts) {
-        write_day(d, text);
+    for order in [None, Some(&[0, 1, 2][..]), Some(&[2, 0, 1][..])] {
+        let Some((m, mut d)) = Meeting::new(3, |mac| {
+            use_template(
+                mac,
+                &[
+                    (h2(), "It's {{weekday}}"),
+                    (BlockKind::Paragraph, "Slept: "),
+                    (BlockKind::Paragraph, "Energy (1-5): "),
+                    (h2(), "To do"),
+                    (TODO, ""),
+                ],
+            );
+        })
+        .await
+        else {
+            return;
+        };
+        m.away(&d).await;
+        let wrote = [
+            ("7 hours", "Ship it"),
+            ("6.5 hours", "Fix the tap"),
+            ("8 hours", "Buy leeks"),
+        ];
+        for (d, (slept, todo)) in d.iter().zip(wrote) {
+            let page = write_day(d, todo);
+            answer(d, page, "Slept", slept);
+            answer(d, page, "Energy", "4");
+        }
+        m.back(&mut d, order).await;
+        let text = today(&d[2]);
+        let mut lines: Vec<&str> = text.split('|').filter(|l| !l.is_empty()).collect();
+        lines.sort_unstable();
+        assert_eq!(
+            lines,
+            [
+                "Buy leeks",
+                "Energy (1-5): 4",
+                "Fix the tap",
+                "It's Sunday",
+                "Ship it",
+                "Slept: 6.5 hours",
+                "Slept: 7 hours",
+                "Slept: 8 hours",
+                "To do",
+            ]
+        );
+        assert_eq!(of_kind(&d[2], PageKind::Journal).len(), 1);
     }
-    m.back(&mut d, None).await;
-    let text = today(&d[2]);
-    assert_eq!(text.matches("it's Sunday").count(), 1, "{text}");
-    for t in texts {
-        assert!(text.contains(t), "{text}");
+}
+
+/// The template was changed on one, and the other hadn't heard: two entries, each as it was
+/// written, in one journal. Brought together, they're one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_day_from_two_templates_is_two_entries() {
+    for order in ORDERS {
+        let mut template = None;
+        let Some((m, mut d)) = Meeting::new(2, |mac| {
+            template = Some(use_template(
+                mac,
+                &[(h2(), "Morning"), (BlockKind::Paragraph, "Energy: ")],
+            ));
+        })
+        .await
+        else {
+            return;
+        };
+        m.away(&d).await;
+        write_lines(
+            &d[1],
+            template.unwrap(),
+            &[(h2(), "Gratitude"), (BlockKind::Bulleted, "")],
+        );
+        let a = write_day(&d[0], "4");
+        let b = write_day(&d[1], "Sun");
+        assert_ne!(a, b, "a page from each template");
+        answer(&d[1], b, "Energy", "3");
+        m.back(&mut d, order).await;
+        for d in &d {
+            assert_eq!(of_kind(d, PageKind::Database).len(), 1, "one journal");
+            assert_eq!(of_kind(d, PageKind::Journal).len(), 2);
+            assert_eq!(d.text(a).unwrap(), "|Morning|Energy: 4");
+            assert_eq!(d.text(b).unwrap(), "|Morning|Energy: 3|Gratitude|Sun");
+        }
+        d[0].handle(Command::JoinJournalEntries { into: b, from: a });
+        d[0].synced().await;
+        d[1].same_as(&d[0]).await;
+        assert_eq!(of_kind(&d[1], PageKind::Journal), [b]);
+        assert!(d[1].text(b).unwrap().ends_with("Energy: 4"));
     }
-    assert_eq!(of_kind(&d[2], PageKind::Journal).len(), 1);
 }
 
 /// A journal in Private: its pages are in a tree of their own.
@@ -304,8 +431,9 @@ async fn a_day_in_a_journal_two_people_share_is_one_entry() {
         m.back(&mut d, order).await;
         for d in &d {
             let text = today(d);
-            assert_eq!(text.matches("Good morning").count(), 1, "{text}");
-            assert!(text.contains("says Ada") && text.contains("says Bob"));
+            let mut lines: Vec<&str> = text.split('|').collect();
+            lines.sort_unstable();
+            assert_eq!(lines, ["Good morning, says Ada", "Good morning, says Bob"]);
             assert_eq!(of_kind(d, PageKind::Journal).len(), 2);
         }
         // Everything Bob wrote got there, though Ada's device may have made the page.
@@ -474,10 +602,10 @@ async fn a_page_edited_on_two_devices_has_every_edit() {
     d[1].type_text(made[2], " PHONE");
     m.back(&mut d, None).await;
     assert_eq!(d[0].text(made[0]).unwrap(), "PHONE one two three MAC");
+    // Written at the same place of a line, it's two lines, each as its device had it.
     let line = d[0].text(made[1]).unwrap();
-    assert!(
-        line == "Hello from the Mac from the phone" || line == "Hello from the phone from the Mac",
-        "{line}"
-    );
+    let mut lines: Vec<&str> = line.split('|').collect();
+    lines.sort_unstable();
+    assert_eq!(lines, ["Hello from the Mac", "Hello from the phone"]);
     assert!(d[0].text(made[2]).unwrap().contains(" PHONE"));
 }

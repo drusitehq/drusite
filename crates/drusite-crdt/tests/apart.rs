@@ -117,7 +117,7 @@ fn what_makes_a_page_the_same_is_pinned() {
     };
     assert_eq!(
         (hash(&empty).as_str(), hash(&page).as_str()),
-        ("6dc3446044224870", "cad44b8130312195")
+        ("6dc3446044224870", "a124d303ca3ce51c")
     );
 }
 
@@ -282,7 +282,7 @@ fn meet(a: &mut Page, b: &mut Page) {
             let before = to.version();
             let patch = to.import(&from.export_updates(&before).unwrap()).unwrap();
             let me = to.peer();
-            to.part_beginnings(&before, &patch.updated, |p| p == me)
+            to.part_clashes(&before, &patch.updated, &patch.removed, |p| p == me)
                 .unwrap();
         }
     }
@@ -333,25 +333,487 @@ fn two_beginnings_with_more_below_keep_their_lines() {
     }
 }
 
+/// The lines of a page that starts as `lines`, after `a` and `b` each wrote on it without having
+/// heard of the other.
+///
+/// Which of the two comes first is Loro's to say, so there can be two ways it comes out.
+fn either(
+    lines: &[(BlockKind, &str)],
+    a: impl Fn(&mut Page),
+    b: impl Fn(&mut Page),
+) -> Vec<Vec<(BlockKind, String)>> {
+    let mut start = Page::create().unwrap();
+    let mut last = start.order()[0];
+    for (i, (kind, text)) in lines.iter().enumerate() {
+        if i == 0 {
+            start.set_kind(last, kind).unwrap();
+        } else {
+            last = start
+                .insert_block_after(Some(last), kind.clone())
+                .unwrap()
+                .0;
+        }
+        start.insert_text(last, 0, text).unwrap();
+    }
+    let mut found: Vec<Vec<(BlockKind, String)>> = Vec::new();
+    for _ in 0..16 {
+        let bytes = start.export_snapshot().unwrap();
+        let (mut x, mut y) = (Page::load(&bytes).unwrap(), Page::load(&bytes).unwrap());
+        a(&mut x);
+        b(&mut y);
+        meet(&mut x, &mut y);
+        meet(&mut x, &mut y);
+        let mut now: Vec<_> = x
+            .blocks()
+            .unwrap()
+            .iter()
+            .map(|b| (b.kind.clone(), b.text()))
+            .collect();
+        now.sort_by(|a, b| a.1.cmp(&b.1));
+        if !found.contains(&now) {
+            found.push(now);
+        }
+    }
+    found
+}
+
+/// The same, where it comes out one way but for the order.
+fn both(
+    lines: &[(BlockKind, &str)],
+    a: impl Fn(&mut Page),
+    b: impl Fn(&mut Page),
+) -> Vec<(BlockKind, String)> {
+    let mut found = either(lines, a, b);
+    assert_eq!(found.len(), 1, "{found:?}");
+    found.remove(0)
+}
+
+/// Types at the end of the line that starts with `at`.
+fn end(p: &mut Page, at: &str, text: &str) {
+    let block = p
+        .blocks()
+        .unwrap()
+        .into_iter()
+        .find(|b| b.text().starts_with(at))
+        .unwrap();
+    p.insert_text(block.id, block.text().encode_utf16().count(), text)
+        .unwrap();
+}
+
+const P: BlockKind = BlockKind::Paragraph;
+
+fn lines(of: &[(BlockKind, String)]) -> Vec<&str> {
+    of.iter().map(|(_, t)| t.as_str()).collect()
+}
+
 #[test]
-fn writing_on_in_a_line_stays_one_line() {
-    let (mut a, mut b) = pair(&[]);
-    let first = a.order()[0];
-    a.insert_text(first, 0, "Hello").unwrap();
+fn two_answers_are_two_lines() {
+    let got = both(
+        &[(P, "Energy: ")],
+        |p| end(p, "Energy", "4"),
+        |p| end(p, "Energy", "3"),
+    );
+    assert_eq!(lines(&got), ["Energy: 3", "Energy: 4"]);
+
+    // In the middle, and typed over the same word.
+    let got = both(
+        &[(P, "Slept  hours")],
+        |p| {
+            p.insert_text(p.order()[0], 6, "7").unwrap();
+        },
+        |p| {
+            p.insert_text(p.order()[0], 6, "6,5").unwrap();
+        },
+    );
+    assert_eq!(lines(&got), ["Slept 6,5 hours", "Slept 7 hours"]);
+    let over = |text: &'static str| {
+        move |p: &mut Page| {
+            let id = p.order()[0];
+            p.delete_text(id, 11, 1).unwrap();
+            p.insert_text(id, 11, text).unwrap();
+        }
+    };
+    let got = both(&[(P, "Meeting at 3 with Sam")], over("4"), over("5"));
+    assert_eq!(
+        lines(&got),
+        ["Meeting at 4 with Sam", "Meeting at 5 with Sam"]
+    );
+
+    // Two places in a line at once, still each as it was.
+    let twice = |hours: &'static str, how: &'static str| {
+        move |p: &mut Page| {
+            end(p, "Slept", how);
+            p.insert_text(p.order()[0], 6, hours).unwrap();
+        }
+    };
+    let got = both(
+        &[(P, "Slept  hours, ")],
+        twice("7", "well"),
+        twice("6", "badly"),
+    );
+    assert_eq!(lines(&got), ["Slept 6 hours, badly", "Slept 7 hours, well"]);
+}
+
+#[test]
+fn a_second_line_keeps_its_kind_and_look() {
+    let todo = BlockKind::Todo { checked: true };
+    let mut start = Page::create().unwrap();
+    let id = start.order()[0];
+    start.set_kind(id, &todo).unwrap();
+    start.insert_text(id, 0, "Call: ").unwrap();
+    start
+        .format(id, 0, 4, &drusite_model::Mark::Bold, true)
+        .unwrap();
+    start.set_color(id, Some(drusite_model::Hue::Red)).unwrap();
+    let bytes = start.export_snapshot().unwrap();
+    let (mut a, mut b) = (Page::load(&bytes).unwrap(), Page::load(&bytes).unwrap());
+    end(&mut a, "Call", "Sam");
+    end(&mut b, "Call", "Priya");
     meet(&mut a, &mut b);
-    // At its end, at its start, and one after the other.
-    a.insert_text(first, 5, " from the Mac").unwrap();
-    b.insert_text(first, 5, " from the phone").unwrap();
-    meet(&mut a, &mut b);
-    a.insert_text(first, 0, "Oh. ").unwrap();
-    b.insert_text(first, 0, "So: ").unwrap();
-    meet(&mut a, &mut b);
-    assert_eq!(texts(&a).len(), 1, "{:?}", texts(&a));
-    b.insert_text(first, 0, "1").unwrap();
-    meet(&mut a, &mut b);
-    a.insert_text(first, 1, "2").unwrap();
-    meet(&mut a, &mut b);
-    assert_eq!(texts(&a).len(), 1);
+    let blocks = a.blocks().unwrap();
+    assert_eq!(blocks.len(), 2);
+    for b in blocks {
+        assert_eq!(b.kind, todo);
+        assert_eq!(b.style.color, Some(drusite_model::Hue::Red));
+        assert_eq!(b.spans.len(), 2, "{b:?}");
+        assert_eq!(b.spans[0].text, "Call");
+        assert!(b.spans[0].marks.bold && !b.spans[1].marks.bold);
+    }
+}
+
+#[test]
+fn what_isnt_a_clash_stays_in_the_line() {
+    // Different places.
+    let got = both(
+        &[(P, "Hello there")],
+        |p| end(p, "Hello", " Sam"),
+        |p| {
+            p.insert_text(p.order()[0], 0, "Oh. ").unwrap();
+        },
+    );
+    assert_eq!(lines(&got), ["Oh. Hello there Sam"]);
+    // The same answer.
+    let same = |p: &mut Page| end(p, "Energy", "4");
+    assert_eq!(lines(&both(&[(P, "Energy: ")], same, same)), ["Energy: 4"]);
+    // Sentences, after one and between two.
+    let found = either(
+        &[(P, "Rain all day.")],
+        |p| end(p, "Rain", " Then tea."),
+        |p| end(p, "Rain", " Then Sam came."),
+    );
+    for got in found {
+        let got = lines(&got).join("|");
+        assert!(
+            [
+                "Rain all day. Then tea.|Then Sam came.",
+                "Rain all day. Then Sam came.|Then tea."
+            ]
+            .contains(&got.as_str()),
+            "{got}"
+        );
+    }
+    let between = |text: &'static str| {
+        move |p: &mut Page| {
+            p.insert_text(p.order()[0], 5, text).unwrap();
+        }
+    };
+    for got in either(&[(P, "Rain. Bed.")], between(" Tea."), between(" Soup.")) {
+        let got = lines(&got).join("|");
+        assert!(
+            ["Rain. Tea. Soup. Bed.", "Rain. Soup. Tea. Bed."].contains(&got.as_str()),
+            "{got}"
+        );
+    }
+}
+
+#[test]
+fn a_long_line_isnt_repeated() {
+    let long = "and so on ".repeat(20);
+    let found = either(
+        &[(P, &long)],
+        |p| end(p, "and", "to Rome"),
+        |p| end(p, "and", "to Oslo"),
+    );
+    for got in found {
+        let got = lines(&got);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got.iter().map(|l| l.len()).min(), Some(7), "{got:?}");
+    }
+    let at = |text: &'static str| {
+        move |p: &mut Page| {
+            p.insert_text(p.order()[0], 7, text).unwrap();
+        }
+    };
+    for got in either(&[(P, &long)], at("4"), at("5")) {
+        let got = lines(&got);
+        assert_eq!(got.len(), 1);
+        assert!(
+            got[0].starts_with("and so 4 5on ") || got[0].starts_with("and so 5 4on "),
+            "{got:?}"
+        );
+    }
+}
+
+#[test]
+fn a_line_in_code_or_a_table_stays_in_its_block() {
+    let code = BlockKind::Code {
+        language: "sh".into(),
+        wrap: false,
+        caption: String::new(),
+    };
+    let set = |text: &'static str| {
+        move |p: &mut Page| {
+            p.insert_text(p.order()[0], 8, text).unwrap();
+        }
+    };
+    for got in either(&[(code, "a=1\n  b=\nc=3")], set("4"), set("5")) {
+        assert_eq!(got.len(), 1);
+        assert!(
+            ["a=1\n  b=4\n  b=5\nc=3", "a=1\n  b=5\n  b=4\nc=3"].contains(&got[0].1.as_str()),
+            "{got:?}"
+        );
+    }
+    let table = BlockKind::Table {
+        header_row: false,
+        header_column: false,
+        fit_width: false,
+        widths: vec![],
+        caption: String::new(),
+    };
+    let cells = "Slept\u{1F}\u{1E}Mood\u{1F}ok";
+    let cell = |text: &'static str| {
+        move |p: &mut Page| {
+            p.insert_text(p.order()[0], 6, text).unwrap();
+        }
+    };
+    for got in either(&[(table, cells)], cell("7"), cell("6")) {
+        assert_eq!(got.len(), 1);
+        assert!(
+            [
+                "Slept\u{1F}7\n6\u{1E}Mood\u{1F}ok",
+                "Slept\u{1F}6\n7\u{1E}Mood\u{1F}ok"
+            ]
+            .contains(&got[0].1.as_str()),
+            "{got:?}"
+        );
+    }
+}
+
+#[test]
+fn what_was_typed_in_a_deleted_block_keeps_its_line() {
+    let todo = || BlockKind::Todo { checked: false };
+    let h = || BlockKind::Heading {
+        level: drusite_model::HeadingLevel::H2,
+    };
+    for text in ["", "Old"] {
+        let start = [(h(), "List"), (todo(), text), (todo(), "Read")];
+        let got = both(
+            &start,
+            |p| {
+                let id = p.order()[1];
+                p.insert_text(id, text.len(), "Fix the tap").unwrap();
+            },
+            |p| {
+                p.delete_block(p.order()[1]).unwrap();
+            },
+        );
+        assert_eq!(
+            got,
+            [(todo(), "Fix the tap"), (h(), "List"), (todo(), "Read")]
+                .map(|(k, t)| (k, t.to_owned()))
+        );
+    }
+    // Two in a row, both written in.
+    let start = [(h(), "List"), (todo(), ""), (todo(), "")];
+    let got = both(
+        &start,
+        |p| {
+            let ids = p.order();
+            p.insert_text(ids[1], 0, "Fix the tap").unwrap();
+            p.insert_text(ids[2], 0, "Buy leeks").unwrap();
+        },
+        |p| {
+            for id in &p.order()[1..] {
+                p.delete_block(*id).unwrap();
+            }
+        },
+    );
+    assert_eq!(lines(&got), ["Buy leeks", "Fix the tap", "List"]);
+    // Joined to the line before on purpose, it stays joined.
+    let got = both(
+        &[(P, "One"), (P, " two")],
+        |p| end(p, " two", " three"),
+        |p| {
+            p.join(p.order()[1]).unwrap();
+        },
+    );
+    assert_eq!(lines(&got), ["One two three"]);
+}
+
+/// The app was closed and opened while away, so one device wrote as two writers.
+#[test]
+fn a_line_written_in_two_sittings_is_one_answer() {
+    for _ in 0..20 {
+        let mut start = Page::create().unwrap();
+        let first = start.order()[0];
+        start.insert_text(first, 0, "Slept: ").unwrap();
+        let bytes = start.export_snapshot().unwrap();
+        let mut a = Page::load(&bytes).unwrap();
+        end(&mut a, "Slept", "7");
+        let mut own = vec![a.peer()];
+        a = Page::load(&a.export_snapshot().unwrap()).unwrap();
+        end(&mut a, "Slept", " hours");
+        own.push(a.peer());
+        let mut b = Page::load(&bytes).unwrap();
+        end(&mut b, "Slept", "6.5");
+        for _ in 0..3 {
+            let before = a.version();
+            let p = a.import(&b.export_updates(&before).unwrap()).unwrap();
+            a.part_clashes(&before, &p.updated, &p.removed, |p| own.contains(&p))
+                .unwrap();
+            let before = b.version();
+            let p = b.import(&a.export_updates(&before).unwrap()).unwrap();
+            let me = b.peer();
+            b.part_clashes(&before, &p.updated, &p.removed, |p| p == me)
+                .unwrap();
+        }
+        let mut got = texts(&a);
+        got.sort();
+        assert_eq!(got, ["Slept: 6.5", "Slept: 7 hours"]);
+        assert_eq!(texts(&a), texts(&b));
+    }
+}
+
+/// Three devices, meeting in any order, one pair at a time.
+fn three(line: &str, answers: [&str; 3], round: usize) -> Vec<String> {
+    let mut start = Page::create().unwrap();
+    let first = start.order()[0];
+    start.insert_text(first, 0, line).unwrap();
+    let bytes = start.export_snapshot().unwrap();
+    let mut p: Vec<Page> = (0..3).map(|_| Page::load(&bytes).unwrap()).collect();
+    for (p, text) in p.iter_mut().zip(answers) {
+        p.insert_text(first, line.len(), text).unwrap();
+    }
+    for step in 0..8 {
+        let (i, j) = [(0, 1), (1, 2), (0, 2)][(step + round) % 3];
+        let (left, right) = p.split_at_mut(j);
+        meet(&mut left[i], &mut right[0]);
+    }
+    let mut got = texts(&p[0]);
+    assert_eq!(got, texts(&p[2]));
+    got.sort();
+    got
+}
+
+#[test]
+fn three_answers_are_three_lines() {
+    for round in 0..24 {
+        let got = three("Slept: ", ["7", "6", "8"], round);
+        assert_eq!(got, ["Slept: 6", "Slept: 7", "Slept: 8"]);
+    }
+}
+
+/// Two of three gave the same answer. It's there once where the first is above, and twice at worst;
+/// it's never gone.
+#[test]
+fn the_same_answer_from_two_of_three_is_never_lost() {
+    let mut once = 0;
+    for round in 0..200 {
+        let got = three("Energy: ", ["4", "3", "4"], round);
+        let fours = got.iter().filter(|l| *l == "Energy: 4").count();
+        let threes = got.iter().filter(|l| *l == "Energy: 3").count();
+        assert!((1..=2).contains(&fours) && threes == 1, "{got:?}");
+        assert_eq!(fours + threes, got.len(), "{got:?}");
+        once += usize::from(fours == 1);
+    }
+    assert!(once > 100, "{once} of 200");
+    println!("once in {once} of 200");
+}
+
+/// One goes on writing in the line without having heard it was parted: its writing stays together.
+#[test]
+fn writing_on_before_hearing_stays_in_its_line() {
+    for _ in 0..20 {
+        let (mut a, mut b) = pair(&[]);
+        let first = a.order()[0];
+        a.insert_text(first, 0, "Slept: ").unwrap();
+        meet(&mut a, &mut b);
+        end(&mut a, "Slept", "7 h");
+        end(&mut b, "Slept", "6 h");
+        let send = |to: &mut Page, from: &Page| {
+            let before = to.version();
+            let patch = to.import(&from.export_updates(&before).unwrap()).unwrap();
+            let me = to.peer();
+            to.part_clashes(&before, &patch.updated, &patch.removed, |p| p == me)
+                .unwrap();
+        };
+        let (was_a, was_b) = (a.export_snapshot().unwrap(), b.export_snapshot().unwrap());
+        // Both keep typing while the other's is on its way.
+        end(&mut a, "Slept", "ours");
+        end(&mut b, "Slept", "ours");
+        send(&mut a, &Page::load(&was_b).unwrap());
+        send(&mut b, &Page::load(&was_a).unwrap());
+        meet(&mut a, &mut b);
+        let mut got = texts(&a);
+        got.sort();
+        assert_eq!(got, ["Slept: 6 hours", "Slept: 7 hours"]);
+    }
+}
+
+/// A complex template, filled in on two devices.
+#[test]
+fn a_template_filled_in_on_two_devices() {
+    let h = || BlockKind::Heading {
+        level: drusite_model::HeadingLevel::H2,
+    };
+    let todo = || BlockKind::Todo { checked: false };
+    let start = [
+        (h(), "Morning"),
+        (P, "Slept: "),
+        (P, "Energy (1-5): "),
+        (h(), "Top three"),
+        (todo(), ""),
+        (todo(), ""),
+        (h(), "Habits"),
+        (todo(), "Exercise"),
+        (h(), "Reflection"),
+        (BlockKind::Quote, ""),
+    ];
+    let fill = |a: [&'static str; 5]| {
+        move |p: &mut Page| {
+            end(p, "Slept", a[0]);
+            end(p, "Energy", a[1]);
+            let ids = p.order();
+            p.insert_text(ids[4], 0, a[2]).unwrap();
+            p.insert_text(ids[5], 0, a[3]).unwrap();
+            p.insert_text(ids[9], 0, a[4]).unwrap();
+        }
+    };
+    let got = both(
+        &start,
+        fill(["7 hours", "4", "Ship it", "Call mum", "A calm day."]),
+        fill(["6.5 hours", "4", "Fix the tap", "Buy leeks", "Too long."]),
+    );
+    assert_eq!(
+        got,
+        [
+            (BlockKind::Quote, "A calm day."),
+            (todo(), "Buy leeks"),
+            (todo(), "Call mum"),
+            (P, "Energy (1-5): 4"),
+            (todo(), "Exercise"),
+            (todo(), "Fix the tap"),
+            (h(), "Habits"),
+            (h(), "Morning"),
+            (h(), "Reflection"),
+            (todo(), "Ship it"),
+            (P, "Slept: 6.5 hours"),
+            (P, "Slept: 7 hours"),
+            (BlockKind::Quote, "Too long."),
+            (h(), "Top three"),
+        ]
+        .map(|(k, t)| (k, t.to_owned()))
+    );
 }
 
 /// A device that goes away again before it hears its entry was put aside goes on writing under it:

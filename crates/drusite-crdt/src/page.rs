@@ -127,7 +127,7 @@ impl Page {
             // The copies' own IDs are new ones, so a template's don't matter.
             let mut content = Vec::new();
             for b in blocks {
-                content.push(serde_json::to_vec(&(&b.kind, &b.spans, b.indent)));
+                content.push(serde_json::to_vec(&(&b.kind, &b.spans, b.indent, b.style)));
             }
             let content: Vec<Vec<u8>> = content
                 .into_iter()
@@ -425,10 +425,25 @@ impl Page {
             if block.indent > 0 {
                 self.set_indent(id, block.indent)?;
             }
+            self.set_look(id, block.style)?;
             copies.push(id);
             prev = Some(id);
         }
         Ok(copies)
+    }
+
+    /// Gives a new block the colours and text direction of another.
+    fn set_look(&mut self, id: BlockId, style: drusite_model::BlockStyle) -> Result<()> {
+        if style.color.is_some() {
+            self.set_color(id, style.color)?;
+        }
+        if style.background.is_some() {
+            self.set_background(id, style.background)?;
+        }
+        if style.dir.is_some() {
+            self.set_direction(id, style.dir)?;
+        }
+        Ok(())
     }
 
     /// Types `text` into block `id` at `pos`.
@@ -1153,6 +1168,9 @@ fn marks_of(marks: &drusite_model::Marks) -> Vec<Mark> {
     }
     if let Some(href) = &marks.link {
         out.push(Mark::Link { href: href.clone() });
+    }
+    if marks.math {
+        out.push(Mark::Math);
     }
     out
 }

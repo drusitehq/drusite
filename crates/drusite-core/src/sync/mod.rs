@@ -1847,9 +1847,9 @@ impl Core {
                     shapes.extend(patch.shapes);
                     shapes_removed.extend(patch.shapes_removed);
                 }
-                let split = open
-                    .page
-                    .part_beginnings(&before, &updated, |p| self.store.is_own_peer(&key, p))?;
+                let split = open.page.part_clashes(&before, &updated, &removed, |p| {
+                    self.store.is_own_peer(&key, p)
+                })?;
                 parted = !split.updated.is_empty();
                 updated.extend(split.updated);
                 updated.sort_unstable();
@@ -1870,13 +1870,18 @@ impl Core {
                 let mut other = false;
                 let before = page.version();
                 let mut updated = Vec::new();
+                let mut removed = Vec::new();
                 for part in &parts {
                     match page.import(part) {
                         Err(drusite_crdt::Error::WrongDocument) if page.is_account() => {
                             other = true;
                             break;
                         }
-                        r => updated.extend(r?.updated),
+                        r => {
+                            let patch = r?;
+                            updated.extend(patch.updated);
+                            removed.extend(patch.removed);
+                        }
                     }
                 }
                 if other {
@@ -1884,8 +1889,9 @@ impl Core {
                 } else {
                     updated.sort_unstable();
                     updated.dedup();
-                    let split = page
-                        .part_beginnings(&before, &updated, |p| self.store.is_own_peer(&key, p))?;
+                    let split = page.part_clashes(&before, &updated, &removed, |p| {
+                        self.store.is_own_peer(&key, p)
+                    })?;
                     if !split.updated.is_empty() {
                         parted = true;
                         self.own_peer(&key, page.peer());

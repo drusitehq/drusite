@@ -198,10 +198,11 @@ impl Core {
             Some(id) => self.page_blocks(id)?,
             None => Vec::new(),
         };
+        let from = template_mark(&blocks)?;
         for span in blocks.iter_mut().flat_map(|b| &mut b.spans) {
             span.text = fill_in(&span.text, date);
         }
-        let page = self.day_page(parent, date, &blocks)?;
+        let page = self.day_page(parent, date, &from, &blocks)?;
         if self.workspace.is_database(parent) {
             // A row of the journal's database, its day in the Date column. A template that's a
             // row of this database gives the entry its other values too.
@@ -247,12 +248,15 @@ impl Core {
     }
 
     /// A new page for `date`'s entry under `parent`, starting as `blocks`. Its ID comes from the
-    /// journal and the day, so every device makes the same page. One that was there before (deleted,
-    /// or moved to another day) keeps its ID, and the next one along is taken.
+    /// journal, the day and the template (`from`), so every device makes the same page. Where the
+    /// template isn't the same on two (it was changed, and one hasn't heard), they make two: one
+    /// page with both templates' headings in it would be neither. One that was there before
+    /// (deleted, or moved to another day) keeps its ID, and the next one along is taken.
     fn day_page(
         &self,
         parent: PageId,
         date: Day,
+        from: &[u8],
         blocks: &[drusite_model::Block],
     ) -> Result<drusite_crdt::Page, ApiError> {
         let day = date.to_string();
@@ -264,6 +268,7 @@ impl Core {
                     b"journal entry",
                     parent.as_uuid().as_bytes(),
                     day.as_bytes(),
+                    from,
                     &n.to_le_bytes(),
                 ],
             );
@@ -426,6 +431,24 @@ impl Core {
 
 fn property<'a>(properties: &'a [Property], name: &str) -> Option<&'a PropertyValue> {
     properties.iter().find(|p| p.name == name).map(|p| &p.value)
+}
+
+/// Tells a template from any other, and from itself once it's changed; empty for none. It ends up in
+/// a page's ID, which a server that can't read the workspace sees. The first block's ID, which it
+/// doesn't, keeps it from being used to check a guess at what the template says.
+fn template_mark(blocks: &[drusite_model::Block]) -> Result<Vec<u8>, ApiError> {
+    let Some(first) = blocks.first() else {
+        return Ok(Vec::new());
+    };
+    let mut parts = vec![first.id.as_uuid().as_bytes().to_vec()];
+    for b in blocks {
+        parts.push(
+            serde_json::to_vec(&(&b.kind, &b.spans, b.indent, b.style))
+                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?,
+        );
+    }
+    let parts: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
+    Ok(drusite_model::derive(&parts).to_vec())
 }
 
 /// Fills in a template's placeholders for `date`.
