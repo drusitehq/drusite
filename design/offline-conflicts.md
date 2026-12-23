@@ -62,7 +62,9 @@ to make the *same* page.
   there. It waits a few seconds (`Core::sync_settle`; what it waits for is in the store, so closing
   the app doesn't lose it), and then moves its own text out. At first only the second's device did
   this, at once: with that one closed, the other showed "Energy: 43" until it was opened again. If
-  both do it at the same moment, the line left without an answer is dropped.
+  both do it at the same moment, the line left without an answer is dropped, but only if what it had
+  is in another line now. A line someone has just emptied, to answer it anew, looks the same, and
+  went from under the cursor when anything arrived.
 - **The same answer** from both is there once. That waits too, as one may still be being typed, and
   it's the later that goes, whoever does it, so two devices can't each give up theirs for the
   other's. From two of three devices it can be there twice.

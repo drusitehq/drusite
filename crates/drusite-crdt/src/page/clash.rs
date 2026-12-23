@@ -37,7 +37,7 @@ const CHOICE: &str = "choice:";
 const BACK: &str = "back";
 
 /// Who wrote an answer (a Loro peer), and when, in Unix seconds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Written {
     pub peer: u64,
     pub at: i64,
@@ -293,30 +293,104 @@ impl Page {
 
     /// Both devices parted the same two answers at once: the one started a line for the other's
     /// text, and the other moved its text to a line of its own. The first is left without an
-    /// answer, "Energy:", and goes. The device that started it does that.
-    pub(super) fn drop_bare(&mut self, mine: impl Fn(u64) -> bool) -> Result<Patch> {
+    /// answer, "Energy:", and goes. The device that started it does that, when it hears of it.
+    ///
+    /// A line someone empties, to answer it anew, stays: its answer isn't in another line.
+    pub(super) fn drop_bare(
+        &mut self,
+        before: &VersionVector,
+        mine: impl Fn(u64) -> bool,
+    ) -> Result<Patch> {
         let mut patch = Patch::default();
-        let records = self.records();
-        for (key, r) in &records {
-            let (Place::Blocks { a, b } | Place::End { block: a, b, .. }) = &r.place else {
+        let mut was = None;
+        for (line, others, by) in self.bare_lines()? {
+            if !mine(by) {
                 continue;
-            };
-            let Some((bare, by)) = &r.bare else { continue };
-            // Another line was made of the same clash.
-            let twice = records.iter().any(|(k, o)| {
-                let (Place::Blocks { a: x, b: y } | Place::End { block: x, b: y, .. }) = &o.place
-                else {
-                    return false;
-                };
-                k != key && [x, y].iter().any(|o| *o == a || *o == b)
-            });
-            if twice && mine(*by) && self.position(*b).is_some() && self.block(*b)?.text() == *bare
-            {
-                // Its record stays: it says the lines on either side of it are one question.
-                patch = joined(patch, self.delete_block(*b)?);
+            }
+            if was.is_none() {
+                was = Some(self.fork_at(before)?);
+            }
+            let Some(was) = &was else { continue };
+            let bare = text_of(self, line);
+            if text_of(was, line) == bare {
+                continue;
+            }
+            // It may have held the answers of two. Each is in another line now, or was the same as
+            // one that is.
+            let there: Vec<(Written, String)> =
+                others.iter().flat_map(|o| self.typed_in(*o)).collect();
+            let elsewhere =
+                |(by, text): (&Written, &String)| there.iter().any(|(b, t)| b == by || t == text);
+            if was.typed_in(line).iter().all(elsewhere) {
+                patch = joined(patch, self.delete_block(line)?);
             }
         }
         Ok(patch)
+    }
+
+    /// This device has just taken an answer out of `line`: if that was a line made for one, and
+    /// nothing is left in it, it goes.
+    pub(super) fn drop_emptied(&mut self, line: BlockId) -> Result<Patch> {
+        if self.bare_lines()?.iter().any(|(b, ..)| *b == line) {
+            return self.delete_block(line);
+        }
+        Ok(Patch::default())
+    }
+
+    /// The lines that were started for an answer and have none: each with the question's other
+    /// lines, and who started it. When it goes, its record stays, as that says the lines on either
+    /// side of it are one question.
+    #[allow(clippy::type_complexity)]
+    fn bare_lines(&self) -> Result<Vec<(BlockId, Vec<BlockId>, u64)>> {
+        let two = |r: &Record| match &r.place {
+            Place::Blocks { a, b } | Place::End { block: a, b, .. } => Some([*a, *b]),
+            Place::Within { .. } => None,
+        };
+        let records = self.records();
+        let mut out = Vec::new();
+        for (key, r) in &records {
+            let (Some([a, b]), Some((bare, by))) = (two(r), &r.bare) else {
+                continue;
+            };
+            if self.position(b).is_none() || self.block(b)?.text() != *bare {
+                continue;
+            }
+            // The lines of the same question, also by way of a third.
+            let mut lines = BTreeSet::from([a, b]);
+            let mut left: Vec<[BlockId; 2]> = records
+                .iter()
+                .filter(|(k, _)| *k != key)
+                .filter_map(|(_, o)| two(o))
+                .collect();
+            while let Some(i) = left
+                .iter()
+                .position(|o| o.iter().any(|o| lines.contains(o)))
+            {
+                lines.extend(left.swap_remove(i));
+            }
+            lines.remove(&b);
+            let others: Vec<BlockId> = lines
+                .into_iter()
+                .filter(|o| self.position(*o).is_some())
+                .collect();
+            if !others.is_empty() {
+                out.push((b, others, *by));
+            }
+        }
+        Ok(out)
+    }
+
+    /// What each typed in a line, and when, without what was only repeated there when two answers
+    /// were parted.
+    fn typed_in(&self, line: BlockId) -> BTreeMap<Written, String> {
+        let mut out: BTreeMap<Written, String> = BTreeMap::new();
+        for l in self.letters(line).unwrap_or_default() {
+            let change = self.inner.doc.get_change(l.id);
+            if change.is_none_or(|c| c.message.as_deref() != Some(COPY)) {
+                out.entry(self.written(l.id)).or_default().push(l.ch);
+            }
+        }
+        out
     }
 
     /// Who wrote the last letter of a block, and when: whoever typed it, wherever it was moved or
@@ -958,6 +1032,12 @@ fn held(c: &Choice) -> Option<BlockId> {
         Some(copy) => Some(copy.block),
         None => c.answer.as_ref()?.parse().ok(),
     }
+}
+
+/// A line's text, if it's there.
+fn text_of(page: &Page, line: BlockId) -> String {
+    let there = page.position(line).and_then(|_| page.block(line).ok());
+    there.map(|b| b.text()).unwrap_or_default()
 }
 
 fn all_records(group: &[Choice]) -> Vec<String> {

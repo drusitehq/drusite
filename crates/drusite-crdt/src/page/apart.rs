@@ -314,14 +314,14 @@ impl Page {
         if self.is_poisoned() {
             return Ok(Parted::default());
         }
-        if self.has_clashes() {
-            patch = self.drop_bare(&mine)?;
-        }
         if !self.made_apart(before) {
             return Ok(Parted {
                 patch,
                 waiting: Vec::new(),
             });
+        }
+        if self.has_clashes() {
+            patch = self.drop_bare(before, &mine)?;
         }
         if !removed.is_empty() {
             patch = joined(patch, self.put_back(before, updated, removed, &mine)?);
@@ -526,6 +526,7 @@ impl Page {
             if let Some(place) = place {
                 self.remember_clash(place, by, bare, quiet)?;
             }
+            patch = joined(patch, self.drop_emptied(block)?);
             if let Some(new) = new {
                 patch.updated.push(new);
                 patch.order_changed = true;

@@ -168,6 +168,34 @@ fn keeping_both_asks_no_more() {
     assert!(p[1].questions().unwrap().is_empty());
 }
 
+/// An answer is deleted, to write another, and something arrives just then: the line stays.
+#[test]
+fn a_line_being_answered_anew_stays() {
+    for by in 0..4 {
+        for at in 0..4 {
+            let mut p = copies(&page(&[(h(), "Morning"), (P, "Energy: "), (P, "Later")]), 4);
+            for (p, n) in p.iter_mut().zip(["5", "3", "4", "2"]) {
+                end(p, "Energy", n);
+            }
+            meet(&mut p);
+            let line = p[by].order()[1 + at];
+            let len = p[by].text_len(line).unwrap();
+            p[by].delete_text(line, len - 1, 1).unwrap();
+            let other = (by + 1) % 4;
+            end(&mut p[other], "Later", " on");
+            let from = copies(&p[other], 1).remove(0);
+            hear(&mut p[by], &from);
+            meet(&mut p);
+            assert!(p[0].position(line).is_some(), "{:?}", texts(&p[0]));
+            p[by].insert_text(line, len - 1, "1").unwrap();
+            meet(&mut p);
+            let got = texts(&p[0]);
+            assert!(got.contains(&"Energy: 1".to_owned()), "{got:?}");
+            assert_eq!(got.len(), 6, "{got:?}");
+        }
+    }
+}
+
 #[test]
 fn settling_it_in_the_text_settles_it() {
     // Deleting the line one doesn't want.
