@@ -16,10 +16,13 @@
   let count = $state(0);
   let reviewing = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether there has been one: only then can writing here settle one, or bring it back. */
+  let any = false;
 
   async function look() {
     try {
       count = (await client.pageClashes(page)).clashes.length;
+      any ||= count > 0;
     } catch {
       // The page is gone, or on its way: there's nothing to say about it.
       count = 0;
@@ -37,16 +40,13 @@
       if ((event.type === "clashesChanged" || event.type === "pageChanged") && event.page === page) soon(50);
     });
     // Settled by hand: a line deleted, or made the same.
-    const edited = () => {
-      if (count > 0) soon(600);
-    };
-    window.addEventListener("keyup", edited);
-    window.addEventListener("pointerup", edited);
+    const stopEdited = client.onEdited((edited) => {
+      if (any && edited === page) soon(300);
+    });
     return () => {
       clearTimeout(timer);
       stop();
-      window.removeEventListener("keyup", edited);
-      window.removeEventListener("pointerup", edited);
+      stopEdited();
     };
   });
 </script>

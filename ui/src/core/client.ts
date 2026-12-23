@@ -244,7 +244,15 @@ function isApiError(value: unknown): value is ApiError {
 }
 
 export class CoreClient {
+  private readonly edited = new Set<(page: PageId) => void>();
+
   constructor(private readonly transport: Transport) {}
+
+  /** Called with the page each time an edit made here is in the core, which sends no event for it. */
+  onEdited(handler: (page: PageId) => void): () => void {
+    this.edited.add(handler);
+    return () => this.edited.delete(handler);
+  }
 
   subscribe(handler: (event: Event) => void): () => void {
     return this.transport.subscribe(handler);
@@ -966,7 +974,9 @@ export class CoreClient {
   }
 
   async edit(page: PageId, edits: Edit[]): Promise<EditOutcome> {
-    return (await this.call({ type: "edit", page, edits }, "edited")).outcome;
+    const { outcome } = await this.call({ type: "edit", page, edits }, "edited");
+    for (const handler of this.edited) handler(page);
+    return outcome;
   }
 
   async createCanvas(parent: PageId | null, title: string, placed = false): Promise<PageInfo> {

@@ -216,6 +216,35 @@ test("a line deleted on the page settles it", async ({ page }) => {
   await expect(note).toContainText("A line has more than one version.");
 });
 
+test("the note follows what's done in the text, however long that takes to arrive", async ({ page }) => {
+  await twoEntries(page);
+  await page.locator(".same-day").getByRole("button", { name: "Bring them together" }).click();
+  const note = page.locator(".clashes-note");
+  await expect(note).toContainText("2 lines have more than one version.");
+  // A busy device: an edit is a second and a half on its way.
+  await page.evaluate(() => {
+    const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+    const handle = core.handle.bind(core);
+    core.handle = async (command) => {
+      if (command.type === "edit") await new Promise((r) => setTimeout(r, 1500));
+      return handle(command);
+    };
+  });
+  // Made the same as the other, it's no question any more.
+  const line = page.locator(".editor .block", { hasText: "Energy: 3" });
+  await line.click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("4");
+  await expect(note).toContainText("A line has more than one version.", { timeout: 10_000 });
+  // Taken back, it's one again.
+  await expect(async () => {
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(line).toBeVisible({ timeout: 200 });
+  }).toPass();
+  await expect(note).toContainText("2 lines have more than one version.", { timeout: 10_000 });
+});
+
 test("the review shows what another device chose, also over a choice made here", async ({ page }) => {
   await twoEntries(page);
   await page.locator(".same-day").getByRole("button", { name: "Bring them together" }).click();
