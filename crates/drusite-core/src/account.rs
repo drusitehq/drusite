@@ -148,6 +148,7 @@ struct WorkspaceInfo {
 
 #[derive(Debug, Deserialize)]
 struct Me {
+    id: String,
     email: String,
 }
 
@@ -188,16 +189,16 @@ fn read<T: serde::de::DeserializeOwned>(
 ) -> Result<T, HttpError> {
     let mut response = response.map_err(|e| HttpError::Network(e.to_string()))?;
     let status = response.status();
-    if status == http::StatusCode::NO_CONTENT {
-        // Nothing to read: as JSON, `null`.
-        return serde_json::from_value(serde_json::Value::Null)
-            .map_err(|e| HttpError::Network(format!("unexpected answer: {e}")));
-    }
     if status.is_success() {
-        return response
+        let unexpected =
+            |e: &dyn std::fmt::Display| HttpError::Network(format!("unexpected answer: {e}"));
+        let body = response
             .body_mut()
-            .read_json()
-            .map_err(|e| HttpError::Network(format!("unexpected answer: {e}")));
+            .read_to_string()
+            .map_err(|e| unexpected(&e))?;
+        // Nothing to say (a member removed): as JSON, `null`.
+        let json = if body.is_empty() { "null" } else { &body };
+        return serde_json::from_str(json).map_err(|e| unexpected(&e));
     }
     if status.is_client_error() {
         let server_time = response
@@ -444,13 +445,21 @@ impl Supervisor {
             )
         })
         .await?;
-        lock(&self.inner.core)?
-            .store
-            .sign_in(server.as_str(), &tokens.refresh_token)?;
-        if let Ok(me) =
-            get_json::<Me>(&server, "api/v1/me", &tokens.access_token, &self.inner.key).await
+        // Who this is there, first: a server set up again at its old address knows the same
+        // person under a new ID, and has nothing this device remembers it having.
+        let me = get_json::<Me>(&server, "api/v1/me", &tokens.access_token, &self.inner.key)
+            .await
+            .ok();
         {
-            lock(&self.inner.core)?.store.set_account_email(&me.email)?;
+            let mut core = lock(&self.inner.core)?;
+            core.signed_in(
+                server.as_str(),
+                &tokens.refresh_token,
+                me.as_ref().map(|m| m.id.as_str()),
+            )?;
+            if let Some(me) = &me {
+                core.store.set_account_email(&me.email)?;
+            }
         }
         *lock(&self.inner.current)? = Some(Session {
             server,
@@ -877,11 +886,14 @@ async fn access(inner: &Inner, stale: Option<&str>) -> Result<(Url, String), Tok
     if let Ok(mut current) = inner.current.lock() {
         *current = None;
     }
+    eprintln!("drusite: the server ended this device's sign-in ({code}: {description})");
     set_status(
         inner,
-        AccountStatus::signed_out(Some(format!(
-            "The server signed this device out ({code}: {description}). Sign in again to keep syncing."
-        ))),
+        AccountStatus::signed_out(Some(
+            "The server no longer accepts this device's sign-in. Your notes are safe on this \
+             device: sign in again to keep syncing."
+                .to_owned(),
+        )),
     );
     inner.wake.notify_one();
     Err(TokenError::SignedOut)
@@ -969,7 +981,7 @@ async fn attempt(inner: &Arc<Inner>, backoff: &mut Duration) -> Next {
         // The status already says so.
         Err(TokenError::SignedOut) => return Next::Idle,
         Err(TokenError::Network(m)) => {
-            set_status(inner, status(SyncPhase::Offline, Some(m)));
+            set_status(inner, status(SyncPhase::Offline, Some(offline(&m))));
             return Next::Wait(grow(backoff));
         }
         Err(TokenError::Refused(m)) => {
@@ -980,7 +992,7 @@ async fn attempt(inner: &Arc<Inner>, backoff: &mut Duration) -> Next {
     let join = match workspace_to_join(inner, &server, &token).await {
         Ok(join) => join,
         Err(JoinProblem::Network(m)) => {
-            set_status(inner, status(SyncPhase::Offline, Some(m)));
+            set_status(inner, status(SyncPhase::Offline, Some(offline(&m))));
             return Next::Wait(grow(backoff));
         }
         Err(JoinProblem::Unauthorized) => {
@@ -1007,7 +1019,13 @@ async fn attempt(inner: &Arc<Inner>, backoff: &mut Duration) -> Next {
     set_status(inner, status(SyncPhase::Connecting, None));
     let online = {
         let inner = Arc::clone(inner);
-        let online = status(SyncPhase::Online, None);
+        // An encrypted workspace whose keys this device doesn't have on this server: connected,
+        // and nothing moves.
+        let locked = inner.core.lock().is_ok_and(|c| c.waits_for_keys());
+        let online = status(
+            SyncPhase::Online,
+            (locked && join.is_none()).then(|| crate::sync::NO_KEYS.to_owned()),
+        );
         move |version: &str| {
             if let Ok(mut known) = inner.server_version.lock() {
                 *known = online
@@ -1101,15 +1119,14 @@ async fn attempt(inner: &Arc<Inner>, backoff: &mut Duration) -> Next {
             }
         }
         Err(NetError::Connect(m)) => {
-            set_status(inner, status(SyncPhase::Offline, Some(m)));
+            set_status(inner, status(SyncPhase::Offline, Some(offline(&m))));
             Next::Wait(grow(backoff))
         }
         Err(NetError::Sync(SyncError::Forbidden(_))) => failed(
             inner,
             Some(&account.server),
             account.email.clone(),
-            "This device's notes belong to another account on this server. Sign in with that \
-             account to keep syncing them.",
+            crate::sync::NOT_YOURS,
         ),
         Err(e) => failed(
             inner,
@@ -1118,6 +1135,21 @@ async fn attempt(inner: &Arc<Inner>, backoff: &mut Duration) -> Next {
             &e.to_string(),
         ),
     }
+}
+
+/// What to say while the server can't be reached. The cause goes to the log: it's in the words of
+/// whatever failed ("io: Peer disconnected").
+fn offline(cause: &str) -> String {
+    eprintln!("drusite: not connected: {cause}");
+    // This device's own trouble, not the network's.
+    if ["can't read the store", "can't save", "the core crashed"]
+        .iter()
+        .any(|own| cause.starts_with(own))
+    {
+        return cause.to_owned();
+    }
+    "Can't reach the server right now. Your notes are on this device, and sync when it's back."
+        .to_owned()
 }
 
 /// The server refused `token`: refresh before using it again (unless that already happened).
@@ -1223,6 +1255,17 @@ async fn workspace_to_join(
                 .map_err(|e| JoinProblem::Network(e.to_string()))?;
         }
     }
+    // Signed in since before this device kept who it is there: from now on it knows.
+    let unknown = inner
+        .core
+        .lock()
+        .is_ok_and(|c| c.store.account_user().is_ok_and(|u| u.is_none()));
+    if unknown
+        && let Ok(me) = get_json::<Me>(server, "api/v1/me", access_token, &inner.key).await
+        && let Ok(mut core) = inner.core.lock()
+    {
+        let _ = core.store.set_account_user(&me.id);
+    }
     // A guest's workspaces aren't anyone's to take or sync whole: only their trees sync.
     let ids: Vec<(WorkspaceId, bool)> = list
         .iter()
@@ -1242,8 +1285,18 @@ async fn workspace_to_join(
             .await
         {
             Ok(trees) => {
-                if let Ok(mut core) = inner.core.lock() {
-                    let _ = core.set_trees(&trees);
+                let doubt = inner
+                    .core
+                    .lock()
+                    .ok()
+                    .and_then(|c| c.trees_in_doubt(&trees).ok())
+                    .unwrap_or_default();
+                let lost =
+                    net::lost_documents(server, open_ws, access_token, &*inner.key, &doubt).await;
+                if let Ok(mut core) = inner.core.lock()
+                    && core.workspace_id() == open_ws
+                {
+                    let _ = core.set_trees(&trees, lost.as_deref());
                 }
             }
             Err(HttpError::Network(m)) => return Err(JoinProblem::Network(m)),

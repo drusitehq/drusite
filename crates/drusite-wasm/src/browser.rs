@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use drusite_core::api::Event;
-use drusite_core::sync::Join;
+use drusite_core::sync::{Join, SyncError};
 use drusite_core::{Core, StoreKey};
 use drusite_model::WorkspaceId;
 use drusite_proto::{ClientMessage, Ping, ServerMessage, client_message, server_message};
@@ -17,7 +17,7 @@ use sqlite_wasm_rs::WasmOsCallback;
 use sqlite_wasm_vfs::sahpool::{OpfsSAHPoolCfgBuilder, OpfsSAHPoolUtil, install};
 use wasm_bindgen::prelude::*;
 // Here only for their browser features (randomness, clock).
-use {getrandom as _, getrandom03 as _, uuid as _, wasm_bindgen_futures as _};
+use {getrandom as _, getrandom03 as _, wasm_bindgen_futures as _};
 
 /// Where in OPFS the store's files are kept (the VFS's own folder of pooled files).
 const OPFS_DIRECTORY: &str = ".drusite";
@@ -131,12 +131,60 @@ impl WasmCore {
     }
 
     /// The restricted trees of the open workspace this person can reach, as the server lists
-    /// them (`GET …/trees`, JSON).
+    /// them (`GET …/trees`, JSON). `lost` is which of [`Self::trees_in_doubt`] the server doesn't
+    /// have at all (JSON), or nothing if it couldn't say.
     #[wasm_bindgen(js_name = setTrees)]
-    pub fn set_trees(&mut self, list: &str) -> Result<(), JsError> {
+    pub fn set_trees(&mut self, list: &str, lost: Option<String>) -> Result<(), JsError> {
         let list: Vec<drusite_core::trees::TreeAccess> =
             serde_json::from_str(list).map_err(js_error)?;
-        self.core.set_trees(&list).map_err(js_error)
+        let lost: Option<Vec<uuid::Uuid>> = match lost {
+            Some(l) => Some(serde_json::from_str(&l).map_err(js_error)?),
+            None => None,
+        };
+        self.core
+            .set_trees(&list, lost.as_deref())
+            .map_err(js_error)
+    }
+
+    /// The documents here that `list` gives this person no longer (see `Core::trees_in_doubt`):
+    /// the server is asked which of them it doesn't have.
+    #[wasm_bindgen(js_name = treesInDoubt)]
+    pub fn trees_in_doubt(&self, list: &str) -> Result<Vec<String>, JsError> {
+        let list: Vec<drusite_core::trees::TreeAccess> =
+            serde_json::from_str(list).map_err(js_error)?;
+        Ok(self
+            .core
+            .trees_in_doubt(&list)
+            .map_err(js_error)?
+            .iter()
+            .map(uuid::Uuid::to_string)
+            .collect())
+    }
+
+    /// Whether to list the trees again (see `Core::take_access_in_doubt`).
+    #[wasm_bindgen(js_name = takeAccessInDoubt)]
+    pub fn take_access_in_doubt(&mut self) -> bool {
+        self.core.take_access_in_doubt()
+    }
+
+    /// Who this browser is signed in as (the account's ID on its server): see
+    /// `Core::set_account_user`.
+    #[wasm_bindgen(js_name = setAccountUser)]
+    pub fn set_account_user(&mut self, user: &str) -> Result<(), JsError> {
+        self.core.set_account_user(user).map_err(js_error)
+    }
+
+    /// How many documents and files here the server may not have.
+    pub fn unsent(&mut self) -> usize {
+        self.core.unsent().unwrap_or(1)
+    }
+
+    /// Why the open workspace doesn't sync though the browser is connected, if it doesn't.
+    #[wasm_bindgen(js_name = notSyncing)]
+    pub fn not_syncing(&self) -> Option<String> {
+        self.core
+            .waits_for_keys()
+            .then(|| drusite_core::sync::NO_KEYS.to_owned())
     }
 
     /// The open workspace isn't this person's any more: `removed` or `deleted`.
@@ -218,7 +266,12 @@ impl WasmCore {
     #[wasm_bindgen(js_name = syncReceive)]
     pub fn sync_receive(&mut self, frame: &[u8]) -> Result<Array, JsError> {
         let message: ServerMessage = drusite_proto::decode(frame).map_err(js_error)?;
-        Ok(frames(self.core.sync_receive(message).map_err(js_error)?))
+        Ok(frames(self.core.sync_receive(message).map_err(
+            |e| match e {
+                SyncError::Forbidden(_) => JsError::new(drusite_core::sync::NOT_YOURS),
+                e => js_error(e),
+            },
+        )?))
     }
 
     /// What changed here since: the frames to push.
@@ -465,6 +518,10 @@ impl WasmCore {
 
     #[wasm_bindgen(js_name = attachmentsToUpload)]
     pub fn attachments_to_upload(&mut self) -> Vec<String> {
+        // Until the server has the workspace, it has nowhere to put its files.
+        if !self.core.current_on_server() {
+            return Vec::new();
+        }
         self.core.attachments_to_upload().unwrap_or_default()
     }
 
@@ -489,6 +546,33 @@ impl WasmCore {
     #[wasm_bindgen(js_name = attachmentUploaded)]
     pub fn attachment_uploaded(&mut self, blob: &str) {
         let _ = self.core.attachment_uploaded(blob);
+    }
+
+    /// Files to send for workspaces that aren't open, as `workspace/file`.
+    #[wasm_bindgen(js_name = attachmentsElsewhere)]
+    pub fn attachments_elsewhere(&self) -> Vec<String> {
+        self.core
+            .attachments_elsewhere()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(ws, blob)| format!("{ws}/{blob}"))
+            .collect()
+    }
+
+    /// Where a file of a workspace that isn't open goes, and its bytes: `[address, bytes]`, or
+    /// nothing if it can't go up now.
+    #[wasm_bindgen(js_name = attachmentElsewhere)]
+    pub fn attachment_elsewhere(&mut self, ws: &str, blob: &str) -> Option<Array> {
+        let (address, bytes) = self.core.attachment_for_elsewhere(ws, blob).ok()??;
+        Some(Array::of2(
+            &address.into(),
+            &Uint8Array::from(bytes.as_slice()).into(),
+        ))
+    }
+
+    #[wasm_bindgen(js_name = attachmentUploadedTo)]
+    pub fn attachment_uploaded_to(&mut self, ws: &str, blob: &str) {
+        let _ = self.core.attachment_uploaded_to(ws, blob);
     }
 
     #[wasm_bindgen(js_name = attachmentArrived)]

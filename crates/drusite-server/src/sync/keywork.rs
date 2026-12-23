@@ -562,9 +562,7 @@ pub async fn members(conn: &mut PgConnection, ws: Uuid) -> Result<Vec<Uuid>, Doc
 
 /// Tells each of `users`' connections to start over, so their devices see new keys or work.
 pub async fn tell(state: &AppState, users: &[Uuid]) {
-    for u in users {
-        crate::members::notify_member(state, UserId::from_uuid(*u)).await;
-    }
+    crate::members::notify_members(state, users.to_vec()).await;
 }
 
 /// The members of `ws` (an encrypted workspace) whose devices should look at its keys again: all

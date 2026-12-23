@@ -844,7 +844,6 @@
  "Not syncing": "સિંક થતું નથી",
  "Not used": "વપરાતું નથી",
  "Notes": "નોંધો",
- "Notes already on your devices stay there until you sign out or remove the app.": "તમારાં ડિવાઇસ પર પહેલેથી રહેલી નોંધો, તમે સાઇન આઉટ ન કરો અથવા ઍપ દૂર ન કરો ત્યાં સુધી ત્યાં જ રહે છે.",
  "Nothing from this day in earlier years yet.": "અગાઉનાં વર્ષોમાં આ દિવસનું હજી કંઈ નથી.",
  "Nothing here transcribes audio yet": "અહીં હજી કંઈ ઑડિયો ટ્રાન્સક્રાઇબ કરતું નથી",
  "Nothing in the next two weeks.": "આવતાં બે અઠવાડિયાંમાં કંઈ નથી.",
@@ -1205,7 +1204,6 @@
  "Signed out everywhere, with your agents and their tokens.": "દરેક જગ્યાએથી સાઇન આઉટ, તમારા એજન્ટ અને તેમનાં ટોકન સહિત.",
  "Signing in…": "સાઇન ઇન થઈ રહ્યું છે…",
  "Signing out keeps your notes on this device.": "સાઇન આઉટ કરવાથી તમારી નોંધો આ ડિવાઇસ પર રહે છે.",
- "Signing out removes your notes from this browser. They stay on the server and your other devices.": "સાઇન આઉટ કરવાથી તમારી નોંધો આ બ્રાઉઝરમાંથી દૂર થાય છે. તે સર્વર અને તમારાં અન્ય ડિવાઇસ પર રહે છે.",
  "Since {time}, approved from another device": "{time} થી, બીજા ડિવાઇસથી મંજૂર",
  "Since {time}, kept when keys were replaced": "{time} થી, કી બદલાઈ ત્યારે રાખેલું",
  "Since {time}, opened with the recovery key": "{time} થી, રિકવરી કી વડે ખોલેલું",
@@ -2310,5 +2308,10 @@
  "Share with a group": "ગ્રુપ સાથે શેર કરો",
  "Share with a group…": "ગ્રુપ સાથે શેર કરો…",
  "Take {name} out of {group}": "{name} ને {group} માંથી કાઢો",
- "The group's access": "ગ્રુપની ઍક્સેસ"
+ "The group's access": "ગ્રુપની ઍક્સેસ",
+ "Sign out anyway": "તો પણ સાઇન આઉટ કરો",
+ "Use it anyway": "તો પણ વાપરો",
+ "Only on this device": "ફક્ત આ ડિવાઇસ પર",
+ "Signing out removes your notes from this browser. What has synced stays on the server.": "સાઇન આઉટ કરવાથી તમારી નોંધો આ બ્રાઉઝરમાંથી દૂર થાય છે. જે સિંક થયું છે તે સર્વર પર રહે છે.",
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "તમારાં ડિવાઇસની ઍપમાંની નોંધો, તમે ઍપ દૂર ન કરો ત્યાં સુધી ત્યાં જ રહે છે. બ્રાઉઝર તેમની નકલ કાઢી નાખે છે."
 }

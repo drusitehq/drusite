@@ -29,7 +29,7 @@ use crate::{Error, Result};
 pub const STORE_FILE: &str = "workspace.drusite";
 
 /// The layout of the database itself (not of the documents in it).
-const STORE_SCHEMA: i32 = 16;
+const STORE_SCHEMA: i32 = 17;
 
 /// A vector as kept: page, block, the hash of its text, its scale and its int8 parts.
 pub type VectorRow = (String, String, Vec<u8>, f32, Vec<u8>);
@@ -539,6 +539,49 @@ impl Store {
             )?;
             tx.commit()?;
         }
+        if version < 17 {
+            // Coming back from a lost server (DRU-30). Files belong to workspaces: one goes up to
+            // each workspace that shows it, open or not. (Before, a file went to whichever was
+            // open.) With one workspace, they're all its; with several, the pages say
+            // (`Core::place_files`). And documents changed since the server last had all of them,
+            // so workspaces that aren't open go up too. And
+            // what the Markdown bridge wrote, per workspace: with a folder each, a round of one
+            // forgot the other's files, and two files of one name couldn't both be kept.
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS blob_places (
+                     workspace TEXT NOT NULL,
+                     blob      TEXT NOT NULL REFERENCES blobs(id) ON DELETE CASCADE,
+                     uploaded  INTEGER NOT NULL DEFAULT 0,
+                     PRIMARY KEY (workspace, blob)
+                 ) STRICT, WITHOUT ROWID;
+                 INSERT OR IGNORE INTO blob_places (workspace, blob, uploaded)
+                     SELECT w.id, b.id, b.uploaded FROM blobs b, docs w
+                     WHERE w.kind = 'workspace' AND (w.workspace IS NULL OR w.workspace = w.id)
+                       AND (SELECT count(*) FROM docs o WHERE o.kind = 'workspace'
+                              AND (o.workspace IS NULL OR o.workspace = o.id)) = 1;
+                 ALTER TABLE sync_state ADD COLUMN unsent INTEGER NOT NULL DEFAULT 1;
+                 CREATE TABLE bridge_files_by_workspace (
+                     workspace TEXT NOT NULL,
+                     page      TEXT PRIMARY KEY,
+                     path      TEXT NOT NULL,
+                     version   BLOB NOT NULL,
+                     hash      TEXT NOT NULL,
+                     meta      TEXT NOT NULL,
+                     mtime     INTEGER NOT NULL,
+                     size      INTEGER NOT NULL,
+                     UNIQUE (workspace, path)
+                 ) STRICT;
+                 INSERT OR IGNORE INTO bridge_files_by_workspace
+                     SELECT coalesce(d.workspace, (SELECT workspace FROM bridge_folders), ''),
+                            f.page, f.path, f.version, f.hash, f.meta, f.mtime, f.size
+                     FROM bridge_files f LEFT JOIN docs d ON d.id = f.page AND d.kind = 'page';
+                 DROP TABLE bridge_files;
+                 ALTER TABLE bridge_files_by_workspace RENAME TO bridge_files;
+                 PRAGMA user_version = 17;",
+            )?;
+            tx.commit()?;
+        }
         Ok(())
     }
 
@@ -835,6 +878,12 @@ impl Store {
         Ok(())
     }
 
+    /// Works on workspace `id` for a moment, without making it the one this device opens. Answers
+    /// the one before, to put back.
+    pub(crate) fn swap_current(&mut self, id: Option<String>) -> Option<String> {
+        std::mem::replace(&mut self.current, id)
+    }
+
     /// A fact this device keeps about itself, by name (see [`crate::welcome`] for one).
     pub fn device_value(&self, key: &str) -> Result<Option<String>> {
         Ok(self
@@ -877,17 +926,14 @@ impl Store {
     /// sync state, and its Markdown folder setting. The workspace stays on the server.
     pub fn remove_workspace(&mut self, id: &str) -> Result<()> {
         let tx = self.conn.transaction()?;
-        tx.execute(
-            "DELETE FROM bridge_files WHERE page IN
-                 (SELECT id FROM docs WHERE workspace = ?1 AND kind = 'page')",
-            params![id],
-        )?;
+        tx.execute("DELETE FROM bridge_files WHERE workspace = ?1", params![id])?;
         tx.execute(
             "DELETE FROM peers WHERE doc IN (SELECT id FROM docs WHERE workspace = ?1)",
             params![id],
         )?;
         tx.execute("DELETE FROM docs WHERE workspace = ?1", params![id])?;
         tx.execute("DELETE FROM vectors WHERE workspace = ?1", params![id])?;
+        tx.execute("DELETE FROM blob_places WHERE workspace = ?1", params![id])?;
         tx.execute(
             "DELETE FROM bridge_folders WHERE workspace = ?1",
             params![id],
@@ -1144,16 +1190,42 @@ impl Store {
             .optional()?)
     }
 
-    /// Records a sign-in to `server`. Signing in to another server than the last one forgets
-    /// what the last one had, so everything is offered to the new one.
-    pub fn sign_in(&mut self, server: &str, refresh_token: &str) -> Result<()> {
+    /// Records a sign-in to `server` as `user` (the account's ID there, if the server said).
+    /// Unless it's the same account on the same server as last time, what the last one had is
+    /// forgotten, so everything here is offered again. A server set up again at its old address
+    /// knows the same person under a new ID, so that counts as another one too. Answers whether
+    /// it was forgotten.
+    pub fn sign_in(
+        &mut self,
+        server: &str,
+        refresh_token: &str,
+        user: Option<&str>,
+    ) -> Result<bool> {
         let tx = self.conn.transaction()?;
         let previous: Option<String> = tx
             .query_row("SELECT server FROM account WHERE id = 1", [], |r| r.get(0))
             .optional()?;
-        if previous.as_deref().is_some_and(|p| p != server) {
+        let known: Option<String> = tx
+            .query_row(
+                "SELECT value FROM device WHERE key = ?1",
+                params![ACCOUNT_USER],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let same =
+            previous.as_deref() == Some(server) && user.is_some() && known.as_deref() == user;
+        let forgotten = previous.is_some() && !same;
+        if forgotten {
             forget_server_in(&tx)?;
         }
+        match user {
+            Some(u) => tx.execute(
+                "INSERT INTO device (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                params![ACCOUNT_USER, u],
+            )?,
+            None => tx.execute("DELETE FROM device WHERE key = ?1", params![ACCOUNT_USER])?,
+        };
         tx.execute(
             "INSERT INTO account (id, server, refresh_token) VALUES (1, ?1, ?2)
              ON CONFLICT (id) DO UPDATE SET server = excluded.server,
@@ -1162,7 +1234,17 @@ impl Store {
             params![server, refresh_token],
         )?;
         tx.commit()?;
-        Ok(())
+        Ok(forgotten)
+    }
+
+    /// The signed-in account's ID on its server, if this device knows it.
+    pub fn account_user(&self) -> Result<Option<String>> {
+        self.device_value(ACCOUNT_USER)
+    }
+
+    /// Keeps the account's ID on its server.
+    pub fn set_account_user(&mut self, user: &str) -> Result<()> {
+        self.set_device_value(ACCOUNT_USER, Some(user))
     }
 
     /// Replaces the refresh token after a refresh (each one is good once).
@@ -1190,12 +1272,104 @@ impl Store {
         Ok(())
     }
 
-    /// Forgets the refresh token: signed out. The server is kept (see [`Self::sign_in`]). The
-    /// encryption keys go: a device signed out holds no keys.
-    pub fn sign_out(&mut self) -> Result<()> {
+    /// Forgets what the server had of workspace `ws`: see [`Self::forget_server`].
+    pub fn forget_workspace(&mut self, ws: &str) -> Result<()> {
         let tx = self.conn.transaction()?;
-        tx.execute("UPDATE account SET refresh_token = NULL WHERE id = 1", [])?;
+        tx.execute(
+            "DELETE FROM sync_state WHERE doc IN (SELECT id FROM docs WHERE workspace = ?1 OR id = ?1)",
+            params![ws],
+        )?;
+        tx.execute(
+            "UPDATE blob_places SET uploaded = 0 WHERE workspace = ?1",
+            params![ws],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Forgets that the server had these documents: they're offered again.
+    pub fn forget_docs(&mut self, docs: &[String]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for d in docs {
+            tx.execute("DELETE FROM sync_state WHERE doc = ?1", params![d])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Everything of workspace `ws` is fetched from its start on the next connection: what's here
+    /// already changes nothing.
+    pub fn fetch_again(&mut self, ws: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE sync_state SET server_seq = 0
+             WHERE doc IN (SELECT id FROM docs WHERE workspace = ?1 OR id = ?1)",
+            params![ws],
+        )?;
+        Ok(())
+    }
+
+    /// Documents of workspace `ws` the server may lack something of: ones it never had, and ones
+    /// changed here since it was last seen to have everything. The workspace's own first, then
+    /// its restricted trees, then pages.
+    pub fn unsent_docs(&self, ws: &str) -> Result<Vec<(String, DocKind)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT d.id, CASE WHEN d.kind = 'page' THEN 2 WHEN d.id = ?1 THEN 0 ELSE 1 END AS k
+             FROM docs d LEFT JOIN sync_state s ON s.doc = d.id
+             WHERE (d.workspace = ?1 OR d.id = ?1)
+               AND (s.doc IS NULL OR s.on_server = 0 OR s.unsent = 1)
+             ORDER BY k, d.id",
+        )?;
+        let rows = stmt
+            .query_map(params![ws], |r| {
+                Ok((
+                    r.get(0)?,
+                    match r.get::<_, i64>(1)? {
+                        0 => DocKind::Workspace,
+                        1 => DocKind::Tree,
+                        _ => DocKind::Page,
+                    },
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// The server has everything this device has of `doc`.
+    pub fn all_sent(&mut self, doc: &str) -> Result<()> {
+        self.conn
+            .execute("UPDATE sync_state SET unsent = 0 WHERE doc = ?1", [doc])?;
+        Ok(())
+    }
+
+    /// Forgets the refresh token: signed out. The server is kept (see [`Self::sign_in`]). The
+    /// encryption keys go: a device signed out holds no keys. Which workspaces are encrypted
+    /// stays, so they never go up readable to the next server.
+    pub fn sign_out(&mut self) -> Result<()> {
+        self.drop_keys()?;
+        self.conn
+            .execute("UPDATE account SET refresh_token = NULL WHERE id = 1", [])?;
+        Ok(())
+    }
+
+    /// Forgets every encryption key, and what waited for one. Which workspaces are encrypted
+    /// stays.
+    pub fn drop_keys(&mut self) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        let kept: Option<Vec<u8>> = tx
+            .query_row(
+                "SELECT value FROM e2ee WHERE name = ?1",
+                [crate::e2ee::CONTAINERS],
+                |r| r.get(0),
+            )
+            .optional()?
+            .and_then(|v: Vec<u8>| crate::e2ee::without_keys(&v));
         tx.execute("DELETE FROM e2ee", [])?;
+        if let Some(kept) = kept {
+            tx.execute(
+                "INSERT INTO e2ee (name, value) VALUES (?1, ?2)",
+                params![crate::e2ee::CONTAINERS, kept],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -1221,12 +1395,55 @@ impl Store {
 
     // ---- Attachments ----
 
-    /// Keeps a file. `uploaded` when it came from the server, so it needn't go back.
+    /// Keeps a file of the open workspace. `uploaded` when it came from the server, so it needn't
+    /// go back.
     pub fn put_blob(&mut self, id: &str, bytes: &[u8], uploaded: bool) -> Result<()> {
-        self.conn.execute(
+        let tx = self.conn.transaction()?;
+        tx.execute(
             "INSERT INTO blobs (id, bytes, uploaded) VALUES (?1, ?2, ?3)
              ON CONFLICT (id) DO UPDATE SET uploaded = max(uploaded, excluded.uploaded)",
             rusqlite::params![id, bytes, i64::from(uploaded)],
+        )?;
+        tx.execute(
+            "INSERT INTO blob_places (workspace, blob, uploaded) VALUES (?1, ?2, ?3)
+             ON CONFLICT (workspace, blob) DO UPDATE SET uploaded = max(uploaded, excluded.uploaded)",
+            rusqlite::params![
+                self.current.as_deref().unwrap_or_default(),
+                id,
+                i64::from(uploaded)
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The open workspace shows a file this device has already (pasted from another workspace,
+    /// say): it goes up there too.
+    pub fn place_blob(&mut self, id: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO blob_places (workspace, blob, uploaded)
+             SELECT ?1, id, 0 FROM blobs WHERE id = ?2",
+            params![self.current.as_deref().unwrap_or_default(), id],
+        )?;
+        Ok(())
+    }
+
+    /// Files kept from before a file had a workspace, in no workspace yet.
+    pub fn unplaced_blobs(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM blobs b
+             WHERE NOT EXISTS (SELECT 1 FROM blob_places p WHERE p.blob = b.id) ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Puts a file from before files had workspaces in the open one, uploaded or not as it was.
+    pub fn adopt_blob(&mut self, id: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO blob_places (workspace, blob, uploaded)
+             SELECT ?1, id, uploaded FROM blobs WHERE id = ?2",
+            params![self.current.as_deref().unwrap_or_default(), id],
         )?;
         Ok(())
     }
@@ -1246,25 +1463,45 @@ impl Store {
             .is_some())
     }
 
-    /// Files the server doesn't have yet.
+    /// Files of the open workspace the server doesn't have yet.
     pub fn blobs_to_upload(&self) -> Result<Vec<String>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id FROM blobs WHERE uploaded = 0 ORDER BY id")?;
-        let rows = stmt.query_map([], |r| r.get(0))?;
+        let mut stmt = self.conn.prepare(
+            "SELECT blob FROM blob_places WHERE workspace = ?1 AND uploaded = 0 ORDER BY blob",
+        )?;
+        let rows = stmt.query_map([self.current.as_deref().unwrap_or_default()], |r| r.get(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Sends a file up again (as it's now kept: converted to or from sealed).
+    /// Files the server doesn't have yet of workspaces that aren't open, for those the server
+    /// has: `(workspace, blob)`.
+    pub fn blobs_to_upload_elsewhere(&self) -> Result<Vec<(String, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.workspace, p.blob FROM blob_places p
+             JOIN sync_state s ON s.doc = p.workspace AND s.on_server = 1
+             WHERE p.uploaded = 0 AND p.workspace <> ?1 ORDER BY p.workspace, p.blob",
+        )?;
+        let rows = stmt.query_map([self.current.as_deref().unwrap_or_default()], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Sends a file of the open workspace up again (as it's now kept: converted to or from
+    /// sealed; or the server lost it).
     pub fn set_blob_pending(&mut self, id: &str) -> Result<()> {
-        self.conn
-            .execute("UPDATE blobs SET uploaded = 0 WHERE id = ?1", [id])?;
+        self.conn.execute(
+            "UPDATE blob_places SET uploaded = 0 WHERE workspace = ?1 AND blob = ?2",
+            params![self.current.as_deref().unwrap_or_default(), id],
+        )?;
         Ok(())
     }
 
-    pub fn blob_uploaded(&mut self, id: &str) -> Result<()> {
-        self.conn
-            .execute("UPDATE blobs SET uploaded = 1 WHERE id = ?1", [id])?;
+    /// The server has this file of workspace `ws`.
+    pub fn blob_uploaded(&mut self, ws: &str, id: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE blob_places SET uploaded = 1 WHERE workspace = ?1 AND blob = ?2",
+            params![ws, id],
+        )?;
         Ok(())
     }
 
@@ -1543,8 +1780,7 @@ impl Store {
         }
         let tx = self.conn.transaction()?;
         tx.execute(
-            "DELETE FROM bridge_files WHERE page IN
-                 (SELECT id FROM docs WHERE kind = 'page' AND workspace = ?1)",
+            "DELETE FROM bridge_files WHERE workspace = ?1",
             params![self.current],
         )?;
         match folder {
@@ -1562,11 +1798,13 @@ impl Store {
         Ok(())
     }
 
+    /// What the bridge last wrote for the open workspace.
     pub fn bridge_files(&self) -> Result<Vec<BridgeFile>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT page, path, version, hash, meta, mtime, size FROM bridge_files")?;
-        let rows = stmt.query_map([], |r| {
+        let mut stmt = self.conn.prepare(
+            "SELECT page, path, version, hash, meta, mtime, size FROM bridge_files
+             WHERE workspace = ?1",
+        )?;
+        let rows = stmt.query_map(params![self.current], |r| {
             Ok(BridgeFile {
                 page: r.get(0)?,
                 path: r.get(1)?,
@@ -1584,16 +1822,25 @@ impl Store {
         let tx = self.conn.transaction()?;
         // A path belongs to one page: another that had it has moved on.
         tx.execute(
-            "DELETE FROM bridge_files WHERE path = ?1 AND page <> ?2",
-            params![f.path, f.page],
+            "DELETE FROM bridge_files WHERE path = ?1 AND page <> ?2 AND workspace = ?3",
+            params![f.path, f.page, self.current],
         )?;
         tx.execute(
-            "INSERT INTO bridge_files (page, path, version, hash, meta, mtime, size)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO bridge_files (page, path, version, hash, meta, mtime, size, workspace)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT (page) DO UPDATE SET path = excluded.path, version = excluded.version,
                  hash = excluded.hash, meta = excluded.meta, mtime = excluded.mtime,
-                 size = excluded.size",
-            params![f.page, f.path, f.version, f.hash, f.meta, f.mtime, f.size],
+                 size = excluded.size, workspace = excluded.workspace",
+            params![
+                f.page,
+                f.path,
+                f.version,
+                f.hash,
+                f.meta,
+                f.mtime,
+                f.size,
+                self.current
+            ],
         )?;
         tx.commit()?;
         Ok(())
@@ -1778,6 +2025,10 @@ impl Store {
         }
         let bytes = updates(&at.version)?;
         at.seq = self.append(id, &bytes)?;
+        // The server may lack it: looked at when its workspace isn't open (`Self::unsent_docs`).
+        self.conn
+            .prepare_cached("UPDATE sync_state SET unsent = 1 WHERE doc = ?1 AND unsent = 0")?
+            .execute([id])?;
         at.version = now;
         at.since_compaction += 1;
         at.bytes_since_compaction += bytes.len() as u64;
@@ -1817,9 +2068,13 @@ impl std::fmt::Debug for StoredAccount {
     }
 }
 
+/// Where the signed-in account's ID on its server is kept, among the device's own facts.
+const ACCOUNT_USER: &str = "account-user";
+
 /// See [`Store::forget_server`].
 fn forget_server_in(tx: &rusqlite::Transaction<'_>) -> Result<()> {
     tx.execute("DELETE FROM sync_state", [])?;
+    tx.execute("UPDATE blob_places SET uploaded = 0", [])?;
     tx.execute("UPDATE blobs SET uploaded = 0", [])?;
     Ok(())
 }
@@ -1934,6 +2189,7 @@ mod tests {
                      DROP TABLE device;
                      DROP TABLE bridge_folders;
                      DROP TABLE account_workspaces;
+                     ALTER TABLE sync_state DROP COLUMN unsent;
                      INSERT INTO ai_providers (id, kind, name, base_url, api_key, created_at)
                          VALUES ('p1', 'openai-compatible', 'Gateway', 'https://x/v1', NULL, 1),
                                 ('p2', 'openai', 'OpenAI', NULL, 'sk-x', 2);

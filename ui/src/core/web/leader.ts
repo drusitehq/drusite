@@ -18,10 +18,15 @@ const BACKOFF_MIN = 1_000;
 const BACKOFF_MAX = 5 * 60_000;
 const FAILED_RETRY = 5 * 60_000;
 const FILES_AT_ONCE = 4;
+/** The most documents one question to the server names (its limit). */
+const ASK_AT_ONCE = 5000;
 /** Protocol 2 first (end-to-end encrypted workspaces); an older server picks 1. */
 const SUBPROTOCOLS = ["drusite.sync.v2", "drusite.sync.v1"];
 /** The close code the server ends a connection with when it signed this device out. */
 const SIGNED_OUT_CLOSE = 4001;
+
+/** What to say while the server can't be reached. The cause goes to the console. */
+const OFFLINE = "Can't reach the server right now. Your notes are in this browser, and sync when it's back.";
 
 type Result = { ok: Response } | { err: ApiError };
 
@@ -42,6 +47,9 @@ export class Leader {
   private stopped = false;
   private moving = new Set<string>();
   private sendingCopies = false;
+  /** Files of workspaces that aren't open (`workspace/file`) the server didn't take: not tried
+   * again until the next connection. */
+  private notTaken = new Set<string>();
   /** When vectors were last made here (search by meaning in an encrypted workspace). */
   private vectorsAt = 0;
   /** Files already sent with a published copy (page + blob), so each goes once. */
@@ -155,7 +163,7 @@ export class Leader {
       case "cancelSignIn":
         return { type: "done" };
       case "signOut":
-        await this.signOut();
+        await this.signOut(command.force ?? false);
         return { type: "done" };
       case "agentActivity": {
         // The browser has no agents of its own: the list is the server's.
@@ -342,8 +350,18 @@ export class Leader {
     this.host.emit({ type: "accountChanged", status: next });
   }
 
-  /** Signs this browser out: on the server, then its copy of the notes goes. */
-  private async signOut(): Promise<void> {
+  /**
+   * Signs this browser out: on the server, then its copy of the notes goes. Not while the server
+   * may lack some of them, unless `force`: this copy may be the only one.
+   */
+  private async signOut(force: boolean): Promise<void> {
+    if (!force) {
+      const unsent = this.core.unsent();
+      if (unsent > 0 || this.status.phase !== "online") {
+        const what = unsent > 0 ? "Some of this browser's notes haven't reached the server yet" : "The server can't be reached to check that it has all of this browser's notes";
+        throw { code: "invalid", message: `${what}. Signing out now deletes this browser's copy, and what only it has is lost. Connect to the server first, or sign out anyway.` } satisfies ApiError;
+      }
+    }
     try {
       await server.logout();
     } catch (e) {
@@ -403,7 +421,7 @@ export class Leader {
           this.signedIn = true;
           this.status = { ...this.status, server: last.server, email: last.email };
         }
-        this.setStatus(this.signedIn ? "offline" : "signedOut", this.signedIn ? "Not connected to the server right now." : null);
+        this.setStatus(this.signedIn ? "offline" : "signedOut", this.signedIn ? OFFLINE : null);
         await this.sleep(grow());
         continue;
       }
@@ -436,6 +454,9 @@ export class Leader {
       this.signedIn = true;
       this.status = { ...this.status, server: session.server, email: session.email };
       await remember({ server: session.server, email: session.email }).catch(() => {});
+      // Another account than last time, or this server set up again: what it had is forgotten,
+      // and everything here is offered to it.
+      if (session.user) this.core.setAccountUser(session.user);
       const ended = await this.connect();
       if (this.stopped) return;
       if (ended === "online") backoff = BACKOFF_MIN;
@@ -463,7 +484,8 @@ export class Leader {
       if (list.some((w) => w.id === this.workspace)) await this.listTrees();
       join = this.core.workspaceToJoin(JSON.stringify(list.filter((w) => w.role !== "guest")));
     } catch (e) {
-      this.setStatus("offline", e instanceof Error ? e.message : String(e));
+      console.warn("drusite: not connected", e);
+      this.setStatus("offline", OFFLINE);
       return "never";
     }
     if (join === "conflict") {
@@ -479,6 +501,7 @@ export class Leader {
       const socket = new WebSocket(url, SUBPROTOCOLS);
       socket.binaryType = "arraybuffer";
       this.socket = socket;
+      this.notTaken.clear();
       let welcomed = false;
       let heard = Date.now();
       let nonce = 0n;
@@ -523,7 +546,7 @@ export class Leader {
             // connection to close) shows here, and any later one closes this connection.
             if (join === "own" && this.core.currentOnServer()) await this.listTrees();
             if (socket.readyState !== WebSocket.OPEN) return;
-            this.setStatus("online");
+            this.setStatus("online", join === "own" ? (this.core.notSyncing() ?? null) : null);
             send(this.core.syncStart(join === "own" ? undefined : join));
             this.after();
             this.moveFiles();
@@ -540,6 +563,11 @@ export class Leader {
             // change closes it.
             if (joining && this.core.workspaceId() === joining) {
               joining = null;
+              await this.listTrees();
+              if (socket.readyState === WebSocket.OPEN) send(this.core.syncOutgoing());
+            }
+            // A page that may be someone else's now: what this person can reach, asked again.
+            if (this.core.takeAccessInDoubt()) {
               await this.listTrees();
               if (socket.readyState === WebSocket.OPEN) send(this.core.syncOutgoing());
             }
@@ -571,11 +599,32 @@ export class Leader {
 
   /** Gives the core the restricted trees of the open workspace this person can reach. */
   private async listTrees(): Promise<void> {
-    const trees = await server.api<unknown[]>("GET", `/api/v1/workspaces/${this.workspace}/trees`).catch(() => null);
-    if (trees) {
-      this.core.setTrees(JSON.stringify(trees));
-      this.after();
+    const ws = this.workspace;
+    const trees = await server.api<unknown[]>("GET", `/api/v1/workspaces/${ws}/trees`).catch(() => null);
+    if (!trees) return;
+    const list = JSON.stringify(trees);
+    const lost = await this.lostDocuments(ws, this.core.treesInDoubt(list));
+    if (this.stopped || this.workspace !== ws) return;
+    this.core.setTrees(list, lost ? JSON.stringify(lost) : undefined);
+    this.after();
+  }
+
+  /**
+   * Which of `docs` the server doesn't have at all: it lost them (its data is gone, or was restored
+   * from an older backup). Null if it can't say, and then nothing here is dropped.
+   */
+  private async lostDocuments(ws: string, docs: string[]): Promise<string[] | null> {
+    const lost: string[] = [];
+    try {
+      for (let i = 0; i < docs.length; i += ASK_AT_ONCE) {
+        const answer = await server.api<{ unknown: string[] }>("POST", `/api/v1/workspaces/${ws}/unknown-documents`, { docs: docs.slice(i, i + ASK_AT_ONCE) });
+        lost.push(...answer.unknown);
+      }
+    } catch (e) {
+      console.warn("drusite: asking what the server has", e);
+      return null;
     }
+    return lost;
   }
 
   /** Runs `f` on the core, closing the connection if it fails. */
@@ -675,6 +724,36 @@ export class Leader {
         this.moving.delete(blob);
         console.warn(`drusite: attachment ${blob}`, e);
       });
+    }
+    this.moveFilesElsewhere();
+  }
+
+  /** Files of workspaces that aren't open, once the open one's are on their way. */
+  private moveFilesElsewhere(): void {
+    if (this.moving.size >= FILES_AT_ONCE) return;
+    for (const place of this.core.attachmentsElsewhere()) {
+      if (this.moving.size >= FILES_AT_ONCE) break;
+      const [ws, blob] = place.split("/") as [string, string];
+      if (this.moving.has(blob) || this.notTaken.has(place)) continue;
+      const ready = this.core.attachmentElsewhere(ws, blob) as [string, Uint8Array] | undefined;
+      if (!ready) {
+        this.notTaken.add(place);
+        continue;
+      }
+      this.moving.add(blob);
+      server
+        .upload(ws, ready[0], ready[1])
+        .then(() => {
+          this.moving.delete(blob);
+          if (this.stopped) return;
+          this.core.attachmentUploadedTo(ws, blob);
+          this.moveFiles();
+        })
+        .catch((e: unknown) => {
+          this.moving.delete(blob);
+          this.notTaken.add(place);
+          console.warn(`drusite: attachment ${blob}`, e);
+        });
     }
   }
 }

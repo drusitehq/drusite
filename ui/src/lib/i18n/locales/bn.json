@@ -844,7 +844,6 @@
  "Not syncing": "সিঙ্ক হচ্ছে না",
  "Not used": "ব্যবহার হয় না",
  "Notes": "নোট",
- "Notes already on your devices stay there until you sign out or remove the app.": "আপনার ডিভাইসে ইতিমধ্যে থাকা নোট সাইন আউট বা অ্যাপ সরানো পর্যন্ত সেখানেই থাকবে।",
  "Nothing from this day in earlier years yet.": "আগের বছরগুলোতে এই দিনের এখনো কিছু নেই।",
  "Nothing here transcribes audio yet": "এখানে এখনো কিছুই অডিও ট্রান্সক্রাইব করে না",
  "Nothing in the next two weeks.": "পরের দুই সপ্তাহে কিছু নেই।",
@@ -1205,7 +1204,6 @@
  "Signed out everywhere, with your agents and their tokens.": "সব জায়গা থেকে সাইন আউট, আপনার এজেন্ট ও তাদের টোকেনসহ।",
  "Signing in…": "সাইন ইন হচ্ছে…",
  "Signing out keeps your notes on this device.": "সাইন আউট করলেও আপনার নোট এই ডিভাইসে থেকে যাবে।",
- "Signing out removes your notes from this browser. They stay on the server and your other devices.": "সাইন আউট করলে এই ব্রাউজার থেকে আপনার নোট সরে যাবে। সেগুলো সার্ভারে ও আপনার অন্য ডিভাইসে থেকে যাবে।",
  "Since {time}, approved from another device": "{time} থেকে, অন্য ডিভাইস থেকে অনুমোদিত",
  "Since {time}, kept when keys were replaced": "{time} থেকে, কী বদলানোর সময় রাখা হয়েছে",
  "Since {time}, opened with the recovery key": "{time} থেকে, রিকভারি কী দিয়ে খোলা",
@@ -2310,5 +2308,10 @@
  "Share with a group": "গ্রুপের সঙ্গে শেয়ার করুন",
  "Share with a group…": "গ্রুপের সঙ্গে শেয়ার করুন…",
  "Take {name} out of {group}": "{name}-কে {group} থেকে সরান",
- "The group's access": "গ্রুপের অ্যাক্সেস"
+ "The group's access": "গ্রুপের অ্যাক্সেস",
+ "Sign out anyway": "তবুও সাইন আউট করুন",
+ "Use it anyway": "তবুও ব্যবহার করুন",
+ "Only on this device": "শুধু এই ডিভাইসে",
+ "Signing out removes your notes from this browser. What has synced stays on the server.": "সাইন আউট করলে এই ব্রাউজার থেকে আপনার নোট সরে যাবে। যা সিঙ্ক হয়েছে তা সার্ভারে থেকে যাবে।",
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "আপনার ডিভাইসের অ্যাপে থাকা নোট অ্যাপটি সরানো পর্যন্ত সেখানেই থাকবে। ব্রাউজার তাদের কপি মুছে ফেলে।"
 }

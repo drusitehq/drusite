@@ -761,9 +761,7 @@ async fn delete_group(
         }
     }
     tx.commit().await.map_err(internal)?;
-    for person in &told {
-        crate::members::notify_member(&state, UserId::from_uuid(*person)).await;
-    }
+    crate::members::notify_members(&state, told.iter().copied().collect()).await;
     if !told.is_empty() {
         nudge(&state, &[ws]).await;
     }
@@ -1066,9 +1064,7 @@ async fn share_with_group(
     tx.commit().await.map_err(internal)?;
     crate::access::changed(&state, ws, page).await;
     nudge(&state, &[ws]).await;
-    for person in &changed {
-        crate::members::notify_member(&state, UserId::from_uuid(*person)).await;
-    }
+    crate::members::notify_members(&state, changed.to_vec()).await;
     tracing::info!(%ws, %tree, %group, people = changed.len(), "page shared with a group");
     Ok(Json(serde_json::json!({ "id": group })))
 }
@@ -1102,9 +1098,7 @@ async fn unshare_group(
     tx.commit().await.map_err(internal)?;
     crate::access::changed(&state, ws, page).await;
     nudge(&state, &[ws]).await;
-    for person in &changed {
-        crate::members::notify_member(&state, UserId::from_uuid(*person)).await;
-    }
+    crate::members::notify_members(&state, changed.to_vec()).await;
     Ok(Json(serde_json::json!({})))
 }
 

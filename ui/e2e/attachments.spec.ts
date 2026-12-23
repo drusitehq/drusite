@@ -88,7 +88,7 @@ test("a screenshot pasted from the clipboard is named for when it was pasted, an
   await expect(image).toHaveCount(2);
   await expect(image.last()).toHaveAttribute("alt", /^Pasted image .*\.png$/);
   const kinds = await page.evaluate(async () => {
-    const core = window.drusiteMemoryCore!;
+    const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
     const pages = (await core.handle({ type: "listPages" })) as never as { pages: { id: string }[] };
     const out: string[] = [];
     for (const p of pages.pages) {

@@ -844,7 +844,6 @@
  "Not syncing": "Keine Synchronisierung",
  "Not used": "Nicht verwendet",
  "Notes": "Notizen",
- "Notes already on your devices stay there until you sign out or remove the app.": "Notizen, die sich bereits auf deinen Geräten befinden, bleiben dort, bis du dich abmeldest oder die App entfernst.",
  "Nothing from this day in earlier years yet.": "Noch nichts von diesem Tag in früheren Jahren.",
  "Nothing here transcribes audio yet": "Noch transkribiert hier nichts Audio",
  "Nothing in the next two weeks.": "Nichts in den nächsten zwei Wochen.",
@@ -1205,7 +1204,6 @@
  "Signed out everywhere, with your agents and their tokens.": "Überall abgemeldet, zusammen mit deinen Agenten und ihren Tokens.",
  "Signing in…": "Anmeldung läuft …",
  "Signing out keeps your notes on this device.": "Beim Abmelden bleiben deine Notizen auf diesem Gerät.",
- "Signing out removes your notes from this browser. They stay on the server and your other devices.": "Beim Abmelden werden deine Notizen aus diesem Browser entfernt. Sie bleiben auf dem Server und deinen anderen Geräten.",
  "Since {time}, approved from another device": "Seit {time}, von einem anderen Gerät genehmigt",
  "Since {time}, kept when keys were replaced": "Seit {time}, beim Ersetzen der Schlüssel behalten",
  "Since {time}, opened with the recovery key": "Seit {time}, mit dem Wiederherstellungsschlüssel geöffnet",
@@ -2310,5 +2308,10 @@
  "Share with a group": "Mit einer Gruppe teilen",
  "Share with a group…": "Mit einer Gruppe teilen …",
  "Take {name} out of {group}": "{name} aus {group} entfernen",
- "The group's access": "Zugriff der Gruppe"
+ "The group's access": "Zugriff der Gruppe",
+ "Sign out anyway": "Trotzdem abmelden",
+ "Use it anyway": "Trotzdem verwenden",
+ "Only on this device": "Nur auf diesem Gerät",
+ "Signing out removes your notes from this browser. What has synced stays on the server.": "Beim Abmelden werden deine Notizen aus diesem Browser entfernt. Was synchronisiert ist, bleibt auf dem Server.",
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "Notizen in den Apps auf deinen Geräten bleiben dort, bis du die App entfernst. Browser löschen ihre Kopie."
 }

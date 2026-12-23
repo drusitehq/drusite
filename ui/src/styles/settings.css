@@ -754,6 +754,7 @@ p.set-desc {
 .form-error {
   color: var(--danger);
   font-size: var(--text-sm);
+  overflow-wrap: anywhere;
 }
 
 .workspace-name-controls {

@@ -159,3 +159,36 @@ test("Settings show this browser's account, without the desktop's sections", asy
   await expect(sheet.getByText("Import a Notion export")).toBeVisible();
   await expect(sheet.getByText("Import from Notion's API")).toHaveCount(0);
 });
+
+test("signing out with notes the server doesn't have says so first", async ({ page, browserName }) => {
+  test.skip(browserName === "webkit", "Playwright can't answer for the server in WebKit's workers");
+  await openApp(page);
+  await page.keyboard.type("Only here");
+  await expectBlocks(page, [{ kind: paragraph, text: "Only here" }]);
+  // Signed in, to a server that then can't be reached.
+  await page.route("**/api/v1/**", (route) =>
+    route.request().url().endsWith("/web/session")
+      ? route.fulfill({ json: { user: "01a2a118-0000-7000-8000-000000000001", email: "ada@example.com", server: "https://notes.example.com/", serverVersion: null } })
+      : route.abort(),
+  );
+  await page.reload();
+  await page.getByRole("button", { name: /^Account:/ }).click();
+  await page.getByRole("menu", { name: "Account" }).getByRole("menuitem", { name: "Settings" }).click();
+  const sheet = page.getByRole("dialog", { name: "Settings" });
+  await sheet.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(sheet.getByText("Some of this browser's notes haven't reached the server yet", { exact: false })).toBeVisible();
+
+  // Nothing was deleted.
+  await page.reload();
+  await page.locator(".tree-row").first().click();
+  await expectBlocks(page, [{ kind: paragraph, text: "Only here" }]);
+
+  await page.getByRole("button", { name: /^Account:/ }).click();
+  await page.getByRole("menu", { name: "Account" }).getByRole("menuitem", { name: "Settings" }).click();
+  await sheet.getByRole("button", { name: "Sign out", exact: true }).click();
+  await sheet.getByRole("button", { name: "Sign out anyway" }).click();
+  await expect(sheet).toHaveCount(0);
+  // A browser starting over, with an empty page (openApp's), not the one written above.
+  await page.locator(".tree-row").first().click();
+  await expectBlocks(page, [{ kind: paragraph, text: "" }]);
+});

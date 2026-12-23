@@ -348,6 +348,9 @@ async fn callback(
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Current {
+    /// The account's ID: a server set up again has the same person under another one, which tells
+    /// this browser what it knew of the old server no longer holds.
+    user: String,
     email: String,
     server: String,
     server_version: &'static str,
@@ -370,6 +373,7 @@ async fn current(State(state): State<AppState>, headers: HeaderMap) -> AuthResul
             Ok((
                 [(header::CACHE_CONTROL, "no-store")],
                 Json(Current {
+                    user: account.id.to_string(),
                     email: account.email,
                     server: state.config().public_url.to_string(),
                     server_version: env!("CARGO_PKG_VERSION"),

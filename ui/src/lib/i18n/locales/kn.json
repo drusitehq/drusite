@@ -844,7 +844,6 @@
  "Not syncing": "ಸಿಂಕ್ ಆಗುತ್ತಿಲ್ಲ",
  "Not used": "ಬಳಕೆಯಲ್ಲಿಲ್ಲ",
  "Notes": "ಟಿಪ್ಪಣಿಗಳು",
- "Notes already on your devices stay there until you sign out or remove the app.": "ನಿಮ್ಮ ಸಾಧನಗಳಲ್ಲಿ ಈಗಾಗಲೇ ಇರುವ ಟಿಪ್ಪಣಿಗಳು ನೀವು ಸೈನ್ ಔಟ್ ಮಾಡುವವರೆಗೆ ಅಥವಾ ಆ್ಯಪ್ ತೆಗೆದುಹಾಕುವವರೆಗೆ ಅಲ್ಲೇ ಇರುತ್ತವೆ.",
  "Nothing from this day in earlier years yet.": "ಹಿಂದಿನ ವರ್ಷಗಳಲ್ಲಿ ಈ ದಿನದಿಂದ ಇನ್ನೂ ಏನೂ ಇಲ್ಲ.",
  "Nothing here transcribes audio yet": "ಇಲ್ಲಿ ಇನ್ನೂ ಯಾವುದೂ ಆಡಿಯೋ ಟ್ರಾನ್ಸ್‌ಕ್ರೈಬ್ ಮಾಡುವುದಿಲ್ಲ",
  "Nothing in the next two weeks.": "ಮುಂದಿನ ಎರಡು ವಾರಗಳಲ್ಲಿ ಏನೂ ಇಲ್ಲ.",
@@ -1205,7 +1204,6 @@
  "Signed out everywhere, with your agents and their tokens.": "ನಿಮ್ಮ ಏಜೆಂಟ್‌ಗಳು ಮತ್ತು ಅವುಗಳ ಟೋಕನ್‌ಗಳೊಂದಿಗೆ ಎಲ್ಲೆಡೆ ಸೈನ್ ಔಟ್ ಆಗಿದೆ.",
  "Signing in…": "ಸೈನ್ ಇನ್ ಆಗುತ್ತಿದೆ…",
  "Signing out keeps your notes on this device.": "ಸೈನ್ ಔಟ್ ಮಾಡಿದರೂ ನಿಮ್ಮ ಟಿಪ್ಪಣಿಗಳು ಈ ಸಾಧನದಲ್ಲಿ ಉಳಿಯುತ್ತವೆ.",
- "Signing out removes your notes from this browser. They stay on the server and your other devices.": "ಸೈನ್ ಔಟ್ ಮಾಡಿದರೆ ಈ ಬ್ರೌಸರ್‌ನಿಂದ ನಿಮ್ಮ ಟಿಪ್ಪಣಿಗಳು ತೆಗೆದುಹಾಕಲ್ಪಡುತ್ತವೆ. ಅವು ಸರ್ವರ್ ಮತ್ತು ನಿಮ್ಮ ಇತರ ಸಾಧನಗಳಲ್ಲಿ ಉಳಿಯುತ್ತವೆ.",
  "Since {time}, approved from another device": "{time} ರಿಂದ, ಇನ್ನೊಂದು ಸಾಧನದಿಂದ ಅನುಮೋದಿಸಲಾಗಿದೆ",
  "Since {time}, kept when keys were replaced": "{time} ರಿಂದ, ಕೀಗಳನ್ನು ಬದಲಿಸಿದಾಗ ಉಳಿಸಿಕೊಳ್ಳಲಾಗಿದೆ",
  "Since {time}, opened with the recovery key": "{time} ರಿಂದ, ರಿಕವರಿ ಕೀಯಿಂದ ತೆರೆಯಲಾಗಿದೆ",
@@ -2310,5 +2308,10 @@
  "Share with a group": "ಗುಂಪಿನೊಂದಿಗೆ ಹಂಚಿ",
  "Share with a group…": "ಗುಂಪಿನೊಂದಿಗೆ ಹಂಚಿ…",
  "Take {name} out of {group}": "{name} ಅನ್ನು {group} ನಿಂದ ತೆಗೆದುಹಾಕಿ",
- "The group's access": "ಗುಂಪಿನ ಪ್ರವೇಶ"
+ "The group's access": "ಗುಂಪಿನ ಪ್ರವೇಶ",
+ "Sign out anyway": "ಆದರೂ ಸೈನ್ ಔಟ್ ಮಾಡಿ",
+ "Use it anyway": "ಆದರೂ ಬಳಸಿ",
+ "Only on this device": "ಈ ಸಾಧನದಲ್ಲಿ ಮಾತ್ರ",
+ "Signing out removes your notes from this browser. What has synced stays on the server.": "ಸೈನ್ ಔಟ್ ಮಾಡಿದರೆ ಈ ಬ್ರೌಸರ್‌ನಿಂದ ನಿಮ್ಮ ಟಿಪ್ಪಣಿಗಳು ತೆಗೆದುಹಾಕಲ್ಪಡುತ್ತವೆ. ಸಿಂಕ್ ಆಗಿರುವುದು ಸರ್ವರ್‌ನಲ್ಲಿ ಉಳಿಯುತ್ತದೆ.",
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "ನಿಮ್ಮ ಸಾಧನಗಳ ಆ್ಯಪ್‌ಗಳಲ್ಲಿರುವ ಟಿಪ್ಪಣಿಗಳು ನೀವು ಆ್ಯಪ್ ತೆಗೆದುಹಾಕುವವರೆಗೆ ಅಲ್ಲೇ ಇರುತ್ತವೆ. ಬ್ರೌಸರ್‌ಗಳು ತಮ್ಮ ಪ್ರತಿಯನ್ನು ಅಳಿಸುತ್ತವೆ."
 }

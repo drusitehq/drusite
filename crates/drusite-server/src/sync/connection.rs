@@ -189,6 +189,7 @@ impl Connection {
         // Listening before the welcome: a device looks at what it can reach once welcomed, so a
         // change after that always closes this connection.
         let mut announcements = self.state.hub().subscribe();
+        let access = crate::members::access_version(&self.state, self.user).await?;
         self.send(&ServerMessage::new(Body::Welcome(Welcome {
             protocol_version: if self.protocol2 { 2 } else { 1 },
             server_version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -211,23 +212,21 @@ impl Connection {
                 }
                 announced = announcements.recv() => {
                     match announced {
-                        Ok(doc) if doc == EVERYTHING => self.deliver_all().await?,
-                        Ok(doc) if doc == *self.user.as_uuid() => {
-                            // This person's access changed: start over, so every subscription
-                            // is checked again.
-                            let _ = self.socket.send(Message::Close(Some(CloseFrame {
-                                code: CLOSE_MEMBERSHIP,
-                                reason: "access changed".into(),
-                            }))).await;
-                            return Ok(());
+                        // Some announcements are gone (the listener was away, or this connection
+                        // fell behind), so check everything. Only someone whose access did change
+                        // starts over: not everyone at once.
+                        Ok(EVERYTHING) | Err(RecvError::Lagged(_)) => {
+                            if crate::members::access_version(&self.state, self.user).await? != access {
+                                return self.start_over().await;
+                            }
+                            self.deliver_all().await?;
                         }
+                        Ok(doc) if doc == *self.user.as_uuid() => return self.start_over().await,
                         Ok(doc) => {
                             if self.subscriptions.contains_key(&doc) {
                                 self.deliver(doc).await?;
                             }
                         }
-                        // Fell behind: some announcements are gone, so check everything.
-                        Err(RecvError::Lagged(_)) => self.deliver_all().await?,
                         Err(RecvError::Closed) => return Ok(()),
                     }
                 }
@@ -245,6 +244,19 @@ impl Connection {
                 }
             }
         }
+    }
+
+    /// This person's access changed: the device connects again, so every subscription is checked
+    /// again.
+    async fn start_over(&mut self) -> anyhow::Result<()> {
+        let _ = self
+            .socket
+            .send(Message::Close(Some(CloseFrame {
+                code: CLOSE_MEMBERSHIP,
+                reason: "access changed".into(),
+            })))
+            .await;
+        Ok(())
     }
 
     async fn handle_frame(&mut self, frame: &[u8]) -> anyhow::Result<()> {
@@ -318,6 +330,11 @@ impl Connection {
             protocol2: self.protocol2,
             encrypted: s.encrypted && self.protocol2,
             create_keys: s.create_keys.clone(),
+            everyone: match s.everyone.as_str() {
+                "editor" => Some("editor"),
+                "viewer" => Some("viewer"),
+                _ => None,
+            },
         };
         let opened = match store::open_with(
             &self.state,
@@ -336,7 +353,18 @@ impl Connection {
             Ok(o) => o,
             Err(e) => return self.send(&doc_error(&e, &s.doc, 0)).await,
         };
-        let after = i64::try_from(s.after_seq).unwrap_or(i64::MAX);
+        // A tree every member had, brought back: the others hear of it. (Not this person: this
+        // connection goes on.)
+        if opened.created && kind == DocKind::Tree && !s.everyone.is_empty() {
+            tell_others(&self.state, self.user, workspace).await;
+        }
+        let mut after = i64::try_from(s.after_seq).unwrap_or(i64::MAX);
+        // The device has seen more than this log holds: the server was restored from a backup
+        // made before that. What was written since carries numbers the device saw on others, so
+        // it gets everything. (`u64::MAX` asks for nothing: a device only sending.)
+        if after != i64::MAX && after > opened.head {
+            after = 0;
+        }
         let converting = !opened.encrypted
             && crate::access::is_encrypted(&self.state, opened.workspace)
                 .await
@@ -733,4 +761,23 @@ impl Connection {
         })))
         .await
     }
+}
+
+/// Tells a workspace's members other than `user` that what they can reach changed.
+async fn tell_others(state: &AppState, user: UserId, workspace: Uuid) {
+    let people = async {
+        let mut tx = state.db().as_system().await?;
+        let people: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT user_id FROM workspace_members WHERE workspace_id = $1 AND user_id <> $2",
+        )
+        .bind(workspace)
+        .bind(user.as_uuid())
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok::<_, DocError>(people)
+    }
+    .await
+    .unwrap_or_default();
+    crate::members::notify_members(state, people).await;
 }

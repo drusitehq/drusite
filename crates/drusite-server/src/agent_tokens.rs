@@ -610,6 +610,7 @@ pub async fn save(
         protocol2: true,
         encrypted: true,
         create_keys: Vec::new(),
+        everyone: None,
     };
     for (page, snapshot) in &change.created {
         let id = *page.as_uuid();

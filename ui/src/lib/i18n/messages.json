@@ -5283,7 +5283,7 @@
    "lib/Settings.svelte"
   ]
  },
- "Notes already on your devices stay there until you sign out or remove the app.": {
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": {
   "files": [
    "lib/security/DeleteAccount.svelte"
   ]
@@ -5532,6 +5532,11 @@
  "Only named versions": {
   "files": [
    "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Only on this device": {
+  "files": [
+   "lib/workspaces/Switcher.svelte"
   ]
  },
  "Only people who can edit see version history.": {
@@ -7438,6 +7443,11 @@
    "lib/Account.svelte"
   ]
  },
+ "Sign out anyway": {
+  "files": [
+   "lib/Account.svelte"
+  ]
+ },
  "Sign-in provider": {
   "files": [
    "lib/workspaces/Groups.svelte"
@@ -7478,7 +7488,7 @@
    "lib/Account.svelte"
   ]
  },
- "Signing out removes your notes from this browser. They stay on the server and your other devices.": {
+ "Signing out removes your notes from this browser. What has synced stays on the server.": {
   "files": [
    "lib/Account.svelte"
   ]
@@ -9098,6 +9108,11 @@
  "Use for": {
   "files": [
    "lib/ai/ProviderModels.svelte"
+  ]
+ },
+ "Use it anyway": {
+  "files": [
+   "lib/Settings.svelte"
   ]
  },
  "Use system setting": {

@@ -56,6 +56,12 @@ fn setting_text(ws: &Workspace, key: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Whether a workspace was never named: the one a new install starts with. One somebody made has
+/// a name.
+pub(crate) fn is_unnamed(ws: &Workspace) -> bool {
+    setting_text(ws, NAME).trim().is_empty()
+}
+
 /// A workspace's name, or "Personal" for one that was never named (the one every account had
 /// before there could be several).
 pub(crate) fn name_of(ws: &Workspace) -> String {
@@ -67,7 +73,65 @@ pub(crate) fn name_of(ws: &Workspace) -> String {
     }
 }
 
+/// A workspace of this device that isn't open, loaded for work beside the open one.
+pub(crate) struct Elsewhere {
+    workspace: Workspace,
+    at: crate::store::SavePoint,
+    tree_at: std::collections::HashMap<WorkspaceId, crate::store::SavePoint>,
+}
+
+impl std::fmt::Debug for Elsewhere {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Elsewhere")
+            .field(&self.workspace.id())
+            .finish()
+    }
+}
+
 impl Core {
+    /// Loads workspace `id`, which isn't the open one, with its restricted trees.
+    pub(crate) fn elsewhere(&mut self, id: WorkspaceId) -> Result<Elsewhere, ApiError> {
+        let (workspace, at) = self.store.load_workspace(id)?;
+        let mut there = Elsewhere {
+            workspace,
+            at,
+            tree_at: std::collections::HashMap::new(),
+        };
+        self.visit(&mut there, |core| Ok(core.attach_trees()?))?;
+        Ok(there)
+    }
+
+    /// Runs `f` with the workspace `there` in place of the open one: everything that works on
+    /// "the workspace" (sealing, snapshots, where a page is) then works on it. Nothing shows: no
+    /// events, and the open workspace is back afterwards, whatever `f` answers. Only for reading
+    /// and sending; `f` mustn't open another workspace.
+    pub(crate) fn visit<T>(
+        &mut self,
+        there: &mut Elsewhere,
+        f: impl FnOnce(&mut Self) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        fn swap(core: &mut Core, there: &mut Elsewhere) {
+            std::mem::swap(&mut core.workspace, &mut there.workspace);
+            std::mem::swap(&mut core.workspace_at, &mut there.at);
+            std::mem::swap(&mut core.tree_at, &mut there.tree_at);
+        }
+        let id = there.workspace.id().to_string();
+        swap(self, there);
+        let current = self.store.swap_current(Some(id));
+        let open = std::mem::take(&mut self.open);
+        let wanted_trees = std::mem::take(&mut self.wanted_trees);
+        let events = std::mem::replace(&mut self.events, Box::new(|_| {}));
+        let on_change = self.on_change.take();
+        let result = f(self);
+        self.on_change = on_change;
+        self.events = events;
+        self.wanted_trees = wanted_trees;
+        self.open = open;
+        self.store.swap_current(current);
+        swap(self, there);
+        result
+    }
+
     /// Every workspace this device has, and the account's that it doesn't, by name.
     pub fn list_workspaces(&self) -> Result<Vec<WorkspaceInfo>, ApiError> {
         let current = self.workspace.id();
@@ -309,13 +373,45 @@ impl Core {
             // Nowhere to sync to: everything on this device is all there is.
             return Ok(1);
         }
-        let current = self.workspace.id().to_string();
-        self.store.set_current(&id.to_string())?;
-        let docs = self.store.docs(crate::store::DocKind::Page);
-        self.store.set_current(&current)?;
-        let mut docs = docs?;
-        docs.push(id.to_string());
+        self.unsent_in(id)
+    }
+
+    /// How many documents and files on this device its server may not have, in every workspace. A
+    /// workspace nobody used doesn't count.
+    pub fn unsent(&mut self) -> Result<usize, ApiError> {
         let mut count = 0;
+        for id in self.store.workspaces()? {
+            let on_server = self.store.sync_state(&id.to_string())?.on_server;
+            let unused = |core: &mut Self| {
+                Ok::<_, ApiError>(
+                    core.workspace.is_guest()
+                        || (is_unnamed(&core.workspace) && core.is_untouched()?),
+                )
+            };
+            let skip = !on_server
+                && if id == self.workspace.id() {
+                    unused(self)?
+                } else {
+                    let mut there = self.elsewhere(id)?;
+                    self.visit(&mut there, unused)?
+                };
+            if !skip {
+                count += self.unsent_in(id)?;
+            }
+        }
+        Ok(count)
+    }
+
+    /// How many of workspace `id`'s documents and files the server may lack something of.
+    fn unsent_in(&mut self, id: WorkspaceId) -> Result<usize, ApiError> {
+        let ws = id.to_string();
+        let current = self.store.swap_current(Some(ws.clone()));
+        let docs = self.store.docs(crate::store::DocKind::Page);
+        let files = self.store.blobs_to_upload();
+        self.store.swap_current(current);
+        let mut docs = docs?;
+        docs.push(ws);
+        let mut count = files?.len();
         for doc in docs {
             let state = self.store.sync_state(&doc)?;
             let Some(stored) = self.store.load(&doc)? else {
@@ -403,6 +499,23 @@ impl Core {
     /// The workspace the person asked to open that has to come from the server first.
     pub fn wanted_workspace(&self) -> Option<WorkspaceId> {
         self.wanted_workspace
+    }
+
+    /// Workspace `id` just went up to the server, which made it this account's: it's in its list
+    /// from now, not only from the next connection.
+    pub(crate) fn now_the_accounts(&mut self, id: WorkspaceId) -> crate::Result<()> {
+        let mut list = self.store.account_workspaces()?;
+        let key = id.to_string();
+        if list.iter().any(|(a, _, _)| *a == key) {
+            return Ok(());
+        }
+        let name = if id == self.workspace.id() {
+            name_of(&self.workspace)
+        } else {
+            name_of(&self.store.load_workspace(id)?.0)
+        };
+        list.push((key, name, "owner".to_owned()));
+        self.set_account_workspaces(&list)
     }
 
     /// Keeps the account's workspaces as the server listed them: `(id, name, role)`.

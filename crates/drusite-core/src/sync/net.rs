@@ -217,6 +217,11 @@ pub async fn run_observed(
                         list_trees(&core, server, &access(), key).await;
                         queue_all(lock(&core)?.sync_subscribe_missing().map_err(SyncError::from)?);
                     }
+                    let in_doubt = lock(&core)?.take_access_in_doubt();
+                    if in_doubt {
+                        list_trees(&core, server, &access(), key).await;
+                        queue_all(lock(&core)?.sync_subscribe_missing().map_err(SyncError::from)?);
+                    }
                 }
                 () = changed.notified() => {
                     queue_all(lock(&core)?.sync_outgoing().map_err(SyncError::from)?);
@@ -234,6 +239,7 @@ pub async fn run_observed(
                     nonce += 1;
                     queue_all(vec![ClientMessage::new(client_message::Body::Ping(Ping { nonce }))]);
                     queue_all(lock(&core)?.sync_retry().map_err(SyncError::from)?);
+                    files.retry();
                     files.start(&core, server, &access(), key, &files_done);
                     copies.start(&core, server, &access(), key);
                 }
@@ -317,9 +323,65 @@ async fn list_trees(
     .await
     .ok()
     .flatten();
-    if let (Some(trees), Ok(mut core)) = (listed, lock(core)) {
-        let _ = core.set_trees(&trees);
+    let Some(trees) = listed else { return };
+    let doubt = lock(core)
+        .ok()
+        .and_then(|c| c.trees_in_doubt(&trees).ok())
+        .unwrap_or_default();
+    let lost = lost_documents(server, ws, access, key, &doubt).await;
+    if let Ok(mut core) = lock(core)
+        && core.workspace_id() == ws
+    {
+        let _ = core.set_trees(&trees, lost.as_deref());
     }
+}
+
+/// The most documents one question names (the server's limit).
+const ASK_AT_ONCE: usize = 5000;
+
+/// Which of `docs` the server doesn't have at all, for anyone: it lost them. `None` if it can't
+/// say (it can't be reached, or it's older than the question), and then nothing here is dropped.
+pub(crate) async fn lost_documents(
+    server: &Url,
+    ws: WorkspaceId,
+    access: &str,
+    key: &(impl DeviceKey + ?Sized),
+    docs: &[uuid::Uuid],
+) -> Option<Vec<uuid::Uuid>> {
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        unknown: Vec<uuid::Uuid>,
+    }
+    let url = server
+        .join(&format!("api/v1/workspaces/{ws}/unknown-documents"))
+        .ok()?;
+    let mut lost = Vec::new();
+    for some in docs.chunks(ASK_AT_ONCE) {
+        let dpop = proof(key, "POST", &url, Some(access), now_secs()).ok()?;
+        let authorization = format!("DPoP {access}");
+        let url = url.clone();
+        let body = serde_json::json!({ "docs": some });
+        let answer = tokio::task::spawn_blocking(move || {
+            let mut response = ureq::Agent::config_builder()
+                .timeout_global(Some(Duration::from_secs(30)))
+                .http_status_as_error(false)
+                .build()
+                .new_agent()
+                .post(url.as_str())
+                .header("authorization", &authorization)
+                .header("dpop", &dpop)
+                .send_json(&body)
+                .ok()?;
+            if !response.status().is_success() {
+                return None;
+            }
+            response.body_mut().read_json::<Answer>().ok()
+        })
+        .await
+        .ok()??;
+        lost.extend(answer.unknown);
+    }
+    Some(lost)
 }
 
 fn now_secs() -> i64 {

@@ -13,6 +13,7 @@ use std::collections::HashSet;
 use drusite_model::{PageId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use uuid::Uuid;
 
 use crate::api::{ApiError, Event};
 use crate::engine::Core;
@@ -74,14 +75,63 @@ impl Core {
         Ok(())
     }
 
-    /// The trees the server lists for this person in the open workspace. Trees no longer
-    /// listed are dropped here, with their pages; listed ones not here yet are synced.
-    pub fn set_trees(&mut self, list: &[TreeAccess]) -> crate::Result<()> {
-        self.store.set_tree_access(list)?;
+    /// The documents here that `list` gives this person no longer: what [`Self::set_trees`] would
+    /// drop. The server is asked first whether it has them at all
+    /// (`POST api/v1/workspaces/<ws>/unknown-documents`): one that lost them says nothing about
+    /// who may have them.
+    pub fn trees_in_doubt(&self, list: &[TreeAccess]) -> crate::Result<Vec<Uuid>> {
         let listed: HashSet<WorkspaceId> = list.iter().map(|t| t.id).collect();
+        let on_server = |id: &str| Ok::<_, crate::Error>(self.store.sync_state(id)?.on_server);
+        let mut out = Vec::new();
+        let mut gone = HashSet::new();
+        for tree in self.workspace.tree_ids() {
+            if !listed.contains(&tree) && on_server(&tree.to_string())? {
+                gone.insert(tree);
+                out.push(*tree.as_uuid());
+            }
+        }
+        let shown: HashSet<PageId> = self.workspace.all_pages().into_iter().collect();
+        for doc in self.store.docs(DocKind::Page)? {
+            let Ok(page) = doc.parse::<PageId>() else {
+                continue;
+            };
+            let doubtful = match self.workspace.tree_of(page) {
+                Some(t) => gone.contains(&t),
+                None => !shown.contains(&page) && !self.open.contains_key(&page),
+            };
+            // Also one this device thinks was never there: offered again to a server that seemed to
+            // have lost it, and refused.
+            if doubtful && (on_server(&doc)? || !self.is_account_document(*page.as_uuid())) {
+                out.push(*page.as_uuid());
+            }
+        }
+        Ok(out)
+    }
+
+    /// The trees the server lists for this person in the open workspace. Listed ones not here yet
+    /// are synced. Ones no longer listed are dropped here, with their pages, if the server has
+    /// them: they were taken away. `lost` is which of [`Self::trees_in_doubt`] it doesn't have at
+    /// all (`None` when it couldn't say): those stay, and go back up, as does whatever the
+    /// server never had.
+    pub fn set_trees(&mut self, list: &[TreeAccess], lost: Option<&[Uuid]>) -> crate::Result<()> {
+        let listed: HashSet<WorkspaceId> = list.iter().map(|t| t.id).collect();
+        let lost: Option<HashSet<Uuid>> = lost.map(|l| l.iter().copied().collect());
+        // What this person had a kept tree as, for making it again and for the sidebar.
+        let mut access: Vec<TreeAccess> = list.to_vec();
+        let before = self.store.tree_access()?;
+        let mut again: Vec<Uuid> = Vec::new();
         let mut dropped = false;
         for tree in self.workspace.tree_ids() {
             if listed.contains(&tree) {
+                continue;
+            }
+            let taken_away = self.store.sync_state(&tree.to_string())?.on_server
+                && lost.as_ref().is_some_and(|l| !l.contains(tree.as_uuid()));
+            if !taken_away {
+                access.extend(before.iter().find(|t| t.id == tree).cloned());
+                if lost.as_ref().is_some_and(|l| l.contains(tree.as_uuid())) {
+                    again.push(*tree.as_uuid());
+                }
                 continue;
             }
             for page in self.workspace.detach_tree(tree) {
@@ -92,25 +142,32 @@ impl Core {
             self.tree_at.remove(&tree);
             dropped = true;
         }
+        self.store.set_tree_access(&access)?;
         let here: HashSet<WorkspaceId> = self.workspace.tree_ids().into_iter().collect();
         self.wanted_trees = listed.difference(&here).copied().collect();
         // Pages the server has stopped listing anywhere this person can see (moved to someone's
         // Private, or shared with fewer people): this device's copy goes.
-        if self.wanted_trees.is_empty() {
-            let listed: HashSet<PageId> = self.workspace.all_pages().into_iter().collect();
-            for doc in self.store.docs(DocKind::Page)? {
-                let Ok(page) = doc.parse::<PageId>() else {
-                    continue;
-                };
-                if listed.contains(&page) || self.open.contains_key(&page) {
-                    continue;
+        let shown: HashSet<PageId> = self.workspace.all_pages().into_iter().collect();
+        for doc in self.store.docs(DocKind::Page)? {
+            let Ok(page) = doc.parse::<PageId>() else {
+                continue;
+            };
+            let on_server = self.store.sync_state(&doc)?.on_server;
+            if lost.as_ref().is_some_and(|l| l.contains(page.as_uuid())) {
+                if on_server {
+                    again.push(*page.as_uuid());
                 }
-                if self.store.sync_state(&doc)?.on_server {
-                    self.store.delete_doc(&doc)?;
-                    dropped = true;
-                }
+            } else if lost.is_some()
+                && (on_server || !self.is_account_document(*page.as_uuid()))
+                && self.wanted_trees.is_empty()
+                && !shown.contains(&page)
+                && !self.open.contains_key(&page)
+            {
+                self.store.delete_doc(&doc)?;
+                dropped = true;
             }
         }
+        self.server_lost(&again)?;
         if dropped {
             self.announce_workspace()
                 .map_err(|e| crate::Error::Corrupt(e.message))?;

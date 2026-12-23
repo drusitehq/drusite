@@ -26,6 +26,10 @@ The page tree becomes folders. A page with subpages is a file, `Parent.md`, besi
   waits the same way, but a locked database still takes new rows.
 - Drusite checks the folder when it changes and every half minute in case it missed something.
 
+Beside your notes are two things of Drusite's own: `.drusite`, which says which workspace the folder
+is for, and `.drusite-record`, which remembers what each file said when Drusite last wrote or read
+it. Leave them where they are.
+
 History shows edits that came from the folder as "via Markdown folder".
 
 Links between pages are relative links to their files. A line linking to a page (**Link to page**)
@@ -101,8 +105,51 @@ option the property doesn't have) is left as it was. A new `.md` file in the fol
 Computed values are written too, so search tools and agents can read them, and are ignored when
 read back.
 
-The database's own file carries its schema and views as a `drusite-schema` block, for reading.
-Change the schema in the app or through an agent.
+The database's own file carries its schema and views as a `drusite-schema` block. It's for reading,
+and for making the database again [from the folder alone](#if-the-folder-is-all-you-have): editing it
+changes nothing in a database you have. Change the schema in the app or through an agent.
+
+## Turning it off, on, or choosing an old folder
+
+Turning the folder off leaves its files. When you turn it on again, or choose a folder Drusite
+wrote before, perhaps on another computer, `.drusite-record` tells what changed on which side
+meanwhile: a file you edited goes into its page, a page you edited goes into its file, and a page
+you deleted stays deleted.
+
+A folder without that record (a fresh clone from Git, or one last used before Drusite 0.13) can't
+say which side is newer. Its files win: their text goes into the pages, and a page in the trash whose
+file is there comes back. What a page said before is in its
+[version history](pages.md#version-history).
+
+A folder that holds **another workspace's** pages isn't used unless you say so. **Use it anyway**
+copies the pages into this workspace, and the other workspace stops using the folder. To keep two
+workspaces apart, choose an empty folder.
+
+## If the folder is all you have
+
+Choose it in an empty workspace and its pages come back, in their places, with their links and
+files, and so do databases: their properties with types, options and status groups, their rows,
+and their views with the layout, grouping and date they had.
+
+What the files don't hold doesn't come back: version history, colours, and a view's filters, sorts
+and hidden columns. A relation between two databases comes back on one side only, and a canvas comes
+back as a page of its text. So keep the folder for what it's good at, and rely on
+[your devices](sign-in.md#if-your-server-is-lost) and the server's backups for everything.
+
+## Keeping the folder in Git
+
+Make the folder a Git repository and commit whenever you like. `.drusite-record` keeps itself out
+of Git, as it's only about this copy.
+
+- **Going back** (`git checkout` of an older commit, or of a branch) changes the files, so it
+  changes the pages too: Drusite reads the folder both ways, and a file that isn't in that commit
+  moves its page to the trash. To look at an old version without changing your notes, check it out
+  somewhere else: `git worktree add ../notes-before <commit>`.
+- **A merge Git couldn't finish** leaves conflict markers (`<<<<<<<`) in a file. Drusite leaves that
+  page alone and says so in Settings → Markdown folder, until you finish the merge.
+- One computer writing the folder is enough. Drusite already syncs your devices, so there's no need
+  to clone the repository into another computer's Markdown folder, where old files would go over
+  newer pages.
 
 ## Templates
 

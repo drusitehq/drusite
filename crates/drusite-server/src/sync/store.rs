@@ -157,8 +157,21 @@ pub struct Opened {
     /// Every version the server's log holds; empty for a page that doesn't exist yet, and for
     /// an encrypted document (devices work it out themselves).
     pub version: Vec<u8>,
+    /// The last sequence number in the server's log; 0 when it has none.
+    pub head: i64,
     /// The document is end-to-end encrypted.
     pub encrypted: bool,
+}
+
+/// What the server's log of `doc` holds: its version, and its last sequence number.
+async fn version_and_head(conn: &mut PgConnection, doc: Uuid) -> Result<(Vec<u8>, i64), DocError> {
+    let row: Option<(Option<Vec<u8>>, i64)> =
+        sqlx::query_as("SELECT known_version, head_seq FROM documents WHERE id = $1")
+            .bind(doc)
+            .fetch_optional(conn)
+            .await?;
+    let (version, head) = row.unwrap_or_default();
+    Ok((version.unwrap_or_default(), head))
 }
 
 /// Opens a document for `user`, creating it (and, for a workspace document, the workspace) from
@@ -199,6 +212,104 @@ pub struct Sealing {
     pub encrypted: bool,
     /// For a new encrypted workspace: its first key, wrapped to its creator.
     pub create_keys: Vec<drusite_proto::ContainerKey>,
+    /// For a restricted tree brought back from a device: every member had it, as this.
+    pub everyone: Option<&'static str>,
+}
+
+/// Makes a restricted tree again from a device's copy: this server doesn't have it, because it
+/// lost it (its data is gone, or was restored from before the tree was made). Trees are otherwise
+/// made here, when a page is moved to Private or shared. Whoever brings it back has it, and every
+/// member if they all did; the server can't know who else it was shared with.
+#[allow(clippy::too_many_arguments)]
+async fn restore_tree(
+    state: &AppState,
+    tx: &mut PgConnection,
+    user: UserId,
+    writer: Writer,
+    tree: Uuid,
+    workspace: Uuid,
+    create: &[u8],
+    origin: Uuid,
+    sealing: &Sealing,
+) -> Result<(), DocError> {
+    if !sealing.encrypted {
+        check_first_snapshot(tree, DocKind::Tree, create)?;
+    }
+    // The rows a tree's policies read are written as the system: the checks are done.
+    sqlx::query("SELECT set_config('drusite.system', 'on', true)")
+        .execute(&mut *tx)
+        .await?;
+    let inserted = sqlx::query(
+        "INSERT INTO documents (id, workspace_id, kind, created_by, encrypted)
+         VALUES ($1, $2, 'tree', $3, $4) ON CONFLICT DO NOTHING",
+    )
+    .bind(tree)
+    .bind(workspace)
+    .bind(user.as_uuid())
+    .bind(sealing.encrypted)
+    .execute(&mut *tx)
+    .await?;
+    if inserted.rows_affected() == 0 {
+        // It's here, and not this person's.
+        return Err(DocError::Forbidden);
+    }
+    sqlx::query(
+        "INSERT INTO page_access (tree_id, workspace_id, user_id, role, direct_role, added_by)
+         VALUES ($1, $2, $3, 'editor', 'editor', $3)",
+    )
+    .bind(tree)
+    .bind(workspace)
+    .bind(user.as_uuid())
+    .execute(&mut *tx)
+    .await?;
+    if let Some(role) = sealing.everyone {
+        sqlx::query(
+            "INSERT INTO page_access (tree_id, workspace_id, user_id, role, added_by)
+             VALUES ($1, $2, NULL, $3, $4)",
+        )
+        .bind(tree)
+        .bind(workspace)
+        .bind(role)
+        .bind(user.as_uuid())
+        .execute(&mut *tx)
+        .await?;
+    }
+    if sealing.encrypted {
+        let [key] = sealing.create_keys.as_slice() else {
+            return Err(DocError::BadEntry(
+                "a restricted tree needs its first key, wrapped to you".to_owned(),
+            ));
+        };
+        super::sealed::create_container_key(tx, user, writer.grant, workspace, tree, key).await?;
+        super::sealed::append(
+            tx,
+            user,
+            writer,
+            tree,
+            workspace,
+            DocKind::Tree,
+            create,
+            Some(origin),
+        )
+        .await?;
+    } else {
+        append_as(
+            state,
+            tx,
+            user,
+            writer,
+            tree,
+            workspace,
+            create,
+            Some(origin),
+        )
+        .await?;
+    }
+    sqlx::query("SELECT set_config('drusite.system', 'off', true)")
+        .execute(&mut *tx)
+        .await?;
+    tracing::info!(%workspace, %tree, %user, "a restricted tree was brought back from a device");
+    Ok(())
 }
 
 /// Opens (or, the first time, makes) a member's own document in an encrypted workspace: listed
@@ -275,17 +386,14 @@ async fn open_account(
             true
         }
     };
-    let version: Option<Vec<u8>> =
-        sqlx::query_scalar("SELECT known_version FROM documents WHERE id = $1")
-            .bind(doc)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let (version, head) = version_and_head(&mut tx, doc).await?;
     tx.commit().await?;
     Ok(Opened {
         workspace,
         writable: true,
         created,
-        version: version.unwrap_or_default(),
+        version,
+        head,
         encrypted: true,
     })
 }
@@ -352,11 +460,24 @@ pub async fn open_with(
     }
     // Row-level security hides a restricted tree, and the pages listed in it, from anyone
     // it isn't shared with: to them it doesn't exist.
-    let existing: Option<(Uuid, String, Option<Uuid>)> =
+    let mut existing: Option<(Uuid, String, Option<Uuid>)> =
         sqlx::query_as("SELECT workspace_id, kind, tree_id FROM documents WHERE id = $1")
             .bind(doc)
             .fetch_optional(&mut *tx)
             .await?;
+    let mut restored = false;
+    if kind == DocKind::Tree
+        && existing.is_none()
+        && !create.is_empty()
+        && matches!(role, Some(Role::Owner | Role::Editor))
+    {
+        restore_tree(
+            state, &mut tx, user, writer, doc, workspace, create, origin, sealing,
+        )
+        .await?;
+        existing = Some((workspace, "tree".to_owned(), None));
+        restored = true;
+    }
     // A restricted tree, or a page in one: what the person's access to the tree says.
     let restricted = match (&existing, kind) {
         (_, DocKind::Tree) => Some(doc),
@@ -385,9 +506,9 @@ pub async fn open_with(
                         "the document belongs elsewhere".to_owned(),
                     ));
                 }
-                false
+                restored
             }
-            // Trees are made by the server, when a page is shared.
+            // Trees are made by the server, when a page is shared, or brought back above.
             None if kind == DocKind::Tree => return Err(DocError::NotFound),
             None if create.is_empty() => false,
             None => {
@@ -440,17 +561,14 @@ pub async fn open_with(
                 true
             }
         };
-        let version: Option<Vec<u8>> =
-            sqlx::query_scalar("SELECT known_version FROM documents WHERE id = $1")
-                .bind(doc)
-                .fetch_optional(&mut *tx)
-                .await?;
+        let (version, head) = version_and_head(&mut tx, doc).await?;
         tx.commit().await?;
         return Ok(Opened {
             workspace,
             writable,
             created,
-            version: version.unwrap_or_default(),
+            version,
+            head,
             encrypted: sealing.encrypted,
         });
     }
@@ -551,17 +669,14 @@ pub async fn open_with(
         return Err(DocError::Forbidden);
     }
     let writable = allowed(state, user, role, Action::WriteDocument, resource);
-    let version: Option<Vec<u8>> =
-        sqlx::query_scalar("SELECT known_version FROM documents WHERE id = $1")
-            .bind(doc)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let (version, head) = version_and_head(&mut tx, doc).await?;
     tx.commit().await?;
     Ok(Opened {
         workspace,
         writable,
         created,
-        version: version.unwrap_or_default(),
+        version,
+        head,
         encrypted: sealing.encrypted,
     })
 }

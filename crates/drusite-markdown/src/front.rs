@@ -19,8 +19,8 @@ pub struct Frontmatter {
     /// Everything else, by name. Lists (Obsidian's `tags`, `aliases`) read as text joined with
     /// `, `, since a property has no list type yet.
     pub properties: Vec<Property>,
-    /// YAML written after the rest, for reading only (a database's `drusite-schema`); reading a
-    /// file leaves it empty.
+    /// YAML written after the rest (a database's `drusite-schema`). Reading a file leaves it
+    /// empty: [`read_schema`] reads it.
     pub extra: String,
 }
 
@@ -74,7 +74,7 @@ impl Frontmatter {
                 }
                 TITLE => out.title = scalar_text(&value),
                 TEMPLATE => out.template = scalar_text(&value).is_some_and(|v| v == "true"),
-                // Written for reading only (see `extra`).
+                // Not a property (see `extra`).
                 k if k.starts_with("drusite-") => {}
                 _ => {
                     if let Some(value) = property_value(&value) {
@@ -120,6 +120,91 @@ impl Frontmatter {
         out.push_str(&self.extra);
         out
     }
+}
+
+/// What a database's file says of it (`drusite-schema`): enough to make the database again.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SchemaFile {
+    pub properties: Vec<SchemaProperty>,
+    pub views: Vec<SchemaView>,
+}
+
+/// One property of a [`SchemaFile`], in the words of the file.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SchemaProperty {
+    pub name: String,
+    pub kind: String,
+    /// Its ID in the database the file was written from (files from before 0.13 have none).
+    pub id: Option<String>,
+    /// A number's format.
+    pub format: Option<String>,
+    pub formula: Option<String>,
+    /// The database a relation is to, as the workspace the file was written from knew it.
+    pub database: Option<String>,
+    /// A rollup's relation (by name), property (by ID) and function.
+    pub rollup: Option<(String, String, String)>,
+    pub options: Vec<String>,
+    /// Each of a status property's options' group.
+    pub groups: Vec<String>,
+}
+
+/// One view of a [`SchemaFile`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SchemaView {
+    pub name: String,
+    pub layout: String,
+    /// The property it groups by, by name.
+    pub group: Option<String>,
+    /// The date property a calendar places rows by, by name.
+    pub date: Option<String>,
+}
+
+/// The `drusite-schema` of a database's file, if it has one.
+pub fn read_schema(file: &str) -> Option<SchemaFile> {
+    let docs = YamlLoader::load_from_str(split_frontmatter(file).0?).ok()?;
+    let schema = &docs.first()?["drusite-schema"];
+    let text = |y: &Yaml, key: &str| scalar_text(&y[key]);
+    let texts = |y: &Yaml, key: &str| -> Vec<String> {
+        y[key]
+            .as_vec()
+            .map(|v| v.iter().filter_map(scalar_text).collect())
+            .unwrap_or_default()
+    };
+    let properties = schema["properties"]
+        .as_vec()?
+        .iter()
+        .filter_map(|p| {
+            let rollup = &p["rollup"];
+            Some(SchemaProperty {
+                name: text(p, "name")?,
+                kind: text(p, "type")?,
+                id: text(p, "id"),
+                format: text(p, "format"),
+                formula: text(p, "formula"),
+                database: text(p, "database"),
+                rollup: text(rollup, "relation")
+                    .zip(text(rollup, "property"))
+                    .zip(text(rollup, "function"))
+                    .map(|((r, p), f)| (r, p, f)),
+                options: texts(p, "options"),
+                groups: texts(p, "groups"),
+            })
+        })
+        .collect();
+    let views = schema["views"]
+        .as_vec()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| {
+            Some(SchemaView {
+                name: text(v, "name")?,
+                layout: text(v, "layout")?,
+                group: text(v, "group"),
+                date: text(v, "date"),
+            })
+        })
+        .collect();
+    Some(SchemaFile { properties, views })
 }
 
 fn scalar_text(y: &Yaml) -> Option<String> {

@@ -135,6 +135,12 @@
 
   let titleInput: HTMLTextAreaElement;
 
+  /** `at` is in a dialog or a menu over this page, rather than one this page is shown in. */
+  function coveredBy(at: Element | null): boolean {
+    const over = at?.closest('[role="dialog"], [role="menu"]');
+    return !!over && !over.contains(titleInput);
+  }
+
   /** Add description was chosen: its field shows under the title, empty, until it loses the focus. */
   let describing = $state(false);
 
@@ -246,7 +252,9 @@
           // A new page starts in its title. Otherwise the cursor goes to the text, except on a
           // touch screen: there that would open the keyboard over a page just opened to read
           // (Notion's phone apps open a page without one).
-          if (view.title === "") titleInput.focus();
+          if (coveredBy(document.activeElement)) {
+            // Opened over the page while it loaded (Search, a menu): what's typed goes there.
+          } else if (view.title === "") titleInput.focus();
           else if (!touch) editor.view.focus();
           onopened();
           return;

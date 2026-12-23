@@ -50,6 +50,7 @@ Attachments go over plain HTTP beside it, under `/api/v1/workspaces/<id>/…`, b
 | `DELETE /api/v1/workspaces/<id>`, `…/<id>/restore`, `/api/v1/workspaces/deleted` | Deleting a workspace, and restoring it within 30 days |
 | `/api/v1/workspaces/<id>/trees`, `…/pages/<page>/access`, `…/pages/<page>/move` | Private pages and pages shared with some people or guests: who may open each, and moving a page between private and the workspace |
 | `PUT …/pages/<page>/access/groups`, `DELETE …/access/groups/<group>` | [Sharing a page with a group](../using/workspaces.md#sharing-a-page-with-a-group): `{"id": "<group>"}` or `{"provider", "group"}` for a directory group, with a `role` |
+| `POST /api/v1/workspaces/<id>/unknown-documents` | Which of the documents a device names this server doesn't have at all, for anyone. It lost those, so the device keeps its copies and sends them again |
 | `/api/v1/workspaces/<id>/share-groups`, `…/<group>`, `…/<group>/members`, `…/<group>/members/<user>` | The groups a workspace's pages can be shared with; owners make, rename and delete its own, and put members in them |
 | `/api/v1/workspaces/<id>/encryption` | Converting a workspace to [end-to-end encrypted](../security/e2ee.md) |
 | `/api/v1/workspaces/<id>/group-mappings`, `…/<mapping>`, `…/members/<user>/keep`, `…/membership-events` | [Roles from groups](../self-hosting/groups.md): a workspace's mappings (owners), with who waits for approval in an encrypted workspace; keeping a member whatever their groups say; and what groups changed |

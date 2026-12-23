@@ -32,6 +32,12 @@ examples here; Zitadel, Kanidm, Authelia, Okta, Entra ID and Auth0 are set up th
     account there with your email could otherwise take over your Drusite account;
   - otherwise, the sign-in is refused, unless the person has an [invitation](accounts.md#invitations)
     for that verified email.
+- **If you set the provider up again**, or move to another, everyone has a new subject, so nobody
+  matches their account: they're told an account with their email already exists. Turn on
+  `link_by_verified_email` while people sign in again, then turn it off. If the provider can keep its
+  subjects (restored from its backup, say), nothing needs doing. A Drusite server that's new too has
+  no accounts to match: people just sign in, and
+  [their devices bring their notes](keys-and-backups.md#without-a-backup-from-peoples-devices).
 - **Every sign-in** checks `allowed_groups` and `allowed_email_domains`, so removing someone from
   a group at the provider stops their next sign-in.
 

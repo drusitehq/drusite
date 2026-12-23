@@ -566,8 +566,9 @@ export class CoreClient {
   }
 
   /** Turns the Markdown bridge on with `folder`, or off. */
-  async setBridgeFolder(folder: string | null): Promise<BridgeStatus> {
-    return (await this.call({ type: "setBridgeFolder", folder }, "bridge"))
+  /** `force`: even one that holds another workspace's pages, refused otherwise (`otherWorkspace`). */
+  async setBridgeFolder(folder: string | null, force = false): Promise<BridgeStatus> {
+    return (await this.call({ type: "setBridgeFolder", folder, force }, "bridge"))
       .status;
   }
 
@@ -1012,8 +1013,12 @@ export class CoreClient {
     await this.call({ type: "cancelSignIn" }, "done");
   }
 
-  async signOut(): Promise<void> {
-    await this.call({ type: "signOut" }, "done");
+  /**
+   * Signs out. In a browser that deletes its copy of the notes, so it's refused while some may not
+   * have reached the server, unless `force`.
+   */
+  async signOut(force = false): Promise<void> {
+    await this.call({ type: "signOut", force }, "done");
   }
 
   async setProperty(

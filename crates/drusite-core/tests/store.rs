@@ -295,7 +295,7 @@ fn forgetting_the_server_offers_everything_again() {
     let doc = ws.id().to_string();
     store.set_sync_state(&doc, &synced).unwrap();
     store.put_blob("pic", b"png", false).unwrap();
-    store.blob_uploaded("pic").unwrap();
+    store.blob_uploaded("", "pic").unwrap();
     assert!(store.blobs_to_upload().unwrap().is_empty());
 
     store.forget_server().unwrap();

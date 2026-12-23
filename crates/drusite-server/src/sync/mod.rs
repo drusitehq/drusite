@@ -27,8 +27,8 @@ use crate::auth::{AuthError, Authenticated};
 /// The Postgres channel pushes are announced on. The payload is the document's ID.
 pub const CHANNEL: &str = "drusite_sync";
 
-/// Announced after the listener reconnects: notifications may have been missed, so every
-/// connection checks all its documents.
+/// Announced once the listener listens again: notifications may have been missed, so every
+/// connection checks all its documents, and whether its person's access changed.
 pub const EVERYTHING: Uuid = Uuid::nil();
 
 /// Announcements of changed documents, from this node's listener to its connections.
@@ -85,17 +85,14 @@ impl Hub {
 /// drops.
 pub fn spawn_listener(state: AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let mut first = true;
         loop {
             match sqlx::postgres::PgListener::connect_with(state.db().pool()).await {
                 Ok(mut listener) => {
                     if let Err(error) = listener.listen(CHANNEL).await {
                         tracing::warn!(%error, "listening for sync announcements");
                     } else {
-                        if !first {
-                            state.hub().announce(EVERYTHING);
-                        }
-                        first = false;
+                        // Also the first time: devices may have connected before.
+                        state.hub().announce(EVERYTHING);
                         loop {
                             match listener.try_recv().await {
                                 Ok(Some(n)) => {
@@ -103,7 +100,7 @@ pub fn spawn_listener(state: AppState) -> tokio::task::JoinHandle<()> {
                                         state.hub().announce(doc);
                                     }
                                 }
-                                // The connection dropped; sqlx reconnects on the next call, but
+                                // The connection dropped, and sqlx listens again already, but
                                 // anything sent meanwhile is lost, so say so.
                                 Ok(None) => state.hub().announce(EVERYTHING),
                                 Err(error) => {

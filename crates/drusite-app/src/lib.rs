@@ -492,7 +492,7 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
             ready.supervisor.cancel_sign_in();
             Ok(Response::Done)
         }
-        Command::SignOut => {
+        Command::SignOut { .. } => {
             ready.supervisor.sign_out().await.map_err(account_error)?;
             Ok(Response::Done)
         }
@@ -924,14 +924,14 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
             .map_err(internal)?
         }
         #[cfg(desktop)]
-        Command::SetBridgeFolder { folder } => {
+        Command::SetBridgeFolder { folder, force } => {
             ready.stop_bridge();
             let core = Arc::clone(&ready.core);
             // The first round reads and writes every file: off the async threads.
             let response = tauri::async_runtime::spawn_blocking(move || {
                 core.lock()
                     .map_err(|_| internal("the core crashed earlier; restart Drusite"))?
-                    .handle(Command::SetBridgeFolder { folder })
+                    .handle(Command::SetBridgeFolder { folder, force })
             })
             .await
             .map_err(internal)?;

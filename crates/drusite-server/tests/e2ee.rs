@@ -112,7 +112,7 @@ impl Device {
                         && r.status().is_success()
                         && let Ok(trees) = r.json::<Vec<drusite_core::trees::TreeAccess>>().await
                     {
-                        let _ = core.lock().unwrap().set_trees(&trees);
+                        let _ = core.lock().unwrap().set_trees(&trees, Some(&[]));
                     }
                 }
                 let _ = drusite_core::sync::net::run(
@@ -1381,7 +1381,11 @@ impl Device {
             .ok("GET", &format!("api/v1/workspaces/{ws}/trees"), None)
             .await;
         let trees: Vec<drusite_core::trees::TreeAccess> = serde_json::from_value(list).unwrap();
-        self.core.lock().unwrap().set_trees(&trees).unwrap();
+        self.core
+            .lock()
+            .unwrap()
+            .set_trees(&trees, Some(&[]))
+            .unwrap();
     }
 
     fn titles(&self) -> Vec<String> {

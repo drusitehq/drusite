@@ -844,7 +844,6 @@
  "Not syncing": "సింక్ అవ్వడం లేదు",
  "Not used": "ఉపయోగంలో లేదు",
  "Notes": "నోట్స్",
- "Notes already on your devices stay there until you sign out or remove the app.": "మీ పరికరాల్లో ఇప్పటికే ఉన్న నోట్స్ మీరు సైన్ అవుట్ చేసే వరకు లేదా యాప్‌ను తీసివేసే వరకు అక్కడే ఉంటాయి.",
  "Nothing from this day in earlier years yet.": "మునుపటి సంవత్సరాల్లో ఈ రోజు నుండి ఇంకా ఏమీ లేదు.",
  "Nothing here transcribes audio yet": "ఇక్కడ ఇంకా ఏదీ ఆడియోను ట్రాన్స్‌క్రైబ్ చేయదు",
  "Nothing in the next two weeks.": "తదుపరి రెండు వారాల్లో ఏమీ లేదు.",
@@ -1205,7 +1204,6 @@
  "Signed out everywhere, with your agents and their tokens.": "అన్ని చోట్లా సైన్ అవుట్ అయింది, మీ ఏజెంట్లు, వాటి టోకెన్‌లతో సహా.",
  "Signing in…": "సైన్ ఇన్ అవుతోంది…",
  "Signing out keeps your notes on this device.": "సైన్ అవుట్ చేసినా మీ నోట్స్ ఈ పరికరంలో ఉంటాయి.",
- "Signing out removes your notes from this browser. They stay on the server and your other devices.": "సైన్ అవుట్ చేస్తే ఈ బ్రౌజర్ నుండి మీ నోట్స్ తీసివేయబడతాయి. అవి సర్వర్‌లో, మీ ఇతర పరికరాల్లో ఉంటాయి.",
  "Since {time}, approved from another device": "{time} నుండి, మరో పరికరం నుండి ఆమోదించబడింది",
  "Since {time}, kept when keys were replaced": "{time} నుండి, కీలు మార్చినప్పుడు ఉంచబడింది",
  "Since {time}, opened with the recovery key": "{time} నుండి, రికవరీ కీతో తెరవబడింది",
@@ -2310,5 +2308,10 @@
  "Share with a group": "గ్రూప్‌తో పంచుకో",
  "Share with a group…": "గ్రూప్‌తో పంచుకో…",
  "Take {name} out of {group}": "{name}ను {group} నుండి తీసివేయి",
- "The group's access": "గ్రూప్ యాక్సెస్"
+ "The group's access": "గ్రూప్ యాక్సెస్",
+ "Sign out anyway": "అయినా సైన్ అవుట్ చేయి",
+ "Use it anyway": "అయినా ఉపయోగించు",
+ "Only on this device": "ఈ పరికరంలో మాత్రమే",
+ "Signing out removes your notes from this browser. What has synced stays on the server.": "సైన్ అవుట్ చేస్తే ఈ బ్రౌజర్ నుండి మీ నోట్స్ తీసివేయబడతాయి. సింక్ అయినవి సర్వర్‌లో ఉంటాయి.",
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "మీ పరికరాల్లోని యాప్‌లలో ఉన్న నోట్స్ మీరు యాప్‌ను తీసివేసే వరకు అక్కడే ఉంటాయి. బ్రౌజర్‌లు వాటి కాపీని తొలగిస్తాయి."
 }

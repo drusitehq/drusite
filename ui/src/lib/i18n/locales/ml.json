@@ -844,7 +844,6 @@
  "Not syncing": "സിങ്ക് ചെയ്യുന്നില്ല",
  "Not used": "ഉപയോഗിക്കുന്നില്ല",
  "Notes": "കുറിപ്പുകൾ",
- "Notes already on your devices stay there until you sign out or remove the app.": "ഇതിനകം നിങ്ങളുടെ ഉപകരണങ്ങളിലുള്ള കുറിപ്പുകൾ, നിങ്ങൾ സൈൻ ഔട്ട് ചെയ്യുകയോ ആപ്പ് നീക്കം ചെയ്യുകയോ ചെയ്യുന്നതുവരെ അവിടെ ഉണ്ടാകും.",
  "Nothing from this day in earlier years yet.": "മുൻ വർഷങ്ങളിൽ ഈ ദിവസത്തിൽ നിന്ന് ഇതുവരെ ഒന്നുമില്ല.",
  "Nothing here transcribes audio yet": "ഇവിടെ ഇതുവരെ ഒന്നും ഓഡിയോ ട്രാൻസ്‌ക്രൈബ് ചെയ്യുന്നില്ല",
  "Nothing in the next two weeks.": "അടുത്ത രണ്ടാഴ്ചയിൽ ഒന്നുമില്ല.",
@@ -1205,7 +1204,6 @@
  "Signed out everywhere, with your agents and their tokens.": "എല്ലായിടത്തുനിന്നും സൈൻ ഔട്ട് ആകും, നിങ്ങളുടെ ഏജന്റുകളും അവയുടെ ടോക്കണുകളും സഹിതം.",
  "Signing in…": "സൈൻ ഇൻ ചെയ്യുന്നു…",
  "Signing out keeps your notes on this device.": "സൈൻ ഔട്ട് ചെയ്താലും നിങ്ങളുടെ കുറിപ്പുകൾ ഈ ഉപകരണത്തിൽ ഉണ്ടാകും.",
- "Signing out removes your notes from this browser. They stay on the server and your other devices.": "സൈൻ ഔട്ട് ചെയ്യുമ്പോൾ നിങ്ങളുടെ കുറിപ്പുകൾ ഈ ബ്രൗസറിൽ നിന്ന് നീക്കം ചെയ്യും. അവ സെർവറിലും നിങ്ങളുടെ മറ്റ് ഉപകരണങ്ങളിലും ഉണ്ടാകും.",
  "Since {time}, approved from another device": "{time} മുതൽ, മറ്റൊരു ഉപകരണത്തിൽ നിന്ന് അംഗീകരിച്ചത്",
  "Since {time}, kept when keys were replaced": "{time} മുതൽ, കീകൾ മാറ്റിയപ്പോൾ നിലനിർത്തിയത്",
  "Since {time}, opened with the recovery key": "{time} മുതൽ, റിക്കവറി കീ ഉപയോഗിച്ച് തുറന്നത്",
@@ -2310,5 +2308,10 @@
  "Share with a group": "ഗ്രൂപ്പുമായി പങ്കിടുക",
  "Share with a group…": "ഗ്രൂപ്പുമായി പങ്കിടുക…",
  "Take {name} out of {group}": "{name}-നെ {group}-ൽ നിന്ന് നീക്കുക",
- "The group's access": "ഗ്രൂപ്പിന്റെ ആക്‌സസ്"
+ "The group's access": "ഗ്രൂപ്പിന്റെ ആക്‌സസ്",
+ "Sign out anyway": "എന്തായാലും സൈൻ ഔട്ട് ചെയ്യുക",
+ "Use it anyway": "എന്തായാലും ഉപയോഗിക്കുക",
+ "Only on this device": "ഈ ഉപകരണത്തിൽ മാത്രം",
+ "Signing out removes your notes from this browser. What has synced stays on the server.": "സൈൻ ഔട്ട് ചെയ്യുമ്പോൾ നിങ്ങളുടെ കുറിപ്പുകൾ ഈ ബ്രൗസറിൽ നിന്ന് നീക്കം ചെയ്യും. സിങ്ക് ചെയ്തവ സെർവറിൽ ഉണ്ടാകും.",
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "നിങ്ങളുടെ ഉപകരണങ്ങളിലെ ആപ്പുകളിലുള്ള കുറിപ്പുകൾ ആപ്പ് നീക്കം ചെയ്യുന്നതുവരെ അവിടെ ഉണ്ടാകും. ബ്രൗസറുകൾ അവയുടെ പകർപ്പ് ഇല്ലാതാക്കും."
 }

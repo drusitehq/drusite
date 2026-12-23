@@ -43,6 +43,8 @@ pub struct Core {
     pub(crate) on_bridge_change: Option<Box<dyn Fn() + Send>>,
     /// How the bridge's last round went.
     pub(crate) bridge_last: Option<crate::api::BridgeRound>,
+    /// The record last written into the bridge's folder (`bridge::record`).
+    pub(crate) bridge_recorded: String,
     /// A workspace of the account's to open once it comes from the server.
     pub(crate) wanted_workspace: Option<drusite_model::WorkspaceId>,
     /// Approvals this device answered and hasn't finished.
@@ -123,6 +125,7 @@ impl Core {
             bridge_dirty: HashSet::new(),
             on_bridge_change: None,
             bridge_last: None,
+            bridge_recorded: String::new(),
             wanted_workspace: None,
             e2ee_answers: crate::e2ee::Answers::default(),
             quarantined: 0,
@@ -132,6 +135,8 @@ impl Core {
             wanted_trees: HashSet::new(),
         };
         core.attach_trees()?;
+        core.place_files()
+            .map_err(|e| Error::Corrupt(format!("placing files: {}", e.message)))?;
         let (doc, peer) = (core.workspace.id().to_string(), core.workspace.peer());
         core.own_peer(&doc, peer);
         core.purge_trash(crate::trash::now_ms())
@@ -167,6 +172,19 @@ impl Core {
 
     /// Runs one command.
     pub fn handle(&mut self, command: Command) -> Result<Response, ApiError> {
+        // An encrypted workspace that waited for this device's keys syncs once they're here.
+        let waited = self.waits_for_keys();
+        let result = self.run(command);
+        if waited
+            && !self.waits_for_keys()
+            && let Some(notify) = &self.on_switch
+        {
+            notify();
+        }
+        result
+    }
+
+    fn run(&mut self, command: Command) -> Result<Response, ApiError> {
         match command {
             Command::ListPages => Ok(Response::Pages {
                 pages: self.pages()?,
@@ -449,14 +467,25 @@ impl Core {
             Command::BridgeStatus => Ok(Response::Bridge {
                 status: self.bridge_status()?,
             }),
-            Command::SetBridgeFolder { folder } => {
-                let result = self.set_bridge_folder(folder.as_deref().map(Path::new));
-                self.bridge_record(result.clone());
+            // A browser can't reach folders: the bridge and importing one stay out of its download.
+            #[cfg(target_family = "wasm")]
+            Command::SetBridgeFolder { .. } | Command::ImportFolder { .. } => Err(ApiError::new(
+                ErrorCode::Invalid,
+                "a browser can't use folders on this computer",
+            )),
+            #[cfg(not(target_family = "wasm"))]
+            Command::SetBridgeFolder { folder, force } => {
+                let result = self.choose_bridge_folder(folder.as_deref().map(Path::new), force);
+                // Refused before anything changed: how the bridge is doing is as it was.
+                if !matches!(&result, Err(e) if e.code == ErrorCode::OtherWorkspace) {
+                    self.bridge_record(result.clone());
+                }
                 result?;
                 Ok(Response::Bridge {
                     status: self.bridge_status()?,
                 })
             }
+            #[cfg(not(target_family = "wasm"))]
             Command::ImportFolder { folder } => Ok(Response::Imported {
                 report: self.import_folder(Path::new(&folder))?,
             }),
@@ -527,7 +556,7 @@ impl Core {
             Command::AccountStatus => Ok(Response::Account {
                 status: crate::api::AccountStatus::signed_out(None),
             }),
-            Command::SignIn { .. } | Command::CancelSignIn | Command::SignOut => Err(
+            Command::SignIn { .. } | Command::CancelSignIn | Command::SignOut { .. } => Err(
                 ApiError::new(ErrorCode::Unsupported, "signing in needs the Drusite app"),
             ),
             Command::SetPageIcon { page, icon } => {
@@ -1192,6 +1221,14 @@ impl Core {
         let mut removed: Vec<BlockId> = Vec::new();
         let mut created = Vec::new();
         let mut failure = None;
+        // Files this device has already, from another workspace perhaps, go up to this one too.
+        for edit in &edits {
+            if let Edit::InsertBlock { kind, .. } | Edit::SetKind { kind, .. } = edit
+                && let Some((blob, _)) = crate::attachments::block_file(kind)
+            {
+                self.store.place_blob(blob)?;
+            }
+        }
         for edit in edits {
             match apply(&mut open.page, edit) {
                 Ok((patch, new)) => {

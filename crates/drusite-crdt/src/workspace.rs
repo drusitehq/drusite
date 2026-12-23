@@ -915,6 +915,11 @@ impl Workspace {
         self.nodes.keys().copied().collect()
     }
 
+    /// Whether page `id` is among them.
+    pub fn has_page(&self, id: PageId) -> bool {
+        self.nodes.contains_key(&id)
+    }
+
     /// The top-level pages, in order: the workspace's own, then each restricted tree's that
     /// doesn't show under a page of the workspace.
     pub fn roots(&self) -> Vec<PageId> {

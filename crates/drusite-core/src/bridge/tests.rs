@@ -889,3 +889,306 @@ fn a_new_file_inside_a_locked_page_waits_but_a_locked_database_takes_rows() {
     );
     assert!(f.titles().contains(&("Tools".into(), Some("Sheds".into()))));
 }
+
+/// Turned off and on, the folder is compared with the pages, not put over them: pages changed or
+/// deleted meanwhile stay so, a file changed meanwhile comes in beside its page's own changes, and
+/// one that went missing brings nothing down with it.
+#[test]
+fn a_folder_turned_off_and_on_again_puts_nothing_old_over_anything_new() {
+    let mut f = fixture();
+    let page = f.page(None, "Page changed", "old");
+    let file = f.page(None, "File changed", "old");
+    let both = f.page(None, "Both changed", "old");
+    let gone = f.page(None, "Deleted", "x");
+    let lost = f.page(None, "File lost", "kept");
+    let moved = f.page(None, "File moved", "old");
+    let root = f.root().to_path_buf();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    f.core.set_bridge_folder(None).unwrap();
+
+    f.type_into(page, " and new");
+    f.type_into(both, " page");
+    f.type_into(moved, " and new");
+    f.core.handle(Command::DeletePage { page: gone }).unwrap();
+    let text = f.read("File changed.md");
+    f.write("File changed.md", &text.replace("old", "old and edited"));
+    let text = f.read("Both changed.md");
+    f.write("Both changed.md", &text.replace("old", "file old"));
+    std::fs::remove_file(root.join("File lost.md")).unwrap();
+    std::fs::rename(root.join("File moved.md"), root.join("Renamed.md")).unwrap();
+
+    let report = f.core.set_bridge_folder(Some(&root)).unwrap();
+    assert_eq!((report.created, report.trashed), (0, 0), "{report:?}");
+    f.sync();
+    assert_eq!(f.texts(page), ["old and new"]);
+    assert_eq!(f.texts(file), ["old and edited"]);
+    assert_eq!(f.texts(both), ["file old page"]);
+    assert_eq!(f.texts(moved), ["old and new"]);
+    assert_eq!(f.texts(lost), ["kept"]);
+    let titles: Vec<String> = f.titles().into_iter().map(|(t, _)| t).collect();
+    assert!(!titles.contains(&"Deleted".to_owned()), "{titles:?}");
+    assert!(titles.contains(&"Renamed".to_owned()), "{titles:?}");
+    assert!(!root.join("Deleted.md").exists());
+    assert!(f.read("File lost.md").contains("kept"));
+    assert!(f.read("Page changed.md").contains("old and new"));
+    assert_eq!(f.sync(), super::Report::default());
+    // Git leaves the record out.
+    assert_eq!(f.read(".drusite-record/.gitignore"), "*\n");
+}
+
+/// A folder of another workspace isn't taken without being told to, and once it is, the workspace
+/// it was of leaves it alone.
+#[test]
+fn another_workspaces_folder_is_refused() {
+    let mut a = fixture();
+    a.page(None, "From A", "a");
+    let root = a.root().to_path_buf();
+    a.core.set_bridge_folder(Some(&root)).unwrap();
+    let before = a.read(".drusite");
+
+    let mut b = fixture();
+    b.page(None, "From B", "b");
+    let e = b.core.set_bridge_folder(Some(&root)).unwrap_err();
+    assert_eq!(e.code, crate::api::ErrorCode::OtherWorkspace);
+    assert_eq!(b.core.bridge_folder().unwrap(), None);
+    assert_eq!(a.read(".drusite"), before);
+    assert_eq!(b.titles().len(), 1);
+
+    b.core.choose_bridge_folder(Some(&root), true).unwrap();
+    let titles: Vec<String> = b.titles().into_iter().map(|(t, _)| t).collect();
+    assert!(titles.contains(&"From A".to_owned()), "{titles:?}");
+    let e = a.core.bridge_sync().unwrap_err();
+    assert_eq!(e.code, crate::api::ErrorCode::OtherWorkspace);
+    assert_eq!(a.titles(), [("From A".to_owned(), None)]);
+
+    // A workspace with nothing in it yet takes one without asking: the folder is what's left.
+    let mut new = fixture();
+    new.core.set_bridge_folder(Some(&root)).unwrap();
+    assert_eq!(new.titles().len(), 2);
+}
+
+/// A merge Git couldn't finish waits for the person: its markers never become the page's text,
+/// and its file isn't written over.
+#[test]
+fn a_file_with_conflict_markers_waits() {
+    let mut f = fixture();
+    let page = f.page(None, "Alpha", "one");
+    let root = f.root().to_path_buf();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    let clean = f.read("Alpha.md");
+    let conflict = format!("{clean}\n<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> other\n");
+    f.write("Alpha.md", &conflict);
+    let report = f.core.bridge_sync().unwrap();
+    assert_eq!(report.problems.len(), 1, "{report:?}");
+    assert!(report.problems[0].contains("Git"), "{report:?}");
+    f.type_into(page, " two");
+    f.core.bridge_sync().unwrap();
+    assert_eq!(f.read("Alpha.md"), conflict);
+    assert_eq!(f.texts(page), ["one two"]);
+
+    // Finished: both sides are in.
+    f.write("Alpha.md", &clean.replace("one", "merged one"));
+    f.sync();
+    assert_eq!(f.texts(page), ["merged one two"]);
+
+    // The same marks in a code block are text.
+    let code = "```\n<<<<<<< HEAD\na\n=======\nb\n>>>>>>> other\n```\n";
+    f.write("How to merge.md", code);
+    f.sync();
+    assert!(f.titles().iter().any(|(t, _)| t == "How to merge"));
+}
+
+/// The folder is all that's left: a new, empty app that chooses it gets the databases with their
+/// properties, options, views, relations and values, the journal as its journal, and links to
+/// their pages.
+#[test]
+fn everything_a_folder_holds_comes_back_from_it_alone() {
+    use drusite_model::database::{Layout, PropertyKind, StatusGroup, Value};
+    let mut f = fixture();
+    let root = f.root().to_path_buf();
+    let files = [
+        (
+            "Alpha.md",
+            "---\ndrusite-id: 01a2473b-d7c6-71b9-9d69-1be0a16cd901\n---\nSee [Zeta](Zeta.md) first.\n\nThen rest.\n",
+        ),
+        ("Zeta.md", "The end.\n"),
+        (
+            "Areas.md",
+            "---\ndrusite-id: 01a2473b-d7c6-71b9-9d69-1be0a16cd902\ndrusite-kind: database\n---\n",
+        ),
+        ("Areas/Garden.md", "Green.\n"),
+        (
+            "Tasks.md",
+            "---\ndrusite-id: 01a2473b-d7c6-71b9-9d69-1be0a16cd903\ndrusite-kind: database\n\
+             drusite-schema:\n  properties:\n    - name: \"Task\"\n      type: title\n      id: \"title\"\n\
+             \x20   - name: \"Status\"\n      type: status\n      id: \"st\"\n\
+             \x20     options: [\"Someday\", \"Not started\", \"Done\"]\n      groups: [toDo, toDo, complete]\n\
+             \x20   - name: \"Cost\"\n      type: number\n      id: \"co\"\n      format: euro\n\
+             \x20   - name: \"Area\"\n      type: relation\n      id: \"ar\"\n\
+             \x20     database: 01a2473b-d7c6-71b9-9d69-1be0a16cd902\n\
+             \x20 views:\n    - name: \"All\"\n      layout: table\n    - name: \"Board\"\n      layout: board\n      group: \"Status\"\n---\n",
+        ),
+        (
+            "Tasks/Water.md",
+            "---\nStatus: Not started\nCost: 4\nArea: \"[[Garden]]\"\n---\nTwice.\n",
+        ),
+        (
+            "Journal.md",
+            "---\ndrusite-kind: database\ndrusite-schema:\n  properties:\n    - name: \"Date\"\n      type: date\n      id: \"date\"\n---\n",
+        ),
+        (
+            "Journal/Sunday.md",
+            "---\ndrusite-kind: journal\nDate: 2026-12-20\n---\nRain.\n",
+        ),
+    ];
+    for (path, text) in files {
+        f.write(path, text);
+    }
+    let report = f.core.set_bridge_folder(Some(&root)).unwrap();
+    assert_eq!(report.created, 8, "{report:?}");
+    f.sync();
+    let Response::Pages { pages } = f.core.handle(Command::ListPages).unwrap() else {
+        panic!()
+    };
+    let id = |title: &str| pages.iter().find(|p| p.title == title).unwrap().id;
+
+    let schema = f.core.workspace.schema(id("Tasks")).unwrap();
+    let status = schema.property_named("Status").unwrap();
+    let options: Vec<_> = status
+        .options
+        .iter()
+        .map(|o| (o.name.as_str(), o.group))
+        .collect();
+    assert_eq!(
+        options,
+        [
+            ("Someday", Some(StatusGroup::ToDo)),
+            ("Not started", Some(StatusGroup::ToDo)),
+            ("Done", Some(StatusGroup::Complete)),
+        ]
+    );
+    assert!(matches!(
+        schema.property_named("Cost").unwrap().kind,
+        PropertyKind::Number {
+            format: drusite_model::database::NumberFormat::Euro
+        }
+    ));
+    assert!(matches!(
+        schema.property_named("Area").unwrap().kind,
+        PropertyKind::Relation { database, .. } if database == id("Areas")
+    ));
+    assert_eq!(schema.property("title").unwrap().name, "Task");
+    let views: Vec<_> = schema
+        .views
+        .iter()
+        .map(|v| (v.name.as_str(), v.layout))
+        .collect();
+    assert_eq!(views, [("All", Layout::Table), ("Board", Layout::Board)]);
+    assert_eq!(schema.views[1].group.as_ref().unwrap().property, status.id);
+    let row = f.core.workspace.row(id("Water"), &schema).unwrap();
+    assert_eq!(
+        row.values.get("st"),
+        Some(&Value::Status(status.options[1].id.clone()))
+    );
+    assert_eq!(row.values.get("co"), Some(&Value::Number(4.0)));
+    assert_eq!(
+        row.values.get("ar"),
+        Some(&Value::Relation(vec![id("Garden")]))
+    );
+    assert!(
+        pages
+            .iter()
+            .all(|p| p.title != "Water" || p.properties.is_empty())
+    );
+    // A database with no schema in its file still works.
+    assert_eq!(f.core.workspace.schema(id("Areas")).unwrap().views.len(), 1);
+    assert_eq!(
+        f.core.settings().unwrap().journal_parent,
+        Some(id("Journal"))
+    );
+
+    let (blocks, _) = f.core.bridge_page(id("Alpha")).unwrap();
+    assert_eq!(blocks.len(), 2, "{blocks:?}");
+    assert!(
+        format!("{blocks:?}").contains(&id("Zeta").to_string()),
+        "{blocks:?}"
+    );
+    let file = f.read("Alpha.md");
+    assert!(file.contains("[Zeta](<Zeta.md>)"), "{file}");
+}
+
+/// A database's file says enough of it to make it again: what's written reads back.
+#[test]
+fn a_databases_file_reads_back() {
+    let mut f = fixture();
+    f.core
+        .handle(Command::CreateDatabase {
+            parent: None,
+            title: "Tasks".into(),
+            inline: false,
+            template: crate::database::Template::Tasks,
+            placed: false,
+        })
+        .unwrap();
+    let root = f.root().to_path_buf();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    let shape = |core: &Core| {
+        let db = core.workspace.pages().unwrap()[0].id;
+        let s = core.workspace.schema(db).unwrap();
+        let props: Vec<_> = s
+            .properties
+            .iter()
+            .map(|p| {
+                let options: Vec<_> = p
+                    .options
+                    .iter()
+                    .map(|o| (o.name.clone(), o.group))
+                    .collect();
+                (p.id.clone(), p.name.clone(), p.kind.clone(), options)
+            })
+            .collect();
+        let views: Vec<_> = s
+            .views
+            .iter()
+            .map(|v| {
+                let group = v.group.as_ref().map(|g| g.property.clone());
+                (v.name.clone(), v.layout, group, v.date_property.clone())
+            })
+            .collect();
+        (props, views)
+    };
+    let before = shape(&f.core);
+    let mut new = fixture();
+    new.core.set_bridge_folder(Some(&root)).unwrap();
+    assert_eq!(shape(&new.core), before);
+}
+
+/// Two workspaces with a folder each: a round of one leaves what's known of the other's files, so
+/// changes that came while it was closed aren't undone by its files, even files of one name.
+#[test]
+fn each_workspace_keeps_its_own_folders_files() {
+    let mut f = fixture();
+    let a = f.page(None, "Same name", "a");
+    let first = f.core.workspace.id();
+    let root = f.root().to_path_buf();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    f.core
+        .handle(Command::CreateWorkspace {
+            name: "Other".into(),
+            icon: String::new(),
+            encrypted: false,
+        })
+        .unwrap();
+    assert_ne!(f.core.workspace.id(), first);
+    f.page(None, "Same name", "b");
+    let other = tempfile::tempdir().unwrap();
+    f.core.set_bridge_folder(Some(other.path())).unwrap();
+    f.core.bridge_sync().unwrap();
+    f.core
+        .handle(Command::SwitchWorkspace { workspace: first })
+        .unwrap();
+    f.type_into(a, " newer");
+    f.sync();
+    assert_eq!(f.texts(a), ["a newer"]);
+    assert!(f.read("Same name.md").contains("a newer"));
+}
