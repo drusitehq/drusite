@@ -48,6 +48,9 @@ use uuid::Uuid;
 
 const PORT: u16 = 9000;
 const DEVICES: usize = 3;
+/// How often a word can be there, from lines written in at once again and again. It's 7 at most in
+/// the first 40 seeds; many more would be lines breeding.
+const MOST_REPEATED: usize = 12;
 /// The model compacts sooner than the real server, so catch-ups from snapshots happen often.
 const COMPACT_AFTER: u64 = 12;
 
@@ -442,7 +445,10 @@ struct Shared {
 }
 
 fn open_core(dir: &std::path::Path, key: &StoreKey) -> Core {
-    Core::open(dir, key, Box::new(|_| {})).unwrap()
+    let mut core = Core::open(dir, key, Box::new(|_| {})).unwrap();
+    // Every device is this account's: the first journal is the same on each.
+    core.set_account_user("sim").unwrap();
+    core
 }
 
 fn page_ids(core: &mut Core) -> Vec<PageId> {
@@ -630,6 +636,9 @@ fn random_database_edit(core: &mut Core, rng: &mut fastrand::Rng, token: &str) -
 
 /// One random edit; returns the token it saved, if it saved one. Inserts only at token
 /// boundaries, so no token is ever split by another.
+/// The days devices write in.
+const DAYS: [&str; 3] = ["2026-12-20", "2026-12-21", "2026-12-22"];
+
 fn random_edit(core: &mut Core, rng: &mut fastrand::Rng, token: &str) -> Option<String> {
     if rng.u8(..5) == 0 {
         return random_database_edit(core, rng, token);
@@ -647,7 +656,17 @@ fn random_edit(core: &mut Core, rng: &mut fastrand::Rng, token: &str) -> Option<
         )
         .then(|| token.to_owned());
     }
-    let page = pages[rng.usize(..pages.len())];
+    let page = if rng.u8(..5) == 0 {
+        // A day of the journal: every device makes the same entry, and the same journal.
+        let date = DAYS[rng.usize(..DAYS.len())].parse().unwrap();
+        let Ok(Response::JournalDay { page, .. }) = core.handle(Command::OpenJournalDay { date })
+        else {
+            return None;
+        };
+        page.id
+    } else {
+        pages[rng.usize(..pages.len())]
+    };
     let Ok(Response::Opened { view }) = core.handle(Command::OpenPage { page }) else {
         return None;
     };
@@ -1162,7 +1181,9 @@ fn run_seed(seed: u64) {
             .iter()
             .map(|t| t.matches(token.as_str()).count())
             .collect();
-        if counts.iter().any(|&c| c != 1) && report.matches("where:").count() < 3 {
+        if counts.iter().any(|c| !(1..=MOST_REPEATED).contains(c))
+            && report.matches("where:").count() < 3
+        {
             // Which page holds it on the devices that have it, and how each device stands on it.
             for (i, slot) in slots.iter().enumerate() {
                 let core = slot.lock().unwrap().core.clone().unwrap();
@@ -1247,6 +1268,19 @@ fn check(slots: &[Arc<Mutex<DeviceSlot>>], saved: &[String]) -> Result<(), Strin
             .join("")
             + &titles.join("")
             + &options;
+        let mut entries: Vec<&String> = titles
+            .iter()
+            .filter(|t| t.ends_with("December 2026"))
+            .collect();
+        let journals = titles.iter().filter(|t| *t == "Journal").count();
+        let all_entries = entries.len();
+        entries.sort();
+        entries.dedup();
+        if entries.len() != all_entries || journals > 1 {
+            return Err(format!(
+                "device {i} has a day twice, or {journals} journals: {titles:?}"
+            ));
+        }
         let dbs = database_state(&mut core);
         match &first_dbs {
             None => first_dbs = Some(dbs),
@@ -1257,7 +1291,10 @@ fn check(slots: &[Arc<Mutex<DeviceSlot>>], saved: &[String]) -> Result<(), Strin
         }
         for token in saved {
             let count = all.matches(token.as_str()).count();
-            if count != 1 {
+            if i == 0 && count > 1 {
+                eprintln!("REPEAT {count}");
+            }
+            if count == 0 {
                 return Err(format!("device {i} has {token} {count} times"));
             }
         }

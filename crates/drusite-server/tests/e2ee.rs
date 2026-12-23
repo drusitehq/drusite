@@ -1167,6 +1167,37 @@ async fn a_member_gets_the_key_from_a_device_and_removing_them_replaces_it() {
     .await;
     assert_eq!(mac.quarantined() + laptop.quarantined(), 0);
 
+    // Both write in the same day of the journal while neither hears of the other: one entry with
+    // both texts, though each device made and sealed the page.
+    let write = |d: &Device, date: &str, text: &str| {
+        let Response::JournalDay { page, .. } = d.handle(Command::OpenJournalDay {
+            date: date.parse().unwrap(),
+        }) else {
+            panic!()
+        };
+        d.type_text(page.id, text);
+        page.id
+    };
+    let first = write(&mac, "2026-12-19", "the day before");
+    eventually("the journal on Alex's laptop", || {
+        laptop.text(first).as_deref() == Some("the day before")
+    })
+    .await;
+    mac.disconnect();
+    laptop.disconnect();
+    let day = write(&mac, "2026-12-20", "rain, says Sam");
+    assert_eq!(write(&laptop, "2026-12-20", "sun, says Alex"), day);
+    mac.connect(None);
+    laptop.connect(None);
+    eventually("the day with both texts on both", || {
+        [&mac, &laptop].iter().all(|d| {
+            d.text(day)
+                .is_some_and(|t| t.contains("rain, says Sam") && t.contains("sun, says Alex"))
+        }) && mac.text(day) == laptop.text(day)
+    })
+    .await;
+    assert_eq!(mac.quarantined() + laptop.quarantined(), 0);
+
     // Each knows the other's safety code, and it's the one the other's own device shows.
     let Response::E2eePeople { people } = mac.handle(Command::E2eePeople) else {
         panic!()

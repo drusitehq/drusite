@@ -17,8 +17,11 @@ const BUDGET = {
    *  core (drusite-model, -crdt, -markdown), about 3 kB. Raised from 2 160 000 for HEIC pictures
    *  (a Mac's screenshots, an iPhone's photos) shown as JPEG in browsers that can't show HEIC
    *  (crates/drusite-image: an HEVC decoder and a JPEG encoder), about 95 kB; with room for about
-   *  10 kB more. */
-  wasm: 2_265_000,
+   *  10 kB more. Raised from 2 265 000 for what two devices change apart (a day of the journal the
+   *  same page on every device, names, pages kept that were written in, two answers to one line:
+   *  drusite-crdt's names, twins and page/apart, drusite-core's apart), about 27 kB; with room for
+   *  about 10 kB more. */
+  wasm: 2_295_000,
   /** Raised from 187 000 for opening links in a page (editor/links.ts), about 1.5 kB; from
    *  190 000 for every page's icon, cover and description (lib/page/) and the sidebar's Upcoming
    *  events (lib/calendar/), about 3.5 kB. Their pickers and screens load on their own. Raised

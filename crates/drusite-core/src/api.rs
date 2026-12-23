@@ -459,6 +459,13 @@ pub enum Command {
     PeekJournalDay {
         date: Day,
     },
+    /// Makes one of two journal entries for the same day: `from`'s blocks go to the end of `into`,
+    /// with its subpages and the values `into` doesn't have, and `from` goes to the trash. Answered
+    /// with [`Response::Done`].
+    JoinJournalEntries {
+        into: PageId,
+        from: PageId,
+    },
     /// The first blocks of a page, for a preview of it (hovering a link to it). Answered with
     /// [`Response::PagePeek`].
     PeekPage {
@@ -1342,6 +1349,14 @@ pub struct BridgeRound {
     pub error: Option<String>,
 }
 
+/// A page in [`Event::PagesKept`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptPage {
+    pub id: PageId,
+    pub title: String,
+}
+
 /// A page in the trash.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -1710,6 +1725,8 @@ pub enum Event {
     PagesChanged { pages: Vec<PageInfo> },
     /// What's in the trash changed.
     TrashChanged { pages: Vec<TrashItem> },
+    /// These pages were deleted on another device while they were written in here, so they're back.
+    PagesKept { pages: Vec<KeptPage> },
     /// An agent on this computer changed something, or the agents' list changed.
     AgentsChanged,
     /// The AI providers or the features' choices changed.

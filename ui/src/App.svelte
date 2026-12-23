@@ -5,7 +5,7 @@
   import { splashDone } from "./splash/splash";
   import mark from "./assets/mark-64.png";
   import { type CoreClient, onPageEdited } from "./core/client";
-  import type { AccountStatus, BlockId, JournalDraft, PageId, PageInfo, SearchHit, Section, Settings, UpdateCheck, WorkspaceInfo } from "./core/types";
+  import type { AccountStatus, BlockId, JournalDraft, KeptPage, PageId, PageInfo, SearchHit, Section, Settings, UpdateCheck, WorkspaceInfo } from "./core/types";
   import { setAttachmentClient } from "./editor/attachments";
   import { forget as forgetFonts, refresh as refreshFonts } from "./core/fonts";
   import { setQueryHost } from "./editor/query";
@@ -397,6 +397,8 @@
     window.addEventListener("drusite:new-meeting", start);
     return () => window.removeEventListener("drusite:new-meeting", start);
   });
+  /** Pages deleted on another device while they were written in here, so they came back. */
+  let cameBack = $state<KeptPage[]>([]);
   /** A word from the page about what just happened ("Link to block copied"), for a moment. */
   let notice = $state<string | null>(null);
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -508,6 +510,7 @@
       if (event.type === "workspaceLost") lost = { name: event.name, reason: event.reason };
       if (event.type === "settingsChanged") settings = event.settings;
       if (event.type === "trashChanged") setTrashed(event.pages);
+      if (event.type === "pagesKept") cameBack = [...cameBack.filter((k) => !event.pages.some((p) => p.id === k.id)), ...event.pages];
     });
     setQueryHost({ client, open: (id) => select(id), openBlock, pages: () => pages, error: show, remove: (id) => deletePage(id) });
     // A meeting's controls, at the end of its tab bar (editor/meeting-host.ts), loaded the first
@@ -1430,6 +1433,7 @@
               reveal={revealHere}
               day={day && day.page === null ? day : null}
               oncreated={dayCreated}
+              onentry={(p) => select(p.id, "none")}
               onselect={openPage}
               onopened={opened}
               onerror={show}
@@ -1615,8 +1619,24 @@
     <button class="toast-action" onclick={() => (lost = null)}>{t("OK")}</button>
   </div>
 {/if}
+{#if cameBack.length > 0}
+  <div class="toast roomy" role="status">
+    <Icon name="info" />
+    <span class="toast-text">
+      {cameBack.length === 1
+        ? t("“{name}” was deleted on another device while you were writing in it here, so it's back.", { name: cameBack[0]!.title || t("Untitled") })
+        : plural(cameBack.length, "{n} page was deleted on another device while you were writing in it here, so it's back.", "{n} pages were deleted on another device while you were writing in them here, so they're back.")}
+    </span>
+    <span class="toast-actions">
+      {#if cameBack.length === 1 && cameBack[0]!.id !== current}
+        <button class="toast-action" onclick={() => (select(cameBack[0]!.id), (cameBack = []))}>{t("Open it")}</button>
+      {/if}
+      <button class="toast-action" onclick={() => (cameBack = [])}>{t("OK")}</button>
+    </span>
+  </div>
+{/if}
 {#if notice}
-  <div class="toast" role="status">
+  <div class="toast roomy" role="status">
     <Icon name="info" />
     <span class="toast-text">{notice}</span>
   </div>

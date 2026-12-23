@@ -530,7 +530,11 @@ pub async fn open_with(
                 .execute(&mut *tx)
                 .await?;
                 if inserted.rows_affected() == 0 {
-                    return Err(DocError::Forbidden);
+                    drop(tx);
+                    return open_taken(
+                        state, user, writer, doc, workspace, kind, create, origin, tree, sealing,
+                    )
+                    .await;
                 }
                 if sealing.encrypted {
                     // Sealed under the tree's own key: `sealed::check` looks up the container.
@@ -630,8 +634,11 @@ pub async fn open_with(
             .execute(&mut *tx)
             .await?;
             if inserted.rows_affected() == 0 {
-                // Taken by a document this user can't see.
-                return Err(DocError::Forbidden);
+                drop(tx);
+                return open_taken(
+                    state, user, writer, doc, workspace, kind, create, origin, tree, sealing,
+                )
+                .await;
             }
             if sealing.encrypted {
                 super::sealed::append(
@@ -679,6 +686,38 @@ pub async fn open_with(
         head,
         encrypted: sealing.encrypted,
     })
+}
+
+/// Opens a document that turned out to be there while it was being created: another device offered
+/// the same one at the same moment (a day of the journal, which every device makes alike), or it's
+/// one this user can't see.
+#[allow(clippy::too_many_arguments)]
+async fn open_taken(
+    state: &AppState,
+    user: UserId,
+    writer: Writer,
+    doc: Uuid,
+    workspace: Uuid,
+    kind: DocKind,
+    create: &[u8],
+    origin: Uuid,
+    tree: Option<Uuid>,
+    sealing: &Sealing,
+) -> Result<Opened, DocError> {
+    let mut tx = state.db().as_user(user).await?;
+    let seen: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
+        .bind(doc)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    if !seen {
+        return Err(DocError::Forbidden);
+    }
+    // It's there now, so this doesn't come back here.
+    Box::pin(open_with(
+        state, user, writer, doc, workspace, kind, create, origin, tree, sealing,
+    ))
+    .await
 }
 
 async fn claim_workspace(

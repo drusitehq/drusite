@@ -2313,5 +2313,17 @@
  "Use it anyway": "అయినా ఉపయోగించు",
  "Only on this device": "ఈ పరికరంలో మాత్రమే",
  "Signing out removes your notes from this browser. What has synced stays on the server.": "సైన్ అవుట్ చేస్తే ఈ బ్రౌజర్ నుండి మీ నోట్స్ తీసివేయబడతాయి. సింక్ అయినవి సర్వర్‌లో ఉంటాయి.",
- "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "మీ పరికరాల్లోని యాప్‌లలో ఉన్న నోట్స్ మీరు యాప్‌ను తీసివేసే వరకు అక్కడే ఉంటాయి. బ్రౌజర్‌లు వాటి కాపీని తొలగిస్తాయి."
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "మీ పరికరాల్లోని యాప్‌లలో ఉన్న నోట్స్ మీరు యాప్‌ను తీసివేసే వరకు అక్కడే ఉంటాయి. బ్రౌజర్‌లు వాటి కాపీని తొలగిస్తాయి.",
+ "Bring them together": "ఒకటిగా కలపండి",
+ "Open it": "దాన్ని తెరవండి",
+ "There are {n} other entries for this day.": {
+  "one": "ఈ రోజుకు మరో ఎంట్రీ ఉంది.",
+  "other": "ఈ రోజుకు మరో {n} ఎంట్రీలు ఉన్నాయి."
+ },
+ "{n} pages were deleted on another device while you were writing in them here, so they're back.": {
+  "one": "మీరు ఇక్కడ రాస్తున్నప్పుడు {n} పేజీ మరో పరికరంలో తొలగించబడింది, కాబట్టి అది తిరిగి వచ్చింది.",
+  "other": "మీరు ఇక్కడ రాస్తున్నప్పుడు {n} పేజీలు మరో పరికరంలో తొలగించబడ్డాయి, కాబట్టి అవి తిరిగి వచ్చాయి."
+ },
+ "“{name}” was deleted on another device while you were writing in it here, so it's back.": "మీరు ఇక్కడ “{name}”లో రాస్తున్నప్పుడు అది మరో పరికరంలో తొలగించబడింది, కాబట్టి అది తిరిగి వచ్చింది.",
+ "They're one entry now. The other one is in the trash.": "ఇప్పుడు అవి ఒకే ఎంట్రీ. మరొకటి ట్రాష్‌లో ఉంది."
 }

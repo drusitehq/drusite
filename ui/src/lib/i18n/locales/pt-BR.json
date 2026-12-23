@@ -2389,5 +2389,19 @@
  "Use it anyway": "Usar mesmo assim",
  "Only on this device": "Só neste dispositivo",
  "Signing out removes your notes from this browser. What has synced stays on the server.": "Sair remove suas notas deste navegador. O que já foi sincronizado continua no servidor.",
- "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "As notas nos apps dos seus dispositivos ficam lá até você remover o app. Os navegadores apagam a cópia deles."
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "As notas nos apps dos seus dispositivos ficam lá até você remover o app. Os navegadores apagam a cópia deles.",
+ "Bring them together": "Juntar",
+ "Open it": "Abrir",
+ "There are {n} other entries for this day.": {
+  "one": "Há outra entrada para este dia.",
+  "many": "Há outras {n} entradas para este dia.",
+  "other": "Há outras {n} entradas para este dia."
+ },
+ "{n} pages were deleted on another device while you were writing in them here, so they're back.": {
+  "one": "{n} página foi excluída em outro dispositivo enquanto você escrevia nela aqui, então ela voltou.",
+  "many": "{n} páginas foram excluídas em outro dispositivo enquanto você escrevia nelas aqui, então elas voltaram.",
+  "other": "{n} páginas foram excluídas em outro dispositivo enquanto você escrevia nelas aqui, então elas voltaram."
+ },
+ "“{name}” was deleted on another device while you were writing in it here, so it's back.": "“{name}” foi excluída em outro dispositivo enquanto você escrevia nela aqui, então ela voltou.",
+ "They're one entry now. The other one is in the trash.": "Agora são uma só entrada. A outra está na lixeira."
 }

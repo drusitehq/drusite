@@ -315,7 +315,7 @@ impl Core {
         (self.events)(Event::WorkspaceChanged { workspace: id });
         self.announce_workspace()
             .map_err(|e| Error::Corrupt(e.message))?;
-        self.mark_journal_template()
+        self.settle_workspace()
             .map_err(|e| Error::Corrupt(e.message))?;
         if let Ok(workspaces) = self.list_workspaces() {
             (self.events)(Event::WorkspacesChanged { workspaces });
@@ -1290,6 +1290,9 @@ impl Core {
                         sub.pushed = state.server_vv.clone();
                     }
                     self.store.set_sync_state(&key, &state)?;
+                    if s.created {
+                        self.store.sent(&key, crate::trash::now_ms())?;
+                    }
                     if went_back && s.encrypted {
                         self.server_went_back(doc)?;
                     }
@@ -1330,6 +1333,7 @@ impl Core {
                     state.server_seq = a.seq;
                 }
                 self.store.set_sync_state(&key, &state)?;
+                self.store.sent(&key, crate::trash::now_ms())?;
                 if all {
                     self.store.all_sent(&key)?;
                 }
@@ -1792,6 +1796,7 @@ impl Core {
         let local: VersionVector;
         let tree = WorkspaceId::from_uuid(doc);
         if self.workspace.tree_ids().contains(&tree) || self.wanted_trees.contains(&tree) {
+            let deleted = self.workspace.deleted_pages()?;
             if self.workspace.tree_ids().contains(&tree) {
                 for part in &parts {
                     self.workspace.tree_import(tree, part)?;
@@ -1805,8 +1810,6 @@ impl Core {
             }
             local = self.workspace.tree_version(tree)?;
             self.search.workspace_changed();
-            self.announce_workspace()
-                .map_err(|e| Error::Corrupt(e.message))?;
             self.keep_waiting(&key, entries, &local)?;
             state.server_vv.merge(&reached);
             state.server_seq = state
@@ -1816,24 +1819,23 @@ impl Core {
             if let Some(sub) = self.sync.as_mut().and_then(|s| s.subscribed.get_mut(&doc)) {
                 sub.pushed.merge(&reached);
             }
-            return Ok(());
+            return self.workspace_came(&deleted);
         }
         self.search_changed(doc);
+        let mut deleted = None;
         if doc == *self.workspace.id().as_uuid() {
+            deleted = Some(self.workspace.deleted_pages()?);
             for part in &parts {
                 self.workspace.import(part)?;
             }
             local = self.workspace.version();
             self.store
                 .save_workspace(&self.workspace, &mut self.workspace_at)?;
-            self.announce_workspace()
-                .map_err(|e| Error::Corrupt(e.message))?;
-            // A journal template chosen on an app from before templates.
-            self.mark_journal_template()
-                .map_err(|e| Error::Corrupt(e.message))?;
         } else {
             let id = PageId::from_uuid(doc);
+            let mut parted = false;
             if let Some(open) = self.open.get_mut(&id) {
+                let before = open.page.version();
                 let mut updated = Vec::new();
                 let mut removed = Vec::new();
                 let mut shapes = Vec::new();
@@ -1845,6 +1847,13 @@ impl Core {
                     shapes.extend(patch.shapes);
                     shapes_removed.extend(patch.shapes_removed);
                 }
+                let split = open.page.part_clashes(&before, &updated, &removed, |p| {
+                    self.store.is_own_peer(&key, p)
+                })?;
+                parted = !split.updated.is_empty();
+                updated.extend(split.updated);
+                updated.sort_unstable();
+                updated.dedup();
                 local = open.page.version();
                 self.store.save_page(&open.page, &mut open.at)?;
                 let mut patch = patch_for(&open.page, &updated, &removed)
@@ -1859,6 +1868,9 @@ impl Core {
             } else if self.store.load(&key)?.is_some() {
                 let (mut page, mut at) = self.store.load_page(id)?;
                 let mut other = false;
+                let before = page.version();
+                let mut updated = Vec::new();
+                let mut removed = Vec::new();
                 for part in &parts {
                     match page.import(part) {
                         Err(drusite_crdt::Error::WrongDocument) if page.is_account() => {
@@ -1866,13 +1878,24 @@ impl Core {
                             break;
                         }
                         r => {
-                            r?;
+                            let patch = r?;
+                            updated.extend(patch.updated);
+                            removed.extend(patch.removed);
                         }
                     }
                 }
                 if other {
                     local = self.adopt_account_copy(&page, &parts)?;
                 } else {
+                    updated.sort_unstable();
+                    updated.dedup();
+                    let split = page.part_clashes(&before, &updated, &removed, |p| {
+                        self.store.is_own_peer(&key, p)
+                    })?;
+                    if !split.updated.is_empty() {
+                        parted = true;
+                        self.own_peer(&key, page.peer());
+                    }
                     local = page.version();
                     self.store.save_page(&page, &mut at)?;
                 }
@@ -1896,6 +1919,9 @@ impl Core {
                 self.store.create_page(&page)?;
                 state.on_server = true;
             }
+            if parted {
+                self.changed(doc);
+            }
         }
         self.keep_waiting(&key, entries, &local)?;
         // What the server has, it has, applied here or not.
@@ -1911,7 +1937,20 @@ impl Core {
         if let Some(sub) = self.sync.as_mut().and_then(|s| s.subscribed.get_mut(&doc)) {
             sub.pushed.merge(&reached);
         }
-        Ok(())
+        match deleted {
+            Some(deleted) => self.workspace_came(&deleted),
+            None => Ok(()),
+        }
+    }
+
+    /// Changes to the page tree came in and are saved. What this device has to put right goes
+    /// before telling the UI, which would leave a page that's about to come back. `deleted` is what
+    /// was in the trash before.
+    fn workspace_came(&mut self, deleted: &HashMap<PageId, i64>) -> Result<()> {
+        self.keep_written(deleted)
+            .and_then(|()| self.settle_workspace())
+            .and_then(|()| self.announce_workspace())
+            .map_err(|e| Error::Corrupt(e.message))
     }
 }
 

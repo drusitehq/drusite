@@ -1097,6 +1097,11 @@
    "lib/Settings.svelte"
   ]
  },
+ "Bring them together": {
+  "files": [
+   "lib/page/SameDay.svelte"
+  ]
+ },
  "Bring to front": {
   "files": [
    "lib/canvas/Board.svelte"
@@ -5623,6 +5628,12 @@
    "lib/updates/UpdatesPanel.svelte"
   ]
  },
+ "Open it": {
+  "files": [
+   "App.svelte",
+   "lib/page/SameDay.svelte"
+  ]
+ },
  "Open link": {
   "files": [
    "lib/database/CellEditor.svelte"
@@ -8295,6 +8306,12 @@
    "lib/Settings.svelte"
   ]
  },
+ "There are {n} other entries for this day.": {
+  "files": [
+   "lib/page/SameDay.svelte"
+  ],
+  "one": "There's another entry for this day."
+ },
  "There's no recording to transcribe. Start transcribing, or upload one.": {
   "files": [
    "lib/meeting/MeetingControls.svelte"
@@ -8314,6 +8331,11 @@
  "They'll be asked the next time they open it.": {
   "files": [
    "lib/security/Conversion.svelte"
+  ]
+ },
+ "They're one entry now. The other one is in the trash.": {
+  "files": [
+   "lib/page/SameDay.svelte"
   ]
  },
  "Thick": {
@@ -10867,6 +10889,12 @@
   ],
   "one": "{n} page"
  },
+ "{n} pages were deleted on another device while you were writing in them here, so they're back.": {
+  "files": [
+   "App.svelte"
+  ],
+  "one": "{n} page was deleted on another device while you were writing in it here, so it's back."
+ },
  "{n} people": {
   "files": [
    "lib/workspaces/PageInvite.svelte",
@@ -11063,6 +11091,11 @@
  "“{address}” isn't a web address. Addresses look like https://example.com/v1.": {
   "files": [
    "core/address.ts"
+  ]
+ },
+ "“{name}” was deleted on another device while you were writing in it here, so it's back.": {
+  "files": [
+   "App.svelte"
   ]
  }
 }

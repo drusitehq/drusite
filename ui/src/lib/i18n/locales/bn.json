@@ -2313,5 +2313,17 @@
  "Use it anyway": "তবুও ব্যবহার করুন",
  "Only on this device": "শুধু এই ডিভাইসে",
  "Signing out removes your notes from this browser. What has synced stays on the server.": "সাইন আউট করলে এই ব্রাউজার থেকে আপনার নোট সরে যাবে। যা সিঙ্ক হয়েছে তা সার্ভারে থেকে যাবে।",
- "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "আপনার ডিভাইসের অ্যাপে থাকা নোট অ্যাপটি সরানো পর্যন্ত সেখানেই থাকবে। ব্রাউজার তাদের কপি মুছে ফেলে।"
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "আপনার ডিভাইসের অ্যাপে থাকা নোট অ্যাপটি সরানো পর্যন্ত সেখানেই থাকবে। ব্রাউজার তাদের কপি মুছে ফেলে।",
+ "Bring them together": "একসঙ্গে করুন",
+ "Open it": "এটি খুলুন",
+ "There are {n} other entries for this day.": {
+  "one": "এই দিনের আরও একটি এন্ট্রি আছে।",
+  "other": "এই দিনের আরও {n}টি এন্ট্রি আছে।"
+ },
+ "{n} pages were deleted on another device while you were writing in them here, so they're back.": {
+  "one": "আপনি এখানে লেখার সময় অন্য ডিভাইসে {n}টি পেজ মুছে ফেলা হয়েছিল, তাই সেটি ফিরে এসেছে।",
+  "other": "আপনি এখানে লেখার সময় অন্য ডিভাইসে {n}টি পেজ মুছে ফেলা হয়েছিল, তাই সেগুলো ফিরে এসেছে।"
+ },
+ "“{name}” was deleted on another device while you were writing in it here, so it's back.": "আপনি এখানে “{name}”-এ লেখার সময় অন্য ডিভাইসে এটি মুছে ফেলা হয়েছিল, তাই এটি ফিরে এসেছে।",
+ "They're one entry now. The other one is in the trash.": "এখন এটি একটিই এন্ট্রি। অন্যটি ট্র্যাশে আছে।"
 }

@@ -30,7 +30,8 @@
 //! # Rules from Phase 0
 //!
 //! - **A page is created once**, by [`Page::create`], which writes its first block. Every other
-//!   copy comes from [`Page::load`]. There is no way to set up the same page twice.
+//!   copy comes from [`Page::load`]. The one page two devices may each set up is a day of the
+//!   journal (and the first journal), by [`Page::create_same`]: both write the very same changes.
 //! - **Positions are checked before writing**: [`Error::OutOfRange`], [`Error::InsideCharacter`].
 //! - **A Loro panic doesn't take the app down**: it is caught, the page reports
 //!   [`Error::Poisoned`], and its owner reloads it from the last saved state.

@@ -2313,5 +2313,17 @@
  "Use it anyway": "இருந்தாலும் பயன்படுத்து",
  "Only on this device": "இந்தச் சாதனத்தில் மட்டும்",
  "Signing out removes your notes from this browser. What has synced stays on the server.": "வெளியேறினால் இந்த உலாவியிலிருந்து உங்கள் குறிப்புகள் அகற்றப்படும். ஒத்திசைக்கப்பட்டவை சர்வரில் இருக்கும்.",
- "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "உங்கள் சாதனங்களின் ஆப்களில் உள்ள குறிப்புகள், ஆப்பை அகற்றும் வரை அங்கேயே இருக்கும். உலாவிகள் தங்கள் நகலை நீக்கிவிடும்."
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "உங்கள் சாதனங்களின் ஆப்களில் உள்ள குறிப்புகள், ஆப்பை அகற்றும் வரை அங்கேயே இருக்கும். உலாவிகள் தங்கள் நகலை நீக்கிவிடும்.",
+ "Bring them together": "ஒன்றாக்கு",
+ "Open it": "அதைத் திற",
+ "There are {n} other entries for this day.": {
+  "one": "இந்த நாளுக்கு இன்னொரு பதிவு உள்ளது.",
+  "other": "இந்த நாளுக்கு மேலும் {n} பதிவுகள் உள்ளன."
+ },
+ "{n} pages were deleted on another device while you were writing in them here, so they're back.": {
+  "one": "நீங்கள் இங்கே எழுதிக்கொண்டிருந்தபோது {n} பக்கம் வேறொரு சாதனத்தில் நீக்கப்பட்டது, எனவே அது மீண்டும் வந்துள்ளது.",
+  "other": "நீங்கள் இங்கே எழுதிக்கொண்டிருந்தபோது {n} பக்கங்கள் வேறொரு சாதனத்தில் நீக்கப்பட்டன, எனவே அவை மீண்டும் வந்துள்ளன."
+ },
+ "“{name}” was deleted on another device while you were writing in it here, so it's back.": "நீங்கள் இங்கே “{name}” இல் எழுதிக்கொண்டிருந்தபோது அது வேறொரு சாதனத்தில் நீக்கப்பட்டது, எனவே அது மீண்டும் வந்துள்ளது.",
+ "They're one entry now. The other one is in the trash.": "இப்போது அவை ஒரே பதிவு. மற்றொன்று குப்பைத்தொட்டியில் உள்ளது."
 }

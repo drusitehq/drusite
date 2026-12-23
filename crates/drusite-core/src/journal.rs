@@ -65,6 +65,19 @@ impl Core {
         Ok(())
     }
 
+    /// Puts right what devices did apart: the same page made on two, renames by an older app
+    /// (`drusite_crdt`'s `twins` and `names`). Only where this device may change the workspace.
+    pub(crate) fn settle_workspace(&mut self) -> Result<(), ApiError> {
+        if self.may_edit()? {
+            let twins = self.workspace.merge_twins()?;
+            let renamed = self.workspace.take_old_renames()?;
+            if twins || renamed {
+                self.save_workspace()?;
+            }
+        }
+        self.mark_journal_template()
+    }
+
     pub(crate) fn set_setting(&mut self, setting: Setting) -> Result<(), ApiError> {
         let page = |id: Option<PageId>| -> Result<Option<SettingValue>, ApiError> {
             match id {
@@ -167,6 +180,9 @@ impl Core {
 
     /// The journal entry for `date`: the oldest one there is (two devices offline can each make
     /// one), or a new one made from the template.
+    ///
+    /// The entry made is the same page on every device (see [`Self::day_page`]): written in on two
+    /// that haven't heard of each other, the day has one entry with both texts.
     pub(crate) fn journal_day(&mut self, date: Day) -> Result<(PageInfo, bool), ApiError> {
         if let Some(page) = self.journal_entry(date)? {
             return Ok((page, false));
@@ -178,11 +194,16 @@ impl Core {
             Some(id) => id,
             None => self.make_journal_parent()?,
         };
-        let template = match settings.journal_template {
-            Some(id) => Some(self.page_blocks(id)?),
-            None => None,
+        let mut blocks = match settings.journal_template {
+            Some(id) => self.page_blocks(id)?,
+            None => Vec::new(),
         };
-        let mut page = if self.workspace.is_database(parent) {
+        let from = template_mark(&blocks)?;
+        for span in blocks.iter_mut().flat_map(|b| &mut b.spans) {
+            span.text = fill_in(&span.text, date);
+        }
+        let page = self.day_page(parent, date, &from, &blocks)?;
+        if self.workspace.is_database(parent) {
             // A row of the journal's database, its day in the Date column. A template that's a
             // row of this database gives the entry its other values too.
             let day = Value::Date(DateValue {
@@ -197,9 +218,13 @@ impl Core {
                 None => Vec::new(),
             };
             values.push((journal::DATE_COLUMN.to_owned(), day));
-            self.new_row(parent, &date.title(), values, None)?
+            self.new_row_of(&page, parent, &date.title(), values, None)?;
+            // Its ID says its day, not when it was made.
+            self.workspace
+                .set_row_history(page.id(), Some(Self::now_ms()), None, None, None)?;
         } else {
-            self.workspace.create_page_of(
+            self.workspace.place_page(
+                &page,
                 Some(parent),
                 &date.title(),
                 PageKind::Journal,
@@ -207,10 +232,7 @@ impl Core {
                     name: journal::DATE.to_owned(),
                     value: wanted,
                 }],
-            )?
-        };
-        if let Some(blocks) = template {
-            page.fill_from(&blocks, |text| fill_in(text, date))?;
+            )?;
         }
         if let Some(t) = settings.journal_template {
             self.copy_look(t, page.id())?;
@@ -223,6 +245,38 @@ impl Core {
             .find(|p| p.id == page.id())
             .ok_or_else(|| ApiError::new(ErrorCode::Internal, "journal entry vanished"))?;
         Ok((info, true))
+    }
+
+    /// A new page for `date`'s entry under `parent`, starting as `blocks`. Its ID comes from the
+    /// journal, the day and the template (`from`), so every device makes the same page. Where the
+    /// template isn't the same on two (it was changed, and one hasn't heard), they make two: one
+    /// page with both templates' headings in it would be neither. One that was there before
+    /// (deleted, or moved to another day) keeps its ID, and the next one along is taken.
+    fn day_page(
+        &self,
+        parent: PageId,
+        date: Day,
+        from: &[u8],
+        blocks: &[drusite_model::Block],
+    ) -> Result<drusite_crdt::Page, ApiError> {
+        let day = date.to_string();
+        let mut n = 0_u64;
+        loop {
+            let id = PageId::derived(
+                date.start_ms() + n,
+                &[
+                    b"journal entry",
+                    parent.as_uuid().as_bytes(),
+                    day.as_bytes(),
+                    from,
+                    &n.to_le_bytes(),
+                ],
+            );
+            if !self.workspace.knew_page(id) && self.store.load(&id.to_string())?.is_none() {
+                return Ok(drusite_crdt::Page::create_same(id, blocks)?);
+            }
+            n += 1;
+        }
     }
 
     /// The entry for `date`, if there is one: the oldest (two devices offline can each make one).
@@ -264,9 +318,22 @@ impl Core {
         })
     }
 
-    /// A top-level "Journal" database, remembered in the settings.
+    /// A top-level "Journal" database, remembered in the settings. The first one is the same page
+    /// on every device of the account, as a day's entry is, so two devices that each write in a
+    /// workspace without a journal don't make two.
     fn make_journal_parent(&mut self) -> Result<PageId, ApiError> {
-        let (page, _) = self.create_database(None, JOURNAL_TITLE, false, Template::Journal)?;
+        let made = match self.store.account_user()? {
+            Some(user) => {
+                let ws = *self.workspace.id().as_uuid();
+                let id = PageId::derived(0, &[b"the journal", ws.as_bytes(), user.as_bytes()]);
+                (!self.workspace.knew_page(id) && self.store.load(&id.to_string())?.is_none())
+                    .then(|| drusite_crdt::Page::create_same(id, &[]))
+                    .transpose()?
+            }
+            None => None,
+        };
+        let (page, _) =
+            self.create_database_of(made, None, JOURNAL_TITLE, false, Template::Journal)?;
         self.workspace.set_setting(
             JOURNAL_PARENT,
             Some(SettingValue::Text(page.id.to_string())),
@@ -364,6 +431,24 @@ impl Core {
 
 fn property<'a>(properties: &'a [Property], name: &str) -> Option<&'a PropertyValue> {
     properties.iter().find(|p| p.name == name).map(|p| &p.value)
+}
+
+/// Tells a template from any other, and from itself once it's changed; empty for none. It ends up in
+/// a page's ID, which a server that can't read the workspace sees. The first block's ID, which it
+/// doesn't, keeps it from being used to check a guess at what the template says.
+fn template_mark(blocks: &[drusite_model::Block]) -> Result<Vec<u8>, ApiError> {
+    let Some(first) = blocks.first() else {
+        return Ok(Vec::new());
+    };
+    let mut parts = vec![first.id.as_uuid().as_bytes().to_vec()];
+    for b in blocks {
+        parts.push(
+            serde_json::to_vec(&(&b.kind, &b.spans, b.indent, b.style))
+                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?,
+        );
+    }
+    let parts: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
+    Ok(drusite_model::derive(&parts).to_vec())
 }
 
 /// Fills in a template's placeholders for `date`.

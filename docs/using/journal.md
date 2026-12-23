@@ -15,6 +15,12 @@ The journal is a database with one entry per day.
   follows. A [template](#templates) in the journal isn't an entry and takes any name. Entries
   renamed before this rule keep their names until their Date changes.
 
+A day has one entry, even when you write in it on two devices while your server is away: both texts
+are there once they've connected. (Two entries, if each device had another version of the
+template.) An entry whose day has another one says so, and **Bring them
+together** makes one of them. See
+[When two devices change the same thing](offline.md#when-two-devices-change-the-same-thing).
+
 A workspace has a journal once you first write in it. In a workspace shared with others, a new
 journal starts in **Private**, so only you see it; move it like any page if you want to share it.
 

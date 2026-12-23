@@ -2313,5 +2313,17 @@
  "Use it anyway": "तरीही वापरा",
  "Only on this device": "फक्त या डिव्हाइसवर",
  "Signing out removes your notes from this browser. What has synced stays on the server.": "साइन आउट केल्यावर तुमच्या नोट्स या ब्राउझरमधून काढल्या जातात. जे सिंक झाले आहे ते सर्व्हरवर राहते.",
- "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "तुमच्या डिव्हाइसवरील ॲपमधील नोट्स तुम्ही ॲप काढेपर्यंत तिथेच राहतात. ब्राउझर त्यांची प्रत हटवतात."
+ "Notes in the apps on your devices stay there until you remove the app. Browsers delete their copy.": "तुमच्या डिव्हाइसवरील ॲपमधील नोट्स तुम्ही ॲप काढेपर्यंत तिथेच राहतात. ब्राउझर त्यांची प्रत हटवतात.",
+ "Bring them together": "एकत्र करा",
+ "Open it": "ती उघडा",
+ "There are {n} other entries for this day.": {
+  "one": "या दिवसाची आणखी एक नोंद आहे.",
+  "other": "या दिवसाच्या आणखी {n} नोंदी आहेत."
+ },
+ "{n} pages were deleted on another device while you were writing in them here, so they're back.": {
+  "one": "तुम्ही इथे लिहीत असताना {n} पेज दुसऱ्या डिव्हाइसवर हटवले गेले, म्हणून ते परत आले आहे.",
+  "other": "तुम्ही इथे लिहीत असताना {n} पेज दुसऱ्या डिव्हाइसवर हटवली गेली, म्हणून ती परत आली आहेत."
+ },
+ "“{name}” was deleted on another device while you were writing in it here, so it's back.": "तुम्ही इथे “{name}” मध्ये लिहीत असताना ते दुसऱ्या डिव्हाइसवर हटवले गेले, म्हणून ते परत आले आहे.",
+ "They're one entry now. The other one is in the trash.": "आता ही एकच नोंद आहे. दुसरी ट्रॅशमध्ये आहे."
 }

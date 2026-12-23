@@ -242,7 +242,8 @@ async fn two_devices_stay_in_sync_and_merge_offline_edits() {
     let away = mac.create_page("Written on a plane");
     mac.connect(&server.url, None);
     phone.connect(&server.url, None);
-    let merged = |t: &str| t.starts_with("milk") && t.contains(" eggs") && t.contains(" bread");
+    // Written at the same place of a line, it's two lines, each as its device had it.
+    let merged = |t: &str| t == "milk eggs\nmilk bread" || t == "milk bread\nmilk eggs";
     eventually("both have both offline edits", || {
         mac.text(todo).is_some_and(|t| merged(&t)) && phone.text(todo).is_some_and(|t| merged(&t))
     })
@@ -265,7 +266,8 @@ async fn two_devices_stay_in_sync_and_merge_offline_edits() {
     }
     mac.connect(&server.url, None);
     eventually("the Mac catches up after reconnecting", || {
-        mac.text(todo).is_some_and(|t| t.ends_with('!'))
+        mac.text(todo)
+            .is_some_and(|t| t.contains('!') && t == phone.text(todo).unwrap())
     })
     .await;
     assert!(doc_head(&server, *todo.as_uuid()).await > seq_before);

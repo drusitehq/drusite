@@ -19,7 +19,8 @@ empty line or callout says **Press / to insert blocks** while the cursor is in i
 says nothing.
 
 Everything is saved as you type, on the device first, and synced when there's a connection. Two
-people typing in the same paragraph both keep what they typed.
+people typing in the same paragraph both keep what they typed: see
+[When two devices change the same thing](offline.md#when-two-devices-change-the-same-thing).
 
 - **Search**: ⌘K (Ctrl+K), with no text selected. See [Search and Ask](search-and-ask.md).
 - **Trash**: a deleted page goes to the workspace's trash, from the account menu at the foot of

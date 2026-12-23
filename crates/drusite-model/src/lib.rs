@@ -33,6 +33,16 @@ pub const SCHEMA_VERSION: u32 = 1;
 /// How deep blocks can nest (list items, toggle children). Deeper indents are clamped.
 pub const MAX_INDENT: u8 = 8;
 
+/// A hash of `parts` in order, each with its length, so no two lists run together.
+pub fn derive(parts: &[&[u8]]) -> [u8; 32] {
+    let mut h = blake3::Hasher::new_derive_key("drusite 2026-12-23 the same thing on every device");
+    for p in parts {
+        h.update(&(p.len() as u64).to_le_bytes());
+        h.update(p);
+    }
+    *h.finalize().as_bytes()
+}
+
 macro_rules! id_type {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*
@@ -51,6 +61,20 @@ macro_rules! id_type {
 
             pub const fn from_uuid(uuid: Uuid) -> Self {
                 Self(uuid)
+            }
+
+            /// The ID every device works out alike from `parts`: what two devices make for the
+            /// same thing without having heard of each other is then one thing. It sorts as
+            /// one made at `ms` (Unix milliseconds) does.
+            pub fn derived(ms: u64, parts: &[&[u8]]) -> Self {
+                let hash = derive(parts);
+                let mut bytes = [0; 16];
+                bytes[..6].copy_from_slice(&ms.to_be_bytes()[2..]);
+                bytes[6..].copy_from_slice(&hash[..10]);
+                // Version 7, variant 1, as any other.
+                bytes[6] = (bytes[6] & 0x0f) | 0x70;
+                bytes[8] = (bytes[8] & 0x3f) | 0x80;
+                Self(Uuid::from_bytes(bytes))
             }
 
             pub const fn as_uuid(&self) -> &Uuid {

@@ -141,7 +141,7 @@ impl Core {
         core.own_peer(&doc, peer);
         core.purge_trash(crate::trash::now_ms())
             .map_err(|e| Error::Corrupt(format!("emptying old trash: {}", e.message)))?;
-        core.mark_journal_template().map_err(|e| {
+        core.settle_workspace().map_err(|e| {
             Error::Corrupt(format!("marking the journal's template: {}", e.message))
         })?;
         Ok(core)
@@ -640,6 +640,10 @@ impl Core {
             Command::OpenJournalDay { date } => {
                 let (page, created) = self.journal_day(date)?;
                 Ok(Response::JournalDay { page, created })
+            }
+            Command::JoinJournalEntries { into, from } => {
+                self.join_entries(into, from)?;
+                Ok(Response::Done)
             }
             Command::PeekJournalDay { date } => {
                 let (page, draft) = match self.journal_entry(date)? {

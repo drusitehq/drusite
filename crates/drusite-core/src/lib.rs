@@ -10,6 +10,8 @@ pub mod agent_activity;
 pub mod agents;
 #[cfg(feature = "ai")]
 pub mod ai;
+#[cfg(feature = "sqlite")]
+mod apart;
 pub mod api;
 #[cfg(feature = "sqlite")]
 pub mod asking;

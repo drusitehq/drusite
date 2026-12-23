@@ -39,6 +39,7 @@
 # Using Drusite
 
 - [Signing in and devices](using/sign-in.md)
+- [Working offline, and on several devices](using/offline.md)
 - [Workspaces, roles and sharing](using/workspaces.md)
 - [Settings: device, account and server](using/settings.md)
 - [Fonts](using/fonts.md)
