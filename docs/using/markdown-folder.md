@@ -116,7 +116,7 @@ wrote before, perhaps on another computer, `.drusite-record` tells what changed 
 meanwhile: a file you edited goes into its page, a page you edited goes into its file, and a page
 you deleted stays deleted.
 
-A folder without that record (a fresh clone from Git, or one last used before Drusite 0.13) can't
+A folder without that record (a fresh clone from Git, or one last used before Drusite 0.12.5) can't
 say which side is newer. Its files win: their text goes into the pages, and a page in the trash whose
 file is there comes back. What a page said before is in its
 [version history](pages.md#version-history).

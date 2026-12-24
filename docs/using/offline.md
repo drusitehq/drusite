@@ -69,7 +69,7 @@ If the entry starts from a [template](journal.md#templates), the template is the
 with what you wrote on both. If you had changed the template on one device and the other hadn't heard
 of it yet, the day has two entries, one from each version, rather than one with both mixed up.
 
-There can also be two because an app from before Drusite 0.13 made its own, or because you changed an
+There can also be two because an app from before Drusite 0.12.5 made its own, or because you changed an
 entry's **Date** to a day that has one. The entry then says **There's another entry for this day**:
 
 - **Compare** shows the two side by side, line by line, with what only one of them has highlighted.
