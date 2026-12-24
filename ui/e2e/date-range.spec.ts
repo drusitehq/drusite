@@ -8,7 +8,7 @@
 import { type Page, expect, test } from "@playwright/test";
 
 import { MONTHS } from "../src/journal/dates";
-import { openApp, createFromSidebar } from "./helpers";
+import { createFromSidebar, loadApp, openApp } from "./helpers";
 
 const RANGE = "December 9, 2026 10:30 AM → 11:05 AM";
 
@@ -152,7 +152,7 @@ test("on a touch phone, the date editor is a sheet with an end time, and keeps i
     isMobile: true,
   });
   const page = await context.newPage();
-  await page.goto("/");
+  await loadApp(page);
   await expect(page.locator(".editor")).toBeVisible();
   await page.getByRole("button", { name: "Pages" }).first().click();
   await createFromSidebar(page, "Task board");

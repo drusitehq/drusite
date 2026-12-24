@@ -8,12 +8,12 @@ import { type Page, expect, test } from "@playwright/test";
 
 import hi from "../src/lib/i18n/locales/hi.json" with { type: "json" };
 import ko from "../src/lib/i18n/locales/ko.json" with { type: "json" };
-import { openApp } from "./helpers";
+import { loadApp, openApp } from "./helpers";
 
 /** Opens the app on a fresh core, in whatever language it starts in (`openApp` reads English). */
 async function open(page: Page) {
   await page.addInitScript(() => ((window as { drusiteFirstStart?: string }).drusiteFirstStart = "blank"));
-  await page.goto("/");
+  await loadApp(page);
   await expect(page.locator(".editor")).toBeVisible();
 }
 

@@ -14,7 +14,8 @@ declare const process: { env: Record<string, string | undefined> };
 
 // An address, not `localhost`: that name can resolve to IPv6 or IPv4, and the server listens on
 // one. A WebKit run in CI once waited out a whole test on the page's first request, with no
-// answer at all, while hundreds of others were answered in milliseconds.
+// answer at all, while hundreds of others were answered in milliseconds. It has happened with the
+// address too, so `loadApp` (e2e/helpers.ts) asks again when that request goes unanswered.
 const PORT = 5199;
 const ci = !!process.env.CI;
 

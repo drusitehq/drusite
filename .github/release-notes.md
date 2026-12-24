@@ -1,3 +1,41 @@
+## 0.12.5
+
+**Your devices can bring everything back if the server is lost, and what you change on two devices
+while they're apart comes out right, with a side-by-side review where they differ.**
+
+- **A lost server is filled again from your devices.** Sign in to a new, empty or restored server,
+  and the workspaces on the device go up: pages, private pages, databases, canvases, the journal and
+  the files it has. **Fixed: a device could delete its notes** when the server it connected to didn't
+  know them, or when you signed in with an account that isn't in the workspace. **Fixed: an encrypted
+  workspace went up readable to a new server;** now it goes up encrypted, or waits for its keys.
+  Members, roles and sharing were only on the server, so they don't come back:
+  [If your server is lost](https://docs.drusite.dev/using/sign-in.html#if-your-server-is-lost).
+- **Signing out of a browser says so first if it has notes the server doesn't,** or can't reach the
+  server to check, as signing out deletes the browser's copy.
+- **A day of the journal is one entry, whichever devices you write on offline.** There were two, and
+  Today showed only one of them. A day that already has two says so: **Compare** shows them side by
+  side, and **Bring them together** makes one of them.
+- **Two answers to one line are both kept, each on a line of its own,** and the page says so.
+  **Review** shows them side by side, with who wrote each, on which device and when: keep one, or
+  both. It works in end-to-end encrypted workspaces too. What was typed at the same place used to run
+  together ("Energy: 43").
+- **A page deleted on one device while another was writing in it comes back,** with what was written,
+  and the app says so. It went to the trash without a word. A page deleted forever stays deleted.
+- **The Markdown folder can be turned off and on without old text going over newer edits,** refuses
+  another workspace's folder unless you say **Use it anyway**, and brings databases back with their
+  properties and views. A file with Git's conflict markers is left alone until the merge is finished.
+- **Fixed: the cursor jumped to the end of the page** each time a change from another device arrived.
+- **Fixed: a page made private while a device was away** stayed stored on that device.
+- **Fixed: a page that opened slowly took the focus from Search,** so what you typed went into it.
+- **Fixed: in a browser,** version history showed your own devices as someone else's, and new rows had
+  no **Created by**. Rows made before this stay without one.
+- **Fixed: a new page from a template** lost its formulas and its blocks' colours.
+
+**Upgrading:** update the server first: it applies two database migrations when it starts
+(`ghcr.io/drusitehq/drusite-server:0.12.5`, or `0.12`, `0` or `latest`), then every device. Nothing
+in the config has to change. Until all your devices are updated, one that isn't can still make an
+entry of its own for a day, and doesn't show the note about a line with two answers.
+
 ## 0.12.4
 
 **Fixed: links to blocks, and links to pages that were deleted.**

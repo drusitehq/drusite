@@ -85,7 +85,7 @@ async function json<T>(method: string, path: string, body?: unknown): Promise<T>
 
 /** Who this browser is signed in as. */
 export interface Session {
-  /** The account's ID on this server (a server older than 0.13 doesn't say). */
+  /** The account's ID on this server (a server older than 0.12.5 doesn't say). */
   user?: string;
   email: string | null;
   /** The server's public address, as it names itself. */

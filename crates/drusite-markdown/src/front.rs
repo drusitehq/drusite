@@ -134,7 +134,7 @@ pub struct SchemaFile {
 pub struct SchemaProperty {
     pub name: String,
     pub kind: String,
-    /// Its ID in the database the file was written from (files from before 0.13 have none).
+    /// Its ID in the database the file was written from (files from before 0.12.5 have none).
     pub id: Option<String>,
     /// A number's format.
     pub format: Option<String>,

@@ -3,7 +3,7 @@
 // What the page shows and what the in-memory core holds, read the same way so a test can compare
 // them. The dev build puts the core on `window.drusiteMemoryCore` (see `src/main.ts`).
 
-import { type Locator, type Page, expect } from "@playwright/test";
+import { type Locator, type Page, errors, expect } from "@playwright/test";
 
 import type { MemoryCore } from "../src/core/memory";
 import type { TestCore } from "../src/core/web/testing";
@@ -49,12 +49,29 @@ export function wasm(): boolean {
   return process.env.DRUSITE_CORE === "wasm";
 }
 
+/**
+ * Loads the app's page. Now and then in CI, WebKit's first request gets no answer at all, though
+ * the server answers others in milliseconds; that request, and only that, is made again. A page
+ * that was answered and then doesn't load still fails.
+ */
+export async function loadApp(page: Page): Promise<void> {
+  try {
+    // "commit" is the answer arriving, before anything of the page has run.
+    await page.goto("/", { waitUntil: "commit", timeout: 5_000 });
+  } catch (e) {
+    if (!(e instanceof errors.TimeoutError)) throw e;
+    console.warn("The page's first request got no answer in 5 s; asking again.");
+    await page.goto("/", { waitUntil: "commit" });
+  }
+  await page.waitForLoadState("load");
+}
+
 /** Opens the app on a fresh in-memory core, with the cursor in the body of its one page. */
 export async function openApp(page: Page): Promise<void> {
   // The core starts on a new store on each load, as a new install's does. A new install opens
   // on the Welcome page (e2e/welcome.spec.ts); these tests start from an empty page instead.
   await page.addInitScript(() => ((window as { drusiteFirstStart?: string }).drusiteFirstStart = "blank"));
-  await page.goto("/");
+  await loadApp(page);
   await expect(page.locator(".editor")).toBeVisible();
   // A new page focuses its (empty) title; Enter there goes to the body.
   await expect(page.getByLabel("Page title")).toBeFocused();

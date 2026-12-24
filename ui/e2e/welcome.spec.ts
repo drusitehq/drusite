@@ -5,14 +5,14 @@
 
 import { type Page, expect, test } from "@playwright/test";
 
-import { expectTree, fromAccountMenu, leaf, trashFromTree } from "./helpers";
+import { expectTree, fromAccountMenu, leaf, loadApp, trashFromTree } from "./helpers";
 
 const WELCOME = "Welcome to Drusite";
 const DOCS = "https://docs.drusite.dev/using/";
 const kind = (k: object) => `.editor > [data-kind='${JSON.stringify(k)}']`;
 
 async function openNew(page: Page): Promise<void> {
-  await page.goto("/");
+  await loadApp(page);
   await expect(page.locator(".editor")).toBeVisible();
 }
 

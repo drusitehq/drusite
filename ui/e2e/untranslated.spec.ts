@@ -7,6 +7,7 @@
 import { type Page, expect, test } from "@playwright/test";
 
 import ko from "../src/lib/i18n/locales/ko.json" with { type: "json" };
+import { loadApp } from "./helpers";
 
 const catalog = ko as Record<string, string | Record<string, string>>;
 
@@ -62,7 +63,7 @@ for (const size of [
     const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, hasTouch: size.name === "phone" });
     const page = await context.newPage();
     await page.addInitScript(() => localStorage.setItem("drusite.language", "ko"));
-    await page.goto("/");
+    await loadApp(page);
     await expect(page.locator(".editor")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "ko");
 
