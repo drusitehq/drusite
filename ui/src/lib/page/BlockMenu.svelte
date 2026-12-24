@@ -14,7 +14,7 @@
   import { openLayer } from "../back";
   import { t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
-  import { dismissable, isPhone, placeBelow, placeBeside, portal, visibleBottom, visibleLeft, visibleTop } from "../ui/floating";
+  import { dismissable, isPhone, placeBelow, placeBeside, portal, stayBy, visibleBottom, visibleLeft, visibleTop, wholeSize } from "../ui/floating";
 
   let {
     anchor,
@@ -72,29 +72,43 @@
   // svelte-ignore state_referenced_locally
   const from = anchor;
 
+  function position() {
+    if (phone || !menu) return;
+    const a = from.getBoundingClientRect();
+    const size = wholeSize(menu);
+    // Left of the handle, its top at the block's, as Notion's; below it where there's no room.
+    const room = visibleBottom() - visibleTop() - 16;
+    const height = Math.min(size.height, room);
+    if (side === "left" && a.left - 8 - size.width >= visibleLeft() + 8) {
+      place = { top: Math.max(visibleTop() + 8, Math.min(a.top - 8, visibleBottom() - 8 - height)), left: a.left - 8 - size.width, maxHeight: room };
+    } else {
+      place = placeBelow(a, size, false, { from, fit: true });
+    }
+  }
+
   onMount(() => {
     let alive = true;
     void tick().then(() => {
       if (!alive || !menu) return;
-      if (!phone) {
-        const a = from.getBoundingClientRect();
-        const size = { width: menu.offsetWidth, height: menu.offsetHeight };
-        // Left of the handle, its top at the block's, as Notion's; below it where there's no room.
-        const room = visibleBottom() - visibleTop() - 16;
-        const height = Math.min(size.height, room);
-        if (side === "left" && a.left - 8 - size.width >= visibleLeft() + 8) {
-          place = { top: Math.max(visibleTop() + 8, Math.min(a.top - 8, visibleBottom() - 8 - height)), left: a.left - 8 - size.width, maxHeight: room };
-        } else {
-          place = placeBelow(a, size, false, { from, fit: true });
-        }
-      }
+      position();
       if (focus) search?.focus({ preventScroll: true });
       else menu.focus({ preventScroll: true });
     });
     const undo = dismissable(() => [menu, sub, from], close);
     const dismiss = openLayer(() => onclose());
+    const leave = phone
+      ? undefined
+      : stayBy(
+          from,
+          () => {
+            position();
+            void tick().then(positionSub);
+          },
+          onclose,
+        );
     return () => {
       alive = false;
+      leave?.();
       dismiss();
       undo();
     };
@@ -110,8 +124,13 @@
     open = i;
     subActive = light ? 0 : -1;
     await tick();
-    if (!sub || phone) return;
-    const row = menu.querySelectorAll<HTMLElement>(".menu-item")[i];
+    positionSub();
+  }
+
+  /** The submenu by its row. */
+  function positionSub() {
+    if (!sub || phone || open === null) return;
+    const row = menu.querySelectorAll<HTMLElement>(".menu-item")[open];
     if (!row) return;
     const r = row.getBoundingClientRect();
     const beside = placeBeside(new DOMRect(menu.getBoundingClientRect().left, r.top - 5, menu.offsetWidth, r.height), { width: sub.offsetWidth, height: sub.offsetHeight });

@@ -11,7 +11,7 @@
   import { t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import MonthGrid from "../ui/MonthGrid.svelte";
-  import { dismissable, placeBelow, portal, visibleTop, type Place } from "../ui/floating";
+  import { dismissable, placeBelow, portal, stayBy, visibleTop, type Place } from "../ui/floating";
   import { type DayValue, RELATIVE_DAYS, dayLabel, relativeLabel, resolveDay } from "./filters";
   import { todayIso } from "./util";
 
@@ -67,21 +67,26 @@
     return other < day ? { start: other, end: day } : { start: day, end: other };
   });
 
+  /** By its field, wherever that is now. */
+  function position() {
+    if (phone || !box) return;
+    // As a framed field's list opens (Select.svelte, DESIGN.md §7.11): 4 px under the field's
+    // focus ring, and out past the field on each side by as much as the days' words are in
+    // from the card's edge past the field's own (4 px), so they start on the field's words.
+    const at = button.getBoundingClientRect();
+    const pad = (el: Element | null) => (el ? parseFloat(getComputedStyle(el).paddingLeft) || 0 : 0);
+    const out = pad(box.querySelector(".day-relative")) + pad(box.querySelector(".day-relative .menu-item")) - pad(button);
+    const anchor = new DOMRect(at.left - out, at.top - RING, at.width + 2 * out, at.height + 2 * RING);
+    place = placeBelow(anchor, { width: box.offsetWidth, height: box.offsetHeight }, false, { from: button });
+  }
+
   async function show() {
     open = true;
     month = (day || from || today).slice(0, 7);
     await tick();
     if (!box) return;
-    if (!phone) {
-      // As a framed field's list opens (Select.svelte, DESIGN.md §7.11): 4 px under the field's
-      // focus ring, and out past the field on each side by as much as the days' words are in
-      // from the card's edge past the field's own (4 px), so they start on the field's words.
-      const at = button.getBoundingClientRect();
-      const pad = (el: Element | null) => (el ? parseFloat(getComputedStyle(el).paddingLeft) || 0 : 0);
-      const out = pad(box.querySelector(".day-relative")) + pad(box.querySelector(".day-relative .menu-item")) - pad(button);
-      const anchor = new DOMRect(at.left - out, at.top - RING, at.width + 2 * out, at.height + 2 * RING);
-      place = placeBelow(anchor, { width: box.offsetWidth, height: box.offsetHeight }, false, { from: button });
-    } else {
+    if (!phone) position();
+    else {
       // The sheet comes up from the bottom: the field it picks for stays in sight above it. Its
       // own sheet scrolls it there when it can; a short sheet pinned to the bottom (a pill's
       // rule card) can't, so it's lifted over the day's sheet, as far as it must and no further
@@ -114,7 +119,12 @@
 
   $effect(() => {
     if (!open) return;
-    return dismissable(() => [button, box], (how) => hide(how === "escape"));
+    const undo = dismissable(() => [button, box], (how) => hide(how === "escape"));
+    const leave = phone ? null : stayBy(button, position, () => hide(false));
+    return () => {
+      leave?.();
+      undo();
+    };
   });
 
   // Gone while open (its rule removed, the view changed): its sheet doesn't stay lifted.

@@ -35,4 +35,15 @@ describe("placeBelow with fit", () => {
     const cut = placeBelow(cell(400, 380), { width: 280, height: 460 }, false, { fit: true, roomiest: true });
     expect(cut.maxHeight).toBeLessThan(460);
   });
+
+  it("stays on its side as what opened it moves, while a useful part has room there", () => {
+    const size = { width: 280, height: 380 };
+    // Opened over a field with no room under it; the page scrolls it up, where neither side has all.
+    const over = placeBelow(cell(400, 480), size, false, { fit: true });
+    expect(over.above).toBe(true);
+    const still = placeBelow(cell(400, 380), size, false, { fit: true, above: over.above });
+    expect(still).toMatchObject({ above: true, top: 8, maxHeight: 368 });
+    // Scrolled further, there's too little: it goes under, whole.
+    expect(placeBelow(cell(400, 120), size, false, { fit: true, above: true })).toEqual({ top: 158, left: 400, minWidth: undefined, above: false });
+  });
 });

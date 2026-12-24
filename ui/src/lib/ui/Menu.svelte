@@ -27,7 +27,7 @@
 
   import { openLayer } from "../back";
   import Icon from "./Icon.svelte";
-  import { dismissable, isPhone, placeBelow, portal, type Place } from "./floating";
+  import { dismissable, isPhone, placeBelow, portal, stayBy, wholeSize, type Place } from "./floating";
 
   let {
     anchor,
@@ -57,19 +57,25 @@
   // svelte-ignore state_referenced_locally
   const from = anchor;
 
+  function position() {
+    if (phone || !menu) return;
+    place = placeBelow(from.getBoundingClientRect(), wholeSize(menu), wide, { from, fit: true, above: place.above });
+  }
+
   onMount(() => {
     let open = true;
     void tick().then(() => {
       if (!open || !menu) return;
-      // Its laid-out size: while it scales in, its box on screen is a little smaller.
-      if (!phone) place = placeBelow(from.getBoundingClientRect(), { width: menu.offsetWidth, height: menu.offsetHeight }, wide, { from, fit: true });
+      position();
       menu.focus({ preventScroll: true });
     });
     const undo = dismissable(() => [menu, from], close);
     // The device's Back closes it.
     const dismiss = openLayer(() => onclose());
+    const leave = phone ? undefined : stayBy(from, position, onclose);
     return () => {
       open = false;
+      leave?.();
       dismiss();
       undo();
     };

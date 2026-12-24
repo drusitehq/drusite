@@ -10,6 +10,8 @@ export interface Place {
   left: number;
   /** The popover's minimum width: its anchor's, for a select. */
   minWidth?: number;
+  /** It's over what opened it, not under it. */
+  above?: boolean;
 }
 
 const GAP = 4;
@@ -92,6 +94,9 @@ export interface PlaceOptions {
    *  with more room, whichever that is, so as little of it as can be scrolls (its buttons stay
    *  pinned to its foot: Popover.svelte). */
   roomiest?: boolean;
+  /** Which side it's on already (`Place.above`), when it's placed again as the page scrolls: it
+   *  stays there while a useful part of it has room, rather than jump across what opened it. */
+  above?: boolean;
 }
 
 /** How near another popover's foot (or head) an anchor is for what opens from it to go past it. */
@@ -126,7 +131,7 @@ export function placeBelow(
   anchor: DOMRect,
   size: { width: number; height: number },
   matchWidth = false,
-  { from, fit, roomiest }: PlaceOptions = {},
+  { from, fit, roomiest, above: was }: PlaceOptions = {},
 ): Place & { maxHeight?: number } {
   const vt = visibleTop() + EDGE;
   const vb = visibleBottom() - EDGE;
@@ -158,14 +163,19 @@ export function placeBelow(
   const h = size.height;
   const roomBelow = vb - below;
   const roomAbove = above - vt;
-  if (h <= roomBelow) return { top: below, left, minWidth };
-  if (h <= roomAbove) return { top: above - h, left, minWidth };
+  const under = { top: below, left, minWidth, above: false };
+  if (fit && was !== undefined && (was ? roomAbove : roomBelow) >= Math.min(FIT, h)) {
+    if (!was) return h <= roomBelow ? under : { ...under, maxHeight: roomBelow };
+    return h <= roomAbove ? { top: above - h, left, minWidth, above: true } : { top: vt, left, minWidth, above: true, maxHeight: roomAbove };
+  }
+  if (h <= roomBelow) return under;
+  if (h <= roomAbove) return { top: above - h, left, minWidth, above: true };
   if (fit) {
     // Neither side holds it all: shorter, below when there's room enough for a useful list.
     // A form (`roomiest`) takes the side with more room, so as little of it as can be is cut.
     const stayBelow = roomiest ? roomBelow >= roomAbove : roomBelow >= Math.min(FIT, h) || roomBelow >= roomAbove;
-    if (stayBelow) return { top: below, left, minWidth, maxHeight: Math.max(0, roomBelow) };
-    return { top: vt, left, minWidth, maxHeight: Math.max(0, roomAbove) };
+    if (stayBelow) return { ...under, maxHeight: Math.max(0, roomBelow) };
+    return { top: vt, left, minWidth, above: true, maxHeight: Math.max(0, roomAbove) };
   }
   // It keeps its height: on screen, over the anchor if it must be. (A popover of content never
   // gets here: it has `fit`, and never covers what opened it.)
@@ -211,6 +221,16 @@ export function cutMidRow(box: HTMLElement, scroller: HTMLElement, maxHeight: nu
 }
 
 /**
+ * `at`, a list's place given less room than it needs, cut to end halfway down a row (`cutMidRow`).
+ * One over what opened it gives up the difference at its top, so it still ends right above it.
+ */
+export function cutPlace<P extends Place & { maxHeight?: number }>(at: P, box: HTMLElement, scroller: HTMLElement): P {
+  if (at.maxHeight === undefined) return at;
+  const maxHeight = cutMidRow(box, scroller, at.maxHeight);
+  return { ...at, maxHeight, top: at.above ? at.top + at.maxHeight - maxHeight : at.top };
+}
+
+/**
  * `el`'s box, cut to what its scrolling ancestors show of it: a cell of a table scrolled sideways
  * is partly hidden, and what opens from it lines up with the part that shows. A box scrolled out
  * of sight entirely is the edge it went past, with no width (or height).
@@ -246,6 +266,63 @@ export function placeOver(anchor: DOMRect, size: { width: number; height: number
   const vb = visibleBottom() - EDGE;
   const top = Math.max(vt, Math.min(anchor.top, vb - size.height));
   return { top, left: clampX(anchor.left, size.width) };
+}
+
+/**
+ * How big `box` is when nothing but its own styles hold it: not cut to the `maxHeight` it was given
+ * when it was last placed. Its laid-out size, as on screen it's smaller while it scales in.
+ * `scroller` is the part of it that scrolls (itself, or the list under a search field), which stays
+ * where it was scrolled to.
+ */
+export function wholeSize(box: HTMLElement, scroller: HTMLElement = box): { width: number; height: number } {
+  const held = box.style.maxHeight;
+  if (!held) return { width: box.offsetWidth, height: box.offsetHeight };
+  const at = scroller.scrollTop;
+  box.style.maxHeight = "";
+  const size = { width: box.offsetWidth, height: box.offsetHeight };
+  box.style.maxHeight = held;
+  scroller.scrollTop = at;
+  return size;
+}
+
+/**
+ * Keeps something open by `from`, what it opened from, for as long as it's open: `place` runs again
+ * whenever `from` has moved on the screen, whatever moved it (the page or a table scrolled, the
+ * window resized, the form it's in moved or grew). When `from` is scrolled out of sight, `gone`
+ * runs: a list by itself, with nothing beside it to say what it's for, closes. Returns the undo.
+ */
+export function stayBy(from: Element, place: () => void, gone: () => void): () => void {
+  let last = from.getBoundingClientRect();
+  let frame = 0;
+  let after = 0;
+  const look = () => {
+    const r = from.getBoundingClientRect();
+    // Drawn anew, or shown only under the pointer (a row's "…"): nowhere to follow it to.
+    if (!from.isConnected || (r.width === 0 && r.height === 0)) return;
+    if (r.top === last.top && r.left === last.left && r.width === last.width && r.height === last.height) return;
+    last = r;
+    const seen = visibleRect(from);
+    // Partly in sight is in sight: a scroll box's edge, the top bar and the keyboard cover it.
+    if (seen.height <= 0 || seen.width <= 0 || seen.bottom <= visibleTop() || seen.top >= visibleBottom()) gone();
+    else place();
+  };
+  const watch = () => {
+    look();
+    frame = requestAnimationFrame(watch);
+  };
+  frame = requestAnimationFrame(watch);
+  // In the frame of the scroll itself, after a form it's in has followed (Popover.svelte asks for
+  // its frame first, having opened first): so the two move together.
+  const scrolled = () => {
+    cancelAnimationFrame(after);
+    after = requestAnimationFrame(look);
+  };
+  window.addEventListener("scroll", scrolled, true);
+  return () => {
+    cancelAnimationFrame(frame);
+    cancelAnimationFrame(after);
+    window.removeEventListener("scroll", scrolled, true);
+  };
 }
 
 /** How something dismissable was closed: Escape, or a pointer going down outside it. */

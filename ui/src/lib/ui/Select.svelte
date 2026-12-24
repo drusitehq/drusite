@@ -12,7 +12,7 @@
   import { t } from "../i18n/i18n";
   import type { IconName } from "../icons/icons";
   import Icon from "./Icon.svelte";
-  import { cutMidRow, dismissable, isPhone, placeBelow, portal, type Place } from "./floating";
+  import { cutPlace, dismissable, isPhone, placeBelow, portal, stayBy, wholeSize, type Place } from "./floating";
 
   let {
     value,
@@ -83,6 +83,35 @@
     });
   });
 
+  /** By its button, wherever that is now. */
+  function position() {
+    if (phone || !list) return;
+    const at = button.getBoundingClientRect();
+    const scroller = (search && list.querySelector<HTMLElement>(".select-options")) || list;
+    const size = wholeSize(list, scroller);
+    // A list's options start where the button's value does, so the words don't move as it
+    // opens: the list reaches past the button on each side by its own padding and an option's,
+    // less the button's (4 px), and keeps the menus' row insets. A framed field's searchable
+    // list (a rule's property) too, its search field's glyph on the field's: it opens
+    // rightwards from the field, as a rule's other lists do (DESIGN.md §7.11). Any other
+    // searchable list is wider than its button and sits at the button's right, as a row's
+    // control does: reaching past it by as much as a plain list does, so its tick ends under
+    // the chevron as theirs does (controls.css), not 8 px short of it.
+    const pad = (el: Element | null) => (el ? parseFloat(getComputedStyle(el).paddingLeft) || 0 : 0);
+    const row = list.querySelector(".menu-item");
+    const out = row ? pad(search ? list.querySelector(".select-options") : list) + pad(row) - pad(button) : 0;
+    let anchor = at;
+    if (search && framed) anchor = new DOMRect(at.left - out, at.top, size.width, at.height);
+    else if (search) anchor = new DOMRect(at.right + out - size.width, at.top, size.width, at.height);
+    else anchor = new DOMRect(at.left - out, at.top, at.width + 2 * out, at.height);
+    // A framed field open has its focus ring (3 px) round it: the list opens its 4 px from the
+    // ring, not from the field, so the two don't touch.
+    if (framed) anchor = new DOMRect(anchor.left, anchor.top - RING, anchor.width, anchor.height + 2 * RING);
+    const placed = placeBelow(anchor, size, !search, { from: button, fit: true, above: place.above });
+    // Cut short, it ends halfway down a row, so it reads as more to scroll to.
+    place = cutPlace(placed, list, scroller);
+  }
+
   async function show() {
     if (disabled) return;
     phone = isPhone();
@@ -92,34 +121,7 @@
     active = Math.max(0, options.findIndex((o) => o.value === value));
     await tick();
     if (!list) return;
-    if (!phone) {
-      const at = button.getBoundingClientRect();
-      // Its layout size: the box is still scaling in, so its drawn one is a little smaller.
-      const size = { width: list.offsetWidth, height: list.offsetHeight };
-      // A list's options start where the button's value does, so the words don't move as it
-      // opens: the list reaches past the button on each side by its own padding and an option's,
-      // less the button's (4 px), and keeps the menus' row insets. A framed field's searchable
-      // list (a rule's property) too, its search field's glyph on the field's: it opens
-      // rightwards from the field, as a rule's other lists do (DESIGN.md §7.11). Any other
-      // searchable list is wider than its button and sits at the button's right, as a row's
-      // control does: reaching past it by as much as a plain list does, so its tick ends under
-      // the chevron as theirs does (controls.css), not 8 px short of it.
-      const pad = (el: Element | null) => (el ? parseFloat(getComputedStyle(el).paddingLeft) || 0 : 0);
-      const row = list.querySelector(".menu-item");
-      const out = row ? pad(search ? list.querySelector(".select-options") : list) + pad(row) - pad(button) : 0;
-      let anchor = at;
-      if (search && framed) anchor = new DOMRect(at.left - out, at.top, size.width, at.height);
-      else if (search) anchor = new DOMRect(at.right + out - size.width, at.top, size.width, at.height);
-      else anchor = new DOMRect(at.left - out, at.top, at.width + 2 * out, at.height);
-      // A framed field open has its focus ring (3 px) round it: the list opens its 4 px from the
-      // ring, not from the field, so the two don't touch.
-      if (framed) anchor = new DOMRect(anchor.left, anchor.top - RING, anchor.width, anchor.height + 2 * RING);
-      const placed = placeBelow(anchor, size, !search, { from: button, fit: true });
-      // Cut short, it ends halfway down a row, so it reads as more to scroll to.
-      const scroller = search ? list.querySelector<HTMLElement>(".select-options") : list;
-      if (placed.maxHeight !== undefined && scroller) placed.maxHeight = cutMidRow(list, scroller, placed.maxHeight);
-      place = placed;
-    }
+    position();
     (field ?? list).focus();
     list.querySelector(".active")?.scrollIntoView({ block: search ? "center" : "nearest" });
   }
@@ -135,7 +137,9 @@
     const undo = dismissable(() => [button, list], (how) => hide(how === "escape"));
     // A phone's Back closes its sheet.
     const dismiss = phone ? openLayer(() => hide(false)) : null;
+    const leave = phone ? null : stayBy(button, position, () => hide(false));
     return () => {
+      leave?.();
       dismiss?.();
       undo();
     };
