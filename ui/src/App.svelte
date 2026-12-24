@@ -20,7 +20,6 @@
   import { openLayer, pushPage, replacePage, startHistory } from "./lib/back";
   import JournalViews from "./lib/JournalViews.svelte";
   import Home from "./lib/home/Home.svelte";
-  import Tags from "./lib/tags/Tags.svelte";
   import { edited, visited, type NewKind } from "./lib/home/home";
   import NewPage from "./lib/NewPage.svelte";
   import { canvasBlocked, checkAutomatically, EVERY_MS, found as foundUpdate, openRelease, prefs as updatePrefs, setServerVersion, skip as skipUpdate, skipped as updateSkipped } from "./lib/updates-check";
@@ -1434,7 +1433,9 @@
           onopened={opened}
         />
       {:else if tagged}
-        <Tags {client} {pages} chosen={tagged} {mayEdit} onchoose={(tags) => openTags(tags)} onselect={openPage} onopened={opened} onerror={show} />
+        {#await import("./lib/tags/Tags.svelte") then { default: Tags }}
+          <Tags {client} {pages} chosen={tagged} {mayEdit} onchoose={(tags) => openTags(tags)} onselect={openPage} onopened={opened} onerror={show} />
+        {/await}
       {:else if agenda}
         {#await import("./lib/calendar/Agenda.svelte") then { default: Agenda }}
           <Agenda {client} onopen={openEvent} onsettings={() => (settingsAt = "calendars")} />

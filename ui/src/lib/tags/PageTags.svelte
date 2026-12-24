@@ -13,7 +13,7 @@
   import { t } from "../i18n/i18n";
   import FitRow from "../ui/FitRow.svelte";
   import Icon from "../ui/Icon.svelte";
-  import TagList from "./TagList.svelte";
+  // With the page, not when it opens: what's typed right after "Tag" is pressed goes in its field.
   import TagPicker from "./TagPicker.svelte";
 
   let {
@@ -93,12 +93,14 @@
   <TagPicker anchor={picking} chosen={page.tags} {pages} onset={set} onclose={() => (picking = null)} />
 {/if}
 {#if listing}
-  <TagList
-    anchor={listing}
-    label={t("Tags")}
-    tags={page.tags}
-    onpick={(tag) => ((listing = null), onopentag(tag))}
-    onremove={readOnly ? undefined : (tag) => set(tag, false)}
-    onclose={() => (listing = null)}
-  />
+  {#await import("./TagList.svelte") then { default: TagList }}
+    <TagList
+      anchor={listing}
+      label={t("Tags")}
+      tags={page.tags}
+      onpick={(tag) => ((listing = null), onopentag(tag))}
+      onremove={readOnly ? undefined : (tag) => set(tag, false)}
+      onclose={() => (listing = null)}
+    />
+  {/await}
 {/if}
