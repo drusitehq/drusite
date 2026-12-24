@@ -6,7 +6,7 @@
 
 import { type Page, expect, test } from "@playwright/test";
 
-import { openApp, createFromSidebar } from "./helpers";
+import { createFromSidebar, loadApp, openApp } from "./helpers";
 
 async function newBoard(page: Page) {
   await openApp(page);
@@ -243,7 +243,7 @@ test("a long title fades out before the row's Open button, and nothing moves", a
 test("on a touch phone, a row's title opens it, with no Open button over it", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
-  await page.goto("/");
+  await loadApp(page);
   await expect(page.locator(".editor")).toBeVisible();
   expect(await page.evaluate(() => matchMedia("(hover: none)").matches)).toBe(true);
   await page.getByRole("button", { name: "Pages" }).first().click();
