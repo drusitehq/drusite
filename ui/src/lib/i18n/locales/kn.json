@@ -2350,5 +2350,26 @@
  "{n} lines left": {
   "one": "{n} ಸಾಲು ಉಳಿದಿದೆ",
   "other": "{n} ಸಾಲುಗಳು ಉಳಿದಿವೆ"
+ },
+ "Add tag": "ಟ್ಯಾಗ್ ಸೇರಿಸಿ",
+ "All tags": "ಎಲ್ಲಾ ಟ್ಯಾಗ್‌ಗಳು",
+ "Edit tag": "ಟ್ಯಾಗ್ ಸಂಪಾದಿಸಿ",
+ "Every tagged page": "ಟ್ಯಾಗ್ ಇರುವ ಎಲ್ಲಾ ಪುಟಗಳು",
+ "Find a tag": "ಟ್ಯಾಗ್ ಹುಡುಕಿ",
+ "Find or make a tag…": "ಟ್ಯಾಗ್ ಹುಡುಕಿ ಅಥವಾ ರಚಿಸಿ…",
+ "Merge": "ವಿಲೀನಗೊಳಿಸಿ",
+ "Narrow by": "ಇದರಿಂದ ಸೀಮಿತಗೊಳಿಸಿ",
+ "No tag matches.": "ಹೊಂದುವ ಟ್ಯಾಗ್ ಇಲ್ಲ.",
+ "No tags yet. Add one under a page's title.": "ಇನ್ನೂ ಟ್ಯಾಗ್‌ಗಳಿಲ್ಲ. ಪುಟದ ಶೀರ್ಷಿಕೆಯ ಕೆಳಗೆ ಒಂದನ್ನು ಸೇರಿಸಿ.",
+ "Pages tagged “{tag}”": "“{tag}” ಟ್ಯಾಗ್ ಇರುವ ಪುಟಗಳು",
+ "Remove from every page": "ಎಲ್ಲಾ ಪುಟಗಳಿಂದ ತೆಗೆದುಹಾಕಿ",
+ "Show more": "ಇನ್ನಷ್ಟು ತೋರಿಸಿ",
+ "Tag": "ಟ್ಯಾಗ್",
+ "Tags": "ಟ್ಯಾಗ್‌ಗಳು",
+ "There's a tag “{tag}” already. The two will become one.": "“{tag}” ಟ್ಯಾಗ್ ಈಗಾಗಲೇ ಇದೆ. ಎರಡೂ ಒಂದಾಗುತ್ತವೆ.",
+ "Type a name to make a new tag.": "ಹೊಸ ಟ್ಯಾಗ್ ರಚಿಸಲು ಹೆಸರನ್ನು ಟೈಪ್ ಮಾಡಿ.",
+ "{n} pages lose this tag. The pages stay.": {
+  "one": "{n} ಪುಟದಿಂದ ಈ ಟ್ಯಾಗ್ ಹೋಗುತ್ತದೆ. ಪುಟ ಉಳಿಯುತ್ತದೆ.",
+  "other": "{n} ಪುಟಗಳಿಂದ ಈ ಟ್ಯಾಗ್ ಹೋಗುತ್ತದೆ. ಪುಟಗಳು ಉಳಿಯುತ್ತವೆ."
  }
 }

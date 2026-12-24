@@ -909,6 +909,9 @@ fn field_name(key: &str, names: &HashMap<String, String>) -> String {
     if let Some(name) = key.strip_prefix("prop:") {
         return name.to_owned();
     }
+    if key.starts_with("tag:") {
+        return "Tag".to_owned();
+    }
     if let Some(rest) = key.strip_prefix("v:") {
         let prop = rest.split('#').next().unwrap_or(rest);
         return named("prop", prop).unwrap_or_else(|| prop.to_owned());

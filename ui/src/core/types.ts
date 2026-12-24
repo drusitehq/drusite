@@ -897,6 +897,27 @@ force?: boolean } |
  *  this one. Answered with [`Response::Done`].
  */
 { type: "setPageExpand"; page: PageId; expand: boolean } | 
+/**
+ *  Puts a tag on a page, or takes it off. A tag is its name, whatever its case: one that no
+ *  page has yet is made by this, and one that no page has any more is gone. Answered with
+ *  [`Response::Done`].
+ */
+{ type: "setPageTag"; page: PageId; tag: string; on: boolean } | 
+/**
+ *  Renames a tag on every page that has it and this person can edit. To the name of another
+ *  tag, the two become that one. Answered with [`Response::Done`].
+ */
+{ type: "renameTag"; tag: string; name: string } | 
+/**
+ *  Gives a tag a colour, in place of the one that comes from its name. Answered with
+ *  [`Response::Done`].
+ */
+{ type: "setTagColor"; tag: string; color: Color } | 
+/**
+ *  Takes a tag off every page that has it and this person can edit; the pages stay. Answered
+ *  with [`Response::Done`].
+ */
+{ type: "removeTag"; tag: string } | 
 /**  Sets a page's property, or removes it (`value` none). */
 { type: "setProperty"; page: PageId; name: string; value: PropertyValue | null } | 
 /**
@@ -961,9 +982,10 @@ from?: BlockId | null } |
 { type: "setSetting"; setting: Setting } | 
 /**
  *  Full-text search of this device's pages: every word must match, the last as a prefix.
- *  Answered with [`Response::SearchResults`], best first, one hit per page.
+ *  With `tags`, only pages that have all of them; without words too, all those pages, the
+ *  newest first. Answered with [`Response::SearchResults`], best first, one hit per page.
  */
-{ type: "search"; query: string; limit: number } | 
+{ type: "search"; query: string; tags?: string[]; limit: number } | 
 /**
  *  Agents: the local MCP endpoint and the tokens made for agents on this computer. Answered
  *  with [`Response::Agents`].
@@ -1549,6 +1571,8 @@ export type JournalDraft = {
 	/**  The template's icon and cover, which the entry gets too. */
 	icon: PageIcon | null,
 	cover: PageCover | null,
+	/**  The template's tags, which the entry gets too. */
+	tags: Tag[],
 	/**
 	 *  The template's blocks, filled in for the day; one empty paragraph without a template.
 	 *  Their IDs are the draft's own: the entry made from it has the same blocks, in the same
@@ -1717,6 +1741,8 @@ export type PageInfo = {
 	 *  parent's, and the default is on. Set with [`Command::SetPageExpand`].
 	 */
 	expand: boolean | null,
+	/**  Its tags, in alphabetical order. Set with [`Command::SetPageTag`]. */
+	tags: Tag[],
 };
 
 /**  What a page is for. */
@@ -2189,6 +2215,13 @@ export type SyncPhase =
 "offline" | 
 /**  Stopped by something a retry won't fix (see the message). */
 "failed";
+
+/**  A tag as pages show it. */
+export type Tag = {
+	name: string,
+	/**  The colour chosen for it, else the one its name gives ([`auto_color`]). */
+	color: Color,
+};
 
 /**  What a new database starts with. */
 export type Template = 

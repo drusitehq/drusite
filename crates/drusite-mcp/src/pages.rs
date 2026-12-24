@@ -506,6 +506,9 @@ impl<N: Notes> Tools<'_, N> {
             ws.set_cover(id, Some(cover))?;
         }
         ws.set_description(id, &node.description)?;
+        for tag in &node.tags {
+            ws.set_tag(id, &tag.name, true)?;
+        }
         if node.kind == PageKind::Canvas {
             let edits: Vec<_> = source
                 .shapes()?

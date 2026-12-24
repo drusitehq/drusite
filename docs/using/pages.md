@@ -10,8 +10,10 @@ block menu, and use [a block's handle](#the-block-handle-and-its-menu) to move, 
 it into something else. Pages nest: a page can hold pages, as deep as you like (see
 [Pages inside pages](#pages-inside-pages)).
 
-A page's own properties, from **Add a property** under its title, are text, number, checkbox or
-date. A database's rows can have [every type](databases.md#properties).
+Under the title are the page's [tags](#tags) and its own properties, each added there. Properties
+are text, number, checkbox or date: click a value to change it (Enter, or a click away, saves it), a
+name to rename the property or change its type, and × to take it off. A database's rows can have
+[every type](databases.md#properties).
 
 An empty block says what it is, where its text will start, as in Notion: a heading says **Heading
 1**, a list item **List**, a to-do **To-do**, a toggle **Toggle** and a quote **Empty quote**. An
@@ -360,6 +362,34 @@ included; a page inside can then choose otherwise for itself and what's inside i
 again on the outer page makes it hold for all of them once more. It's on unless you turn it off,
 and it syncs with the page. Folding and unfolding a row by hand is unchanged.
 
+## Tags
+
+A tag is a word put on pages to find them together, wherever they are in the tree: *recipes*,
+*homelab*, *waiting*. Any page can have them, as many as you like: a database and its rows, a canvas
+and a journal entry too.
+
+- **Tag** under a page's title lists the tags there are. Type to find one, or a new name to make it;
+  **Enter** adds it, and the list stays open for the next. The × on a tag takes it off. A page with
+  many tags shows a line of them, then how many more (**+12**), which lists them all. On a canvas,
+  it's **Add tag** above the title.
+- **Tags** in the sidebar, there once any page has one, shows the tags most pages have, with how
+  many, and **+N** for the rest. Choose one for its pages, the newest first, and narrow them with
+  **Narrow by**: the other tags those pages have, as many as you like. A tag under a page's title
+  opens the same.
+- **In search**, type `#` and a few letters, or pick one of the tags shown before you type: see
+  [Search](search-and-ask.md#search).
+- **Rename, colour, merge**: with one tag chosen, its **…** has its name, ten colours, and **Remove
+  from every page**. Renaming a tag to another's name makes the two one. The pages stay whatever
+  happens to their tags. It changes the pages you can edit.
+
+A tag is its name, whatever its case: *Recipes* and *recipes* are one. There's no list to keep: a
+tag is made when it's first put on a page, and is gone when no page has it. Its colour comes from its
+name until you choose one. Names have up to 60 characters, and no commas.
+
+Tags on a private page are seen only by whoever can see the page, and so are their names. A
+published page doesn't show its tags. A page's tags are in its version history, and a journal
+entry starts with its [template's](journal.md#templates).
+
 ## Icon, cover and description
 
 Hover above a page's title for **Add icon**, **Add cover** and **Add description** (on a phone,
@@ -460,7 +490,7 @@ another.
 ## Locking a page
 
 The page's "…" menu → **Lock page** (**Lock database**, **Lock canvas**) guards it against
-changes made by accident, as in Notion. A locked page reads as it is: its text, title,
+changes made by accident, as in Notion. A locked page reads as it is: its text, title, tags,
 properties, icon, cover and description can't be changed (toggles still fold), and a **Locked**
 button shows by its title in the top bar. That button, or the menu's switch, unlocks it.
 

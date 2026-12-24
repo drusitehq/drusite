@@ -2431,5 +2431,27 @@
   "one": "Queda {n} línea",
   "many": "Quedan {n} líneas",
   "other": "Quedan {n} líneas"
+ },
+ "Add tag": "Añadir etiqueta",
+ "All tags": "Todas las etiquetas",
+ "Edit tag": "Editar etiqueta",
+ "Every tagged page": "Todas las páginas con etiquetas",
+ "Find a tag": "Buscar una etiqueta",
+ "Find or make a tag…": "Busca o crea una etiqueta…",
+ "Merge": "Combinar",
+ "Narrow by": "Acotar por",
+ "No tag matches.": "Ninguna etiqueta coincide.",
+ "No tags yet. Add one under a page's title.": "Aún no hay etiquetas. Añade una bajo el título de una página.",
+ "Pages tagged “{tag}”": "Páginas con la etiqueta «{tag}»",
+ "Remove from every page": "Quitar de todas las páginas",
+ "Show more": "Mostrar más",
+ "Tag": "Etiqueta",
+ "Tags": "Etiquetas",
+ "There's a tag “{tag}” already. The two will become one.": "Ya existe la etiqueta «{tag}». Las dos se convertirán en una.",
+ "Type a name to make a new tag.": "Escribe un nombre para crear una etiqueta.",
+ "{n} pages lose this tag. The pages stay.": {
+  "one": "{n} página pierde esta etiqueta. La página se conserva.",
+  "many": "{n} páginas pierden esta etiqueta. Las páginas se conservan.",
+  "other": "{n} páginas pierden esta etiqueta. Las páginas se conservan."
  }
 }

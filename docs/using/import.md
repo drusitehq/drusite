@@ -48,6 +48,7 @@ places).
 
 On desktops, **Settings → Import → Import a folder** brings in a folder of Markdown notes, such as
 an Obsidian vault, keeping its folders as pages: wikilinks become links, embedded files become
-attachments, and daily notes become journal entries. The folder isn't changed. Pipe tables become
+attachments, `tags` become [tags](pages.md#tags), and daily notes become journal entries. The folder
+isn't changed. Pipe tables become
 tables (and Notion's simple tables, through its API, too). The [Markdown folder](markdown-folder.md)
 keeps a folder and a workspace in step both ways.

@@ -2269,5 +2269,25 @@
  },
  "{n} lines left": {
   "other": "残り{n}行"
+ },
+ "Add tag": "タグを追加",
+ "All tags": "すべてのタグ",
+ "Edit tag": "タグを編集",
+ "Every tagged page": "タグの付いたすべてのページ",
+ "Find a tag": "タグを探す",
+ "Find or make a tag…": "タグを探すか作成…",
+ "Merge": "統合",
+ "Narrow by": "絞り込み",
+ "No tag matches.": "一致するタグはありません。",
+ "No tags yet. Add one under a page's title.": "タグはまだありません。ページのタイトルの下から追加できます。",
+ "Pages tagged “{tag}”": "タグ「{tag}」のページ",
+ "Remove from every page": "すべてのページから外す",
+ "Show more": "さらに表示",
+ "Tag": "タグ",
+ "Tags": "タグ",
+ "There's a tag “{tag}” already. The two will become one.": "タグ「{tag}」はすでにあります。2つは1つになります。",
+ "Type a name to make a new tag.": "名前を入力すると新しいタグを作成できます。",
+ "{n} pages lose this tag. The pages stay.": {
+  "other": "{n} ページからこのタグが外れます。ページは残ります。"
  }
 }

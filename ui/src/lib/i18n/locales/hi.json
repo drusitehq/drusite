@@ -2350,5 +2350,26 @@
  "{n} lines left": {
   "one": "{n} पंक्ति बाकी",
   "other": "{n} पंक्तियाँ बाकी"
+ },
+ "Add tag": "टैग जोड़ें",
+ "All tags": "सभी टैग",
+ "Edit tag": "टैग बदलें",
+ "Every tagged page": "टैग वाले सभी पेज",
+ "Find a tag": "टैग ढूँढें",
+ "Find or make a tag…": "टैग ढूँढें या बनाएँ…",
+ "Merge": "मिलाएँ",
+ "Narrow by": "इनसे सीमित करें",
+ "No tag matches.": "कोई टैग मेल नहीं खाता।",
+ "No tags yet. Add one under a page's title.": "अभी कोई टैग नहीं है। किसी पेज के शीर्षक के नीचे जोड़ें।",
+ "Pages tagged “{tag}”": "“{tag}” टैग वाले पेज",
+ "Remove from every page": "हर पेज से हटाएँ",
+ "Show more": "और दिखाएँ",
+ "Tag": "टैग",
+ "Tags": "टैग",
+ "There's a tag “{tag}” already. The two will become one.": "“{tag}” टैग पहले से है। दोनों एक हो जाएँगे।",
+ "Type a name to make a new tag.": "नया टैग बनाने के लिए नाम लिखें।",
+ "{n} pages lose this tag. The pages stay.": {
+  "one": "{n} पेज से यह टैग हट जाएगा। पेज बना रहेगा।",
+  "other": "{n} पेज से यह टैग हट जाएगा। पेज बने रहेंगे।"
  }
 }

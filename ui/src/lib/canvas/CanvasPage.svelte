@@ -9,6 +9,7 @@
   import PageDescription from "../page/PageDescription.svelte";
   import { autosize, oneLine } from "../ui/autosize";
   import PageHeader from "../page/PageHeader.svelte";
+  import PageTags from "../tags/PageTags.svelte";
   import Board from "./Board.svelte";
   import { CanvasDoc } from "./doc.svelte";
 
@@ -20,6 +21,7 @@
     readOnly = false,
     reveal = null,
     onselect,
+    onopentag,
     onopened,
     onerror,
   }: {
@@ -31,6 +33,8 @@
     /** A block to show (from a search hit): the shape whose text it is. */
     reveal?: { block: BlockId; seq: number } | null;
     onselect: (id: PageId) => void;
+    /** Opens the pages that have a tag. */
+    onopentag: (tag: string) => void;
     onopened: () => void;
     onerror: (e: unknown) => void;
   } = $props();
@@ -45,6 +49,8 @@
   let draft = $state("");
   let typing = $state(false);
   let renaming: ReturnType<typeof setTimeout> | undefined;
+  /** Add tag was chosen: the tags' row shows, without any yet. */
+  let tagging = $state(false);
   /** Add description was chosen: its field shows under the title until it loses the focus. */
   let describing = $state(false);
   const info = $derived(pages.find((p) => p.id === id) ?? null);
@@ -111,7 +117,7 @@
 </script>
 
 <article class="page canvas-page" class:has-cover={!!info?.cover}>
-  <PageHeader {client} {info} {readOnly} {describing} ondescribe={() => (describing = true)} {onerror} />
+  <PageHeader {client} {info} {readOnly} {describing} ondescribe={() => (describing = true)} ontag={info && !info.tags.length && !tagging ? () => (tagging = true) : undefined} {onerror} />
   <textarea
     use:autosize={draft}
     class="page-title canvas-title"
@@ -127,6 +133,9 @@
   ></textarea>
   {#if info && (info.description || describing)}
     <PageDescription {client} {info} {readOnly} focus={describing} ondone={() => (describing = false)} {onerror} />
+  {/if}
+  {#if info && (info.tags.length > 0 || tagging)}
+    <PageTags {client} page={info} {pages} {onopentag} {readOnly} picker={tagging} {onerror} />
   {/if}
   {#if arriving}
     <p class="page-arriving">{t("This canvas is still on its way from the server…")}</p>

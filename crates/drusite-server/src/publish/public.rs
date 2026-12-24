@@ -419,6 +419,8 @@ impl Site {
                             template: false,
                             locked: false,
                             expand: None,
+                            // Tags are for finding one's own pages: a published page shows none.
+                            tags: Vec::new(),
                         },
                     )
                 })

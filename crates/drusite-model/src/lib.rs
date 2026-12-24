@@ -21,6 +21,7 @@ pub mod meeting;
 pub mod published;
 pub mod search;
 pub mod table;
+pub mod tag;
 pub use canvas::CANVAS_SCHEMA;
 pub use journal::{
     Comparison, Condition, Day, DayError, Mood, PageKind, PageQuery, Property, PropertyValue, Sort,

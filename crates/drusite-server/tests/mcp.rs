@@ -11,7 +11,7 @@ mod common;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::{Json, Router, routing::get};
+use axum::{Json, Router, routing::get, routing::post};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common::browser::{Browser, location};
@@ -1199,4 +1199,124 @@ async fn an_agent_sees_a_picture_on_a_page() {
         )
         .await;
     assert!(err, "{text}");
+}
+
+/// Tags narrow what an agent's search finds, by words and by meaning, on the server itself: here
+/// every text means the same, so without the tag both pages match.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_searches_by_tag() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let embeddings = format!("http://{}/v1", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let embed = |Json(body): Json<Value>| async move {
+            let n = body["input"].as_array().unwrap().len();
+            let data: Vec<Value> = (0..n)
+                .map(|i| json!({ "index": i, "embedding": [1.0, 0.0, 0.0] }))
+                .collect();
+            Json(json!({ "data": data }))
+        };
+        axum::serve(listener, Router::new().route("/v1/embeddings", post(embed)))
+            .await
+            .unwrap();
+    });
+    let Some(server) = common::serve(&[
+        ("DRUSITE__AUTH__PASSWORD__ENABLED", "true"),
+        ("DRUSITE__AUTH__SELF_SIGNUP", "true"),
+        ("DRUSITE__SEARCH__EMBEDDINGS__BASE_URL", embeddings.as_str()),
+        ("DRUSITE__SEARCH__EMBEDDINGS__MODEL", "fake"),
+    ])
+    .await
+    else {
+        return;
+    };
+    drusite_server::search::spawn_indexer(server.state.clone());
+    let base = server.url.clone();
+    let mut browser = Browser::new(&base);
+    let (status, _) = browser
+        .post(
+            "/api/v1/auth/password/signup",
+            json!({ "email": "tess@example.com", "password": "correct horse battery" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let user: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind("tess@example.com")
+        .fetch_one(server.state.db().pool())
+        .await
+        .unwrap();
+    let mac = Device::new(&server.state, UserId::from_uuid(user)).await;
+    let bread = mac.page("Bread", "Flour and water");
+    let soup = mac.page("Soup", "Water and leeks");
+    mac.handle(Command::SetPageTag {
+        page: bread,
+        tag: "Baking".into(),
+        on: true,
+    });
+    mac.connect(&base);
+    // A token is for the workspaces there are when it's made.
+    let pool = server.state.db().pool().clone();
+    for _ in 0..150 {
+        let pages: i64 = sqlx::query_scalar("SELECT count(*) FROM documents WHERE id = ANY($1)")
+            .bind([*bread.as_uuid(), *soup.as_uuid()].to_vec())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        if pages == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let (status, made) = browser
+        .post(
+            "/api/v1/account/agent-tokens",
+            json!({ "name": "Tagger", "write": true, "days": 30 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let agent = Mcp {
+        url: base.join("mcp").unwrap(),
+        token: made["token"].as_str().unwrap().to_owned(),
+        http: reqwest::Client::new(),
+    };
+    agent.initialize().await;
+
+    // By a word on both pages, and by one on neither, which only meaning finds.
+    for query in ["water", "zeppelin"] {
+        let mut all = String::new();
+        for _ in 0..100 {
+            all = agent.tool("search", json!({ "query": query })).await.0;
+            if all.contains("Bread") && all.contains("Soup") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        assert!(all.contains("Bread") && all.contains("Soup"), "{all}");
+        let (found, failed) = agent
+            .tool("search", json!({ "query": query, "tags": ["baking"] }))
+            .await;
+        assert!(!failed && found.contains("Bread"), "{query}: {found}");
+        assert!(!found.contains("Soup"), "{query}: {found}");
+    }
+
+    // Tagged by the agent, it's there on the Mac.
+    let (said, failed) = agent
+        .tool(
+            "set_page_tags",
+            json!({ "page": soup.to_string(), "tags": ["baking", "winter"] }),
+        )
+        .await;
+    assert!(!failed, "{said}");
+    let list = agent.tool("list_tags", json!({})).await.0;
+    assert_eq!(list, "- Baking (2 pages)\n- winter (1 page)\n");
+    until("the agent's tags on the Mac", || {
+        let Response::Pages { pages } = mac.handle(Command::ListPages) else {
+            panic!()
+        };
+        let page = pages.iter().find(|p| p.id == soup).unwrap();
+        page.tags
+            .iter()
+            .map(|t| t.name.as_str())
+            .eq(["Baking", "winter"])
+    })
+    .await;
 }

@@ -93,6 +93,27 @@ impl Core {
             .map(|(_, _, role)| role);
         Ok(matches!(role.as_deref(), None | Some("owner" | "editor")))
     }
+
+    /// Which of the open workspace's documents this device may change on its own, for what's done
+    /// to many pages at once: the workspace's own (`None`) as [`Self::may_edit`] says, and the
+    /// restricted trees this person is an editor of. The server refuses the rest.
+    pub(crate) fn may_change(
+        &self,
+    ) -> Result<impl Fn(Option<drusite_model::WorkspaceId>) -> bool + use<>, ApiError> {
+        let own = self.may_edit()? && !self.workspace.is_guest();
+        let trees: std::collections::HashSet<drusite_model::WorkspaceId> = self
+            .store
+            .tree_access()?
+            .into_iter()
+            .filter(|t| t.role == "editor")
+            .map(|t| t.id)
+            .collect();
+        Ok(
+            move |tree: Option<drusite_model::WorkspaceId>| {
+                tree.map_or(own, |t| trees.contains(&t))
+            },
+        )
+    }
 }
 
 /// How many blocks a preview of a page shows at most.

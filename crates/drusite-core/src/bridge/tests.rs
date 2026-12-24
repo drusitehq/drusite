@@ -1192,3 +1192,124 @@ fn each_workspace_keeps_its_own_folders_files() {
     assert_eq!(f.texts(a), ["a newer"]);
     assert!(f.read("Same name.md").contains("a newer"));
 }
+
+fn tag(f: &mut Fixture, page: PageId, tag: &str) {
+    f.core
+        .handle(Command::SetPageTag {
+            page,
+            tag: tag.into(),
+            on: true,
+        })
+        .unwrap();
+}
+
+#[test]
+fn tags_are_obsidians_in_the_file_both_ways() {
+    let mut f = fixture();
+    let bread = f.page(None, "Bread", "Flour");
+    tag(&mut f, bread, "Recipes");
+    tag(&mut f, bread, "weekend");
+    let root = f.root().to_path_buf();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    let file = f.read("Bread.md");
+    assert!(file.contains("tags:\n  - Recipes\n  - weekend\n"), "{file}");
+
+    // Changed in the file, while another goes on in the app.
+    f.write("Bread.md", &file.replace("  - weekend\n", "  - slow\n"));
+    tag(&mut f, bread, "winter");
+    f.sync();
+    assert_eq!(
+        f.core.workspace.tags(bread).unwrap(),
+        ["Recipes", "slow", "winter"]
+    );
+    f.sync();
+    assert!(f.read("Bread.md").contains("  - winter\n"));
+
+    // A new file, as Obsidian writes them in a line; and all of them taken out.
+    f.write("Soup.md", "---\ntags: [recipes, '#hot']\n---\nLeeks\n");
+    let none = f
+        .read("Bread.md")
+        .replace("tags:\n  - Recipes\n  - slow\n  - winter\n", "");
+    f.write("Bread.md", &none);
+    f.sync();
+    assert!(f.core.workspace.tags(bread).unwrap().is_empty());
+    let pages = f.core.workspace.pages().unwrap();
+    let soup = pages.iter().find(|p| p.title == "Soup").unwrap();
+    assert_eq!(f.core.workspace.tags(soup.id).unwrap(), ["hot", "recipes"]);
+    assert!(soup.properties.is_empty());
+}
+
+/// Many databases have a column called Tags: in a row's file that's what `tags` is.
+#[test]
+fn a_column_called_tags_keeps_its_name_in_the_file() {
+    use drusite_model::database::{PropertyKind, Value};
+    let mut f = fixture();
+    let (db, _) = f
+        .core
+        .create_database(None, "Books", false, crate::database::Template::Empty)
+        .unwrap();
+    let mut column = f.core.workspace.schema(db.id).unwrap().properties[0].clone();
+    column.id = "tags".into();
+    column.name = "tags".into();
+    column.kind = PropertyKind::Text;
+    f.core.put_property(db.id, column, None).unwrap();
+    let row = f.core.create_row(db.id, "Dune", vec![], None).unwrap();
+    f.core
+        .set_cell(row.id, "tags", Some(Value::Text("sand".into())))
+        .unwrap();
+    tag(&mut f, row.id, "favourite");
+    let root = f.root().to_path_buf();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    let file = f.read("Books/Dune.md");
+    assert!(
+        file.contains("tags: sand\n") && file.contains("drusite-tags:\n  - favourite\n"),
+        "{file}"
+    );
+    f.write(
+        "Books/Dune.md",
+        &file
+            .replace("tags: sand\n", "tags: spice\n")
+            .replace("- favourite\n", "- classic\n"),
+    );
+    f.write("Books/Emma.md", "---\ntags: england\n---\n");
+    f.sync();
+    assert_eq!(f.core.workspace.tags(row.id).unwrap(), ["classic"]);
+    let pages = f.core.workspace.pages().unwrap();
+    let emma = pages.iter().find(|p| p.title == "Emma").unwrap().id;
+    assert!(f.core.workspace.tags(emma).unwrap().is_empty());
+    let schema = f.core.workspace.schema(db.id).unwrap();
+    for (row, want) in [(row.id, "spice"), (emma, "england")] {
+        let values = f.core.workspace.row(row, &schema).unwrap().values;
+        assert_eq!(values.get("tags"), Some(&Value::Text(want.into())));
+    }
+}
+
+/// Brought in before pages had tags, or by an app from before: they become tags the next time
+/// the workspace opens.
+#[test]
+fn an_obsidian_property_of_old_becomes_tags_on_opening() {
+    let data = tempfile::tempdir().unwrap();
+    let key = StoreKey::generate().unwrap();
+    let open = || Core::open(data.path(), &key, Box::new(|_| {})).unwrap();
+    let mut core = open();
+    let Response::PageCreated { page } = core
+        .handle(Command::CreatePage {
+            parent: None,
+            title: "Home".into(),
+            placed: false,
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    core.handle(Command::SetProperty {
+        page: page.id,
+        name: "tags".into(),
+        value: Some(PropertyValue::Text("index, start".into())),
+    })
+    .unwrap();
+    drop(core);
+    let core = open();
+    assert_eq!(core.workspace.tags(page.id).unwrap(), ["index", "start"]);
+    assert!(core.workspace.properties(page.id).unwrap().is_empty());
+}

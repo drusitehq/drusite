@@ -31,6 +31,7 @@ import type {
   BlockId,
   BlockKind,
   BlockStyle,
+  Color,
   Command,
   Conversation,
   Edit,
@@ -48,12 +49,14 @@ import type {
   Settings,
   ShareInfo,
   Span,
+  Tag,
   TrashItem,
   WorkspaceInfo,
   JournalDraft,
   Section,
   WorkspaceIcon,
 } from "./types";
+import { cleanTag, hasTags, newest, tagKey } from "../lib/tags/tags";
 import { MemoryHistory } from "./memory-history";
 import { MemoryE2ee } from "./memory-e2ee";
 import { MemoryServer } from "./memory-server";
@@ -109,6 +112,8 @@ interface MemPage {
   locked?: boolean;
   /** Its own "Expand in sidebar" choice; absent takes its parent's. */
   expand?: boolean;
+  /** Its tags' names, as this page has them. */
+  tags?: string[];
 }
 
 /** How long the trash keeps a page, as in the core. */
@@ -283,6 +288,7 @@ export class MemoryCore {
         template,
         locked: !!p.locked,
         expand: p.expand ?? null,
+        tags: this.tagsOf(p),
       });
       for (const c of p.children.filter(shown)) walk(this.page(c));
     };
@@ -754,6 +760,7 @@ export class MemoryCore {
         title: draft.title,
         icon: look?.icon ?? null,
         cover: look?.cover ?? null,
+        tags: look ? this.tagsOf(look) : [],
         blocks: draft.blocks.map((b, i) => ({ id: b.id, kind: b.kind, indent: shown[i]!, spans: spans(b) })),
       },
     };
@@ -897,17 +904,53 @@ export class MemoryCore {
     this.meetingStatus(page, "Done");
   }
 
+  /** Colours chosen for tags, by key. */
+  private readonly tagColors = new Map<string, Color>();
+
+  /** As the core's `auto_color`: from the name alone. */
+  private tagColor(key: string): Color {
+    const chosen = this.tagColors.get(key);
+    if (chosen) return chosen;
+    let h = 0x811c9dc5;
+    for (const b of new TextEncoder().encode(key)) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+    return (["brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"] as const)[((h ^ (h >>> 15)) >>> 0) % 8]!;
+  }
+
+  private tagsOf(p: MemPage): Tag[] {
+    return [...(p.tags ?? [])]
+      .map((name) => ({ name, color: this.tagColor(tagKey(name)) }))
+      .sort((a, b) => (tagKey(a.name) < tagKey(b.name) ? -1 : 1));
+  }
+
+  /** Takes tag `key` off every page, putting `name` in its place if given. */
+  private replaceTag(key: string, name: string | null): void {
+    let found = false;
+    for (const p of this.pages) {
+      if (!p.tags?.some((x) => tagKey(x) === key)) continue;
+      found = true;
+      p.tags = p.tags.filter((x) => tagKey(x) !== key && (name === null || tagKey(x) !== tagKey(name)));
+      if (name !== null) p.tags.push(name);
+    }
+    if (!found) fail("invalid", "no page has that tag");
+  }
+
   /** A plain stand-in for the core's index: every word must start a word in the text. */
-  private search(query: string, limit: number): SearchHit[] {
+  private search(query: string, tags: string[], limit: number): SearchHit[] {
     const fold = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
     const words = fold(query).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-    if (words.length === 0) return [];
+    const listed = this.info().filter((p) => hasTags(p, tags));
+    if (words.length === 0) {
+      if (tags.length === 0) return [];
+      return newest(listed)
+        .slice(0, limit)
+        .map((p) => ({ page: p.id, title: p.title, block: null, snippet: [] }));
+    }
     const matches = (text: string) => {
       const have = fold(text).split(/[^\p{L}\p{N}]+/u);
       return words.every((w, i) => have.some((h) => (i === words.length - 1 ? h.startsWith(w) : h === w)));
     };
     const hits: SearchHit[] = [];
-    for (const p of this.info()) {
+    for (const p of listed) {
       const block = this.page(p.id).blocks.find((b) => matches(this.textWith(b)));
       if (block) hits.push({ page: p.id, title: p.title, block: block.id, snippet: [{ text: this.textWith(block), highlight: false }] });
       else if (matches(p.title)) hits.push({ page: p.id, title: p.title, block: null, snippet: [{ text: p.title, highlight: false }] });
@@ -1131,6 +1174,37 @@ export class MemoryCore {
         this.workspaceChanged();
         return { type: "done" };
       }
+      case "setPageTag": {
+        const p = this.page(command.page);
+        const key = tagKey(command.tag);
+        if (!key) fail("invalid", "a tag needs a name");
+        const has = p.tags?.some((x) => tagKey(x) === key);
+        if (command.on && !has) {
+          const used = this.pages.flatMap((x) => x.tags ?? []).find((x) => tagKey(x) === key);
+          p.tags = [...(p.tags ?? []), used ?? cleanTag(command.tag)];
+        } else if (!command.on) p.tags = p.tags?.filter((x) => tagKey(x) !== key);
+        this.workspaceChanged();
+        return { type: "done" };
+      }
+      case "renameTag": {
+        const [old, now] = [tagKey(command.tag), tagKey(command.name)];
+        if (!now) fail("invalid", "a tag needs a name");
+        const other = old === now ? undefined : this.pages.flatMap((x) => x.tags ?? []).find((x) => tagKey(x) === now);
+        const color = this.tagColor(old);
+        this.replaceTag(old, other ?? cleanTag(command.name));
+        if (!other) this.tagColors.set(now, color);
+        this.workspaceChanged();
+        return { type: "done" };
+      }
+      case "setTagColor":
+        this.tagColors.set(tagKey(command.tag), command.color);
+        this.workspaceChanged();
+        return { type: "done" };
+      case "removeTag":
+        this.replaceTag(tagKey(command.tag), null);
+        this.tagColors.delete(tagKey(command.tag));
+        this.workspaceChanged();
+        return { type: "done" };
       case "setPageDescription":
         this.page(command.page).description = command.description
           .replace(/[\u0000-\u0009\u000b-\u001f]/g, "")
@@ -1597,7 +1671,7 @@ export class MemoryCore {
         return { type: "settings", settings: this.currentSettings() };
       }
       case "search":
-        return { type: "searchResults", hits: this.search(command.query, command.limit) };
+        return { type: "searchResults", hits: this.search(command.query, command.tags ?? [], command.limit) };
       case "peekPage": {
         const all = this.blocks(command.page);
         const start = Math.max(0, all.findIndex((b) => b.id === command.from));

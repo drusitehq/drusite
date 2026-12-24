@@ -488,6 +488,12 @@
    "lib/page/PageHeader.svelte"
   ]
  },
+ "Add tag": {
+  "files": [
+   "lib/page/PageHeader.svelte",
+   "lib/tags/PageTags.svelte"
+  ]
+ },
  "Add to workspace icon library": {
   "files": [
    "lib/page/IconPicker.svelte"
@@ -613,6 +619,11 @@
    "lib/Settings.svelte"
   ]
  },
+ "All tags": {
+  "files": [
+   "lib/tags/Tags.svelte"
+  ]
+ },
  "Allow": {
   "files": [
    "lib/updates/UpdatesPanel.svelte"
@@ -696,6 +707,7 @@
  },
  "Another property has this name.": {
   "files": [
+   "lib/Properties.svelte",
    "lib/database/PropertyForm.svelte"
   ]
  },
@@ -1071,7 +1083,7 @@
  "Blue": {
   "files": [
    "editor/handle.ts",
-   "lib/database/PropertyForm.svelte"
+   "lib/database/util.ts"
   ]
  },
  "Blush": {
@@ -1126,7 +1138,7 @@
  "Brown": {
   "files": [
    "editor/handle.ts",
-   "lib/database/PropertyForm.svelte"
+   "lib/database/util.ts"
   ]
  },
  "Building blocks": {
@@ -1248,6 +1260,7 @@
    "lib/security/Conversion.svelte",
    "lib/security/DeleteAccount.svelte",
    "lib/security/Security.svelte",
+   "lib/tags/TagEdit.svelte",
    "lib/workspaces/General.svelte",
    "lib/workspaces/Groups.svelte",
    "lib/workspaces/LocalGroups.svelte",
@@ -1646,7 +1659,8 @@
  },
  "Colour": {
   "files": [
-   "editor/handle.ts"
+   "editor/handle.ts",
+   "lib/tags/TagEdit.svelte"
   ]
  },
  "Colour of {name}": {
@@ -1926,7 +1940,8 @@
  "Create": {
   "files": [
    "lib/NewPage.svelte",
-   "lib/database/CellEditor.svelte"
+   "lib/database/CellEditor.svelte",
+   "lib/tags/TagPicker.svelte"
   ]
  },
  "Create token": {
@@ -2017,6 +2032,7 @@
  "Date": {
   "files": [
    "editor/mention.ts",
+   "lib/database/CellEditor.svelte",
    "lib/database/util.ts"
   ]
  },
@@ -2063,7 +2079,7 @@
   "files": [
    "lib/Fonts.svelte",
    "lib/ai/ModelMenu.svelte",
-   "lib/database/PropertyForm.svelte"
+   "lib/database/util.ts"
   ]
  },
  "Default background": {
@@ -2572,7 +2588,14 @@
  },
  "Edit property": {
   "files": [
+   "lib/Properties.svelte",
    "lib/database/Database.svelte"
+  ]
+ },
+ "Edit tag": {
+  "files": [
+   "lib/tags/TagEdit.svelte",
+   "lib/tags/Tags.svelte"
   ]
  },
  "Edit {name}": {
@@ -2804,6 +2827,11 @@
    "lib/workspaces/General.svelte"
   ]
  },
+ "Every tagged page": {
+  "files": [
+   "lib/tags/Tags.svelte"
+  ]
+ },
  "Every workspace": {
   "files": [
    "lib/security/AgentTokens.svelte"
@@ -2978,6 +3006,16 @@
  "Find a group": {
   "files": [
    "lib/workspaces/ServerGroups.svelte"
+  ]
+ },
+ "Find a tag": {
+  "files": [
+   "lib/tags/TagList.svelte"
+  ]
+ },
+ "Find or make a tag…": {
+  "files": [
+   "lib/tags/TagPicker.svelte"
   ]
  },
  "Fingers draw too": {
@@ -3247,7 +3285,7 @@
  "Gray": {
   "files": [
    "editor/handle.ts",
-   "lib/database/PropertyForm.svelte"
+   "lib/database/util.ts"
   ]
  },
  "Great": {
@@ -3263,7 +3301,7 @@
  "Green": {
   "files": [
    "editor/handle.ts",
-   "lib/database/PropertyForm.svelte"
+   "lib/database/util.ts"
   ]
  },
  "Group": {
@@ -3614,7 +3652,8 @@
  },
  "In {page}": {
   "files": [
-   "lib/home/Home.svelte"
+   "lib/home/Home.svelte",
+   "lib/tags/Tags.svelte"
   ]
  },
  "Include subpages": {
@@ -4559,6 +4598,11 @@
    "editor/mention.ts"
   ]
  },
+ "Merge": {
+  "files": [
+   "lib/tags/TagEdit.svelte"
+  ]
+ },
  "Mexican peso": {
   "files": [
    "lib/database/util.ts"
@@ -4789,6 +4833,7 @@
    "lib/Ai.svelte",
    "lib/NewPage.svelte",
    "lib/security/AgentTokens.svelte",
+   "lib/tags/TagEdit.svelte",
    "lib/workspaces/NewWorkspace.svelte"
   ]
  },
@@ -4811,6 +4856,12 @@
  "Name this version": {
   "files": [
    "lib/history/VersionHistory.svelte"
+  ]
+ },
+ "Narrow by": {
+  "files": [
+   "lib/Search.svelte",
+   "lib/tags/Tags.svelte"
   ]
  },
  "Nature": {
@@ -5162,7 +5213,8 @@
  },
  "No pages match.": {
   "files": [
-   "editor/query.ts"
+   "editor/query.ts",
+   "lib/Search.svelte"
   ]
  },
  "No pages yet": {
@@ -5204,6 +5256,16 @@
  "No sound from {device}. Check it isn't muted.": {
   "files": [
    "lib/meeting/MeetingControls.svelte"
+  ]
+ },
+ "No tag matches.": {
+  "files": [
+   "lib/tags/TagList.svelte"
+  ]
+ },
+ "No tags yet. Add one under a page's title.": {
+  "files": [
+   "lib/tags/Tags.svelte"
   ]
  },
  "No time or person was recorded": {
@@ -5780,7 +5842,7 @@
  "Orange": {
   "files": [
    "editor/handle.ts",
-   "lib/database/PropertyForm.svelte"
+   "lib/database/util.ts"
   ]
  },
  "Other CalDAV": {
@@ -5892,12 +5954,18 @@
    "lib/Agents.svelte",
    "lib/Fonts.svelte",
    "lib/PageTree.svelte",
-   "lib/database/CellEditor.svelte"
+   "lib/database/CellEditor.svelte",
+   "lib/tags/Tags.svelte"
   ]
  },
  "Pages inside it go with it. Someone removed loses it on their devices the next time they connect.": {
   "files": [
    "lib/workspaces/PageInvite.svelte"
+  ]
+ },
+ "Pages tagged “{tag}”": {
+  "files": [
+   "lib/tags/PageTags.svelte"
   ]
  },
  "Pages that link here": {
@@ -6058,7 +6126,7 @@
  "Pink": {
   "files": [
    "editor/handle.ts",
-   "lib/database/PropertyForm.svelte"
+   "lib/database/util.ts"
   ]
  },
  "Places": {
@@ -6164,6 +6232,7 @@
  "Property": {
   "files": [
    "editor/query.ts",
+   "lib/Properties.svelte",
    "lib/database/FilterRule.svelte",
    "lib/database/PropertyForm.svelte"
   ]
@@ -6233,7 +6302,7 @@
  "Purple": {
   "files": [
    "editor/handle.ts",
-   "lib/database/PropertyForm.svelte"
+   "lib/database/util.ts"
   ]
  },
  "Put a page on the canvas": {
@@ -6414,7 +6483,7 @@
  "Red": {
   "files": [
    "editor/handle.ts",
-   "lib/database/PropertyForm.svelte"
+   "lib/database/util.ts"
   ]
  },
  "Redo": {
@@ -6530,6 +6599,8 @@
    "lib/page/IconPicker.svelte",
    "lib/security/AgentTokens.svelte",
    "lib/security/Security.svelte",
+   "lib/tags/TagEdit.svelte",
+   "lib/tags/TagList.svelte",
    "lib/workspaces/Groups.svelte",
    "lib/workspaces/Icons.svelte",
    "lib/workspaces/LocalGroups.svelte",
@@ -6567,6 +6638,11 @@
  "Remove filter": {
   "files": [
    "lib/database/FilterRule.svelte"
+  ]
+ },
+ "Remove from every page": {
+  "files": [
+   "lib/tags/TagEdit.svelte"
   ]
  },
  "Remove from this device": {
@@ -6635,9 +6711,13 @@
  "Remove {name}": {
   "files": [
    "lib/Properties.svelte",
+   "lib/Search.svelte",
    "lib/database/CellEditor.svelte",
    "lib/database/PeopleList.svelte",
    "lib/database/PropertyForm.svelte",
+   "lib/tags/PageTags.svelte",
+   "lib/tags/TagList.svelte",
+   "lib/tags/Tags.svelte",
    "lib/workspaces/Members.svelte",
    "lib/workspaces/PageInvite.svelte"
   ]
@@ -6655,6 +6735,7 @@
  "Rename": {
   "files": [
    "lib/Ask.svelte",
+   "lib/tags/TagEdit.svelte",
    "lib/workspaces/Icons.svelte",
    "lib/workspaces/LocalGroups.svelte"
   ]
@@ -6946,6 +7027,7 @@
   "files": [
    "editor/linkedit.ts",
    "lib/Ai.svelte",
+   "lib/Properties.svelte",
    "lib/Share.svelte",
    "lib/database/PropertyForm.svelte",
    "lib/history/VersionHistory.svelte",
@@ -7385,6 +7467,11 @@
  "Show fewer": {
   "files": [
    "lib/database/Database.svelte"
+  ]
+ },
+ "Show more": {
+  "files": [
+   "lib/tags/Tags.svelte"
   ]
  },
  "Show on the other database too": {
@@ -7946,6 +8033,20 @@
    "editor/table.ts"
   ]
  },
+ "Tag": {
+  "files": [
+   "lib/tags/PageTags.svelte"
+  ]
+ },
+ "Tags": {
+  "files": [
+   "App.svelte",
+   "lib/Search.svelte",
+   "lib/tags/PageTags.svelte",
+   "lib/tags/TagPicker.svelte",
+   "lib/tags/Tags.svelte"
+  ]
+ },
  "Take it out": {
   "files": [
    "lib/workspaces/ServerGroups.svelte"
@@ -8039,6 +8140,7 @@
  },
  "That isn't a number.": {
   "files": [
+   "lib/database/CellEditor.svelte",
    "lib/database/util.ts"
   ]
  },
@@ -8372,6 +8474,11 @@
    "lib/page/SameDay.svelte"
   ],
   "one": "There's another entry for this day."
+ },
+ "There's a tag “{tag}” already. The two will become one.": {
+  "files": [
+   "lib/tags/TagEdit.svelte"
+  ]
  },
  "There's no recording to transcribe. Start transcribing, or upload one.": {
   "files": [
@@ -8915,6 +9022,11 @@
    "lib/database/util.ts"
   ]
  },
+ "Type a name to make a new tag.": {
+  "files": [
+   "lib/tags/TagPicker.svelte"
+  ]
+ },
  "Type a value…": {
   "files": [
    "lib/database/FilterRule.svelte"
@@ -9078,6 +9190,7 @@
    "lib/history/VersionPage.svelte",
    "lib/home/Home.svelte",
    "lib/page/Backlinks.svelte",
+   "lib/tags/Tags.svelte",
    "lib/updates/UpdatesPanel.svelte",
    "lib/workspaces/PageInvite.svelte",
    "lib/workspaces/ServerGroups.svelte"
@@ -9702,7 +9815,7 @@
  "Yellow": {
   "files": [
    "editor/handle.ts",
-   "lib/database/PropertyForm.svelte"
+   "lib/database/util.ts"
   ]
  },
  "Yen": {
@@ -10724,6 +10837,7 @@
  },
  "{name}: {value}": {
   "files": [
+   "lib/Properties.svelte",
    "lib/database/Database.svelte",
    "lib/database/FilterRule.svelte",
    "lib/database/RowProperties.svelte"
@@ -10971,13 +11085,21 @@
  "{n} pages": {
   "files": [
    "lib/NotionImport.svelte",
+   "lib/Search.svelte",
    "lib/Settings.svelte",
    "lib/Trash.svelte",
    "lib/database/PropertyForm.svelte",
    "lib/home/Home.svelte",
+   "lib/tags/Tags.svelte",
    "lib/workspaces/General.svelte"
   ],
   "one": "{n} page"
+ },
+ "{n} pages lose this tag. The pages stay.": {
+  "files": [
+   "lib/tags/TagEdit.svelte"
+  ],
+  "one": "{n} page loses this tag. The page stays."
  },
  "{n} pages were deleted on another device while you were writing in them here, so they're back.": {
   "files": [

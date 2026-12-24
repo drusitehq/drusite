@@ -134,11 +134,15 @@ impl Notes for Memory {
         _: &Agent,
         _: WorkspaceId,
         query: &str,
+        only: Option<&[PageId]>,
         limit: usize,
     ) -> ToolResult<Vec<Hit>> {
         let ws = self.ws.lock().unwrap();
         let mut hits = Vec::new();
         for (id, page) in self.pages.lock().unwrap().iter() {
+            if only.is_some_and(|o| !o.contains(id)) {
+                continue;
+            }
             for b in page.blocks().unwrap() {
                 if b.text().contains(query) {
                     hits.push(Hit {
@@ -828,7 +832,7 @@ async fn every_tool_has_a_unique_name_and_an_object_schema() {
     ] {
         assert!(names.contains(old), "{old} is gone");
     }
-    assert_eq!(names.len(), 42);
+    assert_eq!(names.len(), 44);
 }
 
 #[tokio::test]
@@ -3985,4 +3989,100 @@ async fn update_view_checks_only_the_part_of_the_layout_it_was_asked_to_change()
     .unwrap_err()
     .to_string();
     assert!(e.contains("are for a grouped view: say group_by"), "{e}");
+}
+
+#[tokio::test]
+async fn tags_are_set_read_listed_and_searched() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let bread = notes.add(None, "Bread", &["Flour and water"]);
+    let soup = notes.add(None, "Soup", &["Water and leeks"]);
+    let p = bread.to_string();
+    let set = |page: PageId, tags: &[&str]| json!({ "page": page.to_string(), "tags": tags });
+    run(
+        &notes,
+        &a,
+        "set_page_tags",
+        set(bread, &["Recipes", "#weekend"]),
+    )
+    .await
+    .unwrap();
+    run(&notes, &a, "set_page_tags", set(soup, &["recipes"]))
+        .await
+        .unwrap();
+    assert!(
+        run(&notes, &a, "set_page_tags", set(soup, &[" "]))
+            .await
+            .is_err()
+    );
+    let list = run(&notes, &a, "list_tags", json!({})).await.unwrap();
+    assert_eq!(list, "- Recipes (2 pages)\n- weekend (1 page)\n");
+
+    let md = run(&notes, &a, "read_page", json!({ "page": p }))
+        .await
+        .unwrap();
+    assert!(md.contains("tags:\n  - Recipes\n  - weekend\n"), "{md}");
+    // Sent back as it is, they stay tags; with one taken out, it comes off.
+    run(
+        &notes,
+        &a,
+        "update_page",
+        json!({ "page": p, "markdown": md }),
+    )
+    .await
+    .unwrap();
+    let n = node(&notes, bread);
+    assert_eq!(n.tags.len(), 2);
+    assert!(n.properties.is_empty(), "{:?}", n.properties);
+    let less = md.replace("  - weekend\n", "");
+    run(
+        &notes,
+        &a,
+        "update_page",
+        json!({ "page": p, "markdown": less }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(node(&notes, bread).tags.len(), 1);
+    run(
+        &notes,
+        &a,
+        "set_page_tags",
+        set(bread, &["Recipes", "weekend"]),
+    )
+    .await
+    .unwrap();
+
+    let find = |args: serde_json::Value| run(&notes, &a, "search", args);
+    let both = find(json!({ "query": "ater" })).await.unwrap();
+    assert!(both.contains("Bread") && both.contains("Soup"), "{both}");
+    let one = find(json!({ "query": "ater", "tags": ["WEEKEND"] }))
+        .await
+        .unwrap();
+    assert!(one.contains("Bread") && !one.contains("Soup"), "{one}");
+    let all = find(json!({ "tags": ["recipes"] })).await.unwrap();
+    assert!(all.contains("Bread") && all.contains("Soup"), "{all}");
+    let none = find(json!({ "tags": ["recipes", "nothing"] }))
+        .await
+        .unwrap();
+    assert_eq!(none, "Nothing matches.");
+
+    // Made with them, and copied with them.
+    let made = run(
+        &notes,
+        &a,
+        "create_page",
+        json!({ "title": "Pie", "markdown": "---\ntags: [recipes, sweet]\n---\nApples" }),
+    )
+    .await
+    .unwrap();
+    assert!(made.contains("Pie"));
+    run(&notes, &a, "duplicate_page", json!({ "page": p }))
+        .await
+        .unwrap();
+    let list = run(&notes, &a, "list_tags", json!({})).await.unwrap();
+    assert_eq!(
+        list,
+        "- Recipes (4 pages)\n- sweet (1 page)\n- weekend (2 pages)\n"
+    );
 }

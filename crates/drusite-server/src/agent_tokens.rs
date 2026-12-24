@@ -490,6 +490,7 @@ pub async fn search(
     user: UserId,
     ws: Uuid,
     query: &str,
+    only: Option<&[PageId]>,
     limit: usize,
 ) -> ToolResult<Vec<Hit>> {
     /// The most pages one search opens.
@@ -504,7 +505,11 @@ pub async fn search(
     }
     let tree = workspace(state, unlocked, user, ws).await?;
     let mut scored: Vec<(usize, Hit)> = Vec::new();
-    for node in tree.pages()?.into_iter().take(MAX_PAGES) {
+    let nodes = tree.pages()?;
+    let wanted = nodes
+        .into_iter()
+        .filter(|n| only.is_none_or(|o| o.contains(&n.id)));
+    for node in wanted.take(MAX_PAGES) {
         let title = node.title.to_lowercase();
         let page = match self::page(state, unlocked, user, ws, *node.id.as_uuid()).await {
             Ok(p) => p,

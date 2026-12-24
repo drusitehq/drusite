@@ -8,6 +8,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use drusite_model::database::Color;
+use drusite_model::tag::Tag;
 use drusite_model::{
     MAX_DESCRIPTION, PageCover, PageFile, PageIcon, PageId, PageKind, Property, PropertyValue,
     SCHEMA_VERSION, WorkspaceIcon, WorkspaceId,
@@ -25,6 +27,7 @@ mod database;
 mod entries;
 mod flags;
 mod names;
+mod tags;
 mod templates;
 mod twins;
 pub use database::RowData;
@@ -52,6 +55,8 @@ pub struct PageNode {
     pub locked: bool,
     /// Its own "Expand in sidebar" choice, if it made one; see [`Workspace::expands`].
     pub expand: Option<bool>,
+    /// Its tags, in alphabetical order; see `tags`.
+    pub tags: Vec<Tag>,
 }
 
 /// The tree entry keys of a page's icon and cover (each as JSON), and its description.
@@ -1058,6 +1063,7 @@ impl Workspace {
     /// Every page in the tree, parents before children, siblings in order.
     pub fn pages(&self) -> Result<Vec<PageNode>> {
         self.guard.run(|| {
+            let rules = self.all_tag_rules();
             let mut out = Vec::with_capacity(self.nodes.len());
             let mut stack: Vec<(Option<PageId>, PageId)> =
                 self.roots().into_iter().rev().map(|r| (None, r)).collect();
@@ -1084,8 +1090,16 @@ impl Workspace {
                     template: attrs::get_bool(&meta, TEMPLATE),
                     locked: attrs::get_bool(&meta, flags::LOCKED),
                     expand: flags::read_expand(&meta),
+                    tags: tags::read(&meta, &rules[self.slot(id)?])
+                        .into_values()
+                        .map(|name| Tag {
+                            name,
+                            color: Color::default(),
+                        })
+                        .collect(),
                 });
             }
+            self.dress_tags(&mut out, &rules);
             Ok(out)
         })
     }
@@ -1569,7 +1583,13 @@ impl Workspace {
             Ok(())
         })?;
         self.reindex();
-        Ok(items.into_iter().map(|i| i.id).collect())
+        let moved: Vec<PageId> = items.into_iter().map(|i| i.id).collect();
+        self.guard.run(|| {
+            self.carry_tags(from, to, &moved)?;
+            self.commit_all();
+            Ok(())
+        })?;
+        Ok(moved)
     }
 
     /// The versions of page `id` someone named, newest first. They're kept in a map of their

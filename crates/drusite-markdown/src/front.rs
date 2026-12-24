@@ -2,6 +2,7 @@
 
 //! YAML frontmatter: a page's properties, and the facts about it a file needs to carry.
 
+use drusite_model::tag::{TAGS_PROPERTY, split_tags, tag_key};
 use drusite_model::{Day, PageId, PageKind, Property, PropertyValue};
 use yaml_rust2::{Yaml, YamlLoader};
 
@@ -16,8 +17,14 @@ pub struct Frontmatter {
     pub title: Option<String>,
     /// `drusite-template: true`: the page is a template, which journal entries can start from.
     pub template: bool,
-    /// Everything else, by name. Lists (Obsidian's `tags`, `aliases`) read as text joined with
-    /// `, `, since a property has no list type yet.
+    /// The page's tags, written as Obsidian has them (`tags`, a list). Reading a file leaves
+    /// that key among the properties, since it can be a database's column of that name: who
+    /// knows it isn't calls [`Self::take_tags`].
+    pub tags: Vec<String>,
+    /// The page has a property called `tags`, so its tags go under `drusite-tags` instead.
+    pub tags_apart: bool,
+    /// Everything else, by name. Lists (Obsidian's `aliases`) read as text joined with `, `,
+    /// since a property has no list type yet.
     pub properties: Vec<Property>,
     /// YAML written after the rest (a database's `drusite-schema`). Reading a file leaves it
     /// empty: [`read_schema`] reads it.
@@ -28,6 +35,7 @@ const ID: &str = "drusite-id";
 const KIND: &str = "drusite-kind";
 const TITLE: &str = "drusite-title";
 const TEMPLATE: &str = "drusite-template";
+const OWN_TAGS: &str = "drusite-tags";
 
 /// Splits a file into its frontmatter's YAML (between `---` lines at the very start) and the
 /// rest. No frontmatter: none, and the whole file.
@@ -74,6 +82,12 @@ impl Frontmatter {
                 }
                 TITLE => out.title = scalar_text(&value),
                 TEMPLATE => out.template = scalar_text(&value).is_some_and(|v| v == "true"),
+                OWN_TAGS => {
+                    out.tags_apart = true;
+                    if let Some(PropertyValue::Text(list)) = property_value(&value) {
+                        out.tags = split_tags(&list);
+                    }
+                }
                 // Not a property (see `extra`).
                 k if k.starts_with("drusite-") => {}
                 _ => {
@@ -84,6 +98,25 @@ impl Frontmatter {
             }
         }
         out
+    }
+
+    /// Reads the file's `tags` as the page's tags, where no property has that name. A lone
+    /// value is a tag too (`tags: 2026`).
+    pub fn take_tags(&mut self) {
+        let Some(at) = self.properties.iter().position(|p| p.name == TAGS_PROPERTY) else {
+            return;
+        };
+        let list = match self.properties.remove(at).value {
+            PropertyValue::Text(s) => s,
+            PropertyValue::Number(n) => number(n),
+            PropertyValue::Checkbox(b) => b.to_string(),
+            PropertyValue::Date(d) => d.to_string(),
+        };
+        for tag in split_tags(&list) {
+            if !self.tags.iter().any(|t| tag_key(t) == tag_key(&tag)) {
+                self.tags.push(tag);
+            }
+        }
     }
 
     /// Whether there is anything to write.
@@ -105,6 +138,17 @@ impl Frontmatter {
         }
         if self.template {
             out.push_str(&format!("{TEMPLATE}: true\n"));
+        }
+        if !self.tags.is_empty() {
+            let key = if self.tags_apart {
+                OWN_TAGS
+            } else {
+                TAGS_PROPERTY
+            };
+            out.push_str(&format!("{key}:\n"));
+            for tag in &self.tags {
+                out.push_str(&format!("  - {}\n", quote(tag)));
+            }
         }
         let mut props: Vec<&Property> = self.properties.iter().collect();
         props.sort_by(|a, b| a.name.cmp(&b.name));
@@ -314,6 +358,8 @@ mod tests {
             kind: PageKind::Journal,
             title: Some("a/b: c".into()),
             template: true,
+            tags: vec![],
+            tags_apart: false,
             properties: vec![
                 Property {
                     name: "mood".into(),
@@ -360,6 +406,43 @@ mod tests {
         let mut got = back;
         got.properties.sort_by(|a, b| a.name.cmp(&b.name));
         assert_eq!(got, want, "{}", f.to_yaml());
+    }
+
+    #[test]
+    fn tags_are_a_list_and_survive_a_property_of_their_name() {
+        let tags: Vec<String> = ["recipes", "2026", "a: b", "yes]", "- x", "true"]
+            .map(str::to_owned)
+            .to_vec();
+        let mut f = Frontmatter {
+            tags: tags.clone(),
+            ..Frontmatter::default()
+        };
+        assert!(f.to_yaml().starts_with("tags:\n  - recipes\n"));
+        let mut back = Frontmatter::parse(&f.to_yaml());
+        assert!(back.tags.is_empty(), "not until it's known they are");
+        back.take_tags();
+        assert_eq!(back, f, "{}", f.to_yaml());
+
+        // A database with a column called tags: that's the column's.
+        f.tags_apart = true;
+        f.properties.push(Property {
+            name: "tags".into(),
+            value: PropertyValue::Text("soup, stew".into()),
+        });
+        assert_eq!(Frontmatter::parse(&f.to_yaml()), f, "{}", f.to_yaml());
+
+        for (yaml, want) in [
+            ("tags: 'recipes, #weekend'", vec!["recipes", "weekend"]),
+            ("tags: 2026", vec!["2026"]),
+            ("tags: []", vec![]),
+            ("tags:", vec![]),
+            ("tags: [Bread, bread]", vec!["Bread"]),
+        ] {
+            let mut f = Frontmatter::parse(yaml);
+            f.take_tags();
+            assert_eq!(f.tags, want, "{yaml}");
+            assert!(f.properties.is_empty(), "{yaml}");
+        }
     }
 
     #[test]

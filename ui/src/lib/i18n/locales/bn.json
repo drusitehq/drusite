@@ -2350,5 +2350,26 @@
  "{n} lines left": {
   "one": "{n}টি লাইন বাকি",
   "other": "{n}টি লাইন বাকি"
+ },
+ "Add tag": "ট্যাগ যোগ করুন",
+ "All tags": "সব ট্যাগ",
+ "Edit tag": "ট্যাগ সম্পাদনা করুন",
+ "Every tagged page": "ট্যাগ থাকা সব পেজ",
+ "Find a tag": "ট্যাগ খুঁজুন",
+ "Find or make a tag…": "ট্যাগ খুঁজুন বা তৈরি করুন…",
+ "Merge": "একত্র করুন",
+ "Narrow by": "এগুলি দিয়ে সীমিত করুন",
+ "No tag matches.": "কোনো ট্যাগ মেলেনি।",
+ "No tags yet. Add one under a page's title.": "এখনও কোনো ট্যাগ নেই। কোনো পেজের শিরোনামের নিচে যোগ করুন।",
+ "Pages tagged “{tag}”": "“{tag}” ট্যাগ থাকা পেজ",
+ "Remove from every page": "সব পেজ থেকে সরান",
+ "Show more": "আরও দেখান",
+ "Tag": "ট্যাগ",
+ "Tags": "ট্যাগ",
+ "There's a tag “{tag}” already. The two will become one.": "“{tag}” ট্যাগটি আগে থেকেই আছে। দুটি এক হয়ে যাবে।",
+ "Type a name to make a new tag.": "নতুন ট্যাগ তৈরি করতে নাম লিখুন।",
+ "{n} pages lose this tag. The pages stay.": {
+  "one": "{n}টি পেজ থেকে এই ট্যাগ সরে যাবে। পেজটি থাকবে।",
+  "other": "{n}টি পেজ থেকে এই ট্যাগ সরে যাবে। পেজগুলি থাকবে।"
  }
 }

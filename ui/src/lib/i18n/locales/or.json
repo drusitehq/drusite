@@ -2350,5 +2350,26 @@
  "{n} lines left": {
   "one": "{n}ଟି ଧାଡ଼ି ବାକି",
   "other": "{n}ଟି ଧାଡ଼ି ବାକି"
+ },
+ "Add tag": "ଟ୍ୟାଗ ଯୋଡ଼ନ୍ତୁ",
+ "All tags": "ସବୁ ଟ୍ୟାଗ",
+ "Edit tag": "ଟ୍ୟାଗ ସମ୍ପାଦନ କରନ୍ତୁ",
+ "Every tagged page": "ଟ୍ୟାଗ ଥିବା ସବୁ ପେଜ",
+ "Find a tag": "ଟ୍ୟାଗ ଖୋଜନ୍ତୁ",
+ "Find or make a tag…": "ଟ୍ୟାଗ ଖୋଜନ୍ତୁ କିମ୍ବା ତିଆରି କରନ୍ତୁ…",
+ "Merge": "ମିଶାନ୍ତୁ",
+ "Narrow by": "ଏହା ଦ୍ୱାରା ସୀମିତ କରନ୍ତୁ",
+ "No tag matches.": "କୌଣସି ଟ୍ୟାଗ ମେଳ ଖାଉନାହିଁ।",
+ "No tags yet. Add one under a page's title.": "ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି ଟ୍ୟାଗ ନାହିଁ। ପେଜର ଶୀର୍ଷକ ତଳେ ଯୋଡ଼ନ୍ତୁ।",
+ "Pages tagged “{tag}”": "“{tag}” ଟ୍ୟାଗ ଥିବା ପେଜ",
+ "Remove from every page": "ସବୁ ପେଜରୁ ହଟାନ୍ତୁ",
+ "Show more": "ଅଧିକ ଦେଖାନ୍ତୁ",
+ "Tag": "ଟ୍ୟାଗ",
+ "Tags": "ଟ୍ୟାଗ",
+ "There's a tag “{tag}” already. The two will become one.": "“{tag}” ଟ୍ୟାଗ ପୂର୍ବରୁ ଅଛି। ଦୁଇଟି ଏକ ହୋଇଯିବ।",
+ "Type a name to make a new tag.": "ନୂଆ ଟ୍ୟାଗ ତିଆରି କରିବାକୁ ନାମ ଲେଖନ୍ତୁ।",
+ "{n} pages lose this tag. The pages stay.": {
+  "one": "{n}ଟି ପେଜରୁ ଏହି ଟ୍ୟାଗ ହଟିଯିବ। ପେଜ ରହିବ।",
+  "other": "{n}ଟି ପେଜରୁ ଏହି ଟ୍ୟାଗ ହଟିଯିବ। ପେଜଗୁଡ଼ିକ ରହିବ।"
  }
 }

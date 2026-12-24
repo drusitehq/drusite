@@ -5,7 +5,7 @@
 //! letter or digit), same rules (every word must match, the last as a prefix), and BM25 scores,
 //! as tantivy gives.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use drusite_model::search::fold_words;
 use drusite_model::{BlockId, PageId};
@@ -194,7 +194,14 @@ impl Index {
             .collect()
     }
 
-    pub(crate) fn search(&self, words: &[String], wanted: usize) -> Result<Vec<Found>, ApiError> {
+    /// Documents with every word (the last as a prefix), best first; of the pages `only`, if
+    /// given.
+    pub(crate) fn search(
+        &self,
+        words: &[String],
+        only: Option<&HashSet<PageId>>,
+        wanted: usize,
+    ) -> Result<Vec<Found>, ApiError> {
         let last = words.len().saturating_sub(1);
         let mut scored: Option<HashMap<u32, f32>> = None;
         for (i, w) in words.iter().enumerate() {
@@ -207,7 +214,16 @@ impl Index {
                     .collect(),
             });
         }
-        Ok(self.ranked(scored.unwrap_or_default(), wanted))
+        let mut scored = scored.unwrap_or_default();
+        if let Some(only) = only {
+            scored.retain(|id, _| {
+                self.docs
+                    .get(*id as usize)
+                    .and_then(Option::as_ref)
+                    .is_some_and(|d| only.contains(&d.page))
+            });
+        }
+        Ok(self.ranked(scored, wanted))
     }
 }
 
@@ -232,7 +248,7 @@ mod tests {
             .unwrap();
         index.add_values(recipes, "Status: Done").unwrap();
         index.commit().unwrap();
-        let find = |index: &Index, q: &str| index.search(&Index::words(q), 10).unwrap();
+        let find = |index: &Index, q: &str| index.search(&Index::words(q), None, 10).unwrap();
         let hits = find(&index, "walk river");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].block, Some(b1));
@@ -267,7 +283,7 @@ mod tests {
             )
             .unwrap();
         index.add_block(page, short, "heron").unwrap();
-        let hits = index.search(&Index::words("heron"), 10).unwrap();
+        let hits = index.search(&Index::words("heron"), None, 10).unwrap();
         assert_eq!(hits[0].block, Some(short));
     }
 
@@ -284,7 +300,7 @@ mod tests {
         index.commit().unwrap();
         assert_eq!(index.docs.len(), 1);
         assert_eq!(
-            index.search(&Index::words("kept"), 10).unwrap()[0].page,
+            index.search(&Index::words("kept"), None, 10).unwrap()[0].page,
             keep
         );
     }

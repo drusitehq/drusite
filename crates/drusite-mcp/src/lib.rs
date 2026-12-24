@@ -29,6 +29,7 @@ mod journal;
 mod markdown;
 mod pages;
 mod schema;
+mod tags;
 mod tools;
 mod undo;
 
@@ -244,11 +245,13 @@ pub trait Notes: Send + Sync + 'static {
         page: PageId,
     ) -> impl Future<Output = ToolResult<Page>> + Send;
 
+    /// Pages by their words; of the pages `only`, if given.
     fn search(
         &self,
         agent: &Agent,
         ws: WorkspaceId,
         query: &str,
+        only: Option<&[PageId]>,
         limit: usize,
     ) -> impl Future<Output = ToolResult<Vec<Hit>>> + Send;
 

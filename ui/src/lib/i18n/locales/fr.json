@@ -2431,5 +2431,27 @@
   "one": "{n} ligne restante",
   "many": "{n} lignes restantes",
   "other": "{n} lignes restantes"
+ },
+ "Add tag": "Ajouter une étiquette",
+ "All tags": "Toutes les étiquettes",
+ "Edit tag": "Modifier l'étiquette",
+ "Every tagged page": "Toutes les pages étiquetées",
+ "Find a tag": "Trouver une étiquette",
+ "Find or make a tag…": "Trouver ou créer une étiquette…",
+ "Merge": "Fusionner",
+ "Narrow by": "Affiner par",
+ "No tag matches.": "Aucune étiquette ne correspond.",
+ "No tags yet. Add one under a page's title.": "Pas encore d'étiquettes. Ajoutez-en une sous le titre d'une page.",
+ "Pages tagged “{tag}”": "Pages avec l'étiquette « {tag} »",
+ "Remove from every page": "Retirer de toutes les pages",
+ "Show more": "Afficher plus",
+ "Tag": "Étiquette",
+ "Tags": "Étiquettes",
+ "There's a tag “{tag}” already. The two will become one.": "L'étiquette « {tag} » existe déjà. Les deux n'en feront plus qu'une.",
+ "Type a name to make a new tag.": "Saisissez un nom pour créer une étiquette.",
+ "{n} pages lose this tag. The pages stay.": {
+  "one": "{n} page perd cette étiquette. La page reste.",
+  "many": "{n} pages perdent cette étiquette. Les pages restent.",
+  "other": "{n} pages perdent cette étiquette. Les pages restent."
  }
 }

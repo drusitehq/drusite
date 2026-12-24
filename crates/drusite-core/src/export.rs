@@ -229,7 +229,12 @@ impl Core {
                 };
                 text.push_str(&format!("{}: {v}\n", p.name));
             }
-            if !n.properties.is_empty() {
+            let tagged = !n.tags.is_empty() && !self.workspace.tags_name_taken(n.id);
+            if tagged {
+                let tags: Vec<&str> = n.tags.iter().map(|t| t.name.as_str()).collect();
+                text.push_str(&format!("Tags: {}\n", tags.join(", ")));
+            }
+            if !n.properties.is_empty() || tagged {
                 text.push('\n');
             }
             text.push_str(&body);

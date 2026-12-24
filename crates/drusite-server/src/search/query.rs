@@ -74,13 +74,13 @@ pub(super) async fn search(
             "search is turned off on this server".into(),
         ));
     }
-    let found = run(&state, auth.user, &params.q, params.limit, None)
+    let found = run(&state, auth.user, &params.q, params.limit, None, None)
         .await
         .map_err(AuthError::internal)?;
     Ok(Json(found))
 }
 
-/// Searches what `user` can see (in `workspace` only, if given): the best `limit` pages for
+/// Searches what `user` can see (in `workspace` only, and of the pages `only`, if given): the best `limit` pages for
 /// `q`, each with its best block.
 pub(crate) async fn run(
     state: &AppState,
@@ -88,6 +88,7 @@ pub(crate) async fn run(
     q: &str,
     limit: usize,
     workspace: Option<Uuid>,
+    only: Option<&[drusite_model::PageId]>,
 ) -> anyhow::Result<SearchResponse> {
     let config = &state.config().search;
     let q = q.trim();
@@ -134,17 +135,21 @@ pub(crate) async fn run(
         }
     }
 
+    // Of these pages in the queries themselves: the best of them all may be none of these.
+    let only: Option<Vec<Uuid>> = only.map(|o| o.iter().map(|p| *p.as_uuid()).collect());
     // Both rankings as the user, so row-level security limits them to their workspaces.
     let mut tx = state.db().as_user(user).await?;
     let words: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT workspace_id, page_id, block_id
          FROM search_blocks, websearch_to_tsquery($1::regconfig, $2) q
          WHERE tsv @@ q AND ($3::uuid IS NULL OR workspace_id = $3)
+           AND ($4::uuid[] IS NULL OR page_id = ANY($4))
          ORDER BY ts_rank_cd(tsv, q) DESC, page_id, block_id LIMIT {DEPTH}"
     )))
     .bind(&config.text_config)
     .bind(q)
     .bind(workspace)
+    .bind(&only)
     .fetch_all(&mut *tx)
     .await?;
     let mut meaning: Vec<(Uuid, Uuid, Uuid)> = Vec::new();
@@ -158,12 +163,14 @@ pub(crate) async fn run(
              WHERE model = $2 AND vector_dims(embedding) = {dims}
                AND embedding::vector({dims}) <=> $1::vector({dims}) <= $3
                AND ($4::uuid IS NULL OR workspace_id = $4)
+               AND ($5::uuid[] IS NULL OR page_id = ANY($5))
              ORDER BY embedding::vector({dims}) <=> $1::vector({dims}) LIMIT {DEPTH}"
         )))
         .bind(literal)
         .bind(model)
         .bind(max_distance)
         .bind(workspace)
+        .bind(&only)
         .fetch_all(&mut *tx)
         .await?;
     }

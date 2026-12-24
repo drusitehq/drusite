@@ -2,9 +2,11 @@
 
 //! The index on devices: tantivy, in memory.
 
+use std::collections::HashSet;
+
 use drusite_model::{BlockId, PageId};
 use tantivy::collector::TopDocs;
-use tantivy::query::{BooleanQuery, FuzzyTermQuery, Occur, Query, TermQuery};
+use tantivy::query::{BooleanQuery, FuzzyTermQuery, Occur, Query, TermQuery, TermSetQuery};
 use tantivy::schema::{
     Field, IndexRecordOption, OwnedValue, STORED, STRING, Schema, TextFieldIndexing, TextOptions,
 };
@@ -166,11 +168,17 @@ impl Index {
         self.top(&BooleanQuery::new(clauses), wanted)
     }
 
-    /// Documents with every word (the last as a prefix), best first.
-    pub(crate) fn search(&self, words: &[String], wanted: usize) -> Result<Vec<Found>, ApiError> {
+    /// Documents with every word (the last as a prefix), best first; of the pages `only`, if
+    /// given.
+    pub(crate) fn search(
+        &self,
+        words: &[String],
+        only: Option<&HashSet<PageId>>,
+        wanted: usize,
+    ) -> Result<Vec<Found>, ApiError> {
         let f = self.fields;
         let last = words.len() - 1;
-        let clauses: Vec<(Occur, Box<dyn Query>)> = words
+        let mut clauses: Vec<(Occur, Box<dyn Query>)> = words
             .iter()
             .enumerate()
             .map(|(i, w)| {
@@ -192,6 +200,14 @@ impl Index {
                 )
             })
             .collect();
+        if let Some(only) = only {
+            // Part of the query, not a sieve after it: the best few of the whole index may
+            // have none of these pages among them. It scores every document alike.
+            let pages = only
+                .iter()
+                .map(|p| Term::from_field_text(f.page, &p.to_string()));
+            clauses.push((Occur::Must, Box::new(TermSetQuery::new(pages))));
+        }
         self.top(&BooleanQuery::new(clauses), wanted)
     }
 

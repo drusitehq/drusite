@@ -2269,5 +2269,25 @@
  },
  "{n} lines left": {
   "other": "{n}개 줄 남음"
+ },
+ "Add tag": "태그 추가",
+ "All tags": "모든 태그",
+ "Edit tag": "태그 편집",
+ "Every tagged page": "태그가 있는 모든 페이지",
+ "Find a tag": "태그 찾기",
+ "Find or make a tag…": "태그를 찾거나 만드세요…",
+ "Merge": "합치기",
+ "Narrow by": "좁히기",
+ "No tag matches.": "일치하는 태그가 없습니다.",
+ "No tags yet. Add one under a page's title.": "아직 태그가 없습니다. 페이지 제목 아래에서 추가하세요.",
+ "Pages tagged “{tag}”": "“{tag}” 태그가 있는 페이지",
+ "Remove from every page": "모든 페이지에서 제거",
+ "Show more": "더 보기",
+ "Tag": "태그",
+ "Tags": "태그",
+ "There's a tag “{tag}” already. The two will become one.": "“{tag}” 태그가 이미 있습니다. 두 태그가 하나로 합쳐집니다.",
+ "Type a name to make a new tag.": "이름을 입력하면 새 태그가 만들어집니다.",
+ "{n} pages lose this tag. The pages stay.": {
+  "other": "페이지 {n}개에서 이 태그가 제거됩니다. 페이지는 그대로 남습니다."
  }
 }

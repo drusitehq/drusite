@@ -1,0 +1,348 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* Tags: the row under a page's title, and the Tags screen (lib/tags/). The chips, and the list
+   they're picked from, are a database's options' (database.css). DESIGN.md §7.3, §7.20. */
+
+/* ---- Under a page's title ---- */
+
+.page-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-4);
+  font-size: var(--text-md);
+}
+
+.page-meta .property-add {
+  margin-bottom: 0;
+}
+
+/* What follows a chip or another button isn't at the title's edge, so it doesn't reach out. */
+.page-meta > * + .property-add {
+  margin-left: 0;
+}
+
+/* The properties belong to the row, then the text starts. */
+.page-meta:has(+ .properties) {
+  margin-bottom: var(--space-1);
+}
+
+.page-meta + .properties {
+  margin-bottom: var(--space-4);
+}
+
+/* A long name leaves room for others beside it. */
+:is(.page-tag, .tag-pill, .tags-open).chip {
+  max-width: 220px;
+}
+
+.chip.page-tag {
+  height: 24px;
+  line-height: 24px;
+}
+
+.page-tag .chip-name {
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+}
+
+.page-tag .chip-name:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ---- A tag with how many pages have it ---- */
+
+.chip.tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 28px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-md);
+  line-height: 28px;
+}
+
+.chip.tag-pill .chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip.tag-pill:hover {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.chip.tag-pill[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.tag-count {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- The Tags screen ---- */
+
+.tags-screen {
+  width: 100%;
+  max-width: calc(var(--home-width) + 2 * var(--page-pad));
+  margin: 0 auto;
+  padding: var(--space-12) var(--page-pad) var(--space-16);
+  font-size: var(--text-md);
+}
+
+.tags-title {
+  margin-bottom: var(--space-5);
+  cursor: default;
+}
+
+.tags-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-10);
+}
+
+.tags-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row);
+  margin-bottom: var(--space-2);
+}
+
+.chip.tags-open {
+  height: 24px;
+  line-height: 24px;
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+}
+
+.tags-total,
+.tags-narrow-label {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.tags-narrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+
+.tags-narrow .chip.tag-pill {
+  height: 24px;
+  font-size: var(--text-sm);
+}
+
+.tags-pages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tags-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  margin: 0 calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+}
+
+/* The line keeps to the text's width; what's lit under the pointer reaches past it. */
+.tags-row + .tags-row {
+  background: linear-gradient(var(--divider), var(--divider)) top / calc(100% - 2 * var(--space-2)) 1px no-repeat;
+}
+
+.tags-row:hover {
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+}
+
+.tags-page {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--space-3);
+  min-width: 0;
+  text-align: left;
+}
+
+.tags-page-title {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tags-page-where {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tags-page-tags {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.tags-page-tags .chip {
+  flex: none;
+  max-width: 140px;
+}
+
+/* ---- A tag's name and colour ---- */
+
+.tag-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.tag-edit-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.tag-colors {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--space-2);
+}
+
+.tag-color {
+  display: grid;
+  place-items: center;
+  height: var(--control);
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text);
+}
+
+.tag-color:hover {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.tag-color[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.tag-remove {
+  color: var(--danger);
+}
+
+/* ---- In search ---- */
+
+/* Any number of tags in front of what's typed: they wrap, and the field keeps room to type. */
+.search-bar:has(> .option-picked) {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  height: auto;
+  min-height: 56px;
+  max-height: 104px;
+  padding-block: var(--space-2);
+  overflow-y: auto;
+}
+
+.search-bar > .option-picked {
+  flex: none;
+}
+
+.search-bar:has(> .option-picked) .search-input {
+  min-width: 160px;
+  height: 36px;
+}
+
+.search-tag {
+  flex: none;
+  max-width: 120px;
+}
+
+.search-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+@media (max-width: 700px) {
+  /* A phone's row is the title's. */
+  .search-hit :is(.search-tag, .tag-count) {
+    display: none;
+  }
+
+  .tags-screen {
+    padding-top: var(--space-6);
+    padding-left: max(var(--page-pad), var(--inset-left));
+    padding-right: max(var(--page-pad), var(--inset-right));
+  }
+
+  .tags-row {
+    flex-wrap: wrap;
+    gap: 0 var(--space-3);
+    padding-block: var(--space-2);
+  }
+
+  .tags-page {
+    flex-basis: 100%;
+    min-height: 28px;
+  }
+
+  /* On one line under the title: long names give way, the count doesn't. */
+  .tags-page-tags {
+    flex: 1 1 100%;
+    min-width: 0;
+    padding-left: calc(18px + var(--space-3));
+  }
+
+  .tags-page-tags .chip {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .tags-page-tags .tag-count {
+    flex: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .chip.tag-pill,
+  .tags-narrow .chip.tag-pill {
+    height: 36px;
+  }
+}
+
+/* ---- All of a row's tags ("+N") ---- */
+
+.tag-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tag-list .option-main {
+  align-self: stretch;
+}
+
+.tag-list .tag-count {
+  margin-left: auto;
+}

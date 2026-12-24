@@ -75,6 +75,12 @@ impl Core {
                 self.save_workspace()?;
             }
         }
+        // An Obsidian vault brought in before pages had tags (or by an app from before) has
+        // them as text.
+        let may = self.may_change()?;
+        if self.workspace.tags_from_properties(&may)? {
+            self.save_workspace()?;
+        }
         self.mark_journal_template()
     }
 
@@ -290,12 +296,15 @@ impl Core {
             .min_by_key(|p| p.id))
     }
 
-    /// Gives `page` the icon and cover of `template`.
+    /// Gives `page` the icon, cover and tags of `template`.
     fn copy_look(&mut self, template: PageId, page: PageId) -> Result<(), ApiError> {
         let icon = self.workspace.icon(template)?;
         let cover = self.workspace.cover(template)?;
         self.workspace.set_icon(page, icon.as_ref())?;
         self.workspace.set_cover(page, cover.as_ref())?;
+        for tag in self.workspace.tags(template)? {
+            self.workspace.set_tag(page, &tag, true)?;
+        }
         Ok(())
     }
 
@@ -303,17 +312,25 @@ impl Core {
     /// in memory: nothing is stored, not even the journal itself.
     pub(crate) fn journal_draft(&mut self, date: Day) -> Result<JournalDraft, ApiError> {
         let mut page = drusite_crdt::Page::create()?;
-        let (mut icon, mut cover) = (None, None);
+        let (mut icon, mut cover, mut tags) = (None, None, Vec::new());
         if let Some(template) = self.settings()?.journal_template {
             let blocks = self.page_blocks(template)?;
             page.fill_from(&blocks, |text| fill_in(text, date))?;
             icon = self.workspace.icon(template)?;
             cover = self.workspace.cover(template)?;
+            tags = self
+                .workspace
+                .pages()?
+                .into_iter()
+                .find(|p| p.id == template)
+                .map(|p| p.tags)
+                .unwrap_or_default();
         }
         Ok(JournalDraft {
             title: date.title(),
             icon,
             cover,
+            tags,
             blocks: page.blocks()?,
         })
     }
@@ -1207,7 +1224,7 @@ mod tests {
     }
 
     /// The user's own Templates database: its rows are templates, and the journal's can be one.
-    /// An entry made from it has its text, icon and cover, and none of its values.
+    /// An entry made from it has its text, icon, cover and tags, and none of its values.
     #[test]
     fn a_row_of_any_database_can_be_the_template() {
         let mut f = fixture();
@@ -1245,6 +1262,16 @@ mod tests {
             })
             .unwrap();
 
+        f.core
+            .handle(Command::SetPageTag {
+                page: daily.id,
+                tag: "diary".into(),
+                on: true,
+            })
+            .unwrap();
+        let tags = listed(&mut f.core, daily.id).tags;
+        assert_eq!(tags.len(), 1);
+
         // Unmarked, it can't be the journal's template; marked, it can, and is listed as one.
         assert!(
             f.core
@@ -1271,10 +1298,12 @@ mod tests {
         let (_, draft) = peek(&mut f.core, "2026-11-26");
         let draft = draft.unwrap();
         assert_eq!(draft.icon, Some(icon.clone()));
+        assert_eq!(draft.tags, tags);
         assert_eq!(draft.cover, Some(cover.clone()));
         let (entry, _) = open_day(&mut f.core, "2026-11-26");
         assert_eq!(texts(&mut f.core, entry.id), ["Grateful for Thursday"]);
         assert_eq!(entry.icon, Some(icon));
+        assert_eq!(entry.tags, tags);
         assert_eq!(entry.cover, Some(cover));
         // The journal's own database has no Kind: nothing of the row's values came along.
         let journal = settings(&mut f.core).journal_parent.unwrap();

@@ -589,6 +589,7 @@ impl Notes for ServerNotes {
         agent: &Agent,
         ws: WorkspaceId,
         query: &str,
+        only: Option<&[PageId]>,
         limit: usize,
     ) -> ToolResult<Vec<Hit>> {
         // Decrypted and scanned in this request; no index is made or kept (§6.9).
@@ -599,6 +600,7 @@ impl Notes for ServerNotes {
                 user_of(agent)?,
                 *ws.as_uuid(),
                 query,
+                only,
                 limit,
             )
             .await;
@@ -614,6 +616,7 @@ impl Notes for ServerNotes {
             query,
             limit,
             Some(*ws.as_uuid()),
+            only,
         )
         .await
         .map_err(server)?;

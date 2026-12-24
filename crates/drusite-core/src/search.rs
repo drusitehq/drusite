@@ -368,11 +368,48 @@ impl Core {
     }
 
     /// Pages matching every word of `query`, the last word as a prefix (so results follow the
-    /// typing), best first: at most one hit per page, at the block that matched best.
-    pub(crate) fn search(&mut self, query: &str, limit: u32) -> Result<Vec<SearchHit>, ApiError> {
+    /// typing), best first: at most one hit per page, at the block that matched best. With
+    /// `tags`, only pages that have them all; without words, every such page, the newest first
+    /// (a page's ID says when it was made, a journal entry's its day).
+    pub(crate) fn search(
+        &mut self,
+        query: &str,
+        tags: &[String],
+        limit: u32,
+    ) -> Result<Vec<SearchHit>, ApiError> {
+        if tags.is_empty() {
+            return self.search_in(query, None, limit);
+        }
+        let mut pages = self.workspace.pages()?;
+        pages.retain(|p| drusite_model::tag::has_all(&p.tags, tags));
+        if Index::words(query).is_empty() {
+            pages.sort_by_key(|p| std::cmp::Reverse(p.id));
+            pages.truncate(limit as usize);
+            return Ok(pages
+                .into_iter()
+                .map(|p| SearchHit {
+                    page: p.id,
+                    title: p.title,
+                    block: None,
+                    snippet: Vec::new(),
+                })
+                .collect());
+        }
+        let only: HashSet<PageId> = pages.into_iter().map(|p| p.id).collect();
+        self.search_in(query, Some(&only), limit)
+    }
+
+    /// Pages matching every word of `query`, as [`Self::search`] finds them; of the pages
+    /// `only`, if given.
+    pub(crate) fn search_in(
+        &mut self,
+        query: &str,
+        only: Option<&HashSet<PageId>>,
+        limit: u32,
+    ) -> Result<Vec<SearchHit>, ApiError> {
         let marked = fold_words(query);
         let words = Index::words(query);
-        if words.is_empty() || limit == 0 {
+        if limit == 0 || words.is_empty() || only.is_some_and(HashSet::is_empty) {
             return Ok(Vec::new());
         }
         self.refresh_index()?;
@@ -383,7 +420,7 @@ impl Core {
             .ok_or_else(|| search_error("not built"))?;
         // Several blocks of one page can match; look further than `limit` to fill it with pages.
         let wanted = (limit as usize).saturating_mul(8).max(64);
-        let top = built.index.search(&words, wanted)?;
+        let top = built.index.search(&words, only, wanted)?;
 
         let titles: HashMap<PageId, String> = self
             .workspace
@@ -541,6 +578,7 @@ mod tests {
         match core
             .handle(Command::Search {
                 query: q.into(),
+                tags: Vec::new(),
                 limit: 10,
             })
             .unwrap()
@@ -614,5 +652,53 @@ mod tests {
         core.handle(Command::DeletePage { page: recipes }).unwrap();
         assert!(search(&mut core, "trout").is_empty());
         assert!(search(&mut core, "  ").is_empty());
+    }
+
+    /// Found among the tagged pages even when the best of all pages are others, and without
+    /// words, all of them, the newest first.
+    #[test]
+    fn tags_narrow_a_search_and_list_their_pages() {
+        let (mut core, _dir) = core();
+        let tag = |core: &mut Core, page: PageId, tag: &str| {
+            core.handle(Command::SetPageTag {
+                page,
+                tag: tag.into(),
+                on: true,
+            })
+            .unwrap();
+        };
+        let (long, _) = page(
+            &mut core,
+            "Long",
+            &["A river that takes many more words to say than the others do"],
+        );
+        // More of them, each a better match, than a search looks at for one result.
+        for n in 0..70 {
+            page(&mut core, &format!("Other {n}"), &["river"]);
+        }
+        let (new, _) = page(&mut core, "New", &["Nothing much"]);
+        tag(&mut core, long, "Water");
+        tag(&mut core, new, "water");
+        tag(&mut core, new, "calm");
+        let mut find = |query: &str, tags: &[&str]| -> Vec<PageId> {
+            match core
+                .handle(Command::Search {
+                    query: query.into(),
+                    tags: tags.iter().map(|t| (*t).to_owned()).collect(),
+                    limit: 1,
+                })
+                .unwrap()
+            {
+                Response::SearchResults { hits } => hits.into_iter().map(|h| h.page).collect(),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(find("river", &["water"]), [long]);
+        assert_eq!(find("", &["#Water"]), [new]);
+        assert_eq!(find("nothing", &["water", "calm"]), [new]);
+        assert!(find("river", &["water", "calm"]).is_empty());
+        assert!(find("river", &["dry"]).is_empty());
+        assert!(find("", &["dry"]).is_empty());
+        assert!(find("", &[]).is_empty());
     }
 }

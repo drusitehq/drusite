@@ -825,6 +825,37 @@
   color: var(--text-2);
 }
 
+/* The name opens the property's form: the whole of its column, as a row's does. */
+.property dt:has(> .property-label) {
+  padding: 0;
+}
+
+.property-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 34px;
+  padding: 0 var(--space-2) 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.property-label:disabled,
+.property-value:disabled {
+  color: inherit;
+  cursor: default;
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .property-label:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+}
+
 .property dt .icon {
   color: var(--text-3);
 }
@@ -852,10 +883,31 @@
   background: var(--bg-hover);
 }
 
+/* The value is as wide and tall as its column, so its editor opens right over its words. */
+.property dd:has(> .property-value) {
+  padding-left: 0;
+}
+
+/* Beside a value of several lines, the name and × are on its first. */
+.property:has(.property-value) {
+  align-items: start;
+}
+
+.property dd > .property-value ~ .property-remove {
+  align-self: start;
+  margin-top: 5px;
+}
+
 .property-value {
   flex: 1;
+  align-self: stretch;
   min-width: 0;
+  padding: var(--space-1) 0 var(--space-1) var(--space-2);
+  color: inherit;
+  font: inherit;
+  text-align: left;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .property-remove {

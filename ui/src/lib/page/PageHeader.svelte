@@ -19,6 +19,7 @@
     readOnly = false,
     describing = false,
     ondescribe,
+    ontag,
     ensure,
     onerror,
   }: {
@@ -29,6 +30,8 @@
     describing?: boolean;
     /** Add description was chosen: show the field under the title. */
     ondescribe?: () => void;
+    /** Add tag was chosen, on a canvas: any other page has it under its title. */
+    ontag?: () => void;
     /** The page's ID, making it first if it isn't stored yet (a journal day not written in). */
     ensure?: () => Promise<PageId>;
     onerror: (e: unknown) => void;
@@ -225,6 +228,9 @@
       {/if}
       {#if info && !info.description && !describing}
         <button class="btn small ghost" onclick={() => ondescribe?.()}><Icon name="text" size={15} />{t("Add description")}</button>
+      {/if}
+      {#if ontag}
+        <button class="btn small ghost" onclick={ontag}><Icon name="tag" size={15} />{t("Add tag")}</button>
       {/if}
     </div>
   {/if}
