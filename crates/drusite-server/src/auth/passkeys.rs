@@ -120,12 +120,14 @@ async fn login_finish(
     let (user_handle, credential_id) = webauthn
         .identify_discoverable_authentication(&body.credential)
         .map_err(webauthn_failed)?;
-    let row: Option<(Uuid, Value)> =
-        sqlx::query_as("SELECT user_id, passkey FROM passkeys WHERE id = $1")
-            .bind(credential_id)
-            .fetch_optional(state.db().pool())
-            .await?;
-    let Some((owner, stored)) = row else {
+    let row: Option<(Uuid, Value, i64)> = sqlx::query_as(
+        "SELECT p.user_id, p.passkey, u.sign_in_epoch
+         FROM passkeys p JOIN users u ON u.id = p.user_id WHERE p.id = $1",
+    )
+    .bind(credential_id)
+    .fetch_optional(state.db().pool())
+    .await?;
+    let Some((owner, stored, epoch)) = row else {
         return Err(webauthn_failed("unknown credential"));
     };
     if owner != user_handle {
@@ -147,7 +149,7 @@ async fn login_finish(
     if users::by_id(&state, user).await?.is_none_or(|a| a.disabled) {
         return Err(webauthn_failed("the account is disabled"));
     }
-    login::complete(&state, user, Method::Passkey, body.request).await
+    login::complete(&state, user, epoch, Method::Passkey, body.request).await
 }
 
 /// A registration in progress: for a signed-in account, or for an account sign-up will make.
@@ -289,8 +291,10 @@ async fn register_finish(
     let pending: PendingRegistration =
         session::take_challenge(&state, body.challenge, REGISTER_KIND, None).await?;
     // Adding to an existing account needs that account's browser session.
+    let mut epoch = 0;
     if pending.signup.is_none() {
         let browser = session::require(&state, &headers).await?;
+        epoch = browser.epoch;
         if browser.user != pending.user {
             return Err(AuthError::Forbidden(
                 "wrong_account",
@@ -301,23 +305,35 @@ async fn register_finish(
     let passkey = webauthn(&state)?
         .finish_passkey_registration(&body.credential, &pending.registration)
         .map_err(webauthn_failed)?;
-    if let Some(signup) = &pending.signup {
-        users::create_with_id(&state, pending.user, &signup.email, &signup.name, false).await?;
-    }
     let name = if body.name.trim().is_empty() {
         "Passkey".to_owned()
     } else {
         body.name.trim().chars().take(100).collect()
     };
+    let mut tx = state.db().pool().begin().await?;
+    match &pending.signup {
+        Some(signup) => {
+            users::create_in(&mut tx, pending.user, &signup.email, &signup.name, false).await?;
+        }
+        None => users::hold(&mut tx, pending.user, epoch).await?,
+    }
     sqlx::query("INSERT INTO passkeys (id, user_id, name, passkey) VALUES ($1, $2, $3, $4)")
         .bind(passkey.cred_id().as_ref() as &[u8])
         .bind(pending.user.as_uuid())
         .bind(name)
         .bind(serde_json::to_value(&passkey)?)
-        .execute(state.db().pool())
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     if pending.signup.is_some() {
-        login::complete(&state, pending.user, Method::Passkey, pending.request).await
+        login::complete(
+            &state,
+            pending.user,
+            epoch,
+            Method::Passkey,
+            pending.request,
+        )
+        .await
     } else {
         Ok(axum::response::IntoResponse::into_response(Json(
             serde_json::json!({ "status": "added" }),

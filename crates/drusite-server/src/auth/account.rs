@@ -213,7 +213,7 @@ async fn set_password(
             "the current password isn't right",
         ));
     }
-    password::set(&state, browser.user, &body.password).await?;
+    password::set(&state, browser.user, browser.epoch, &body.password).await?;
     Ok(Json(serde_json::json!({ "status": "saved" })))
 }
 
@@ -278,7 +278,15 @@ async fn totp_confirm(
     };
     let pending: Enrolment =
         session::take_challenge(&state, body.challenge, TOTP_ENROL_KIND, None).await?;
-    password::save_totp(&state, pending.user, &pending.secret, step).await?;
+    password::save_totp(
+        &state,
+        pending.user,
+        browser.epoch,
+        &pending.secret,
+        step,
+        true,
+    )
+    .await?;
     // The page treats this like a sign-in step: back to the account page.
     Ok(Json(
         serde_json::json!({ "status": "signed_in", "next": "/account" }),
@@ -352,15 +360,8 @@ async fn make_agent_token(
                 .collect(),
         ),
     };
-    let (grant, token, until) = tokens::create_agent_token(
-        &state,
-        browser.user,
-        name,
-        &access,
-        body.days,
-        browser.method,
-    )
-    .await?;
+    let (grant, token, until) =
+        tokens::create_agent_token(&state, browser, name, &access, body.days).await?;
     tracing::info!(grant = %grant.0, user = %browser.user, "agent token made");
     Ok(Json(serde_json::json!({
         "token": token,

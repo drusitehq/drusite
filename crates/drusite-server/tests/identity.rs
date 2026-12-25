@@ -1552,3 +1552,450 @@ async fn the_sweeper_removes_only_what_has_expired() {
     assert_eq!(app.me(&tokens.access).await.0, StatusCode::OK);
     assert_eq!(app.refresh(&tokens.refresh).await.0, StatusCode::OK);
 }
+
+/// Asks for a magic link to `email` and returns its token.
+async fn magic_token(server: &common::Server, browser: &mut Browser, email: &str) -> String {
+    let before = server.sent.lock().unwrap().len();
+    let (status, _) = browser
+        .post("/api/v1/auth/magic-link/start", json!({ "email": email }))
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    token_in(&wait_for_mail(server, before + 1).await)
+}
+
+async fn login(browser: &mut Browser, email: &str, password: &str) -> (StatusCode, Value) {
+    browser
+        .post(
+            "/api/v1/auth/password/login",
+            json!({ "email": email, "password": password }),
+        )
+        .await
+}
+
+async fn count(server: &common::Server, sql: &'static str) -> i64 {
+    sqlx::query_scalar(sql)
+        .fetch_one(server.db.admin.pool())
+        .await
+        .unwrap()
+}
+
+/// Anyone can sign up with an address that isn't theirs. When its owner first shows it is, by
+/// opening a link sent there, nothing the stranger set up still gets in.
+#[tokio::test]
+async fn proving_an_address_ends_what_a_stranger_set_up() {
+    let mut overrides = magic_server();
+    overrides.extend(password_server());
+    overrides.push(("DRUSITE__AUTH__PASSKEYS__ENABLED", "true"));
+    let Some(server) = common::serve(&overrides).await else {
+        return;
+    };
+    // The stranger signs up as Vic, with a passkey, an app, and a code not used yet.
+    let mut stranger = Browser::new(&server.url);
+    signup(&mut stranger, "vic@example.com", None).await;
+    let mut key = passkey::Authenticator::new(&server.url);
+    let (_, start) = stranger
+        .post("/api/v1/account/passkeys/register/start", json!({}))
+        .await;
+    let credential = key.create(&start["options"]);
+    let (status, body) = stranger
+        .post(
+            "/api/v1/account/passkeys/register/finish",
+            json!({ "challenge": start["challenge"], "credential": credential }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let app = App::new(&server.url);
+    let auth = app.start();
+    let response = stranger.get(auth.url()).await;
+    let code = auth.code_from(&location(&response, &server.url)).unwrap();
+    let tokens = app.exchange(&auth, &code).await;
+    let unused = app.start();
+    let response = stranger.get(unused.url()).await;
+    let unused_code = unused.code_from(&location(&response, &server.url)).unwrap();
+    // And an AI provider, which would be sent Vic's notes.
+    sqlx::query(
+        "INSERT INTO ai_providers (id, user_id, kind, name, base_url)
+         SELECT gen_random_uuid(), id, 'openai_compatible', 'Mine', 'https://ai.example' FROM users",
+    )
+    .execute(server.db.admin.pool())
+    .await
+    .unwrap();
+
+    // Vic opens a link sent to their address. The page says what it does first.
+    let mut vic = Browser::new(&server.url);
+    let token = magic_token(&server, &mut vic, "vic@example.com").await;
+    let (_, peek) = vic
+        .post("/api/v1/auth/magic-link/peek", json!({ "token": token }))
+        .await;
+    assert_eq!(peek["clearsAccount"], json!(true), "{peek}");
+    let (status, step) = vic
+        .post("/api/v1/auth/magic-link/finish", json!({ "token": token }))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{step}");
+    let me: Value = vic
+        .get(&vic.url("/api/v1/account"))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        (me["emailVerified"].clone(), me["hasPassword"].clone()),
+        (json!(true), json!(false))
+    );
+
+    // The stranger's browser, app, code, password and passkey are all worth nothing.
+    let account = stranger.url("/api/v1/account");
+    assert_eq!(
+        stranger.get(&account).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(app.me(&tokens.access).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        app.refresh(&tokens.refresh).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let (status, body) = app
+        .token(&unused.token_form(&unused_code, "Mac"), &app.key)
+        .await;
+    assert_eq!(
+        (status, body["error"].clone()),
+        (StatusCode::BAD_REQUEST, json!("invalid_grant"))
+    );
+    assert_eq!(
+        login(&mut stranger, "vic@example.com", "correct horse battery")
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (_, start) = stranger
+        .post("/api/v1/auth/passkeys/login/start", json!({}))
+        .await;
+    let assertion = key.get(&start["options"]);
+    let (status, _) = stranger
+        .post(
+            "/api/v1/auth/passkeys/login/finish",
+            json!({ "challenge": start["challenge"], "credential": assertion }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(count(&server, "SELECT count(*) FROM ai_providers").await, 0);
+
+    // What Vic sets up from now on stays, through later links too.
+    let (status, _) = vic
+        .post(
+            "/api/v1/account/password",
+            json!({ "password": "vic's own password" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let mut phone = Browser::new(&server.url);
+    let token = magic_token(&server, &mut phone, "vic@example.com").await;
+    let (_, peek) = phone
+        .post("/api/v1/auth/magic-link/peek", json!({ "token": token }))
+        .await;
+    assert!(peek.get("clearsAccount").is_none(), "{peek}");
+    phone
+        .post("/api/v1/auth/magic-link/finish", json!({ "token": token }))
+        .await;
+    assert_eq!(vic.get(&account).await.status(), StatusCode::OK);
+    assert_eq!(
+        login(&mut phone, "vic@example.com", "vic's own password")
+            .await
+            .0,
+        StatusCode::OK
+    );
+}
+
+/// Someone who signed up with a password and then proves their address from the same browser is
+/// one person: nothing of theirs goes.
+#[tokio::test]
+async fn proving_an_address_while_signed_in_keeps_the_account_as_it_is() {
+    let mut overrides = magic_server();
+    overrides.extend(password_server());
+    let Some(server) = common::serve(&overrides).await else {
+        return;
+    };
+    let app = App::new(&server.url);
+    let mut browser = Browser::new(&server.url);
+    let auth = app.start();
+    let request = open_authorize(&mut browser, &auth).await;
+    let step = signup(&mut browser, "noor@example.com", Some(&request)).await;
+    let code = finish(&mut browser, &auth, &step).await;
+    let tokens = app.exchange(&auth, &code).await;
+
+    let token = magic_token(&server, &mut browser, "noor@example.com").await;
+    let (_, peek) = browser
+        .post("/api/v1/auth/magic-link/peek", json!({ "token": token }))
+        .await;
+    assert!(peek.get("clearsAccount").is_none(), "{peek}");
+    let (status, _) = browser
+        .post("/api/v1/auth/magic-link/finish", json!({ "token": token }))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, me) = app.me(&tokens.access).await;
+    assert_eq!(
+        (
+            status,
+            me["emailVerified"].clone(),
+            me["hasPassword"].clone()
+        ),
+        (StatusCode::OK, json!(true), json!(true))
+    );
+    assert_eq!(
+        login(
+            &mut Browser::new(&server.url),
+            "noor@example.com",
+            "correct horse battery"
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+}
+
+/// The same through a provider that lets people claim an address without checking it.
+#[tokio::test]
+async fn proving_an_address_unlinks_a_providers_unverified_account() {
+    let idp = provider::start().await;
+    let issuer = idp.issuer.clone();
+    let mut overrides = magic_server();
+    overrides.extend([
+        ("DRUSITE__AUTH__OIDC__IDP__DISPLAY_NAME", "Test IdP"),
+        ("DRUSITE__AUTH__OIDC__IDP__ISSUER", issuer.as_str()),
+        ("DRUSITE__AUTH__OIDC__IDP__CLIENT_ID", "drusite"),
+        ("DRUSITE__AUTH__OIDC__IDP__CLIENT_SECRET", "s3cret"),
+        ("DRUSITE__AUTH__OIDC__IDP__AUTO_CREATE", "true"),
+    ]);
+    let Some(server) = common::serve(&overrides).await else {
+        return;
+    };
+    *idp.claims.lock().unwrap() =
+        json!({ "sub": "stranger", "email": "vic@example.com", "email_verified": false });
+    let mut stranger = Browser::new(&server.url);
+    let response = oidc_sign_in(&mut stranger, None).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+
+    let mut vic = Browser::new(&server.url);
+    let token = magic_token(&server, &mut vic, "vic@example.com").await;
+    let (status, _) = vic
+        .post("/api/v1/auth/magic-link/finish", json!({ "token": token }))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let account = stranger.url("/api/v1/account");
+    assert_eq!(
+        stranger.get(&account).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let response = oidc_sign_in(&mut stranger, None).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(vic.get(&account).await.status(), StatusCode::OK);
+}
+
+/// Signing someone out everywhere also ends what they had started: a code not swapped yet, and a
+/// sign-in waiting for its second step.
+#[tokio::test]
+async fn signing_out_everywhere_takes_back_unused_codes_and_half_done_sign_ins() {
+    let mut overrides = password_server();
+    overrides.push(("DRUSITE__AUTH__PASSWORD__REQUIRE_TOTP", "true"));
+    let Some(server) = common::serve(&overrides).await else {
+        return;
+    };
+    let mut browser = Browser::new(&server.url);
+    let setup = signup(&mut browser, "leaver@example.com", None).await;
+    let secret = base32_decode(setup["secret"].as_str().unwrap());
+    let code_at = |offset: i64| {
+        let step = u64::try_from(now() + offset).unwrap() / drusite_server::auth::totp::STEP;
+        format!("{:06}", drusite_server::auth::totp::code(&secret, step))
+    };
+    let (status, _) = browser
+        .post(
+            "/api/v1/auth/password/totp-setup",
+            json!({ "challenge": setup["challenge"], "code": code_at(-30) }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let app = App::new(&server.url);
+    let auth = app.start();
+    let response = browser.get(auth.url()).await;
+    let code = auth.code_from(&location(&response, &server.url)).unwrap();
+    let mut waiting = Browser::new(&server.url);
+    let (_, step) = login(&mut waiting, "leaver@example.com", "correct horse battery").await;
+    assert_eq!(step["status"], "totp_required");
+
+    let user = drusite_server::auth::users_by_email(&server.state, "leaver@example.com")
+        .await
+        .unwrap()
+        .unwrap();
+    drusite_server::auth::tokens::sign_out_everywhere(&server.state, user, "deactivated")
+        .await
+        .unwrap();
+
+    let (status, body) = app.token(&auth.token_form(&code, "Mac"), &app.key).await;
+    assert_eq!(
+        (status, body["error"].clone()),
+        (StatusCode::BAD_REQUEST, json!("invalid_grant"))
+    );
+    let (status, _) = waiting
+        .post(
+            "/api/v1/auth/password/totp",
+            json!({ "challenge": step["challenge"], "code": code_at(0) }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        count(
+            &server,
+            "SELECT (SELECT count(*) FROM browser_sessions)
+                  + (SELECT count(*) FROM oauth_grants WHERE revoked_at IS NULL)"
+        )
+        .await,
+        0
+    );
+    // They aren't locked out: signing in again works.
+    let (_, step) = login(&mut waiting, "leaver@example.com", "correct horse battery").await;
+    let (status, done) = waiting
+        .post(
+            "/api/v1/auth/password/totp",
+            json!({ "challenge": step["challenge"], "code": code_at(30) }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+}
+
+/// Knowing the password isn't enough to swap an authenticator: a setup started before there was
+/// one can't replace the one confirmed since.
+#[tokio::test]
+async fn a_setup_left_open_doesnt_replace_a_confirmed_authenticator() {
+    let mut overrides = password_server();
+    overrides.push(("DRUSITE__AUTH__PASSWORD__REQUIRE_TOTP", "true"));
+    let Some(server) = common::serve(&overrides).await else {
+        return;
+    };
+    let code_for = |setup: &Value| {
+        let secret = base32_decode(setup["secret"].as_str().unwrap());
+        let step = u64::try_from(now()).unwrap() / drusite_server::auth::totp::STEP;
+        format!("{:06}", drusite_server::auth::totp::code(&secret, step))
+    };
+    let mut owner = Browser::new(&server.url);
+    let owners = signup(&mut owner, "grace@example.com", None).await;
+    let mut other = Browser::new(&server.url);
+    let (_, others) = login(&mut other, "grace@example.com", "correct horse battery").await;
+    assert_eq!(others["status"], "totp_setup_required");
+
+    let (status, _) = owner
+        .post(
+            "/api/v1/auth/password/totp-setup",
+            json!({ "challenge": owners["challenge"], "code": code_for(&owners) }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = other
+        .post(
+            "/api/v1/auth/password/totp-setup",
+            json!({ "challenge": others["challenge"], "code": code_for(&others) }),
+        )
+        .await;
+    assert_eq!(
+        (status, body["error"].clone()),
+        (StatusCode::BAD_REQUEST, json!("totp_already_set"))
+    );
+    assert!(other.cookies.is_empty(), "{:?}", other.cookies);
+}
+
+/// Tries sent together each count before they're checked: no more get through than one by one.
+#[tokio::test(flavor = "multi_thread")]
+async fn tries_sent_together_share_one_limit() {
+    let mut overrides = password_server();
+    overrides.push(("DRUSITE__AUTH__PASSWORD__REQUIRE_TOTP", "true"));
+    let Some(server) = common::serve(&overrides).await else {
+        return;
+    };
+    let mut browser = Browser::new(&server.url);
+    let setup = signup(&mut browser, "kay@example.com", None).await;
+    let secret = base32_decode(setup["secret"].as_str().unwrap());
+    let step = u64::try_from(now()).unwrap() / drusite_server::auth::totp::STEP;
+    let code = |step: u64| format!("{:06}", drusite_server::auth::totp::code(&secret, step));
+    let (status, _) = browser
+        .post(
+            "/api/v1/auth/password/totp-setup",
+            json!({ "challenge": setup["challenge"], "code": code(step) }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, waiting) = login(&mut browser, "kay@example.com", "correct horse battery").await;
+    // Not a code of any step near now.
+    let wrong = (0..)
+        .map(|n| format!("{n:06}"))
+        .find(|w| (step - 3..step + 10).all(|s| code(s) != *w))
+        .unwrap();
+
+    let together = |path: &'static str, body: Value| {
+        let url = server.url.clone();
+        async move {
+            let tries = (0..30).map(|_| {
+                let (url, body) = (url.clone(), body.clone());
+                tokio::spawn(async move { Browser::new(&url).post(path, body).await.0 })
+            });
+            let mut checked = 0;
+            for t in tries.collect::<Vec<_>>() {
+                match t.await.unwrap() {
+                    StatusCode::UNAUTHORIZED => checked += 1,
+                    other => assert_eq!(other, StatusCode::TOO_MANY_REQUESTS),
+                }
+            }
+            checked
+        }
+    };
+    let codes = together(
+        "/api/v1/auth/password/totp",
+        json!({ "challenge": waiting["challenge"], "code": wrong }),
+    )
+    .await;
+    assert_eq!(codes, 5);
+    let passwords = together(
+        "/api/v1/auth/password/login",
+        json!({ "email": "kay@example.com", "password": "not the password" }),
+    )
+    .await;
+    assert_eq!(passwords, 10);
+}
+
+/// An agent token that ran out while the server was down for a month: its keys go with it, and the
+/// workspace's key is still due to be replaced.
+#[tokio::test]
+async fn the_sweeper_replaces_keys_of_tokens_that_ran_out_long_ago() {
+    let Some(server) = common::serve(&password_server()).await else {
+        return;
+    };
+    let (_app, _tokens) = signed_in_app(&server, "away@example.com").await;
+    let ws = uuid::Uuid::now_v7();
+    let pool = server.db.admin.pool();
+    for sql in [
+        "INSERT INTO workspaces (id, created_by) SELECT $1, id FROM users",
+        "INSERT INTO e2ee_container_epochs (workspace_id, container, epoch) VALUES ($1, $1, 1)",
+        "INSERT INTO e2ee_token_keys (grant_id, workspace_id, container, epoch, wrapped)
+         SELECT id, $1, $1, 1, '' FROM oauth_grants",
+    ] {
+        sqlx::query(sql).bind(ws).execute(pool).await.unwrap();
+    }
+    sqlx::query(
+        "UPDATE oauth_grants SET idle_expires_at = now() - interval '31 days',
+             absolute_expires_at = now() - interval '31 days'",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    drusite_server::auth::tokens::sweep(&server.state)
+        .await
+        .unwrap();
+    assert_eq!(count(&server, "SELECT count(*) FROM oauth_grants").await, 0);
+    assert_eq!(
+        count(
+            &server,
+            "SELECT count(*) FROM e2ee_container_epochs WHERE rotation_due"
+        )
+        .await,
+        1
+    );
+}

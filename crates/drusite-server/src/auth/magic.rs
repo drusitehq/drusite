@@ -8,7 +8,7 @@
 //! someone who sends you a link to their own account can't quietly sign you in as them.
 
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use axum::{Json, Router, routing::post};
 use drusite_model::UserId;
@@ -19,8 +19,9 @@ use uuid::Uuid;
 use super::error::{AuthError, AuthResult};
 use super::login;
 use super::secret::{self, Kind};
-use super::session::Method;
+use super::session::{self, Method};
 use super::users::{self, limits};
+use super::web;
 use crate::account::hash_token;
 use crate::app::AppState;
 
@@ -55,8 +56,7 @@ pub(super) struct StartBody {
 async fn start(State(state): State<AppState>, Json(body): Json<StartBody>) -> AuthResult<Response> {
     let email = users::normalize_email(&body.email)?;
     let key = format!("magic:{}", email.to_lowercase());
-    limits::check(&state, &key, MAX_SENDS, WINDOW_MINUTES).await?;
-    limits::record(&state, &key).await?;
+    limits::reserve(&state, &key, MAX_SENDS, WINDOW_MINUTES).await?;
 
     let account = users::by_email(&state, &email).await?;
     let user = match &account {
@@ -129,25 +129,36 @@ pub(super) struct TokenBody {
 struct Peeked {
     email: String,
     new_account: bool,
+    /// Nobody has shown the address is theirs yet, and this browser isn't signed in to the
+    /// account: signing in clears what it was set up with ([`users::prove_email`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    clears_account: bool,
 }
 
 /// Which account a link signs in to, without using it.
 async fn peek(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(body): Json<TokenBody>,
 ) -> AuthResult<Json<Peeked>> {
     let hash = secret::hash(Kind::MagicLink, &body.token).ok_or_else(used_up)?;
-    let row: Option<(String, Option<Uuid>)> = sqlx::query_as(
-        "SELECT email, user_id FROM login_tokens
-         WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()",
+    let row: Option<(String, Option<Uuid>, bool)> = sqlx::query_as(
+        "SELECT t.email, t.user_id, coalesce(NOT u.email_verified, false)
+         FROM login_tokens t LEFT JOIN users u ON u.id = t.user_id
+         WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()",
     )
     .bind(hash.as_slice())
     .fetch_optional(state.db().pool())
     .await?;
-    let (email, user) = row.ok_or_else(used_up)?;
+    let (email, user, unproven) = row.ok_or_else(used_up)?;
+    let clears_account = match user {
+        Some(id) if unproven => !signed_in_as(&state, &headers, UserId::from_uuid(id)).await?,
+        _ => false,
+    };
     Ok(Json(Peeked {
         email,
         new_account: user.is_none(),
+        clears_account,
     }))
 }
 
@@ -158,8 +169,24 @@ fn used_up() -> AuthError {
     )
 }
 
+/// Whether the request comes from a browser signed in to `user`: on the sign-in pages, or in the
+/// web app.
+async fn signed_in_as(state: &AppState, headers: &HeaderMap, user: UserId) -> AuthResult<bool> {
+    if session::current(state, headers)
+        .await?
+        .is_some_and(|s| s.user == user)
+    {
+        return Ok(true);
+    }
+    Ok(matches!(
+        web::lookup(state, headers).await?,
+        web::Lookup::Live { user: theirs, .. } if theirs == user
+    ))
+}
+
 async fn finish(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(body): Json<TokenBody>,
 ) -> AuthResult<Response> {
     let hash = secret::hash(Kind::MagicLink, &body.token).ok_or_else(used_up)?;
@@ -195,8 +222,9 @@ async fn finish(
         return Err(AuthError::Forbidden("disabled", "this account is disabled"));
     }
     // Opening the link proves the inbox is theirs.
-    users::mark_email_verified(&state, user).await?;
-    login::complete(&state, user, Method::MagicLink, request).await
+    let same_person = signed_in_as(&state, &headers, user).await?;
+    let epoch = users::prove_email(&state, user, same_person).await?;
+    login::complete(&state, user, epoch, Method::MagicLink, request).await
 }
 
 #[derive(Debug, Deserialize)]
@@ -223,7 +251,7 @@ pub(super) async fn recover(
     if account.disabled {
         return Err(AuthError::Forbidden("disabled", "this account is disabled"));
     }
-    login::complete(&state, user, Method::Recovery, None).await
+    login::complete(&state, user, account.epoch, Method::Recovery, None).await
 }
 
 /// Which account a recovery link is for, without using it.

@@ -314,13 +314,13 @@ async fn callback_inner(
     }
     let config = provider(state, id)?;
     let person = exchange(state, id, config, code, &pending).await?;
-    let user = find_or_create(state, id, config, &person).await?;
+    let (user, epoch) = find_or_create(state, id, config, &person).await?;
     record_sign_in(state, id, config, &person, user).await?;
     // Roles from groups: a failure here mustn't stop the sign-in; the next read tries again.
     if let Err(error) = crate::groups::apply_user(state, *user.as_uuid()).await {
         tracing::warn!(%user, provider = id, %error, "applying roles from groups at sign-in");
     }
-    let cookie = session::start(state, user, Method::Oidc).await?;
+    let cookie = session::start(state, user, epoch, Method::Oidc).await?;
     tracing::info!(%user, provider = id, "signed in");
     Ok((
         [(header::SET_COOKIE, cookie)],
@@ -589,12 +589,13 @@ fn email_domain_allowed(config: &OidcProviderConfig, person: &Person) -> bool {
     })
 }
 
+/// The account to sign in to, and its epoch from when that was decided.
 async fn find_or_create(
     state: &AppState,
     id: &str,
     config: &OidcProviderConfig,
     person: &Person,
-) -> AuthResult<UserId> {
+) -> AuthResult<(UserId, i64)> {
     if !config.allowed_groups.is_empty()
         && !person
             .groups
@@ -613,17 +614,19 @@ async fn find_or_create(
         ));
     }
 
-    let known: Option<Uuid> = sqlx::query_scalar(
-        "UPDATE oidc_identities SET last_login_at = now(), email = $3
-         WHERE provider = $1 AND subject = $2 RETURNING user_id",
+    let known: Option<(Uuid, i64)> = sqlx::query_as(
+        "UPDATE oidc_identities i SET last_login_at = now(), email = $3
+         FROM users u
+         WHERE i.provider = $1 AND i.subject = $2 AND u.id = i.user_id
+         RETURNING i.user_id, u.sign_in_epoch",
     )
     .bind(id)
     .bind(&person.subject)
     .bind(&person.email)
     .fetch_optional(state.db().pool())
     .await?;
-    let user = if let Some(user) = known {
-        UserId::from_uuid(user)
+    let (user, epoch) = if let Some((user, epoch)) = known {
+        (UserId::from_uuid(user), epoch)
     } else {
         let existing = match &person.email {
             Some(email) => users::by_email(state, email).await?,
@@ -637,14 +640,14 @@ async fn find_or_create(
             }
             _ => None,
         };
-        let user = match existing {
-            Some(account) if provisioned == Some(*account.id.as_uuid()) => account.id,
+        let joined = match existing {
+            Some(account) if provisioned == Some(*account.id.as_uuid()) => Some(account),
             Some(account)
                 if config.link_by_verified_email
                     && person.email_verified
                     && account.email_verified =>
             {
-                account.id
+                Some(account)
             }
             Some(_) => {
                 return Err(AuthError::Forbidden(
@@ -662,14 +665,7 @@ async fn find_or_create(
                         None => false,
                     }) =>
             {
-                let email = person.email.as_deref().ok_or(AuthError::Forbidden(
-                    "no_email",
-                    "the provider didn't share your email address, which a new account needs",
-                ))?;
-                let email = users::normalize_email(email)?;
-                users::create(state, &email, &person.name, person.email_verified)
-                    .await?
-                    .id
+                None
             }
             None => {
                 return Err(AuthError::Forbidden(
@@ -678,6 +674,23 @@ async fn find_or_create(
                 ));
             }
         };
+        let mut tx = state.db().pool().begin().await?;
+        let account = match joined {
+            Some(account) => {
+                users::hold(&mut tx, account.id, account.epoch).await?;
+                account
+            }
+            None => {
+                let email = person.email.as_deref().ok_or(AuthError::Forbidden(
+                    "no_email",
+                    "the provider didn't share your email address, which a new account needs",
+                ))?;
+                let email = users::normalize_email(email)?;
+                let verified = person.email_verified;
+                users::create_in(&mut tx, UserId::new(), &email, &person.name, verified).await?
+            }
+        };
+        let user = account.id;
         let inserted = sqlx::query(
             "INSERT INTO oidc_identities (provider, subject, user_id, email)
              VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
@@ -686,12 +699,13 @@ async fn find_or_create(
         .bind(&person.subject)
         .bind(user.as_uuid())
         .bind(&person.email)
-        .execute(state.db().pool())
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
         if inserted.rows_affected() == 1 {
             tracing::info!(%user, provider = id, "OIDC identity added to account");
         }
-        user
+        (user, account.epoch)
     };
     if users::by_id(state, user).await?.is_none_or(|a| a.disabled) {
         return Err(AuthError::Forbidden("disabled", "this account is disabled"));
@@ -702,7 +716,7 @@ async fn find_or_create(
             "your account was deactivated at the sign-in provider",
         ));
     }
-    Ok(user)
+    Ok((user, epoch))
 }
 
 // ---------------------------------------------------------------------------------------------

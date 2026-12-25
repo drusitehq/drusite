@@ -120,6 +120,9 @@ struct ConsentRequest {
     request: AuthRequest,
     user: drusite_model::UserId,
     method: Method,
+    /// The account's epoch: signing out everywhere takes the request back.
+    #[serde(default)]
+    epoch: i64,
 }
 
 /// An error shown in the browser, for a request so wrong it can't be sent back to the client.
@@ -338,6 +341,7 @@ async fn signed_in(
         request,
         user: browser.user,
         method: browser.method,
+        epoch: browser.epoch,
     };
     let id = session::put_challenge(state, CONSENT_KIND, &consent, None, CONSENT_TTL).await?;
     Ok(see_other(&format!("{CONSENT_PATH}?request={id}")))
@@ -352,6 +356,8 @@ async fn issue_code(
     let code = secret::generate(Kind::Code)?;
     let hash = secret::hash(Kind::Code, &code)
         .ok_or_else(|| AuthError::internal(anyhow::anyhow!("a new code didn't hash")))?;
+    let mut tx = state.db().pool().begin().await?;
+    super::users::hold(&mut tx, browser.user, browser.epoch).await?;
     sqlx::query(
         "INSERT INTO oauth_codes (code_hash, user_id, client_id, redirect_uri, code_challenge,
              scope, dpop_jkt, auth_method, expires_at, resource, access, client_name)
@@ -369,8 +375,9 @@ async fn issue_code(
     .bind(&request.resource)
     .bind(access.map(serde_json::to_value).transpose()?)
     .bind(&request.client_name)
-    .execute(state.db().pool())
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     let mut url = Url::parse(&request.redirect_uri).map_err(AuthError::internal)?;
     {
         let mut q = url.query_pairs_mut();
@@ -609,6 +616,21 @@ async fn redeem(
     let hash = secret::hash(Kind::Code, code).ok_or_else(OAuthError::invalid_grant)?;
 
     let mut tx = state.db().pool().begin().await?;
+    // The account first, held until the grant is made: signing out everywhere waits for this and
+    // then ends the grant too, or has already deleted the code by the time it's read below.
+    let owner: Option<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM oauth_codes WHERE code_hash = $1")
+            .bind(hash.as_slice())
+            .fetch_optional(&mut *tx)
+            .await?;
+    let enabled: Option<i32> =
+        sqlx::query_scalar("SELECT 1 FROM users WHERE id = $1 AND disabled_at IS NULL FOR SHARE")
+            .bind(owner)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if enabled.is_none() {
+        return Err(OAuthError::invalid_grant());
+    }
     type CodeRow = (
         uuid::Uuid,
         String,
@@ -775,7 +797,8 @@ async fn consent_for(
     } else {
         session::peek_challenge(state, id, CONSENT_KIND).await?
     };
-    Ok((consent.user == browser.user).then_some((consent, browser)))
+    let theirs = consent.user == browser.user && consent.epoch == browser.epoch;
+    Ok(theirs.then_some((consent, browser)))
 }
 
 /// `GET /oauth/consent`: what an agent asks for, and the person's choices.

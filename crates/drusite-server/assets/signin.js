@@ -303,6 +303,7 @@ async function showLink(kind) {
       }) },
       nameField,
       h("button", { type: "submit", class: "primary" }, info.newAccount ? "Create account" : "Sign in")),
+    info.clearsAccount ? h("p", {}, "This is the first time this address is confirmed, and this browser isn't signed in to the account. Any password, passkeys and signed-in devices it already has will be removed, in case someone else set them up. Your notes stay.") : null,
     h("p", { class: "muted" }, "If you didn't ask for this link, close this page."),
     errorLine);
 }

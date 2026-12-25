@@ -1159,6 +1159,7 @@ async fn make(
         ));
     }
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    crate::auth::tokens::hold_grant(&mut tx, user, auth.grant).await?;
     let keyed = Keyed {
         id: body.id,
         token_hash: &body.token_hash.0,
@@ -1416,6 +1417,7 @@ async fn rotate(
     }
     let me = *auth.user.as_uuid();
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    crate::auth::tokens::hold_grant(&mut tx, auth.user, auth.grant).await?;
     let row: Option<(
         String,
         Option<serde_json::Value>,

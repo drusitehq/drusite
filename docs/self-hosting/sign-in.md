@@ -70,6 +70,13 @@ password_file = "/run/secrets/smtp-password"
 A one-time link by email, good for `ttl_minutes`. The server checks it can reach the SMTP server
 when it starts, and stops if it can't. See [Email](email.md).
 
+Someone can sign up with a password or a passkey under an address that isn't theirs, so the first
+link opened for such an account also settles whose it is. Everything that could sign in to it
+before goes: its password, passkeys, authenticator app, single sign-on links, devices, agents and
+browsers, and the AI providers added to it. Its notes stay. The link's page says so before it's
+used. Opening the link in a browser already signed in to the account shows it's the same person,
+and keeps everything.
+
 ## Locked out
 
 Anyone who loses every way into their account can be let back in from the server:
