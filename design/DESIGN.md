@@ -643,7 +643,8 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   (signed out, a workspace only on this device, offline before the first answer) it offers you
   and the people already in the database, and an email typed in becomes "Add ada@…". The answer
   is kept for the session, so the list opens at once and offline. Rows are 40 px, 44 px in the
-  phone sheet, whose field is 16 px.
+  phone sheet, whose field is 16 px. However long the list, the field keeps its height
+  (`--control`) and the list scrolls, as over a relation's pages and under a cell's files.
 - **A date** (`CellEditor.svelte`, `dates.ts`): a grid of a Start row and, with an end, an End
   row, each a `--text-2` label, the day and (with a time) the time, so the end's fields sit under
   the start's. The day and time are the browser's own date and time fields, so they're written
