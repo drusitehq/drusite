@@ -1,3 +1,33 @@
+## 0.13.0
+
+**Tags on any page, and properties of every type, with options that are the same on every page that
+has them.**
+
+- **Any page can have tags:** pages, databases, their rows, canvases and journal days, as many as you
+  like. **Tags**, in the sidebar, lists them all and narrows the pages by as many as you pick; there you
+  can rename one, give it a colour, make two into one, or take it off every page. Search takes them
+  too, with `#`. In the Markdown folder they're Obsidian's `tags`, and those from an earlier Obsidian
+  import become tags by themselves.
+  [Tags](https://docs.drusite.dev/using/pages.html#tags).
+- **A page's own properties can be of a database's types:** select, multi-select, status, person, files,
+  URL, email, phone, and when and by whom the page was made and last edited, beside text, number,
+  checkbox and date, which can have a time and an end now.
+  [Properties](https://docs.drusite.dev/using/pages.html#properties).
+- **A property's options are the same on every page that has it.** Rename an option of "Status" on one
+  page and it's renamed on them all. As you name a new property, the ones on other pages that match are
+  listed, to take their type and options. Options used only on private pages stay private.
+- **Fixed: a page's own property couldn't be changed** once it was there, only removed. Click its value
+  to change it, or its name to rename it or change its type.
+- **Fixed: adding a property by a name the page already had** wrote over the one that was there.
+- **Fixed: scrolling with a menu or a list open left it behind,** away from its button. It follows now,
+  and closes when its button is out of sight.
+- **Agents** can list and set tags, search by them, and set a page's properties of every type.
+
+**Upgrading:** update the server and the apps, in any order: there are no migrations
+(`ghcr.io/drusitehq/drusite-server:0.13.0`, or `0.13`, `0` or `latest`), and nothing in the config has
+to change. An app that isn't updated doesn't show tags or the new types of property. **Created by** is
+empty on pages made before this release: who made them wasn't noted.
+
 ## 0.12.5
 
 **Your devices can bring everything back if the server is lost, and what you change on two devices
