@@ -9,11 +9,12 @@
   import { onDestroy, onMount } from "svelte";
 
   import type { CoreClient } from "../../core/client";
+  import { reportError } from "../../core/errors";
   import type { WorkspaceInfo } from "../../core/types";
   import { plural, t } from "../i18n/i18n";
   import Modal from "../ui/Modal.svelte";
 
-  let { client, onerror }: { client: CoreClient; onerror: (e: unknown) => void } = $props();
+  let { client }: { client: CoreClient } = $props();
 
   interface Status {
     encryption: "standard" | "encrypted";
@@ -50,18 +51,23 @@
   });
   onDestroy(() => stop.abort());
 
+  /** Why it couldn't be changed, in the dialog: Settings covers the page, where errors show. */
+  let problem = $state<string | null>(null);
+
   function ask(way: "on" | "off") {
+    problem = null;
     asking = way;
   }
 
   async function go() {
     busy = true;
+    problem = null;
     try {
       await client.e2ee({ type: "setEncryption", on: asking === "on" }, "done");
       asking = null;
       await load();
     } catch (e) {
-      onerror(e);
+      problem = reportError(e);
     } finally {
       busy = false;
     }
@@ -163,6 +169,7 @@
             : t("Your server will be able to read this workspace again, with its AI, search and meeting jobs.")}
         </p>
       {/if}
+      {#if problem}<p class="field-error" role="alert">{problem}</p>{/if}
       <div class="button-row form-actions">
         <button class="btn ghost" onclick={() => (asking = null)}>{t("Cancel")}</button>
         <button class="btn {asking === 'on' ? 'primary' : 'danger solid'}" disabled={busy} onclick={go}>{asking === "on" ? t("Turn on") : t("Turn off")}</button>

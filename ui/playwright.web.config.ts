@@ -22,6 +22,7 @@ export default defineConfig({
     "ai.spec.ts",
     "ask.spec.ts",
     "ask-panel.spec.ts",
+    "encryption.spec.ts",
     "meetings.spec.ts",
     "recorder.spec.ts",
     "share.spec.ts",
