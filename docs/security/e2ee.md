@@ -410,6 +410,10 @@ keeps the proofs, for devices that were away.
 
 - An app before 0.14 makes no proof, so the server refuses to turn encryption off from one, and asks
   to update it. A server before 0.14 can't pass one on, so the app asks to update the server.
+- Encryption turned off before 0.14 left no proof either. A device that still has the workspace as
+  encrypted (one that was away, or a browser) can't tell that from a server that lies, so it stops
+  syncing it and says so. Removing the workspace from that device and opening it again is the person's
+  own word that it was turned off: with no copy and no key of it left, the device goes by the server.
 - A proof shows that **someone with the key** wanted it. That it was an owner is the server's check, as
   for every role.
 - The device that converts a document sends all of it, everyone's changes together. **Who wrote what**

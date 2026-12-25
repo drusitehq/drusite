@@ -1101,6 +1101,36 @@ fn a_store_from_before_goes_by_its_own_facts() {
     }));
 }
 
+/// Encryption was turned off before 0.14, which left nothing to show it: a device that still has the
+/// workspace as encrypted doesn't sync it. Removed from the device, it opens as the server has it.
+#[test]
+fn a_workspace_turned_off_before_proofs_opens_again_once_removed() {
+    let (mut mac, ws, page) = Device::sealed("the plans");
+    crate::e2ee::as_before_0_14(&mut mac.core.store, &ws, page.as_uuid());
+    let id = mac.core.workspace_id();
+    mac.core.workspace_listed(id, false).unwrap();
+    mac.core.sync_start().unwrap();
+    assert_eq!(
+        mac.receive(standard(ws)).unwrap_err().to_string(),
+        super::NOT_TURNED_OFF
+    );
+
+    mac.run(Command::CreateWorkspace {
+        name: "Other".into(),
+        icon: String::new(),
+        encrypted: false,
+    });
+    mac.core.workspace_listed(id, false).unwrap();
+    let marked = |mac: &Device| crate::e2ee::is_encrypted(&mac.core.store, &ws).unwrap();
+    assert!(marked(&mac), "only its being elsewhere changes nothing");
+    mac.run(Command::RemoveWorkspace {
+        workspace: id,
+        force: true,
+    });
+    mac.core.workspace_listed(id, false).unwrap();
+    assert!(!marked(&mac));
+}
+
 /// Encryption was turned off and on again while this device was away: a new key, which the proof
 /// lets it take.
 #[test]

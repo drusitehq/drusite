@@ -114,6 +114,8 @@ In Workspace settings → General, an owner can turn end-to-end encryption on or
   (0.14 or later). Your devices check that someone in the workspace turned it off, and don't take the
   server's word for it: if it says the workspace isn't encrypted any more and can't show that, they
   stop syncing it and say so. Your notes stay on them. Members' apps older than 0.14 don't check.
+  If it was turned off before 0.14, a device that missed it may say this too: remove the workspace
+  from that device and open it again.
 - A device that never had the workspace opens it once turning encryption on has got as far as the
   workspace itself, usually within a minute.
 

@@ -146,7 +146,8 @@ pub const NO_KEYS: &str = "This workspace is end-to-end encrypted, and this devi
 pub const NOT_TURNED_OFF: &str = "This workspace is end-to-end encrypted, but your server says it \
      isn't, and nothing shows that an owner turned encryption off. So nothing is sent to it: your \
      notes are safe on this device. If encryption is being turned on, this ends by itself. If an \
-     owner is turning it off, they need the newest Drusite app and server.";
+     owner is turning it off, they need the newest Drusite app and server. If one did before Drusite \
+     0.14, remove the workspace from this device and open it again.";
 
 /// What to say when the server has another key for an encrypted workspace than this device.
 pub const OTHER_KEY: &str = "Your server sent a different key for this end-to-end encrypted \
