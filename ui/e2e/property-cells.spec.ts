@@ -323,3 +323,45 @@ test("on a phone, every view's tab is in sight", async ({ page }) => {
     expect(b.x + b.width).toBeLessThanOrEqual(375);
   }
 });
+
+test("a long list in an editor scrolls, and leaves its search field its full height", async ({ page }) => {
+  await everything(page);
+  await page.evaluate(async () => {
+    const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+    const pages = ((await core.handle({ type: "listPages" })) as never as { pages: { id: string; title: string }[] }).pages;
+    const id = (title: string) => pages.find((p) => p.title === title)!.id;
+    const view = (await core.handle({ type: "queryView", database: id("Everything"), view: null, clock: { now: "2026-12-10T12:00", utcOffset: 0 } })) as never as {
+      result: { groups: { rows: { id: string }[] }[] };
+    };
+    const row = view.result.groups[0]!.rows[0]!.id;
+    const many = Array.from({ length: 40 }, (_, i) => i + 1);
+    const set = (property: string, value: object) => core.handle({ type: "setCell", row, property, value } as never);
+    await set("ppl", { type: "people", value: many.map((i) => ({ id: `p${i}@example.com`, name: `Person ${i}`, email: `p${i}@example.com` })) });
+    await set("files", { type: "files", value: many.map((i) => ({ name: `plan-${i}.pdf`, url: `https://example.com/plan-${i}.pdf`, blob: null })) });
+    for (const i of many) await core.handle({ type: "createRow", database: id("Projects"), title: `Project ${i}`, values: [], after: null } as never);
+  });
+  // Read again, by way of another page.
+  await page.locator(".tree-row .tree-title", { hasText: /^Projects$/ }).click();
+  await expect(page.locator(".db-table td", { hasText: "Project 40" })).toBeVisible();
+  await page.locator(".tree-row .tree-title", { hasText: /^Everything$/ }).click();
+  await expect(page.locator(".db-table td", { hasText: "Every value" })).toBeVisible();
+  for (const [width, height] of [[1280, 820], [1280, 420], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const name of ["People", "Projects", "Files"]) {
+      const box = (await cellOf(page, name).boundingBox())!;
+      await cellOf(page, name).click({ position: { x: box.width - 4, y: box.height / 2 } });
+      const editor = page.getByRole("dialog", { name: `Edit ${name}` });
+      const field = editor.locator("input.input");
+      await expect(field).toBeVisible();
+      // (`offsetHeight`: the popover opens scaled, which a bounding box would count.)
+      const { height: got, control } = await field.evaluate((el: HTMLInputElement) => ({ height: el.offsetHeight, control: parseFloat(getComputedStyle(el).lineHeight) }));
+      expect(got, `${name} at ${width}×${height}`).toBe(control);
+      // The list gives way instead: it scrolls, and nothing runs out of the popover.
+      const list = editor.locator(name === "People" ? ".people-body" : ".option-list");
+      expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+      expect(await editor.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+      await page.keyboard.press("Escape");
+      await expect(editor).toHaveCount(0);
+    }
+  }
+});

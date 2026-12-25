@@ -1451,6 +1451,13 @@ body > .drag-ghost {
   resize: vertical;
 }
 
+/* A one-line field (and Upload over it) keeps its height over a long list: the list is what
+   scrolls. WebKit would otherwise squeeze the field to its text's line to fit the popover. */
+input.cell-input,
+.file-upload {
+  flex: none;
+}
+
 /* A text cell's editor, over the cell (Popover's `cover`): the field is the popover, as tall as
    what's typed, its text where the cell's was. */
 .db-cover {

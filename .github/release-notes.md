@@ -1,3 +1,15 @@
+## 0.13.1
+
+**Fixed: a search field squeezed to half its height over a long list.**
+
+- **Fixed: in the Mac, iPhone and iPad apps, and in Safari, the search field over a long list of
+  people was half as tall as it should be,** its text tight against its outline, as over a meeting's
+  attendees. The same happened to the field over a relation's pages and under a cell's files, most of
+  all on a phone. Now the field keeps its height and the list scrolls.
+
+**Upgrading:** update the apps, and the server (`ghcr.io/drusitehq/drusite-server:0.13.1`, or
+`0.13`, `0` or `latest`) for the web app it serves. There are no migrations.
+
 ## 0.13.0
 
 **Tags on any page, and properties of every type, with options that are the same on every page that
