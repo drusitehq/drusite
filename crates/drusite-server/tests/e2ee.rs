@@ -2567,6 +2567,29 @@ async fn the_server_makes_meeting_notes_sealed_to_the_account() {
         .unwrap();
     assert_eq!(parts, 0);
 
+    // Not for a job this device didn't ask for.
+    let id: uuid::Uuid = job["job"].as_str().unwrap().parse().unwrap();
+    let version = u32::try_from(job["resultVersion"].as_u64().unwrap()).unwrap();
+    let arrived = |page| {
+        mac.core
+            .lock()
+            .unwrap()
+            .sealed_meeting_arrived(page, id, version, &key, &sealed)
+            .unwrap()
+    };
+    assert!(!arrived(page), "not asked for here");
+    let before = mac.text(page).unwrap();
+    assert!(!before.contains("budget"), "{before}");
+    mac.handle(Command::ClosePage { page });
+    mac.core
+        .lock()
+        .unwrap()
+        .meeting_asked(ws, id, page, Some(&blob), true)
+        .unwrap();
+    // Nor into another page than the one it was asked about.
+    let other = mac.create_page("Diary");
+    assert!(!arrived(other));
+
     // Ada's device opens it into the page, and the server forgets it.
     mac.core
         .lock()
@@ -2642,6 +2665,17 @@ async fn the_server_makes_meeting_notes_sealed_to_the_account() {
     .await
     .unwrap();
     assert_eq!(kept, (None, None), "what was sent is forgotten");
+    mac.core
+        .lock()
+        .unwrap()
+        .meeting_asked(
+            ws,
+            job["job"].as_str().unwrap().parse().unwrap(),
+            page,
+            None,
+            true,
+        )
+        .unwrap();
     mac.core
         .lock()
         .unwrap()
@@ -3256,10 +3290,25 @@ async fn an_agent_token_uses_an_encrypted_workspace_through_the_servers_mcp() {
         .iter()
         .find(|i| i["id"] == deleted.id.as_str())
         .unwrap();
-    mac.handle(Command::UndoSealedAgentCall {
-        tool: "delete_page".into(),
-        effects: item["effects"].to_string(),
-    });
+    // Only for the call the summary was sealed for, and only what was changed then.
+    let sealed_summary = item["sealedSummary"].as_str().map(str::to_owned);
+    let mut undo = |id: &str, sealed_summary: Option<String>, effects: String| {
+        mac.core
+            .lock()
+            .unwrap()
+            .handle(Command::UndoSealedAgentCall {
+                id: id.to_owned(),
+                sealed_summary,
+                effects,
+            })
+    };
+    let effects = item["effects"].to_string();
+    assert!(undo(&deleted.id, None, effects.clone()).is_err());
+    let another = activity.iter().find(|c| c.id != deleted.id).unwrap();
+    assert!(undo(&another.id, sealed_summary.clone(), effects.clone()).is_err());
+    let made_here = json!([{ "type": "created", "page": page }]).to_string();
+    assert!(undo(&deleted.id, sealed_summary.clone(), made_here).is_err());
+    undo(&deleted.id, sealed_summary, effects).unwrap();
     mac.ok(
         "POST",
         &format!(

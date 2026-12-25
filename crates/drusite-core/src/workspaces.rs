@@ -18,9 +18,16 @@ use specta::Type;
 use crate::api::{ApiError, ErrorCode, Event};
 use crate::engine::Core;
 
+/// What to say when another workspace was opened while a request for the last one was out.
+pub(crate) const SWITCHED: &str =
+    "Another workspace was opened before this was done. Open the first one again, and try again.";
+
 /// The workspace document's settings that name it.
 const NAME: &str = "workspaceName";
 const ICON: &str = "workspaceIcon";
+/// Whether an owner turned the server's AI off for this (encrypted) workspace. The server can't
+/// read or change it, so what it says can only restrict further.
+const SERVER_AI_OFF: &str = "serverAiOff";
 
 /// A workspace, as the switcher lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -60,6 +67,14 @@ fn setting_text(ws: &Workspace, key: &str) -> String {
 /// a name.
 pub(crate) fn is_unnamed(ws: &Workspace) -> bool {
     setting_text(ws, NAME).trim().is_empty()
+}
+
+/// What an owner chose about the server's AI, as the workspace itself keeps it: `true` for off.
+fn server_ai_off(ws: &Workspace) -> Option<bool> {
+    ws.settings().ok()?.into_iter().find_map(|(k, v)| match v {
+        SettingValue::Bool(off) if k == SERVER_AI_OFF => Some(off),
+        _ => None,
+    })
 }
 
 /// A workspace's name, or "Personal" for one that was never named (the one every account had
@@ -175,21 +190,23 @@ impl Core {
         };
         let mut out = Vec::new();
         for id in self.store.workspaces()? {
-            let (name, icon) = if id == current {
+            let (name, icon, ai_off) = if id == current {
                 (
                     name_of(&self.workspace),
                     setting_text(&self.workspace, ICON),
+                    server_ai_off(&self.workspace),
                 )
             } else {
                 match self.store.load_workspace(id) {
-                    Ok((ws, _)) => (name_of(&ws), setting_text(&ws, ICON)),
+                    Ok((ws, _)) => (name_of(&ws), setting_text(&ws, ICON), server_ai_off(&ws)),
                     Err(_) => continue,
                 }
             };
             out.push(WorkspaceInfo {
                 role: role_of(&id),
                 encrypted: crate::e2ee::is_encrypted(&self.store, id.as_uuid())?,
-                server_ai: crate::e2ee::server_ai(&self.store, id.as_uuid())?,
+                server_ai: ai_off != Some(true)
+                    && crate::e2ee::server_ai(&self.store, id.as_uuid())?,
                 id,
                 name,
                 icon,
@@ -298,8 +315,6 @@ impl Core {
         at: crate::store::SavePoint,
     ) -> Result<(), ApiError> {
         self.open.clear();
-        self.published_due.clear();
-        self.published_waiting.clear();
         let peer = ws.peer();
         self.workspace = ws;
         self.workspace_at = at;
@@ -478,10 +493,14 @@ impl Core {
             .is_ok_and(|s| s.on_server)
     }
 
-    /// The open workspace isn't this person's any more (`why`: `removed` or `deleted`): this
-    /// device deletes its copy and opens another workspace, or a new empty one.
-    pub fn lose_workspace(&mut self, why: &str) -> crate::Result<()> {
-        let gone = self.workspace.id();
+    /// Workspace `gone`, the open one when the server was asked about it, isn't this person's any
+    /// more (`why`: `removed` or `deleted`): this device deletes its copy and opens another
+    /// workspace, or a new empty one. Nothing goes if another has been opened since: the server
+    /// is asked again when `gone` is.
+    pub fn lose_workspace(&mut self, gone: WorkspaceId, why: &str) -> crate::Result<()> {
+        if gone != self.workspace.id() {
+            return Ok(());
+        }
         let name = name_of(&self.workspace);
         let next = self.store.workspaces()?.into_iter().find(|w| *w != gone);
         match next {
@@ -526,14 +545,83 @@ impl Core {
         crate::e2ee::mark_encrypted(&mut self.store, id.as_uuid())
     }
 
-    /// Keeps whether encrypted workspace `id` lets the server's AI read pages when asked.
+    /// Keeps whether encrypted workspace `id` lets the server's AI read pages when asked, as the
+    /// server says. It can't turn on what an owner turned off
+    /// ([`Self::choose_server_ai`]).
     pub fn set_workspace_server_ai(&mut self, id: WorkspaceId, on: bool) -> Result<(), ApiError> {
         crate::e2ee::set_server_ai(&mut self.store, id.as_uuid(), on)
     }
 
-    /// Whether the open workspace lets the server's AI read pages when asked.
+    /// An owner lets the server's AI read encrypted workspace `id`'s pages when asked, or stops
+    /// it. Kept in the workspace itself, so every device goes by it as soon as it syncs.
+    pub fn choose_server_ai(&mut self, id: WorkspaceId, on: bool) -> Result<(), ApiError> {
+        let value = Some(SettingValue::Bool(!on));
+        if id == self.workspace.id() {
+            self.workspace.set_setting(SERVER_AI_OFF, value)?;
+            self.save_workspace()?;
+        } else {
+            // Another was opened while the server was told.
+            let mut there = self.elsewhere(id)?;
+            self.visit(&mut there, |core| {
+                core.workspace.set_setting(SERVER_AI_OFF, value)?;
+                Ok(core
+                    .store
+                    .save_workspace(&core.workspace, &mut core.workspace_at)?)
+            })?;
+            if let Some(notify) = &self.on_change {
+                notify();
+            }
+        }
+        self.set_workspace_server_ai(id, on)
+    }
+
+    /// Whether the open workspace lets the server's AI read pages when asked: the server says so,
+    /// and no owner turned it off.
     pub fn server_ai_here(&self) -> bool {
-        crate::e2ee::server_ai(&self.store, self.workspace.id().as_uuid()).unwrap_or(false)
+        server_ai_off(&self.workspace) != Some(true)
+            && crate::e2ee::server_ai(&self.store, self.workspace.id().as_uuid()).unwrap_or(false)
+    }
+
+    /// Whether text of workspace `id` may go to the server now. Asked under the lock that takes
+    /// the text: while a request was out, another workspace may have been opened, or an owner may
+    /// have turned the server's AI off.
+    pub fn may_send_text(&self, id: WorkspaceId) -> Result<(), ApiError> {
+        self.still_open(id)?;
+        if self.asks_here() && !self.server_ai_here() {
+            return Err(ApiError::new(
+                ErrorCode::Invalid,
+                "An owner of this end-to-end encrypted workspace turned off your server's AI for \
+                 it. Turn it back on in Settings → AI, or choose a model on this device.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether workspace `id` is the open one still, for what began with it.
+    pub fn still_open(&self, id: WorkspaceId) -> Result<(), ApiError> {
+        if id == self.workspace.id() {
+            return Ok(());
+        }
+        Err(ApiError::new(ErrorCode::Invalid, SWITCHED))
+    }
+
+    /// The open workspace, if this person owns it and the server says its AI is off there, but the
+    /// workspace itself doesn't say either way: turned off by an app that didn't keep it there, or
+    /// by the server's own configuration. If the server says it was an owner,
+    /// [`Self::choose_server_ai`] keeps it.
+    pub fn server_ai_off_to_keep(&self) -> Option<WorkspaceId> {
+        let id = self.workspace.id();
+        let owner = || {
+            self.store.account_workspaces().is_ok_and(|list| {
+                list.iter()
+                    .any(|(w, _, role)| *w == id.to_string() && role == "owner")
+            })
+        };
+        (self.asks_here()
+            && server_ai_off(&self.workspace).is_none()
+            && crate::e2ee::server_ai(&self.store, id.as_uuid()).is_ok_and(|on| !on)
+            && owner())
+        .then_some(id)
     }
 
     /// The workspace the person asked to open that has to come from the server first.
@@ -709,6 +797,78 @@ mod tests {
         assert_eq!(text(&core, known), "a");
         assert!(core.store.load_page(doubted).is_err());
         assert!(core.store.has_doc(&doubted.to_string()).unwrap());
+    }
+
+    /// An answer about a workspace deletes that one, never the one opened since it was asked.
+    #[test]
+    fn losing_a_workspace_that_was_left_deletes_nothing() {
+        let (mut core, _dir) = core();
+        let left = core.workspace_id();
+        let open = core.create_workspace("Other", "").unwrap();
+        let page = page(&mut core, "Here", "unsent");
+        core.lose_workspace(left, "removed").unwrap();
+        assert_eq!(core.workspace_id(), open);
+        assert_eq!(text(&core, page), "unsent");
+        assert!(core.store.workspaces().unwrap().contains(&left));
+        core.lose_workspace(open, "removed").unwrap();
+        assert_eq!(core.workspace_id(), left);
+        assert!(!core.store.has_doc(&page.to_string()).unwrap());
+    }
+
+    /// Once an owner turns the server's AI off, the server saying it's on changes nothing, on
+    /// this device or on another that has the workspace.
+    #[test]
+    fn the_server_cannot_turn_its_ai_back_on() {
+        let (mut core, _dir) = core();
+        let ws = core.workspace_id();
+        core.mark_workspace_encrypted(ws).unwrap();
+        assert!(core.server_ai_here() && core.may_send_text(ws).is_ok());
+        core.choose_server_ai(ws, false).unwrap();
+        core.set_workspace_server_ai(ws, true).unwrap();
+        assert!(!core.server_ai_here());
+        assert!(core.may_send_text(ws).is_err());
+        assert!(!core.list_workspaces().unwrap()[0].server_ai);
+        // Another device hears it from the workspace itself, not from the server.
+        let copy = Workspace::load(&core.workspace.export_snapshot().unwrap()).unwrap();
+        assert_eq!(server_ai_off(&copy), Some(true));
+
+        // The server alone can still say no.
+        core.choose_server_ai(ws, true).unwrap();
+        assert!(core.server_ai_here());
+        core.set_workspace_server_ai(ws, false).unwrap();
+        assert!(!core.server_ai_here());
+
+        // Chosen for one workspace while another was opened: it's the first one's.
+        let other = core.create_workspace("Other", "").unwrap();
+        core.mark_workspace_encrypted(other).unwrap();
+        core.choose_server_ai(ws, false).unwrap();
+        assert!(core.server_ai_here());
+        assert!(core.may_send_text(ws).is_err(), "not the open one");
+        core.switch_workspace(ws).unwrap();
+        core.set_workspace_server_ai(ws, true).unwrap();
+        assert!(!core.server_ai_here());
+    }
+
+    /// An owner's choice from before the workspace kept it is found, once the server says it's
+    /// off; a member's isn't theirs to keep.
+    #[test]
+    fn an_earlier_choice_is_kept_in_the_workspace_by_an_owner() {
+        let (mut core, _dir) = core();
+        let ws = core.workspace_id();
+        core.mark_workspace_encrypted(ws).unwrap();
+        let as_role = |core: &mut Core, role: &str| {
+            core.set_account_workspaces(&[(ws.to_string(), String::new(), role.to_owned())])
+                .unwrap();
+        };
+        as_role(&mut core, "owner");
+        assert_eq!(core.server_ai_off_to_keep(), None);
+        core.set_workspace_server_ai(ws, false).unwrap();
+        assert_eq!(core.server_ai_off_to_keep(), Some(ws));
+        as_role(&mut core, "editor");
+        assert_eq!(core.server_ai_off_to_keep(), None);
+        as_role(&mut core, "owner");
+        core.choose_server_ai(ws, false).unwrap();
+        assert_eq!(core.server_ai_off_to_keep(), None);
     }
 
     /// A workspace that isn't open counts its own documents that haven't been sent.

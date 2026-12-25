@@ -3,12 +3,12 @@
 //! Publish to web, through the server: the server keeps who may publish, the links and the
 //! passwords, and writes the share state into the workspace document so every device shows it.
 
-use drusite_model::PageId;
+use drusite_model::{PageId, WorkspaceId};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::Supervisor;
 use super::ask::Failure;
-use super::{SWITCHED, Supervisor};
 use crate::api::{ExpiryChange, PasswordChange, ShareChange, ShareInfo};
 use crate::published::ShareAsked;
 
@@ -83,48 +83,49 @@ fn words(f: Failure) -> String {
     }
 }
 
-fn share_path(ws: &str, page: PageId, rest: &str) -> String {
+fn share_path(ws: WorkspaceId, page: PageId, rest: &str) -> String {
     format!("api/v1/workspaces/{ws}/pages/{page}/share{rest}")
 }
 
 impl Supervisor {
     /// How a page is shared, as the server says.
     pub async fn share(&self, page: PageId) -> Result<ShareInfo, String> {
-        let path = share_path(&self.workspace()?, page, "");
+        let path = share_path(self.open_workspace()?, page, "");
         let s: ServerShare = self.call("GET", &path, None).await.map_err(words)?;
         Ok(s.into())
     }
 
     pub async fn publish(&self, page: PageId, change: &ShareChange) -> Result<ShareInfo, String> {
-        let ws = self.workspace()?;
+        let ws = self.open_workspace()?;
         let s: ServerShare = self
-            .call("PUT", &share_path(&ws, page, ""), Some(body(change)))
+            .call("PUT", &share_path(ws, page, ""), Some(body(change)))
             .await
             .map_err(words)?;
         let asked = ShareAsked::Publish {
             include_subpages: change.include_subpages,
         };
-        self.mirrored(&ws, page, &s.into(), asked)
+        self.mirrored(ws, page, &s.into(), asked)
     }
 
     pub async fn unpublish(&self, page: PageId) -> Result<ShareInfo, String> {
-        let ws = self.workspace()?;
-        let path = share_path(&ws, page, "");
+        let ws = self.open_workspace()?;
+        let path = share_path(ws, page, "");
         let s: ServerShare = self.call("DELETE", &path, None).await.map_err(words)?;
-        self.mirrored(&ws, page, &s.into(), ShareAsked::Unpublish)
+        self.mirrored(ws, page, &s.into(), ShareAsked::Unpublish)
     }
 
     pub async fn regenerate_share_link(&self, page: PageId) -> Result<ShareInfo, String> {
-        let ws = self.workspace()?;
-        let path = share_path(&ws, page, "/regenerate");
+        let ws = self.open_workspace()?;
+        let path = share_path(ws, page, "/regenerate");
         let s: ServerShare = self.call("POST", &path, None).await.map_err(words)?;
-        self.mirrored(&ws, page, &s.into(), ShareAsked::NewLink)
+        self.mirrored(ws, page, &s.into(), ShareAsked::NewLink)
     }
 
     /// Lets the server's AI read the open encrypted workspace's pages when asked, or stops it
     /// (docs/phase11.md §6). Owners only; the server says no to anyone else.
     pub async fn set_server_ai(&self, enabled: bool) -> Result<(), String> {
-        let path = self.ws_path("server-ai")?;
+        let ws = self.open_workspace()?;
+        let path = format!("api/v1/workspaces/{ws}/server-ai");
         let _: Value = self
             .call("PUT", &path, Some(json!({ "enabled": enabled })))
             .await
@@ -134,16 +135,38 @@ impl Supervisor {
             .core
             .lock()
             .map_err(|_| "the core crashed".to_owned())?;
-        let ws = core.workspace_id();
-        core.set_workspace_server_ai(ws, enabled)
-            .map_err(|e| e.message)
+        core.choose_server_ai(ws, enabled).map_err(|e| e.message)
+    }
+
+    /// An owner who turned the server's AI off with an app that kept the choice only on the
+    /// server: kept in the workspace now, where the server can't turn it on again. The server is
+    /// asked whose choice it was, since its own configuration can say no to every workspace.
+    pub(super) async fn keep_server_ai_off(&self) {
+        let to_keep = self
+            .inner
+            .core
+            .lock()
+            .ok()
+            .and_then(|c| c.server_ai_off_to_keep());
+        let Some(ws) = to_keep else {
+            return;
+        };
+        let path = format!("api/v1/workspaces/{ws}/embed");
+        let asked: Result<Value, Failure> =
+            self.call("POST", &path, Some(json!({ "texts": [] }))).await;
+        if matches!(asked, Err(f) if f.code.as_deref() == Some(super::NOT_OPTED_IN))
+            && let Ok(mut core) = self.inner.core.lock()
+            && core.server_ai_off_to_keep() == Some(ws)
+        {
+            let _ = core.choose_server_ai(ws, false);
+        }
     }
 
     /// In an end-to-end encrypted workspace, this device writes the share state into the
     /// workspace document (the server can't), and sends the page's copy (docs/phase11.md §6).
     fn mirrored(
         &self,
-        ws: &str,
+        ws: WorkspaceId,
         page: PageId,
         share: &ShareInfo,
         asked: ShareAsked,
@@ -153,9 +176,7 @@ impl Supervisor {
             .core
             .lock()
             .map_err(|_| "the core crashed".to_owned())?;
-        if core.workspace_id().to_string() != ws {
-            return Err(SWITCHED.to_owned());
-        }
+        core.still_open(ws).map_err(|e| e.message)?;
         core.mirror_share(page, share, asked).map_err(|e| e.message)
     }
 }

@@ -360,8 +360,12 @@ impl Core {
             Command::OpenServerAgentCalls { items } => Ok(Response::ServerAgentCalls {
                 activity: self.open_server_agent_calls(&items)?,
             }),
-            Command::UndoSealedAgentCall { tool, effects } => {
-                self.undo_sealed_agent_call(tool, &effects)?;
+            Command::UndoSealedAgentCall {
+                id,
+                sealed_summary,
+                effects,
+            } => {
+                self.undo_sealed_agent_call(&id, sealed_summary.as_deref(), &effects)?;
                 Ok(Response::Done)
             }
             Command::E2eeMovePage { page, to, everyone } => Ok(Response::E2eeBody {

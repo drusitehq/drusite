@@ -13,9 +13,13 @@ import type { WasmCore } from "./wasm/drusite_wasm.js";
 const NO_MODEL =
   "An owner of this end-to-end encrypted workspace turned off your server's AI for it, and a browser has no models of its own. Turn it back on in Settings → AI, or ask in the Drusite app.";
 
-/** One of the core's Ask calls for an encrypted workspace (`askHere` in the wasm). */
+/**
+ * One of the core's Ask calls for an encrypted workspace (`askHere` in the wasm). It names the
+ * workspace the work began in: the core refuses it once another is open, and refuses text for the
+ * server once an owner turned its AI off.
+ */
 function call<T>(h: Here, op: string, args: object = {}): T {
-  return ok<T>(h.core.askHere(op, JSON.stringify(args)));
+  return ok<T>(h.core.askHere(op, JSON.stringify({ workspace: h.workspace, ...args })));
 }
 
 function ok<T>(json: string): T {
@@ -36,9 +40,26 @@ export interface Here {
 }
 
 /** A vector of `text` from the server's embedding model, and the vectors' name. */
-async function embed(workspace: string, texts: string[]): Promise<[string, number[][]] | null> {
-  const r = await server.api<{ model: string; vectors: number[][] }>("POST", `/api/v1/workspaces/${workspace}/embed`, { texts }).catch(() => null);
+async function embed(h: Here, texts: string[]): Promise<[string, number[][]] | null> {
+  const r = await server.api<{ model: string; vectors: number[][] }>("POST", `/api/v1/workspaces/${h.workspace}/embed`, { texts }).catch((e: unknown) => {
+    // An owner turned the server's AI off since this browser last heard: nothing more is sent.
+    if (e instanceof server.ServerError && (e.code === "not_opted_in" || e.code === "server_ai_off")) call(h, "refused");
+    return null;
+  });
   return r ? [`server:${r.model}`, r.vectors] : null;
+}
+
+/**
+ * An owner who turned the server's AI off with an app that kept the choice only on the server: kept
+ * in the workspace now, where the server can't turn it on again. The server is asked whose choice it
+ * was, since its own configuration can say no to every workspace.
+ */
+export async function keepServerAiOff(h: Here): Promise<void> {
+  if (!call<boolean>(h, "offToKeep")) return;
+  const why = await server.api("POST", `/api/v1/workspaces/${h.workspace}/embed`, { texts: [] }).catch((e: unknown) => e);
+  if (!(why instanceof server.ServerError) || why.code !== "not_opted_in" || !call<boolean>(h, "offToKeep")) return;
+  call(h, "serverAi", { enabled: false });
+  h.after();
 }
 
 async function status(h: Here): Promise<AskStatus> {
@@ -69,7 +90,7 @@ interface Prompt {
 
 async function ask(h: Here, command: Extract<Command, { type: "ask" }>): Promise<void> {
   if (!h.core.serverAiHere()) throw { code: "unsupported", message: NO_MODEL } satisfies ApiError;
-  const embedded = await embed(h.workspace, [command.question]);
+  const embedded = await embed(h, [command.question]);
   const vector = embedded?.[1][0];
   const prompt = call<Prompt>(h, "prompt", {
     question: command.question,
@@ -162,7 +183,9 @@ export async function handle(h: Here, command: Command): Promise<Response | null
       const base = `/api/v1/workspaces/${h.workspace}/meetings/${command.page}`;
       const { recording } = (await (await server.put(`${base}/recording`, audio)).json()) as { recording: string };
       const { type: _, ...m } = command;
-      await server.api("POST", `${base}/transcribe`, { ...m, recording, notes, instructions });
+      call(h, "maySend");
+      const { job } = await server.api<{ job: string }>("POST", `${base}/transcribe`, { ...m, recording, notes, instructions });
+      call(h, "meetingAsked", { job, page: command.page, blob: command.blob, summary: Boolean(command.summaries) });
       return { type: "done" };
     }
     // A summary, with the opt-in: the server can't read the page, so this browser sends the
@@ -178,12 +201,16 @@ export async function handle(h: Here, command: Command): Promise<Response | null
       call(h, "meetingStatus", { page: command.page, status: "Summarizing…" });
       h.after();
       const base = `/api/v1/workspaces/${h.workspace}/meetings/${command.page}`;
-      await server.api("POST", `${base}/summarize`, { summaries: command.summaries, transcript, notes, instructions });
+      const { job } = await server.api<{ job: string }>("POST", `${base}/summarize`, { summaries: command.summaries, transcript, notes, instructions });
+      call(h, "meetingAsked", { job, page: command.page, blob: null, summary: true });
       return { type: "done" };
     }
     // An owner lets the server's AI read pages when asked, or stops it.
     case "setServerAi": {
       await server.api("PUT", `/api/v1/workspaces/${h.workspace}/server-ai`, { enabled: command.enabled });
+      // In the workspace itself, so every device goes by it and the server can't change it.
+      call(h, "serverAi", { enabled: command.enabled });
+      h.after();
       h.core.workspaceToJoin(JSON.stringify(await server.workspaces()));
       return ok(h.core.handle(JSON.stringify({ type: "listWorkspaces" })));
     }
@@ -200,24 +227,28 @@ async function vectors(h: Here): Promise<void> {
   for (let round = 0; round < 20; round++) {
     const texts = call<string[]>(h, "wanted", { model: name, max: 32 });
     if (texts.length === 0) return;
-    const made = await embed(h.workspace, texts);
+    const made = await embed(h, texts);
     if (!made || made[0] !== name) return;
     call(h, "made", { model: name, vectors: made[1] });
   }
 }
 
 /** Meeting notes the server made with the opt-in: their progress, then what they made (sealed to
- *  this account), into their pages. */
+ *  this account), into their pages. Only for jobs this browser asked for. */
 async function meetings(h: Here): Promise<void> {
   const jobs = await server.api<
     { job: string; page: string; state: string; error: string | null; progress: string | null; resultVersion: number | null; resultKey: string | null; result: string | null }[]
   >("GET", `/api/v1/workspaces/${h.workspace}/meetings`);
   for (const j of jobs) {
     const over = j.result !== null || j.state === "failed" || j.state === "cancelled";
-    if (j.result !== null) call(h, "meetingArrived", { page: j.page, job: j.job, version: j.resultVersion, key: j.resultKey, result: j.result });
-    else if (j.state !== "cancelled" && (j.error ?? j.progress)) call(h, "meetingStatus", { page: j.page, status: j.error ?? j.progress });
+    const mine =
+      j.result !== null
+        ? call<boolean>(h, "meetingArrived", { page: j.page, job: j.job, version: j.resultVersion, key: j.resultKey, result: j.result })
+        : call<boolean>(h, "meetingProgress", { page: j.page, job: j.job, status: j.state === "cancelled" ? null : (j.error ?? j.progress) });
     h.after();
-    if (over) await server.api("DELETE", `/api/v1/workspaces/${h.workspace}/meetings/${j.page}/result`);
+    if (!over || !mine) continue;
+    await server.api("DELETE", `/api/v1/workspaces/${h.workspace}/meetings/${j.page}/result`);
+    call(h, "meetingOver", { job: j.job });
   }
 }
 

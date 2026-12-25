@@ -18,10 +18,18 @@ use crate::engine::Core;
 pub(crate) const SEND_AFTER_MS: i64 = 60_000;
 
 /// What the person asked of a page's link, which the server's answer is held to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum ShareAsked {
     /// Publish it, or change how it's published; with its subpages or without, if they said.
-    Publish { include_subpages: Option<bool> },
+    Publish {
+        #[serde(default)]
+        include_subpages: Option<bool>,
+    },
     /// Give it a new link.
     NewLink,
     /// Take it off the web.

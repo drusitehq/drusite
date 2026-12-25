@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use drusite_model::{BlockId, PageId};
+use drusite_model::{BlockId, PageId, WorkspaceId};
 use serde::Deserialize;
 use url::Url;
 
@@ -332,40 +332,68 @@ impl Supervisor {
             .inner
             .core
             .lock()
-            .is_ok_and(|c| c.asks_here() && c.server_ai_here());
-        if !opted {
+            .ok()
+            .filter(|c| c.asks_here() && c.server_ai_here())
+            .map(|c| c.workspace_id());
+        let Some(ws) = opted else {
             return Ok(0);
-        }
-        let Some(model) = self.server_ask_status().await.embedding_model else {
+        };
+        let Some(model) = self.server_ask_status_of(ws).await.embedding_model else {
             return Ok(0);
         };
         let name = format!("server:{model}");
-        let jobs = self
-            .inner
-            .core
-            .lock()
-            .map_err(|_| "the core crashed".to_owned())?
-            .vectors_wanted(&name, 32)
-            .map_err(|e| e.message)?;
+        let jobs = {
+            let mut core = self
+                .inner
+                .core
+                .lock()
+                .map_err(|_| "the core crashed".to_owned())?;
+            // Another workspace was opened meanwhile, or the server's AI turned off: next time.
+            if core.may_send_text(ws).is_err() {
+                return Ok(0);
+            }
+            core.vectors_wanted(&name, 32).map_err(|e| e.message)?
+        };
         if jobs.is_empty() {
             return Ok(0);
         }
         let texts: Vec<String> = jobs.iter().map(|j| j.text.clone()).collect();
-        let (made_by, vectors) = self.embed_on_server(&texts).await?;
+        let (made_by, vectors) = match self.embed_on_server(ws, &texts).await {
+            Ok(made) => made,
+            Err(f) => {
+                self.note_refusal(ws, &f);
+                return Err(f.message);
+            }
+        };
         if made_by != name {
             return Err("the server's embedding model changed; trying again".to_owned());
         }
-        self.inner
+        let mut core = self
+            .inner
             .core
             .lock()
-            .map_err(|_| "the core crashed".to_owned())?
-            .vectors_made(&name, &jobs, &vectors)
+            .map_err(|_| "the core crashed".to_owned())?;
+        if core.still_open(ws).is_err() {
+            return Ok(0);
+        }
+        core.vectors_made(&name, &jobs, &vectors)
             .map_err(|e| e.message)?;
         Ok(jobs.len())
     }
 
     /// Whether Ask works with this device's server, as the server says.
     async fn server_ask_status(&self) -> AskStatus {
+        match self.open_workspace() {
+            Ok(ws) => self.server_ask_status_of(ws).await,
+            Err(e) => {
+                let mut s = not_signed_in();
+                s.message = Some(e);
+                s
+            }
+        }
+    }
+
+    async fn server_ask_status_of(&self, ws: WorkspaceId) -> AskStatus {
         match self.access(None).await {
             Ok(_) => {}
             Err(TokenError::SignedOut) => return not_signed_in(),
@@ -380,14 +408,7 @@ impl Supervisor {
                 return status;
             }
         }
-        let path = match self.workspace() {
-            Ok(ws) => format!("api/v1/ask?workspace={ws}"),
-            Err(e) => {
-                let mut s = not_signed_in();
-                s.message = Some(e);
-                return s;
-            }
-        };
+        let path = format!("api/v1/ask?workspace={ws}");
         match self.call::<ServerStatus>("GET", &path, None).await {
             Ok(s) => AskStatus {
                 signed_in: true,
@@ -576,15 +597,7 @@ impl Supervisor {
         on_update: impl Fn(&str, AskUpdate) + Send + 'static,
     ) -> Result<(), String> {
         if self.asks_here() {
-            let opted = self.inner.core.lock().is_ok_and(|c| c.server_ai_here());
-            if opted {
-                return self.ask_prompted(q, on_update).await;
-            }
-            return Err(
-                "An owner of this end-to-end encrypted workspace turned off your server's AI for \
-                 it. Turn it back on in Settings → AI, or choose a model on this device."
-                    .to_owned(),
-            );
+            return self.ask_prompted(q, on_update).await;
         }
         let Question {
             request,
@@ -628,23 +641,36 @@ impl Supervisor {
 
     /// A vector of `text` from the server's embedding model, for an encrypted workspace that
     /// lets the server's AI read pages when asked, and the vectors' name.
-    pub(crate) async fn embed_on_server(
+    async fn embed_on_server(
         &self,
+        ws: WorkspaceId,
         texts: &[String],
-    ) -> Result<(String, Vec<Vec<f32>>), String> {
+    ) -> Result<(String, Vec<Vec<f32>>), Failure> {
         #[derive(Deserialize)]
         struct Embedded {
             model: String,
             vectors: Vec<Vec<f32>>,
         }
         let e: Embedded = self
-            .send_json(
+            .call(
                 "POST",
-                &self.ws_path("embed")?,
+                &format!("api/v1/workspaces/{ws}/embed"),
                 Some(serde_json::json!({ "texts": texts })),
             )
             .await?;
         Ok((format!("server:{}", e.model), e.vectors))
+    }
+
+    /// The server doesn't read workspace `ws` when asked: an owner turned that off since this
+    /// device last heard. Nothing more is sent.
+    pub(super) fn note_refusal(&self, ws: WorkspaceId, f: &Failure) {
+        if f.code
+            .as_deref()
+            .is_some_and(|c| super::AI_OFF.contains(&c))
+            && let Ok(mut core) = self.inner.core.lock()
+        {
+            let _ = core.set_workspace_server_ai(ws, false);
+        }
     }
 
     /// Asks in an encrypted workspace that lets the server's AI read pages when asked
@@ -661,9 +687,15 @@ impl Supervisor {
                 .map_err(|_| "the core crashed earlier".to_owned())
         };
         let conversation = q.conversation.clone().unwrap_or_else(crate::asking::new_id);
-        let history = match &q.conversation {
-            Some(id) => lock()?.local_history(id).map_err(|e| e.message)?,
-            None => Vec::new(),
+        let (ws, history) = {
+            let mut core = lock()?;
+            let ws = core.workspace_id();
+            core.may_send_text(ws).map_err(|e| e.message)?;
+            let history = match &q.conversation {
+                Some(id) => core.local_history(id).map_err(|e| e.message)?,
+                None => Vec::new(),
+            };
+            (ws, history)
         };
         let search = match history.iter().rev().find(|t| t.user) {
             Some(p) => format!("{}\n{}", p.text, q.question),
@@ -674,16 +706,25 @@ impl Supervisor {
         #[cfg(not(feature = "ai"))]
         let mut meaning: Option<(String, Vec<f32>)> = None;
         if meaning.is_none() {
-            meaning = self
-                .embed_on_server(std::slice::from_ref(&search))
+            // Only text this workspace may send, as it is now: the device's own model took a while.
+            lock()?.may_send_text(ws).map_err(|e| e.message)?;
+            meaning = match self
+                .embed_on_server(ws, std::slice::from_ref(&search))
                 .await
-                .ok()
-                .and_then(|(name, mut v)| Some((name, v.pop()?)));
+            {
+                Ok((name, mut v)) => v.pop().map(|v| (name, v)),
+                Err(f) => {
+                    self.note_refusal(ws, &f);
+                    None
+                }
+            };
         }
         let mut tag = [0u8; 6];
         let _ = getrandom::fill(&mut tag);
-        let prompt = lock()?
-            .ask_prompt(
+        let prompt = {
+            let mut core = lock()?;
+            core.may_send_text(ws).map_err(|e| e.message)?;
+            core.ask_prompt(
                 &q.question,
                 &history,
                 q.today.as_deref().unwrap_or_default(),
@@ -691,7 +732,8 @@ impl Supervisor {
                 meaning.as_ref().map(|(n, v)| (n.as_str(), v.as_slice())),
                 tag,
             )
-            .map_err(|e| e.message)?;
+            .map_err(|e| e.message)?
+        };
         let blocks: Vec<serde_json::Value> = prompt
             .sources
             .iter()
@@ -703,7 +745,7 @@ impl Supervisor {
             "messages": prompt.messages,
             "blocks": blocks,
         });
-        let path = self.ws_path("ask/prompted")?;
+        let path = format!("api/v1/workspaces/{ws}/ask/prompted");
         let cancelled = Arc::new(AtomicBool::new(false));
         if let Ok(mut f) = following().lock() {
             f.insert(q.request.clone(), Arc::clone(&cancelled));
@@ -790,12 +832,15 @@ impl Supervisor {
                     .lock()
                     .map_err(|_| "the core crashed earlier".to_owned())
                     .and_then(|mut c| {
-                        c.local_chat_add(
-                            &conversation,
-                            &q.question,
-                            &[asked.clone(), answer.clone()],
-                        )
-                        .map_err(|e| e.message)
+                        c.still_open(ws)
+                            .and_then(|()| {
+                                c.local_chat_add(
+                                    &conversation,
+                                    &q.question,
+                                    &[asked.clone(), answer.clone()],
+                                )
+                            })
+                            .map_err(|e| e.message)
                     });
                 let last = match (error, saved) {
                     (Some(message), _) => AskUpdate::Failed { message },
@@ -907,7 +952,8 @@ impl Supervisor {
             page,
             model: _,
         } = q;
-        let context_path = self.ws_path("ask/context")?;
+        let ws = self.open_workspace()?;
+        let context_path = format!("api/v1/workspaces/{ws}/ask/context");
         let body = serde_json::json!({
             "conversation": conversation,
             "question": question,
@@ -959,26 +1005,22 @@ impl Supervisor {
                 }
                 return;
             }
-            let saved: Result<SavedAnswer, String> = match supervisor
-                .ws_path(&format!("conversations/{}/answers", context.conversation))
-            {
-                Ok(path) => {
-                    supervisor
-                        .send_json(
-                            "POST",
-                            &path,
-                            Some(serde_json::json!({
-                                "question": context.message,
-                                "text": text,
-                                "model": model.reference,
-                                "modelName": model.name,
-                                "error": error,
-                            })),
-                        )
-                        .await
-                }
-                Err(e) => Err(e),
-            };
+            let saved: Result<SavedAnswer, String> = supervisor
+                .send_json(
+                    "POST",
+                    &format!(
+                        "api/v1/workspaces/{ws}/conversations/{}/answers",
+                        context.conversation
+                    ),
+                    Some(serde_json::json!({
+                        "question": context.message,
+                        "text": text,
+                        "model": model.reference,
+                        "modelName": model.name,
+                        "error": error,
+                    })),
+                )
+                .await;
             match (error, saved) {
                 (Some(message), _) => update(AskUpdate::Failed { message }),
                 (None, Ok(saved)) => update(AskUpdate::Done {
@@ -1016,9 +1058,13 @@ impl Supervisor {
                 .map_err(|_| "the core crashed earlier".to_owned())
         };
         let conversation = q.conversation.clone().unwrap_or_else(crate::asking::new_id);
-        let history = match &q.conversation {
-            Some(id) => lock()?.local_history(id).map_err(|e| e.message)?,
-            None => Vec::new(),
+        let (ws, history) = {
+            let mut core = lock()?;
+            let history = match &q.conversation {
+                Some(id) => core.local_history(id).map_err(|e| e.message)?,
+                None => Vec::new(),
+            };
+            (core.workspace_id(), history)
         };
         let search = match history.iter().rev().find(|t| t.user) {
             Some(p) => format!("{}\n{}", p.text, q.question),
@@ -1028,8 +1074,10 @@ impl Supervisor {
         let mut tag = [0u8; 6];
         let _ = getrandom::fill(&mut tag);
         let today = q.today.clone().unwrap_or_default();
-        let prompt = lock()?
-            .ask_prompt(
+        let prompt = {
+            let mut core = lock()?;
+            core.still_open(ws).map_err(|e| e.message)?;
+            core.ask_prompt(
                 &q.question,
                 &history,
                 &today,
@@ -1037,7 +1085,8 @@ impl Supervisor {
                 meaning.as_ref().map(|(n, v)| (n.as_str(), v.as_slice())),
                 tag,
             )
-            .map_err(|e| e.message)?;
+            .map_err(|e| e.message)?
+        };
         let cancelled = Arc::new(AtomicBool::new(false));
         if let Ok(mut f) = following().lock() {
             f.insert(q.request.clone(), Arc::clone(&cancelled));
@@ -1095,7 +1144,10 @@ impl Supervisor {
                 .lock()
                 .map_err(|_| "the core crashed earlier".to_owned())
                 .and_then(|mut c| {
-                    c.local_chat_add(&conversation, &q.question, &[asked, answer.clone()])
+                    c.still_open(ws)
+                        .and_then(|()| {
+                            c.local_chat_add(&conversation, &q.question, &[asked, answer.clone()])
+                        })
                         .map_err(|e| e.message)
                 });
             match (error, saved) {

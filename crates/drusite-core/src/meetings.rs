@@ -355,9 +355,69 @@ impl Core {
         Ok(layout::transcript(&self.page_copy_any(page)?)?)
     }
 
+    /// Notes that the server took `job` for `page` of encrypted workspace `ws`: to transcribe
+    /// recording `blob`, to write a summary, or both. Only what was asked for here is written here
+    /// ([`Self::sealed_meeting_arrived`]).
+    pub fn meeting_asked(
+        &mut self,
+        ws: drusite_model::WorkspaceId,
+        job: uuid::Uuid,
+        page: PageId,
+        blob: Option<&str>,
+        summary: bool,
+    ) -> Result<(), ApiError> {
+        Ok(self.store.put_meeting_job(
+            &ws.to_string(),
+            &job.to_string(),
+            &crate::store::MeetingJob {
+                page: page.to_string(),
+                blob: blob.map(str::to_owned),
+                summary,
+                written: false,
+            },
+        )?)
+    }
+
+    /// Whether this device asked for `job`, about `page` of the open workspace. The server lists
+    /// the jobs and says which page each is for, so neither is taken on its word. One asked for by
+    /// another of the account's devices is that one's to write.
+    pub fn asked_for_meeting(&self, page: PageId, job: uuid::Uuid) -> Result<bool, ApiError> {
+        Ok(self
+            .store
+            .meeting_job(&job.to_string())?
+            .is_some_and(|j| j.page == page.to_string()))
+    }
+
+    /// What a job this device asked for is doing, in its meeting's Status. Answers whether it was.
+    pub fn sealed_meeting_status(
+        &mut self,
+        page: PageId,
+        job: uuid::Uuid,
+        status: &str,
+    ) -> Result<bool, ApiError> {
+        if !self.asked_for_meeting(page, job)? {
+            return Ok(false);
+        }
+        self.set_meeting_status(page, Some(status))?;
+        Ok(true)
+    }
+
+    /// The server has let go of `job` of workspace `ws`.
+    pub fn meeting_over(
+        &mut self,
+        ws: drusite_model::WorkspaceId,
+        job: uuid::Uuid,
+    ) -> Result<(), ApiError> {
+        Ok(self
+            .store
+            .delete_meeting_job(&ws.to_string(), &job.to_string())?)
+    }
+
     /// Writes what the server made of a meeting in an encrypted workspace into its page, once
     /// this device has opened it (docs/phase11.md §6): a recording's transcript, a summary, or
-    /// (from servers before 0.7.4) both.
+    /// (from servers before 0.7.4) both. Only for a job this device asked for, into the page it
+    /// asked about, and once: the seal says who it's for, not who made it. Answers whether it was
+    /// this device's to write.
     pub fn sealed_meeting_arrived(
         &mut self,
         page: PageId,
@@ -365,11 +425,29 @@ impl Core {
         version: u32,
         wrapped: &[u8],
         sealed: &[u8],
-    ) -> Result<(), ApiError> {
+    ) -> Result<bool, ApiError> {
+        let Some(mut asked) = self
+            .store
+            .meeting_job(&job.to_string())?
+            .filter(|j| j.page == page.to_string())
+        else {
+            return Ok(false);
+        };
+        if asked.written {
+            return Ok(true);
+        }
         let ws = *self.workspace.id().as_uuid();
         let bytes = crate::e2ee::open_result(&self.store, &ws, &job, version, wrapped, sealed)?;
         let notes: drusite_model::meeting::SealedNotes = serde_json::from_slice(&bytes)
             .map_err(|e| ApiError::new(ErrorCode::Invalid, format!("the meeting notes: {e}")))?;
+        let wanted = match notes.part.as_deref() {
+            Some("transcript") => asked.blob.is_some() && notes.blob == asked.blob,
+            Some("summary") => asked.summary,
+            _ => asked.blob.is_some() && asked.summary,
+        };
+        if !wanted {
+            return Err(bad("The server answered something this device didn't ask."));
+        }
         let lines: Vec<layout::Line> = notes
             .transcript
             .into_iter()
@@ -426,7 +504,10 @@ impl Core {
         if let Some(why) = notes.failed {
             self.set_meeting_status(page, Some(&why))?;
         }
-        Ok(())
+        asked.written = true;
+        self.store
+            .put_meeting_job(&ws.to_string(), &job.to_string(), &asked)?;
+        Ok(true)
     }
 
     /// A meeting's transcript and summary at once, as servers before 0.7.4 made them.

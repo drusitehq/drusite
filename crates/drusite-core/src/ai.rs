@@ -569,7 +569,7 @@ pub const VECTORS_AT_ONCE: usize = 32;
 /// again until that's 0, then now and then. Nothing to do without an embedding model, and in a
 /// standard workspace (the server makes those vectors).
 pub async fn make_vectors(core: &SharedCore) -> Result<usize, ApiError> {
-    let (name, provider, model, jobs) = {
+    let (ws, name, provider, model, jobs) = {
         let mut c = lock(core)?;
         if !c.asks_here() {
             return Ok(0);
@@ -578,7 +578,7 @@ pub async fn make_vectors(core: &SharedCore) -> Result<usize, ApiError> {
             return Ok(0);
         };
         let jobs = c.vectors_wanted(&name, VECTORS_AT_ONCE)?;
-        (name, provider, model, jobs)
+        (c.workspace_id(), name, provider, model, jobs)
     };
     if jobs.is_empty() {
         return Ok(0);
@@ -591,7 +591,12 @@ pub async fn make_vectors(core: &SharedCore) -> Result<usize, ApiError> {
     .await
     .map_err(|_| bad("The embedding model took too long."))?
     .map_err(|e| bad(format!("The embedding model failed: {e}")))?;
-    lock(core)?.vectors_made(&name, &jobs, &vectors)?;
+    let mut c = lock(core)?;
+    // Another workspace was opened meanwhile: these aren't its vectors.
+    if c.still_open(ws).is_err() {
+        return Ok(0);
+    }
+    c.vectors_made(&name, &jobs, &vectors)?;
     Ok(jobs.len())
 }
 

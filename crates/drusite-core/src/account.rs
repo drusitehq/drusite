@@ -58,9 +58,6 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
 /// The shortest and longest wait before reconnecting.
 const BACKOFF_MIN: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
-/// What to say when another workspace was opened while a request for the last one was out.
-pub(crate) const SWITCHED: &str =
-    "Another workspace was opened before this was done. Open the first one again, and try again.";
 /// How long to wait after a failure a retry is unlikely to fix.
 const FAILED_RETRY: Duration = Duration::from_secs(300);
 
@@ -223,8 +220,24 @@ fn read<T: serde::de::DeserializeOwned>(
             },
         });
     }
+    // "Not now" from the server itself, with a reason that isn't its being down.
+    if status == http::StatusCode::SERVICE_UNAVAILABLE
+        && let Ok(e) = response.body_mut().read_json::<OAuthError>()
+        && AI_OFF.contains(&e.error.as_str())
+    {
+        return Err(HttpError::Refused {
+            code: e.error,
+            description: e.error_description,
+            server_time: None,
+        });
+    }
     Err(HttpError::Network(format!("the server answered {status}")))
 }
+
+/// The server's codes for not reading an encrypted workspace when asked: its owner said no, or its
+/// own configuration does.
+pub(crate) const AI_OFF: [&str; 2] = [NOT_OPTED_IN, "server_ai_off"];
+pub(crate) const NOT_OPTED_IN: &str = "not_opted_in";
 
 /// Runs a blocking HTTP call off the async threads.
 async fn blocking<T: Send + 'static>(
@@ -537,10 +550,16 @@ impl Supervisor {
     }
 
     pub(crate) fn workspace(&self) -> Result<String, String> {
+        self.open_workspace().map(|ws| ws.to_string())
+    }
+
+    /// The open workspace, for a request to name from start to end: another may be opened while
+    /// it's out ([`Core::still_open`]).
+    pub(crate) fn open_workspace(&self) -> Result<WorkspaceId, String> {
         self.inner
             .core
             .lock()
-            .map(|c| c.workspace_id().to_string())
+            .map(|c| c.workspace_id())
             .map_err(|_| "the core crashed".to_owned())
     }
 
@@ -621,7 +640,7 @@ impl Supervisor {
     /// Undoes an agent's call on the server; the change comes back here by sync. In an
     /// end-to-end encrypted workspace the server can't: this device undoes it, and says so.
     pub async fn undo_server_agent_call(&self, id: &str) -> Result<(), String> {
-        let ws = self.workspace()?;
+        let ws = self.open_workspace()?;
         let done: Result<serde_json::Value, _> = self
             .call(
                 "POST",
@@ -646,8 +665,10 @@ impl Supervisor {
                     .ok_or_else(|| "that agent call isn't listed any more".to_owned())?;
                 {
                     let mut core = lock(&self.inner.core).map_err(|e| e.to_string())?;
+                    core.still_open(ws).map_err(|e| e.message)?;
                     core.undo_sealed_agent_call(
-                        item["tool"].as_str().unwrap_or_default().to_owned(),
+                        id,
+                        item["sealedSummary"].as_str(),
                         &item["effects"].to_string(),
                     )
                     .map_err(|e| e.message)?;
@@ -1019,6 +1040,12 @@ async fn attempt(inner: &Arc<Inner>, backoff: &mut Duration) -> Next {
         }
     };
 
+    if join.is_none() {
+        let supervisor = Supervisor {
+            inner: Arc::clone(inner),
+        };
+        tokio::spawn(async move { supervisor.keep_server_ai_off().await });
+    }
     set_status(inner, status(SyncPhase::Connecting, None));
     let online = {
         let inner = Arc::clone(inner);
@@ -1254,7 +1281,7 @@ async fn workspace_to_join(
                 .core
                 .lock()
                 .map_err(|_| JoinProblem::Network("the core crashed".to_owned()))?;
-            core.lose_workspace(&s.state)
+            core.lose_workspace(mine, &s.state)
                 .map_err(|e| JoinProblem::Network(e.to_string()))?;
         }
     }

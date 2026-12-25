@@ -12,6 +12,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use drusite_crdt::VersionVector;
+use drusite_crdt::history::Change;
 use drusite_model::PageId;
 use serde::Deserialize;
 
@@ -38,6 +39,33 @@ enum Effect {
     Created {
         page: PageId,
     },
+}
+
+/// How far from a call's own time (in its ID) what it changed may have been made. The server makes
+/// both with one clock, moments apart.
+const AROUND_SECONDS: i64 = 120;
+
+/// When the call `id` was made, in Unix seconds: its ID says, and its sealed summary only opens
+/// with that ID.
+fn made_at(id: &uuid::Uuid) -> Option<i64> {
+    let (seconds, _) = id.get_timestamp()?.to_unix();
+    i64::try_from(seconds).ok()
+}
+
+/// Whether every change after `before` and up to `after` was made around `at`, by a writer other
+/// than this device (`own`).
+fn made_around(
+    changes: &[Change],
+    before: &VersionVector,
+    after: &VersionVector,
+    at: i64,
+    own: impl Fn(u64) -> bool,
+) -> bool {
+    let counter = |v: &VersionVector, peer: u64| v.get(&peer).copied().unwrap_or(0);
+    changes
+        .iter()
+        .filter(|c| c.end() > counter(before, c.peer) && c.start < counter(after, c.peer))
+        .all(|c| (c.time - at).abs() <= AROUND_SECONDS && !own(c.peer))
 }
 
 fn version(b64: &str) -> Result<VersionVector, ApiError> {
@@ -69,15 +97,15 @@ impl Core {
             .into_iter()
             .map(|i| {
                 let summary = match &i.sealed_summary {
-                    Some(sealed) => URL_SAFE_NO_PAD
-                        .decode(sealed.trim_end_matches('='))
-                        .ok()
-                        .zip(i.id.parse::<uuid::Uuid>().ok())
-                        .and_then(|(s, id)| crate::e2ee::open_agent_summary(&self.store, &id, &s))
-                        .unwrap_or_else(|| {
-                            "Changed this encrypted workspace (this device can't read what yet)"
-                                .to_owned()
-                        }),
+                    Some(sealed) => {
+                        i.id.parse()
+                            .ok()
+                            .and_then(|id| self.open_summary(&id, sealed))
+                            .unwrap_or_else(|| {
+                                "Changed this encrypted workspace (this device can't read what yet)"
+                                    .to_owned()
+                            })
+                    }
                     None => i.summary,
                 };
                 AgentCall {
@@ -94,11 +122,90 @@ impl Core {
             .collect())
     }
 
+    /// The summary of call `id` in the open encrypted workspace, if it was sealed with that
+    /// workspace's key for that call.
+    fn open_summary(&self, id: &uuid::Uuid, sealed: &str) -> Option<String> {
+        let sealed = URL_SAFE_NO_PAD.decode(sealed.trim_end_matches('=')).ok()?;
+        let (container, _) = drusite_e2ee::token::summary_key_of(&sealed).ok()?;
+        if container != *self.workspace.id().as_uuid().as_bytes() {
+            return None;
+        }
+        crate::e2ee::open_agent_summary(&self.store, id, &sealed)
+    }
+
+    /// Whether what `effect` names is something an agent's call made `at` could have changed: made
+    /// then, and not by this device.
+    fn could_be_of_call(&self, effect: &Effect, at: i64) -> Result<bool, ApiError> {
+        let of_page = |page: &PageId, check: &dyn Fn(&[Change]) -> bool| {
+            let changes = match self.open.get(page) {
+                Some(open) => open.page.changes()?,
+                None => self.store.load_page(*page)?.0.changes()?,
+            };
+            Ok::<_, ApiError>(check(&changes))
+        };
+        let own = |doc: &str| {
+            let peers = self.store.peers(doc).unwrap_or_default();
+            move |peer: u64| peers.get(&peer).is_some_and(|author| author == "own")
+        };
+        match effect {
+            Effect::Page {
+                page,
+                before,
+                after,
+            } => {
+                let (before, after) = (version(before)?, version(after)?);
+                let own = own(&page.to_string());
+                of_page(page, &|changes| {
+                    made_around(changes, &before, &after, at, &own)
+                })
+            }
+            Effect::Workspace { before, after } => Ok(made_around(
+                &self.workspace.changes()?,
+                &version(before)?,
+                &version(after)?,
+                at,
+                own(&self.workspace.id().to_string()),
+            )),
+            Effect::Created { page } => {
+                let own = own(&page.to_string());
+                of_page(page, &|changes| {
+                    changes
+                        .first()
+                        .is_some_and(|c| (c.time - at).abs() <= AROUND_SECONDS && !own(c.peer))
+                })
+            }
+        }
+    }
+
     /// Undoes an agent's call through the server in an encrypted workspace, here: the server
     /// can't open the workspace outside the agent's own request. Whatever changed since stays.
-    /// `effects` is the call's, as the server lists them.
-    pub fn undo_sealed_agent_call(&mut self, _tool: String, effects: &str) -> Result<(), ApiError> {
+    /// `effects` is the call's, as the server lists them. The server isn't trusted with what to
+    /// undo: the call must have a summary sealed with the workspace's key, and everything the
+    /// effects name must have been made at that call's time, and not here.
+    pub fn undo_sealed_agent_call(
+        &mut self,
+        id: &str,
+        sealed_summary: Option<&str>,
+        effects: &str,
+    ) -> Result<(), ApiError> {
+        let refused = || {
+            bad(
+                "This device can't confirm that the agent made these changes, so it won't undo \
+                 them. Restore the page from its version history instead.",
+            )
+        };
+        let at = id
+            .parse::<uuid::Uuid>()
+            .ok()
+            .filter(|id| sealed_summary.is_some_and(|s| self.open_summary(id, s).is_some()))
+            .and_then(|id| made_at(&id))
+            .ok_or_else(refused)?;
         let effects: Vec<Effect> = serde_json::from_str(effects).map_err(|e| bad(e.to_string()))?;
+        for effect in &effects {
+            if !self.could_be_of_call(effect, at)? {
+                return Err(refused());
+            }
+        }
         let ws_before = self.workspace.version();
         for effect in &effects {
             match effect {

@@ -310,7 +310,8 @@ impl Supervisor {
         summaries: Option<&str>,
         language: Option<&str>,
     ) -> Result<(), String> {
-        let path = self.ws_path(&format!("meetings/{page}/transcribe"))?;
+        let ws = self.open_workspace()?;
+        let path = format!("api/v1/workspaces/{ws}/meetings/{page}/transcribe");
         let mut body = serde_json::json!({
             "blob": blob, "name": name, "mime": mime,
             "transcription": transcription, "summaries": summaries, "language": language,
@@ -323,6 +324,7 @@ impl Supervisor {
                 .core
                 .lock()
                 .map_err(|_| "the core crashed".to_owned())?;
+            core.still_open(ws).map_err(|e| e.message)?;
             if core.asks_here() {
                 if !core.server_ai_here() {
                     return Err(
@@ -345,14 +347,41 @@ impl Supervisor {
                 None
             }
         };
+        let encrypted = sealed.is_some();
         if let Some((audio, notes, instructions)) = sealed {
-            let recording = self.put_recording(page, audio).await?;
+            let recording = self.put_recording(ws, page, audio).await?;
             body["recording"] = serde_json::json!(recording);
             body["notes"] = serde_json::json!(notes);
             body["instructions"] = serde_json::json!(instructions);
         }
-        let _: serde_json::Value = self.call("POST", &path, Some(body)).await.map_err(failed)?;
+        let taken: serde_json::Value =
+            self.call("POST", &path, Some(body)).await.map_err(failed)?;
+        if encrypted {
+            self.meeting_asked(ws, &taken, page, Some(blob), summaries.is_some())?;
+        }
         Ok(())
+    }
+
+    /// Keeps which job the server gave a meeting of an encrypted workspace, for
+    /// [`Self::collect_meetings`].
+    fn meeting_asked(
+        &self,
+        ws: drusite_model::WorkspaceId,
+        taken: &serde_json::Value,
+        page: drusite_model::PageId,
+        blob: Option<&str>,
+        summary: bool,
+    ) -> Result<(), String> {
+        let job = taken["job"]
+            .as_str()
+            .and_then(|j| j.parse().ok())
+            .ok_or_else(|| "The server didn't say which job it made of this meeting.".to_owned())?;
+        self.inner
+            .core
+            .lock()
+            .map_err(|_| "the core crashed".to_owned())?
+            .meeting_asked(ws, job, page, blob, summary)
+            .map_err(|e| e.message)
     }
 
     /// Starts summarising a meeting on the server from its transcript and notes, with a server
@@ -362,7 +391,8 @@ impl Supervisor {
         page: drusite_model::PageId,
         summaries: &str,
     ) -> Result<(), String> {
-        let path = self.ws_path(&format!("meetings/{page}/summarize"))?;
+        let ws = self.open_workspace()?;
+        let path = format!("api/v1/workspaces/{ws}/meetings/{page}/summarize");
         let mut body = serde_json::json!({ "summaries": summaries });
         let sealed = {
             let core = self
@@ -370,6 +400,7 @@ impl Supervisor {
                 .core
                 .lock()
                 .map_err(|_| "the core crashed".to_owned())?;
+            core.still_open(ws).map_err(|e| e.message)?;
             let transcript = core.meeting_transcript(page).map_err(|e| e.message)?;
             let notes = core.meeting_notes(page).map_err(|e| e.message)?;
             if transcript.trim().is_empty() && notes.trim().is_empty() {
@@ -390,22 +421,28 @@ impl Supervisor {
                 None
             }
         };
+        let encrypted = sealed.is_some();
         if let Some((transcript, notes, instructions)) = sealed {
             body["transcript"] = serde_json::json!(transcript);
             body["notes"] = serde_json::json!(notes);
             body["instructions"] = serde_json::json!(instructions);
         }
-        let _: serde_json::Value = self.call("POST", &path, Some(body)).await.map_err(failed)?;
+        let taken: serde_json::Value =
+            self.call("POST", &path, Some(body)).await.map_err(failed)?;
+        if encrypted {
+            self.meeting_asked(ws, &taken, page, None, true)?;
+        }
         Ok(())
     }
 
     /// Sends a meeting's readable recording for one job in an encrypted workspace.
     async fn put_recording(
         &self,
+        ws: drusite_model::WorkspaceId,
         page: drusite_model::PageId,
         audio: Vec<u8>,
     ) -> Result<String, String> {
-        let path = self.ws_path(&format!("meetings/{page}/recording"))?;
+        let path = format!("api/v1/workspaces/{ws}/meetings/{page}/recording");
         let (server, token) = self.access(None).await.map_err(|e| e.to_string())?;
         let url = server.join(&path).map_err(|e| e.to_string())?;
         let proof = super::auth::proof(&*self.inner.key, "PUT", &url, Some(&token), super::now())
@@ -433,17 +470,20 @@ impl Supervisor {
 
     /// Meeting notes the server made in an encrypted workspace (with the opt-in): where each job
     /// is up to goes into its meeting's Status, and what a finished one made, sealed to this
-    /// account, goes into its page. The app calls it now and then.
+    /// account, goes into its page. Only jobs this device asked for: the rest are another
+    /// device's, or nobody's. The app calls it now and then.
     pub async fn collect_meetings(&self) -> Result<usize, String> {
         use base64::Engine as _;
         let opted = self
             .inner
             .core
             .lock()
-            .is_ok_and(|c| c.asks_here() && c.server_ai_here());
-        if !opted {
+            .ok()
+            .filter(|c| c.asks_here() && c.server_ai_here())
+            .map(|c| c.workspace_id());
+        let Some(ws) = opted else {
             return Ok(0);
-        }
+        };
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Sealed {
@@ -457,7 +497,7 @@ impl Supervisor {
             result: Option<String>,
         }
         let jobs: Vec<Sealed> = self
-            .call("GET", &self.ws_path("meetings")?, None)
+            .call("GET", &format!("api/v1/workspaces/{ws}/meetings"), None)
             .await
             .map_err(failed)?;
         let b64 = |s: &Option<String>| {
@@ -465,13 +505,18 @@ impl Supervisor {
                 .and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok())
         };
         let mut written = 0;
+        // One that can't be written doesn't keep the others waiting.
+        let mut trouble = None;
         for j in jobs {
-            let taken = {
+            let done = {
                 let mut core = self
                     .inner
                     .core
                     .lock()
                     .map_err(|_| "the core crashed".to_owned())?;
+                if core.still_open(ws).is_err() {
+                    break;
+                }
                 match (
                     j.state.as_str(),
                     j.result_version,
@@ -479,37 +524,44 @@ impl Supervisor {
                     b64(&j.result),
                 ) {
                     (_, Some(v), Some(key), Some(sealed)) => {
-                        core.sealed_meeting_arrived(j.page, j.job, v, &key, &sealed)
-                            .map_err(|e| e.message)?;
-                        written += 1;
-                        true
+                        let arrived = core.sealed_meeting_arrived(j.page, j.job, v, &key, &sealed);
+                        written += usize::from(matches!(arrived, Ok(true)));
+                        arrived
                     }
                     ("failed", ..) => {
                         let why = j
                             .error
                             .or(j.progress)
                             .unwrap_or_else(|| "Failed".to_owned());
-                        core.set_meeting_status(j.page, Some(&why))
-                            .map_err(|e| e.message)?;
-                        true
+                        core.sealed_meeting_status(j.page, j.job, &why)
                     }
-                    ("cancelled", ..) => true,
-                    _ => {
-                        if let Some(p) = &j.progress {
-                            core.set_meeting_status(j.page, Some(p))
-                                .map_err(|e| e.message)?;
-                        }
-                        false
-                    }
+                    ("cancelled", ..) => core.asked_for_meeting(j.page, j.job),
+                    _ => match &j.progress {
+                        Some(p) => core.sealed_meeting_status(j.page, j.job, p).map(|_| false),
+                        None => Ok(false),
+                    },
                 }
             };
-            if taken {
-                let path = self.ws_path(&format!("meetings/{}/result", j.page))?;
-                let _: serde_json::Value =
-                    self.call("DELETE", &path, None).await.map_err(failed)?;
+            match done {
+                Ok(true) => {
+                    let path = format!("api/v1/workspaces/{ws}/meetings/{}/result", j.page);
+                    let _: serde_json::Value =
+                        self.call("DELETE", &path, None).await.map_err(failed)?;
+                    self.inner
+                        .core
+                        .lock()
+                        .map_err(|_| "the core crashed".to_owned())?
+                        .meeting_over(ws, j.job)
+                        .map_err(|e| e.message)?;
+                }
+                Ok(false) => {}
+                Err(e) => trouble = Some(e.message),
             }
         }
-        Ok(written)
+        match trouble {
+            Some(e) => Err(e),
+            None => Ok(written),
+        }
     }
 
     pub async fn stop_meeting(&self, page: drusite_model::PageId) -> Result<(), String> {

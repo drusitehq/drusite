@@ -118,6 +118,18 @@ fn activity_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AgentActivityRow> {
     })
 }
 
+/// A meeting this device asked the server to work on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MeetingJob {
+    pub page: String,
+    /// The recording to transcribe, if that was asked.
+    pub blob: Option<String>,
+    /// Whether a summary was asked for.
+    pub summary: bool,
+    /// Its answer is in the page already.
+    pub written: bool,
+}
+
 /// Compact a document after this many logged updates…
 pub const COMPACT_AFTER_UPDATES: u64 = 500;
 /// …or once its logged updates add up to this many bytes.
@@ -619,7 +631,8 @@ impl Store {
                      job       TEXT NOT NULL,
                      page      TEXT NOT NULL,
                      blob      TEXT,
-                     asked_at  INTEGER NOT NULL,
+                     summary   INTEGER NOT NULL,
+                     written   INTEGER NOT NULL DEFAULT 0,
                      PRIMARY KEY (workspace, job)
                  ) STRICT, WITHOUT ROWID;
                  PRAGMA user_version = 20;",
@@ -1051,6 +1064,57 @@ impl Store {
             params![id],
         )?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Remembers a meeting the server was asked to work on, until its answer is written.
+    pub fn put_meeting_job(
+        &mut self,
+        workspace: &str,
+        job: &str,
+        asked: &MeetingJob,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO meeting_jobs (workspace, job, page, blob, summary, written)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                workspace,
+                job,
+                asked.page,
+                asked.blob,
+                i64::from(asked.summary),
+                i64::from(asked.written)
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// What this device asked for as `job` of the open workspace, if it did.
+    pub fn meeting_job(&self, job: &str) -> Result<Option<MeetingJob>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT page, blob, summary, written FROM meeting_jobs
+                 WHERE workspace = ?1 AND job = ?2",
+                params![self.current, job],
+                |r| {
+                    Ok(MeetingJob {
+                        page: r.get(0)?,
+                        blob: r.get(1)?,
+                        summary: r.get::<_, i64>(2)? != 0,
+                        written: r.get::<_, i64>(3)? != 0,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Forgets `job` of `workspace`: it's over, and the server knows.
+    pub fn delete_meeting_job(&mut self, workspace: &str, job: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM meeting_jobs WHERE workspace = ?1 AND job = ?2",
+            params![workspace, job],
+        )?;
         Ok(())
     }
 

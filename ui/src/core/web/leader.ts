@@ -142,6 +142,12 @@ export class Leader {
     return this.core.workspaceId();
   }
 
+  /** Refuses to go on with what began in workspace `ws` once another is open. */
+  private stillIn(ws: string): void {
+    if (this.workspace !== ws)
+      throw { code: "invalid", message: "Another workspace was opened before this was done. Open the first one again, and try again." } satisfies ApiError;
+  }
+
   /** The commands that need the server or the browser rather than the core, answered here. */
   private async account(from: string, command: Command): Promise<Response | null> {
     // Ask in an end-to-end encrypted workspace: found and kept here (docs/phase11.md §6).
@@ -184,16 +190,18 @@ export class Leader {
       }
       case "undoAgentCall": {
         if (command.source !== "server") return null;
+        const ws = this.workspace;
         try {
-          await server.undoAgentCall(this.workspace, command.id);
+          await server.undoAgentCall(ws, command.id);
         } catch (e) {
           // An encrypted workspace: the server can't undo it, so this device does, then says so.
           if (!(e instanceof server.ServerError) || e.code !== "on_device") throw e;
-          const item = (await server.agentActivity(this.workspace)).find((i) => i.id === command.id);
+          const item = (await server.agentActivity(ws)).find((i) => i.id === command.id);
           if (!item) throw e;
-          const undone = this.run_core({ type: "undoSealedAgentCall", tool: item.tool, effects: JSON.stringify(item.effects ?? []) });
+          this.stillIn(ws);
+          const undone = this.run_core({ type: "undoSealedAgentCall", id: item.id, sealedSummary: item.sealedSummary ?? null, effects: JSON.stringify(item.effects ?? []) });
           if ("err" in undone) throw undone.err;
-          await server.markAgentCallUndone(this.workspace, command.id);
+          await server.markAgentCallUndone(ws, command.id);
         }
         return { type: "done" };
       }
@@ -298,11 +306,11 @@ export class Leader {
           return { type: "share", share: local };
         }
       case "publish":
-        return { type: "share", share: this.mirrored(command.page, await shareCall(() => server.publish(this.workspace, command.page, command.change))) };
+        return this.mirrored(command.page, { type: "publish", includeSubpages: command.change.includeSubpages }, (ws) => server.publish(ws, command.page, command.change));
       case "unpublish":
-        return { type: "share", share: this.mirrored(command.page, await shareCall(() => server.unpublish(this.workspace, command.page))) };
+        return this.mirrored(command.page, { type: "unpublish" }, (ws) => server.unpublish(ws, command.page));
       case "regenerateShareLink":
-        return { type: "share", share: this.mirrored(command.page, await shareCall(() => server.regenerateShareLink(this.workspace, command.page))) };
+        return this.mirrored(command.page, { type: "newLink" }, (ws) => server.regenerateShareLink(ws, command.page));
       default:
         return null;
     }
@@ -480,13 +488,17 @@ export class Leader {
       if (this.core.currentOnServer() && !list.some((w) => w.id === mine)) {
         const s = await server.api<{ state: string }>("GET", `/api/v1/workspaces/${mine}/membership`).catch(() => null);
         if (s && (s.state === "removed" || s.state === "deleted")) {
-          this.core.loseWorkspace(s.state);
+          this.core.loseWorkspace(mine, s.state);
           this.after();
         }
       }
       // The restricted trees of the open workspace this person can reach.
       if (list.some((w) => w.id === this.workspace)) await this.listTrees();
       join = this.core.workspaceToJoin(JSON.stringify(list.filter((w) => w.role !== "guest")));
+      if (join === "own" && this.core.asksHere() && !this.core.serverAiHere())
+        void import("./sealedAsk")
+          .then((m) => m.keepServerAiOff(this.here()))
+          .catch(() => {});
     } catch (e) {
       console.warn("drusite: not connected", e);
       this.setStatus("offline", OFFLINE);
@@ -656,11 +668,22 @@ export class Leader {
     this.moveFiles();
   }
 
-  /** In an encrypted workspace the device keeps how a page is shared; elsewhere a no-op. */
-  private mirrored(page: string, share: ShareInfo): ShareInfo {
-    this.core.mirrorShare(page, JSON.stringify(share));
+  /**
+   * Changes how `page` is shared. In an encrypted workspace the device keeps that too, no wider than
+   * what was `asked` whatever the server answers.
+   */
+  private async mirrored(
+    page: string,
+    asked: { type: "publish"; includeSubpages: boolean | null } | { type: "unpublish" } | { type: "newLink" },
+    change: (ws: string) => Promise<ShareInfo>,
+  ): Promise<Response> {
+    const ws = this.workspace;
+    const share = await shareCall(() => change(ws));
+    this.stillIn(ws);
+    const kept = JSON.parse(this.core.mirrorShare(page, JSON.stringify(share), JSON.stringify(asked))) as { ok?: ShareInfo; err?: ApiError };
+    if (!kept.ok) throw kept.err;
     void this.sendCopies();
-    return share;
+    return { type: "share", share: kept.ok };
   }
 
   /** Published pages of an encrypted workspace: their readable copies, a minute after an edit. */
@@ -669,18 +692,20 @@ export class Leader {
     this.sendingCopies = true;
     const ws = this.workspace;
     for (const page of this.core.publishedDue()) {
+      if (this.stopped || this.workspace !== ws) break;
       const made = this.core.publishedCopy(page);
       if (!made) continue;
       const { copy, files } = JSON.parse(made) as { copy: unknown; files: string[] };
       try {
         for (const blob of files) {
+          if (this.stopped || this.workspace !== ws) break;
           const bytes = this.copyFilesSent.has(page + blob) ? null : this.core.publishedFile(blob);
           if (!bytes) continue;
           await server.sendPublishedFile(ws, page, blob, bytes);
           this.copyFilesSent.add(page + blob);
         }
         await server.sendPublishedCopy(ws, page, copy);
-        if (!this.stopped) this.core.publishedSent(page);
+        if (!this.stopped && this.workspace === ws) this.core.publishedSent(page);
       } catch (e) {
         console.warn("drusite: published copy", e);
       }
