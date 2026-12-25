@@ -1199,3 +1199,525 @@ async fn a_page_is_found_only_in_its_own_workspace() {
         .unwrap();
     assert_eq!(now, told, "and nobody's connection started over");
 }
+
+/// A workspace of Ada's with a page moved to her Private, and Bob, an editor of the workspace.
+struct Private {
+    server: common::Server,
+    ada: UserId,
+    bob: UserId,
+    mac: Device,
+    phone: Device,
+    ws: WorkspaceId,
+    page: PageId,
+    tree: uuid::Uuid,
+}
+
+async fn private_page(more: &[(&str, &str)]) -> Option<Private> {
+    let mut config = vec![("DRUSITE__AUTH__PASSWORD__ENABLED", "true")];
+    config.extend_from_slice(more);
+    let server = common::serve(&config).await?;
+    let pool = server.db.admin.pool().clone();
+    let ada = account(&server.state, "ada@example.com").await;
+    let bob = account(&server.state, "bob@example.com").await;
+    let mut mac = Device::new(&server.state, ada).await;
+    let page = mac.page("Salary review", "pinkfloyd budget");
+    mac.connect(&server.url, None);
+    let ws = mac.core.lock().unwrap().workspace_id();
+    on_server(&pool, page).await;
+    add_member(&pool, ws, bob, "editor").await;
+    let phone = Device::new(&server.state, bob).await;
+    let (status, moved) = mac
+        .api(
+            &server.url,
+            "POST",
+            &format!("api/v1/workspaces/{ws}/pages/{page}/move"),
+            Some(json!({"to": "private"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{moved}");
+    let tree = moved["tree"].as_str().unwrap().parse().unwrap();
+    Some(Private {
+        server,
+        ada,
+        bob,
+        mac,
+        phone,
+        ws,
+        page,
+        tree,
+    })
+}
+
+async fn access_version(pool: &sqlx::PgPool, user: UserId) -> i64 {
+    sqlx::query_scalar("SELECT access_version FROM users WHERE id = $1")
+        .bind(user.as_uuid())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Subscribes `user` to `doc`, as their app does on connecting.
+async fn subscribe(
+    state: &AppState,
+    user: UserId,
+    doc: uuid::Uuid,
+    ws: WorkspaceId,
+    kind: drusite_proto::DocKind,
+    tree: Option<uuid::Uuid>,
+) -> Result<drusite_server::sync::store::Opened, drusite_server::sync::store::DocError> {
+    use drusite_server::sync::store;
+    store::open(
+        state,
+        user,
+        store::Writer::SERVER,
+        doc,
+        *ws.as_uuid(),
+        kind,
+        &[],
+        uuid::Uuid::now_v7(),
+        tree,
+    )
+    .await
+}
+
+/// A page someone can't see answers as one that isn't there: subscribing waits for it, and says
+/// nothing about who wrote in it; giving it up changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hidden_page_says_and_changes_nothing() {
+    use drusite_server::sync::store;
+    let Some(p) = private_page(&[]).await else {
+        return;
+    };
+    let state = &p.server.state;
+    let pool = p.server.db.admin.pool().clone();
+    let page = *p.page.as_uuid();
+    let opened = subscribe(state, p.bob, page, p.ws, drusite_proto::DocKind::Page, None)
+        .await
+        .unwrap();
+    assert!(!opened.created && opened.version.is_empty() && opened.head == 0);
+    assert!(!store::visible(state, p.bob, page).await.unwrap());
+    assert!(store::visible(state, p.ada, page).await.unwrap());
+    let writers = |user: UserId| async move {
+        let mut tx = state.db().as_user(user).await.unwrap();
+        let who = store::peers_after(&mut tx, page, 0).await.unwrap();
+        tx.commit().await.unwrap();
+        who.len()
+    };
+    assert_eq!(writers(p.bob).await, 0, "not who wrote in it");
+    assert!(writers(p.ada).await > 0, "Ada's history has them");
+
+    let before = access_version(&pool, p.ada).await;
+    let (status, _) = p
+        .phone
+        .api(
+            &p.server.url,
+            "DELETE",
+            &format!(
+                "api/v1/workspaces/{}/pages/{}/access/{}",
+                p.ws,
+                p.page,
+                p.bob.as_uuid()
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, 404);
+    assert_eq!(access_version(&pool, p.ada).await, before);
+}
+
+/// A workspace its owner deleted is nobody's, its private and shared pages too, for members and
+/// guests alike; restoring it brings them back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_workspace_keeps_its_shared_pages_to_itself_until_restored() {
+    use drusite_proto::DocKind;
+    use drusite_server::sync::store::DocError;
+    let Some(p) = private_page(&[]).await else {
+        return;
+    };
+    let (state, url) = (&p.server.state, &p.server.url);
+    let pool = p.server.db.admin.pool().clone();
+    // Gus, a guest, has the page as well as Bob.
+    let gus = account(state, "gus@other.test").await;
+    let visitor = Device::new(state, gus).await;
+    sqlx::query("INSERT INTO workspace_guests (workspace_id, user_id) VALUES ($1, $2)")
+        .bind(p.ws.as_uuid())
+        .bind(gus.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let base = format!("api/v1/workspaces/{}", p.ws);
+    for who in [p.bob, gus] {
+        let (status, body) = p
+            .mac
+            .api(
+                url,
+                "PATCH",
+                &format!("{base}/pages/{}/access/{}", p.page, who.as_uuid()),
+                Some(json!({"role": "editor"})),
+            )
+            .await;
+        assert_eq!(status, 200, "{body}");
+    }
+    let sees = |user: UserId| async move {
+        let mut tx = state.db().as_user(user).await.unwrap();
+        let (role, docs): (Option<String>, i64) = sqlx::query_as(
+            "SELECT drusite_tree_role($1), (SELECT count(*) FROM documents WHERE id = ANY($2))",
+        )
+        .bind(p.tree)
+        .bind(vec![p.tree, *p.page.as_uuid()])
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        (role, docs)
+    };
+    let trees = format!("{base}/trees");
+    for (who, device) in [(p.bob, &p.phone), (gus, &visitor)] {
+        assert_eq!(sees(who).await, (Some("editor".to_owned()), 2));
+        assert_eq!(device.api(url, "GET", &trees, None).await.0, 200);
+    }
+    let told = access_version(&pool, gus).await;
+
+    assert_eq!(p.mac.api(url, "DELETE", &base, None).await.0, 200);
+    assert!(access_version(&pool, gus).await > told, "guests hear too");
+    for (who, device) in [(p.bob, &p.phone), (gus, &visitor)] {
+        assert_eq!(sees(who).await, (None, 0));
+        assert_eq!(device.api(url, "GET", &trees, None).await.0, 404);
+        let (status, _) = device
+            .api(url, "GET", &format!("{base}/pages/{}/access", p.page), None)
+            .await;
+        assert_eq!(status, 404);
+        for (doc, kind) in [(p.tree, DocKind::Tree), (*p.page.as_uuid(), DocKind::Page)] {
+            let refused = subscribe(state, who, doc, p.ws, kind, Some(p.tree)).await;
+            assert!(matches!(refused, Err(DocError::Forbidden)), "{refused:?}");
+        }
+    }
+
+    let (status, _) = p
+        .mac
+        .api(url, "POST", &format!("{base}/restore"), None)
+        .await;
+    assert_eq!(status, 200);
+    for (who, device) in [(p.bob, &p.phone), (gus, &visitor)] {
+        assert_eq!(sees(who).await, (Some("editor".to_owned()), 2));
+        assert_eq!(device.api(url, "GET", &trees, None).await.0, 200);
+        let back = subscribe(state, who, p.tree, p.ws, DocKind::Tree, None).await;
+        assert!(back.unwrap().writable);
+    }
+}
+
+/// With guests off, a page goes to members only, however it's shared; and nobody is given one by
+/// their ID who isn't in the workspace at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_goes_to_an_outsider_only_as_a_guest() {
+    let Some(p) = private_page(&[]).await else {
+        return;
+    };
+    let url = &p.server.url;
+    let pool = p.server.db.admin.pool().clone();
+    let gus = account(&p.server.state, "gus@other.test").await;
+    let base = format!("api/v1/workspaces/{}", p.ws);
+    let give = |who: UserId, role: &'static str| {
+        let path = format!("{base}/pages/{}/access/{}", p.page, who.as_uuid());
+        let mac = &p.mac;
+        async move {
+            let (status, body) = mac
+                .api(url, "PATCH", &path, Some(json!({ "role": role })))
+                .await;
+            (status, body["error"].clone())
+        }
+    };
+    let (status, _) = give(gus, "editor").await;
+    assert_eq!(status, 400, "a stranger is invited, not added");
+    sqlx::query("INSERT INTO workspace_guests (workspace_id, user_id) VALUES ($1, $2)")
+        .bind(p.ws.as_uuid())
+        .bind(gus.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(give(gus, "editor").await.0, 200, "a guest already");
+
+    let (status, _) = p
+        .mac
+        .api(
+            url,
+            "PATCH",
+            &format!("{base}/settings"),
+            Some(json!({"allowGuests": false})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(give(gus, "viewer").await.0, 200, "less than they had");
+    assert_eq!(give(gus, "editor").await.0, 403, "not more");
+    assert_eq!(give(p.bob, "editor").await.0, 200, "a member");
+}
+
+/// What someone may do is read again once a request has its locks: one that was waiting when they
+/// lost the page, or the workspace, does nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_share_that_waited_goes_by_what_is_true_now() {
+    let Some(p) = private_page(&[]).await else {
+        return;
+    };
+    let url = &p.server.url;
+    let pool = p.server.db.admin.pool().clone();
+    let base = format!("api/v1/workspaces/{}", p.ws);
+    let access = format!("{base}/pages/{}/access", p.page);
+    let carol = account(&p.server.state, "carol@example.com").await;
+    add_member(&pool, p.ws, carol, "editor").await;
+    let (status, made) = p
+        .mac
+        .api(
+            url,
+            "POST",
+            &format!("{base}/share-groups"),
+            Some(json!({"name": "Design"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{made}");
+    let group = made["id"].as_str().unwrap().to_owned();
+    let bobs = format!("{access}/{}", p.bob.as_uuid());
+    let (status, _) = p
+        .mac
+        .api(url, "PATCH", &bobs, Some(json!({"role": "editor"})))
+        .await;
+    assert_eq!(status, 200);
+
+    // Bob loses the page while his requests wait for its tree.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('drusite tree ' || $1::text, 0))")
+        .bind(p.tree)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM page_access WHERE tree_id = $1 AND user_id = $2")
+        .bind(p.tree)
+        .bind(p.bob.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let taken_away = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        tx.commit().await.unwrap();
+    };
+    let carols = format!("{access}/{}", carol.as_uuid());
+    let groups = format!("{access}/groups");
+    let ((by_name, _), (by_group, _), ()) = tokio::join!(
+        p.phone
+            .api(url, "PATCH", &carols, Some(json!({"role": "editor"}))),
+        p.phone.api(
+            url,
+            "PUT",
+            &groups,
+            Some(json!({"id": group, "role": "editor"}))
+        ),
+        taken_away,
+    );
+    assert_eq!((by_name, by_group), (403, 403));
+    assert_eq!(
+        holders(&pool, &p.tree.to_string()).await,
+        vec![*p.ada.as_uuid()]
+    );
+
+    // Carol is removed from the workspace while Ada adds her to a group.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2")
+        .bind(p.ws.as_uuid())
+        .bind(carol.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let removed = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        tx.commit().await.unwrap();
+    };
+    let into = format!("{base}/share-groups/{group}/members/{}", carol.as_uuid());
+    let ((status, body), ()) = tokio::join!(p.mac.api(url, "PUT", &into, None), removed);
+    assert_eq!(status, 400, "{body}");
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM share_group_members")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// Someone taken out of a provider's group while a page is first shared with it doesn't keep the
+/// page: the share waits for their groups to be applied, or their groups for the share.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_share_with_a_directory_group_reads_who_is_in_it_now() {
+    let Some(p) = private_page(&[
+        ("DRUSITE__AUTH__OIDC__IDP__DISPLAY_NAME", "Test IdP"),
+        ("DRUSITE__AUTH__OIDC__IDP__ISSUER", "http://127.0.0.1:9/"),
+        ("DRUSITE__AUTH__OIDC__IDP__CLIENT_ID", "drusite"),
+        ("DRUSITE__AUTH__OIDC__IDP__SCIM", "true"),
+    ])
+    .await
+    else {
+        return;
+    };
+    let pool = p.server.db.admin.pool().clone();
+    sqlx::query(
+        "INSERT INTO oidc_identities (provider, subject, user_id, email, groups)
+         VALUES ('idp', 'bob', $1, 'bob@example.com', '{design}')",
+    )
+    .bind(p.bob.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    // Bob's groups are being applied: he has just left the group.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock_shared(hashtextextended('drusite directory shares', 0))",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE oidc_identities SET groups = '{}' WHERE user_id = $1")
+        .bind(p.bob.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let applied = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        tx.commit().await.unwrap();
+    };
+    let path = format!("api/v1/workspaces/{}/pages/{}/access/groups", p.ws, p.page);
+    let ((status, body), ()) = tokio::join!(
+        p.mac.api(
+            &p.server.url,
+            "PUT",
+            &path,
+            Some(json!({"provider": "idp", "group": "design", "role": "editor"})),
+        ),
+        applied,
+    );
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        holders(&pool, &p.tree.to_string()).await,
+        vec![*p.ada.as_uuid()]
+    );
+}
+
+/// The groups a provider's tokens named count for nothing once it deactivates the account; and
+/// when it starts pushing a group, whoever it leaves out loses what the group gave.
+#[tokio::test(flavor = "multi_thread")]
+async fn groups_from_tokens_end_with_the_account_and_with_the_first_push() {
+    use drusite_server::groups;
+    let Some(p) = private_page(&[
+        ("DRUSITE__AUTH__OIDC__IDP__DISPLAY_NAME", "Test IdP"),
+        ("DRUSITE__AUTH__OIDC__IDP__ISSUER", "http://127.0.0.1:9/"),
+        ("DRUSITE__AUTH__OIDC__IDP__CLIENT_ID", "drusite"),
+        ("DRUSITE__AUTH__OIDC__IDP__SCIM", "true"),
+        ("DRUSITE__AUTH__OIDC__IDP__ADMIN_GROUPS", r#"["admins"]"#),
+    ])
+    .await
+    else {
+        return;
+    };
+    let (state, url) = (&p.server.state, &p.server.url);
+    let pool = p.server.db.admin.pool().clone();
+    let carol = account(state, "carol@example.com").await;
+    for (user, name, group) in [
+        (p.ada, "ada", "admins"),
+        (p.bob, "bob", "design"),
+        (carol, "carol", "design"),
+    ] {
+        sqlx::query(
+            "INSERT INTO oidc_identities (provider, subject, user_id, email, groups)
+             VALUES ('idp', $2, $1, $2 || '@example.com', ARRAY[$3])",
+        )
+        .bind(user.as_uuid())
+        .bind(name)
+        .bind(group)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    // Carol is in the workspace through the group alone (mapped before SCIM was turned on); both
+    // have the page through it.
+    let base = format!("api/v1/workspaces/{}", p.ws);
+    sqlx::query(
+        "INSERT INTO group_mappings (id, workspace_id, provider, group_name, role, created_by)
+         VALUES ($1, $2, 'idp', 'design', 'viewer', $3)",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(p.ws.as_uuid())
+    .bind(p.ada.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    groups::run_mappings(state).await.unwrap();
+    let is_member = |user: UserId| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM workspace_members WHERE user_id = $1 AND workspace_id = $2)",
+            )
+            .bind(user.as_uuid())
+            .bind(p.ws.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    eventually_async("carol is in", || is_member(carol)).await;
+    let (status, body) = p
+        .mac
+        .api(
+            url,
+            "PUT",
+            &format!("{base}/pages/{}/access/groups", p.page),
+            Some(json!({"provider": "idp", "group": "design", "role": "editor"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let tree = p.tree.to_string();
+    let mut all = vec![*p.ada.as_uuid(), *p.bob.as_uuid(), *carol.as_uuid()];
+    all.sort_unstable();
+    assert_eq!(holders(&pool, &tree).await, all);
+
+    // Deactivated at the provider, which pushes accounts and no group.
+    sqlx::query(
+        "INSERT INTO scim_users (provider, id, user_name, email, active, user_id)
+         VALUES ('idp', $1, 'carol', 'carol@example.com', false, $2)",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(carol.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    groups::apply_user(state, *carol.as_uuid()).await.unwrap();
+    assert!(!is_member(carol).await, "nothing her groups gave is left");
+    let mut left = vec![*p.ada.as_uuid(), *p.bob.as_uuid()];
+    left.sort_unstable();
+    assert_eq!(holders(&pool, &tree).await, left);
+
+    // The mapping goes, so only the page's share concerns Bob; then the group is pushed empty.
+    sqlx::query("DELETE FROM group_mappings")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, made) = p
+        .mac
+        .api(
+            url,
+            "POST",
+            "api/v1/admin/scim/idp/tokens",
+            Some(json!({"name": "Test IdP"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{made}");
+    let pushed = reqwest::Client::new()
+        .post(url.join("scim/v2/idp/Groups").unwrap())
+        .bearer_auth(made["token"].as_str().unwrap())
+        .header("content-type", "application/scim+json")
+        .body(json!({"displayName": "design", "members": []}).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(pushed.status(), 201);
+    eventually_async("bob loses the page", || async {
+        holders(&pool, &tree).await == vec![*p.ada.as_uuid()]
+    })
+    .await;
+}

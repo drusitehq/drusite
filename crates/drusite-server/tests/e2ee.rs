@@ -1580,12 +1580,32 @@ async fn private_and_shared_pages_in_an_encrypted_workspace() {
     })
     .await;
 
+    // An invitation to the secret page that nobody used yet.
+    sqlx::query(
+        "INSERT INTO workspace_invites (id, workspace_id, email, role, page_id, token_hash, expires_at)
+         VALUES ($1, $2, 'zed@example.com', 'editor', $3, '\\x00', now() + interval '7 days')",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(ws.as_uuid())
+    .bind(secret.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+
     // Sam moves the secret page to Private: the device makes the move, the server applies it.
     let (status, moved) = mac
         .move_page(ws, secret, drusite_core::trees::MoveTarget::Private)
         .await;
     assert_eq!(status, 200, "{moved}");
     let tree = uuid::Uuid::parse_str(moved["tree"].as_str().unwrap()).unwrap();
+    let open: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM workspace_invites WHERE page_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(secret.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(open, 0, "the invitation ended with the move");
     // On the server, the page is now only under the private tree's key: its old log is gone.
     assert_eq!(containers_of(&pool, secret).await, vec![tree]);
     let wraps: Vec<uuid::Uuid> =

@@ -678,3 +678,251 @@ async fn a_new_link_needs_the_right_to_invite() {
     let (status, _) = mac.api(&server.url, "POST", &renew(ids[0]), None).await;
     assert_eq!(status, 404);
 }
+
+/// A link limited to some domains is for people who have an address there: one typed at sign-up
+/// and never verified doesn't count.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_limited_to_a_domain_needs_a_verified_address() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let ada = account(&server.state, "ada@example.com").await;
+    let (mac, ws) = workspace(&server, ada).await;
+    let link = |domains: &'static str| {
+        let mac = &mac;
+        let url = &server.url;
+        async move {
+            let (status, made) = mac
+                .api(
+                    url,
+                    "POST",
+                    &format!("api/v1/workspaces/{ws}/invite-link"),
+                    Some(json!({"role": "viewer", "domains": domains})),
+                )
+                .await;
+            assert_eq!(status, 200);
+            made["link"].as_str().unwrap().to_owned()
+        }
+    };
+    let mal = account(&server.state, "mal@example.org").await;
+    let verified = |yes: bool| {
+        sqlx::query("UPDATE users SET email_verified = $2 WHERE id = $1")
+            .bind(mal.as_uuid())
+            .bind(yes)
+            .execute(server.db.admin.pool())
+    };
+    verified(false).await.unwrap();
+    let cookie = browser(&server.state, mal).await;
+    let limited = link("example.org").await;
+    let (_, info) = join(&server.url, Some(&cookie), &limited, false).await;
+    assert!(
+        info["problem"].as_str().unwrap().contains("verified"),
+        "{info}"
+    );
+    let (status, _) = join(&server.url, Some(&cookie), &limited, true).await;
+    assert_eq!(status, 400);
+    verified(true).await.unwrap();
+    let (status, info) = join(&server.url, Some(&cookie), &limited, true).await;
+    assert_eq!(status, 200, "{info}");
+
+    // Without domains, the link is all it takes.
+    let open = link("").await;
+    let zoe = account(&server.state, "zoe@other.test").await;
+    sqlx::query("UPDATE users SET email_verified = false WHERE id = $1")
+        .bind(zoe.as_uuid())
+        .execute(server.db.admin.pool())
+        .await
+        .unwrap();
+    let cookie = browser(&server.state, zoe).await;
+    // Only from this server's own page: a sibling subdomain's carries the cookie too.
+    let from = |origin: String| {
+        let token = open.rsplit('/').next().unwrap();
+        reqwest::Client::new()
+            .post(server.url.join(&format!("api/v1/join/{token}")).unwrap())
+            .header("cookie", &cookie)
+            .header("origin", origin)
+            .send()
+    };
+    let refused = from("https://evil.example.com".to_owned()).await.unwrap();
+    assert_eq!(refused.status(), 403);
+    let ours = server.state.config().public_url.origin();
+    let joined = from(ours.ascii_serialization()).await.unwrap();
+    assert_eq!(joined.status(), 200);
+}
+
+/// Moving a page to Private takes back the invitations to it that nobody used yet.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_invitation_to_a_page_ends_when_the_page_becomes_private() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let ada = account(&server.state, "ada@example.com").await;
+    let (mac, ws) = workspace(&server, ada).await;
+    let base = format!("api/v1/workspaces/{ws}");
+    let drusite_core::api::Response::PageCreated { page } = mac
+        .core
+        .lock()
+        .unwrap()
+        .handle(Command::CreatePage {
+            parent: None,
+            title: "Plan".into(),
+            placed: false,
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    let page = page.id;
+    for _ in 0..200 {
+        let here: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
+                .bind(page.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        if here {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let (status, made) = mac
+        .api(
+            &server.url,
+            "POST",
+            &format!("{base}/invites"),
+            Some(json!({"emails": ["gus@other.test"], "role": "editor", "page": page})),
+        )
+        .await;
+    assert_eq!(status, 200, "{made}");
+    let link = made[0]["link"].as_str().unwrap().to_owned();
+    assert_eq!(join(&server.url, None, &link, false).await.0, 200);
+    let (status, moved) = mac
+        .api(
+            &server.url,
+            "POST",
+            &format!("{base}/pages/{page}/move"),
+            Some(json!({"to": "private"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{moved}");
+    assert_eq!(moved["private"], true);
+
+    let gus = account(&server.state, "gus@other.test").await;
+    let cookie = browser(&server.state, gus).await;
+    let (status, _) = join(&server.url, Some(&cookie), &link, true).await;
+    assert_eq!(status, 404);
+    let id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM workspace_invites")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let (status, _) = mac
+        .api(
+            &server.url,
+            "POST",
+            &format!("{base}/invites/{id}/renew"),
+            None,
+        )
+        .await;
+    assert_eq!(status, 404, "and a new link doesn't bring it back");
+}
+
+/// A request that waited for the workspace goes by the roles there are once it has it: an owner
+/// demoted meanwhile owns nothing, and an invitation used meanwhile lets nobody back in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_that_waited_goes_by_the_roles_now() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let ada = account(&server.state, "ada@example.com").await;
+    let bob = account(&server.state, "bob@example.com").await;
+    let (mac, ws) = workspace(&server, ada).await;
+    let base = format!("api/v1/workspaces/{ws}");
+    let phone = Device::new(&server.state, bob).await;
+    for sql in [
+        "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+        "INSERT INTO member_sources (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+    ] {
+        sqlx::query(sql)
+            .bind(ws.as_uuid())
+            .bind(bob.as_uuid())
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let (_, made) = mac
+        .api(
+            &server.url,
+            "POST",
+            &format!("{base}/invites"),
+            Some(json!({"emails": ["carol@example.com"], "role": "editor"})),
+        )
+        .await;
+    let link = made[0]["link"].as_str().unwrap().to_owned();
+    let carol = account(&server.state, "carol@example.com").await;
+    let cookie = browser(&server.state, carol).await;
+
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM workspaces WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(ws.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for sql in [
+        "UPDATE workspace_members SET role = 'viewer' WHERE workspace_id = $1 AND user_id = $2",
+        "UPDATE member_sources SET role = 'viewer' WHERE workspace_id = $1 AND user_id = $2",
+        "UPDATE workspace_invites SET used_at = now(), used_by = $2 WHERE workspace_id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(ws.as_uuid())
+            .bind(bob.as_uuid())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    let demoted = async {
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        tx.commit().await.unwrap();
+    };
+    let url = &server.url;
+    let (role, settings, invite_link, group, delete) = (
+        format!("{base}/members/{}", bob.as_uuid()),
+        format!("{base}/settings"),
+        format!("{base}/invite-link"),
+        format!("{base}/share-groups"),
+        base.clone(),
+    );
+    let (a, b, c, d, e, joined, ()) = tokio::join!(
+        phone.api(url, "PATCH", &role, Some(json!({"role": "owner"}))),
+        phone.api(
+            url,
+            "PATCH",
+            &settings,
+            Some(json!({"editorsCanInvite": true}))
+        ),
+        phone.api(url, "POST", &invite_link, Some(json!({"role": "editor"}))),
+        phone.api(url, "POST", &group, Some(json!({"name": "Mine"}))),
+        phone.api(url, "DELETE", &delete, None),
+        join(url, Some(&cookie), &link, true),
+        demoted,
+    );
+    assert_eq!((a.0, b.0, c.0, d.0, e.0), (403, 403, 403, 403, 403));
+    assert_eq!(joined.0, 404);
+    let (role, invites, link, deleting, carols): (String, bool, bool, bool, bool) = sqlx::query_as(
+        "SELECT m.role, w.editors_can_invite, w.invite_link_hash IS NOT NULL,
+                w.deleting_at IS NOT NULL,
+                EXISTS (SELECT 1 FROM workspace_members c
+                        WHERE c.workspace_id = w.id AND c.user_id = $3)
+         FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = $2
+         WHERE w.id = $1",
+    )
+    .bind(ws.as_uuid())
+    .bind(bob.as_uuid())
+    .bind(carol.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(role, "viewer");
+    assert!(!invites && !link && !deleting && !carols);
+}
