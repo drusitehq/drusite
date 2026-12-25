@@ -82,22 +82,49 @@ pub(crate) async fn add_guest(
     Ok(())
 }
 
-/// The tree a page is listed in: its own tree document's ID, or `None` for the workspace's.
-pub(crate) async fn tree_of(
+/// Where a page of a workspace is.
+struct Place {
+    /// The server has the page.
+    known: bool,
+    /// The tree it's listed in: its own tree document's ID, or `None` for the workspace's.
+    tree: Option<Uuid>,
+}
+
+/// Where `page` is in `ws`. A page, or a tree, of another workspace isn't found: a role in one
+/// workspace says nothing about another's pages. (A page the server doesn't have yet is taken
+/// for one of the workspace's own.)
+async fn place(conn: &mut PgConnection, ws: Uuid, page: Uuid) -> Result<Place, AuthError> {
+    let row: Option<(Uuid, String, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT d.workspace_id, d.kind, d.tree_id, t.workspace_id
+         FROM documents d LEFT JOIN documents t ON t.id = d.tree_id WHERE d.id = $1",
+    )
+    .bind(page)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(internal)?;
+    let Some((of, kind, tree, tree_of)) = row else {
+        return Ok(Place {
+            known: false,
+            tree: None,
+        });
+    };
+    if of != ws || tree_of.is_some_and(|t| t != ws) {
+        return Err(AuthError::NotFound);
+    }
+    Ok(Place {
+        known: true,
+        tree: if kind == "tree" { Some(page) } else { tree },
+    })
+}
+
+/// The tree `page` of `ws` is listed in, `None` for the workspace's own; not found for a page of
+/// another workspace. Every route that takes a workspace and a page asks this.
+pub(crate) async fn tree_in(
     conn: &mut PgConnection,
+    ws: Uuid,
     page: Uuid,
 ) -> Result<Option<Uuid>, AuthError> {
-    let row: Option<(String, Option<Uuid>)> =
-        sqlx::query_as("SELECT kind, tree_id FROM documents WHERE id = $1")
-            .bind(page)
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(internal)?;
-    Ok(match row {
-        Some((kind, _)) if kind == "tree" => Some(page),
-        Some((_, tree)) => tree,
-        None => None,
-    })
+    Ok(place(conn, ws, page).await?.tree)
 }
 
 /// Gives `user` the tree `page` is in, as `role` (`editor` or `viewer`; an owner's invitation
@@ -112,7 +139,7 @@ pub(crate) async fn grant(
     role: &str,
 ) -> Result<(), AuthError> {
     let role = if role == "viewer" { "viewer" } else { "editor" };
-    let Some(tree) = tree_of(conn, page).await? else {
+    let Some(tree) = tree_in(conn, ws, page).await? else {
         return Ok(());
     };
     crate::share_groups::lock_trees(conn, &[tree])
@@ -138,47 +165,42 @@ pub(crate) async fn grant(
     Ok(())
 }
 
-/// Whether `user` (with `role` in the workspace, if a member) may share `page` with others:
-/// an owner or editor of the workspace for its pages, or an editor of the page's tree. Guests
-/// and viewers can't, and nobody shares further than the workspace allows.
-pub(crate) async fn check_may_share(
-    state: &AppState,
+/// Whether `user` may share `page` with others: an owner or editor of the workspace for its pages,
+/// or a member who can edit the page's tree. Guests can't, and nobody shares further than the
+/// workspace allows. Returns the page's tree.
+pub(crate) async fn may_share(
+    conn: &mut PgConnection,
     user: UserId,
     ws: Uuid,
-    role: Role,
-    page: Option<Uuid>,
-) -> Result<(), AuthError> {
-    let Some(page) = page else {
-        return Ok(());
-    };
-    let mut tx = state.db().as_system().await.map_err(internal)?;
-    // The page is one of this workspace's: a role here says nothing about another's pages.
-    let of: Option<Uuid> = sqlx::query_scalar("SELECT workspace_id FROM documents WHERE id = $1")
-        .bind(page)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(internal)?;
-    if of != Some(ws) {
+    page: Uuid,
+) -> Result<Option<Uuid>, AuthError> {
+    let place = place(conn, ws, page).await?;
+    if !place.known {
         return Err(AuthError::NotFound);
     }
-    let tree = tree_of(&mut tx, page).await?;
-    let ok = match tree {
-        None => matches!(role, Role::Owner | Role::Editor),
-        Some(tree) => {
+    let role = member_role(conn, user, ws).await?;
+    let ok = match (role, place.tree) {
+        (None, _) => {
+            return Err(AuthError::Forbidden(
+                "may_not_share",
+                "guests can't share pages",
+            ));
+        }
+        (Some(role), None) => matches!(role, Role::Owner | Role::Editor),
+        (Some(_), Some(tree)) => {
             let mine: Option<String> = sqlx::query_scalar(
                 "SELECT role FROM page_access WHERE tree_id = $1 AND user_id = $2",
             )
             .bind(tree)
             .bind(user.as_uuid())
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut *conn)
             .await
             .map_err(internal)?;
             mine.as_deref() == Some("editor")
         }
     };
-    tx.commit().await.map_err(internal)?;
     if ok {
-        Ok(())
+        Ok(place.tree)
     } else {
         Err(AuthError::Forbidden(
             "may_not_share",
@@ -187,12 +209,24 @@ pub(crate) async fn check_may_share(
     }
 }
 
+/// [`may_share`], in a transaction of its own: an early answer, before any lock.
+pub(crate) async fn check_may_share(
+    state: &AppState,
+    user: UserId,
+    ws: Uuid,
+    page: Uuid,
+) -> Result<(), AuthError> {
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    may_share(&mut tx, user, ws, page).await?;
+    tx.commit().await.map_err(internal)
+}
+
 /// Everyone who can reach the tree `page` is in hears that it changed (it was shared, or taken
 /// away), so their devices sync it, or drop it.
 pub(crate) async fn changed(state: &AppState, ws: Uuid, page: Uuid) {
     let people: Result<Vec<Uuid>, AuthError> = async {
         let mut tx = state.db().as_system().await.map_err(internal)?;
-        let tree = tree_of(&mut tx, page).await?;
+        let tree = tree_in(&mut tx, ws, page).await?;
         let people: Vec<Uuid> = sqlx::query_scalar(
             "SELECT user_id FROM page_access WHERE tree_id = $1 AND user_id IS NOT NULL
              UNION SELECT user_id FROM workspace_members WHERE workspace_id = $2",
@@ -223,6 +257,25 @@ pub(crate) async fn is_encrypted(state: &AppState, ws: Uuid) -> Result<bool, Aut
     Ok(encrypted)
 }
 
+/// `user`'s role in `ws`, if a member. A workspace its owner deleted is nobody's, until it's
+/// restored.
+pub(crate) async fn member_role(
+    conn: &mut PgConnection,
+    user: UserId,
+    ws: Uuid,
+) -> Result<Option<Role>, AuthError> {
+    let role: Option<String> = sqlx::query_scalar(
+        "SELECT m.role FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+         WHERE m.workspace_id = $1 AND m.user_id = $2 AND w.deleting_at IS NULL",
+    )
+    .bind(ws)
+    .bind(user.as_uuid())
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(internal)?;
+    Ok(role.and_then(|r| r.parse().ok()))
+}
+
 /// The asker's role in the workspace, if a member; whether they're a guest.
 pub(crate) async fn standing(
     state: &AppState,
@@ -230,15 +283,7 @@ pub(crate) async fn standing(
     ws: Uuid,
 ) -> Result<(Option<Role>, bool), AuthError> {
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    let role: Option<String> = sqlx::query_scalar(
-        "SELECT m.role FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
-         WHERE m.workspace_id = $1 AND m.user_id = $2 AND w.deleting_at IS NULL",
-    )
-    .bind(ws)
-    .bind(user.as_uuid())
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(internal)?;
+    let role = member_role(&mut tx, user, ws).await?;
     let guest: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM workspace_guests WHERE workspace_id = $1 AND user_id = $2)",
     )
@@ -248,7 +293,6 @@ pub(crate) async fn standing(
     .await
     .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
-    let role = role.and_then(|r| r.parse().ok());
     if role.is_none() && !guest {
         return Err(AuthError::NotFound);
     }
@@ -445,7 +489,7 @@ async fn page_access(
 ) -> Result<Json<PageAccess>, AuthError> {
     let (role, _) = standing(&state, auth.user, ws).await?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    let tree = tree_of(&mut tx, page).await?;
+    let tree = tree_in(&mut tx, ws, page).await?;
     let mut groups = Vec::new();
     let (everyone, people, can_share) = match tree {
         None => {
@@ -571,7 +615,7 @@ async fn set_everyone(
         Some(_) => return Err(AuthError::bad("bad_role", "everyone can edit or view")),
     };
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    let tree = match tree_of(&mut tx, page).await? {
+    let tree = match tree_in(&mut tx, ws, page).await? {
         Some(t) => t,
         None if wanted.is_some() => {
             tx.commit().await.map_err(internal)?;
@@ -591,6 +635,10 @@ async fn set_everyone(
             return page_access(State(state), auth, Path((ws, page))).await;
         }
     };
+    // Everyone's row changes under the tree's lock, as people's do.
+    crate::share_groups::lock_trees(&mut tx, &[tree])
+        .await
+        .map_err(internal)?;
     let mine = tree_role(&mut tx, tree, auth.user, true).await?;
     if mine.as_deref() != Some("editor") {
         return Err(AuthError::Forbidden(
@@ -640,11 +688,11 @@ async fn set_person(
 ) -> Result<Json<PageAccess>, AuthError> {
     writable(&auth)?;
     let (role, _) = standing(&state, auth.user, ws).await?;
-    let role = role.ok_or(AuthError::Forbidden(
+    role.ok_or(AuthError::Forbidden(
         "may_not_share",
         "guests can't share pages",
     ))?;
-    check_may_share(&state, auth.user, ws, role, Some(page)).await?;
+    check_may_share(&state, auth.user, ws, page).await?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
     grant(&mut tx, ws, page, user, &change.role).await?;
     tx.commit().await.map_err(internal)?;
@@ -664,14 +712,16 @@ async fn remove_person(
     let (role, _) = standing(&state, auth.user, ws).await?;
     let leaving = user == *auth.user.as_uuid();
     if !leaving {
-        let role = role.ok_or(AuthError::Forbidden(
+        role.ok_or(AuthError::Forbidden(
             "may_not_share",
             "guests can't share pages",
         ))?;
-        check_may_share(&state, auth.user, ws, role, Some(page)).await?;
+        check_may_share(&state, auth.user, ws, page).await?;
     }
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    let tree = tree_of(&mut tx, page).await?.ok_or(AuthError::NotFound)?;
+    let tree = tree_in(&mut tx, ws, page)
+        .await?
+        .ok_or(AuthError::NotFound)?;
     crate::share_groups::lock_trees(&mut tx, &[tree])
         .await
         .map_err(internal)?;
@@ -769,6 +819,11 @@ pub(crate) enum Target {
     NewTree { everyone: Option<&'static str> },
 }
 
+/// A move that lists a page from somewhere else.
+fn not_with_the_page() -> AuthError {
+    AuthError::bad("bad_move", "a page in the move isn't with the page")
+}
+
 /// Moves a page, with its subpages, between the workspace's own tree and a restricted tree, as
 /// `user`, in one transaction: the entries move between the two documents (the server edits
 /// them as it does for publishing), the page documents are listed under the new tree, and the
@@ -797,7 +852,7 @@ pub(crate) async fn move_to(
         ));
     }
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    let from = tree_of(&mut tx, page).await?;
+    let from = tree_in(&mut tx, ws, page).await?;
     if let Some(t) = from {
         let mine = tree_role(&mut tx, t, user, true).await?;
         if mine.as_deref() != Some("editor") {
@@ -845,6 +900,23 @@ pub(crate) async fn move_to(
     store::append_in(state, &mut tx, user, ws, ws, &main_update, None)
         .await
         .map_err(internal)?;
+    // The workspace document is locked from here on, so no other move comes between. Which pages
+    // move is read from the tree, and editors write that: a page listed under this one that isn't
+    // really with it (someone's private page, another workspace's) would change hands.
+    let pages: Vec<Uuid> = moved.iter().map(|p| *p.as_uuid()).collect();
+    let elsewhere: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM documents WHERE id = ANY($1)
+             AND NOT (workspace_id = $2 AND kind = 'page' AND tree_id IS NOT DISTINCT FROM $3))",
+    )
+    .bind(&pages)
+    .bind(ws)
+    .bind(from)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(internal)?;
+    if elsewhere {
+        return Err(not_with_the_page());
+    }
     if let (Some(t), Some(before)) = (from, from_before) {
         let tid = WorkspaceId::from_uuid(t);
         let update = doc.tree_export_updates(tid, &before).map_err(internal)?;
@@ -890,16 +962,21 @@ pub(crate) async fn move_to(
             .map_err(internal)?;
         }
     }
-    // Where each page's document is listed now.
+    // Where each page's document is listed now. (One the server doesn't have yet is listed when it
+    // comes.)
     let now = to.map(|t| *t.as_uuid());
-    for p in &moved {
-        sqlx::query("UPDATE documents SET tree_id = $2 WHERE id = $1")
-            .bind(p.as_uuid())
-            .bind(now)
-            .execute(&mut *tx)
-            .await
-            .map_err(internal)?;
-    }
+    sqlx::query(
+        "UPDATE documents SET tree_id = $2
+         WHERE id = ANY($1) AND workspace_id = $3 AND kind = 'page'
+           AND tree_id IS NOT DISTINCT FROM $4",
+    )
+    .bind(&pages)
+    .bind(now)
+    .bind(ws)
+    .bind(from)
+    .execute(&mut *tx)
+    .await
+    .map_err(internal)?;
     // Who could reach it before or after hears of it.
     let people: Vec<Uuid> = sqlx::query_scalar(
         "SELECT user_id FROM workspace_members WHERE workspace_id = $1

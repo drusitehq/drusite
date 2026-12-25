@@ -426,18 +426,51 @@ async fn list_members(
     }))
 }
 
-/// Whether the asker may invite people to `ws` (to the whole workspace, or to a page).
-async fn may_invite(state: &AppState, role: Role, ws: Uuid) -> Result<bool, AuthError> {
-    Ok(match role {
-        Role::Owner => true,
-        Role::Editor => sys!(
-            state,
-            sqlx::query_scalar("SELECT editors_can_invite FROM workspaces WHERE id = $1").bind(ws),
-            fetch_one
-        )
-        .map_err(internal)?,
-        Role::Viewer => false,
-    })
+/// Whether `by` may make an invitation to `ws` (or, with `page`, to one of its pages) giving
+/// `role`: an owner, or an editor where owners let editors invite; someone who may share the page;
+/// and only owners make owners. A new link for an invitation asks the same, as the link is what
+/// lets someone in.
+async fn may_invite(
+    conn: &mut PgConnection,
+    by: UserId,
+    ws: Uuid,
+    role: &str,
+    page: Option<Uuid>,
+) -> Result<(), AuthError> {
+    let mine = crate::access::member_role(conn, by, ws)
+        .await?
+        .ok_or(AuthError::NotFound)?;
+    if let Some(page) = page {
+        crate::access::may_share(conn, by, ws, page).await?;
+    } else {
+        let editors: bool =
+            sqlx::query_scalar("SELECT editors_can_invite FROM workspaces WHERE id = $1")
+                .bind(ws)
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(internal)?;
+        if !(mine == Role::Owner || (mine == Role::Editor && editors)) {
+            return Err(AuthError::Forbidden(
+                "may_not_invite",
+                "only owners can invite people to this workspace",
+            ));
+        }
+    }
+    if role == "owner" && mine != Role::Owner {
+        return Err(AuthError::Forbidden(
+            "not_owner",
+            "only owners can invite owners",
+        ));
+    }
+    Ok(())
+}
+
+/// The refusal where a page would go to someone outside a workspace that doesn't allow guests.
+pub(crate) fn guests_off() -> AuthError {
+    AuthError::Forbidden(
+        "guests_off",
+        "this workspace doesn't allow guests: only its members can be added",
+    )
 }
 
 #[derive(Debug, Deserialize)]
@@ -506,22 +539,10 @@ async fn invite(
     Json(req): Json<InviteRequest>,
 ) -> Result<Json<Vec<Invited>>, AuthError> {
     writable(&auth)?;
-    let role = role_of(&state, auth.user, ws).await?;
     let wanted = role_name(&req.role)?;
-    if req.page.is_some() {
-        crate::access::check_may_share(&state, auth.user, ws, role, req.page).await?;
-    } else if !may_invite(&state, role, ws).await? {
-        return Err(AuthError::Forbidden(
-            "may_not_invite",
-            "only owners can invite people to this workspace",
-        ));
-    }
-    if wanted == "owner" && role != Role::Owner {
-        return Err(AuthError::Forbidden(
-            "not_owner",
-            "only owners can invite owners",
-        ));
-    }
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    may_invite(&mut tx, auth.user, ws, wanted, req.page).await?;
+    tx.commit().await.map_err(internal)?;
     if req.emails.is_empty() || req.emails.len() > 50 {
         return Err(AuthError::bad(
             "bad_emails",
@@ -572,14 +593,11 @@ async fn invite(
         }
         if let Some(page) = req.page {
             if !crate::access::guests_allowed(&state, &mut tx, ws).await? {
-                return Err(AuthError::Forbidden(
-                    "guests_off",
-                    "this workspace doesn't allow guests: only its members can be added",
-                ));
+                return Err(guests_off());
             }
             // A page every member sees, shared with someone outside: it moves to a tree of its
             // own that every member still has, so the guest can have it without the rest.
-            if crate::access::tree_of(&mut tx, page).await?.is_none() {
+            if crate::access::tree_in(&mut tx, ws, page).await?.is_none() {
                 tx.commit().await.map_err(internal)?;
                 crate::access::move_to(
                     &state,
@@ -653,33 +671,45 @@ async fn revoke_invite(
     Ok(())
 }
 
-/// A new link for a pending invitation (the old one stops working), sent again if it can be.
+/// A new link for a pending invitation (the old one stops working), sent again if it can be. Whoever
+/// has the link can join with the invitation's role, so only someone who could make the same
+/// invitation now gets one.
 async fn renew_invite(
     State(state): State<AppState>,
     auth: Authenticated,
     Path((ws, id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<Invited>, AuthError> {
     writable(&auth)?;
-    let role = role_of(&state, auth.user, ws).await?;
-    if !matches!(role, Role::Owner | Role::Editor) {
-        return Err(AuthError::NotFound);
-    }
+    role_of(&state, auth.user, ws).await?;
     let token = new_token()?;
-    let email: Option<String> = sys!(
-        state,
-        sqlx::query_scalar(
-            "UPDATE workspace_invites SET token_hash = $3, expires_at = $4
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    // The workspace first, so who may invite can't change meanwhile.
+    crate::groups::lock_workspaces(&mut tx, &[ws])
+        .await
+        .map_err(internal)?;
+    let invite: Option<(String, String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT email, role, page_id FROM workspace_invites
          WHERE id = $1 AND workspace_id = $2 AND used_at IS NULL AND revoked_at IS NULL
-         RETURNING email",
-        )
-        .bind(id)
-        .bind(ws)
-        .bind(token_hash(&token))
-        .bind(OffsetDateTime::now_utc() + time::Duration::days(INVITE_DAYS)),
-        fetch_optional
+         FOR UPDATE",
     )
+    .bind(id)
+    .bind(ws)
+    .fetch_optional(&mut *tx)
+    .await
     .map_err(internal)?;
-    let email = email.ok_or(AuthError::NotFound)?;
+    let (email, role, page) = invite.ok_or(AuthError::NotFound)?;
+    may_invite(&mut tx, auth.user, ws, &role, page).await?;
+    if page.is_some() && !crate::access::guests_allowed(&state, &mut tx, ws).await? {
+        return Err(guests_off());
+    }
+    sqlx::query("UPDATE workspace_invites SET token_hash = $2, expires_at = $3 WHERE id = $1")
+        .bind(id)
+        .bind(token_hash(&token))
+        .bind(OffsetDateTime::now_utc() + time::Duration::days(INVITE_DAYS))
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
     let link = join_url(&state, &token);
     let sent = state.mailer().can_send()
         && state

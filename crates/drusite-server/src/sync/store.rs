@@ -515,6 +515,19 @@ pub async fn open_with(
                 if !writable {
                     return Err(DocError::Forbidden);
                 }
+                // A page is listed in a tree of its own workspace.
+                let here: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1 AND workspace_id = $2)",
+                )
+                .bind(t)
+                .bind(workspace)
+                .fetch_one(&mut *tx)
+                .await?;
+                if !here {
+                    return Err(DocError::Invalid(
+                        "the document belongs elsewhere".to_owned(),
+                    ));
+                }
                 if !sealing.encrypted {
                     check_first_snapshot(doc, kind, create)?;
                 }

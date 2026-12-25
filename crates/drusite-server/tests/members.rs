@@ -588,3 +588,93 @@ async fn deleting_an_account() {
         .await;
     assert_eq!(plan["deleted"], json!([work.to_string()]));
 }
+
+/// A new link for an invitation goes only to someone who could make the same invitation: the link
+/// is what lets someone in, with the invitation's role.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_link_needs_the_right_to_invite() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let ada = account(&server.state, "ada@example.com").await;
+    let bob = account(&server.state, "bob@example.com").await;
+    let (mac, ws) = workspace(&server, ada).await;
+    let base = format!("api/v1/workspaces/{ws}");
+    sqlx::query(
+        "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'editor')",
+    )
+    .bind(ws.as_uuid())
+    .bind(bob.as_uuid())
+    .execute(server.db.admin.pool())
+    .await
+    .unwrap();
+    let phone = Device::new(&server.state, bob).await;
+    let mut ids = Vec::new();
+    let mut links = Vec::new();
+    for (email, role) in [
+        ("carol@example.com", "owner"),
+        ("dan@example.com", "viewer"),
+    ] {
+        let (status, made) = mac
+            .api(
+                &server.url,
+                "POST",
+                &format!("{base}/invites"),
+                Some(json!({"emails": [email], "role": role})),
+            )
+            .await;
+        assert_eq!(status, 200, "{made}");
+        links.push(made[0]["link"].as_str().unwrap().to_owned());
+        let id: uuid::Uuid =
+            sqlx::query_scalar("SELECT id FROM workspace_invites WHERE email = $1")
+                .bind(email)
+                .fetch_one(server.db.admin.pool())
+                .await
+                .unwrap();
+        ids.push(id);
+    }
+    let renew = |id: uuid::Uuid| format!("{base}/invites/{id}/renew");
+
+    // Editors can't invite here, so they get no link, and the ones sent still work.
+    for id in &ids {
+        let (status, body) = phone.api(&server.url, "POST", &renew(*id), None).await;
+        assert_eq!(status, 403, "{body}");
+        assert!(body["link"].is_null());
+    }
+    for link in &links {
+        assert_eq!(join(&server.url, None, link, false).await.0, 200);
+    }
+    // Where they can, they renew what they could make: not an owner's.
+    mac.api(
+        &server.url,
+        "PATCH",
+        &format!("{base}/settings"),
+        Some(json!({"editorsCanInvite": true})),
+    )
+    .await;
+    let (status, body) = phone.api(&server.url, "POST", &renew(ids[0]), None).await;
+    assert_eq!(status, 403, "{body}");
+    let (status, body) = phone.api(&server.url, "POST", &renew(ids[1]), None).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(join(&server.url, None, &links[1], false).await.0, 404);
+
+    // An owner renews any, one that ran out too; never one revoked.
+    sqlx::query("UPDATE workspace_invites SET expires_at = now() - interval '1 day' WHERE id = $1")
+        .bind(ids[0])
+        .execute(server.db.admin.pool())
+        .await
+        .unwrap();
+    let (status, body) = mac.api(&server.url, "POST", &renew(ids[0]), None).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, _) = mac
+        .api(
+            &server.url,
+            "DELETE",
+            &format!("{base}/invites/{}", ids[0]),
+            None,
+        )
+        .await;
+    assert_eq!(status, 200);
+    let (status, _) = mac.api(&server.url, "POST", &renew(ids[0]), None).await;
+    assert_eq!(status, 404);
+}

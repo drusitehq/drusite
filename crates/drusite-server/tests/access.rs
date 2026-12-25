@@ -958,3 +958,244 @@ async fn sharing_with_a_group_while_people_leave_gives_the_page_to_exactly_who_s
         );
     }
 }
+
+/// Waits until the server has `page`.
+async fn on_server(pool: &sqlx::PgPool, page: PageId) {
+    eventually_async("the page on the server", || async {
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
+            .bind(page.as_uuid())
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    })
+    .await;
+}
+
+async fn add_member(pool: &sqlx::PgPool, ws: WorkspaceId, user: UserId, role: &str) {
+    sqlx::query("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, $3)")
+        .bind(ws.as_uuid())
+        .bind(user.as_uuid())
+        .bind(role)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// The tree a page's document is listed in, as the database has it.
+async fn listed_in(pool: &sqlx::PgPool, page: PageId) -> Option<uuid::Uuid> {
+    sqlx::query_scalar("SELECT tree_id FROM documents WHERE id = $1")
+        .bind(page.as_uuid())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Lists `page` under `parent` in `ws`'s own document and pushes that as `user`, as a changed app
+/// could.
+async fn list_under(state: &AppState, user: UserId, ws: WorkspaceId, page: PageId, parent: PageId) {
+    use drusite_server::sync::store;
+    let mut tx = state.db().as_system().await.unwrap();
+    let opened = store::load(state, &mut tx, *page.as_uuid())
+        .await
+        .unwrap()
+        .unwrap();
+    let listed = drusite_crdt::Page::load_all(&opened.parts()).unwrap();
+    let main = store::load(state, &mut tx, *ws.as_uuid())
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut doc = drusite_crdt::Workspace::load_all(&main.parts()).unwrap();
+    let before = doc.version();
+    doc.place_page(
+        &listed,
+        Some(parent),
+        "Notes",
+        drusite_model::PageKind::Page,
+        &[],
+    )
+    .unwrap();
+    store::append(
+        state,
+        user,
+        store::Writer::app(uuid::Uuid::now_v7()),
+        *ws.as_uuid(),
+        *ws.as_uuid(),
+        &doc.export_updates(&before).unwrap(),
+        uuid::Uuid::now_v7(),
+    )
+    .await
+    .unwrap();
+}
+
+/// A page moves with the pages under it, and only those: one that an editor's change to the
+/// workspace's list puts there, but is someone's private page or another workspace's, stays where
+/// it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_takes_only_pages_that_are_with_the_page() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let url = &server.url;
+    let pool = server.db.admin.pool().clone();
+    let ada = account(&server.state, "ada@example.com").await;
+    let bob = account(&server.state, "bob@example.com").await;
+    let mut mac = Device::new(&server.state, ada).await;
+    let salary = mac.page("Salary review", "pinkfloyd budget");
+    let decoy = mac.page("Decoy", "nothing here");
+    let plain = mac.page("Plain", "for everyone");
+    mac.connect(url, None);
+    let ws = mac.core.lock().unwrap().workspace_id();
+    for page in [salary, decoy, plain] {
+        on_server(&pool, page).await;
+    }
+    add_member(&pool, ws, bob, "editor").await;
+    // Bob's own workspace, with a page.
+    let mut phone = Device::new(&server.state, bob).await;
+    let elsewhere = phone.page("Elsewhere", "bob's own");
+    phone.connect(url, None);
+    on_server(&pool, elsewhere).await;
+
+    let base = format!("api/v1/workspaces/{ws}");
+    let private = Some(json!({"to": "private"}));
+    let (status, moved) = mac
+        .api(
+            url,
+            "POST",
+            &format!("{base}/pages/{salary}/move"),
+            private.clone(),
+        )
+        .await;
+    assert_eq!(status, 200, "{moved}");
+    let tree: uuid::Uuid = moved["tree"].as_str().unwrap().parse().unwrap();
+
+    // Bob lists Ada's private page under one of the workspace's, and moves that to his Private.
+    list_under(&server.state, bob, ws, salary, decoy).await;
+    let (status, body) = phone
+        .api(
+            url,
+            "POST",
+            &format!("{base}/pages/{decoy}/move"),
+            private.clone(),
+        )
+        .await;
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(listed_in(&pool, salary).await, Some(tree), "still Ada's");
+    assert_eq!(listed_in(&pool, decoy).await, None, "nothing moved");
+    assert_eq!(
+        holders(&pool, &tree.to_string()).await,
+        vec![*ada.as_uuid()]
+    );
+
+    // The same with a page of another workspace.
+    list_under(&server.state, bob, ws, elsewhere, plain).await;
+    let (status, body) = mac
+        .api(
+            url,
+            "POST",
+            &format!("{base}/pages/{plain}/move"),
+            private.clone(),
+        )
+        .await;
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(listed_in(&pool, elsewhere).await, None);
+}
+
+/// A role in one workspace says nothing about another's pages: every route that takes a workspace
+/// and a page finds only that workspace's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_is_found_only_in_its_own_workspace() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let url = &server.url;
+    let pool = server.db.admin.pool().clone();
+    let ada = account(&server.state, "ada@example.com").await;
+    let eve = account(&server.state, "eve@example.com").await;
+    let mut mac = Device::new(&server.state, ada).await;
+    let plan = mac.page("Plan", "with a guest");
+    mac.connect(url, None);
+    let ws = mac.core.lock().unwrap().workspace_id();
+    on_server(&pool, plan).await;
+    let mut other = Device::new(&server.state, eve).await;
+    let own = other.page("Eve's", "her own");
+    other.connect(url, None);
+    let hers = other.core.lock().unwrap().workspace_id();
+    on_server(&pool, own).await;
+
+    // Shared with a guest: a tree every member has, as an editor.
+    let (status, body) = mac
+        .api(
+            url,
+            "POST",
+            &format!("api/v1/workspaces/{ws}/invites"),
+            Some(json!({"emails": ["guest@other.test"], "role": "viewer", "page": plan})),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let tree = listed_in(&pool, plan).await.unwrap();
+    let rows = || async {
+        sqlx::query_as::<_, (uuid::Uuid, Option<uuid::Uuid>, String)>(
+            "SELECT workspace_id, user_id, role FROM page_access WHERE tree_id = $1
+             ORDER BY user_id NULLS FIRST",
+        )
+        .bind(tree)
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let before = rows().await;
+    assert_eq!(before.len(), 2);
+    let told: i64 = sqlx::query_scalar("SELECT access_version FROM users WHERE id = $1")
+        .bind(ada.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let base = format!("api/v1/workspaces/{hers}/pages");
+    for page in [plan.to_string(), tree.to_string()] {
+        for (method, path, body) in [
+            ("GET", "access".to_owned(), None),
+            (
+                "PATCH",
+                "access".to_owned(),
+                Some(json!({"everyone": null})),
+            ),
+            (
+                "PATCH",
+                "access".to_owned(),
+                Some(json!({"everyone": "editor"})),
+            ),
+            (
+                "PATCH",
+                format!("access/{}", eve.as_uuid()),
+                Some(json!({"role": "editor"})),
+            ),
+            ("DELETE", format!("access/{}", eve.as_uuid()), None),
+            ("DELETE", format!("access/{}", ada.as_uuid()), None),
+            ("POST", "move".to_owned(), Some(json!({"to": "private"}))),
+            (
+                "PUT",
+                "access/groups".to_owned(),
+                Some(json!({"id": uuid::Uuid::now_v7(), "role": "editor"})),
+            ),
+            (
+                "DELETE",
+                format!("access/groups/{}", uuid::Uuid::now_v7()),
+                None,
+            ),
+        ] {
+            let (status, answer) = other
+                .api(url, method, &format!("{base}/{page}/{path}"), body)
+                .await;
+            assert_eq!(status, 404, "{method} {path}: {answer}");
+        }
+    }
+    assert_eq!(rows().await, before, "nothing about who has it changed");
+    let now: i64 = sqlx::query_scalar("SELECT access_version FROM users WHERE id = $1")
+        .bind(ada.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(now, told, "and nobody's connection started over");
+}

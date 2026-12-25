@@ -165,7 +165,7 @@ pub(crate) async fn move_sealed(
     let grant = auth.grant.0;
     let writer = Writer::app(grant);
     let mut tx = state.db().as_system().await.map_err(|e| doc(e.into()))?;
-    let from = crate::access::tree_of(&mut tx, page).await?;
+    let from = crate::access::tree_in(&mut tx, ws, page).await?;
     if let Some(t) = from {
         let mine = crate::access::tree_role(&mut tx, t, user, true).await?;
         if mine.as_deref() != Some("editor") {

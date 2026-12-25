@@ -910,19 +910,6 @@ struct ShareWith {
     role: String,
 }
 
-/// The tree is one of `ws`'s: a page of another workspace is shared there, not here.
-async fn in_workspace(conn: &mut PgConnection, tree: Uuid, ws: Uuid) -> Result<(), AuthError> {
-    let of: Option<Uuid> = sqlx::query_scalar("SELECT workspace_id FROM documents WHERE id = $1")
-        .bind(tree)
-        .fetch_optional(&mut *conn)
-        .await?;
-    if of == Some(ws) {
-        Ok(())
-    } else {
-        Err(AuthError::NotFound)
-    }
-}
-
 /// The most directory groups a workspace shares with.
 const MAX_DIRECTORY_GROUPS: i64 = 500;
 
@@ -1004,15 +991,15 @@ async fn share_with_group(
     Json(with): Json<ShareWith>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
     writable(&auth)?;
-    let role = member_role(&state, &auth, ws).await?;
-    crate::access::check_may_share(&state, auth.user, ws, role, Some(page)).await?;
+    member_role(&state, &auth, ws).await?;
+    crate::access::check_may_share(&state, auth.user, ws, page).await?;
     let wanted = match with.role.as_str() {
         "editor" => "editor",
         "viewer" => "viewer",
         _ => return Err(AuthError::bad("bad_role", "a group can edit or view")),
     };
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    let tree = crate::access::tree_of(&mut tx, page)
+    let tree = crate::access::tree_in(&mut tx, ws, page)
         .await?
         .ok_or_else(|| {
             AuthError::bad(
@@ -1020,7 +1007,6 @@ async fn share_with_group(
                 "every member has this page already: share it with some people first",
             )
         })?;
-    in_workspace(&mut tx, tree, ws).await?;
     let group = match (with.id, with.provider.as_deref(), with.group.as_deref()) {
         (Some(id), _, _) => {
             let found: bool = sqlx::query_scalar(
@@ -1077,13 +1063,12 @@ async fn unshare_group(
     Path((ws, page, id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
     writable(&auth)?;
-    let role = member_role(&state, &auth, ws).await?;
-    crate::access::check_may_share(&state, auth.user, ws, role, Some(page)).await?;
+    member_role(&state, &auth, ws).await?;
+    crate::access::check_may_share(&state, auth.user, ws, page).await?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    let tree = crate::access::tree_of(&mut tx, page)
+    let tree = crate::access::tree_in(&mut tx, ws, page)
         .await?
         .ok_or(AuthError::NotFound)?;
-    in_workspace(&mut tx, tree, ws).await?;
     lock_groups(&mut tx, &[id]).await?;
     lock_trees(&mut tx, &[tree]).await?;
     let gone = sqlx::query("DELETE FROM page_group_access WHERE tree_id = $1 AND group_id = $2")
