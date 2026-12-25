@@ -200,7 +200,7 @@ fn greedy() -> Vec<String> {
         spread("sum").replace("[], 0, 0, ", ""),
         format!("unique(split({mega}, \"\").map(index))"),
         // Every match looks to the end of the text for a better one.
-        "length(replaceAll(repeat(\"A\", 100000), \".*[^A-Z]|[A-Z]\", \"\"))".into(),
+        "length(replaceAll(repeat(repeat(\"A\", 1000), 1000), \".*[^A-Z]|[A-Z]\", \"\"))".into(),
         "test(\"x\", repeat(\"()\", 4000))".into(),
         format!("test({mega}, \"(x?){{1000}}y\")"),
         format!("test(\"x\", {mega})"),
