@@ -1248,3 +1248,153 @@ async fn the_public_host_serves_tls_itself() {
         .await;
     assert!(plain.is_err() || !plain.unwrap().status().is_success());
 }
+
+/// Which page a place in the workspace's tree names is up to whoever edits it: only the page's
+/// own record says whether every member has it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restricted_page_named_under_a_shared_one_stays_off_the_web() {
+    let Some(w) = world(&[]).await else { return };
+    let share = w
+        .publish(w.shared, json!({ "includeSubpages": true }))
+        .await;
+    let url = share["url"].as_str().unwrap().to_owned();
+    let client = reader();
+    let root = fetch(&client, &url, None).await;
+    assert_eq!(root.status, 200);
+    assert!(root.body.contains("Packing"));
+    let base = w.server.url.as_str().trim_end_matches('/').to_owned();
+    let below = hrefs(&root.body)
+        .into_iter()
+        .find(|h| h.starts_with("/p/") && h.matches('/').count() == 3)
+        .unwrap();
+    let child = fetch(&client, &format!("{base}{below}"), None).await;
+    assert!(child.body.contains("Socks and a map"), "{}", child.body);
+    let file = child
+        .body
+        .split('"')
+        .find(|s| s.starts_with("/p/") && s.contains("/file/"))
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        fetch(&client, &format!("{base}{file}"), None).await.status,
+        200
+    );
+
+    // The subpage's document is in a restricted tree, while the workspace's own tree still names
+    // it under the shared page.
+    let tree = uuid::Uuid::now_v7();
+    let admin = w.server.db.admin.pool();
+    sqlx::query("INSERT INTO documents (id, workspace_id, kind) VALUES ($1, $2, 'tree')")
+        .bind(tree)
+        .bind(w.ws.as_uuid())
+        .execute(admin)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE documents SET tree_id = $2 WHERE id = $1")
+        .bind(w.child.as_uuid())
+        .bind(tree)
+        .execute(admin)
+        .await
+        .unwrap();
+    let dead = fetch(&client, &w.dead_link(&url), None).await;
+    assert_dead(&client, &format!("{base}{below}"), &dead).await;
+    assert_dead(&client, &format!("{base}{file}"), &dead).await;
+    let root = fetch(&client, &url, None).await;
+    assert_eq!(root.status, 200);
+    assert!(!root.body.contains("Packing"), "{}", root.body);
+
+    // And the shared page itself, once it isn't every member's.
+    sqlx::query("UPDATE documents SET tree_id = $2 WHERE id = $1")
+        .bind(w.shared.as_uuid())
+        .bind(tree)
+        .execute(admin)
+        .await
+        .unwrap();
+    assert_dead(&client, &url, &dead).await;
+}
+
+/// The copy an end-to-end encrypted workspace's device sends is one tree of pages; one that
+/// isn't is refused, and one stored before still ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_whose_pages_run_in_a_circle_is_refused_and_still_served() {
+    let Some(w) = world(&[]).await else { return };
+    let share = w
+        .publish(w.shared, json!({ "includeSubpages": true }))
+        .await;
+    let url = share["url"].as_str().unwrap().to_owned();
+    let admin = w.server.db.admin.pool();
+    // The server only looks at whether the workspace is encrypted before it takes a copy.
+    sqlx::query("UPDATE workspaces SET encryption = 'encrypted' WHERE id = $1")
+        .bind(w.ws.as_uuid())
+        .execute(admin)
+        .await
+        .unwrap();
+    let node = |id: PageId, parent: Option<PageId>, children: &[PageId]| {
+        json!({ "id": id, "parent": parent, "title": format!("Page {id}"),
+                "children": children, "kind": "page", "properties": [] })
+    };
+    let copy = |nodes: Vec<Value>| {
+        let pages: Vec<Value> = nodes
+            .iter()
+            .map(|n| json!({ "id": n["id"], "blocks": [], "shapes": [] }))
+            .collect();
+        json!({ "nodes": nodes, "pages": pages, "trashed": false })
+    };
+    let (a, b, c) = (w.shared, w.child, w.grandchild);
+    let path = format!("{}/copy", w.share_path(a));
+    let send = |body: Value| w.mac.api(&w.server.url, "PUT", &path, Some(body));
+
+    let circles = [
+        copy(vec![node(a, None, &[a, a])]),
+        copy(vec![node(a, None, &[b, b]), node(b, Some(a), &[])]),
+        copy(vec![
+            node(a, None, &[b]),
+            node(b, Some(c), &[c]),
+            node(c, Some(b), &[b]),
+        ]),
+        // Nothing leads to it.
+        copy(vec![node(a, None, &[]), node(b, Some(b), &[b])]),
+        copy(vec![node(a, None, &[]), node(a, None, &[])]),
+    ];
+    for body in &circles {
+        let (status, answer) = send(body.clone()).await;
+        assert_eq!(
+            (status, answer["error"].as_str()),
+            (400, Some("bad_copy")),
+            "{body}"
+        );
+    }
+    // What apps send: a tree, and a page whose subpages the link leaves out.
+    for body in [
+        copy(vec![node(a, Some(w.private), &[b])]),
+        copy(vec![
+            node(a, None, &[b]),
+            node(b, Some(a), &[c]),
+            node(c, Some(b), &[]),
+        ]),
+    ] {
+        assert_eq!(send(body.clone()).await.0, 200, "{body}");
+    }
+
+    // Stored by an earlier server: every page of it still answers.
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+    let base = w.server.url.as_str().trim_end_matches('/').to_owned();
+    for body in &circles[..4] {
+        sqlx::query("UPDATE published_copies SET copy = $2 WHERE page_id = $1")
+            .bind(a.as_uuid())
+            .bind(body)
+            .execute(admin)
+            .await
+            .unwrap();
+        let root = fetch(&client, &url, None).await;
+        assert_eq!(root.status, 200, "{body}");
+        for href in hrefs(&root.body) {
+            if href.starts_with("/p/") {
+                fetch(&client, &format!("{base}{href}"), None).await;
+            }
+        }
+    }
+}

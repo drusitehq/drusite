@@ -27,6 +27,8 @@ pub mod public;
 pub mod render;
 pub mod tls;
 
+use std::collections::{HashMap, HashSet};
+
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path, State};
@@ -736,6 +738,36 @@ async fn may_send_copy(
     Ok(())
 }
 
+/// Whether a copy's pages are one tree under `root`, as every app sends them: each page once,
+/// each listed once by the page it says it's in, and all of them reached from `root`. A page may
+/// list subpages the copy leaves out: a link without subpages has them too.
+fn is_one_tree(copy: &drusite_model::published::PublishedCopy, root: Uuid) -> bool {
+    let root = PageId::from_uuid(root);
+    let nodes: HashMap<PageId, _> = copy.nodes.iter().map(|n| (n.id, n)).collect();
+    let pages: HashSet<PageId> = copy.pages.iter().map(|p| p.id).collect();
+    if nodes.len() != copy.nodes.len()
+        || pages.len() != copy.pages.len()
+        || !pages.iter().all(|p| nodes.contains_key(p))
+    {
+        return false;
+    }
+    let mut listed = HashSet::from([root]);
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        let Some(node) = nodes.get(&id) else {
+            return false;
+        };
+        for child in &node.children {
+            let Some(n) = nodes.get(child) else { continue };
+            if n.parent != Some(id) || !listed.insert(*child) {
+                return false;
+            }
+            stack.push(*child);
+        }
+    }
+    listed.len() == nodes.len()
+}
+
 /// `PUT …/share/copy`: what a published page of an encrypted workspace shows, as its device
 /// sends it (docs/phase11.md §6). The public host renders it.
 async fn put_copy(
@@ -749,6 +781,12 @@ async fn put_copy(
         return Err(AuthError::bad(
             "bad_copy",
             "the copy doesn't have the published page",
+        ));
+    }
+    if !copy.trashed && !is_one_tree(&copy, page) {
+        return Err(AuthError::bad(
+            "bad_copy",
+            "the copy's pages aren't one tree under the published page",
         ));
     }
     let json = serde_json::to_value(&copy).map_err(AuthError::internal)?;
