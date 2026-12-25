@@ -26,8 +26,12 @@ const BUDGET = {
    *  merged and coloured in every document; in search, Markdown and import), about 23 kB; with
    *  room for about 10 kB more. Raised from 2 377 000 for a page's properties of a database's
    *  types (drusite-crdt's workspace/own: their values, and options every page shares; in
-   *  Markdown, history and the core's commands), about 24 kB; with room for about 10 kB more. */
-  wasm: 2_401_000,
+   *  Markdown, history and the core's commands), about 24 kB; with room for about 10 kB more.
+   *  Raised from 2 401 000 for what a device checks for itself before it believes its server or
+   *  another person's edit (drusite-core's e2ee and sync: what may go out readable, whose keys and
+   *  pages, which answers it asked for) and what a formula may cost (drusite-formula's budget),
+   *  about 38 kB; with room for about 10 kB more. */
+  wasm: 2_439_000,
   /** Raised from 187 000 for opening links in a page (editor/links.ts), about 1.5 kB; from
    *  190 000 for every page's icon, cover and description (lib/page/) and the sidebar's Upcoming
    *  events (lib/calendar/), about 3.5 kB. Their pickers and screens load on their own. Raised
