@@ -93,10 +93,16 @@ pub fn check(proof: &[u8], container: &Id, epoch: u32, key: &SymKey) -> Option<I
 mod tests {
     use super::*;
 
+    fn random<const N: usize>() -> [u8; N] {
+        let mut out = [0; N];
+        getrandom::fill(&mut out).unwrap();
+        out
+    }
+
     #[test]
     fn a_proof_checks_only_with_the_key_the_place_and_the_epoch_it_was_made_for() {
-        let (ws, id) = ([1; 16], [2; 16]);
-        let (k1, k2) = (SymKey::from_bytes([3; 32]), SymKey::from_bytes([4; 32]));
+        let (ws, id, elsewhere) = (random(), random(), random());
+        let (k1, k2) = (SymKey::from_bytes(random()), SymKey::from_bytes(random()));
         let proof = prove(&ws, &id, &[(1, k1.clone()), (2, k2.clone())]);
         let (k1, k2) = (proof_key(&k1, &ws, 1), proof_key(&k2, &ws, 2));
         assert!(proof.len() <= MAX_LEN);
@@ -105,7 +111,7 @@ mod tests {
         assert_eq!(check(&proof, &ws, 1, &k1), Some(id));
         assert_eq!(check(&proof, &ws, 2, &k1), None);
         assert_eq!(check(&proof, &ws, 3, &k2), None);
-        assert_eq!(check(&proof, &[9; 16], 2, &k2), None);
+        assert_eq!(check(&proof, &elsewhere, 2, &k2), None);
         for i in 0..proof.len() {
             let mut bad = proof.clone();
             bad[i] ^= 1;

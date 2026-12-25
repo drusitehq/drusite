@@ -2092,7 +2092,7 @@ impl Core {
         for entry in entries {
             match self.import_all(doc, std::slice::from_ref(entry)) {
                 Err(Error::Document(e)) => {
-                    eprintln!("drusite: an update to {doc} wasn't applied: {e}");
+                    eprintln!("drusite: an update to a document wasn't applied: {e}");
                     self.quarantined += 1;
                     self.load_again(doc)?;
                     self.leave_out(doc, entry)?;

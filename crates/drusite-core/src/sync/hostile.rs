@@ -34,6 +34,13 @@ struct Device {
     _dir: tempfile::TempDir,
 }
 
+/// A new value each time, as in use: nothing here depends on which.
+fn random<const N: usize>() -> [u8; N] {
+    let mut out = [0; N];
+    getrandom::fill(&mut out).unwrap();
+    out
+}
+
 fn bytes(v: &Value) -> Vec<u8> {
     B64.decode(v.as_str().unwrap()).unwrap()
 }
@@ -283,8 +290,11 @@ fn a_conversion_back_needs_proof_from_someone_with_the_key() {
     assert!(mac.core.encrypted_here());
 
     // A proof made with another key says nothing either.
-    let forged =
-        drusite_e2ee::proof::prove(ws.as_bytes(), &[7; 16], &[(1, SymKey::from_bytes([9; 32]))]);
+    let forged = drusite_e2ee::proof::prove(
+        ws.as_bytes(),
+        &random(),
+        &[(1, SymKey::from_bytes(random()))],
+    );
     assert!(!mac.core.turned_off(Some(&B64.encode(&forged))).unwrap());
     mac.receive(Body::TurnedOff(TurnedOff {
         proofs: vec![forged],
@@ -294,7 +304,7 @@ fn a_conversion_back_needs_proof_from_someone_with_the_key() {
 
     // One made with the workspace's, by another device of its people, does.
     let (_, key) = crate::e2ee::newest_key(&mac.core.store, &ws).unwrap();
-    let proof = drusite_e2ee::proof::prove(ws.as_bytes(), &[8; 16], &[(1, key)]);
+    let proof = drusite_e2ee::proof::prove(ws.as_bytes(), &random(), &[(1, key)]);
     mac.receive(Body::TurnedOff(TurnedOff {
         proofs: vec![proof.clone()],
     }))
@@ -378,7 +388,7 @@ fn a_listing_ends_encryption_only_with_proof() {
     assert!(mac.core.encrypted_here());
 
     let (_, key) = crate::e2ee::newest_key(&mac.core.store, &ws).unwrap();
-    let proof = drusite_e2ee::proof::prove(ws.as_bytes(), &[8; 16], &[(1, key)]);
+    let proof = drusite_e2ee::proof::prove(ws.as_bytes(), &random(), &[(1, key)]);
     assert!(mac.core.turned_off(Some(&B64.encode(&proof))).unwrap());
     // Still being converted: the server lists it encrypted.
     mac.core.workspace_listed(id, true).unwrap();
@@ -465,12 +475,12 @@ fn a_workspace_that_isnt_open_stays_sealed_too() {
 fn a_key_the_server_made_is_never_sealed_with() {
     let (mut mac, ws, _) = Device::sealed("the password is marmalade");
     let (_, mine) = crate::e2ee::newest_key(&mac.core.store, &ws).unwrap();
-    let servers = SymKey::from_bytes([9; 32]);
+    let servers = SymKey::from_bytes(random());
 
     // In place of the one held, or for a later epoch, chained to nothing or to its own.
     let chained = |to: &SymKey| chain_seal(&servers, ws.as_bytes(), 2, to, &mut OsRandom).unwrap();
     let mut with_chain = mac.wrap(ws, 2, &servers);
-    with_chain.chain = chained(&SymKey::from_bytes([8; 32]));
+    with_chain.chain = chained(&SymKey::from_bytes(random()));
     for forged in [
         mac.wrap(ws, 1, &servers),
         mac.wrap(ws, 2, &servers),
@@ -936,7 +946,8 @@ fn approving_gives_the_keys_only_to_the_device_whose_code_was_compared() {
     };
     let mut mac = Device::new();
     let phone = Uuid::now_v7();
-    let (real, servers) = (request(phone, &[1; 32]), request(phone, &[2; 32]));
+    let (phones, others) = (random(), random());
+    let (real, servers) = (request(phone, &phones), request(phone, &others));
     let with = |r: &Value, approver: &Value, nonce: &[u8; 32]| {
         let mut r = r.clone();
         r["approverNonce"] = approver.clone();
@@ -952,8 +963,8 @@ fn approving_gives_the_keys_only_to_the_device_whose_code_was_compared() {
         serde_json::from_str::<Value>(&body).unwrap()["nonce"].clone()
     };
     let nonce = answer(&mut mac);
-    let honest = with(&real, &nonce, &[1; 32]);
-    let swapped = with(&servers, &nonce, &[2; 32]);
+    let honest = with(&real, &nonce, &phones);
+    let swapped = with(&servers, &nonce, &others);
 
     // Other keys since it answered, with a commitment of their own that checks out: no code.
     let code = |mac: &mut Device, approval: &str| {
@@ -974,7 +985,7 @@ fn approving_gives_the_keys_only_to_the_device_whose_code_was_compared() {
     assert!(approve(&mut mac, &honest).is_ok());
     // Taken up again, it's compared again.
     let nonce = answer(&mut mac);
-    assert!(approve(&mut mac, &with(&real, &nonce, &[1; 32])).is_err());
+    assert!(approve(&mut mac, &with(&real, &nonce, &phones)).is_err());
 }
 
 #[test]
@@ -1137,13 +1148,13 @@ fn a_workspace_turned_off_before_proofs_opens_again_once_removed() {
 fn a_device_away_while_encryption_was_off_takes_the_new_key() {
     let (mut mac, ws, _) = Device::sealed("hello");
     let (_, old) = crate::e2ee::newest_key(&mac.core.store, &ws).unwrap();
-    let new = SymKey::from_bytes([5; 32]);
+    let new = SymKey::from_bytes(random());
     let wrapped = mac.wrap(ws, 1, &new);
     assert!(mac.keys(ws, vec![wrapped.clone()]).is_err());
     mac.receive(Body::TurnedOff(TurnedOff {
         proofs: vec![drusite_e2ee::proof::prove(
             ws.as_bytes(),
-            &[1; 16],
+            &random(),
             &[(1, old)],
         )],
     }))
