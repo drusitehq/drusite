@@ -195,7 +195,7 @@ fn a_private_pages_named_versions_are_only_in_its_tree() {
     // They're saved with the tree, and taken away there.
     let mut again = everyones;
     again
-        .attach_tree(&[&ws.tree_export_snapshot(tree).unwrap()])
+        .attach_tree(tree, &[&ws.tree_export_snapshot(tree).unwrap()])
         .unwrap();
     assert_eq!(names(&again), ["Before", "Secret plan"]);
     again.name_version(page, "v1", None).unwrap();
