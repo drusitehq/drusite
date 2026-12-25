@@ -14,8 +14,8 @@ use drusite_e2ee::{OsRandom, SymKey};
 use drusite_model::PageId;
 use drusite_proto::server_message::Body;
 use drusite_proto::{
-    ClientMessage, ContainerKey, Entry, ErrorCode, KeyWork, ServerMessage, Subscribed, TurnedOff,
-    Updates, client_message,
+    ClientMessage, ContainerKey, DocKind as WireKind, Entry, ErrorCode, KeyWork, ServerMessage,
+    Subscribed, TurnedOff, Updates, client_message,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -609,6 +609,165 @@ fn an_update_that_cant_be_applied_doesnt_stop_the_rest() {
     assert!(mac.text(page).starts_with("still "));
     mac.page("Another", "works");
     assert!(!mac.core.sync_outgoing().unwrap().is_empty());
+}
+
+/// A private page stays under its own tree's key when someone lists it in the workspace too. Taken out
+/// of the tree, by someone who has it, it's the workspace's.
+#[test]
+fn a_private_page_isnt_sealed_for_the_workspace_because_its_listed_there() {
+    let (mut mac, ws, page) = Device::sealed("the password is marmalade");
+    let doc = *page.as_uuid();
+    let mut seq = 1;
+    // An entry of one of this person's devices, sealed with the keys held here.
+    let mut deliver = |mac: &mut Device, doc: Uuid, kind: WireKind, data: Vec<u8>| {
+        seq += 1;
+        let sealer = crate::e2ee::Sealer::load(&mac.core.store).unwrap().unwrap();
+        let data = sealer.seal(&ws, &doc, &doc, kind, &data, None).unwrap();
+        let certificate = bytes(&mac.account["devices"][0]["certificate"]);
+        mac.receive(Body::Updates(Updates {
+            doc: doc.as_bytes().to_vec(),
+            encrypted: true,
+            entries: vec![Entry {
+                seq,
+                data,
+                snapshot: false,
+            }],
+            certificates: vec![drusite_proto::DeviceCertificate {
+                device: DEVICE.as_bytes().to_vec(),
+                user: USER.as_bytes().to_vec(),
+                account_version: 1,
+                certificate,
+            }],
+            ..Default::default()
+        }))
+        .unwrap();
+    };
+    // Moved to Private on another device.
+    let mut other =
+        drusite_crdt::Workspace::load(&mac.core.workspace.export_snapshot().unwrap()).unwrap();
+    let before = other.version();
+    let tree = other.create_tree().unwrap();
+    other.move_to_tree(page, Some(tree)).unwrap();
+    crate::e2ee::new_container_key(&mut mac.core.store, tree.as_uuid()).unwrap();
+    mac.core
+        .set_trees(
+            &[crate::trees::TreeAccess {
+                id: tree,
+                role: "editor".into(),
+                private: true,
+                everyone: false,
+            }],
+            None,
+        )
+        .unwrap();
+    let update = other.export_updates(&before).unwrap();
+    deliver(&mut mac, ws, WireKind::Workspace, update);
+    let snapshot = other.tree_export_snapshot(tree).unwrap();
+    deliver(&mut mac, *tree.as_uuid(), WireKind::Tree, snapshot);
+    assert_eq!(mac.core.container_of(doc), *tree.as_uuid());
+
+    // An editor of the workspace lists the page there.
+    let mut theirs =
+        drusite_crdt::Workspace::load(&mac.core.workspace.export_snapshot().unwrap()).unwrap();
+    let before = theirs.version();
+    theirs
+        .place_page(
+            &Page::create_same(page, &[]).unwrap(),
+            None,
+            "Mine now",
+            drusite_model::PageKind::Page,
+            &[],
+        )
+        .unwrap();
+    let update = theirs.export_updates(&before).unwrap();
+    deliver(&mut mac, ws, WireKind::Workspace, update);
+    assert_eq!(mac.core.workspace.tree_of(page), None);
+    assert_eq!(mac.core.container_of(doc), *tree.as_uuid());
+    mac.write(page, "private ");
+    let sealed: Vec<Uuid> = mac
+        .core
+        .sync_outgoing()
+        .unwrap()
+        .iter()
+        .filter_map(|m| match &m.body {
+            Some(client_message::Body::Push(p)) if p.doc == doc.as_bytes() => {
+                let entry = drusite_e2ee::entry::ParsedEntry::parse(&p.update).unwrap();
+                Some(Uuid::from_bytes(entry.header.container))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sealed, [*tree.as_uuid()]);
+
+    // Moved back to the workspace by someone who has it.
+    let before = (other.version(), other.tree_version(tree).unwrap());
+    other.move_to_tree(page, None).unwrap();
+    let update = other.export_updates(&before.0).unwrap();
+    deliver(&mut mac, ws, WireKind::Workspace, update);
+    let update = other.tree_export_updates(tree, &before.1).unwrap();
+    deliver(&mut mac, *tree.as_uuid(), WireKind::Tree, update);
+    assert_eq!(mac.core.container_of(doc), ws);
+}
+
+/// The same as [`an_update_that_cant_be_applied_doesnt_stop_the_rest`], for a private or shared tree.
+#[test]
+fn an_update_a_tree_cant_take_doesnt_stop_it() {
+    let mut mac = Device::new();
+    let ws = *mac.core.workspace_id().as_uuid();
+    let page = mac.page("Plans", "hello");
+    mac.core.sync_start().unwrap();
+    mac.receive(subscribed(ws, true, false)).unwrap();
+    let mut other =
+        drusite_crdt::Workspace::load(&mac.core.workspace.export_snapshot().unwrap()).unwrap();
+    let tree = other.create_tree().unwrap();
+    other.move_to_tree(page, Some(tree)).unwrap();
+    mac.core
+        .set_trees(
+            &[crate::trees::TreeAccess {
+                id: tree,
+                role: "editor".into(),
+                private: false,
+                everyone: false,
+            }],
+            None,
+        )
+        .unwrap();
+    let entry = |seq, data| Entry {
+        seq,
+        data,
+        snapshot: false,
+    };
+    let send = |mac: &mut Device, entries| {
+        mac.receive(Body::Updates(Updates {
+            doc: tree.as_uuid().as_bytes().to_vec(),
+            entries,
+            ..Default::default()
+        }))
+        .unwrap();
+    };
+    let snapshot = other.tree_export_snapshot(tree).unwrap();
+    let before = other.tree_version(tree).unwrap();
+    other.set_title(page, "Renamed").unwrap();
+    let good = other.tree_export_updates(tree, &before).unwrap();
+    // Another workspace's beginning, which would say whose tree this is.
+    let foreign = drusite_crdt::Workspace::create()
+        .unwrap()
+        .export_updates(&VersionVector::default())
+        .unwrap();
+    send(&mut mac, vec![entry(1, snapshot)]);
+    send(&mut mac, vec![entry(2, foreign), entry(3, good)]);
+    assert_eq!(mac.core.quarantined(), 1);
+    let state = mac.core.store.sync_state(&tree.to_string()).unwrap();
+    assert_eq!(state.server_seq, 3);
+    // As it's kept, too.
+    let mut kept = drusite_crdt::Workspace::load(&other.export_snapshot().unwrap()).unwrap();
+    mac.core
+        .store
+        .load_tree_into(&mut kept, &tree.to_string())
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept.title(page).unwrap(), "Renamed");
+    assert_eq!(kept.tree_ids(), [tree]);
 }
 
 #[test]

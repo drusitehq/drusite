@@ -622,6 +622,42 @@ async fn an_update_to_what_made_a_document_is_refused() {
         assert!(matches!(refused, Err(DocError::Invalid(_))), "{refused:?}");
     }
 
+    // A private or shared tree, which says which workspace it's of there.
+    let mut doc = drusite_crdt::Workspace::create().unwrap();
+    let tree = doc.create_tree().unwrap();
+    let mut tx = server.state.db().as_system().await.unwrap();
+    sqlx::query(
+        "INSERT INTO documents (id, workspace_id, kind, created_by) VALUES ($1, $2, 'tree', $3)",
+    )
+    .bind(tree.as_uuid())
+    .bind(ws)
+    .bind(user.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO page_access (tree_id, workspace_id, user_id, role, direct_role, added_by)
+         VALUES ($1, $2, $3, 'editor', 'editor', $3)",
+    )
+    .bind(tree.as_uuid())
+    .bind(ws)
+    .bind(user.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let first = doc.tree_export_snapshot(tree).unwrap();
+    push(*tree.as_uuid(), first.clone()).await.unwrap();
+    let raw = loro::LoroDoc::from_snapshot(&first).unwrap();
+    let before = raw.oplog_vv();
+    raw.get_map("meta")
+        .insert("workspace", uuid::Uuid::now_v7().to_string())
+        .unwrap();
+    raw.commit();
+    let direct = raw.export(loro::ExportMode::updates(&before)).unwrap();
+    let refused = push(*tree.as_uuid(), direct).await;
+    assert!(matches!(refused, Err(DocError::Invalid(_))), "{refused:?}");
+
     // What merely says "meta" is text like any other, and everything sent again is fine.
     let block = page.order()[0];
     page.insert_text(block, 0, "metadata and metaphors")

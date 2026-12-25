@@ -647,7 +647,7 @@ impl Core {
                         waiting.is_empty()
                             || self
                                 .workspace
-                                .tree_of(PageId::from_uuid(*p))
+                                .restricted_tree_of(PageId::from_uuid(*p))
                                 .is_none_or(|t| !waiting.contains(&t))
                     })
                     .map(|p| (p, WireKind::Page)),
@@ -800,7 +800,7 @@ impl Core {
             None => (Vec::new(), None),
         };
         let tree = (kind == WireKind::Page)
-            .then(|| self.workspace.tree_of(PageId::from_uuid(doc)))
+            .then(|| self.workspace.restricted_tree_of(PageId::from_uuid(doc)))
             .flatten();
         // While its workspace is being converted (docs/phase11.md §8), a document is standard
         // until its turn.
@@ -1028,7 +1028,8 @@ impl Core {
     }
 
     /// The container a document of the open workspace is sealed under (docs/phase11.md §3.1): a
-    /// restricted tree's key for the tree and the pages listed in it, the workspace's otherwise.
+    /// restricted tree's key for the tree and the pages listed in it (whatever the workspace's own
+    /// tree lists), the workspace's otherwise.
     pub(crate) fn container_of(&self, doc: Uuid) -> Uuid {
         let ws = *self.workspace.id().as_uuid();
         // This account's own document is sealed under its own key.
@@ -1040,7 +1041,7 @@ impl Core {
             return doc;
         }
         self.workspace
-            .tree_of(PageId::from_uuid(doc))
+            .restricted_tree_of(PageId::from_uuid(doc))
             .map_or(ws, |t| *t.as_uuid())
     }
 

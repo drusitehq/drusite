@@ -202,7 +202,7 @@ impl Core {
         if kind == WireKind::Page {
             let page = PageId::from_uuid(doc);
             // A page of a tree the server doesn't have can't go before the tree.
-            if let Some(tree) = self.workspace.tree_of(page)
+            if let Some(tree) = self.workspace.restricted_tree_of(page)
                 && !self.store.sync_state(&tree.to_string())?.on_server
             {
                 return Ok(Sending::Nothing);

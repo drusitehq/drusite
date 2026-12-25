@@ -301,7 +301,8 @@ isn't certified, is quarantined, never imported.
 Whether a document is sealed at all is the device's to know, not the server's to say (§6.6): for one
 that is, it sends nothing readable, whatever version the server claims to hold, and takes no
 update that isn't a signed entry. A page is sent only for the workspace it belongs to, whatever a
-workspace's tree lists.
+workspace's tree lists. One that a private or shared tree lists is sealed under that tree's key, even
+if someone lists it in the workspace too: only the tree's people can take it out of the tree.
 
 An update that can't be applied (it would change what's written once, when a document is made, or
 isn't a Loro update) is left out, and the device goes on with the rest. For standard documents the

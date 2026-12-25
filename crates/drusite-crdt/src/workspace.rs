@@ -189,6 +189,8 @@ pub struct Workspace {
     /// aside (`twins`).
     twins: Vec<(usize, TreeID, PageId)>,
     stand_ins: Vec<(usize, TreeID, PageId)>,
+    /// Pages the workspace's own tree lists that a restricted tree lists too: that tree's slot.
+    also_in: HashMap<PageId, usize>,
     /// Pages an app from before `names` renamed, to be given the name it wrote.
     renamed: HashSet<PageId>,
 }
@@ -224,6 +226,7 @@ impl Workspace {
             trees: Vec::new(),
             twins: Vec::new(),
             stand_ins: Vec::new(),
+            also_in: HashMap::new(),
             renamed: HashSet::new(),
         })
     }
@@ -249,6 +252,7 @@ impl Workspace {
             trees: Vec::new(),
             twins: Vec::new(),
             stand_ins: Vec::new(),
+            also_in: HashMap::new(),
             renamed: HashSet::new(),
         })
     }
@@ -301,6 +305,7 @@ impl Workspace {
             trees: Vec::new(),
             twins: Vec::new(),
             stand_ins: Vec::new(),
+            also_in: HashMap::new(),
             renamed: HashSet::new(),
         };
         ws.reindex();
@@ -351,6 +356,7 @@ impl Workspace {
         let mut slots = HashMap::new();
         self.twins.clear();
         self.stand_ins.clear();
+        self.also_in.clear();
         for slot in 0..=self.trees.len() {
             let tree = self.tree_at(slot);
             for n in tree.nodes() {
@@ -376,6 +382,9 @@ impl Workspace {
                     {
                         self.twins.push((slot, (*first).max(n), id));
                         *first = (*first).min(n);
+                    }
+                    if *at == 0 && slot != 0 {
+                        self.also_in.entry(id).or_insert(slot);
                     }
                     continue;
                 }
@@ -1233,6 +1242,7 @@ impl Workspace {
             trees: Vec::new(),
             twins: Vec::new(),
             stand_ins: Vec::new(),
+            also_in: HashMap::new(),
             renamed: HashSet::new(),
         };
         ws.reindex();
@@ -1345,6 +1355,7 @@ impl Workspace {
             trees: Vec::new(),
             twins: Vec::new(),
             stand_ins: Vec::new(),
+            also_in: HashMap::new(),
             renamed: HashSet::new(),
         };
         ws.reindex();
@@ -1382,6 +1393,16 @@ impl Workspace {
             }
         }
         out
+    }
+
+    /// The restricted tree that lists page `id`, even if the workspace's own tree does too. What the
+    /// page is sealed with goes by this: anyone who may edit the workspace can list any page there,
+    /// and only the tree's people can take it out of the tree.
+    pub fn restricted_tree_of(&self, id: PageId) -> Option<WorkspaceId> {
+        self.tree_of(id).or_else(|| {
+            let slot = *self.also_in.get(&id)?;
+            self.trees.get(slot.checked_sub(1)?).map(|t| t.id)
+        })
     }
 
     fn tree_slot(&self, tree: WorkspaceId) -> Result<usize> {
