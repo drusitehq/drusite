@@ -4882,3 +4882,237 @@ async fn a_page_shared_with_a_group_gets_a_new_key_when_someone_leaves_the_group
     mac.disconnect();
     laptop.disconnect();
 }
+
+/// Two people with account keys in an encrypted workspace, with its first key wrapped to both,
+/// and a sign-in with the workspace's ID: just the rows, to send the server key work no app would.
+async fn two_with_a_key(server: &common::Server) -> (UserId, UserId, uuid::Uuid) {
+    let pool = server.db.admin.pool();
+    let sam = account(&server.state, "sam@example.com").await;
+    let alex = account(&server.state, "alex@example.com").await;
+    let ws = uuid::Uuid::now_v7();
+    sqlx::query("INSERT INTO workspaces (id, created_by, encryption) VALUES ($1, $2, 'encrypted')")
+        .bind(ws)
+        .bind(sam.as_uuid())
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO e2ee_container_epochs (workspace_id, container, epoch) VALUES ($1, $1, 1)",
+    )
+    .bind(ws)
+    .execute(pool)
+    .await
+    .unwrap();
+    for (user, role) in [(sam, "owner"), (alex, "editor")] {
+        sqlx::query(
+            "INSERT INTO e2ee_account_keys (user_id, version, signing_public, encryption_public,
+                 sealed_private, recovery_public, root_wrapped_recovery)
+             VALUES ($1, 1, decode(repeat('01', 32), 'hex'), '\\x02', '\\x03', '\\x04', '\\x05')",
+        )
+        .bind(user.as_uuid())
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, $3)",
+        )
+        .bind(ws)
+        .bind(user.as_uuid())
+        .bind(role)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO e2ee_container_keys (workspace_id, container, epoch, user_id,
+                 account_version, wrapped) VALUES ($1, $1, 1, $2, 1, '\\x00')",
+        )
+        .bind(ws)
+        .bind(user.as_uuid())
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO oauth_grants (id, user_id, client_id, scope, dpop_jkt, auth_method,
+             idle_expires_at, absolute_expires_at)
+         VALUES ($1, $2, 'drusite-app', 'read write', '', 'password', now(), now())",
+    )
+    .bind(ws)
+    .bind(sam.as_uuid())
+    .execute(pool)
+    .await
+    .unwrap();
+    (sam, alex, ws)
+}
+
+/// The next key of `container`, wrapped to `to`: random bytes of the right lengths.
+fn next_key(
+    ws: uuid::Uuid,
+    container: uuid::Uuid,
+    epoch: u32,
+    to: &[UserId],
+) -> drusite_proto::Rotate {
+    drusite_proto::Rotate {
+        workspace: ws.as_bytes().to_vec(),
+        container: container.as_bytes().to_vec(),
+        epoch,
+        chain: vec![7; 2 + 24 + 32 + 16],
+        keys: to
+            .iter()
+            .map(|u| drusite_proto::ContainerKey {
+                container: container.as_bytes().to_vec(),
+                epoch,
+                account_version: 1,
+                wrapped: vec![7; 2 + drusite_e2ee::wrap::ENCAPPED_LEN + 32 + 16],
+                chain: Vec::new(),
+                user: u.as_uuid().as_bytes().to_vec(),
+            })
+            .collect(),
+        token_keys: Vec::new(),
+    }
+}
+
+/// The people with a wrap of `container`'s newest key, and whether it's due to be replaced.
+async fn newest_key(pool: &sqlx::PgPool, container: uuid::Uuid) -> (i32, bool, Vec<uuid::Uuid>) {
+    sqlx::query_as(
+        "SELECT e.epoch, e.rotation_due,
+                array(SELECT k.user_id FROM e2ee_container_keys k
+                      WHERE k.container = e.container AND k.epoch = e.epoch ORDER BY 1)
+         FROM e2ee_container_epochs e WHERE e.container = $1 ORDER BY e.epoch DESC LIMIT 1",
+    )
+    .bind(container)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn someone_removed_cant_choose_the_next_key() {
+    use drusite_server::sync::keywork;
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let (sam, alex, ws) = two_with_a_key(&server).await;
+    let grant = ws;
+
+    // Alex is taken out of the workspace: their wraps go with them, and even one kept from before
+    // makes them nobody to replace the key.
+    sqlx::query("DELETE FROM workspace_members WHERE user_id = $1")
+        .bind(alex.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let answer = keywork::rotate(&server.state, alex, grant, &next_key(ws, ws, 2, &[sam])).await;
+    assert!(
+        matches!(
+            answer,
+            Err(drusite_server::sync::store::DocError::Forbidden)
+        ),
+        "{answer:?}"
+    );
+    let mut tx = server.state.db().as_system().await.unwrap();
+    assert!(keywork::rotation_due(&mut tx, ws).await.unwrap());
+    tx.commit().await.unwrap();
+    assert_eq!(
+        newest_key(&pool, ws).await,
+        (1, true, vec![*sam.as_uuid()]),
+        "Alex's wrap is gone"
+    );
+    let answer = keywork::rotate(&server.state, alex, grant, &next_key(ws, ws, 2, &[sam])).await;
+    assert!(answer.is_err());
+    assert!(
+        keywork::work_for(&server.state, alex, ws)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // A page in a tree of its own, taken away from someone still in the workspace.
+    sqlx::query(
+        "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'editor')",
+    )
+    .bind(ws)
+    .bind(alex.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let tree = uuid::Uuid::now_v7();
+    for sql in [
+        "INSERT INTO documents (id, workspace_id, kind, encrypted) VALUES ($1, $2, 'tree', true)",
+        "INSERT INTO e2ee_container_epochs (container, workspace_id, epoch) VALUES ($1, $2, 1)",
+        "INSERT INTO e2ee_container_keys (container, workspace_id, epoch, user_id, account_version, wrapped)
+             SELECT $1, $2, 1, user_id, 1, '\\x00' FROM workspace_members WHERE workspace_id = $2",
+    ] {
+        sqlx::query(sql)
+            .bind(tree)
+            .bind(ws)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO page_access (tree_id, workspace_id, user_id, role) VALUES ($1, $2, $3, 'editor')",
+    )
+    .bind(tree)
+    .bind(ws)
+    .bind(sam.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let answer = keywork::rotate(&server.state, alex, grant, &next_key(ws, tree, 2, &[sam])).await;
+    assert!(matches!(
+        answer,
+        Err(drusite_server::sync::store::DocError::Forbidden)
+    ));
+    let mut tx = server.state.db().as_system().await.unwrap();
+    keywork::tree_rotation_due(&mut tx, tree).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        newest_key(&pool, tree).await,
+        (1, true, vec![*sam.as_uuid()])
+    );
+}
+
+/// A removal and a replacement of the key at the same moment: whichever is second sees the first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_replaced_while_someone_is_removed_is_replaced_again() {
+    use drusite_server::sync::keywork;
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let (sam, alex, ws) = two_with_a_key(&server).await;
+    // The replacement reads who's in the workspace, and waits before it writes: held up here by a
+    // lock on the table it writes to.
+    let mut hold = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE e2ee_container_epochs IN SHARE MODE")
+        .execute(&mut *hold)
+        .await
+        .unwrap();
+    let rotating = tokio::spawn({
+        let state = server.state.clone();
+        async move { keywork::rotate(&state, sam, ws, &next_key(ws, ws, 2, &[sam, alex])).await }
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let removing = tokio::spawn({
+        let state = server.state.clone();
+        async move {
+            let mut tx = state.db().as_system().await.unwrap();
+            sqlx::query("DELETE FROM workspace_members WHERE user_id = $1")
+                .bind(alex.as_uuid())
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            keywork::rotation_due(&mut tx, ws).await.unwrap();
+            tx.commit().await.unwrap();
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    hold.commit().await.unwrap();
+    let rotated = rotating.await.unwrap();
+    removing.await.unwrap();
+    let (epoch, due, people) = newest_key(&pool, ws).await;
+    assert!(due, "still to be replaced: {rotated:?}, epoch {epoch}");
+    assert_eq!(people, vec![*sam.as_uuid()], "none of Alex's: {rotated:?}");
+}

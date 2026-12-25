@@ -1521,19 +1521,23 @@ async fn rotate(
 /// read are due to be replaced, in case it was copied with the database. Inside the caller's
 /// transaction; returns the workspaces whose members to nudge.
 pub async fn forget(conn: &mut PgConnection, grant: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
-    let mut ws: Vec<Uuid> = sqlx::query_scalar(
-        "DELETE FROM e2ee_token_keys WHERE grant_id = $1 RETURNING workspace_id",
+    let ws: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT workspace_id FROM e2ee_token_keys WHERE grant_id = $1
+         ORDER BY workspace_id",
     )
     .bind(grant)
     .fetch_all(&mut *conn)
     .await?;
-    ws.sort_unstable();
-    ws.dedup();
     for w in &ws {
         crate::sync::keywork::rotation_due(conn, *w)
             .await
             .map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
     }
+    // After the keys' lock: a device replacing one meanwhile may just have wrapped it to the token.
+    sqlx::query("DELETE FROM e2ee_token_keys WHERE grant_id = $1")
+        .bind(grant)
+        .execute(&mut *conn)
+        .await?;
     Ok(ws)
 }
 

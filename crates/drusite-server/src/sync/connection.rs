@@ -278,6 +278,12 @@ impl Connection {
             }
             Some(client_message::Body::Push(p)) => self.push(p).await,
             Some(client_message::Body::BadSnapshot(b)) => self.bad_snapshot(b).await,
+            // Keys are written, as pushes are.
+            Some(client_message::Body::ShareKeys(_) | client_message::Body::Rotate(_))
+                if !self.can_write =>
+            {
+                self.send(&doc_error(&DocError::Forbidden, &[], 0)).await
+            }
             Some(client_message::Body::ShareKeys(k)) => {
                 match super::keywork::share(&self.state, self.user, self.grant.0, &k).await {
                     Ok(given) => {
@@ -424,7 +430,7 @@ impl Connection {
         })))
         .await?;
         // An encrypted workspace's own document: any key work this device can do.
-        if opened.encrypted && doc == workspace {
+        if opened.encrypted && doc == workspace && self.can_write {
             match super::keywork::work_for(&self.state, self.user, workspace).await {
                 Ok(work) => {
                     for w in work {

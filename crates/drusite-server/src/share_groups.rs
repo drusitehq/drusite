@@ -256,7 +256,8 @@ async fn concerned(
          UNION
          SELECT p.tree_id, p.user_id, p.workspace_id FROM page_access p
          WHERE p.user_id = ANY($1) AND p.direct_role IS DISTINCT FROM p.role
-           AND ($2::uuid[] IS NULL OR p.workspace_id = ANY($2))",
+           AND ($2::uuid[] IS NULL OR p.workspace_id = ANY($2))
+         ORDER BY 1",
     )
     .bind(people)
     .bind(workspaces)
