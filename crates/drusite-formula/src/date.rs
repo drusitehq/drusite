@@ -40,7 +40,7 @@ pub(crate) fn timestamp(d: DateTime, offset: i32) -> f64 {
 }
 
 pub(crate) fn from_timestamp(ms: f64, offset: i32) -> Option<DateTime> {
-    let secs = (ms / 1000.0).floor() as i64 + i64::from(offset) * 60;
+    let secs = ((ms / 1000.0).floor() as i64).checked_add(i64::from(offset) * 60)?;
     let utc = time::OffsetDateTime::from_unix_timestamp(secs).ok()?;
     from_primitive(PrimitiveDateTime::new(utc.date(), utc.time()), true)
 }
@@ -62,7 +62,8 @@ pub(crate) fn unit(name: &str) -> Option<&'static str> {
 }
 
 fn add_months(p: PrimitiveDateTime, months: i64) -> Option<PrimitiveDateTime> {
-    let total = i64::from(p.year()) * 12 + i64::from(u8::from(p.month())) - 1 + months;
+    let total = i64::from(p.year()) * 12 + i64::from(u8::from(p.month())) - 1;
+    let total = total.checked_add(months)?;
     let year = i32::try_from(total.div_euclid(12)).ok()?;
     let month = Month::try_from(u8::try_from(total.rem_euclid(12) + 1).ok()?).ok()?;
     // The day clamps to the month's end: January 31 plus a month is February 28.
@@ -79,15 +80,17 @@ fn add_months(p: PrimitiveDateTime, months: i64) -> Option<PrimitiveDateTime> {
 pub(crate) fn add(d: DateTime, amount: f64, unit: &str) -> Option<DateTime> {
     let p = to_primitive(d);
     let n = amount.trunc() as i64;
+    // An amount too large to count leaves the calendar too.
+    let seconds = |each: i64| Some(Duration::seconds(n.checked_mul(each)?));
     let (out, timed) = match unit {
-        "years" => (add_months(p, n * 12)?, d.minutes.is_some()),
-        "quarters" => (add_months(p, n * 3)?, d.minutes.is_some()),
+        "years" => (add_months(p, n.checked_mul(12)?)?, d.minutes.is_some()),
+        "quarters" => (add_months(p, n.checked_mul(3)?)?, d.minutes.is_some()),
         "months" => (add_months(p, n)?, d.minutes.is_some()),
-        "weeks" => (p.checked_add(Duration::weeks(n))?, d.minutes.is_some()),
-        "days" => (p.checked_add(Duration::days(n))?, d.minutes.is_some()),
-        "hours" => (p.checked_add(Duration::hours(n))?, true),
-        "minutes" => (p.checked_add(Duration::minutes(n))?, true),
-        "seconds" => (p.checked_add(Duration::seconds(n))?, true),
+        "weeks" => (p.checked_add(seconds(7 * 86_400)?)?, d.minutes.is_some()),
+        "days" => (p.checked_add(seconds(86_400)?)?, d.minutes.is_some()),
+        "hours" => (p.checked_add(seconds(3600)?)?, true),
+        "minutes" => (p.checked_add(seconds(60)?)?, true),
+        "seconds" => (p.checked_add(seconds(1)?)?, true),
         "milliseconds" => (p.checked_add(Duration::milliseconds(n))?, true),
         _ => return None,
     };

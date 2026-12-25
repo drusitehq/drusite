@@ -208,8 +208,35 @@ fn list_index(len: usize, i: i64) -> Option<usize> {
     (0..len).contains(&i).then_some(i as usize)
 }
 
-fn sort_values(items: &mut [Value]) {
-    items.sort_by(|a, b| compare(a, b).unwrap_or(Ordering::Equal));
+/// A value's kind, by where `sort` puts it among others.
+fn rank(v: &Value) -> u8 {
+    match v {
+        Value::Empty => 0,
+        Value::Number(_) => 1,
+        Value::Text(_) => 2,
+        Value::Bool(_) => 3,
+        Value::Date(_) => 4,
+        Value::Person(_) | Value::Page(_) | Value::List(_) => 5,
+    }
+}
+
+/// The order `sort` puts values in, when `first` is the [`rank`] of the first that isn't empty:
+/// one order for any mix of them, as sorting needs. An empty one is the zero of that kind; kinds
+/// without an order between them go by kind.
+fn sort_order(first: Option<u8>) -> impl Fn(&Value, &Value) -> Ordering {
+    let empty = first.filter(|r| *r < 4).unwrap_or(0);
+    let of = move |v: &Value| match v {
+        Value::Empty => empty,
+        v => rank(v),
+    };
+    move |a, b| {
+        of(a).cmp(&of(b)).then_with(|| match (a, b) {
+            (Value::Number(x), Value::Number(y)) => (x + 0.0).total_cmp(&(y + 0.0)),
+            (Value::Empty, Value::Number(y)) => 0.0_f64.total_cmp(&(y + 0.0)),
+            (Value::Number(x), Value::Empty) => (x + 0.0).total_cmp(&0.0),
+            _ => compare(a, b).unwrap_or(Ordering::Equal),
+        })
+    }
 }
 
 fn numbers(args: &[Value], what: &str, out: &mut Vec<f64>) -> Result<(), Error> {
@@ -227,7 +254,7 @@ fn median(mut v: Vec<f64>) -> Value {
     if v.is_empty() {
         return Value::Empty;
     }
-    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+    v.sort_by(f64::total_cmp);
     let mid = v.len() / 2;
     Value::Number(if v.len().is_multiple_of(2) {
         f64::midpoint(v[mid - 1], v[mid])
@@ -473,7 +500,8 @@ impl<'a> Eval<'a> {
         })?;
         let bytes = keyed.iter().map(|(k, _)| measure(k).0).sum();
         self.sorts(keyed.len(), bytes)?;
-        keyed.sort_by(|a, b| compare(&a.0, &b.0).unwrap_or(Ordering::Equal));
+        let order = sort_order(keyed.iter().map(|(k, _)| rank(k)).find(|r| *r > 0));
+        keyed.sort_by(|a, b| order(&a.0, &b.0));
         self.made_list(keyed.into_iter().map(|(_, v)| v).collect())
     }
 
@@ -971,7 +999,7 @@ impl<'a> Eval<'a> {
                 arity(1, 1)?;
                 let mut l = items(a[0]).to_vec();
                 self.sorts(l.len(), measure(a[0]).0)?;
-                sort_values(&mut l);
+                l.sort_by(sort_order(items(a[0]).iter().map(rank).find(|r| *r > 0)));
                 Value::List(l)
             }
             "reverse" => {

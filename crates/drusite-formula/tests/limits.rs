@@ -278,3 +278,73 @@ fn large_but_real_formulas_compute() {
         .collect();
     assert_eq!(shows(&format!("{choice}99")), "1");
 }
+
+/// Every function with every few odd values: an error or a value, but never a panic, which would
+/// take whatever was computing it down.
+#[test]
+fn no_call_panics() {
+    const NAMES: &str = "if ifs let lets map filter find findIndex some every count sort empty not \
+        and or equal unequal add subtract multiply divide mod pow abs ceil floor sqrt cbrt exp ln \
+        log10 log2 sign round pi e max min sum mean average median toNumber format length \
+        substring contains test match replace replaceAll lower upper trim repeat padStart padEnd \
+        link style unstyle split join concat at first last slice splice reverse unique includes \
+        flat now today minute hour day date week month year dateAdd dateSubtract dateBetween \
+        dateRange dateStart dateEnd timestamp fromTimestamp formatDate parseDate name email id prop";
+    let odd = [
+        "0",
+        "-1.5",
+        "1e300",
+        "-1e300",
+        "(1 / 0)",
+        "(0 / 0)",
+        "9223372036854775807",
+        "\"\"",
+        "\"é1 x\"",
+        "\"weeks\"",
+        "\"years\"",
+        "\"(\"",
+        "true",
+        "[]",
+        "[1, \"a\", now(), [2], empty()]",
+        "now()",
+        "empty()",
+    ];
+    let try_it = |src: String| {
+        // (`not()` isn't a call.)
+        let Ok(expr) = parse(&src) else { return };
+        let _ = check(&expr, &Row);
+        if let Ok(v) = eval(&expr, &Row) {
+            let _ = (v.show(), v.format());
+        }
+    };
+    for name in NAMES.split_whitespace() {
+        try_it(format!("{name}()"));
+        for a in odd {
+            try_it(format!("{name}({a})"));
+            for b in odd {
+                try_it(format!("{name}({a}, {b})"));
+                for c in odd {
+                    try_it(format!("{name}({a}, {b}, {c})"));
+                }
+            }
+        }
+    }
+    for op in ["+", "-", "*", "/", "%", "^", "==", "<", "and"] {
+        for (a, b) in odd.iter().flat_map(|a| odd.iter().map(move |b| (a, b))) {
+            try_it(format!("{a} {op} {b}"));
+        }
+    }
+    // Sorting things that have no order between them, enough for a sort to notice.
+    let mixed = "[3, \"b\", true, empty(), 0 / 0, now(), [1], \"\", -2, false, 1], ".repeat(9);
+    try_it(format!("concat({mixed}[]).sort()"));
+    try_it(format!("concat({mixed}[]).sort(current)"));
+    try_it(format!("median({}1)", "0 / 0, 3, 1, 2, ".repeat(20)));
+}
+
+#[test]
+fn a_sort_has_one_order_and_empty_counts_as_nothing_of_the_kind_there() {
+    let shows = |src: &str| eval(&parse(src).unwrap(), &Row).unwrap().format();
+    assert_eq!(shows("[2, empty(), -1, 1].sort()"), "-1,,1,2");
+    assert_eq!(shows("[\"b\", empty(), \"a\"].sort()"), ",a,b");
+    assert_eq!(shows("[\"b\", 2, \"a\", 1].sort()"), "1,2,a,b");
+}

@@ -1380,7 +1380,7 @@ pub fn roll(function: RollupFunction, values: &[F]) -> F {
         R::Median | R::Min | R::Max | R::Range if nums.is_empty() => F::Empty,
         R::Median => {
             let mut v = nums.clone();
-            v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+            v.sort_by(f64::total_cmp);
             let m = v.len() / 2;
             F::Number(if v.len().is_multiple_of(2) {
                 f64::midpoint(v[m - 1], v[m])
