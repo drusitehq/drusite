@@ -4,6 +4,8 @@
 //! cards and frames, read as a list and changed one shape at a time. Strokes drawn with the pen
 //! and pictures are read, and can be moved or taken out, but not drawn.
 
+use std::collections::HashSet;
+
 use drusite_model::canvas::{End, Shape, ShapeEdit, ShapeKind};
 use drusite_model::{PageKind, ShapeId};
 use schemars::JsonSchema;
@@ -53,7 +55,8 @@ pub(crate) struct ReadCanvas {
 pub(crate) struct AddCanvasShapes {
     /// The canvas's page ID.
     pub(crate) canvas: String,
-    /// The shapes, drawn in this order (later ones on top).
+    /// The shapes, drawn in this order (later ones on top), at most 5000 at a time.
+    #[serde(deserialize_with = "crate::tools::few::<_, _, 5000>")]
     pub(crate) shapes: Vec<ShapeSpec>,
 }
 
@@ -107,6 +110,49 @@ fn default_size(kind: ShapeKind) -> [f64; 2] {
         ShapeKind::Line | ShapeKind::Connector => [0.0, 0.0],
         _ => [160.0, 120.0],
     }
+}
+
+/// The digits stacking keys are written in, in the order they sort in (the app's own:
+/// `ui/src/lib/canvas/geometry.ts`).
+const DIGITS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+/// The most of a key that's gone by: any app's is far shorter.
+const LONGEST_KEY: usize = 256;
+
+/// `count` stacking keys above `top`, each above the one before. They're all about as long, a
+/// few digits more than what they share with `top`, and like every key they don't end in `0`, so
+/// that one always fits between two.
+fn keys_above(top: &str, count: usize) -> Vec<String> {
+    // The start of `top`, with its first digit that isn't the last one raised by one.
+    let mut start = String::new();
+    let mut raised = '1';
+    for c in top.chars().take(LONGEST_KEY) {
+        if let Some(d) = DIGITS[1..].iter().find(|d| char::from(**d) > c) {
+            raised = char::from(*d);
+            break;
+        }
+        start.push(c);
+    }
+    start.push(raised);
+    if count == 1 {
+        return vec![start];
+    }
+    // Then a number as wide as the largest needs, its last digit from 1.
+    let mut width = 1;
+    while (DIGITS.len() - 1).saturating_mul(DIGITS.len().saturating_pow(width - 1)) < count {
+        width += 1;
+    }
+    (0..count)
+        .map(|i| {
+            let mut digits = vec![DIGITS[i % 61 + 1]];
+            let mut rest = i / 61;
+            for _ in 1..width {
+                digits.push(DIGITS[rest % 62]);
+                rest /= 62;
+            }
+            let number = digits.iter().rev().map(|d| char::from(*d));
+            start.chars().chain(number).collect()
+        })
+        .collect()
 }
 
 fn center(s: &Shape) -> [f64; 2] {
@@ -323,11 +369,10 @@ impl<N: Notes> Tools<'_, N> {
         }
         let (at, page) = self.canvas(&a.canvas, true).await?;
         let mut all = page.shapes()?;
-        let mut top = all
-            .iter()
-            .map(|s| s.z.clone())
-            .max()
-            .unwrap_or_else(|| "a0".to_owned());
+        // Each on top of what's there, and of the one before.
+        let top = all.iter().map(|s| s.z.as_str()).max().unwrap_or("a0");
+        let mut keys = keys_above(top, a.shapes.len()).into_iter();
+        let mut seen = HashSet::new();
         let mut edits = Vec::new();
         let mut ids = Vec::new();
         for spec in &a.shapes {
@@ -338,14 +383,14 @@ impl<N: Notes> Tools<'_, N> {
                     "a page card needs the page it shows".to_owned(),
                 ));
             }
-            if let Some(p) = &spec.page {
+            if let Some(p) = &spec.page
+                && seen.insert(p)
+            {
                 // The page must be one the agent can see.
                 self.locate(p).await?;
             }
             apply(&mut shape, spec, &all)?;
-            // Each on top of what's there.
-            top = format!("{top}V");
-            shape.z = top.clone();
+            shape.z = keys.next().unwrap_or_default();
             ids.push(shape.id);
             all.push(shape.clone());
             edits.push(ShapeEdit::Put {
@@ -451,5 +496,35 @@ impl<N: Notes> Tools<'_, N> {
             summary,
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_go_above_in_order_and_stay_short() {
+        for top in ["a0", "a0VVVV", "z", "zzz", "Zz9", "", "é", "zé", "~", "-a"] {
+            for count in [1, 2, 61, 62, 3783, 5000] {
+                let keys = keys_above(top, count);
+                assert_eq!(keys.len(), count);
+                assert!(top < keys[0].as_str(), "{top} {}", keys[0]);
+                assert!(keys.is_sorted() && keys.windows(2).all(|k| k[0] != k[1]));
+                assert!(
+                    keys.iter()
+                        .all(|k| k.len() <= top.len() + 4 && !k.ends_with('0'))
+                );
+            }
+        }
+        // One call after another, too.
+        let mut top = "a0".to_owned();
+        for _ in 0..1000 {
+            let next = keys_above(&top, 10).pop().unwrap();
+            assert!(next > top);
+            top = next;
+        }
+        assert!(top.len() < 30, "{top}");
+        assert!(keys_above(&"z".repeat(1 << 20), 3)[0].len() <= LONGEST_KEY + 2);
     }
 }

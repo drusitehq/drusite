@@ -2,6 +2,7 @@
 
 //! The tools: what each one takes, says about itself, and does.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use drusite_crdt::merge::{self, Wanted};
@@ -14,6 +15,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use crate::markdown::{self, page_to_markdown};
+use crate::schema::Touches;
 use crate::{Activity, Agent, Change, Effect, Notes, ToolError, ToolResult, WorkspaceInfo};
 
 /// How a tool presents itself.
@@ -668,6 +670,81 @@ pub(crate) fn quote(title: &str) -> String {
     }
 }
 
+fn locked(kind: PageKind, title: &str) -> ToolError {
+    let what = match kind {
+        PageKind::Database => "Lock database",
+        PageKind::Canvas => "Lock canvas",
+        PageKind::Page | PageKind::Journal => "Lock page",
+    };
+    ToolError::Forbidden(format!(
+        "{} is locked (\"{what}\" in its ⋯ menu in Drusite); the person can unlock it there",
+        quote(title)
+    ))
+}
+
+pub(crate) fn journal_closed() -> ToolError {
+    ToolError::Forbidden(
+        "journal entries are read-only to you unless the person allows it in Drusite \
+         (Settings → Agents → Edit permissions)"
+            .to_owned(),
+    )
+}
+
+/// A list of at most `MOST`, a longer one refused as it's read: a few bytes of a request can
+/// stand for hundreds in memory.
+struct Few<T, const MOST: usize>(Vec<T>);
+
+impl<'de, T: Deserialize<'de>, const MOST: usize> Deserialize<'de> for Few<T, MOST> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Items<T, const MOST: usize>(std::marker::PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>, const MOST: usize> serde::de::Visitor<'de> for Items<T, MOST> {
+            type Value = Vec<T>;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "a list of at most {MOST}")
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Vec<T>, A::Error> {
+                let mut out = Vec::new();
+                while let Some(item) = seq.next_element()? {
+                    if out.len() == MOST {
+                        return Err(serde::de::Error::custom(format!(
+                            "at most {MOST} at a time: send the rest in another call"
+                        )));
+                    }
+                    out.push(item);
+                }
+                Ok(out)
+            }
+        }
+
+        d.deserialize_seq(Items::<T, MOST>(std::marker::PhantomData))
+            .map(Self)
+    }
+}
+
+/// Reads a field that's a list of at most `MOST`.
+pub(crate) fn few<'de, D, T, const MOST: usize>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Few::<T, MOST>::deserialize(d).map(|f| f.0)
+}
+
+/// The same for one that may be left out.
+pub(crate) fn few_if_any<'de, D, T, const MOST: usize>(d: D) -> Result<Option<Vec<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(Option::<Few<T, MOST>>::deserialize(d)?.map(|f| f.0))
+}
+
 /// A page the agent may look at: where it is, and its place in the tree.
 pub(crate) struct Located {
     pub(crate) info: WorkspaceInfo,
@@ -757,15 +834,56 @@ impl<N: Notes> Tools<'_, N> {
     ) -> ToolResult<()> {
         self.may_add_rows(info, node)?;
         if let Some(n) = node.filter(|n| n.locked) {
-            let what = match n.kind {
-                PageKind::Database => "Lock database",
-                PageKind::Canvas => "Lock canvas",
-                PageKind::Page | PageKind::Journal => "Lock page",
-            };
-            return Err(ToolError::Forbidden(format!(
-                "{} is locked (\"{what}\" in its ⋯ menu in Drusite); the person can unlock it there",
-                quote(&n.title)
-            )));
+            return Err(locked(n.kind, &n.title));
+        }
+        Ok(())
+    }
+
+    /// Refuses a change to database `db` that the call reaches by way of another, or that
+    /// changes what its rows say: a locked one keeps its columns, and the journal's rows are its
+    /// entries.
+    pub(crate) fn may_change_database(
+        &self,
+        ws: &Workspace,
+        db: PageId,
+        touches: Touches,
+    ) -> ToolResult<()> {
+        if ws.locked(db)? {
+            return Err(locked(PageKind::Database, &ws.title(db)?));
+        }
+        if touches == Touches::Values
+            && !self.agent.access.journal
+            && (crate::databases::journal_database(ws, db)
+                || ws
+                    .rows(db)?
+                    .iter()
+                    .any(|r| ws.kind(*r).is_ok_and(|k| k == PageKind::Journal)))
+        {
+            return Err(journal_closed());
+        }
+        Ok(())
+    }
+
+    /// Refuses a change that took journal entries, or the journal itself, out of the pages
+    /// `before`, or brought any back: what goes to the trash or comes from it takes everything
+    /// under it along.
+    pub(crate) fn may_change_shown(&self, before: &[PageNode], ws: &Workspace) -> ToolResult<()> {
+        if self.agent.access.journal {
+            return Ok(());
+        }
+        let journal = |nodes: &[PageNode]| -> HashSet<PageId> {
+            nodes
+                .iter()
+                .filter(|n| {
+                    n.kind == PageKind::Journal
+                        || (n.kind == PageKind::Database
+                            && crate::databases::journal_database(ws, n.id))
+                })
+                .map(|n| n.id)
+                .collect()
+        };
+        if journal(before) != journal(&ws.pages()?) {
+            return Err(journal_closed());
         }
         Ok(())
     }
@@ -791,11 +909,7 @@ impl<N: Notes> Tools<'_, N> {
             ));
         }
         if node.is_some_and(|n| n.kind == PageKind::Journal) && !self.agent.access.journal {
-            return Err(ToolError::Forbidden(
-                "journal entries are read-only to you unless the person allows it in Drusite \
-                 (Settings → Agents → Edit permissions)"
-                    .to_owned(),
-            ));
+            return Err(journal_closed());
         }
         Ok(())
     }
@@ -833,8 +947,9 @@ impl<N: Notes> Tools<'_, N> {
         }
         let mut at = self.locate(&a.page).await?;
         self.may_write(&at.info, Some(&at.node))?;
-        let before = at.ws.version();
+        let (before, shown) = (at.ws.version(), at.ws.pages()?);
         at.ws.trash_page(at.node.id, now_ms())?;
+        self.may_change_shown(&shown, &at.ws)?;
         let after = at.ws.version();
         let title = at.ws.title(at.node.id)?;
         let change = Change {

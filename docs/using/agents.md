@@ -215,8 +215,14 @@ formatting, links and mentions.
 A page you [locked](pages.md#locking-a-page) is read-only to agents too: `read_page` shows
 `drusite-locked: true`, and any tool that would change it says it's locked and changes nothing.
 A locked database still takes rows (`add_row`), as it does in the app, but not property or view
-changes. Unlock it in the app to let an agent change it. A journal entry is named after its day,
+changes, nor a change to a relation on another database that would add or take out a column here.
+Unlock it in the app to let an agent change it. A journal entry is named after its day,
 so renaming one is refused too; setting its Date moves it and renames it.
+
+Without your leave to edit the journal, an agent can't get at its entries by way of something
+else either: moving a page that holds them to the trash or out of it, copying one with its
+subpages, taking out or retyping a column of the journal. Its Date and Mood keep their types
+whoever asks.
 
 Every tool works the same in an end-to-end encrypted workspace, through a token that carries its
 key. Nothing an agent does deletes anything for good: pages and rows go to the trash, and a

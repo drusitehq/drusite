@@ -11,6 +11,8 @@
 //! may go is settled here, for all of them: [`MAX_NESTING`] levels, whether they come from
 //! brackets or from a long run of operators.
 
+use std::collections::HashSet;
+
 use crate::Error;
 use crate::budget::{MAX_NESTING, MAX_SOURCE, too_deep};
 
@@ -40,6 +42,35 @@ pub enum Expr {
         then: Box<Expr>,
         other: Box<Expr>,
     },
+}
+
+impl Expr {
+    /// The properties of its own row the formula names, each once.
+    pub fn own_props(&self) -> Vec<&str> {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        let mut left = vec![self];
+        while let Some(e) = left.pop() {
+            match e {
+                Self::Number(_) | Self::Text(_) | Self::Bool(_) | Self::Name(_) => {}
+                Self::List(items) => left.extend(items),
+                Self::Unary { expr, .. } => left.push(expr),
+                Self::Binary {
+                    left: a, right: b, ..
+                } => left.extend([&**a, &**b]),
+                Self::If { cond, then, other } => left.extend([&**cond, &**then, &**other]),
+                Self::Call { name, args } => {
+                    if let ("prop", [Self::Text(prop)]) = (name.as_str(), args.as_slice())
+                        && seen.insert(prop.as_str())
+                    {
+                        out.push(prop.as_str());
+                    }
+                    left.extend(args);
+                }
+            }
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -455,6 +486,16 @@ fn bin(op: Binary, left: Tree, right: Tree) -> Result<Tree, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_props_are_those_of_the_row_itself() {
+        let e = parse("prop(\"A\") + if([prop(\"B\")].map(prop(\"A\")), -prop(\"C\"), 1)").unwrap();
+        let mut names = e.own_props();
+        names.sort_unstable();
+        assert_eq!(names, ["A", "B", "C"]);
+        // Another page's, and a name worked out, aren't.
+        assert!(parse("current.prop(\"A\")").unwrap().own_props().is_empty());
+    }
 
     #[test]
     fn precedence() {

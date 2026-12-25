@@ -4170,3 +4170,310 @@ async fn page_properties_of_every_type_are_set_listed_and_read() {
     .await;
     assert!(bad.is_err());
 }
+
+impl Memory {
+    /// Runs `tool`, which must refuse for `why` and change nothing.
+    async fn refuses(&self, a: &Agent, tool: &str, args: serde_json::Value, why: &str) {
+        let version = self.ws.lock().unwrap().version();
+        let done = self.log.lock().unwrap().len();
+        let e = run(self, a, tool, args.clone()).await.unwrap_err();
+        assert!(
+            matches!(&e, ToolError::Forbidden(m) | ToolError::Invalid(m) if m.contains(why)),
+            "{tool} {args}: {e}"
+        );
+        assert!(self.ws.lock().unwrap().version() == version, "{tool}");
+        assert_eq!(self.log.lock().unwrap().len(), done, "{tool}");
+    }
+
+    /// A database the person made under `parent`, inline when it's shown in that page's text.
+    fn add_database(&self, parent: Option<PageId>, title: &str, inline: bool) -> PageId {
+        let mut ws = self.ws.lock().unwrap();
+        let (page, _) = ws.create_database(parent, title, inline).unwrap();
+        let id = page.id();
+        self.pages.lock().unwrap().insert(id, page);
+        id
+    }
+
+    fn columns(&self, db: PageId) -> Vec<String> {
+        let schema = self.ws.lock().unwrap().schema(db).unwrap();
+        schema.properties.into_iter().map(|p| p.name).collect()
+    }
+}
+
+/// A journal kept in a database inside the page "Life", with one entry.
+async fn journal_in_life() -> (Memory, PageId, PageId, PageId) {
+    use drusite_model::database::{PropertyDef, PropertyKind};
+    let notes = Memory::new();
+    let life = notes.add(None, "Life", &["Mine"]);
+    let journal = notes.add_database(Some(life), "Journal", false);
+    {
+        let mut ws = notes.ws.lock().unwrap();
+        for (id, name, kind) in [
+            (journal::DATE_COLUMN, "Date", PropertyKind::Date),
+            (journal::MOOD_COLUMN, "Mood", PropertyKind::Text),
+            ("place", "Place", PropertyKind::Text),
+        ] {
+            let def = PropertyDef {
+                id: id.into(),
+                name: name.into(),
+                kind,
+                options: Vec::new(),
+                position: 1.0,
+                description: None,
+            };
+            ws.put_property(journal, &def).unwrap();
+        }
+        ws.set_setting(
+            "journal.parent",
+            Some(drusite_crdt::SettingValue::Text(journal.to_string())),
+        )
+        .unwrap();
+    }
+    let said = run(
+        &notes,
+        &agent(true, true),
+        "write_journal",
+        json!({ "date": "2026-12-01", "markdown": "Rain." }),
+    )
+    .await
+    .unwrap();
+    let entry = id_in(&said);
+    (notes, life, journal, entry)
+}
+
+#[tokio::test]
+async fn the_journal_doesnt_go_to_the_trash_with_what_holds_it() {
+    const WHY: &str = "journal entries are read-only";
+    let (notes, life, journal, entry) = journal_in_life().await;
+    let without = agent_with(true, false, true);
+    for page in [entry, journal, life] {
+        let args = json!({ "page": page.to_string() });
+        notes.refuses(&without, "delete_page", args, WHY).await;
+    }
+    // Nor do they come back with it.
+    let with = agent_with(true, true, true);
+    let args = json!({ "page": life.to_string() });
+    run(&notes, &with, "delete_page", args.clone())
+        .await
+        .unwrap();
+    notes
+        .refuses(&without, "restore_page", args.clone(), WHY)
+        .await;
+    run(&notes, &with, "restore_page", args).await.unwrap();
+    assert_eq!(node(&notes, entry).kind, PageKind::Journal);
+    // A page with no entry in it goes as before.
+    let plans = notes.add(Some(life), "Plans", &["Paint"]);
+    let args = json!({ "page": plans.to_string() });
+    run(&notes, &without, "delete_page", args.clone())
+        .await
+        .unwrap();
+    run(&notes, &without, "restore_page", args).await.unwrap();
+}
+
+#[tokio::test]
+async fn journal_entries_are_copied_only_with_leave() {
+    let (notes, life, journal, _) = journal_in_life().await;
+    let a = agent(true, false);
+    for page in [life, journal] {
+        let args = json!({ "page": page.to_string(), "include_subpages": true });
+        notes
+            .refuses(&a, "duplicate_page", args, "journal entries are read-only")
+            .await;
+        // Without what's in it, there's no entry to copy.
+        let args = json!({ "page": page.to_string(), "include_subpages": false });
+        run(&notes, &a, "duplicate_page", args).await.unwrap();
+    }
+    let args = json!({ "page": life.to_string(), "include_subpages": true });
+    run(&notes, &agent(true, true), "duplicate_page", args)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn what_journal_entries_say_isnt_changed_through_the_journals_columns() {
+    const WHY: &str = "journal entries are read-only";
+    let (notes, _, journal, entry) = journal_in_life().await;
+    let db = journal.to_string();
+    let a = agent(true, false);
+    for (tool, args) in [
+        (
+            "update_property",
+            json!({ "database": db, "property": "Place", "type": "unique_id" }),
+        ),
+        (
+            "add_property",
+            json!({ "database": db, "name": "No", "type": "unique_id" }),
+        ),
+        (
+            "delete_property",
+            json!({ "database": db, "property": "Place" }),
+        ),
+    ] {
+        notes.refuses(&a, tool, args, WHY).await;
+    }
+    // Its Date and Mood stay what they are, whoever asks: an entry is found by its day.
+    for property in ["Date", "Mood"] {
+        for a in [&a, &agent(true, true)] {
+            let args = json!({ "database": db, "property": property, "type": "unique_id" });
+            notes.refuses(a, "update_property", args, "keeps its").await;
+        }
+    }
+    // A column that only comes beside them, or another name for one, changes no entry.
+    for (tool, args) in [
+        (
+            "add_property",
+            json!({ "database": db, "name": "Weather", "type": "text" }),
+        ),
+        (
+            "update_property",
+            json!({ "database": db, "property": "Mood", "name": "Feeling" }),
+        ),
+    ] {
+        run(&notes, &a, tool, args).await.unwrap();
+    }
+    run(
+        &notes,
+        &agent(true, true),
+        "update_property",
+        json!({ "database": db, "property": "Place", "type": "number" }),
+    )
+    .await
+    .unwrap();
+    assert!(notes.row_data(entry).values.contains_key("date"));
+}
+
+#[tokio::test]
+async fn a_page_isnt_changed_by_moving_a_database_out_of_it() {
+    let (notes, _, _, entry) = journal_in_life().await;
+    let plans = notes.add(None, "Plans", &["Buy a kettle"]);
+    let shelf = notes.add(None, "Shelf", &["Things"]);
+    let a = agent(true, false);
+    for (from, why) in [(entry, "journal entries"), (plans, "is locked")] {
+        let db = notes.add_database(Some(from), "Inside", true);
+        notes
+            .pages
+            .lock()
+            .unwrap()
+            .get_mut(&from)
+            .unwrap()
+            .show_subpage(BlockKind::Database {
+                database: db,
+                view: None,
+            })
+            .unwrap();
+        notes.ws.lock().unwrap().set_locked(plans, true).unwrap();
+        let shown = notes.texts(from).len();
+        let args = json!({ "page": db.to_string(), "parent": shelf.to_string() });
+        notes.refuses(&a, "move_page", args.clone(), why).await;
+        assert_eq!(notes.texts(from).len(), shown);
+        notes.ws.lock().unwrap().set_locked(plans, false).unwrap();
+        run(&notes, &agent(true, true), "move_page", args)
+            .await
+            .unwrap();
+        assert_eq!(notes.texts(from).len(), shown - 1);
+    }
+    // An ordinary page has no line there, so it still goes from a locked one.
+    let sub = notes.add(Some(plans), "Sub", &["x"]);
+    notes.ws.lock().unwrap().set_locked(plans, true).unwrap();
+    let args = json!({ "page": sub.to_string(), "parent": shelf.to_string() });
+    run(&notes, &a, "move_page", args).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_locked_database_isnt_changed_through_one_related_to_it() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let shut = notes.add_database(None, "Projects", false);
+    let related = |title: &str| {
+        json!({
+            "title": title,
+            "properties": [{
+                "name": "Project", "type": "relation", "database": shut.to_string(),
+                "related_name": title,
+            }],
+        })
+    };
+    let said = run(&notes, &a, "create_database", related("Tasks"))
+        .await
+        .unwrap();
+    let open = id_in(&said);
+    assert!(notes.columns(shut).contains(&"Tasks".to_owned()));
+
+    notes.ws.lock().unwrap().set_locked(shut, true).unwrap();
+    let columns = notes.columns(shut);
+    let args = related("Goals");
+    notes.refuses(&a, "create_database", args, "locked").await;
+    let property = json!({ "database": open.to_string(), "property": "Project" });
+    let args = property.clone();
+    notes.refuses(&a, "delete_property", args, "locked").await;
+    let mut args = property.clone();
+    args["type"] = json!("text");
+    notes.refuses(&a, "update_property", args, "locked").await;
+    assert_eq!(notes.columns(shut), columns);
+
+    notes.ws.lock().unwrap().set_locked(shut, false).unwrap();
+    run(&notes, &a, "delete_property", property).await.unwrap();
+    assert!(!notes.columns(shut).contains(&"Tasks".to_owned()));
+}
+
+#[tokio::test]
+async fn a_filter_on_a_long_chain_of_formulas_is_typed_at_once() {
+    use drusite_model::database::{PropertyDef, PropertyKind};
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let db = notes.add_database(None, "Sums", false);
+    // Each names the one before twice: typed anew at every mention, the last would take 2^600
+    // readings; one inside another, more stack than there is.
+    for i in 0..600 {
+        let expression = match i {
+            0 => "1".to_owned(),
+            _ => format!("prop(\"f{0}\") + prop(\"f{0}\")", i - 1),
+        };
+        let def = PropertyDef {
+            id: format!("f{i}"),
+            name: format!("f{i}"),
+            kind: PropertyKind::Formula { expression },
+            options: Vec::new(),
+            position: f64::from(i),
+            description: None,
+        };
+        notes.ws.lock().unwrap().put_property(db, &def).unwrap();
+    }
+    let start = std::time::Instant::now();
+    run(
+        &notes,
+        &a,
+        "add_view",
+        json!({
+            "database": db.to_string(), "name": "Big", "layout": "table",
+            "filter": { "conditions": [{ "property": "f599", "op": "greater", "value": 3 }] },
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+}
+
+#[tokio::test]
+async fn a_canvas_takes_many_shapes_but_not_any_number() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let args = json!({ "title": "Ideas", "kind": "canvas" });
+    let canvas = id_in(&run(&notes, &a, "create_page", args).await.unwrap()).to_string();
+    let shapes = |n: usize| json!({ "canvas": canvas, "shapes": vec![json!({}); n] });
+    notes
+        .refuses(&a, "add_canvas_shapes", shapes(30_000), "at most 5000")
+        .await;
+    for _ in 0..2 {
+        run(&notes, &a, "add_canvas_shapes", shapes(1000))
+            .await
+            .unwrap();
+    }
+    let page = canvas.parse::<PageId>().unwrap();
+    let mut placed = notes.pages.lock().unwrap()[&page].shapes().unwrap();
+    assert_eq!(placed.len(), 2000);
+    assert!(placed.iter().all(|s| s.z.len() < 10));
+    // Each above the one before it.
+    placed.sort_by(|x, y| x.z.cmp(&y.z));
+    assert!(placed.windows(2).all(|p| p[0].z < p[1].z));
+}

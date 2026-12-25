@@ -58,6 +58,7 @@ pub(crate) struct CreateDatabase {
     pub(crate) template: Option<String>,
     /// Its properties (columns), after the title: each a name and a type, with what the type
     /// needs, as add_property takes them.
+    #[serde(default, deserialize_with = "crate::tools::few_if_any::<_, _, 500>")]
     pub(crate) properties: Option<Vec<crate::schema::PropertySpec>>,
     /// The page to put it under; leave it out for the top level.
     pub(crate) parent: Option<String>,
@@ -518,7 +519,9 @@ impl<N: Notes> Tools<'_, N> {
             tasks_template(&mut ws, id, &schema)?;
         }
         if let Some(props) = &a.properties {
-            crate::schema::add_properties(&mut ws, id, props)?;
+            crate::schema::add_properties(&mut ws, id, props, &|ws, db, touches| {
+                self.may_change_database(ws, db, touches)
+            })?;
         }
         let mut change = Change {
             created: vec![(id, page.export_snapshot()?)],

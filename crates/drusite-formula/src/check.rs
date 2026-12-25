@@ -4,6 +4,9 @@
 //! function it doesn't have, the wrong number of arguments, text where a number must go, a
 //! property the database doesn't have.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use specta::Type as SpectaType;
 
@@ -80,6 +83,7 @@ pub fn check(expr: &Expr, env: &dyn TypeEnv) -> Result<Type, Error> {
     Checker {
         env,
         vars: Vec::new(),
+        props: RefCell::default(),
     }
     .ty(expr)
 }
@@ -87,6 +91,8 @@ pub fn check(expr: &Expr, env: &dyn TypeEnv) -> Result<Type, Error> {
 struct Checker<'a> {
     env: &'a dyn TypeEnv,
     vars: Vec<(String, Type)>,
+    /// The properties asked for so far: finding out one's type can mean reading its formula.
+    props: RefCell<HashMap<String, Option<Type>>>,
 }
 
 fn refuse<T>(m: impl Into<String>) -> Result<T, Error> {
@@ -349,8 +355,13 @@ impl Checker<'_> {
                         want("prop", pt, &Type::Page)?;
                         Type::Any
                     }
-                    None => match self.env.prop(p) {
-                        Some(ty) => ty,
+                    None => match self
+                        .props
+                        .borrow_mut()
+                        .entry(p.clone())
+                        .or_insert_with(|| self.env.prop(p))
+                    {
+                        Some(ty) => ty.clone(),
                         None => return refuse(format!("there's no property called “{p}”")),
                     },
                 }
