@@ -5,6 +5,8 @@
 //! seal), batch by batch, until the server says it's done. Each person's Ask chats move from the
 //! server into their own sealed document as it starts.
 
+use std::collections::HashSet;
+
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -15,6 +17,10 @@ use super::Supervisor;
 struct Status {
     encryption: String,
     converting: Option<String>,
+    /// This person's chats the server still keeps, in an encrypted workspace (older servers leave
+    /// it out).
+    #[serde(default)]
+    chats_left: i64,
 }
 
 #[derive(Deserialize)]
@@ -88,6 +94,10 @@ impl Supervisor {
                     let encrypted = status.encryption == "encrypted";
                     self.with_core(|c| c.conversion_finished(encrypted))?;
                 }
+                // This device was away while it was encrypted, or a chat couldn't be moved then.
+                if status.encryption == "encrypted" && status.chats_left > 0 {
+                    self.move_chats().await;
+                }
                 return Ok(0);
             }
         }
@@ -122,7 +132,21 @@ impl Supervisor {
                 .find(|m| m.role == crate::api::AskRole::User)
                 .map_or_else(|| c.title.clone(), |m| m.text.clone());
             let kept = self.with_core(|core| {
-                core.local_chat_add(&c.id, &question, &c.messages)?;
+                // Some of it may be here already: moved before, but not taken off the server.
+                let here: HashSet<String> = core
+                    .local_conversation(&c.id)
+                    .map(|l| l.messages.into_iter().map(|m| m.id).collect())
+                    .unwrap_or_default();
+                let missing: Vec<_> = c
+                    .messages
+                    .iter()
+                    .filter(|m| !here.contains(&m.id))
+                    .cloned()
+                    .collect();
+                if !here.is_empty() && missing.is_empty() {
+                    return Ok(());
+                }
+                core.local_chat_add(&c.id, &question, &missing)?;
                 core.local_chat_rename(&c.id, &c.title)
             });
             if kept.is_ok() {

@@ -972,3 +972,65 @@ async fn a_page_made_private_while_away_leaves_nothing() {
 async fn a_page_made_private_while_away_leaves_nothing_in_a_workspace_that_isnt_open() {
     made_private_while_away(true).await;
 }
+
+/// Chats the server kept from before a workspace was encrypted move into this person's own sealed
+/// document whenever a device of theirs next looks, even if it was away all the while it was
+/// encrypted, or some of a chat came over before.
+#[tokio::test(flavor = "multi_thread")]
+async fn chats_left_on_the_server_still_move_after_a_workspace_is_encrypted() {
+    use drusite_server::ask::conversations::{NewMessage, add_message, create};
+    let f = Front::new().await;
+    let Some(s) = f.fresh(&[]).await else {
+        return;
+    };
+    let mac = Device::new();
+    mac.sign_in(&f.url, ADA, true).await;
+    mac.synced().await;
+    e2ee_setup(&mac).await;
+    let ws = mac.new_workspace("Secrets", true);
+    mac.synced().await;
+    let ada: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(ADA)
+        .fetch_one(s.db.admin.pool())
+        .await
+        .unwrap();
+    let mut tx = s.state.db().as_system().await.unwrap();
+    s.state.keys().create(&mut tx, ws).await.unwrap();
+    let chat = create(&s.state, &mut tx, *ws.as_uuid(), ada, "Jam")
+        .await
+        .unwrap();
+    for (role, text) in [("user", "How much sugar?"), ("assistant", "A kilo.")] {
+        add_message(
+            &s.state,
+            &mut tx,
+            &NewMessage {
+                conversation: chat,
+                ws: *ws.as_uuid(),
+                user: ada,
+                role,
+                text,
+                sources: &[],
+                model: None,
+                model_ref: None,
+                error: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let here = |id: &str| {
+        let mut core = mac.core.lock().unwrap();
+        core.local_conversation(id)
+            .map(|c| c.messages.into_iter().map(|m| m.text).collect::<Vec<_>>())
+            .unwrap_or_default()
+    };
+    let status = mac.api("GET", "ws/encryption", None).await.unwrap();
+    assert_eq!(status["chatsLeft"], 1, "{status}");
+    mac.supervisor.convert().await.unwrap();
+    assert_eq!(here(&chat.to_string()), ["How much sugar?", "A kilo."]);
+    assert_eq!(count(&s, "SELECT count(*) FROM ask_conversations").await, 0);
+    let status = mac.api("GET", "ws/encryption", None).await.unwrap();
+    assert_eq!(status["chatsLeft"], 0, "{status}");
+}

@@ -106,6 +106,9 @@ struct Status {
     without_keys: Vec<Waiting>,
     /// Agents connected through this server's `/mcp` that can reach it (they lose it).
     agents: Vec<Waiting>,
+    /// In an encrypted workspace, the asker's own Ask chats the server still keeps from before:
+    /// their device moves them into their sealed document, whenever it next looks.
+    chats_left: i64,
 }
 
 async fn status(
@@ -140,6 +143,16 @@ async fn status(
            AND (key_version > 0) = $2",
     )
     .bind(ws)
+    .bind(target)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(internal)?;
+    let chats_left: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ask_conversations
+         WHERE workspace_id = $1 AND user_id = $2 AND $3",
+    )
+    .bind(ws)
+    .bind(auth.user.as_uuid())
     .bind(target)
     .fetch_one(&mut *tx)
     .await
@@ -187,6 +200,7 @@ async fn status(
             .into_iter()
             .map(|(user, name)| Waiting { user, name })
             .collect(),
+        chats_left,
     }))
 }
 
@@ -662,7 +676,8 @@ async fn finish(
     }
     if encrypting {
         // Nothing here is readable now: what the server kept to read it goes. Each person's Ask
-        // chats stay until their own device moves them into their sealed document (§6.3).
+        // chats stay until their own device moves them into their sealed document (§6.3), however
+        // long it's away: `status` goes on saying there are some.
         for q in [
             "DELETE FROM search_blocks WHERE workspace_id = $1",
             "DELETE FROM search_embeddings WHERE workspace_id = $1",
