@@ -396,3 +396,164 @@ async fn database_rows_are_found_by_their_values() {
     .await;
     assert_eq!(pages(&found)[0].0, "Repot the fern");
 }
+
+/// Each of a workspace's trees has its own pages indexed: the workspace's own, and each
+/// restricted one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restricted_tree_and_the_workspace_leave_each_others_index() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    drusite_server::search::spawn_indexer(server.state.clone());
+    let alice = account(&server.state, "alice@example.com").await;
+    let mac = Device::new(&server.state, alice).await;
+    let pets = mac.page("Pets", "My dog barked at the mailman");
+    let diary = mac.page("Diary", "Swam in the lake at dawn");
+    mac.connect(&server.url);
+    let admin = server.db.admin.pool().clone();
+    let indexed = async |page: PageId| {
+        sqlx::query_as::<_, (i64, i64, Option<String>)>(
+            "SELECT count(*) FILTER (WHERE block_id = '00000000-0000-0000-0000-000000000000'),
+                    count(*) FILTER (WHERE block_id <> '00000000-0000-0000-0000-000000000000'),
+                    max(encode(content_hash, 'hex')) FILTER (WHERE block_id = '00000000-0000-0000-0000-000000000000')
+             FROM search_blocks WHERE page_id = $1",
+        )
+        .bind(page.as_uuid())
+        .fetch_one(&admin)
+        .await
+        .unwrap()
+    };
+    let settled = async |what: &str| {
+        for _ in 0..150 {
+            let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM search_queue")
+                .fetch_one(&admin)
+                .await
+                .unwrap();
+            let (p, d) = (indexed(pets).await, indexed(diary).await);
+            if waiting == 0 && p.0 == 1 && p.1 > 0 && d.0 == 1 && d.1 > 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        panic!(
+            "{what}: {:?} {:?}",
+            indexed(pets).await,
+            indexed(diary).await
+        );
+    };
+    settled("both pages").await;
+
+    let ws = mac.core.lock().unwrap().workspace_id();
+    let url = server
+        .url
+        .join(&format!("api/v1/workspaces/{ws}/pages/{diary}/move"))
+        .unwrap();
+    let proof =
+        drusite_core::auth::proof(&mac.key, "POST", &url, Some(&mac.access), now()).unwrap();
+    let moved = reqwest::Client::new()
+        .post(url)
+        .header("authorization", format!("DPoP {}", mac.access))
+        .header("dpop", proof)
+        .json(&serde_json::json!({ "to": "private" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(moved.status(), 200);
+    // Whichever of the two documents is indexed last.
+    let reindex = async |doc: uuid::Uuid| {
+        sqlx::query(
+            "INSERT INTO search_queue (doc_id, workspace_id, queued_at)
+             VALUES ($1, $2, now() - interval '1 minute')
+             ON CONFLICT (doc_id) DO UPDATE SET queued_at = excluded.queued_at",
+        )
+        .bind(doc)
+        .bind(ws.as_uuid())
+        .execute(&admin)
+        .await
+        .unwrap();
+    };
+    let tree: uuid::Uuid = sqlx::query_scalar("SELECT tree_id FROM documents WHERE id = $1")
+        .bind(diary.as_uuid())
+        .fetch_one(&admin)
+        .await
+        .unwrap();
+    settled("after the move").await;
+    for doc in [tree, *ws.as_uuid(), tree] {
+        reindex(doc).await;
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        settled("indexed again").await;
+    }
+
+    // The workspace's tree still names a page that's in a restricted one: its title there isn't
+    // what the page is found by.
+    let before = indexed(pets).await;
+    sqlx::query("UPDATE documents SET tree_id = $2 WHERE id = $1")
+        .bind(pets.as_uuid())
+        .bind(tree)
+        .execute(&admin)
+        .await
+        .unwrap();
+    mac.handle(Command::RenamePage {
+        page: pets,
+        title: "Something else".into(),
+    });
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(indexed(pets).await, before);
+}
+
+/// Vectors that come back after their document was encrypted aren't kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn late_vectors_of_an_encrypted_document_are_dropped() {
+    let pool: Arc<std::sync::OnceLock<sqlx::PgPool>> = Arc::default();
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let embeddings = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = {
+        let (pool, asked) = (Arc::clone(&pool), Arc::clone(&asked));
+        Router::new().route(
+            "/v1/embeddings",
+            post(move |Json(body): Json<serde_json::Value>| async move {
+                // While the provider works, the workspace's documents are sealed.
+                sqlx::query("UPDATE documents SET encrypted = true")
+                    .execute(pool.get().unwrap())
+                    .await
+                    .unwrap();
+                asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let n = body["input"].as_array().unwrap().len();
+                let data: Vec<_> = (0..n)
+                    .map(|i| serde_json::json!({"index": i, "embedding": [1.0, 0.5]}))
+                    .collect();
+                Json(serde_json::json!({ "data": data }))
+            }),
+        )
+    };
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let Some(server) = common::serve(&[
+        ("DRUSITE__AUTH__PASSWORD__ENABLED", "true"),
+        ("DRUSITE__SEARCH__EMBEDDINGS__BASE_URL", embeddings.as_str()),
+        ("DRUSITE__SEARCH__EMBEDDINGS__MODEL", "fake-ideas"),
+    ])
+    .await
+    else {
+        return;
+    };
+    pool.set(server.db.admin.pool().clone()).unwrap();
+    drusite_server::search::spawn_indexer(server.state.clone());
+    let alice = account(&server.state, "alice@example.com").await;
+    let mac = Device::new(&server.state, alice).await;
+    mac.page("Pets", "My dog barked at the mailman");
+    mac.connect(&server.url);
+    for _ in 0..300 {
+        if asked.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(asked.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM search_embeddings")
+        .fetch_one(server.db.admin.pool())
+        .await
+        .unwrap();
+    assert_eq!(kept, 0);
+}

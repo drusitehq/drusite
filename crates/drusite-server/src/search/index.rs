@@ -233,6 +233,17 @@ pub fn row_values(ws: &Workspace) -> anyhow::Result<HashMap<drusite_model::PageI
 
 type Key = (Uuid, Uuid);
 
+/// Whether `doc` is still here and not end-to-end encrypted, held so until the transaction ends:
+/// encrypting a document waits for it, and then deletes what was indexed.
+async fn still_readable(conn: &mut sqlx::PgConnection, doc: Uuid) -> Result<bool, sqlx::Error> {
+    let found: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM documents WHERE id = $1 AND NOT encrypted FOR SHARE")
+            .bind(doc)
+            .fetch_optional(&mut *conn)
+            .await?;
+    Ok(found.is_some())
+}
+
 async fn index_doc(state: &AppState, doc: Uuid) -> anyhow::Result<()> {
     let config = &state.config().search;
     let mut tx = state.db().as_system().await?;
@@ -240,8 +251,26 @@ async fn index_doc(state: &AppState, doc: Uuid) -> anyhow::Result<()> {
         return Ok(()); // deleted
     };
     let ws = opened.workspace;
-    let titles = opened.kind == "workspace" || opened.kind == "tree";
-    let rows = rows_of(&opened, doc)?;
+    let tree = (opened.kind == "tree").then_some(doc);
+    let titles = opened.kind == "workspace" || tree.is_some();
+    let mut rows = rows_of(&opened, doc)?;
+    if titles {
+        // Only the pages that are listed here: which page a place in the tree names is up to
+        // whoever edits it, and one of another tree's isn't this document's to index.
+        let named: Vec<Uuid> = rows.iter().map(|(p, _, _)| *p).collect();
+        let here: HashSet<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM documents WHERE id = ANY($1) AND workspace_id = $2
+               AND kind = 'page' AND tree_id IS NOT DISTINCT FROM $3",
+        )
+        .bind(&named)
+        .bind(ws)
+        .bind(tree)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .collect();
+        rows.retain(|(p, _, _)| here.contains(p));
+    }
     let key = state
         .keys()
         .current(&mut tx, WorkspaceId::from_uuid(ws))
@@ -279,6 +308,49 @@ async fn index_doc(state: &AppState, doc: Uuid) -> anyhow::Result<()> {
         wanted.insert((page, block), (text, h));
     }
 
+    if titles {
+        // Pages back in the tree (restored from the trash) need their blocks indexed again.
+        let back: Vec<Uuid> = wanted
+            .keys()
+            .filter(|k| !existing.contains_key(k))
+            .map(|(p, _)| *p)
+            .collect();
+        sqlx::query(
+            "INSERT INTO search_queue (doc_id, workspace_id)
+             SELECT id, workspace_id FROM documents
+             WHERE id = ANY($1) AND workspace_id = $2 AND NOT encrypted
+             ON CONFLICT (doc_id) DO UPDATE SET queued_at = now(), attempts = 0",
+        )
+        .bind(&back)
+        .bind(ws)
+        .execute(&mut *tx)
+        .await?;
+    } else {
+        // A new page can be indexed after the document that lists it was, which left it out then:
+        // that one again, for its title.
+        sqlx::query(
+            "INSERT INTO search_queue (doc_id, workspace_id)
+             SELECT l.id, l.workspace_id FROM documents d
+             JOIN documents l ON l.id = coalesce(d.tree_id, d.workspace_id) AND NOT l.encrypted
+             WHERE d.id = $1 AND NOT EXISTS (
+                 SELECT 1 FROM search_blocks b
+                 WHERE b.workspace_id = $2 AND b.page_id = $1 AND b.block_id = $3)
+             ON CONFLICT (doc_id) DO NOTHING",
+        )
+        .bind(doc)
+        .bind(ws)
+        .bind(TITLE_BLOCK)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+
+    // What's queued above is committed first: nothing else is waited for while the document is
+    // held.
+    let mut tx = state.db().as_system().await?;
+    if !still_readable(&mut tx, doc).await? {
+        return Ok(());
+    }
     for ((page, block), (text, h)) in &wanted {
         if existing.get(&(*page, *block)) == Some(h) {
             continue;
@@ -319,31 +391,20 @@ async fn index_doc(state: &AppState, doc: Uuid) -> anyhow::Result<()> {
         }
     }
     if titles {
-        // Pages back in the tree (restored from the trash) need their blocks indexed again.
-        let back: Vec<Uuid> = wanted
-            .keys()
-            .filter(|k| !existing.contains_key(k))
-            .map(|(p, _)| *p)
-            .collect();
-        sqlx::query(
-            "INSERT INTO search_queue (doc_id, workspace_id)
-             SELECT id, workspace_id FROM documents
-             WHERE id = ANY($1) AND workspace_id = $2 AND NOT encrypted
-             ON CONFLICT (doc_id) DO UPDATE SET queued_at = now(), attempts = 0",
-        )
-        .bind(&back)
-        .bind(ws)
-        .execute(&mut *tx)
-        .await?;
         // Pages no longer in the tree (deleted, or in the trash): everything indexed for them
-        // goes.
+        // goes. Pages of the workspace's other trees are those trees' to index.
         let live: Vec<Uuid> = wanted.keys().map(|(p, _)| *p).collect();
         for table in ["search_blocks", "search_embeddings"] {
             sqlx::query(sqlx::AssertSqlSafe(format!(
-                "DELETE FROM {table} WHERE workspace_id = $1 AND NOT (page_id = ANY($2))"
+                "DELETE FROM {table} WHERE workspace_id = $1 AND NOT (page_id = ANY($2))
+                   AND (CASE WHEN $3::uuid IS NULL
+                        THEN page_id NOT IN (SELECT id FROM documents WHERE tree_id IS NOT NULL
+                                               AND workspace_id = $1)
+                        ELSE page_id IN (SELECT id FROM documents WHERE tree_id = $3) END)"
             )))
             .bind(ws)
             .bind(&live)
+            .bind(tree)
             .execute(&mut *tx)
             .await?;
         }
@@ -432,6 +493,10 @@ async fn embed(
             ensure_ann_index(state, embedder, &model, first.len()).await;
         }
         let mut tx = state.db().as_system().await?;
+        // The provider took its time: the document may have been encrypted, or deleted, since.
+        if !still_readable(&mut tx, doc).await? {
+            return Ok(());
+        }
         for (((page, block), (_, h)), v) in chunk.iter().zip(vectors) {
             let Some(literal) = vector_literal(&v) else {
                 tracing::warn!(%page, %block, "the embedding model returned a vector that isn't finite");
