@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use drusite_crdt::{Page, Pair, Question};
-use drusite_model::{Block, BlockKind, HeadingLevel};
+use drusite_model::{Block, BlockId, BlockKind, HeadingLevel};
 
 const P: BlockKind = BlockKind::Paragraph;
 const TODO: BlockKind = BlockKind::Todo { checked: false };
@@ -753,4 +753,37 @@ fn a_line_only_one_has_stays_in_its_section() {
             ]
         );
     }
+}
+
+/// A page can hold any number of records, written by something other than the app. Reading them
+/// must not hold up whoever opens the page.
+#[test]
+fn thousands_of_records_are_read_at_once() {
+    let page = page(&[(P, "Energy: high"), (P, "Energy: low")]);
+    let [a, b] = page.order()[..] else { panic!() };
+    let doc = loro::LoroDoc::new();
+    doc.import(&page.export_snapshot().unwrap()).unwrap();
+    let before = doc.oplog_vv();
+    let map = doc.get_map("clashes");
+    let blocks = |a: BlockId, b: BlockId| {
+        format!(r#"{{"in":"blocks","a":"{a}","b":"{b}","by":[null,null]}}"#)
+    };
+    for i in 0..30_000 {
+        let key = BlockId::new();
+        map.insert(&format!("{key}"), blocks(BlockId::new(), key))
+            .unwrap();
+        let choice = format!(r#"{{"records":["{key}"],"answer":"x","peer":{i},"n":1,"turn":1}}"#);
+        map.insert(&format!("choice:{i}:{key}"), choice).unwrap();
+    }
+    doc.commit();
+    let mut page = page;
+    page.import(&doc.export(loro::ExportMode::updates(&before)).unwrap())
+        .unwrap();
+    // The page's own question among them (block IDs are in the order they were made).
+    let start = std::time::Instant::now();
+    assert!(page.questions().unwrap().is_empty());
+    assert!(!page.chosen().is_empty());
+    page.remember_blocks_clash(a, b, [None, None]).unwrap();
+    assert_eq!(page.questions().unwrap().len(), 1);
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }

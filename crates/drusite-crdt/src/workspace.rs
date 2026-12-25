@@ -1390,21 +1390,36 @@ impl Workspace {
 
     /// Attaches a restricted tree from its saved parts (a snapshot and updates). Attaching one
     /// already here imports the parts into it.
-    pub fn attach_tree(&mut self, parts: &[&[u8]]) -> Result<WorkspaceId> {
-        let loaded = Self::load_all(parts)?;
-        if let Some(t) = self.trees.iter().find(|t| t.id == loaded.id) {
-            for part in parts {
-                crate::guard::import_checked(&t.doc, part)?;
-            }
-        } else {
-            self.trees.push(Tree {
-                id: loaded.id,
-                doc: loaded.doc,
-            });
+    ///
+    /// `id` is the tree they were sent or stored as. The ID they hold themselves is only what
+    /// someone who can edit the tree wrote: parts of another tree are refused rather than merged
+    /// into that one, and an update that would make this tree out to be another is left out.
+    pub fn attach_tree(&mut self, id: WorkspaceId, parts: &[&[u8]]) -> Result<()> {
+        if self.trees.iter().any(|t| t.id == id) {
+            return parts.iter().try_for_each(|p| self.tree_import(id, p));
         }
-        let id = loaded.id;
+        // The first part is the whole tree as it once was, and the others are what changed since.
+        let whole = parts.first().and_then(|first| Self::load(first).ok());
+        let mut loaded = match whole {
+            Some(whole) => whole,
+            None => Self::load_all(parts)?,
+        };
+        if loaded.id != id {
+            return Err(Error::WrongDocument);
+        }
+        for part in parts {
+            let doc = &mut loaded.doc;
+            let imported = loaded.guard.run(|| crate::guard::import_or_undo(doc, part));
+            if !matches!(imported, Err(Error::WrongDocument)) {
+                imported?;
+            }
+        }
+        self.trees.push(Tree {
+            id,
+            doc: loaded.doc,
+        });
         self.reindex();
-        Ok(id)
+        Ok(())
     }
 
     /// Detaches a restricted tree (this person can't reach it any more). Returns the pages it
@@ -1424,12 +1439,16 @@ impl Workspace {
         gone
     }
 
+    /// Imports changes into a restricted tree here. Changes that belong to another document, or
+    /// that make this one out to be another, are refused and leave nothing behind: kept, they
+    /// would be taken for known the next time they came, and saved.
     pub fn tree_import(&mut self, tree: WorkspaceId, bytes: &[u8]) -> Result<()> {
         let slot = self.tree_slot(tree)?;
         let before = self.doc_at(slot).oplog_vv();
-        self.guard
-            .run(|| crate::guard::import_checked(self.doc_at(slot), bytes))?;
+        let doc = &mut self.trees[slot - 1].doc;
+        let imported = self.guard.run(|| crate::guard::import_or_undo(doc, bytes));
         self.reindex();
+        imported?;
         self.note_renames(slot, &before)
     }
 

@@ -979,7 +979,8 @@ pub(crate) async fn move_to(
             .await
             .map_err(internal)?
             .ok_or(AuthError::NotFound)?;
-        doc.attach_tree(&opened.parts()).map_err(internal)?;
+        doc.attach_tree(WorkspaceId::from_uuid(t), &opened.parts())
+            .map_err(internal)?;
         from_before = Some(
             doc.tree_version(WorkspaceId::from_uuid(t))
                 .map_err(internal)?,

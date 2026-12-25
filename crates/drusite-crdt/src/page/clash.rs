@@ -17,7 +17,8 @@
 //! hears of the other first puts that answer back, so it waits for nobody
 //! ([`Page::keep_chosen`]). When both do, the one's copy goes again.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::Hash;
 
 use drusite_model::{Block, BlockId, BlockKind, Span};
 use loro::{ID, LoroMap, LoroValue, VersionVector};
@@ -165,6 +166,41 @@ pub struct Answer {
     pub by: Option<Written>,
 }
 
+/// The most records, and the most choices, read of one page. Finding clashes stops at far fewer;
+/// more than this were written by something else, and reading them must not hold up the app. The
+/// first by their keys count, the same on every device.
+const MOST_ENTRIES: usize = 5000;
+/// The most text looked through for answers that share a block, in bytes.
+const MOST_TEXT: usize = 64 << 20;
+/// The most other lines of a question looked at for an answer.
+const MOST_LINES: usize = 100;
+
+/// `items` in groups: those with a key in common, also by way of others, together. The groups are
+/// in the order of their first items, and so are the items in each.
+fn together<T, K: Hash + Eq>(items: Vec<T>, keys: impl Fn(&T) -> Vec<K>) -> Vec<Vec<T>> {
+    fn root(parents: &mut [usize], mut at: usize) -> usize {
+        while parents[at] != at {
+            parents[at] = parents[parents[at]];
+            at = parents[at];
+        }
+        at
+    }
+    let mut parents: Vec<usize> = (0..items.len()).collect();
+    let mut first: HashMap<K, usize> = HashMap::new();
+    for (i, item) in items.iter().enumerate() {
+        for key in keys(item) {
+            let with = *first.entry(key).or_insert(i);
+            let (a, b) = (root(&mut parents, i), root(&mut parents, with));
+            parents[a.max(b)] = a.min(b);
+        }
+    }
+    let mut groups: BTreeMap<usize, Vec<T>> = BTreeMap::new();
+    for (i, item) in items.into_iter().enumerate() {
+        groups.entry(root(&mut parents, i)).or_default().push(item);
+    }
+    groups.into_values().collect()
+}
+
 /// The two in one block, or at a long line's end.
 const FIRST: &str = "a";
 const SECOND: &str = "b";
@@ -175,17 +211,20 @@ impl Page {
     }
 
     fn entries<T: DeserializeOwned>(&self, choices: bool) -> BTreeMap<String, T> {
-        let mut out = BTreeMap::new();
+        let mut texts = BTreeMap::new();
         self.clash_map().for_each(|key, value| {
-            // What a later version wrote in another way isn't shown.
             if key.starts_with(CHOICE) == choices
                 && let Some(LoroValue::String(s)) = value.into_value().ok()
-                && let Ok(r) = serde_json::from_str(&s)
             {
-                out.insert(key.to_owned(), r);
+                texts.insert(key.to_owned(), s);
             }
         });
-        out
+        texts
+            .into_iter()
+            .take(MOST_ENTRIES)
+            // What a later version wrote in another way isn't shown.
+            .filter_map(|(key, s)| Some((key, serde_json::from_str(&s).ok()?)))
+            .collect()
     }
 
     fn records(&self) -> BTreeMap<String, Record> {
@@ -195,22 +234,10 @@ impl Page {
     /// The choices that were made, those for the same question together, and the one that counts
     /// first.
     fn choices(&self) -> Vec<Vec<Choice>> {
-        let mut left: Vec<Choice> = self.entries(true).into_values().collect();
-        left.sort_by_key(|c| std::cmp::Reverse((c.turn, c.peer)));
-        let mut out = Vec::new();
-        while !left.is_empty() {
-            let mut group = vec![left.remove(0)];
-            // One device may have known of an answer more than the other.
-            while let Some(i) = left.iter().position(|c| {
-                let known = |k| group.iter().any(|g| g.records.contains(k));
-                c.records.iter().any(known)
-            }) {
-                group.push(left.remove(i));
-            }
-            group.sort_by_key(|c| std::cmp::Reverse((c.turn, c.peer)));
-            out.push(group);
-        }
-        out
+        let mut all: Vec<Choice> = self.entries(true).into_values().collect();
+        all.sort_by_key(|c| std::cmp::Reverse((c.turn, c.peer)));
+        // One device may have known of an answer more than the other.
+        together(all, |c| c.records.clone())
     }
 
     fn write_choice(&mut self, choice: &Choice) -> Result<()> {
@@ -346,35 +373,31 @@ impl Page {
             Place::Blocks { a, b } | Place::End { block: a, b, .. } => Some([*a, *b]),
             Place::Within { .. } => None,
         };
-        let records = self.records();
+        let pairs: Vec<([BlockId; 2], Record)> = self
+            .records()
+            .into_values()
+            .filter_map(|r| Some((two(&r)?, r)))
+            .collect();
         let mut out = Vec::new();
-        for (key, r) in &records {
-            let (Some([a, b]), Some((bare, by))) = (two(r), &r.bare) else {
-                continue;
-            };
-            if self.position(b).is_none() || self.block(b)?.text() != *bare {
-                continue;
-            }
-            // The lines of the same question, also by way of a third.
-            let mut lines = BTreeSet::from([a, b]);
-            let mut left: Vec<[BlockId; 2]> = records
+        // The lines of the same question, also by way of a third.
+        for question in together(pairs, |(lines, _)| lines.to_vec()) {
+            let lines: BTreeSet<BlockId> = question
                 .iter()
-                .filter(|(k, _)| *k != key)
-                .filter_map(|(_, o)| two(o))
+                .flat_map(|(lines, _)| *lines)
+                .filter(|l| self.position(*l).is_some())
                 .collect();
-            while let Some(i) = left
-                .iter()
-                .position(|o| o.iter().any(|o| lines.contains(o)))
-            {
-                lines.extend(left.swap_remove(i));
-            }
-            lines.remove(&b);
-            let others: Vec<BlockId> = lines
-                .into_iter()
-                .filter(|o| self.position(*o).is_some())
-                .collect();
-            if !others.is_empty() {
-                out.push((b, others, *by));
+            for ([_, b], r) in &question {
+                let Some((bare, by)) = &r.bare else {
+                    continue;
+                };
+                if !lines.contains(b) || self.block(*b)?.text() != *bare {
+                    continue;
+                }
+                let others = lines.iter().copied().filter(|l| l != b);
+                let others: Vec<BlockId> = others.take(MOST_LINES).collect();
+                if !others.is_empty() {
+                    out.push((*b, others, *by));
+                }
             }
         }
         Ok(out)
@@ -396,6 +419,15 @@ impl Page {
     /// Who wrote the last letter of a block, and when: whoever typed it, wherever it was moved or
     /// copied to since.
     pub fn last_writer(&self, block: BlockId) -> Option<Written> {
+        self.last_writer_or(block, || self.wrote_before(block))
+    }
+
+    /// The same, with `before` for a line that was written again by taking back a choice.
+    fn last_writer_or(
+        &self,
+        block: BlockId,
+        before: impl Fn() -> Option<Written>,
+    ) -> Option<Written> {
         let letters = self.letters(block)?;
         letters
             .iter()
@@ -405,7 +437,7 @@ impl Page {
                 let change = self.inner.doc.get_change(l.id)?;
                 match change.message.as_deref() {
                     Some(COPY) => None,
-                    Some(BACK) => Some(self.wrote_before(block).unwrap_or(self.written(l.id))),
+                    Some(BACK) => Some(before().unwrap_or(self.written(l.id))),
                     _ => Some(self.written(l.id)),
                 }
             })
@@ -460,13 +492,26 @@ impl Page {
         let mut out = Vec::new();
         let mut pairs: Vec<(String, [BlockId; 2], [Option<Written>; 2])> = Vec::new();
         let chosen = self.chosen();
+        let mut looked_through = 0;
+        let mut wrote_before: HashMap<BlockId, Written> = HashMap::new();
         for (key, r) in self.records() {
+            for (b, w) in &r.wrote {
+                wrote_before.entry(*b).or_insert(*w);
+            }
             if r.quiet || chosen.contains_key(&key) {
                 continue;
             }
             match &r.place {
                 Place::Blocks { a, b } => pairs.push((key, [*a, *b], r.by)),
                 place => {
+                    let (Place::Within { block, .. }
+                    | Place::End { block, .. }
+                    | Place::Blocks { a: block, .. }) = place;
+                    let text = self.inner.layout.text_range(*block);
+                    looked_through += text.map_or(0, |(start, end)| end - start);
+                    if looked_through > MOST_TEXT {
+                        continue;
+                    }
                     let Some((block, texts)) = self.both_ways(place)? else {
                         continue;
                     };
@@ -494,14 +539,10 @@ impl Page {
             }
         }
         // Three devices' answers are pairs with a block in common: one question.
-        while let Some((key, blocks, by)) = pairs.pop() {
-            let mut keys = vec![key];
-            let mut who: BTreeMap<BlockId, Option<Written>> = blocks.into_iter().zip(by).collect();
-            while let Some(i) = pairs
-                .iter()
-                .position(|(_, b, _)| b.iter().any(|b| who.contains_key(b)))
-            {
-                let (key, blocks, by) = pairs.swap_remove(i);
+        for question in together(pairs, |(_, blocks, _)| blocks.to_vec()) {
+            let mut keys = Vec::new();
+            let mut who: BTreeMap<BlockId, Option<Written>> = BTreeMap::new();
+            for (key, blocks, by) in question {
                 keys.push(key);
                 for (b, w) in blocks.into_iter().zip(by) {
                     let known = who.entry(b).or_insert(w);
@@ -523,7 +564,9 @@ impl Page {
                 .map(|(_, b, by)| Answer {
                     id: b.id.to_string(),
                     text: b.text(),
-                    by: self.last_writer(b.id).or(by),
+                    by: self
+                        .last_writer_or(b.id, || wrote_before.get(&b.id).copied())
+                        .or(by),
                     kind: b.kind,
                 })
                 .collect();

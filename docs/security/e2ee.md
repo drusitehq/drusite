@@ -37,7 +37,9 @@ Each workspace is one or the other, and its owners can convert it either way.
   removal, even with a copy of the database.
 - **A member forging edits.** Every entry is signed by the device that wrote it, and each device
   is certified by its person's account key, so history's "who changed this" holds even against
-  a member who has the workspace's key.
+  a member who has the workspace's key. (Where a page shows two people's answers to choose from,
+  the names beside them come from the page itself, so that an answer moved to a line of its own
+  keeps its writer. Someone who can edit the page could misstate those; history can't be.)
 - **The network**: TLS, and DPoP-bound tokens.
 
 **Not defended against:**

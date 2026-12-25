@@ -185,7 +185,7 @@ fn a_private_pages_tags_stay_in_its_own_tree() {
     // The guest sees the colours chosen, that of the tag chosen before it was on this page too.
     let mut guest = Workspace::guest(ws.id()).unwrap();
     guest
-        .attach_tree(&[&ws.tree_export_snapshot(tree).unwrap()])
+        .attach_tree(tree, &[&ws.tree_export_snapshot(tree).unwrap()])
         .unwrap();
     assert_eq!(
         shown(&guest, private),
@@ -209,7 +209,7 @@ fn a_moved_page_takes_its_tags_and_their_colours() {
     ws.move_to_tree(p, Some(tree)).unwrap();
     let mut guest = Workspace::guest(ws.id()).unwrap();
     guest
-        .attach_tree(&[&ws.tree_export_snapshot(tree).unwrap()])
+        .attach_tree(tree, &[&ws.tree_export_snapshot(tree).unwrap()])
         .unwrap();
     assert_eq!(shown(&guest, p), [("Recipes".to_owned(), Color::Gray)]);
 }

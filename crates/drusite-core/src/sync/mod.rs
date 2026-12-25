@@ -1894,7 +1894,7 @@ impl Core {
                     self.store.save_tree(&self.workspace, tree, at)?;
                 }
             } else {
-                self.adopt_tree(&parts)?;
+                self.adopt_tree(tree, &parts)?;
                 state.on_server = true;
             }
             local = self.workspace.tree_version(tree)?;

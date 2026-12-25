@@ -2060,7 +2060,10 @@ impl Store {
         };
         let mut parts: Vec<&[u8]> = vec![stored.snapshot.as_slice()];
         parts.extend(stored.updates.iter().map(Vec::as_slice));
-        let id = ws.attach_tree(&parts)?;
+        let id = tree
+            .parse()
+            .map_err(|_| Error::Corrupt(format!("a tree stored as {tree:?}")))?;
+        ws.attach_tree(id, &parts)?;
         Ok(Some(SavePoint::loaded(ws.tree_version(id)?, &stored)))
     }
 

@@ -181,13 +181,13 @@ impl Core {
         Ok(())
     }
 
-    /// A tree the server sent that this device didn't have: attached, and stored.
-    pub(crate) fn adopt_tree(&mut self, parts: &[&[u8]]) -> crate::Result<WorkspaceId> {
-        let id = self.workspace.attach_tree(parts)?;
+    /// Tree `id`, which the server sent and this device didn't have: attached, and stored.
+    pub(crate) fn adopt_tree(&mut self, id: WorkspaceId, parts: &[&[u8]]) -> crate::Result<()> {
+        self.workspace.attach_tree(id, parts)?;
         let at = self.store.create_tree(&self.workspace, id)?;
         self.tree_at.insert(id, at);
         self.wanted_trees.remove(&id);
-        Ok(id)
+        Ok(())
     }
 
     /// Where a page shows in the sidebar.
@@ -261,7 +261,7 @@ impl Core {
         let snapshot = self.workspace.export_snapshot()?;
         let mut copy = drusite_crdt::Workspace::load_all(&[&snapshot])?;
         for t in self.workspace.tree_ids() {
-            copy.attach_tree(&[&self.workspace.tree_export_snapshot(t)?])?;
+            copy.attach_tree(t, &[&self.workspace.tree_export_snapshot(t)?])?;
         }
         let main_before = copy.version();
         let from_before = match from {
