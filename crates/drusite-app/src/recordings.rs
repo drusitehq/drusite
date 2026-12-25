@@ -91,10 +91,44 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// The recordings folder, only this account's: a recording is plain audio until it's kept with
+/// its page. One made by an earlier version is closed to others too.
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    match builder.create(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && dir.is_dir() => {
+            #[cfg(unix)]
+            std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+            Ok(())
+        }
+        made => made,
+    }
+}
+
+/// Writes a file only this account can read, from the moment it exists.
+fn private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    std::io::Write::write_all(&mut options.open(path)?, bytes)
+}
+
 impl Recordings {
     pub(crate) fn new(data_dir: &Path) -> Self {
+        let dir = data_dir.join("recordings");
+        // One an earlier version left open to others, with a recording still in it perhaps.
+        if dir.is_dir() {
+            let _ = private_dir(&dir);
+        }
         Self {
-            dir: data_dir.join("recordings"),
+            dir,
             current: Mutex::new(None),
         }
     }
@@ -171,12 +205,15 @@ impl Recordings {
                 computer_sound,
                 meta,
             } => {
-                std::fs::create_dir_all(&self.dir).map_err(storage)?;
+                private_dir(&self.dir).map_err(storage)?;
                 let started_at = now_ms();
                 let id = format!("meeting-{started_at}");
                 let note = Note { started_at, meta };
-                std::fs::write(self.note(&id), serde_json::to_vec(&note).map_err(storage)?)
-                    .map_err(storage)?;
+                private_file(
+                    &self.note(&id),
+                    &serde_json::to_vec(&note).map_err(storage)?,
+                )
+                .map_err(storage)?;
                 match plugin
                     .start_recording(&self.audio(&id), computer_sound)
                     .await
@@ -206,7 +243,7 @@ impl Recordings {
                         meta: String::new(),
                     });
                 note.meta = meta;
-                std::fs::write(&path, serde_json::to_vec(&note).map_err(storage)?)
+                private_file(&path, &serde_json::to_vec(&note).map_err(storage)?)
                     .map_err(storage)?;
                 Value::Null
             }
@@ -306,6 +343,28 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn the_folder_and_notes_are_only_their_owners() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path().join("app/recordings");
+        private_dir(&dir).unwrap();
+        assert_eq!(mode(&dir), 0o700);
+        let note = dir.join("meeting-1.json");
+        private_file(&note, b"a longer note").unwrap();
+        private_file(&note, b"a note").unwrap();
+        assert_eq!(mode(&note), 0o600);
+        assert_eq!(std::fs::read(&note).unwrap(), b"a note");
+        // One an earlier version made.
+        std::fs::set_permissions(&dir, PermissionsExt::from_mode(0o755)).unwrap();
+        let _ = Recordings::new(&data.path().join("app"));
+        assert_eq!(mode(&dir), 0o700);
+        assert!(note.exists());
+    }
 
     #[test]
     fn only_its_own_files_are_attached() {

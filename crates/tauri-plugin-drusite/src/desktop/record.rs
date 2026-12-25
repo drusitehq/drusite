@@ -48,6 +48,8 @@ struct Chunk {
     source: Source,
     rate: u32,
     samples: Vec<f32>,
+    /// Heard while paused: never written, even if the writer only gets to it after resuming.
+    paused: bool,
 }
 
 /// What the capture and writer threads share with the app.
@@ -161,6 +163,7 @@ fn input_stream(
                         source,
                         rate,
                         samples,
+                        paused: shared.paused.load(Ordering::SeqCst),
                     });
                 },
                 on_error,
@@ -229,6 +232,16 @@ fn microphone_error(e: &cpal::Error) -> Error {
     }
 }
 
+/// A new file only this account can read, from the moment it exists: the recording is plain audio
+/// until it's kept with its page.
+fn create_private(path: &Path) -> std::io::Result<File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
+}
+
 /// The streams one recording holds. Dropped on the capture thread.
 struct Streams {
     _microphone: cpal::Stream,
@@ -239,7 +252,7 @@ impl Recorder {
     /// Starts recording the microphone, and the computer's sound if `computer_sound`, into a
     /// new Ogg Opus file at `path`.
     pub(crate) fn start(path: &Path, computer_sound: bool) -> Result<(Self, Started)> {
-        let file = File::create(path)
+        let file = create_private(path)
             .map_err(|e| Error::Platform(format!("can't make the recording's file: {e}")))?;
         let shared = Arc::new(Shared {
             paused: AtomicBool::new(false),
@@ -282,6 +295,7 @@ impl Recorder {
                         source: Source::End,
                         rate: 0,
                         samples: Vec::new(),
+                        paused: false,
                     });
                 })
                 .map_err(|e| Error::Platform(e.to_string()))?
@@ -448,7 +462,7 @@ fn write(file: File, rx: &Receiver<Chunk>, shared: &Shared) -> std::io::Result<(
         if chunk.source == Source::End {
             break;
         }
-        if shared.paused.load(Ordering::Relaxed) {
+        if chunk.paused || shared.paused.load(Ordering::SeqCst) {
             other.clear();
             continue;
         }
@@ -530,7 +544,7 @@ impl ComputerSound {
     fn start(
         _host: &cpal::Host,
         tx: SyncSender<Chunk>,
-        _shared: Arc<Shared>,
+        shared: Arc<Shared>,
     ) -> std::result::Result<Self, String> {
         use screencapturekit::prelude::*;
 
@@ -544,6 +558,7 @@ impl ComputerSound {
 
         struct Audio {
             tx: SyncSender<Chunk>,
+            shared: Arc<Shared>,
         }
         impl SCStreamOutputTrait for Audio {
             fn did_output_sample_buffer(&self, sample: CMSampleBuffer, of: SCStreamOutputType) {
@@ -587,6 +602,7 @@ impl ComputerSound {
                     source: Source::Computer,
                     rate: SAMPLE_RATE,
                     samples,
+                    paused: self.shared.paused.load(Ordering::SeqCst),
                 });
             }
         }
@@ -633,7 +649,7 @@ impl ComputerSound {
         let mut stream = SCStream::new(&filter, &config)
             .map_err(|e| format!("The computer's sound couldn't be recorded: {e}"))?;
         stream
-            .add_output_handler(Audio { tx }, SCStreamOutputType::Audio)
+            .add_output_handler(Audio { tx, shared }, SCStreamOutputType::Audio)
             .map_err(|e| format!("The computer's sound couldn't be recorded: {e}"))?;
         let _ = stream.add_output_handler(Frames, SCStreamOutputType::Screen);
         stream.start_capture().map_err(|_| denied())?;
@@ -731,12 +747,14 @@ mod tests {
                 source: Source::Microphone,
                 rate: 48_000,
                 samples: tone(48_000, 300.0, 480),
+                paused: false,
             })
             .unwrap();
             tx.send(Chunk {
                 source: Source::Computer,
                 rate: 44_100,
                 samples: tone(44_100, 800.0, 441),
+                paused: false,
             })
             .unwrap();
         }
@@ -745,6 +763,7 @@ mod tests {
             source: Source::End,
             rate: 0,
             samples: Vec::new(),
+            paused: false,
         })
         .unwrap();
         write(File::create(&path).unwrap(), &rx, &shared).unwrap();
@@ -777,11 +796,55 @@ mod tests {
             source: Source::Microphone,
             rate: 16_000,
             samples: vec![0.1; 16_000],
+            paused: false,
         })
         .unwrap();
         drop(tx);
         write(File::create(&path).unwrap(), &rx, &shared).unwrap();
         assert_eq!(shared.samples.load(Ordering::Relaxed), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The writer can be behind when the person resumes: what was heard in the pause is still
+    /// left out.
+    #[test]
+    fn what_was_heard_while_paused_is_left_out_after_resuming() {
+        let dir = std::env::temp_dir().join(format!("drusite-resume-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let shared = Shared {
+            paused: AtomicBool::new(false),
+            level: AtomicU32::new(0),
+            samples: AtomicU32::new(0),
+            problem: Mutex::new(None),
+        };
+        let (tx, rx) = sync_channel::<Chunk>(16);
+        for paused in [true, false] {
+            tx.send(Chunk {
+                source: Source::Microphone,
+                rate: 16_000,
+                samples: vec![0.1; 16_000],
+                paused,
+            })
+            .unwrap();
+        }
+        drop(tx);
+        write(File::create(dir.join("r.ogg")).unwrap(), &rx, &shared).unwrap();
+        assert_eq!(shared.samples.load(Ordering::Relaxed), 16_000);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_recordings_file_is_only_its_owners() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("drusite-private-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("meeting-1.ogg");
+        let file = create_private(&path).unwrap();
+        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        // One already there isn't written into.
+        assert!(create_private(&path).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

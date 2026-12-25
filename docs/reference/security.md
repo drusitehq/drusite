@@ -9,6 +9,9 @@ see [SECURITY.md](https://github.com/drusitehq/drusite/blob/main/SECURITY.md).
   operating system: the login Keychain on macOS and iOS, the Credential Manager on Windows, the
   desktop's keyring on Linux, Android's keystore. The web app keeps an encrypted copy in the
   browser's private file system, with its key wrapped by the browser.
+- A **meeting recording** is a plain audio file in the app's data folder while it's made, and until
+  it's kept with its page or deleted. On macOS and Linux only your account on the computer can
+  read it, or the folder it's in.
 - A device signs in with tokens **bound to a key that never leaves it** (DPoP), so a stolen token
   is useless elsewhere. Access tokens last minutes; devices unused for a month are signed out.
 - A sign-in provider's **SCIM tokens** are kept only as hashes, made and revoked by the server's
