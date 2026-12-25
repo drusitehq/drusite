@@ -38,7 +38,7 @@ release whenever the image is pulled. To choose when you upgrade, pin a full ver
 file beside `compose.yaml`:
 
 ```bash
-echo DRUSITE_VERSION=0.12.5 > .env
+echo DRUSITE_VERSION=0.13.0 > .env
 ```
 
 ## 3. Edit `drusite.toml`

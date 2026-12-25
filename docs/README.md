@@ -30,7 +30,7 @@ How these fit together is in [Architecture](reference/architecture.md).
 
 ## Versions
 
-These docs are for **Drusite 0.12**. The server and the apps share one version number. A 0.x app
+These docs are for **Drusite 0.13**. The server and the apps share one version number. A 0.x app
 works with a 0.x server; when the two differ, update the server first
 ([Upgrading](self-hosting/upgrades.md)).
 
