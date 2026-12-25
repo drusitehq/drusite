@@ -77,6 +77,14 @@ fn server_ai_off(ws: &Workspace) -> Option<bool> {
     })
 }
 
+fn turned_off() -> ApiError {
+    ApiError::new(
+        ErrorCode::Invalid,
+        "An owner of this end-to-end encrypted workspace turned off your server's AI for it. Turn \
+         it back on in Settings → AI, or choose a model on this device.",
+    )
+}
+
 /// A workspace's name, or "Personal" for one that was never named (the one every account had
 /// before there could be several).
 pub(crate) fn name_of(ws: &Workspace) -> String {
@@ -582,17 +590,25 @@ impl Core {
             && crate::e2ee::server_ai(&self.store, self.workspace.id().as_uuid()).unwrap_or(false)
     }
 
+    /// Whether encrypted workspace `id`, open or not, lets the server's AI read pages still: for
+    /// text taken from it a while ago (a recording takes time to go up).
+    pub fn server_ai_still_on(&self, id: WorkspaceId) -> Result<(), ApiError> {
+        let on = if id == self.workspace.id() {
+            self.server_ai_here()
+        } else {
+            server_ai_off(&self.store.load_workspace(id)?.0) != Some(true)
+                && crate::e2ee::server_ai(&self.store, id.as_uuid())?
+        };
+        if on { Ok(()) } else { Err(turned_off()) }
+    }
+
     /// Whether text of workspace `id` may go to the server now. Asked under the lock that takes
     /// the text: while a request was out, another workspace may have been opened, or an owner may
     /// have turned the server's AI off.
     pub fn may_send_text(&self, id: WorkspaceId) -> Result<(), ApiError> {
         self.still_open(id)?;
         if self.asks_here() && !self.server_ai_here() {
-            return Err(ApiError::new(
-                ErrorCode::Invalid,
-                "An owner of this end-to-end encrypted workspace turned off your server's AI for \
-                 it. Turn it back on in Settings → AI, or choose a model on this device.",
-            ));
+            return Err(turned_off());
         }
         Ok(())
     }
@@ -844,6 +860,8 @@ mod tests {
         core.choose_server_ai(ws, false).unwrap();
         assert!(core.server_ai_here());
         assert!(core.may_send_text(ws).is_err(), "not the open one");
+        assert!(core.server_ai_still_on(ws).is_err());
+        assert!(core.server_ai_still_on(other).is_ok());
         core.switch_workspace(ws).unwrap();
         core.set_workspace_server_ai(ws, true).unwrap();
         assert!(!core.server_ai_here());

@@ -71,7 +71,7 @@ Each workspace is one or the other, and its owners can convert it either way.
 | When each device pushes to which document, and from which address | Yes | Yes |
 | Loro peer IDs (random 64-bit numbers), and which device each belongs to | Yes | Yes |
 | Page views, if an owner turns Analytics on (off by default when encrypted) | By document ID only | Yes |
-| Published pages | Yes: publishing uploads a readable copy | Yes |
+| Published pages | Yes: publishing uploads a readable copy, never of a private or shared page that only shows under it | Yes |
 | What an agent reads | Only while an agent presents a token a member made for it (§6.9), in that request's memory. | Yes, through `/mcp` |
 
 So an operator learns a workspace's shape: who works with whom, how many pages there are, how big
@@ -345,11 +345,20 @@ In an encrypted workspace, the device finds the blocks for search by meaning and
 AI reads pages when asked, so Ask works as in any workspace: the device sends only what that
 request needs, and the server keeps nothing it read. An owner can turn that off for the workspace
 (Settings → AI); then only a model on the device answers. A server with `[e2ee] server_ai = false`
-never reads any. Meeting notes made that way come back sealed to the person (purpose 5). The
-readable recording, transcript and notes a device sends for them are deleted when the job ends, is
-stopped or is replaced, and a recording no job asks for goes within about an hour. The choice is
-looked at again before anything goes to a provider, and a failed job keeps what kind of failure it
-was, not the provider's words.
+never reads any.
+
+**Whose choice counts**: an owner's choice is kept in the workspace document, sealed like the rest
+of it, so every device goes by it as soon as it syncs, and the server saying otherwise changes
+nothing: it can only restrict further. A choice made in an app from before the workspace kept it is
+taken up by the first updated device of an owner that connects while the server still says it's off.
+Until then, and for a workspace no owner chose for, devices go by what the server says.
+
+**Meeting notes** made that way come back sealed to the person (purpose 5). The seal says who they're
+for, not who made them, so a device writes a result only for a job it asked for itself, into the page
+it asked about, once. The readable recording, transcript and notes a device sends for them
+are deleted when the job ends, is stopped or is replaced, and a recording no job asks for goes within
+about an hour. The owner's choice is looked at again before anything goes to a provider, and a failed
+job keeps what kind of failure it was, not the provider's words.
 
 ### 6.9 Agent tokens that carry their key
 
@@ -402,7 +411,11 @@ dropped with it. If a key doesn't unwrap, the call fails: nothing falls back to 
   makes the key due to rotate, without it.
 - **Visibility**: members see each token that can read their workspace, and whose it is. Every
   change it makes is in What agents changed, with its summary sealed under the workspace's key
-  (`drusite agent activity key v1`); the server can't undo one, so a member's device does.
+  (`drusite agent activity key v1`); the server can't undo one, so a member's device does. The
+  server lists what the call changed, in the clear, and the device doesn't take its word for it: it
+  undoes a call only if its summary was sealed for it, and only changes made within two minutes of
+  the call by a writer other than itself. Someone else's edit made in those same minutes could still
+  be named; an undo is an edit like any other, so history has what it took back.
   The server pages that list and filters it by agent, time and whether a change is undone, all of
   which it holds in the clear anyway. It can't search the sealed summaries: a member's device
   searches the ones it opens.

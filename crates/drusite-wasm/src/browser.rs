@@ -359,10 +359,11 @@ impl WasmCore {
     /// `wanted {model, max}` (texts that need vectors) and `made {model, vectors}`.
     ///
     /// Each names the `workspace` it began in. If another has been opened since, it's refused; and
-    /// so is what reads text to send (`prompt`, `wanted`, `meetingNotes`, `maySend`) once the
-    /// server's AI is off there. `serverAi {enabled}` keeps an owner's choice, `refused` that the
-    /// server said no, and `meetingAsked {job, page, blob?, summary}` and `meetingOver {job}` which
-    /// meetings this browser asked for: those are for `workspace`, open or not.
+    /// so is what reads text to send (`prompt`, `wanted`, `meetingNotes`) once the server's AI is
+    /// off there. For `workspace`, open or not: `serverAi {enabled}` keeps an owner's choice,
+    /// `refused` that the server said no, `stillOn` answers whether it's on still, and
+    /// `meetingAsked {job, page, blob?, summary}` and `meetingOver {job}` keep which meetings this
+    /// browser asked for.
     #[wasm_bindgen(js_name = askHere)]
     pub fn ask_here(&mut self, op: &str, args: &str) -> String {
         let v: serde_json::Value = serde_json::from_str(args).unwrap_or_default();
@@ -380,14 +381,15 @@ impl WasmCore {
         let job = || s("job").parse().map_err(|_| invalid("not a job"));
         let allowed = match op {
             "serverAi" | "refused" | "meetingAsked" | "meetingOver" => Ok(()),
-            "prompt" | "wanted" | "meetingNotes" | "maySend" => self.core.may_send_text(ws),
+            "stillOn" => self.core.server_ai_still_on(ws),
+            "prompt" | "wanted" | "meetingNotes" => self.core.may_send_text(ws),
             _ => self.core.still_open(ws),
         };
         if allowed.is_err() {
             return done(allowed);
         }
         match op {
-            "maySend" => done(Ok(())),
+            "stillOn" => done(Ok(())),
             "serverAi" => done(
                 self.core
                     .choose_server_ai(ws, v["enabled"].as_bool().unwrap_or(false)),

@@ -350,6 +350,13 @@ impl Supervisor {
         let encrypted = sealed.is_some();
         if let Some((audio, notes, instructions)) = sealed {
             let recording = self.put_recording(ws, page, audio).await?;
+            // The recording took a while to go up.
+            self.inner
+                .core
+                .lock()
+                .map_err(|_| "the core crashed".to_owned())?
+                .server_ai_still_on(ws)
+                .map_err(|e| e.message)?;
             body["recording"] = serde_json::json!(recording);
             body["notes"] = serde_json::json!(notes);
             body["instructions"] = serde_json::json!(instructions);

@@ -102,7 +102,8 @@ slower; there's no index to keep).
 
 - The token reads what everyone in the workspace can, not your private pages.
 - Its edits are signed like a device's, and listed in What agents changed, where any member's
-  device can undo them.
+  device can undo them. A device undoes only what it can tell was changed by that call; for anything
+  else it says so, and version history can restore the page.
 - When the workspace's key changes, your devices give the token the new one. Revoking it takes its
   keys away at once, and the workspace gets a new key.
 - Rotating it makes new keys for the new token (as making one does), takes the old token's away,

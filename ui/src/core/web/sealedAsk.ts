@@ -183,7 +183,8 @@ export async function handle(h: Here, command: Command): Promise<Response | null
       const base = `/api/v1/workspaces/${h.workspace}/meetings/${command.page}`;
       const { recording } = (await (await server.put(`${base}/recording`, audio)).json()) as { recording: string };
       const { type: _, ...m } = command;
-      call(h, "maySend");
+      // The recording took a while to go up.
+      call(h, "stillOn");
       const { job } = await server.api<{ job: string }>("POST", `${base}/transcribe`, { ...m, recording, notes, instructions });
       call(h, "meetingAsked", { job, page: command.page, blob: command.blob, summary: Boolean(command.summaries) });
       return { type: "done" };

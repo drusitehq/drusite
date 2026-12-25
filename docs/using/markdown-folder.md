@@ -147,6 +147,9 @@ of Git, as it's only about this copy.
   somewhere else: `git worktree add ../notes-before <commit>`.
 - **A merge Git couldn't finish** leaves conflict markers (`<<<<<<<`) in a file. Drusite leaves that
   page alone and says so in Settings → Markdown folder, until you finish the merge.
+- **Links** (symbolic links) in the folder aren't followed: a file or folder that is one is left
+  alone, and a page whose file would go through one isn't written, which Settings → Markdown folder
+  says. The folder you choose may itself be one.
 - One computer writing the folder is enough. Drusite already syncs your devices, so there's no need
   to clone the repository into another computer's Markdown folder, where old files would go over
   newer pages.

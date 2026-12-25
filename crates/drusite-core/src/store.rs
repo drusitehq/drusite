@@ -1449,13 +1449,22 @@ impl Store {
         self.set_device_value(ACCOUNT_EMAIL, email)
     }
 
-    /// Replaces the refresh token after a refresh (each one is good once).
-    pub fn set_refresh_token(&mut self, refresh_token: &str) -> Result<()> {
-        self.conn.execute(
-            "UPDATE account SET refresh_token = ?1 WHERE id = 1",
-            params![refresh_token],
+    /// Replaces the refresh token `spent` with the one it was refreshed for (each is good once).
+    /// Answers `false`, changing nothing, if this device has signed out or in again since it was
+    /// spent: the sign-in it belongs to is over.
+    pub fn replace_refresh_token(&mut self, spent: &str, refresh_token: &str) -> Result<bool> {
+        let replaced = self.conn.execute(
+            "UPDATE account SET refresh_token = ?2 WHERE id = 1 AND refresh_token = ?1",
+            params![spent, refresh_token],
         )?;
-        Ok(())
+        Ok(replaced > 0)
+    }
+
+    /// Whether `refresh_token` is the one this device is signed in with now.
+    pub fn is_signed_in_with(&self, refresh_token: &str) -> Result<bool> {
+        Ok(self
+            .account()?
+            .is_some_and(|a| a.refresh_token.as_deref() == Some(refresh_token)))
     }
 
     pub fn set_account_email(&mut self, email: &str) -> Result<()> {
@@ -2440,6 +2449,23 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(version, STORE_SCHEMA);
+    }
+
+    /// An answer to a refresh that comes after signing out, or in again, doesn't undo it.
+    #[test]
+    fn a_late_refresh_does_not_bring_a_sign_in_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = StoreKey::generate().unwrap();
+        let mut store = Store::open(&dir.path().join("store.db"), &key).unwrap();
+        store.sign_in("https://a/", "one", Some("me")).unwrap();
+        assert!(store.replace_refresh_token("one", "two").unwrap());
+        assert!(store.is_signed_in_with("two").unwrap());
+        store.sign_out().unwrap();
+        assert!(!store.replace_refresh_token("two", "three").unwrap());
+        assert!(store.account().unwrap().unwrap().refresh_token.is_none());
+        store.sign_in("https://a/", "other", Some("you")).unwrap();
+        assert!(!store.replace_refresh_token("two", "three").unwrap());
+        assert!(store.is_signed_in_with("other").unwrap());
     }
 
     /// A store from before providers had models: the one model typed for "Chat" becomes that

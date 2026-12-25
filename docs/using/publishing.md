@@ -5,7 +5,8 @@ open, without an account.
 
 **Share → Publish → Publish to web** makes the link. Then, each off until you turn it on:
 
-- **Include subpages**: the pages inside are published too, as a small site;
+- **Include subpages**: the pages inside are published too, as a small site. A private page, or one
+  shared with some people only, isn't, even when it shows under the published page;
 - **Search engines**: let search engines list it;
 - **Link expires**: the link stops working after a day you pick;
 - **Password**: readers need a password to open it.

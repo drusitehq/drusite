@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use drusite_crdt::history::{Change, Kind, version_after};
+use drusite_crdt::history::{Change, Kind};
 use drusite_crdt::{Entry, NamedVersion, Page, VersionVector, Workspace, own_key, own_value_key};
 use drusite_model::{Block, BlockId, BlockKind, PageId};
 use serde::{Deserialize, Serialize};
@@ -266,6 +266,35 @@ impl Timeline {
     }
 }
 
+/// The versions after more and more of a document's changes, each made from the one before: a long
+/// history isn't gone over again for every version in it.
+struct Running<'a> {
+    changes: &'a [Change],
+    count: usize,
+    version: VersionVector,
+}
+
+impl<'a> Running<'a> {
+    fn new(changes: &'a [Change]) -> Self {
+        Self {
+            changes,
+            count: 0,
+            version: VersionVector::new(),
+        }
+    }
+
+    /// The version after the first `count` changes, which is at least as many as last time.
+    fn after(&mut self, count: usize) -> VersionVector {
+        let count = count.min(self.changes.len());
+        for c in self.changes.get(self.count..count).unwrap_or_default() {
+            let end = self.version.get(&c.peer).copied().unwrap_or(0);
+            self.version.insert(c.peer, end.max(c.end()));
+        }
+        self.count = self.count.max(count);
+        self.version.clone()
+    }
+}
+
 pub(crate) fn encode_id(page: &VersionVector, ws: &VersionVector) -> String {
     format!(
         "{}.{}",
@@ -430,14 +459,13 @@ impl Core {
             }
             // A named version goes on the first version that holds all of it. (Loro can merge
             // a writer's changes made in the same second, so a boundary may move by that much.)
+            let mut page_at = Running::new(&timeline.page_changes);
+            let mut ws_at = Running::new(&timeline.ws_changes);
             let states: Vec<(VersionVector, VersionVector)> = groups
                 .iter()
                 .map(|g| {
                     let step = &timeline.steps[g.last];
-                    (
-                        version_after(&timeline.page_changes, step.page_n),
-                        version_after(&timeline.ws_changes, step.ws_n),
-                    )
+                    (page_at.after(step.page_n), ws_at.after(step.ws_n))
                 })
                 .collect();
             let mut names: HashMap<usize, VersionName> = HashMap::new();
@@ -445,10 +473,10 @@ impl Core {
                 let Ok((p, w)) = decode_id(&v.version) else {
                     continue;
                 };
-                if let Some(n) = states
-                    .iter()
-                    .position(|(sp, sw)| sp.includes_vv(&p) && sw.includes_vv(&w))
-                {
+                // Each holds all of the one before it.
+                let n =
+                    states.partition_point(|(sp, sw)| !(sp.includes_vv(&p) && sw.includes_vv(&w)));
+                if n < states.len() {
                     names.insert(
                         n,
                         VersionName {
@@ -1053,6 +1081,28 @@ mod tests {
             kind: BlockKind::Paragraph,
             indent: 0,
             spans: vec![Span::plain(text)],
+        }
+    }
+
+    /// Going on from the version before gives the same as counting from the start.
+    #[test]
+    fn running_versions_are_the_versions_after_each_change() {
+        let changes: Vec<Change> = (0_i32..60)
+            .map(|i| Change {
+                peer: u64::from((i % 3).unsigned_abs()),
+                start: i / 3 * 5,
+                len: 5,
+                lamport: 0,
+                time: 0,
+                message: None,
+            })
+            .collect();
+        let mut running = Running::new(&changes);
+        for n in [0, 1, 1, 4, 30, 59, 60, 90] {
+            assert_eq!(
+                running.after(n),
+                drusite_crdt::history::version_after(&changes, n)
+            );
         }
     }
 

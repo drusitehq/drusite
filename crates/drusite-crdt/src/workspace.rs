@@ -160,7 +160,9 @@ pub struct NamedVersion {
     pub at: i64,
 }
 
-/// The root map that holds named versions, by `<page>/<version key>`.
+/// The root map that holds named versions, by `<page>/<version key>`, in the document that lists
+/// the page: a private page's names are only for who has the page. (Up to 0.13.1 they were all in
+/// the workspace document, and are still read there.)
 const NAMED: &str = "named";
 
 /// A setting's value, as the workspace document stores it.
@@ -1595,26 +1597,60 @@ impl Workspace {
             self.carry_tags(from, to, &moved)?;
             self.carry_options(from, to, &moved)?;
             self.commit_all();
+            self.carry_names(from, to, &moved)?;
+            self.commit_all();
             Ok(())
         })?;
         Ok(moved)
+    }
+
+    /// The names given to versions of page `id` in the document at `slot`, as kept: by version key.
+    fn named_in(&self, slot: usize, id: PageId) -> Vec<(String, String)> {
+        let prefix = format!("{id}/");
+        let mut out = Vec::new();
+        self.doc_at(slot).get_map(NAMED).for_each(|key, value| {
+            if let Some(vid) = key.strip_prefix(&prefix)
+                && let ValueOrContainer::Value(LoroValue::String(json)) = value
+            {
+                out.push((vid.to_owned(), json.to_string()));
+            }
+        });
+        out
+    }
+
+    /// Moves the names of `pages`' versions along with them, out of the document they were in.
+    fn carry_names(&self, from: usize, to: usize, pages: &[PageId]) -> Result<()> {
+        let (source, dest) = (
+            self.doc_at(from).get_map(NAMED),
+            self.doc_at(to).get_map(NAMED),
+        );
+        for id in pages {
+            for (vid, json) in self.named_in(from, *id) {
+                let key = format!("{id}/{vid}");
+                dest.insert(&key, json)?;
+                source.delete(&key)?;
+            }
+        }
+        Ok(())
     }
 
     /// The versions of page `id` someone named, newest first. They're kept in a map of their
     /// own, not in the page's entry, so naming a version isn't a change to the page.
     pub fn named_versions(&self, id: PageId) -> Result<Vec<NamedVersion>> {
         self.guard.run(|| {
-            let prefix = format!("{id}/");
-            let mut out = Vec::new();
-            self.doc.get_map(NAMED).for_each(|key, value| {
-                if let Some(vid) = key.strip_prefix(&prefix)
-                    && let ValueOrContainer::Value(LoroValue::String(json)) = value
-                    && let Ok(mut v) = serde_json::from_str::<NamedVersion>(&json)
-                {
-                    vid.clone_into(&mut v.id);
-                    out.push(v);
-                }
-            });
+            let slot = self.slots.get(&id).copied().unwrap_or(0);
+            let mut kept: HashMap<String, String> = self.named_in(0, id).into_iter().collect();
+            if slot != 0 {
+                kept.extend(self.named_in(slot, id));
+            }
+            let mut out: Vec<NamedVersion> = kept
+                .into_iter()
+                .filter_map(|(vid, json)| {
+                    let mut v = serde_json::from_str::<NamedVersion>(&json).ok()?;
+                    v.id = vid;
+                    Some(v)
+                })
+                .collect();
             out.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| b.id.cmp(&a.id)));
             Ok(out)
         })
@@ -1630,10 +1666,15 @@ impl Workspace {
         if vid.is_empty() || vid.chars().any(|c| c.is_control() || c == '/') {
             return Err(Error::Invalid("not a version id".into()));
         }
-        self.node(id)?;
+        let slot = self.slot(id)?;
         self.guard.run(|| {
-            let map = self.doc.get_map(NAMED);
+            let map = self.doc_at(slot).get_map(NAMED);
             let key = format!("{id}/{vid}");
+            // One from before, where everyone in the workspace has it.
+            let everyones = self.doc.get_map(NAMED);
+            if slot != 0 && everyones.get(&key).is_some() {
+                everyones.delete(&key)?;
+            }
             match named {
                 Some(v) => map.insert(
                     &key,

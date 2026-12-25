@@ -860,8 +860,16 @@ async fn access(inner: &Inner, stale: Option<&str>) -> Result<(Url, String), Tok
     let mut wait = PROOF_RETRY;
     let (code, description) = loop {
         match refresh(inner, &server, &refresh_token).await {
-            Ok(a) => {
+            // Signed out, or in again, while the server answered: that stands.
+            Ok(None) => return Err(TokenError::SignedOut),
+            Ok(Some((a, kept))) => {
                 let token = a.token.clone();
+                let Ok(core) = inner.core.lock() else {
+                    return Err(TokenError::Network("the core crashed".to_owned()));
+                };
+                if !core.store.is_signed_in_with(&kept).unwrap_or(false) {
+                    return Err(TokenError::SignedOut);
+                }
                 if let Ok(mut current) = inner.current.lock() {
                     *current = Some(Session {
                         server: server.clone(),
@@ -905,6 +913,14 @@ async fn access(inner: &Inner, stale: Option<&str>) -> Result<(Url, String), Tok
         )));
     }
     if let Ok(mut core) = inner.core.lock() {
+        // The sign-in that's gone may not be the one this device has by now.
+        if !core
+            .store
+            .is_signed_in_with(&refresh_token)
+            .unwrap_or(false)
+        {
+            return Err(TokenError::SignedOut);
+        }
         let _ = core.store.sign_out();
     }
     if let Ok(mut current) = inner.current.lock() {
@@ -1205,7 +1221,13 @@ fn failed(inner: &Inner, server: Option<&str>, email: Option<String>, message: &
     Next::Wait(FAILED_RETRY)
 }
 
-async fn refresh(inner: &Inner, server: &Url, refresh_token: &str) -> Result<Access, HttpError> {
+/// Spends `refresh_token`: the access token it gives, and the refresh token kept in its place.
+/// `None` if this device has signed out or in again meanwhile.
+async fn refresh(
+    inner: &Inner,
+    server: &Url,
+    refresh_token: &str,
+) -> Result<Option<(Access, String)>, HttpError> {
     let endpoint = auth::token_endpoint(server).map_err(|e| HttpError::Network(e.to_string()))?;
     let form = auth::refresh_form(refresh_token);
     let key = Arc::clone(&inner.key);
@@ -1224,14 +1246,19 @@ async fn refresh(inner: &Inner, server: &Url, refresh_token: &str) -> Result<Acc
     .await?;
     // Saved before use: the old one is spent. (The server takes the old one again for a short
     // while, in case this write is lost to a crash.)
-    inner
+    let kept = inner
         .core
         .lock()
         .map_err(|_| HttpError::Network("the core crashed".to_owned()))?
         .store
-        .set_refresh_token(&tokens.refresh_token)
+        .replace_refresh_token(refresh_token, &tokens.refresh_token)
         .map_err(|e| HttpError::Network(format!("can't save the new token: {e}")))?;
-    Ok(Access::new(tokens.access_token, tokens.expires_in))
+    Ok(kept.then(|| {
+        (
+            Access::new(tokens.access_token, tokens.expires_in),
+            tokens.refresh_token,
+        )
+    }))
 }
 
 enum JoinProblem {
