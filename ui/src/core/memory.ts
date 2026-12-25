@@ -406,7 +406,7 @@ export class MemoryCore {
    */
   private conversations: Conversation[] = [];
   private conversationTimes = new Map<string, number>();
-  private asking = new Set<string>();
+  private asking = new Map<string, () => void>();
 
   /** Whether `id` is `page` or inside it. */
   private within(id: PageId, page: PageId): boolean {
@@ -472,27 +472,14 @@ export class MemoryCore {
     this.conversationTimes.set(c.id, Date.now());
     const { sources, text } = this.askAnswer(question, page);
     const send = (update: AskUpdate) => this.emit({ type: "ask", request, update });
-    this.asking.add(request);
     const pieces = text.match(/.{1,12}/gsu) ?? [];
     let i = 0;
-    const step = () => {
-      if (!this.asking.has(request)) return;
-      if (i === 0) {
-        send({ type: "started", conversation: c.id, title: c.title, message: asked.id, model: answering.ref, modelName: answering.name });
-        if (notice) send({ type: "notice", text: notice });
-        send({ type: "sources", sources });
-      }
-      if (i < pieces.length) {
-        send({ type: "text", text: pieces[i]! });
-        i += 1;
-        setTimeout(step, 30);
-        return;
-      }
-      const cited = text.includes("[1]") && sources.length > 0 ? [1] : [];
+    const keep = (written: string): { answer: AskMessage; cited: number[] } => {
+      const cited = written.includes("[1]") && sources.length > 0 ? [1] : [];
       const answer: AskMessage = {
         id: newId(),
         role: "assistant",
-        text,
+        text: written,
         sources: sources.filter((s) => cited.includes(s.n)),
         model: answering.name,
         modelRef: answering.ref,
@@ -501,6 +488,24 @@ export class MemoryCore {
       };
       c.messages.push(answer);
       this.conversationTimes.set(c.id, Date.now());
+      return { answer, cited };
+    };
+    this.asking.set(request, () => i > 0 && void keep(pieces.slice(0, i).join("")));
+    const step = () => {
+      if (!this.asking.has(request)) return;
+      if (i === 0) {
+        send({ type: "started", conversation: c.id, title: c.title, message: asked.id, model: answering.ref, modelName: answering.name });
+        if (notice) send({ type: "notice", text: notice });
+        send({ type: "sources", sources });
+      }
+      if (i < pieces.length) {
+        // Written before it's told: stopped on hearing it, it's kept.
+        i += 1;
+        send({ type: "text", text: pieces[i - 1]! });
+        setTimeout(step, 30);
+        return;
+      }
+      const { answer, cited } = keep(text);
       this.asking.delete(request);
       send({ type: "done", message: answer.id, cited, model: answering.name, modelRef: answering.ref });
     };
@@ -1812,6 +1817,8 @@ export class MemoryCore {
         this.ask(command.request, command.conversation, command.question, command.page ?? null, command.model ?? null);
         return { type: "done" };
       case "cancelAsk":
+        // What it had written stays, as in the core.
+        this.asking.get(command.request)?.();
         this.asking.delete(command.request);
         return { type: "done" };
       case "share":
