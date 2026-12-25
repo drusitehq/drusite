@@ -2100,6 +2100,58 @@ mod tests {
         assert_eq!(pushes(&phone.sync_outgoing().unwrap()), 0);
     }
 
+    /// Someone who can edit a shared tree can send a change to what the tree says it is. The
+    /// device refuses it every time it comes, saves nothing of it, and opens again.
+    #[test]
+    fn a_tree_made_out_to_be_another_is_refused_each_time_and_never_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = StoreKey::generate().unwrap();
+        let open = || Core::open(dir.path(), &key, Box::new(|_| {})).unwrap();
+        let entry = |seq, data| Entry {
+            seq,
+            data,
+            ..Entry::default()
+        };
+        let mut other = drusite_crdt::Workspace::create().unwrap();
+        let plan = other.create_page(None, "Plan").unwrap().id();
+        let tree = other.create_tree().unwrap();
+        other.move_to_tree(plan, Some(tree)).unwrap();
+        let whole = other.tree_export_snapshot(tree).unwrap();
+        let bad = {
+            let doc = loro::LoroDoc::new();
+            doc.import(&whole).unwrap();
+            let before = doc.oplog_vv();
+            doc.get_map("meta")
+                .insert("workspace", "not an ID")
+                .unwrap();
+            doc.commit();
+            doc.export(loro::ExportMode::updates(&before)).unwrap()
+        };
+
+        let mut device = open();
+        device.wanted_trees.insert(tree);
+        let doc = *tree.as_uuid();
+        device.import_entries(doc, &[entry(1, whole)]).unwrap();
+        for _ in 0..3 {
+            assert!(
+                device
+                    .import_entries(doc, &[entry(2, bad.clone())])
+                    .is_err()
+            );
+            device.save_trees().unwrap();
+        }
+        drop(device);
+        let mut device = open();
+        assert_eq!(device.workspace.tree_ids(), [tree]);
+        assert_eq!(device.workspace.title(plan).unwrap(), "Plan");
+        // What others write goes on arriving.
+        let before = other.tree_version(tree).unwrap();
+        other.set_title(plan, "Plan B").unwrap();
+        let good = other.tree_export_updates(tree, &before).unwrap();
+        device.import_entries(doc, &[entry(3, good)]).unwrap();
+        assert_eq!(device.workspace.title(plan).unwrap(), "Plan B");
+    }
+
     /// The server refusing the workspace ends sync, rather than leaving a dead connection.
     #[test]
     fn a_refused_workspace_ends_sync() {
