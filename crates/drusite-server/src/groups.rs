@@ -141,6 +141,54 @@ pub(crate) async fn lock_workspaces(
     Ok(())
 }
 
+/// Locks `ws`, then checks that `by` owns it as things are now, so losing the role meanwhile stops
+/// what they asked for. `deleted`: also while it's deleted (to restore it, say).
+pub(crate) async fn lock_as_owner(
+    conn: &mut PgConnection,
+    ws: Uuid,
+    by: UserId,
+    deleted: bool,
+) -> Result<(), AuthError> {
+    lock_workspaces(conn, &[ws]).await?;
+    let owner: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+                        WHERE m.workspace_id = $1 AND m.user_id = $2 AND m.role = 'owner'
+                          AND (w.deleting_at IS NULL OR $3))",
+    )
+    .bind(ws)
+    .bind(by.as_uuid())
+    .bind(deleted)
+    .fetch_one(&mut *conn)
+    .await?;
+    if owner {
+        Ok(())
+    } else {
+        Err(AuthError::Forbidden(
+            "not_owner",
+            "only the workspace's owners can do that",
+        ))
+    }
+}
+
+/// Between applying someone's groups and starting to share with a directory group: shared among
+/// people's groups being applied, alone for the group's first share (`first_share`), which reads
+/// who is in it. Otherwise someone who just left could be read as still in it, and their groups
+/// applied before the share is there to take them out of. Taken after the person's lock and before
+/// any other.
+pub(crate) async fn lock_group_shares(
+    conn: &mut PgConnection,
+    first_share: bool,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(if first_share {
+        "SELECT pg_advisory_xact_lock(hashtextextended('drusite directory shares', 0))"
+    } else {
+        "SELECT pg_advisory_xact_lock_shared(hashtextextended('drusite directory shares', 0))"
+    })
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// A deadlock or a serialization failure: the transaction can simply be tried again.
 fn retryable(error: &AuthError) -> bool {
     matches!(error, AuthError::Internal(e)
@@ -326,11 +374,17 @@ pub(crate) async fn groups_of(
     conn: &mut PgConnection,
     user: Uuid,
 ) -> Result<(Vec<String>, Vec<String>), sqlx::Error> {
-    let rows: Vec<(String, Vec<String>)> =
-        sqlx::query_as("SELECT provider, groups FROM oidc_identities WHERE user_id = $1")
-            .bind(user)
-            .fetch_all(&mut *conn)
-            .await?;
+    // A provider that deactivated them (SCIM) vouches for none of their groups, those its tokens
+    // named too.
+    let rows: Vec<(String, Vec<String>)> = sqlx::query_as(
+        "SELECT i.provider, i.groups FROM oidc_identities i
+         WHERE i.user_id = $1
+           AND NOT EXISTS (SELECT 1 FROM scim_users u WHERE u.provider = i.provider
+                             AND u.user_id = i.user_id AND NOT u.active)",
+    )
+    .bind(user)
+    .fetch_all(&mut *conn)
+    .await?;
     let oidc = &state.config().auth.oidc;
     // A SCIM provider that hasn't pushed a group yet (SCIM just turned on): its claim groups
     // still count, so nobody loses a role before the first push arrives.
@@ -410,6 +464,7 @@ async fn apply_user_once(state: &AppState, user: Uuid) -> Result<(), AuthError> 
     let mut tx = state.db().as_system().await.map_err(internal)?;
     // One at a time per person: a sign-in, a refresh and a mapping's job may race.
     lock_person(&mut tx, user).await?;
+    lock_group_shares(&mut tx, false).await?;
     sqlx::query("UPDATE oidc_identities SET groups_pending = false WHERE user_id = $1")
         .bind(user)
         .execute(&mut *tx)
@@ -1388,24 +1443,9 @@ async fn approve_once(
     approve: &Approve,
 ) -> Result<Vec<Uuid>, AuthError> {
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    lock_workspaces(&mut tx, &[ws]).await?;
     // Still an owner, of a workspace not being deleted, now that it's locked: approving gives
     // the key.
-    let owner: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
-                        WHERE m.workspace_id = $1 AND m.user_id = $2 AND m.role = 'owner'
-                          AND w.deleting_at IS NULL)",
-    )
-    .bind(ws)
-    .bind(by.as_uuid())
-    .fetch_one(&mut *tx)
-    .await?;
-    if !owner {
-        return Err(AuthError::Forbidden(
-            "not_owner",
-            "only the workspace's owners can do that",
-        ));
-    }
+    lock_as_owner(&mut tx, ws, by, false).await?;
     let mut rows: Vec<(Uuid, Uuid, String, String)> = sqlx::query_as(
         "SELECT w.user_id, w.mapping_id, w.role, m.provider || ':' || m.group_name
          FROM members_waiting w JOIN group_mappings m ON m.id = w.mapping_id
@@ -1521,7 +1561,7 @@ async fn add_mapping(
     }
     let mut tx = state.db().as_system().await.map_err(internal)?;
     // Locked, so the count below holds while this one is added.
-    lock_workspaces(&mut tx, &[ws]).await?;
+    lock_as_owner(&mut tx, ws, auth.user, false).await?;
     let (count, exists): (i64, bool) = sqlx::query_as(
         "SELECT count(*) FILTER (WHERE NOT removing),
                 coalesce(bool_or(provider = $2 AND group_name = $3), false)
@@ -1591,6 +1631,7 @@ async fn change_mapping(
             "a server admin hasn't opened that group to you",
         ));
     }
+    lock_as_owner(&mut tx, ws, auth.user, false).await?;
     let changed = sqlx::query(
         "UPDATE group_mappings SET role = $3, version = version + 1
          WHERE id = $1 AND workspace_id = $2 AND NOT removing",
@@ -1616,6 +1657,7 @@ async fn remove_mapping(
     writable(&auth)?;
     owner_of(&state, &auth, ws).await?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    lock_as_owner(&mut tx, ws, auth.user, false).await?;
     let changed = sqlx::query(
         "UPDATE group_mappings SET removing = true, version = version + 1
          WHERE id = $1 AND workspace_id = $2",
@@ -1649,7 +1691,7 @@ async fn keep_member(
     writable(&auth)?;
     owner_of(&state, &auth, ws).await?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    lock_workspaces(&mut tx, &[ws]).await?;
+    lock_as_owner(&mut tx, ws, auth.user, false).await?;
     let role: Option<String> = sqlx::query_scalar(
         "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2
          FOR NO KEY UPDATE",
@@ -2095,13 +2137,18 @@ pub(crate) async fn rekey_in(
     .execute(&mut *conn)
     .await?;
     // Groups pages are shared with (DRU-16), unless this workspace shares with the pushed one
-    // already; their members follow as each person's groups are applied.
+    // already. Everyone in them has their groups applied again: the push may leave some out.
     sqlx::query(
-        "UPDATE share_groups s SET group_name = $3
-         WHERE s.kind = 'directory' AND s.provider = $1 AND s.group_name = $2
-           AND NOT EXISTS (SELECT 1 FROM share_groups o
-                           WHERE o.workspace_id = s.workspace_id AND o.kind = 'directory'
-                             AND o.provider = $1 AND o.group_name = $3)",
+        "WITH followed AS (
+             UPDATE share_groups s SET group_name = $3
+             WHERE s.kind = 'directory' AND s.provider = $1 AND s.group_name = $2
+               AND NOT EXISTS (SELECT 1 FROM share_groups o
+                               WHERE o.workspace_id = s.workspace_id AND o.kind = 'directory'
+                                 AND o.provider = $1 AND o.group_name = $3)
+             RETURNING s.id)
+         INSERT INTO groups_pending (user_id)
+         SELECT DISTINCT m.user_id FROM share_group_members m JOIN followed f ON f.id = m.group_id
+         ON CONFLICT DO NOTHING",
     )
     .bind(provider)
     .bind(name)

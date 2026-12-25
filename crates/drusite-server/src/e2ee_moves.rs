@@ -216,6 +216,11 @@ pub(crate) async fn move_sealed(
         }
     }
 
+    if m.to == "private" {
+        let pages: Vec<Uuid> = m.pages.iter().map(|p| p.page).collect();
+        crate::access::revoke_page_invites(&mut tx, ws, &pages).await?;
+    }
+
     // The workspace document, and the tree the page leaves.
     sealed::append(
         &mut tx,

@@ -39,8 +39,17 @@ const INVITE_DAYS: i64 = 7;
 /// How long a deleted workspace can be restored.
 pub const RESTORE_DAYS: i64 = 30;
 
-pub fn routes() -> Router<AppState> {
+pub fn routes(state: &AppState) -> Router<AppState> {
+    // Joining goes by the browser's session cookie, which a page on a sibling subdomain can have
+    // sent: only this server's own page may ask.
+    let join = Router::new()
+        .route("/api/v1/join/{token}", get(join_info).post(join))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::auth::session::same_origin_only,
+        ));
     Router::new()
+        .merge(join)
         .route("/api/v1/workspaces/{ws}/members", get(list_members))
         .route(
             "/api/v1/workspaces/{ws}/members/{user}",
@@ -61,7 +70,6 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/workspaces/{ws}/restore", post(restore_workspace))
         .route("/api/v1/workspaces/deleted", get(deleted_workspaces))
         .route("/api/v1/workspaces/{ws}/membership", get(membership))
-        .route("/api/v1/join/{token}", get(join_info).post(join))
 }
 
 /// Runs one query as the system, in a transaction of its own (row-level security hides these
@@ -756,9 +764,7 @@ async fn change_role(
     let wanted = role_name(&change.role)?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
     // The workspace before its member's row: the order every membership change locks in.
-    crate::groups::lock_workspaces(&mut tx, &[ws])
-        .await
-        .map_err(internal)?;
+    crate::groups::lock_as_owner(&mut tx, ws, auth.user, true).await?;
     let current: Option<String> = sqlx::query_scalar(
         "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2
          FOR NO KEY UPDATE",
@@ -836,9 +842,13 @@ async fn remove_member(
     }
     let mut tx = state.db().as_system().await.map_err(internal)?;
     // The workspace first, so the owners counted below can't change meanwhile.
-    crate::groups::lock_workspaces(&mut tx, &[ws])
-        .await
-        .map_err(internal)?;
+    if leaving {
+        crate::groups::lock_workspaces(&mut tx, &[ws])
+            .await
+            .map_err(internal)?;
+    } else {
+        crate::groups::lock_as_owner(&mut tx, ws, auth.user, true).await?;
+    }
     let current: Option<String> = sqlx::query_scalar(
         "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2
          FOR NO KEY UPDATE",
@@ -988,20 +998,20 @@ async fn change_settings(
 ) -> Result<(), AuthError> {
     writable(&auth)?;
     owner(role_of(&state, auth.user, ws).await?)?;
-    sys!(
-        state,
-        sqlx::query(
-            "UPDATE workspaces SET editors_can_invite = coalesce($2, editors_can_invite),
-                              allow_guests = coalesce($3, allow_guests)
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    crate::groups::lock_as_owner(&mut tx, ws, auth.user, true).await?;
+    sqlx::query(
+        "UPDATE workspaces SET editors_can_invite = coalesce($2, editors_can_invite),
+                               allow_guests = coalesce($3, allow_guests)
          WHERE id = $1",
-        )
-        .bind(ws)
-        .bind(change.editors_can_invite)
-        .bind(change.allow_guests),
-        execute
     )
+    .bind(ws)
+    .bind(change.editors_can_invite)
+    .bind(change.allow_guests)
+    .execute(&mut *tx)
+    .await
     .map_err(internal)?;
-    Ok(())
+    tx.commit().await.map_err(internal)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1032,40 +1042,45 @@ async fn set_invite_link(
         .map(|d| d.trim().trim_start_matches('@').to_lowercase())
         .filter(|d| !d.is_empty())
         .collect();
-    match change.role.as_deref() {
-        None => {
-            sys!(state, sqlx::query(
-                "UPDATE workspaces SET invite_link_hash = NULL, invite_link_role = NULL WHERE id = $1",
-            )
-            .bind(ws), execute)
-            .map_err(internal)?;
-            Ok(Json(LinkMade { link: None }))
+    let role = match change.role.as_deref() {
+        None => None,
+        Some(r @ ("editor" | "viewer")) => Some(r),
+        Some(_) => {
+            return Err(AuthError::bad(
+                "bad_role",
+                "an invite link makes editors or viewers",
+            ));
         }
-        Some(r @ ("editor" | "viewer")) => {
-            let token = new_token()?;
-            sys!(
-                state,
-                sqlx::query(
-                    "UPDATE workspaces SET invite_link_hash = $2, invite_link_role = $3,
-                                       invite_link_domains = $4
-                 WHERE id = $1",
-                )
-                .bind(ws)
-                .bind(token_hash(&token))
-                .bind(r)
-                .bind(domains.join(" ")),
-                execute
-            )
-            .map_err(internal)?;
-            Ok(Json(LinkMade {
-                link: Some(join_url(&state, &token)),
-            }))
-        }
-        Some(_) => Err(AuthError::bad(
-            "bad_role",
-            "an invite link makes editors or viewers",
-        )),
-    }
+    };
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    crate::groups::lock_as_owner(&mut tx, ws, auth.user, true).await?;
+    let link = if let Some(role) = role {
+        let token = new_token()?;
+        sqlx::query(
+            "UPDATE workspaces SET invite_link_hash = $2, invite_link_role = $3,
+                                   invite_link_domains = $4
+             WHERE id = $1",
+        )
+        .bind(ws)
+        .bind(token_hash(&token))
+        .bind(role)
+        .bind(domains.join(" "))
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+        Some(join_url(&state, &token))
+    } else {
+        sqlx::query(
+            "UPDATE workspaces SET invite_link_hash = NULL, invite_link_role = NULL WHERE id = $1",
+        )
+        .bind(ws)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+        None
+    };
+    tx.commit().await.map_err(internal)?;
+    Ok(Json(LinkMade { link }))
 }
 
 /// What a join link is for.
@@ -1143,22 +1158,67 @@ fn domain_ok(domains: &str, email: &str) -> bool {
     domains.is_empty() || domains.split(' ').any(|d| d == domain)
 }
 
+/// The signed-in account on the join page.
+struct Me {
+    user: UserId,
+    email: String,
+    /// The address is proved theirs: a sign-up with a password or passkey takes any.
+    verified: bool,
+}
+
+/// Why `me` can't join by what the link is for, if they can't.
+fn problem(state: &AppState, found: &Found, me: &Me) -> Option<String> {
+    let mine = &me.email;
+    match found {
+        Found::Invite { email, .. } if !email.eq_ignore_ascii_case(mine) => Some(format!(
+            "You're signed in as {mine}, but the invitation is for {email}. Sign in as {email} to join."
+        )),
+        Found::Link { domains, .. } if !domain_ok(domains, mine) => Some(format!(
+            "This link is only for addresses at {}.",
+            domains.replace(' ', ", ")
+        )),
+        Found::Link { domains, .. } if !domains.is_empty() && !me.verified => {
+            let how = if state
+                .config()
+                .auth
+                .enabled_methods()
+                .contains(&crate::config::LoginMethod::MagicLink)
+            {
+                "Sign in once with a link sent to that address to verify it, or ask"
+            } else {
+                "Ask"
+            };
+            Some(format!(
+                "This link is only for verified addresses at {}, and {mine} isn't verified yet. \
+                 {how} an owner of the workspace to invite you by email.",
+                domains.replace(' ', ", ")
+            ))
+        }
+        _ => None,
+    }
+}
+
 async fn describe(
     state: &AppState,
     headers: &HeaderMap,
     token: &str,
-) -> Result<(Found, Option<(UserId, String)>, JoinInfo), AuthError> {
+) -> Result<(Found, Option<Me>, JoinInfo), AuthError> {
     let mut tx = state.db().as_system().await.map_err(internal)?;
     let found = find(&mut tx, token).await?;
     let session = crate::auth::session::current(state, headers).await?;
-    let me: Option<(UserId, String)> = match session {
+    let me: Option<Me> = match session {
         Some(s) => {
-            let email: String = sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
-                .bind(s.user.as_uuid())
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(internal)?;
-            Some((s.user, email))
+            let (email, verified): (String, bool) =
+                sqlx::query_as("SELECT email, email_verified FROM users WHERE id = $1")
+                    .bind(s.user.as_uuid())
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(internal)?;
+            Some(Me {
+                user: s.user,
+                email,
+                verified,
+            })
         }
         None => None,
     };
@@ -1184,7 +1244,7 @@ async fn describe(
         None => None,
     };
     let already = match &me {
-        Some((user, _)) => sqlx::query_scalar::<_, bool>(
+        Some(Me { user, .. }) => sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2)",
         )
         .bind(ws)
@@ -1195,18 +1255,9 @@ async fn describe(
         None => false,
     };
     tx.commit().await.map_err(internal)?;
-    let problem = me.as_ref().and_then(|(_, mine)| match &found {
-        Found::Invite { email, .. } if !email.eq_ignore_ascii_case(mine) => Some(format!(
-            "You're signed in as {mine}, but the invitation is for {email}. Sign in as {email} to join."
-        )),
-        Found::Link { domains, .. } if !domain_ok(domains, mine) => Some(format!(
-            "This link is only for addresses at {}.",
-            domains.replace(' ', ", ")
-        )),
-        _ => None,
-    });
+    let problem = me.as_ref().and_then(|me| problem(state, &found, me));
     let name = match &me {
-        Some((user, _)) => store::workspace_name(state, *user, ws).await.ok(),
+        Some(Me { user, .. }) => store::workspace_name(state, *user, ws).await.ok(),
         None => None,
     };
     // Someone not yet a member can't read the workspace document: the system reads the name.
@@ -1220,7 +1271,7 @@ async fn describe(
         role,
         page,
         email,
-        signed_in: me.as_ref().map(|(_, e)| e.clone()),
+        signed_in: me.as_ref().map(|me| me.email.clone()),
         problem,
         already,
     };
@@ -1267,15 +1318,36 @@ async fn join(
     Path(token): Path<String>,
 ) -> Result<Json<JoinInfo>, AuthError> {
     let (found, me, mut info) = describe(&state, &headers, &token).await?;
-    let (user, _) = me.ok_or(AuthError::Unauthorized("not_signed_in", "sign in first"))?;
-    if let Some(problem) = &info.problem {
-        return Err(AuthError::bad("cannot_join", problem.clone()));
-    }
+    let me = me.ok_or(AuthError::Unauthorized("not_signed_in", "sign in first"))?;
+    let user = me.user;
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    // What the link is for, read again with the workspace locked: used, revoked or replaced
+    // meanwhile (or used by this person, who was then removed), it lets nobody in.
+    let (Found::Invite { ws, .. } | Found::Link { ws, .. }) = &found;
+    crate::groups::lock_workspaces(&mut tx, &[*ws])
+        .await
+        .map_err(internal)?;
+    let found = find(&mut tx, &token).await?;
+    if let Some(problem) = problem(&state, &found, &me) {
+        return Err(AuthError::bad("cannot_join", problem));
+    }
     let ws = match &found {
         Found::Invite {
             id, ws, role, page, ..
         } => {
+            // Used first: revoking it, or moving its page to Private, waits for this or wins.
+            let taken = sqlx::query(
+                "UPDATE workspace_invites SET used_at = now(), used_by = $2
+                 WHERE id = $1 AND used_at IS NULL AND revoked_at IS NULL",
+            )
+            .bind(id)
+            .bind(user.as_uuid())
+            .execute(&mut *tx)
+            .await
+            .map_err(internal)?;
+            if taken.rows_affected() == 0 {
+                return Err(AuthError::NotFound);
+            }
             match page {
                 // A page: a member gets the page; anyone else joins as a guest of it.
                 Some(page) => {
@@ -1295,12 +1367,6 @@ async fn join(
                 }
                 None => add_member(&mut tx, *ws, *user.as_uuid(), role).await?,
             }
-            sqlx::query("UPDATE workspace_invites SET used_at = now(), used_by = $2 WHERE id = $1")
-                .bind(id)
-                .bind(user.as_uuid())
-                .execute(&mut *tx)
-                .await
-                .map_err(internal)?;
             *ws
         }
         Found::Link { ws, role, .. } => {
@@ -1441,6 +1507,18 @@ async fn membership(
     }))
 }
 
+/// Everyone with something in `ws`: its members and its guests.
+async fn everyone_in(conn: &mut PgConnection, ws: Uuid) -> Result<Vec<Uuid>, AuthError> {
+    sqlx::query_scalar(
+        "SELECT user_id FROM workspace_members WHERE workspace_id = $1
+         UNION SELECT user_id FROM workspace_guests WHERE workspace_id = $1",
+    )
+    .bind(ws)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(internal)
+}
+
 /// Deletes a workspace, as its owner: gone from everyone's list at once, and for good after
 /// [`RESTORE_DAYS`] unless restored.
 async fn delete_workspace(
@@ -1450,23 +1528,16 @@ async fn delete_workspace(
 ) -> Result<(), AuthError> {
     writable(&auth)?;
     owner(role_of(&state, auth.user, ws).await?)?;
-    sys!(
-        state,
-        sqlx::query(
-            "UPDATE workspaces SET deleting_at = now() WHERE id = $1 AND deleting_at IS NULL"
-        )
-        .bind(ws),
-        execute
-    )
-    .map_err(internal)?;
-    let members: Vec<Uuid> = sys!(
-        state,
-        sqlx::query_scalar("SELECT user_id FROM workspace_members WHERE workspace_id = $1")
-            .bind(ws),
-        fetch_all
-    )
-    .map_err(internal)?;
-    notify_members(&state, members).await;
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    crate::groups::lock_as_owner(&mut tx, ws, auth.user, true).await?;
+    sqlx::query("UPDATE workspaces SET deleting_at = now() WHERE id = $1 AND deleting_at IS NULL")
+        .bind(ws)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    let people = everyone_in(&mut tx, ws).await?;
+    tx.commit().await.map_err(internal)?;
+    notify_members(&state, people).await;
     tracing::info!(%ws, user = %auth.user, "workspace deleted, restorable for {RESTORE_DAYS} days");
     Ok(())
 }
@@ -1478,12 +1549,17 @@ async fn restore_workspace(
 ) -> Result<(), AuthError> {
     writable(&auth)?;
     owner(role_of(&state, auth.user, ws).await?)?;
-    sys!(
-        state,
-        sqlx::query("UPDATE workspaces SET deleting_at = NULL WHERE id = $1").bind(ws),
-        execute
-    )
-    .map_err(internal)?;
+    let mut tx = state.db().as_system().await.map_err(internal)?;
+    crate::groups::lock_as_owner(&mut tx, ws, auth.user, true).await?;
+    sqlx::query("UPDATE workspaces SET deleting_at = NULL WHERE id = $1")
+        .bind(ws)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    let people = everyone_in(&mut tx, ws).await?;
+    tx.commit().await.map_err(internal)?;
+    // Theirs again: open connections were refused its pages meanwhile.
+    notify_members(&state, people).await;
     // Groups were left alone while it was deleted: bring everyone in line again.
     crate::groups::reapply_workspace(&state, ws).await;
     Ok(())

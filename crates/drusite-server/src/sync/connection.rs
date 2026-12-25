@@ -405,8 +405,10 @@ impl Connection {
         let head = self.deliver_from(doc, skip).await?;
         let peers = self.new_peers(doc).await;
         // A device that can write an encrypted document holds all of it: if the server's copy
-        // lacks its base, this device is asked for a snapshot that puts it back.
+        // lacks its base, this device is asked for a snapshot that puts it back. (With nothing
+        // in it, the document isn't here yet, or isn't this person's to see.)
         let compact_wanted = opened.encrypted
+            && opened.head > 0
             && opened.writable
             && self.can_write
             && self.ask_for_missing_base(doc).await;
@@ -656,6 +658,10 @@ impl Connection {
         }
         let through = i64::try_from(b.through_seq).unwrap_or_default();
         let restored = async {
+            // A subscription may be waiting for a page this person can't see.
+            if !store::visible(&self.state, self.user, doc).await? {
+                return Ok(false);
+            }
             let mut tx = self.state.db().as_system().await?;
             let restored = super::sealed::bad_snapshot(&mut tx, doc, through).await?;
             tx.commit().await?;

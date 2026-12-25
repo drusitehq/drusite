@@ -200,7 +200,7 @@ pub(crate) async fn lock_groups(conn: &mut PgConnection, ids: &[Uuid]) -> Result
 /// Locks memberships against removal while a group gives their people trees: after workspaces'
 /// and groups' locks, before trees' (the order a removal takes them). A removal under way
 /// finishes first, and the trees are then settled without them.
-async fn lock_members(
+pub(crate) async fn lock_members(
     conn: &mut PgConnection,
     workspaces: Option<&[Uuid]>,
     people: &[Uuid],
@@ -348,7 +348,9 @@ async fn directory_members(
         .await
     } else {
         sqlx::query_scalar(
-            "SELECT user_id FROM oidc_identities WHERE provider = $1 AND groups @> ARRAY[$2]",
+            "SELECT i.user_id FROM oidc_identities i WHERE i.provider = $1 AND i.groups @> ARRAY[$2]
+               AND NOT EXISTS (SELECT 1 FROM scim_users u WHERE u.provider = i.provider
+                                 AND u.user_id = i.user_id AND NOT u.active)",
         )
         .bind(provider)
         .bind(key)
@@ -578,6 +580,8 @@ async fn list_groups(
              SELECT i.user_id FROM oidc_identities i
              WHERE i.provider = x.provider AND i.groups @> ARRAY[x.g]
                AND NOT (x.provider = ANY($4))
+               AND NOT EXISTS (SELECT 1 FROM scim_users u WHERE u.provider = i.provider
+                                 AND u.user_id = i.user_id AND NOT u.active)
              UNION
              SELECT u.user_id FROM scim_group_members m
              JOIN scim_users u ON u.provider = m.provider AND u.id = m.member_id
@@ -653,6 +657,7 @@ async fn make_group(
     owner(&state, &auth, ws).await?;
     let name = group_name(&new.name)?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    crate::groups::lock_as_owner(&mut tx, ws, auth.user, false).await?;
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM share_groups WHERE workspace_id = $1 AND kind = 'local'",
     )
@@ -707,6 +712,7 @@ async fn rename_group(
     owner(&state, &auth, ws).await?;
     let name = group_name(&new.name)?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    crate::groups::lock_as_owner(&mut tx, ws, auth.user, false).await?;
     local_group(&mut tx, ws, id).await?;
     // A rename changes nothing about who has what: shares name the group by its ID.
     sqlx::query("UPDATE share_groups SET name = $2 WHERE id = $1")
@@ -728,6 +734,7 @@ async fn delete_group(
     writable(&auth)?;
     owner(&state, &auth, ws).await?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    crate::groups::lock_as_owner(&mut tx, ws, auth.user, false).await?;
     let found: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM share_groups WHERE id = $1 AND workspace_id = $2)",
     )
@@ -817,8 +824,11 @@ async fn local_membership(
     writable(auth)?;
     owner(state, auth, ws).await?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    crate::groups::lock_as_owner(&mut tx, ws, auth.user, false).await?;
     local_group(&mut tx, ws, id).await?;
     lock_groups(&mut tx, &[id]).await?;
+    // Held in the workspace while they're added, so a removal under way can't miss this.
+    lock_members(&mut tx, Some(&[ws]), &[user]).await?;
     if join {
         let member: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2)",
@@ -934,6 +944,19 @@ async fn directory_group(
             "there's no such sign-in provider, or it doesn't read groups",
         ));
     }
+    let known: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM share_groups
+         WHERE workspace_id = $1 AND kind = 'directory' AND provider = $2 AND group_name = $3",
+    )
+    .bind(ws)
+    .bind(provider)
+    .bind(key)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(id) = known {
+        return Ok(id);
+    }
+    crate::groups::lock_group_shares(conn, true).await?;
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM share_groups WHERE workspace_id = $1 AND kind = 'directory'",
     )
@@ -999,14 +1022,6 @@ async fn share_with_group(
         _ => return Err(AuthError::bad("bad_role", "a group can edit or view")),
     };
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    let tree = crate::access::tree_in(&mut tx, ws, page)
-        .await?
-        .ok_or_else(|| {
-            AuthError::bad(
-                "not_restricted",
-                "every member has this page already: share it with some people first",
-            )
-        })?;
     let group = match (with.id, with.provider.as_deref(), with.group.as_deref()) {
         (Some(id), _, _) => {
             let found: bool = sqlx::query_scalar(
@@ -1033,7 +1048,14 @@ async fn share_with_group(
             .fetch_all(&mut *tx)
             .await?;
     lock_members(&mut tx, Some(&[ws]), &members).await?;
-    lock_trees(&mut tx, &[tree]).await?;
+    let tree = crate::access::lock_shared(&mut tx, auth.user, ws, page)
+        .await?
+        .ok_or_else(|| {
+            AuthError::bad(
+                "not_restricted",
+                "every member has this page already: share it with some people first",
+            )
+        })?;
     sqlx::query(
         "INSERT INTO page_group_access (tree_id, workspace_id, group_id, role, added_by)
          VALUES ($1, $2, $3, $4, $5)
@@ -1066,11 +1088,10 @@ async fn unshare_group(
     member_role(&state, &auth, ws).await?;
     crate::access::check_may_share(&state, auth.user, ws, page).await?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
-    let tree = crate::access::tree_in(&mut tx, ws, page)
+    lock_groups(&mut tx, &[id]).await?;
+    let tree = crate::access::lock_shared(&mut tx, auth.user, ws, page)
         .await?
         .ok_or(AuthError::NotFound)?;
-    lock_groups(&mut tx, &[id]).await?;
-    lock_trees(&mut tx, &[tree]).await?;
     let gone = sqlx::query("DELETE FROM page_group_access WHERE tree_id = $1 AND group_id = $2")
         .bind(tree)
         .bind(id)

@@ -717,13 +717,7 @@ async fn open_taken(
     tree: Option<Uuid>,
     sealing: &Sealing,
 ) -> Result<Opened, DocError> {
-    let mut tx = state.db().as_user(user).await?;
-    let seen: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
-        .bind(doc)
-        .fetch_one(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    if !seen {
+    if !visible(state, user, doc).await? {
         return Err(DocError::Forbidden);
     }
     // It's there now, so this doesn't come back here.
@@ -1043,6 +1037,17 @@ pub async fn peers_after(
             )
         })
         .collect())
+}
+
+/// Whether `user` can see `doc`: row-level security decides.
+pub async fn visible(state: &AppState, user: UserId, doc: Uuid) -> Result<bool, DocError> {
+    let mut tx = state.db().as_user(user).await?;
+    let visible = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
+        .bind(doc)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(visible)
 }
 
 /// Appends a pushed update. The caller has checked the subscription may write.
