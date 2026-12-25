@@ -6,13 +6,15 @@
 //! Nothing computed is stored: it is worked out from the workspace document when a view is
 //! shown, so it can never disagree with the values it comes from, on any device.
 
-use std::cell::RefCell;
+use std::cell::{Cell as Count, RefCell};
 use std::cmp::Ordering;
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use drusite_crdt::{RowData, Workspace};
-use drusite_formula::{self as formula, PageRef, Value as F};
+use drusite_formula::{self as formula, Budget, Expr, PageRef, Value as F};
 use drusite_model::database::{
     Color, DateTime, DateUnit, DateValue, Filter, FilterCondition, FilterOp, FilterValue, Grouping,
     Layout, Person, PropertyDef, PropertyKind, RelativeDay, RollupFunction, Schema, Value, View,
@@ -86,6 +88,8 @@ pub struct Loaded {
     rows: Vec<PageId>,
     data: HashMap<PageId, RowData>,
     titles: HashMap<PageId, String>,
+    /// The formulas read so far, by property.
+    formulas: RefCell<HashMap<String, Rc<Result<Expr, String>>>>,
 }
 
 /// One computation over the workspace: it loads the databases it needs once, and remembers each
@@ -132,7 +136,29 @@ pub struct Db<'a> {
     week_start: u8,
     /// Who is looking, when the device is signed in: the person a filter's "Me" is.
     me: Option<Person>,
+    /// What the formulas and rollups may cost together.
+    budget: Budget,
+    /// The bytes of rows and cells there is still room for. A few long titles and options, each
+    /// named by thousands of rows, would otherwise fill any memory.
+    room: Count<u64>,
+    /// Whether they ran out, so that what was computed isn't all there is.
+    full: Count<bool>,
 }
+
+/// The bytes of rows and cells one computation may hold: on a device, and on a server many share.
+const ROOM: u64 = 1 << 30;
+const SERVER_ROOM: u64 = 256 << 20;
+/// A server's limits for the formulas of one computation: some seconds, and a part of its memory.
+const SERVER_STEPS: u64 = 100_000_000;
+const SERVER_BYTES: u64 = 96 << 20;
+/// The bytes one cell's rollup, or its list of pages or options, may come to.
+const LIST_BYTES: u64 = 64 << 20;
+/// Why a cell with more than that shows nothing.
+const TOO_LONG: &str = "too much to show in one cell";
+/// Why a cell shows nothing once the formulas have used what they may.
+const TOO_MUCH: &str = "the formulas here make too much text to compute together";
+/// The longest error a cell shows, in characters: some quote what they couldn't read.
+const ERROR_CHARS: usize = 300;
 
 /// The ID a person filter holds for "Me": whoever is looking at the view.
 pub const ME: &str = "me";
@@ -174,7 +200,53 @@ impl<'a> Db<'a> {
             utc_offset,
             week_start: week_start(ws),
             me: None,
+            budget: Budget::default(),
+            room: Count::new(ROOM),
+            full: Count::new(false),
         }
+    }
+
+    /// Keeps the computation within what one request or one indexed document may take of a
+    /// server that others are using too.
+    #[must_use]
+    pub fn on_server(mut self) -> Self {
+        self.budget = Budget::new(SERVER_STEPS, SERVER_BYTES);
+        self.room = Count::new(SERVER_ROOM);
+        self
+    }
+
+    /// Whether the rows came to more than one computation may hold, and some were left out.
+    pub fn is_full(&self) -> bool {
+        self.full.get()
+    }
+
+    /// Counts `bytes` of rows; false once there's no room for them.
+    fn take(&self, bytes: u64) -> bool {
+        match self.room.get().checked_sub(bytes) {
+            Some(left) if !self.full.get() => {
+                self.room.set(left);
+                true
+            }
+            _ => {
+                self.full.set(true);
+                false
+            }
+        }
+    }
+
+    /// Texts with `, ` between them, as far as there's room for them.
+    fn joined(&self, texts: impl Iterator<Item = String>) -> String {
+        let mut out = String::new();
+        for (i, t) in texts.enumerate() {
+            if (out.len() + t.len()) as u64 > self.room.get().min(LIST_BYTES) {
+                break;
+            }
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&t);
+        }
+        out
     }
 
     /// Says who is looking, for the filters that ask for "Me".
@@ -208,6 +280,7 @@ impl<'a> Db<'a> {
             rows,
             data,
             titles,
+            formulas: RefCell::default(),
         });
         self.loaded.borrow_mut().insert(db, l.clone());
         Some(l)
@@ -321,10 +394,10 @@ impl<'a> Db<'a> {
             | PropertyKind::People
             | PropertyKind::Files => match self.stored(row, def, l) {
                 Some(Value::MultiSelect(ids)) => {
-                    F::List(ids.iter().map(|i| F::Text(option_name(i))).collect())
+                    listed(ids.iter().map(|i| F::Text(option_name(i))))?
                 }
                 Some(Value::Relation(pages)) => {
-                    F::List(pages.iter().map(|p| F::Page(self.page_ref(*p))).collect())
+                    listed(pages.iter().map(|p| F::Page(self.page_ref(*p))))?
                 }
                 Some(Value::People(people)) => F::List(people.into_iter().map(F::Person).collect()),
                 Some(Value::Files(files)) => {
@@ -353,23 +426,48 @@ impl<'a> Db<'a> {
         if let Some(v) = self.memo.borrow().get(&key) {
             return v.clone();
         }
+        // What a memory of it takes: the key, and the value here, in its cell and as text.
+        let kept = |v: &Result<F, String>| {
+            let value = v.as_ref().map_or(ERROR_CHARS as u64, F::bytes);
+            (size_of::<(PageId, String)>() + def.id.len()) as u64 + 3 * value
+        };
+        let short = |e: String| match e.char_indices().nth(ERROR_CHARS) {
+            Some((at, _)) => format!("{}…", &e[..at]),
+            None => e,
+        };
         if !self.busy.borrow_mut().insert(key.clone()) {
-            return Err(format!("“{}” depends on itself", def.name));
+            return Err(short(format!("“{}” depends on itself", def.name)));
         }
-        let out = match &def.kind {
-            PropertyKind::Formula { expression } => formula::parse(expression)
-                .and_then(|e| formula::eval(&e, &RowCtx { db: self, row, l }))
-                .map_err(|e| e.message),
+        let out = self.compute(row, def, l).map_err(short);
+        self.busy.borrow_mut().remove(&key);
+        if !self.budget.hold(kept(&out)) {
+            return Err(TOO_MUCH.into());
+        }
+        self.memo.borrow_mut().insert(key, out.clone());
+        out
+    }
+
+    fn compute(&self, row: PageId, def: &PropertyDef, l: &Loaded) -> Result<F, String> {
+        let _nested = self.budget.hop().map_err(|e| e.message)?;
+        match &def.kind {
+            PropertyKind::Formula { expression } => {
+                let known = l.formulas.borrow().get(&def.id).cloned();
+                let read = known.unwrap_or_else(|| {
+                    let read = Rc::new(formula::parse(expression).map_err(|e| e.message));
+                    l.formulas.borrow_mut().insert(def.id.clone(), read.clone());
+                    read
+                });
+                let expr = read.as_ref().as_ref().map_err(Clone::clone)?;
+                formula::eval_within(expr, &RowCtx { db: self, row, l }, &self.budget)
+                    .map_err(|e| e.message)
+            }
             PropertyKind::Rollup {
                 relation,
                 target,
                 function,
             } => self.rollup(row, l, relation, target, *function),
             _ => Ok(F::Empty),
-        };
-        self.busy.borrow_mut().remove(&key);
-        self.memo.borrow_mut().insert(key, out.clone());
-        out
+        }
     }
 
     fn rollup(
@@ -396,20 +494,35 @@ impl<'a> Db<'a> {
         let Some(tdef) = other.schema.property(target).cloned() else {
             return Err("the rolled-up property is gone".into());
         };
+        // A rollup of rollups multiplies: each is counted while it's put together.
         let mut values = Vec::new();
+        let mut held = 0;
+        let mut fits = true;
         for p in &pages {
-            values.push(self.formula_value(*p, &tdef, &other).unwrap_or(F::Empty));
+            let v = self.formula_value(*p, &tdef, &other).unwrap_or(F::Empty);
+            let bytes = v.bytes();
+            fits = held + bytes <= LIST_BYTES
+                && self.budget.step(1 + bytes / 64)
+                && self.budget.hold(bytes);
+            if !fits {
+                break;
+            }
+            held += bytes;
+            values.push(v);
         }
-        Ok(roll(function, &values))
+        let out = fits.then(|| roll(function, &values));
+        self.budget.back(held);
+        out.ok_or_else(|| TOO_LONG.into())
     }
 
     /// Every cell of `row`.
     fn row_view(&self, row: PageId, l: &Loaded) -> RowView {
+        self.take(row_bytes(&l.titles, row));
         let cells = l
             .schema
             .properties
             .iter()
-            .map(|def| self.cell(row, def, l))
+            .map_while(|def| (!self.is_full()).then(|| self.cell(row, def, l)))
             .collect();
         RowView {
             id: row,
@@ -449,11 +562,21 @@ impl<'a> Db<'a> {
                     None => String::new(),
                 };
                 if let Some(Value::Relation(pages)) = &v {
-                    cell.pages = pages.iter().map(|p| self.page_ref(*p)).collect();
+                    // Their titles are the cell's text, which has found room for them or not.
+                    let mut left = self.room.get().min(LIST_BYTES);
+                    cell.pages = pages
+                        .iter()
+                        .map_while(|p| {
+                            let page = self.page_ref(*p);
+                            left = left.checked_sub(page.title.len() as u64)?;
+                            Some(page)
+                        })
+                        .collect();
                 }
                 cell.value = v;
             }
         }
+        self.take(cell_bytes(&cell));
         cell
     }
 
@@ -505,6 +628,9 @@ impl<'a> Db<'a> {
                     Some(v) => show_value(v, def, self),
                     None => show_computed(&fv, def),
                 };
+                if !self.budget.step(1 + (fv.bytes() + shown.len() as u64) / 64) {
+                    return None;
+                }
                 // "Me" on a person property is whoever is looking: the same view shows each
                 // person their own rows. With nobody signed in it names no one.
                 let mine;
@@ -563,7 +689,8 @@ impl<'a> Db<'a> {
         }
     }
 
-    /// What `view` of `db` shows, on `today`.
+    /// What `view` of `db` shows, on `today`; nothing when `db` isn't a database, or when it is
+    /// too large to show ([`Self::is_full`]).
     pub fn query(&self, db: PageId, view: &View, today: Day) -> Option<ViewResult> {
         let l = self.load(db)?;
         let days = Days {
@@ -593,15 +720,20 @@ impl<'a> Db<'a> {
                     let k = view
                         .sorts
                         .iter()
-                        .map(|s| {
-                            l.schema
+                        .map_while(|s| {
+                            let k = l
+                                .schema
                                 .property(&s.property)
-                                .map_or(Key::Empty, |d| self.sort_key(*r, d, &l))
+                                .map_or(Key::Empty, |d| self.sort_key(*r, d, &l));
+                            self.take(k.bytes()).then_some(k)
                         })
                         .collect();
                     (*r, k)
                 })
                 .collect();
+            if self.is_full() {
+                return None;
+            }
             // Stable: rows that tie keep the order they had.
             rows.sort_by(|a, b| {
                 for (i, s) in view.sorts.iter().enumerate() {
@@ -657,6 +789,9 @@ impl<'a> Db<'a> {
                 }],
                 Some((g, def)) => self.group(&rows, &g, &def, &l),
             };
+        if self.is_full() {
+            return None;
+        }
         Some(ViewResult {
             schema: l.schema.clone(),
             view: view.clone(),
@@ -667,21 +802,31 @@ impl<'a> Db<'a> {
     }
 
     fn group(&self, rows: &[PageId], g: &Grouping, def: &PropertyDef, l: &Loaded) -> Vec<RowGroup> {
-        // Each group with what it's ordered by.
+        // Each group with what it's ordered by, and where each is, by its key.
         let mut groups: Vec<(RowGroup, Key)> = Vec::new();
+        let mut places: HashMap<String, usize> = HashMap::new();
         // A person's group is keyed by their ID in lower case, and a view saved before that
         // may have hidden the group under the ID as it was written.
         let people = matches!(
             def.kind,
             PropertyKind::People | PropertyKind::CreatedBy | PropertyKind::EditedBy
         );
-        let hidden = |key: &str| {
-            g.hidden
-                .iter()
-                .any(|h| h == key || (people && h.eq_ignore_ascii_case(key)))
+        let as_keyed = |h: &str| {
+            if people {
+                h.to_ascii_lowercase()
+            } else {
+                h.to_owned()
+            }
         };
-        let add = |groups: &mut Vec<(RowGroup, Key)>, slot: Slot, color: Color| {
-            if !groups.iter().any(|(x, _)| x.key == slot.key) {
+        let hidden: HashSet<String> = g.hidden.iter().map(|h| as_keyed(h)).collect();
+        let hidden = |key: &str| hidden.contains(&as_keyed(key));
+        let mut add = |groups: &mut Vec<(RowGroup, Key)>, slot: Slot, color: Color| {
+            if let Some(at) = places.get(&slot.key) {
+                return Some(*at);
+            }
+            let bytes = size_of::<RowGroup>() + 2 * slot.key.len() + slot.label.len();
+            self.take(bytes as u64 + slot.order.bytes()).then(|| {
+                places.insert(slot.key.clone(), groups.len());
                 groups.push((
                     RowGroup {
                         hidden: hidden(&slot.key),
@@ -693,7 +838,8 @@ impl<'a> Db<'a> {
                     },
                     slot.order,
                 ));
-            }
+                groups.len() - 1
+            })
         };
         let none = || Slot {
             key: String::new(),
@@ -724,29 +870,32 @@ impl<'a> Db<'a> {
                 add(&mut groups, checked(true, true), Color::Default);
                 add(&mut groups, checked(false, true), Color::Default);
             }
-            _ => add(&mut groups, none(), Color::Default),
+            _ => {
+                add(&mut groups, none(), Color::Default);
+            }
         }
         let fixed = def.kind.has_options() || matches!(def.kind, PropertyKind::Checkbox);
+        let options: HashSet<String> = groups.iter().map(|(x, _)| x.key.clone()).collect();
         for r in rows {
+            if self.is_full() {
+                break;
+            }
             let mut slots = self.slots(*r, def, g, l);
             if fixed {
                 // A row whose option is gone (deleted on another device as it was chosen here)
                 // has no group of its own to go to: it goes with the rows that have none.
-                slots.retain(|s| groups.iter().any(|(x, _)| x.key == s.key));
+                slots.retain(|s| options.contains(&s.key));
             }
             if slots.is_empty() {
                 slots.push(none());
             }
-            let mut seen: Vec<String> = Vec::new();
+            let mut seen: HashSet<usize> = HashSet::new();
             for slot in slots {
-                if seen.contains(&slot.key) {
-                    continue;
-                }
-                seen.push(slot.key.clone());
-                let key = slot.key.clone();
-                add(&mut groups, slot, Color::Default);
-                if let Some((grp, _)) = groups.iter_mut().find(|(x, _)| x.key == key) {
-                    grp.rows.push(self.row_view(*r, l));
+                let Some(at) = add(&mut groups, slot, Color::Default) else {
+                    break;
+                };
+                if seen.insert(at) {
+                    groups[at].0.rows.push(self.row_view(*r, l));
                 }
             }
         }
@@ -876,13 +1025,56 @@ impl<'a> Db<'a> {
         Some((l.schema.clone(), self.row_view(row, &l)))
     }
 
-    /// Every row's cells, for the search index and the Markdown folder.
-    pub fn all_rows(&self, db: PageId) -> Vec<RowView> {
-        let Some(l) = self.load(db) else {
-            return Vec::new();
-        };
-        l.rows.iter().map(|r| self.row_view(*r, &l)).collect()
+    /// Every row's cells, for the search index and the Markdown folder: each computed as it's
+    /// asked for, so that they needn't all be held at once. It stops when their text alone is
+    /// too much ([`Self::is_full`]).
+    pub fn all_rows(&self, db: PageId) -> impl Iterator<Item = RowView> {
+        let l = self.load(db);
+        let count = l.as_ref().map_or(0, |l| l.rows.len());
+        (0..count).map_while(move |i| {
+            let l = l.as_ref()?;
+            let before = self.room.get();
+            let row = self.row_view(l.rows[i], l);
+            if self.is_full() {
+                return None;
+            }
+            // Whoever reads them keeps the text at most.
+            let text: usize = row.cells.iter().map(|c| c.text.len()).sum();
+            self.room
+                .set(before.saturating_sub((text + size_of::<RowView>()) as u64));
+            Some(row)
+        })
     }
+}
+
+fn row_bytes(titles: &HashMap<PageId, String>, row: PageId) -> u64 {
+    (size_of::<RowView>() + titles.get(&row).map_or(0, String::len)) as u64
+}
+
+/// About what a cell takes in memory. A stored value takes about as much as the text it shows.
+fn cell_bytes(c: &Cell) -> u64 {
+    let pages: usize = c
+        .pages
+        .iter()
+        .map(|p| size_of::<PageRef>() + p.title.len())
+        .sum();
+    let text = c.text.len() * if c.value.is_some() { 2 } else { 1 };
+    (size_of::<Cell>() + c.property.len() + text + pages) as u64
+        + c.error.as_ref().map_or(0, String::len) as u64
+}
+
+/// A list of `items`, or why it's too long to be one value.
+fn listed(items: impl Iterator<Item = F>) -> Result<F, String> {
+    let mut out = Vec::new();
+    let mut bytes = 0;
+    for i in items {
+        bytes += i.bytes();
+        if bytes > LIST_BYTES {
+            return Err(TOO_LONG.into());
+        }
+        out.push(i);
+    }
+    Ok(F::List(out))
 }
 
 fn person(p: Option<Person>) -> F {
@@ -970,6 +1162,16 @@ impl Key {
             F::Page(p) => Self::text(&p.title),
             F::List(items) => Self::list(items.iter().map(Self::of).collect()),
         }
+    }
+
+    /// About what it takes in memory.
+    fn bytes(&self) -> u64 {
+        let more = match self {
+            Self::Text(s) => s.len() as u64,
+            Self::List(items) => items.iter().map(Self::bytes).sum(),
+            _ => 0,
+        };
+        size_of::<Self>() as u64 + more
     }
 
     /// Where a kind of key comes among the others.
@@ -1085,18 +1287,40 @@ fn is_percent(f: RollupFunction) -> bool {
     )
 }
 
+/// Hashes `v` so that equal values hash the same.
+fn hash_value(v: &F, h: &mut impl Hasher) {
+    std::mem::discriminant(v).hash(h);
+    match v {
+        F::Empty => {}
+        // 0 and -0 are equal.
+        F::Number(n) => (n + 0.0).to_bits().hash(h),
+        F::Text(s) => s.hash(h),
+        F::Bool(b) => b.hash(h),
+        F::Date(d) => d.hash(h),
+        F::Person(p) => p.hash(h),
+        F::Page(p) => p.hash(h),
+        F::List(items) => {
+            items.len().hash(h);
+            for i in items {
+                hash_value(i, h);
+            }
+        }
+    }
+}
+
 /// A rollup's function over the values it reached.
 pub fn roll(function: RollupFunction, values: &[F]) -> F {
     use RollupFunction as R;
-    let flat: Vec<F> = values
+    let flat: Vec<&F> = values
         .iter()
         .flat_map(|v| match v {
-            F::List(items) => items.clone(),
-            other => vec![other.clone()],
+            F::List(items) => items.as_slice(),
+            other => std::slice::from_ref(other),
         })
         .collect();
     let filled: Vec<&F> = flat
         .iter()
+        .copied()
         .filter(|v| !matches!(v, F::Empty) && !matches!(v, F::Text(s) if s.is_empty()))
         .collect();
     let nums: Vec<f64> = flat
@@ -1128,8 +1352,13 @@ pub fn roll(function: RollupFunction, values: &[F]) -> F {
     };
     let unique = || {
         let mut out: Vec<F> = Vec::new();
+        let mut places: HashMap<u64, Vec<usize>> = HashMap::new();
         for v in &filled {
-            if !out.contains(v) {
+            let mut hasher = DefaultHasher::new();
+            hash_value(v, &mut hasher);
+            let same = places.entry(hasher.finish()).or_default();
+            if !same.iter().any(|i| out[*i] == **v) {
+                same.push(out.len());
                 out.push((*v).clone());
             }
         }
@@ -1212,7 +1441,7 @@ pub fn show_value(v: &Value, def: &PropertyDef, db: &Db<'_>) -> String {
             _ => formula::show_number(*n),
         },
         Value::Select(id) | Value::Status(id) => opt(id),
-        Value::MultiSelect(ids) => ids.iter().map(|i| opt(i)).collect::<Vec<_>>().join(", "),
+        Value::MultiSelect(ids) => db.joined(ids.iter().map(|i| opt(i))),
         Value::Date(d) => formula::show_date(d),
         Value::Checkbox(b) => if *b { "Yes" } else { "" }.to_owned(),
         Value::Files(f) => f
@@ -1225,11 +1454,7 @@ pub fn show_value(v: &Value, def: &PropertyDef, db: &Db<'_>) -> String {
             .map(|p| p.name.clone())
             .collect::<Vec<_>>()
             .join(", "),
-        Value::Relation(pages) => pages
-            .iter()
-            .map(|p| db.title_of(*p))
-            .collect::<Vec<_>>()
-            .join(", "),
+        Value::Relation(pages) => db.joined(pages.iter().map(|p| db.title_of(*p))),
         Value::UniqueId(n) => match &def.kind {
             PropertyKind::UniqueId { prefix: Some(p) } => format!("{p}-{n}"),
             _ => n.to_string(),

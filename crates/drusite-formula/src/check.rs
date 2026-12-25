@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type as SpectaType;
 
 use crate::Error;
+use crate::budget::{MAX_LIST_NESTING, too_deep};
 use crate::parse::{Binary, Expr, Unary};
 
 /// A formula value's type. `Any` is a type the checker can't pin down (a rollup, an item of a
@@ -38,6 +39,17 @@ impl Type {
             Self::Page => "page".into(),
             Self::List(t) => format!("list of {}", t.name()),
         }
+    }
+
+    /// How deep its lists nest.
+    fn nesting(&self) -> u32 {
+        let mut depth = 0;
+        let mut at = self;
+        while let Self::List(item) = at {
+            depth += 1;
+            at = item;
+        }
+        depth
     }
 
     fn fits(&self, want: &Type) -> bool {
@@ -105,6 +117,18 @@ fn want(f: &str, got: &Type, want: &Type) -> Result<(), Error> {
     }
 }
 
+fn arity(name: &str, given: usize, min: usize, max: usize) -> Result<(), Error> {
+    if given < min || given > max {
+        let w = if min == max {
+            min.to_string()
+        } else {
+            format!("{min} to {max}")
+        };
+        return refuse(format!("{name}() takes {w} arguments, not {given}"));
+    }
+    Ok(())
+}
+
 fn want_list(f: &str, got: &Type) -> Result<(), Error> {
     if matches!(got, Type::List(_) | Type::Any) {
         Ok(())
@@ -126,6 +150,15 @@ const LAMBDAS: [&str; 8] = [
 
 impl Checker<'_> {
     fn ty(&mut self, e: &Expr) -> Result<Type, Error> {
+        let t = self.ty_of(e)?;
+        // Each variable can hold a list of the one before, however flat the formula is.
+        if t.nesting() > MAX_LIST_NESTING {
+            return Err(too_deep());
+        }
+        Ok(t)
+    }
+
+    fn ty_of(&mut self, e: &Expr) -> Result<Type, Error> {
         Ok(match e {
             Expr::Number(_) => Type::Number,
             Expr::Text(_) => Type::Text,
@@ -217,19 +250,9 @@ impl Checker<'_> {
         t
     }
 
-    #[allow(clippy::too_many_lines)]
+    /// The functions that name variables or choose among their arguments. This is on the stack
+    /// once per level of a nested formula, so the rest are in [`Self::apply`].
     fn call(&mut self, name: &str, args: &[Expr]) -> Result<Type, Error> {
-        let arity = |min: usize, max: usize| -> Result<(), Error> {
-            if args.len() < min || args.len() > max {
-                let w = if min == max {
-                    min.to_string()
-                } else {
-                    format!("{min} to {max}")
-                };
-                return refuse(format!("{name}() takes {w} arguments, not {}", args.len()));
-            }
-            Ok(())
-        };
         match name {
             "let" | "lets" => {
                 if args.len() < 3
@@ -273,7 +296,7 @@ impl Checker<'_> {
                 return refuse(format!("{name}() needs a list and an expression"));
             }
             "if" => {
-                arity(3, 3)?;
+                arity(name, args.len(), 3, 3)?;
                 want("if", &self.ty(&args[0])?, &Type::Bool)?;
                 let (a, b) = (self.ty(&args[1])?, self.ty(&args[2])?);
                 return Ok(unify(&a, &b));
@@ -296,7 +319,17 @@ impl Checker<'_> {
             }
             _ => {}
         }
-        let a: Vec<Type> = args.iter().map(|x| self.ty(x)).collect::<Result<_, _>>()?;
+        let mut a = Vec::with_capacity(args.len());
+        for x in args {
+            a.push(self.ty(x)?);
+        }
+        self.apply(name, args, &a)
+    }
+
+    #[inline(never)]
+    #[allow(clippy::too_many_lines)]
+    fn apply(&self, name: &str, args: &[Expr], a: &[Type]) -> Result<Type, Error> {
+        let arity = |min: usize, max: usize| arity(name, args.len(), min, max);
         let n = Type::Number;
         let t = Type::Text;
         let d = Type::Date;
@@ -332,7 +365,7 @@ impl Checker<'_> {
                 Type::Bool
             }
             "and" | "or" => {
-                for x in &a {
+                for x in a {
                     want(name, x, &Type::Bool)?;
                 }
                 Type::Bool
@@ -359,7 +392,7 @@ impl Checker<'_> {
             }
             "round" => {
                 arity(1, 2)?;
-                for x in &a {
+                for x in a {
                     want(name, x, &n)?;
                 }
                 n
@@ -369,7 +402,7 @@ impl Checker<'_> {
                 n
             }
             "max" | "min" | "sum" | "mean" | "average" | "median" => {
-                for x in &a {
+                for x in a {
                     if !(x.fits(&n) || x.fits(&Type::List(Box::new(n.clone())))) {
                         return refuse(format!("{name}() needs numbers, not a {}", x.name()));
                     }
@@ -449,7 +482,7 @@ impl Checker<'_> {
                 t
             }
             "concat" => {
-                for x in &a {
+                for x in a {
                     want_list(name, x)?;
                 }
                 a.first()

@@ -74,7 +74,7 @@ pub(crate) fn journal_database(ws: &Workspace, db: PageId) -> bool {
 
 /// A row's values, as frontmatter properties (none if the page isn't a row).
 pub(crate) fn row_values(ws: &Workspace, page: PageId) -> Vec<Property> {
-    let db = Db::new(ws, utc_now(), 0);
+    let db = Db::new(ws, utc_now(), 0).on_server();
     match db.row(page) {
         Some((schema, row)) => row_properties(&schema, &row),
         None => Vec::new(),
@@ -224,10 +224,16 @@ impl<N: Notes> Tools<'_, N> {
         };
         let offset = a.utc_offset.unwrap_or(0);
         let now = local_now(offset)?;
-        let db = Db::new(&at.ws, now, offset);
-        let result = db
-            .query(at.node.id, &view, now.day)
-            .ok_or_else(|| ToolError::Server("the view couldn't be computed".to_owned()))?;
+        let db = Db::new(&at.ws, now, offset).on_server();
+        let result = db.query(at.node.id, &view, now.day).ok_or_else(|| {
+            if db.is_full() {
+                ToolError::Invalid(
+                    "the view holds too much to show at once: ask for one with a filter".to_owned(),
+                )
+            } else {
+                ToolError::Server("the view couldn't be computed".to_owned())
+            }
+        })?;
         let mut out = format!(
             "# {} (database, page {})\n\n",
             if schema.title.is_empty() {
@@ -284,6 +290,11 @@ impl<N: Notes> Tools<'_, N> {
                 schema.properties.iter().collect()
             }
         };
+        // A row has its cells in the schema's order.
+        let places: Vec<Option<usize>> = shown
+            .iter()
+            .map(|p| schema.properties.iter().position(|q| q.id == p.id))
+            .collect();
         for g in &result.groups {
             if g.hidden {
                 continue;
@@ -315,13 +326,12 @@ impl<N: Notes> Tools<'_, N> {
             for r in &g.rows {
                 let cells: Vec<String> = shown
                     .iter()
-                    .map(|p| {
+                    .zip(&places)
+                    .map(|(p, at)| {
                         if p.id == TITLE {
                             return cell_text(&r.title);
                         }
-                        r.cells
-                            .iter()
-                            .find(|c| c.property == p.id)
+                        at.and_then(|at| r.cells.get(at))
                             .map(|c| {
                                 cell_text(c.error.as_deref().map_or(c.text.as_str(), |_| "#error"))
                             })

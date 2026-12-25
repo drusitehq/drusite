@@ -971,11 +971,10 @@ impl FilterKind {
     /// formula whose type can't be told from how it's written.
     fn worked_out(ws: &Workspace, schema: &Schema, def: &PropertyDef) -> Self {
         use drusite_formula::Value as F;
-        Db::new(ws, utc_now(), 0)
-            .all_rows(schema.database)
-            .iter()
-            .filter_map(|r| r.cells.iter().find(|c| c.property == def.id))
-            .filter_map(|c| c.computed.as_ref())
+        let db = Db::new(ws, utc_now(), 0).on_server();
+        db.all_rows(schema.database)
+            .filter_map(|r| r.cells.into_iter().find(|c| c.property == def.id))
+            .filter_map(|c| c.computed)
             .find(|v| !matches!(v, F::Empty))
             .map_or(Self::Text, |v| match v {
                 F::Number(_) => Self::Number,

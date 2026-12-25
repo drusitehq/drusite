@@ -197,10 +197,19 @@ fn rows_of(doc: &store::OpenedDoc, id: Uuid) -> anyhow::Result<Vec<(Uuid, Uuid, 
     })
 }
 
-/// Each database row's values as one line ("Status: Done · Priority: High").
+/// The most text one row's values are indexed by, in bytes: PostgreSQL refuses to index a text
+/// of more than about a megabyte.
+const ROW_TEXT: usize = 500_000;
+/// And all the rows' of one document.
+const ROWS_TEXT: usize = 64 << 20;
+
+/// Each database row's values as one line ("Status: Done · Priority: High"). Every row of every
+/// database is computed here, in the server's own process, so what that may cost is bounded:
+/// rows and values past it are found by their titles alone.
 pub fn row_values(ws: &Workspace) -> anyhow::Result<HashMap<drusite_model::PageId, String>> {
     use drusite_db::compute::{Db, utc_now};
-    let db = Db::new(ws, utc_now(), 0);
+    let db = Db::new(ws, utc_now(), 0).on_server();
+    let mut room = ROWS_TEXT;
     let mut out = HashMap::new();
     for p in ws
         .pages()?
@@ -211,20 +220,28 @@ pub fn row_values(ws: &Workspace) -> anyhow::Result<HashMap<drusite_model::PageI
             continue;
         };
         for row in db.all_rows(p.id) {
-            let parts: Vec<String> = row
-                .cells
-                .iter()
-                .filter(|c| c.property != drusite_model::database::TITLE && !c.text.is_empty())
-                .filter_map(|c| {
-                    Some(format!(
-                        "{}: {}",
-                        schema.property(&c.property)?.name,
-                        c.text
-                    ))
-                })
-                .collect();
-            if !parts.is_empty() {
-                out.insert(row.id, parts.join(" · "));
+            let mut line = String::new();
+            for c in &row.cells {
+                let Some(name) = schema
+                    .property(&c.property)
+                    .filter(|p| p.id != drusite_model::database::TITLE && !c.text.is_empty())
+                    .map(|p| &p.name)
+                else {
+                    continue;
+                };
+                if line.len() + name.len() + c.text.len() > ROW_TEXT.min(room) {
+                    continue;
+                }
+                if !line.is_empty() {
+                    line.push_str(" · ");
+                }
+                line.push_str(name);
+                line.push_str(": ");
+                line.push_str(&c.text);
+            }
+            room = room.saturating_sub(line.len());
+            if !line.is_empty() {
+                out.insert(row.id, line);
             }
         }
     }

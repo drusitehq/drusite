@@ -3,10 +3,15 @@
 //! Computing a formula for one row.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
+use std::rc::Rc;
 
 use drusite_model::PageId;
 use drusite_model::database::{DateTime, DateValue};
 
+use crate::budget::{
+    Budget, Clock, MAX_LIST_NESTING, Meter, Pattern, STEP_BYTES, list_bytes, measure, too_deep,
+};
 use crate::parse::{Binary, Expr, Unary};
 use crate::{Error, PageRef, Value, date};
 
@@ -24,12 +29,22 @@ pub trait Context {
 
 /// Computes `expr` for the row `ctx` describes.
 pub fn eval(expr: &Expr, ctx: &dyn Context) -> Result<Value, Error> {
+    eval_within(expr, ctx, &Budget::default())
+}
+
+/// Computes `expr` as one of the formulas `budget` is for.
+pub fn eval_within(expr: &Expr, ctx: &dyn Context, budget: &Budget) -> Result<Value, Error> {
     let mut ev = Eval {
         ctx,
+        meter: Meter::new(budget),
         vars: Vec::new(),
-        depth: 0,
+        props: HashMap::new(),
     };
     let v = ev.eval(expr)?;
+    // With the variables gone, the value is seldom shared and needn't be copied.
+    ev.vars.clear();
+    ev.props.clear();
+    let v = ev.own(v)?;
     Ok(normalise(v))
 }
 
@@ -42,10 +57,15 @@ fn normalise(v: Value) -> Value {
     }
 }
 
+/// A computed value. A variable's is shared by whatever names it, not copied.
+type Held = Rc<Value>;
+
 struct Eval<'a> {
     ctx: &'a dyn Context,
-    vars: Vec<(String, Value)>,
-    depth: u32,
+    meter: Meter<'a>,
+    vars: Vec<(&'a str, Held)>,
+    /// The row's own properties, once read.
+    props: HashMap<String, Held>,
 }
 
 fn err<T>(message: impl Into<String>) -> Result<T, Error> {
@@ -92,11 +112,12 @@ fn boolean(v: &Value, what: &str) -> Result<bool, Error> {
     }
 }
 
-fn list(v: Value) -> Vec<Value> {
+/// A value as a list: its items, none for empty, or itself alone.
+fn items(v: &Value) -> &[Value] {
     match v {
         Value::List(l) => l,
-        Value::Empty => Vec::new(),
-        other => vec![other],
+        Value::Empty => &[],
+        other => std::slice::from_ref(other),
     }
 }
 
@@ -141,13 +162,6 @@ pub(crate) fn equal(a: &Value, b: &Value) -> bool {
     }
 }
 
-fn regex(pattern: &str) -> Result<regex::Regex, Error> {
-    regex::RegexBuilder::new(pattern)
-        .size_limit(1 << 20)
-        .build()
-        .map_err(|e| Error::new(format!("not a regular expression: {e}")))
-}
-
 /// JavaScript's `parseFloat`: the number at the start of the text, if there is one.
 fn parse_float(s: &str) -> Value {
     let s = s.trim_start();
@@ -178,15 +192,14 @@ fn parse_float(s: &str) -> Value {
 }
 
 fn chars_slice(s: &str, start: i64, end: Option<i64>) -> String {
-    let chars: Vec<char> = s.chars().collect();
-    let len = chars.len() as i64;
+    let len = s.chars().count() as i64;
     let clamp = |i: i64| i.clamp(0, len) as usize;
     let (mut a, mut b) = (clamp(start), clamp(end.unwrap_or(len)));
     // substring() swaps its ends, as JavaScript's does.
     if a > b {
         std::mem::swap(&mut a, &mut b);
     }
-    chars[a..b].iter().collect()
+    s.chars().skip(a).take(b - a).collect()
 }
 
 fn list_index(len: usize, i: i64) -> Option<usize> {
@@ -199,16 +212,15 @@ fn sort_values(items: &mut [Value]) {
     items.sort_by(|a, b| compare(a, b).unwrap_or(Ordering::Equal));
 }
 
-fn numbers(args: Vec<Value>, what: &str) -> Result<Vec<f64>, Error> {
-    let mut out = Vec::new();
+fn numbers(args: &[Value], what: &str, out: &mut Vec<f64>) -> Result<(), Error> {
     for a in args {
         match a {
-            Value::List(items) => out.extend(numbers(items, what)?),
+            Value::List(items) => numbers(items, what, out)?,
             Value::Empty => {}
-            other => out.push(num(&other, what)?),
+            other => out.push(num(other, what)?),
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 fn median(mut v: Vec<f64>) -> Value {
@@ -236,100 +248,252 @@ fn date_value(d: DateTime) -> Value {
     })
 }
 
-impl Eval<'_> {
-    fn eval(&mut self, e: &Expr) -> Result<Value, Error> {
-        self.depth += 1;
-        if self.depth > 200 {
-            return err("the formula is nested too deeply");
-        }
-        let out = self.eval_inner(e);
-        self.depth -= 1;
-        out
-    }
-
-    fn eval_inner(&mut self, e: &Expr) -> Result<Value, Error> {
+impl<'a> Eval<'a> {
+    fn eval(&mut self, e: &'a Expr) -> Result<Held, Error> {
+        let budget = self.meter.budget;
+        let _nested = budget.enter(1)?;
+        self.meter.step(1)?;
         match e {
-            Expr::Number(n) => Ok(Value::Number(*n)),
-            Expr::Text(s) => Ok(Value::Text(s.clone())),
-            Expr::Bool(b) => Ok(Value::Bool(*b)),
-            Expr::List(items) => Ok(Value::List(
-                items
-                    .iter()
-                    .map(|i| self.eval(i))
-                    .collect::<Result<_, _>>()?,
-            )),
-            Expr::Name(n) => match self.vars.iter().rev().find(|(name, _)| name == n) {
-                Some((_, v)) => Ok(v.clone()),
-                None => err(format!("{n} isn't defined here")),
-            },
+            Expr::Number(n) => self.made(Value::Number(*n)),
+            Expr::Text(s) => {
+                self.meter.room(s.len() as u64)?;
+                self.made(Value::Text(s.clone()))
+            }
+            Expr::Bool(b) => self.made(Value::Bool(*b)),
+            Expr::List(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for i in items {
+                    let v = self.eval(i)?;
+                    out.push(self.own(v)?);
+                }
+                self.made_list(out)
+            }
+            Expr::Name(n) => {
+                self.meter.step(self.vars.len() as u64 / 16)?;
+                match self.vars.iter().rev().find(|(name, _)| name == n) {
+                    Some((_, v)) => Ok(v.clone()),
+                    None => err(format!("{n} isn't defined here")),
+                }
+            }
             Expr::Unary { op, expr } => {
                 let v = self.eval(expr)?;
-                Ok(match op {
+                self.made(match op {
                     Unary::Neg => Value::Number(-num(&v, "-")?),
                     Unary::Plus => Value::Number(num(&v, "+")?),
                     Unary::Not => Value::Bool(!boolean(&v, "not")?),
                 })
             }
             Expr::If { cond, then, other } => {
-                if boolean(&self.eval(cond)?, "if")? {
+                if boolean(&*self.eval(cond)?, "if")? {
                     self.eval(then)
                 } else {
                     self.eval(other)
                 }
             }
-            Expr::Binary { op, left, right } => match op {
-                Binary::And => Ok(Value::Bool(
-                    boolean(&self.eval(left)?, "and")? && boolean(&self.eval(right)?, "and")?,
-                )),
-                Binary::Or => Ok(Value::Bool(
-                    boolean(&self.eval(left)?, "or")? || boolean(&self.eval(right)?, "or")?,
-                )),
-                _ => {
-                    let a = self.eval(left)?;
-                    let b = self.eval(right)?;
-                    binary(*op, &a, &b)
+            Expr::Binary { op, left, right } => {
+                let a = self.eval(left)?;
+                // These two need their right side only when the left one doesn't settle it.
+                let settles = match op {
+                    Binary::And => Some(("and", false)),
+                    Binary::Or => Some(("or", true)),
+                    _ => None,
+                };
+                if let Some((what, settled)) = settles {
+                    let v = boolean(&a, what)?;
+                    let v = if v == settled {
+                        v
+                    } else {
+                        boolean(&*self.eval(right)?, what)?
+                    };
+                    return self.made(Value::Bool(v));
                 }
-            },
+                let b = self.eval(right)?;
+                self.takes(&[&a, &b])?;
+                self.made(binary(*op, &a, &b)?)
+            }
             Expr::Call { name, args } => self.call(name, args),
         }
     }
 
-    fn args(&mut self, args: &[Expr]) -> Result<Vec<Value>, Error> {
-        args.iter().map(|a| self.eval(a)).collect()
+    /// Counts a value just computed. What could be far larger than what it came from is
+    /// counted before it is made, too.
+    fn made(&self, v: Value) -> Result<Held, Error> {
+        let (bytes, nesting) = measure(&v);
+        if nesting > MAX_LIST_NESTING {
+            return Err(too_deep());
+        }
+        self.meter.make(bytes)?;
+        Ok(Rc::new(v))
     }
 
-    /// Runs `body` once per item of the list `args[0]`, with `current` and `index` set.
+    /// Counts a list whose items are counted already.
+    fn made_list(&self, items: Vec<Value>) -> Result<Held, Error> {
+        self.meter.make(list_bytes(items.len()))?;
+        let v = Value::List(items);
+        let (bytes, nesting) = measure(&v);
+        self.meter.read(bytes)?;
+        if nesting > MAX_LIST_NESTING {
+            return Err(too_deep());
+        }
+        Ok(Rc::new(v))
+    }
+
+    fn copy(&self, v: &Value) -> Result<Value, Error> {
+        self.meter.make(measure(v).0)?;
+        Ok(v.clone())
+    }
+
+    /// The value itself, copied only when something else holds it too.
+    fn own(&self, v: Held) -> Result<Value, Error> {
+        Rc::try_unwrap(v).or_else(|v| self.copy(&v))
+    }
+
+    /// Counts reading `args`, and checks there's room to make as much again.
+    fn takes(&self, args: &[&Value]) -> Result<(), Error> {
+        let mut total = 0;
+        for a in args {
+            let bytes = measure(a).0;
+            self.meter.step(bytes / STEP_BYTES)?;
+            total += bytes;
+        }
+        self.meter.room(total)
+    }
+
+    /// Runs `body` once per item of the list `args[0]`, with `current` and `index` set, until
+    /// `step` gives a value.
     fn each(
         &mut self,
-        args: &[Expr],
+        args: &'a [Expr],
         what: &str,
-        mut step: impl FnMut(usize, Value, Value) -> Option<Value>,
+        mut step: impl FnMut(&Self, usize, &Value, Held) -> Result<Option<Value>, Error>,
     ) -> Result<Option<Value>, Error> {
-        let [items, body, ..] = args else {
-            return err(format!("{what} needs a list and an expression"));
+        let [over, body, ..] = args else {
+            return err(format!("{what}() needs a list and an expression"));
         };
-        let items = list(self.eval(items)?);
-        for (i, item) in items.into_iter().enumerate() {
-            self.vars.push(("current".into(), item.clone()));
-            self.vars.push(("index".into(), Value::Number(i as f64)));
+        let over = self.eval(over)?;
+        for (i, item) in items(&over).iter().enumerate() {
+            let current = Rc::new(self.copy(item)?);
+            self.vars.push(("current", current));
+            self.vars.push(("index", Rc::new(Value::Number(i as f64))));
             let out = self.eval(body);
             self.vars.truncate(self.vars.len() - 2);
-            if let Some(done) = step(i, item, out?) {
+            if let Some(done) = step(self, i, item, out?)? {
                 return Ok(Some(done));
             }
         }
         Ok(None)
     }
 
-    #[allow(clippy::too_many_lines)]
-    fn call(&mut self, name: &str, args: &[Expr]) -> Result<Value, Error> {
+    /// `let` and `lets`: each name bound in turn, then the last expression.
+    fn bind(&mut self, name: &str, args: &'a [Expr]) -> Result<Held, Error> {
+        let Some((body, binds)) = args.split_last() else {
+            return err(format!("{name}() needs a name, a value and an expression"));
+        };
+        if binds.len() % 2 != 0 || binds.is_empty() {
+            return err(format!("{name}() needs a name, a value and an expression"));
+        }
+        for pair in binds.as_chunks::<2>().0 {
+            let Expr::Name(var) = &pair[0] else {
+                return err(format!("{name}() names its variables with plain words"));
+            };
+            let v = self.eval(&pair[1])?;
+            self.vars.push((var, v));
+        }
+        self.eval(body)
+    }
+
+    /// The functions that run an expression for each item of a list; none when `name` isn't one.
+    fn over_list(&mut self, name: &str, args: &'a [Expr]) -> Option<Result<Held, Error>> {
+        Some(match name {
+            "map" => self.map(args),
+            "filter" => self.filter(args),
+            "find" | "findIndex" | "some" | "every" => self.first_that(name, args),
+            "count" if args.len() == 2 => self.count(args),
+            "sort" if args.len() == 2 => self.sort_by(args),
+            _ => return None,
+        })
+    }
+
+    fn map(&mut self, args: &'a [Expr]) -> Result<Held, Error> {
+        let mut out = Vec::new();
+        self.each(args, "map", |ev, _, _, v| {
+            out.push(ev.own(v)?);
+            Ok(None)
+        })?;
+        self.made_list(out)
+    }
+
+    fn filter(&mut self, args: &'a [Expr]) -> Result<Held, Error> {
+        let mut out = Vec::new();
+        self.each(args, "filter", |ev, _, item, keep| {
+            if boolean(&keep, "filter()")? {
+                out.push(ev.copy(item)?);
+            }
+            Ok(None)
+        })?;
+        self.made_list(out)
+    }
+
+    /// `find`, `findIndex`, `some` and `every`: they stop at the first item that settles it.
+    fn first_that(&mut self, name: &str, args: &'a [Expr]) -> Result<Held, Error> {
+        let found = self.each(args, name, |ev, i, item, hit| {
+            let hit = matches!(*hit, Value::Bool(true));
+            if hit == (name == "every") {
+                return Ok(None);
+            }
+            Ok(Some(match name {
+                "find" => ev.copy(item)?,
+                "findIndex" => Value::Number(i as f64),
+                _ => Value::Bool(hit),
+            }))
+        })?;
+        self.made(found.unwrap_or(match name {
+            "find" => Value::Empty,
+            "findIndex" => Value::Number(-1.0),
+            _ => Value::Bool(name == "every"),
+        }))
+    }
+
+    fn count(&mut self, args: &'a [Expr]) -> Result<Held, Error> {
+        let mut n = 0.0;
+        self.each(args, "count", |_, _, _, hit| {
+            if matches!(*hit, Value::Bool(true)) {
+                n += 1.0;
+            }
+            Ok(None)
+        })?;
+        self.made(Value::Number(n))
+    }
+
+    fn sort_by(&mut self, args: &'a [Expr]) -> Result<Held, Error> {
+        let mut keyed = Vec::new();
+        self.each(args, "sort", |ev, _, item, key| {
+            keyed.push((key, ev.copy(item)?));
+            Ok(None)
+        })?;
+        let bytes = keyed.iter().map(|(k, _)| measure(k).0).sum();
+        self.sorts(keyed.len(), bytes)?;
+        keyed.sort_by(|a, b| compare(&a.0, &b.0).unwrap_or(Ordering::Equal));
+        self.made_list(keyed.into_iter().map(|(_, v)| v).collect())
+    }
+
+    /// Counts sorting `n` values that hold `bytes`.
+    fn sorts(&self, n: usize, bytes: u64) -> Result<(), Error> {
+        let rounds = u64::from(usize::BITS - n.leading_zeros());
+        self.meter
+            .step((n as u64 + bytes / STEP_BYTES).saturating_mul(rounds))
+    }
+
+    /// Everything here is on the stack once per level of a nested formula, so what doesn't
+    /// compute an argument is in [`Self::apply`].
+    fn call(&mut self, name: &str, args: &'a [Expr]) -> Result<Held, Error> {
         // The functions that decide which of their arguments to compute.
         match name {
             "if" => {
                 let [c, t, o] = args else {
                     return err("if() needs a condition and two values");
                 };
-                return if boolean(&self.eval(c)?, "if")? {
+                return if boolean(&*self.eval(c)?, "if")? {
                     self.eval(t)
                 } else {
                     self.eval(o)
@@ -338,118 +502,146 @@ impl Eval<'_> {
             "ifs" => {
                 let (pairs, rest) = args.as_chunks::<2>();
                 for [cond, value] in pairs {
-                    if boolean(&self.eval(cond)?, "ifs")? {
+                    if boolean(&*self.eval(cond)?, "ifs")? {
                         return self.eval(value);
                     }
                 }
                 return match rest {
                     [other] => self.eval(other),
-                    _ => Ok(Value::Empty),
+                    _ => self.made(Value::Empty),
                 };
             }
             "let" | "lets" => {
-                let Some((body, binds)) = args.split_last() else {
-                    return err(format!("{name}() needs a name, a value and an expression"));
-                };
-                if binds.len() % 2 != 0 || binds.is_empty() {
-                    return err(format!("{name}() needs a name, a value and an expression"));
-                }
                 let before = self.vars.len();
-                for pair in binds.as_chunks::<2>().0 {
-                    let Expr::Name(var) = &pair[0] else {
-                        self.vars.truncate(before);
-                        return err(format!("{name}() names its variables with plain words"));
-                    };
-                    let v = self.eval(&pair[1]);
-                    match v {
-                        Ok(v) => self.vars.push((var.clone(), v)),
-                        Err(e) => {
-                            self.vars.truncate(before);
-                            return Err(e);
-                        }
-                    }
-                }
-                let out = self.eval(body);
+                let out = self.bind(name, args);
                 self.vars.truncate(before);
                 return out;
             }
-            "map" => {
-                let mut out = Vec::new();
-                self.each(args, "map()", |_, _, v| {
-                    out.push(v);
-                    None
-                })?;
-                return Ok(Value::List(out));
-            }
-            "filter" => {
-                let mut out = Vec::new();
-                let mut bad = None;
-                self.each(args, "filter()", |_, item, keep| {
-                    match boolean(&keep, "filter()") {
-                        Ok(true) => out.push(item),
-                        Ok(false) => {}
-                        Err(e) => bad = Some(e),
-                    }
-                    None
-                })?;
-                return match bad {
-                    Some(e) => Err(e),
-                    None => Ok(Value::List(out)),
-                };
-            }
-            "find" => {
-                return Ok(self
-                    .each(args, "find()", |_, item, hit| {
-                        matches!(hit, Value::Bool(true)).then_some(item)
-                    })?
-                    .unwrap_or(Value::Empty));
-            }
-            "findIndex" => {
-                return Ok(self
-                    .each(args, "findIndex()", |i, _, hit| {
-                        matches!(hit, Value::Bool(true)).then_some(Value::Number(i as f64))
-                    })?
-                    .unwrap_or(Value::Number(-1.0)));
-            }
-            "some" => {
-                return Ok(Value::Bool(
-                    self.each(args, "some()", |_, _, hit| {
-                        matches!(hit, Value::Bool(true)).then_some(Value::Bool(true))
-                    })?
-                    .is_some(),
-                ));
-            }
-            "every" => {
-                return Ok(Value::Bool(
-                    self.each(args, "every()", |_, _, hit| {
-                        (!matches!(hit, Value::Bool(true))).then_some(Value::Bool(false))
-                    })?
-                    .is_none(),
-                ));
-            }
-            "count" if args.len() == 2 => {
-                let mut n = 0.0;
-                self.each(args, "count()", |_, _, hit| {
-                    if matches!(hit, Value::Bool(true)) {
-                        n += 1.0;
-                    }
-                    None
-                })?;
-                return Ok(Value::Number(n));
-            }
-            "sort" if args.len() == 2 => {
-                let mut keyed = Vec::new();
-                self.each(args, "sort()", |_, item, key| {
-                    keyed.push((key, item));
-                    None
-                })?;
-                keyed.sort_by(|a, b| compare(&a.0, &b.0).unwrap_or(Ordering::Equal));
-                return Ok(Value::List(keyed.into_iter().map(|(_, v)| v).collect()));
-            }
             _ => {}
         }
+        if let Some(v) = self.over_list(name, args) {
+            return v;
+        }
+        let mut held = Vec::with_capacity(args.len());
+        for a in args {
+            held.push(self.eval(a)?);
+        }
+        if name == "prop" {
+            return self.prop(&held);
+        }
+        self.apply(name, &held)
+    }
 
-        let a = self.args(args)?;
+    fn prop(&mut self, args: &[Held]) -> Result<Held, Error> {
+        let (page, name) = match args {
+            [name] => (None, name),
+            [page, name] => (Some(page), name),
+            _ => {
+                return err(format!("prop() takes 1 to 2 arguments, not {}", args.len()));
+            }
+        };
+        let Value::Text(name) = &**name else {
+            return err("prop() needs a property's name, in quotes");
+        };
+        let page = match page.map(|p| &**p) {
+            None => None,
+            Some(Value::Page(page)) => Some(page.id),
+            Some(Value::Empty) => return self.made(Value::Empty),
+            Some(_) => return err("prop() needs a property's name, in quotes"),
+        };
+        if page.is_none()
+            && let Some(v) = self.props.get(name)
+        {
+            return Ok(v.clone());
+        }
+        let v = self.made(self.ctx.prop(page, name)?)?;
+        if page.is_none() {
+            self.props.insert(name.clone(), v.clone());
+        }
+        Ok(v)
+    }
+
+    /// `test`, `match`, `replace` and `replaceAll`.
+    fn search(&self, name: &str, s: &str, pattern: &str, with: &str) -> Result<Value, Error> {
+        let p = self.meter.pattern(pattern)?;
+        self.meter.may_search(&p, s)?;
+        let mut clock = Clock::start();
+        let out = match name {
+            "test" => Value::Bool(p.re.is_match(s)),
+            "match" => {
+                let mut out = Vec::new();
+                let mut bytes = 0;
+                for m in p.re.find_iter(s) {
+                    bytes += list_bytes(1) + m.len() as u64;
+                    self.meter.step(1)?;
+                    self.meter.room(bytes)?;
+                    clock.count(&self.meter)?;
+                    out.push(Value::Text(m.as_str().to_owned()));
+                }
+                Value::List(out)
+            }
+            _ => Value::Text(self.replace(&p, s, with, name == "replaceAll", &mut clock)?),
+        };
+        clock.count(&self.meter)?;
+        Ok(out)
+    }
+
+    fn replace(
+        &self,
+        p: &Pattern,
+        s: &str,
+        with: &str,
+        all: bool,
+        clock: &mut Clock,
+    ) -> Result<String, Error> {
+        // Each `$` can stand for as much as the whole match.
+        let groups = with.matches('$').count() as u64;
+        let mut out = String::new();
+        let mut done = 0;
+        let mut put = |upto: std::ops::Range<usize>, fill: &dyn Fn(&mut String)| {
+            let most = (upto.start - done) as u64
+                + with.len() as u64
+                + groups.saturating_mul(upto.len() as u64);
+            self.meter.read(most)?;
+            self.meter.room(most.saturating_add(out.len() as u64))?;
+            clock.count(&self.meter)?;
+            out.push_str(&s[done..upto.start]);
+            fill(&mut out);
+            done = upto.end;
+            Ok::<_, Error>(())
+        };
+        let limit = if all { usize::MAX } else { 1 };
+        if groups == 0 {
+            for m in p.re.find_iter(s).take(limit) {
+                put(m.range(), &|out| out.push_str(with))?;
+            }
+        } else {
+            for c in p.re.captures_iter(s).take(limit) {
+                put(c.get_match().range(), &|out| c.expand(with, out))?;
+            }
+        }
+        self.meter.room((out.len() + s.len() - done) as u64)?;
+        out.push_str(&s[done..]);
+        Ok(out)
+    }
+
+    /// The functions that take values, whatever computed them.
+    #[inline(never)]
+    #[allow(clippy::too_many_lines)]
+    fn apply(&self, name: &str, held: &[Held]) -> Result<Held, Error> {
+        let a: Vec<&Value> = held.iter().map(|v| &**v).collect();
+        let a = a.as_slice();
+        // These look at one item, or at how many there are, and not through the whole list.
+        if !(matches!(name, "at" | "first" | "last" | "count" | "empty" | "id")
+            || (name == "length" && matches!(a, [Value::List(_)])))
+        {
+            self.takes(a)?;
+        }
+        self.made(self.value(name, a)?)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn value(&self, name: &str, a: &[&Value]) -> Result<Value, Error> {
         let arity = |min: usize, max: usize| -> Result<(), Error> {
             if a.len() < min || a.len() > max {
                 let want = if min == max {
@@ -461,19 +653,10 @@ impl Eval<'_> {
             }
             Ok(())
         };
-        let n = |i: usize| num(&a[i], name);
-        let t = |i: usize| text(&a[i]);
+        let n = |i: usize| num(a[i], name);
+        let t = |i: usize| text(a[i]);
         let offset = self.ctx.utc_offset();
         Ok(match name {
-            "prop" => {
-                arity(1, 2)?;
-                return match a.as_slice() {
-                    [Value::Text(p)] => self.ctx.prop(None, p),
-                    [Value::Page(page), Value::Text(p)] => self.ctx.prop(Some(page.id), p),
-                    [Value::Empty, Value::Text(_)] => Ok(Value::Empty),
-                    _ => err("prop() needs a property's name, in quotes"),
-                };
-            }
             "empty" => {
                 arity(0, 1)?;
                 match a.first() {
@@ -483,7 +666,7 @@ impl Eval<'_> {
             }
             "not" => {
                 arity(1, 1)?;
-                Value::Bool(!boolean(&a[0], name)?)
+                Value::Bool(!boolean(a[0], name)?)
             }
             "and" => Value::Bool(
                 a.iter()
@@ -501,35 +684,35 @@ impl Eval<'_> {
             ),
             "equal" => {
                 arity(2, 2)?;
-                Value::Bool(equal(&a[0], &a[1]))
+                Value::Bool(equal(a[0], a[1]))
             }
             "unequal" => {
                 arity(2, 2)?;
-                Value::Bool(!equal(&a[0], &a[1]))
+                Value::Bool(!equal(a[0], a[1]))
             }
             "add" => {
                 arity(2, 2)?;
-                return binary(Binary::Add, &a[0], &a[1]);
+                return binary(Binary::Add, a[0], a[1]);
             }
             "subtract" => {
                 arity(2, 2)?;
-                return binary(Binary::Sub, &a[0], &a[1]);
+                return binary(Binary::Sub, a[0], a[1]);
             }
             "multiply" => {
                 arity(2, 2)?;
-                return binary(Binary::Mul, &a[0], &a[1]);
+                return binary(Binary::Mul, a[0], a[1]);
             }
             "divide" => {
                 arity(2, 2)?;
-                return binary(Binary::Div, &a[0], &a[1]);
+                return binary(Binary::Div, a[0], a[1]);
             }
             "mod" => {
                 arity(2, 2)?;
-                return binary(Binary::Rem, &a[0], &a[1]);
+                return binary(Binary::Rem, a[0], a[1]);
             }
             "pow" => {
                 arity(2, 2)?;
-                return binary(Binary::Pow, &a[0], &a[1]);
+                return binary(Binary::Pow, a[0], a[1]);
             }
             "abs" | "ceil" | "floor" | "sqrt" | "cbrt" | "exp" | "ln" | "log10" | "log2"
             | "sign" => {
@@ -568,7 +751,13 @@ impl Eval<'_> {
             "pi" => Value::Number(std::f64::consts::PI),
             "e" => Value::Number(std::f64::consts::E),
             "max" | "min" | "sum" | "mean" | "average" | "median" => {
-                let v = numbers(a, name)?;
+                let v = {
+                    let mut out = Vec::new();
+                    for x in a {
+                        numbers(std::slice::from_ref(*x), name, &mut out)?;
+                    }
+                    out
+                };
                 match name {
                     "sum" => Value::Number(v.iter().sum()),
                     "median" => median(v),
@@ -580,7 +769,7 @@ impl Eval<'_> {
             }
             "toNumber" => {
                 arity(1, 1)?;
-                match &a[0] {
+                match a[0] {
                     Value::Number(x) => Value::Number(*x),
                     Value::Bool(b) => Value::Number(if *b { 1.0 } else { 0.0 }),
                     Value::Text(s) => parse_float(s),
@@ -595,7 +784,7 @@ impl Eval<'_> {
             }
             "length" => {
                 arity(1, 1)?;
-                match &a[0] {
+                match a[0] {
                     Value::List(l) => Value::Number(l.len() as f64),
                     Value::Text(s) => Value::Number(s.chars().count() as f64),
                     Value::Empty => Value::Number(0.0),
@@ -610,43 +799,26 @@ impl Eval<'_> {
             "substring" => {
                 arity(2, 3)?;
                 let end = if a.len() == 3 {
-                    Some(int(&a[2], name)?)
+                    Some(int(a[2], name)?)
                 } else {
                     None
                 };
-                Value::Text(chars_slice(&t(0), int(&a[1], name)?, end))
+                Value::Text(chars_slice(&t(0), int(a[1], name)?, end))
             }
             "contains" => {
                 arity(2, 2)?;
-                match &a[0] {
-                    Value::List(l) => Value::Bool(l.iter().any(|v| equal(v, &a[1]))),
+                match a[0] {
+                    Value::List(l) => Value::Bool(l.iter().any(|v| equal(v, a[1]))),
                     _ => Value::Bool(t(0).contains(&t(1))),
                 }
             }
-            "test" => {
+            "test" | "match" => {
                 arity(2, 2)?;
-                Value::Bool(regex(&t(1))?.is_match(&t(0)))
-            }
-            "match" => {
-                arity(2, 2)?;
-                let s = t(0);
-                Value::List(
-                    regex(&t(1))?
-                        .find_iter(&s)
-                        .map(|m| Value::Text(m.as_str().to_owned()))
-                        .collect(),
-                )
+                self.search(name, &t(0), &t(1), "")?
             }
             "replace" | "replaceAll" => {
                 arity(3, 3)?;
-                let re = regex(&t(1))?;
-                let s = t(0);
-                let with = t(2);
-                Value::Text(if name == "replace" {
-                    re.replace(&s, with.as_str()).into_owned()
-                } else {
-                    re.replace_all(&s, with.as_str()).into_owned()
-                })
+                self.search(name, &t(0), &t(1), &t(2))?
             }
             "lower" => {
                 arity(1, 1)?;
@@ -662,22 +834,25 @@ impl Eval<'_> {
             }
             "repeat" => {
                 arity(2, 2)?;
-                let times = usize::try_from(int(&a[1], name)?.clamp(0, 10_000)).unwrap_or(0);
+                let times = usize::try_from(int(a[1], name)?.clamp(0, 10_000)).unwrap_or(0);
                 let s = t(0);
                 if s.len().saturating_mul(times) > 1_000_000 {
                     return err("repeat() would make too long a text");
                 }
+                self.meter.room((s.len() * times) as u64)?;
                 Value::Text(s.repeat(times))
             }
             "padStart" | "padEnd" => {
                 arity(2, 3)?;
                 let s = t(0);
-                let target = usize::try_from(int(&a[1], name)?.clamp(0, 100_000)).unwrap_or(0);
+                let target = usize::try_from(int(a[1], name)?.clamp(0, 100_000)).unwrap_or(0);
                 let pad = if a.len() == 3 { t(2) } else { " ".to_owned() };
                 let have = s.chars().count();
                 if have >= target || pad.is_empty() {
                     Value::Text(s)
                 } else {
+                    self.meter.read(4 * target as u64)?;
+                    self.meter.room((s.len() + 4 * target) as u64)?;
                     let fill: String = pad.chars().cycle().take(target - have).collect();
                     Value::Text(if name == "padStart" {
                         fill + &s
@@ -700,6 +875,12 @@ impl Eval<'_> {
                 arity(1, 2)?;
                 let s = t(0);
                 let sep = if a.len() == 2 { t(1) } else { String::new() };
+                let parts = if sep.is_empty() {
+                    s.chars().count()
+                } else {
+                    s.matches(sep.as_str()).count() + 1
+                };
+                self.meter.room(s.len() as u64 + list_bytes(parts))?;
                 Value::List(if sep.is_empty() {
                     s.chars().map(|c| Value::Text(c.to_string())).collect()
                 } else {
@@ -711,34 +892,39 @@ impl Eval<'_> {
             "join" => {
                 arity(1, 2)?;
                 let sep = if a.len() == 2 { t(1) } else { String::new() };
-                Value::Text(
-                    list(a[0].clone())
-                        .iter()
-                        .map(text)
-                        .collect::<Vec<_>>()
-                        .join(&sep),
-                )
+                let mut out = String::new();
+                for (i, v) in items(a[0]).iter().enumerate() {
+                    let v = text(v);
+                    let more = v.len() + if i > 0 { sep.len() } else { 0 };
+                    self.meter.read(more as u64)?;
+                    self.meter.room((out.len() + more) as u64)?;
+                    if i > 0 {
+                        out.push_str(&sep);
+                    }
+                    out.push_str(&v);
+                }
+                Value::Text(out)
             }
-            "concat" => Value::List(a.into_iter().flat_map(list).collect()),
+            "concat" => Value::List(a.iter().flat_map(|v| items(v)).cloned().collect()),
             "at" => {
                 arity(2, 2)?;
-                let l = list(a[0].clone());
-                list_index(l.len(), int(&a[1], name)?).map_or(Value::Empty, |i| l[i].clone())
+                let l = items(a[0]);
+                list_index(l.len(), int(a[1], name)?).map_or(Value::Empty, |i| l[i].clone())
             }
             "first" | "last" => {
                 arity(1, 1)?;
-                let l = list(a[0].clone());
+                let l = items(a[0]);
                 let item = if name == "first" { l.first() } else { l.last() };
                 item.cloned().unwrap_or(Value::Empty)
             }
             "slice" => {
                 arity(2, 3)?;
-                match &a[0] {
+                match a[0] {
                     Value::Text(s) => {
                         let len = s.chars().count();
-                        let start = int(&a[1], name)?;
+                        let start = int(a[1], name)?;
                         let end = if a.len() == 3 {
-                            int(&a[2], name)?
+                            int(a[2], name)?
                         } else {
                             len as i64
                         };
@@ -751,12 +937,12 @@ impl Eval<'_> {
                         }
                     }
                     other => {
-                        let l = list(other.clone());
+                        let l = items(other);
                         let len = l.len() as i64;
                         let fix = |i: i64| (if i < 0 { len + i } else { i }).clamp(0, len) as usize;
-                        let start = fix(int(&a[1], name)?);
+                        let start = fix(int(a[1], name)?);
                         let end = if a.len() == 3 {
-                            fix(int(&a[2], name)?)
+                            fix(int(a[2], name)?)
                         } else {
                             l.len()
                         };
@@ -772,54 +958,59 @@ impl Eval<'_> {
                 if a.len() < 3 {
                     return err("splice() needs a list, a start and a count");
                 }
-                let mut l = list(a[0].clone());
+                let mut l = items(a[0]).to_vec();
                 let len = l.len() as i64;
-                let s = int(&a[1], name)?;
+                let s = int(a[1], name)?;
                 let start = (if s < 0 { len + s } else { s }).clamp(0, len) as usize;
-                let count = usize::try_from(int(&a[2], name)?.max(0)).unwrap_or(0);
-                let end = (start + count).min(l.len());
-                l.splice(start..end, a[3..].iter().cloned());
+                let count = usize::try_from(int(a[2], name)?.max(0)).unwrap_or(0);
+                let end = start.saturating_add(count).min(l.len());
+                l.splice(start..end, a[3..].iter().map(|v| (*v).clone()));
                 Value::List(l)
             }
             "sort" => {
                 arity(1, 1)?;
-                let mut l = list(a[0].clone());
+                let mut l = items(a[0]).to_vec();
+                self.sorts(l.len(), measure(a[0]).0)?;
                 sort_values(&mut l);
                 Value::List(l)
             }
             "reverse" => {
                 arity(1, 1)?;
-                let mut l = list(a[0].clone());
+                let mut l = items(a[0]).to_vec();
                 l.reverse();
                 Value::List(l)
             }
             "unique" => {
                 arity(1, 1)?;
                 let mut out: Vec<Value> = Vec::new();
-                for v in list(a[0].clone()) {
-                    if !out.iter().any(|o| equal(o, &v)) {
-                        out.push(v);
+                for v in items(a[0]) {
+                    // Each is compared with every one kept so far.
+                    let cost = 1 + measure(v).0 / STEP_BYTES;
+                    self.meter
+                        .step((out.len() as u64 / 4).saturating_mul(cost))?;
+                    if !out.iter().any(|o| equal(o, v)) {
+                        out.push(v.clone());
                     }
                 }
                 Value::List(out)
             }
             "includes" => {
                 arity(2, 2)?;
-                Value::Bool(list(a[0].clone()).iter().any(|v| equal(v, &a[1])))
+                Value::Bool(items(a[0]).iter().any(|v| equal(v, a[1])))
             }
             "flat" => {
                 arity(1, 1)?;
-                Value::List(list(a[0].clone()).into_iter().flat_map(list).collect())
+                Value::List(items(a[0]).iter().flat_map(items).cloned().collect())
             }
             "count" => {
                 arity(1, 1)?;
-                Value::Number(list(a[0].clone()).len() as f64)
+                Value::Number(items(a[0]).len() as f64)
             }
             "now" => date_value(self.ctx.now()),
             "today" => date_value(DateTime::day(self.ctx.now().day)),
             "minute" | "hour" | "day" | "date" | "week" | "month" | "year" => {
                 arity(1, 1)?;
-                let Some(d) = date_of(&a[0]) else {
+                let Some(d) = date_of(a[0]) else {
                     return Ok(Value::Empty);
                 };
                 let p = date::to_primitive(d.start);
@@ -836,7 +1027,7 @@ impl Eval<'_> {
             }
             "dateAdd" | "dateSubtract" => {
                 arity(3, 3)?;
-                let Some(d) = date_of(&a[0]) else {
+                let Some(d) = date_of(a[0]) else {
                     return Ok(Value::Empty);
                 };
                 let Some(unit) = date::unit(&t(2)) else {
@@ -847,7 +1038,7 @@ impl Eval<'_> {
             }
             "dateBetween" => {
                 arity(3, 3)?;
-                let (Some(x), Some(y)) = (date_of(&a[0]), date_of(&a[1])) else {
+                let (Some(x), Some(y)) = (date_of(a[0]), date_of(a[1])) else {
                     return Ok(Value::Empty);
                 };
                 let Some(unit) = date::unit(&t(2)) else {
@@ -857,7 +1048,7 @@ impl Eval<'_> {
             }
             "dateRange" => {
                 arity(2, 2)?;
-                match (date_of(&a[0]), date_of(&a[1])) {
+                match (date_of(a[0]), date_of(a[1])) {
                     (Some(x), Some(y)) => Value::Date(DateValue {
                         start: x.start,
                         end: Some(y.end.unwrap_or(y.start)),
@@ -868,7 +1059,7 @@ impl Eval<'_> {
             }
             "dateStart" | "dateEnd" => {
                 arity(1, 1)?;
-                match date_of(&a[0]) {
+                match date_of(a[0]) {
                     Some(d) if name == "dateEnd" => date_value(d.end.unwrap_or(d.start)),
                     Some(d) => date_value(d.start),
                     None => Value::Empty,
@@ -876,7 +1067,7 @@ impl Eval<'_> {
             }
             "timestamp" => {
                 arity(1, 1)?;
-                match date_of(&a[0]) {
+                match date_of(a[0]) {
                     Some(d) => Value::Number(date::timestamp(d.start, offset)),
                     None => Value::Empty,
                 }
@@ -887,8 +1078,14 @@ impl Eval<'_> {
             }
             "formatDate" => {
                 arity(2, 3)?;
-                match date_of(&a[0]) {
-                    Some(d) => Value::Text(date::format(d.start, &t(1))),
+                match date_of(a[0]) {
+                    Some(d) => {
+                        let pattern = t(1);
+                        // A letter of it can become a month's name or a whole timestamp.
+                        self.meter.read(16 * pattern.len() as u64)?;
+                        self.meter.room(16 * pattern.len() as u64)?;
+                        Value::Text(date::format(d.start, &pattern))
+                    }
                     None => Value::Empty,
                 }
             }
@@ -906,7 +1103,7 @@ impl Eval<'_> {
                     Value::Person(p) => p.email.clone().map_or(Value::Empty, Value::Text),
                     _ => Value::Empty,
                 };
-                match &a[0] {
+                match a[0] {
                     Value::List(l) => Value::List(l.iter().map(pick).collect()),
                     other => pick(other),
                 }

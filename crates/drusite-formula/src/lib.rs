@@ -12,6 +12,7 @@
 //! from Notion for ~120 formulas, and the tests check every one. What this engine doesn't do is
 //! listed in [`UNSUPPORTED`].
 
+mod budget;
 mod check;
 mod date;
 mod eval;
@@ -22,9 +23,10 @@ use drusite_model::database::{DateValue, Person, js_number};
 use serde::{Deserialize, Serialize};
 use specta::Type as SpectaType;
 
+pub use budget::{Budget, Nested};
 pub use check::{Type, TypeEnv, check};
 pub use date::show_date;
-pub use eval::{Context, eval};
+pub use eval::{Context, eval, eval_within};
 pub use parse::{Binary, Expr, Unary, parse};
 
 /// Notion functions this engine doesn't have, and why.

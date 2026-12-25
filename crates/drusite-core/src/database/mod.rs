@@ -332,8 +332,13 @@ impl Core {
             view.sorts = a.sorts;
         }
         let db_ = compute::Db::new(&self.workspace, clock.now, clock.utc_offset).seen_by(self.me());
-        db_.query(db, &view, clock.now.day)
-            .ok_or_else(|| invalid("that page isn't a database"))
+        db_.query(db, &view, clock.now.day).ok_or_else(|| {
+            invalid(if db_.is_full() {
+                "this database is too large to show"
+            } else {
+                "that page isn't a database"
+            })
+        })
     }
 
     pub(crate) fn row_cells(
