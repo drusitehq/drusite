@@ -308,7 +308,13 @@ fn block_lines(b: &Block, r: &dyn Resolver) -> (Vec<String>, Option<&'static str
 
 /// A table's rows as GFM: `| a | b |`, with the delimiter row after the first.
 pub(crate) fn table_lines(spans: &[Span], r: &dyn Resolver) -> Vec<String> {
-    let rows = drusite_model::table::rows(spans);
+    let mut rows = drusite_model::table::rows(spans);
+    // A reader drops the cells past the header's last column, so the header is as wide as any
+    // row, even in a table too ragged to pad.
+    let width = rows.iter().map(Vec::len).max().unwrap_or(1);
+    if let Some(header) = rows.first_mut() {
+        header.resize_with(width, Vec::new);
+    }
     let mut out = Vec::with_capacity(rows.len() + 1);
     for (i, row) in rows.iter().enumerate() {
         let cells: Vec<String> = row.iter().map(|c| table_cell(c, r)).collect();
