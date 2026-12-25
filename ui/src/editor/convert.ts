@@ -102,7 +102,7 @@ export function unitsOfNode(node: Node): Units {
 /** A table's cells as the core's text: separators between them, with no formatting. */
 function unitsOfTable(table: Node): Units {
   let text = "";
-  let marks: MarkSet[] = [];
+  const marks: MarkSet[] = [];
   table.forEach((row, _, r) => {
     if (r > 0) {
       text += ROW;
@@ -115,13 +115,36 @@ function unitsOfTable(table: Node): Units {
       }
       const u = unitsOfNode(cell);
       text += u.text;
-      marks = marks.concat(u.marks);
+      for (const m of u.marks) marks.push(m);
     });
   });
   return { text, marks };
 }
 
-/** A table's cells by row from the core's spans: every row as long as the longest (`drusite_model::table::rows`). */
+/** A table up to this many cells is always padded. */
+const PADDED_CELLS = 4096;
+/** Past that, one is padded to at most this many times the cells it holds. */
+const PADDED_RATIO = 16;
+
+/**
+ * How long a table's rows are made with empty cells: as long as the longest, so the table is a
+ * rectangle. A few thousand separators can ask for millions of cells that way (many short rows
+ * and one very long), so past a size the padding is limited by the cells really there, and a
+ * table asking for more keeps its rows as they are (1): every cell with text still shows.
+ */
+export function paddedWidth(rows: Iterable<{ readonly length: number }>): number {
+  let count = 0;
+  let held = 0;
+  let width = 1;
+  for (const { length } of rows) {
+    count += 1;
+    held += length;
+    if (length > width) width = length;
+  }
+  return count * width <= Math.max(PADDED_CELLS, PADDED_RATIO * held) ? width : 1;
+}
+
+/** A table's cells by row from the core's spans: rows padded as `paddedWidth` says (`drusite_model::table::rows`). */
 export function tableCells(spans: Span[]): Span[][][] {
   const rows: Span[][][] = [[[]]];
   for (const span of spans) {
@@ -143,18 +166,18 @@ export function tableCells(spans: Span[]): Span[][][] {
     }
     flush();
   }
-  const width = Math.max(...rows.map((r) => r.length));
+  const width = paddedWidth(rows);
   for (const r of rows) while (r.length < width) r.push([]);
   return rows;
 }
 
-/** A table node from cells of inline content, by row: rows padded to the same length. */
+/** A table node from cells of inline content, by row: rows padded as `paddedWidth` says. */
 export function tableNode(attrs: BlockAttrs, rows: readonly (readonly (readonly Node[])[])[]): Node {
-  const width = Math.max(1, ...rows.map((r) => r.length));
+  const width = paddedWidth(rows);
   const body = (rows.length ? rows : [[]]).map((r) =>
     rowType.create(
       null,
-      Array.from({ length: width }, (_, c) => cellType.create(null, r[c] ?? [])),
+      Array.from({ length: Math.max(width, r.length) }, (_, c) => cellType.create(null, r[c] ?? [])),
     ),
   );
   return tableType.create(attrs, body);
