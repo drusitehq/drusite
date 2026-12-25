@@ -419,6 +419,10 @@ keeps the proofs, for devices that were away.
   for documents the server already had readable, and for each only until it has seen it sealed; then
   never again without a proof. A page made meanwhile goes up sealed from the start. A device that
   didn't have the workspace yet waits until its own document is sealed.
+- **Once it's off**, a device drops the workspace's keys and asks for each document again, readable. A
+  sealed answer that was still on its way is left out: only what a device asks for sealed is taken
+  sealed. The browser converts nothing, so it learns that it's over from the server's list of
+  workspaces, and believes that only once it has checked the proof.
 - **On again after off**: from then on the proof no longer counts. If the workspace became standard
   in between, it gets a new key, and a device that was away takes it if a proof made with its old key
   shows that one was given up.

@@ -315,6 +315,78 @@ fn a_conversion_back_needs_proof_from_someone_with_the_key() {
     );
 }
 
+/// What was on its way, sealed, when encryption was turned off comes after. It doesn't make the
+/// workspace encrypted again: nothing could show any more that it isn't, and it would never sync.
+#[test]
+fn what_comes_late_doesnt_turn_encryption_on_again() {
+    let (mut mac, ws, page) = Device::sealed("the plans");
+    mac.core.begin_decryption().unwrap();
+    mac.core.conversion_started("decrypting").unwrap();
+    mac.core
+        .conversion_done(&[ws, *page.as_uuid()], &[])
+        .unwrap();
+    mac.core.conversion_finished(false).unwrap();
+    assert!(!mac.core.encrypted_here());
+
+    let late = |mac: &mut Device| {
+        for doc in [ws, *page.as_uuid()] {
+            let updates = Updates {
+                doc: doc.as_bytes().to_vec(),
+                encrypted: true,
+                entries: vec![Entry {
+                    seq: 9,
+                    data: vec![1; 40],
+                    snapshot: false,
+                }],
+                ..Default::default()
+            };
+            mac.receive(Body::Updates(updates)).unwrap();
+            mac.receive(subscribed(doc, false, true)).unwrap();
+        }
+    };
+    // Before it asks for them again, and after.
+    late(&mut mac);
+    mac.core.sync_outgoing().unwrap();
+    late(&mut mac);
+    assert!(!mac.core.encrypted_here());
+    assert_eq!(mac.core.quarantined, 0);
+    // It goes on, readable, from what the server has.
+    let list = mac.core.workspace.version();
+    let (_, text) = mac.core.page_snapshot(page).unwrap().unwrap();
+    for (doc, version) in [(ws, list), (*page.as_uuid(), text)] {
+        mac.receive(Body::Subscribed(Subscribed {
+            doc: doc.as_bytes().to_vec(),
+            head_seq: 1,
+            writable: true,
+            version: version.encode(),
+            ..Default::default()
+        }))
+        .unwrap();
+    }
+    mac.write(page, "more of ");
+    let sent = mac.core.sync_outgoing().unwrap();
+    assert!(readable(&sent) > 0, "the edit goes up: {sent:?}");
+}
+
+/// The browser converts nothing itself: that the workspace is standard again it hears from the
+/// server's list, and believes once it has checked the proof.
+#[test]
+fn a_listing_ends_encryption_only_with_proof() {
+    let (mut mac, ws, _) = Device::sealed("the plans");
+    let id = mac.core.workspace_id();
+    mac.core.workspace_listed(id, false).unwrap();
+    assert!(mac.core.encrypted_here());
+
+    let (_, key) = crate::e2ee::newest_key(&mac.core.store, &ws).unwrap();
+    let proof = drusite_e2ee::proof::prove(ws.as_bytes(), &[8; 16], &[(1, key)]);
+    assert!(mac.core.turned_off(Some(&B64.encode(&proof))).unwrap());
+    // Still being converted: the server lists it encrypted.
+    mac.core.workspace_listed(id, true).unwrap();
+    assert!(mac.core.encrypted_here());
+    mac.core.workspace_listed(id, false).unwrap();
+    assert!(!mac.core.encrypted_here());
+}
+
 #[test]
 fn a_page_made_while_encryption_is_turned_on_never_goes_readable() {
     let mut mac = Device::new();

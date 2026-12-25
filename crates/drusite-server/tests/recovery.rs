@@ -1034,3 +1034,97 @@ async fn chats_left_on_the_server_still_move_after_a_workspace_is_encrypted() {
     let status = mac.api("GET", "ws/encryption", None).await.unwrap();
     assert_eq!(status["chatsLeft"], 0, "{status}");
 }
+
+/// Encryption is turned on and off again, over and over, while two people write and their apps sync
+/// and convert in the background, as they do. Each time it ends the same for both: nothing is lost,
+/// both go on syncing, and neither takes the workspace for what it was before.
+#[tokio::test(flavor = "multi_thread")]
+async fn encryption_goes_on_and_off_while_two_people_write() {
+    let f = Front::new().await;
+    let Some(s) = f.fresh(&[]).await else {
+        return;
+    };
+    let mac = Device::new();
+    // One they both write in, in turn, and one each that they write in as it's converted.
+    let shared = mac.page(None, "Plans", "start");
+    let hers = mac.page(None, "Ada's", "start");
+    let his = mac.page(None, "Bob's", "start");
+    mac.sign_in(&f.url, ADA, true).await;
+    mac.synced().await;
+    e2ee_setup(&mac).await;
+    let ws = mac.ws();
+    let bob = Device::new();
+    bob.sign_in(&f.url, BOB, true).await;
+    bob.synced().await;
+    e2ee_setup(&bob).await;
+    add_member(&s, ws, BOB, "editor").await;
+    bob.supervisor.kick();
+    eventually!(bob.workspaces().iter().any(|w| w.id == ws), "not listed");
+    bob.handle(Command::SwitchWorkspace { workspace: ws });
+    let both = [(&mac, "Ada"), (&bob, "Bob")];
+    let encrypted = |d: &Device| {
+        let all = d.workspaces();
+        all.into_iter().find(|w| w.id == ws).unwrap().encrypted
+    };
+    let have = async |page, text: &str, at: &str| {
+        for (d, name) in both {
+            eventually!(
+                d.phase() == SyncPhase::Online
+                    && d.unsent() == 0
+                    && d.text(page).as_deref() == Some(text),
+                "{at}, {name}: {:?}, {} not sent, {:?}",
+                d.status.borrow().clone(),
+                d.unsent(),
+                d.text(page)
+            );
+        }
+    };
+    let (mut plans, mut hers_now, mut his_now) =
+        ("start".to_owned(), "start".to_owned(), "start".to_owned());
+    for page in [shared, hers, his] {
+        have(page, "start", "before").await;
+    }
+
+    for round in 0..2 {
+        for on in [true, false] {
+            let at = format!("round {round}, on: {on}");
+            if on {
+                mac.supervisor.start_encryption().await.unwrap();
+            } else {
+                mac.supervisor.stop_encryption().await.unwrap();
+            }
+            let text = format!(" {round}{on}");
+            mac.type_text(hers, &text);
+            bob.type_text(his, &text);
+            let mut last = Vec::new();
+            hers_now.push_str(&text);
+            his_now.push_str(&text);
+            eventually!(
+                {
+                    last.clear();
+                    for (d, _) in both {
+                        last.push(d.supervisor.convert().await);
+                    }
+                    let status = mac.api("GET", "ws/encryption", None).await.unwrap();
+                    status["converting"].is_null() && both.iter().all(|(d, _)| encrypted(d) == on)
+                },
+                "{at}: converting {last:?}, Ada {} {:?}, Bob {} {:?}",
+                encrypted(&mac),
+                mac.status.borrow().clone(),
+                encrypted(&bob),
+                bob.status.borrow().clone()
+            );
+            have(hers, &hers_now, &at).await;
+            have(his, &his_now, &at).await;
+            for (d, name) in both {
+                let text = format!(" {name}{round}{on}");
+                d.type_text(shared, &text);
+                plans.push_str(&text);
+                have(shared, &plans, &at).await;
+            }
+            for (d, name) in both {
+                assert_eq!(encrypted(d), on, "{at}, {name}");
+            }
+        }
+    }
+}

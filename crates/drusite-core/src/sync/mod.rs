@@ -1344,6 +1344,17 @@ impl Core {
         Ok(out)
     }
 
+    /// Whether this device asked for `doc` sealed, and still does. What comes sealed otherwise
+    /// answers what it asked before: encryption was turned off meanwhile, and `doc` was asked for
+    /// again, readable. Taking it would mark the workspace encrypted again, with nothing left to
+    /// show that it isn't.
+    fn asked_sealed(&self, doc: Uuid) -> bool {
+        self.sync
+            .as_ref()
+            .and_then(|s| s.subscribed.get(&doc))
+            .is_some_and(|sub| sub.encrypted)
+    }
+
     /// Keeps who wrote a document's changes, as the server named them, for history.
     fn keep_peers(&mut self, doc: Uuid, peers: &[drusite_proto::PeerAuthor]) {
         if peers.is_empty() {
@@ -1366,6 +1377,9 @@ impl Core {
                 };
                 // A workspace that isn't open only goes up: it's fetched when it's opened.
                 if self.is_elsewhere(doc) || self.store.is_elsewhere(&doc.to_string())? {
+                    return Ok(Vec::new());
+                }
+                if u.encrypted && !self.asked_sealed(doc) {
                     return Ok(Vec::new());
                 }
                 let mut out = Vec::new();
@@ -1395,7 +1409,9 @@ impl Core {
                 if self.is_elsewhere(doc) {
                     return Ok(self.other_subscribed(doc, &s)?);
                 }
-                if self.store.is_elsewhere(&doc.to_string())? {
+                if self.store.is_elsewhere(&doc.to_string())?
+                    || (s.encrypted && !self.asked_sealed(doc))
+                {
                     return Ok(Vec::new());
                 }
                 if !s.encrypted {

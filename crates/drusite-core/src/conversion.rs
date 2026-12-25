@@ -143,6 +143,7 @@ impl Core {
         } else if self.encrypted_here() && crate::e2ee::is_turned_off(&self.store, &ws)? {
             let docs = self.converting_docs()?;
             crate::e2ee::unmark_encrypted(&mut self.store, &ws, &docs)?;
+            self.back_to_standard += 1;
         } else {
             return Ok(());
         }

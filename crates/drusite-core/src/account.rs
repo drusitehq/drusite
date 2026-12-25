@@ -1280,6 +1280,7 @@ async fn workspace_to_join(
     server: &Url,
     access_token: &str,
 ) -> Result<Option<WorkspaceId>, JoinProblem> {
+    let before = inner.core.lock().map_or(0, |c| c.back_to_standard);
     let list: Vec<WorkspaceInfo> = get_json(server, "api/v1/workspaces", access_token, &inner.key)
         .await
         .map_err(|e| match e {
@@ -1369,7 +1370,9 @@ async fn workspace_to_join(
         .map(|w| (w.id.to_string(), w.name.clone(), w.role.clone()))
         .collect();
     let _ = core.set_account_workspaces(&named);
-    for w in &list {
+    // Encryption was turned off here while the server answered: that it was on is old news.
+    let old_news = core.back_to_standard != before;
+    for w in list.iter().filter(|w| !(w.encrypted && old_news)) {
         let _ = core.workspace_listed(w.id, w.encrypted);
         if w.encrypted {
             let _ = core.set_workspace_server_ai(w.id, w.server_ai);

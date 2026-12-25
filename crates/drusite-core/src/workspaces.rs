@@ -579,10 +579,13 @@ impl Core {
     }
 
     /// Notes how the server listed workspace `id`. That it's encrypted, this device takes the
-    /// server's word for; that one it has here isn't any more, it doesn't.
+    /// server's word for; that one it has here isn't any more, only once it's been shown that
+    /// someone with the key turned encryption off.
     pub fn workspace_listed(&mut self, id: WorkspaceId, encrypted: bool) -> Result<(), ApiError> {
         if encrypted {
             self.mark_workspace_encrypted(id)
+        } else if id == self.workspace.id() && self.encrypted_here() {
+            self.conversion_finished(false)
         } else {
             crate::e2ee::listed_standard(&mut self.store, id.as_uuid())
         }

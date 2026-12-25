@@ -54,6 +54,8 @@ pub struct Core {
     pub(crate) e2ee_answers: crate::e2ee::Answers,
     /// Encrypted entries that didn't check out and weren't applied, since the app started.
     pub(crate) quarantined: u64,
+    /// How many times a workspace here became standard again since the app started.
+    pub(crate) back_to_standard: u64,
     /// Published pages of an encrypted workspace whose copies are to be sent, since when
     /// (Unix ms; 0 for at once). See `crate::published`.
     pub(crate) published_due: HashMap<drusite_model::PageId, i64>,
@@ -135,6 +137,7 @@ impl Core {
             wanted_workspace: None,
             e2ee_answers: crate::e2ee::Answers::default(),
             quarantined: 0,
+            back_to_standard: 0,
             published_due: HashMap::new(),
             published_waiting: HashMap::new(),
             on_switch: None,
