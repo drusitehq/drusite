@@ -17,6 +17,7 @@
 //! - [`entry`]: a sealed, signed Loro update or snapshot, as the server stores it.
 //! - [`file`]: a sealed attachment.
 //! - [`sas`]: the six-digit code that approves a new device.
+//! - [`proof`]: proof that someone with a container's key turned its encryption off.
 //! - [`token`]: the keys an agent token's secret derives, and agent calls' sealed summaries.
 //!
 //! Every format starts with a format byte and a suite byte, so either can change later, and every
@@ -28,6 +29,7 @@ pub mod file;
 pub mod identity;
 pub mod key;
 pub mod pad;
+pub mod proof;
 pub mod recovery;
 pub mod rng;
 pub mod sas;

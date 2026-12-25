@@ -71,6 +71,7 @@ pub(super) async fn upgrade(
                 can_write: auth.can_write(),
                 protocol2: protocol == SUBPROTOCOL,
                 sent_keys: HashSet::new(),
+                shown_proofs: HashSet::new(),
                 sent_certificates: HashSet::new(),
                 origin: Uuid::now_v7(),
                 subscriptions: HashMap::new(),
@@ -122,6 +123,8 @@ struct Connection {
     protocol2: bool,
     /// Workspaces whose container keys this connection was sent.
     sent_keys: HashSet<Uuid>,
+    /// Workspaces this connection was shown the proofs of, that encryption was turned off.
+    shown_proofs: HashSet<Uuid>,
     /// Devices whose certificates this connection was sent.
     sent_certificates: HashSet<Uuid>,
     /// Marks this connection's pushes, so they aren't sent back to it.
@@ -357,7 +360,12 @@ impl Connection {
         .await
         {
             Ok(o) => o,
-            Err(e) => return self.send(&doc_error(&e, &s.doc, 0)).await,
+            Err(e) => {
+                if matches!(e, DocError::Standard) {
+                    self.show_turned_off(workspace).await?;
+                }
+                return self.send(&doc_error(&e, &s.doc, 0)).await;
+            }
         };
         // A tree every member had, brought back: the others hear of it. (Not this person: this
         // connection goes on.)
@@ -391,6 +399,7 @@ impl Connection {
         // An encrypted document: the container's keys first, if this connection hasn't had them
         // (a new epoch since, or nothing to catch up on that would carry them).
         if opened.encrypted && !self.sent_keys.contains(&opened.workspace) {
+            self.show_turned_off(opened.workspace).await?;
             let keys = keys_of(&self.state, self.user, opened.workspace).await;
             match keys {
                 Ok(keys) => {
@@ -441,6 +450,39 @@ impl Connection {
                     tracing::error!(%workspace, error = %e, "key work for an encrypted workspace")
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// Sends the proofs that `workspace`'s encryption was turned off, if it ever was, once: before
+    /// the device is told that a document it seals is readable here, or that its key is another.
+    async fn show_turned_off(&mut self, workspace: Uuid) -> anyhow::Result<()> {
+        if !self.protocol2 || !self.shown_proofs.insert(workspace) {
+            return Ok(());
+        }
+        let proofs = async {
+            let mut tx = self.state.db().as_user(self.user).await?;
+            let proofs = crate::conversion::proofs_of(&mut tx, workspace).await?;
+            tx.commit().await?;
+            Ok::<_, DocError>(proofs)
+        }
+        .await;
+        let proofs = match proofs {
+            Ok(p) => p,
+            Err(e) => {
+                self.shown_proofs.remove(&workspace);
+                tracing::error!(%workspace, error = %e, "proofs that encryption was turned off");
+                return Ok(());
+            }
+        };
+        // Well under a frame each: a proof is at most 10 KB.
+        for some in proofs.chunks(500) {
+            self.send(&ServerMessage::new(Body::TurnedOff(
+                drusite_proto::TurnedOff {
+                    proofs: some.to_vec(),
+                },
+            )))
+            .await?;
         }
         Ok(())
     }

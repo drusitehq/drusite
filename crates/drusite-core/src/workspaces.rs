@@ -433,7 +433,11 @@ impl Core {
                 ));
             }
         }
+        let current = self.store.swap_current(Some(id.to_string()));
+        let trees = self.store.docs(crate::store::DocKind::Tree);
+        self.store.swap_current(current);
         self.store.remove_workspace(&id.to_string())?;
+        crate::e2ee::forget_copy(&mut self.store, id.as_uuid(), &trees?)?;
         (self.events)(Event::WorkspacesChanged {
             workspaces: self.list_workspaces()?,
         });
@@ -572,6 +576,16 @@ impl Core {
     /// Notes that the account's workspace `id` is end-to-end encrypted, as the server listed it.
     pub fn mark_workspace_encrypted(&mut self, id: WorkspaceId) -> Result<(), ApiError> {
         crate::e2ee::mark_encrypted(&mut self.store, id.as_uuid())
+    }
+
+    /// Notes how the server listed workspace `id`. That it's encrypted, this device takes the
+    /// server's word for; that one it has here isn't any more, it doesn't.
+    pub fn workspace_listed(&mut self, id: WorkspaceId, encrypted: bool) -> Result<(), ApiError> {
+        if encrypted {
+            self.mark_workspace_encrypted(id)
+        } else {
+            crate::e2ee::listed_standard(&mut self.store, id.as_uuid())
+        }
     }
 
     /// Keeps whether encrypted workspace `id` lets the server's AI read pages when asked, as the

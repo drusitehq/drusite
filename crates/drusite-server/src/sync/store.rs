@@ -443,6 +443,15 @@ pub async fn open_with(
             (_, false) => return Err(DocError::Encrypted),
             (_, true) => {}
         }
+    } else if ws_encrypted == Some(false)
+        && sealing.encrypted
+        && !crate::conversion::proofs_of(&mut tx, workspace)
+            .await?
+            .is_empty()
+    {
+        // Turned off while this device was away (or in a browser, which only hears of it here): it's
+        // shown the proof, and subscribes again.
+        return Err(DocError::Standard);
     } else if sealing.encrypted && !(ws_encrypted.is_none() && kind == DocKind::Workspace) {
         return Err(DocError::Invalid(
             "this workspace isn't end-to-end encrypted".to_owned(),
@@ -882,6 +891,9 @@ pub(crate) async fn append_as(
     if !known.includes_vv(&meta.partial_start_vv) {
         return Err(DocError::Gap(known.encode()));
     }
+    if !known.is_empty() && may_touch_creation(update, &meta) {
+        check_creation(state, tx, doc, update).await?;
+    }
     record_peers(
         tx,
         user,
@@ -926,6 +938,44 @@ pub(crate) async fn append_as(
         .execute(&mut *tx)
         .await?;
     Ok((seq, seq - snapshot >= COMPACT_AFTER))
+}
+
+/// Whether an update may touch what's written once, when a document is made (its `meta` map). An
+/// update names the maps it writes to, as they are; anything else (a snapshot is compressed) may.
+fn may_touch_creation(update: &[u8], meta: &loro::ImportBlobMetadata) -> bool {
+    !matches!(meta.mode, loro::EncodedBlobMode::Updates) || update.windows(4).any(|w| w == b"meta")
+}
+
+/// Refuses an update that writes to what's written once, when a document is made: every device would
+/// refuse it, and all that builds on it. Only for the few that [`may_touch_creation`], since it takes
+/// the whole document.
+async fn check_creation(
+    state: &AppState,
+    tx: &mut PgConnection,
+    doc: Uuid,
+    update: &[u8],
+) -> Result<(), DocError> {
+    let Some(opened) = load(state, tx, doc).await? else {
+        return Ok(());
+    };
+    let update = update.to_vec();
+    let foreign = tokio::task::spawn_blocking(move || {
+        let imported = if opened.kind == "page" {
+            drusite_crdt::Page::load_all(&opened.parts()).map(|mut p| p.import(&update).map(|_| ()))
+        } else {
+            drusite_crdt::Workspace::load_all(&opened.parts()).map(|mut w| w.import(&update))
+        };
+        // One that can't be read as it is says nothing about the update.
+        matches!(imported, Ok(Err(drusite_crdt::Error::WrongDocument)))
+    })
+    .await
+    .map_err(|e| DocError::Server(e.into()))?;
+    if foreign {
+        return Err(DocError::Invalid(
+            "the update belongs to another document".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 /// Records who wrote the changes an update brings that the log doesn't have yet: each Loro

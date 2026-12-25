@@ -300,12 +300,15 @@ impl Core {
             .collect())
     }
 
-    /// Where the server keeps a file: its sealed ID in an encrypted workspace, else its own.
-    /// The open workspace is being decrypted: files go up readable, under their own IDs.
+    /// The open workspace is being decrypted, and someone in it showed they turned encryption off:
+    /// files go up readable, under their own IDs.
     fn decrypting(&self) -> bool {
         self.converting_to().as_deref() == Some("decrypting")
+            && crate::e2ee::is_turned_off(&self.store, self.workspace.id().as_uuid())
+                .unwrap_or(false)
     }
 
+    /// Where the server keeps a file: its sealed ID in an encrypted workspace, else its own.
     pub fn attachment_address(&mut self, blob: &str) -> Result<String, ApiError> {
         // Being decrypted: a file here goes up readable, under its own ID; one still to fetch
         // comes down sealed.

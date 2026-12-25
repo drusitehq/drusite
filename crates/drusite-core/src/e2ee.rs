@@ -17,14 +17,15 @@
 //! - `held_back`: sealed entries that couldn't be opened yet, kept to open once they can.
 //! - `refetch`: documents to fetch again from the start (see [`refetch`]).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use drusite_e2ee::identity::{
-    AccountKeys, DeviceCertificate, EncryptionKeyPair, EncryptionPublic, KeyChange, SigningKeyPair,
-    SigningPublic, open_earlier, seal_earlier,
+    AccountKeys, AccountPublic, DeviceCertificate, EncryptionKeyPair, EncryptionPublic, KeyChange,
+    SigningKeyPair, SigningPublic, open_earlier, safety_code_v2, seal_earlier,
 };
+use drusite_e2ee::proof;
 use drusite_e2ee::recovery::RecoveryKey;
 use drusite_e2ee::sas::{self, Side};
 use drusite_e2ee::wrap::{WrapPurpose, unwrap_key, wrap_key};
@@ -122,6 +123,14 @@ struct Held {
     earlier: Vec<Seeds>,
     device_signing: [u8; 32],
     device_encryption: [u8; 32],
+    /// The recovery key's public half, as this device made it, used it or first saw it: a new root
+    /// key is wrapped to no other.
+    #[serde(default)]
+    recovery: Option<Vec<u8>>,
+    /// Signed steps lead to these keys from an earlier version this device doesn't hold, so it
+    /// can't make the safety code others see.
+    #[serde(default)]
+    incomplete: bool,
 }
 
 impl Drop for Held {
@@ -237,10 +246,34 @@ impl ServerAccount {
 
 // ---- The core's side ---------------------------------------------------------------------------
 
-/// Nonces this device sent as an approver, by request, until it approves or gives up. Kept in
+/// What this device answered as an approver, by request, until it approves or gives up. Kept in
 /// memory only: an approval that outlives the app starts again.
 #[derive(Default)]
-pub(crate) struct Answers(HashMap<String, [u8; 32]>);
+pub(crate) struct Answers(HashMap<String, Answer>);
+
+/// A request as it was when this device sent its nonce: from then on only that device, with those
+/// keys and the nonce it had committed to, can be approved. (A server that could still change them
+/// could look for others that make the same code.)
+struct Answer {
+    /// This device's nonce.
+    nonce: [u8; 32],
+    device: [u8; 16],
+    signing: SigningPublic,
+    encryption: EncryptionPublic,
+    commitment: [u8; 32],
+    /// The new device's nonce, once the code made with it was shown here.
+    shown: Option<[u8; 32]>,
+}
+
+impl Answer {
+    fn is_for(&self, a: &ServerApproval) -> Result<bool, ApiError> {
+        let (signing, encryption) = new_side(a)?;
+        Ok(self.device == uuid_bytes(&a.device)?
+            && self.signing == signing
+            && self.encryption == encryption
+            && self.commitment.as_slice() == unb64(&a.commitment)?)
+    }
+}
 
 impl std::fmt::Debug for Answers {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -250,8 +283,8 @@ impl std::fmt::Debug for Answers {
 
 impl Drop for Answers {
     fn drop(&mut self) {
-        for n in self.0.values_mut() {
-            n.zeroize();
+        for a in self.0.values_mut() {
+            a.nonce.zeroize();
         }
     }
 }
@@ -354,6 +387,8 @@ pub(crate) fn set_up(
         earlier: Vec::new(),
         device_signing: *dev_sign.seed(),
         device_encryption: *dev_enc.seed(),
+        recovery: Some(recovery.key_pair().public().as_bytes().to_vec()),
+        incomplete: false,
     };
     let body = account_body(
         &held,
@@ -439,7 +474,25 @@ pub(crate) fn sync(store: &mut Store, server_json: &str) -> Result<Synced, ApiEr
         return Ok(status.into());
     };
     let learned_earlier = take_earlier(&mut held, account)?;
-    if learned_earlier {
+    let first = held
+        .earlier
+        .iter()
+        .map(|s| s.version)
+        .min()
+        .unwrap_or(held.current.version);
+    let incomplete = account
+        .key_changes
+        .iter()
+        .any(|k| k.version == first && k.key_change.is_some());
+    // The recovery key as it was when this device first saw it. One the server names later isn't
+    // it, unless this device made it.
+    let recovery = match &held.recovery {
+        Some(r) => Some(r.clone()),
+        None => Some(unb64(&account.recovery_public)?).filter(|r| !r.is_empty()),
+    };
+    if learned_earlier || incomplete != held.incomplete || recovery != held.recovery {
+        held.incomplete = incomplete;
+        held.recovery = recovery;
         save(store, HELD, Some(&held))?;
     }
     Ok(Synced {
@@ -692,6 +745,8 @@ fn adopt(store: &mut Store, server: &ServerKeys) -> Result<E2eeStatus, ApiError>
         earlier,
         device_signing: dev_sign_seed,
         device_encryption: dev_enc_seed,
+        recovery: held.as_ref().and_then(|h| h.recovery.clone()),
+        incomplete: held.as_ref().is_some_and(|h| h.incomplete),
     };
     save(store, HELD, Some(&new))?;
     save::<Waiting>(store, WAITING, None)?;
@@ -827,7 +882,16 @@ pub(crate) fn answer(
     // Not taken up by a device that couldn't approve it: another one can.
     current_for(&held, &a)?;
     let nonce = sas::nonce(&mut OsRandom).map_err(crypto)?;
-    answers.0.insert(a.id, nonce);
+    let (signing, encryption) = new_side(&a)?;
+    let answer = Answer {
+        nonce,
+        device: uuid_bytes(&a.device)?,
+        signing,
+        encryption,
+        commitment: array32(&unb64(&a.commitment)?, "a commitment")?,
+        shown: None,
+    };
+    answers.0.insert(a.id, answer);
     Ok(json!({ "nonce": b64(&nonce) }))
 }
 
@@ -839,10 +903,10 @@ fn new_side(a: &ServerApproval) -> Result<(SigningPublic, EncryptionPublic), Api
 }
 
 /// The approving device's code, once the new device has revealed its nonce (which must match
-/// what it committed to).
+/// what it committed to when this device answered).
 pub(crate) fn approver_code(
     store: &Store,
-    answers: &Answers,
+    answers: &mut Answers,
     approval_json: &str,
 ) -> Result<String, ApiError> {
     let held =
@@ -850,21 +914,23 @@ pub(crate) fn approver_code(
     let a = parse_approval(approval_json)?;
     let mine = answers
         .0
-        .get(&a.id)
+        .get_mut(&a.id)
         .ok_or_else(|| invalid("this device didn't answer that request"))?;
     if a.approver_nonce
         .as_deref()
         .map(unb64)
         .transpose()?
         .as_deref()
-        != Some(mine.as_slice())
+        != Some(mine.nonce.as_slice())
     {
         return Err(invalid("another device answered that request"));
     }
-    let (sign, enc) = new_side(&a)?;
+    if !mine.is_for(&a)? {
+        return Err(changed_request());
+    }
     let side = Side {
-        signing: &sign,
-        encryption: &enc,
+        signing: &mine.signing,
+        encryption: &mine.encryption,
     };
     let revealed = array32(
         &unb64(
@@ -874,37 +940,54 @@ pub(crate) fn approver_code(
         )?,
         "a nonce",
     )?;
-    let commitment = array32(&unb64(&a.commitment)?, "a commitment")?;
-    sas::check(side, &revealed, &commitment)
+    sas::check(side, &revealed, &mine.commitment)
         .map_err(|_| invalid("the new device's code doesn't match what it sent first"))?;
     let my_sign = SigningKeyPair::from_seed(&held.device_signing).public();
     let my_enc = EncryptionKeyPair::from_seed(&held.device_encryption);
-    Ok(sas::code(
+    let code = sas::code(
         side,
         Side {
             signing: &my_sign,
             encryption: my_enc.public(),
         },
         &revealed,
-        mine,
-    ))
+        &mine.nonce,
+    );
+    mine.shown = Some(revealed);
+    Ok(code)
+}
+
+fn changed_request() -> ApiError {
+    invalid(
+        "The request changed since this device took it up, so it can't be approved. Reject it, and ask again on the new device.",
+    )
 }
 
 /// The approving device's yes: a certificate for the new device, and the root key wrapped to
 /// it, for `POST /api/v1/account/approvals/{id}/approve`. Call only after the person compared the
-/// codes ([`approver_code`]).
+/// codes ([`approver_code`]): it approves the device that code was made with, and no other.
 pub(crate) fn approve(
     store: &Store,
     answers: &mut Answers,
     approval_json: &str,
 ) -> Result<Value, ApiError> {
-    approver_code(store, answers, approval_json)?;
     let held =
         load::<Held>(store, HELD)?.ok_or_else(|| invalid("this device doesn't hold your keys"))?;
     let a = parse_approval(approval_json)?;
+    let answer = answers
+        .0
+        .get(&a.id)
+        .ok_or_else(|| invalid("this device didn't answer that request"))?;
+    let shown = answer
+        .shown
+        .ok_or_else(|| invalid("compare the codes first"))?;
+    let revealed = a.new_nonce.as_deref().map(unb64).transpose()?;
+    if !answer.is_for(&a)? || revealed.as_deref() != Some(shown.as_slice()) {
+        return Err(changed_request());
+    }
     current_for(&held, &a)?;
-    let (sign, enc) = new_side(&a)?;
-    let device = uuid_bytes(&a.device)?;
+    let (sign, enc) = (answer.signing, answer.encryption.clone());
+    let device = answer.device;
     let account = held.current.keys();
     let cert = DeviceCertificate {
         user: held.user,
@@ -925,8 +1008,8 @@ pub(crate) fn approve(
         &mut OsRandom,
     )
     .map_err(crypto)?;
-    if let Some(mut n) = answers.0.remove(&a.id) {
-        n.zeroize();
+    if let Some(mut a) = answers.0.remove(&a.id) {
+        a.nonce.zeroize();
     }
     Ok(json!({ "certificate": b64(&cert), "rootWrapped": b64(&wrapped) }))
 }
@@ -1107,6 +1190,8 @@ pub(crate) fn recover(
         earlier: Vec::new(),
         device_signing: *dev_sign.seed(),
         device_encryption: *dev_enc.seed(),
+        recovery: Some(rk.public().as_bytes().to_vec()),
+        incomplete: false,
     };
     let body = registration(&held, &dev_enc, &dev_sign)?;
     save(store, HELD, Some(&held))?;
@@ -1125,8 +1210,8 @@ pub(crate) fn register(store: &Store) -> Result<Value, ApiError> {
 
 /// A new recovery key for the current version: the body for `POST /api/v1/account/keys/recovery`
 /// and the new words. The old words stop working once the server takes it.
-pub(crate) fn new_recovery_key(store: &Store) -> Result<(Value, Zeroizing<String>), ApiError> {
-    let held =
+pub(crate) fn new_recovery_key(store: &mut Store) -> Result<(Value, Zeroizing<String>), ApiError> {
+    let mut held =
         load::<Held>(store, HELD)?.ok_or_else(|| invalid("this device doesn't hold your keys"))?;
     let recovery = RecoveryKey::generate(&mut OsRandom).map_err(crypto)?;
     let rk = recovery.key_pair();
@@ -1138,6 +1223,9 @@ pub(crate) fn new_recovery_key(store: &Store) -> Result<(Value, Zeroizing<String
         &mut OsRandom,
     )
     .map_err(crypto)?;
+    // Should the server not take it, replacing the keys asks for another first.
+    held.recovery = Some(rk.public().as_bytes().to_vec());
+    save(store, HELD, Some(&held))?;
     Ok((
         json!({
             "version": held.current.version,
@@ -1167,6 +1255,19 @@ pub(crate) fn rotate(
         return Err(invalid("your keys changed on another device; try again"));
     }
     let current = held.current.keys();
+    // Whoever has the private half of this gets the new root key, and so every key of the account.
+    let recovery_public = unb64(&account.recovery_public)?;
+    if held
+        .recovery
+        .as_ref()
+        .is_some_and(|known| *known != recovery_public)
+    {
+        return Err(invalid(
+            "Your recovery key was replaced since this device last saw it, and it can't tell \
+             whether you did that. Make a new recovery key on this device first (Settings → \
+             Security), then remove the device again.",
+        ));
+    }
     let r = &mut OsRandom;
     let next_version = held.current.version + 1;
     let next = AccountKeys::generate(r).map_err(crypto)?;
@@ -1174,12 +1275,27 @@ pub(crate) fn rotate(
     let key_change =
         KeyChange::sign(next.public(held.user, next_version), &current.signing).map_err(crypto)?;
     let mut devices = Vec::new();
+    let remove: Vec<[u8; 16]> = remove
+        .iter()
+        .map(|d| uuid_bytes(d))
+        .collect::<Result<_, _>>()?;
     for d in &account.devices {
-        if remove.contains(&d.device) {
-            continue;
-        }
         let old = DeviceCertificate::verify(&unb64(&d.certificate)?, &current.signing.public())
             .map_err(crypto)?;
+        let listed = uuid_bytes(&d.device)?;
+        // Which device it is, its certificate says, not the list. An agent token never gets the root
+        // key, whatever it's listed as.
+        if old.agent || remove.contains(&old.device) || remove.contains(&listed) {
+            continue;
+        }
+        if old.device != listed
+            || old.user != held.user
+            || old.account_version != held.current.version
+        {
+            return Err(invalid(
+                "the server listed a device under another one's certificate",
+            ));
+        }
         let cert = DeviceCertificate {
             account_version: next_version,
             created_ms: now_ms(),
@@ -1203,8 +1319,7 @@ pub(crate) fn rotate(
             "rootWrapped": b64(&wrapped),
         }));
     }
-    let recovery_public =
-        EncryptionPublic::from_bytes(&unb64(&account.recovery_public)?).map_err(crypto)?;
+    let recovery_public = EncryptionPublic::from_bytes(&recovery_public).map_err(crypto)?;
     let sealed = next
         .seal(&root, &held.user, next_version, r)
         .map_err(crypto)?;
@@ -1250,9 +1365,22 @@ pub(crate) fn is_word(word: &str) -> bool {
     RecoveryKey::is_word(word)
 }
 
-/// This person's safety code, from the server's record of their account.
+/// This person's safety code, from the keys this device holds: the current ones, and the earlier
+/// signing keys signed steps lead from. None while it lacks one of those.
 pub(crate) fn safety_code(store: &Store) -> Result<Option<String>, ApiError> {
-    Ok(load::<Held>(store, HELD)?.map(|h| h.current.keys().signing.public().safety_code(&h.user)))
+    Ok(load::<Held>(store, HELD)?
+        .filter(|h| !h.incomplete)
+        .map(|h| {
+            let earlier: Vec<(u32, SigningPublic)> = h
+                .earlier
+                .iter()
+                .map(|s| (s.version, s.keys().signing.public()))
+                .collect();
+            safety_code_v2(
+                &h.current.keys().public(h.user, h.current.version),
+                &earlier,
+            )
+        }))
 }
 
 // ---- Encrypted workspaces and their documents (docs/phase11.md §4) ------------------------------
@@ -1284,11 +1412,71 @@ struct Containers {
     #[serde(default)]
     server_ai: Vec<String>,
     /// Documents of encrypted workspaces still standard while their workspace is converted (§8).
+    /// Only [`Readable`] says whether one may still be.
     #[serde(default)]
     standard: std::collections::BTreeSet<String>,
     /// Workspaces being converted, and which way (`encrypting` or `decrypting`).
     #[serde(default)]
     converting: HashMap<String, String>,
+    /// Which of the facts below this device has kept ([`FACTS`]): 0 in a store from before 0.14.
+    #[serde(default)]
+    facts: u32,
+    /// Workspaces this device had as standard ones when encryption was turned on, until every
+    /// document is sealed: which of its documents are. Any other encrypted workspace's documents all
+    /// are.
+    #[serde(default)]
+    turning: HashMap<String, BTreeSet<String>>,
+    /// Containers whose encryption someone with their key turned off, and that proof's ID.
+    #[serde(default)]
+    turned_off: HashMap<String, String>,
+    /// Proofs that no longer count: encryption was turned on again after them.
+    #[serde(default)]
+    spent: BTreeSet<String>,
+    /// For containers whose keys were dropped (signed out): what checks a proof made with the newest
+    /// one, by epoch. It opens nothing.
+    #[serde(default)]
+    proof_keys: HashMap<String, (u32, [u8; 32])>,
+    /// Containers the server sent another key for than this device's, with nothing to show it comes
+    /// from someone who had this one: nothing is sealed under them.
+    #[serde(default)]
+    disputed: BTreeSet<String>,
+    /// Containers whose first key this device made without knowing whether another of the account's
+    /// devices had brought them to the server already ([`first_key`]): the server's is as good.
+    #[serde(default)]
+    provisional: BTreeSet<String>,
+    /// The workspace each restricted tree's key came for, known before the tree itself is here.
+    #[serde(default)]
+    trees: HashMap<String, String>,
+}
+
+/// The facts [`Containers`] keeps, as of this version.
+const FACTS: u32 = 1;
+
+impl Containers {
+    /// The newest key of `container`, and its epoch.
+    fn newest(&self, container: &str) -> Option<(u32, [u8; 32])> {
+        self.keys
+            .get(container)?
+            .iter()
+            .max_by_key(|(e, _)| **e)
+            .map(|(e, k)| (*e, *k))
+    }
+
+    /// Checks a proof that encryption was turned off, with the newest key of its container this
+    /// device holds (or held). Answers the container and the proof's ID.
+    fn check_proof(&self, bytes: &[u8]) -> Option<(String, String)> {
+        let id = proof::container_of(bytes).ok()?;
+        let container = Uuid::from_bytes(id).to_string();
+        let (epoch, key) = match self.newest(&container) {
+            Some((e, k)) => (e, proof::proof_key(&SymKey::from_bytes(k), &id, e)),
+            None => self
+                .proof_keys
+                .get(&container)
+                .map(|(e, k)| (*e, SymKey::from_bytes(*k)))?,
+        };
+        let made = Uuid::from_bytes(proof::check(bytes, &id, epoch, &key)?).to_string();
+        (!self.spent.contains(&made)).then_some((container, made))
+    }
 }
 
 /// A certificate kept to check again.
@@ -1317,9 +1505,73 @@ struct Pinned {
     /// What the change was to, for accepting it.
     #[serde(default)]
     offered: Option<(u32, [u8; 32], Vec<u8>)>,
-    /// Marked as verified by comparing safety codes.
+    /// Marked as verified by comparing safety codes, before 0.14: those said nothing of the
+    /// encryption key, nor of earlier signing keys. Kept as it was, and not read.
     #[serde(default)]
     verified: bool,
+    /// The safety code that was compared, if one was: it covers every key trusted then.
+    #[serde(default)]
+    verified_code: Option<String>,
+    /// The first version signed steps lead from to the current one: their safety code covers the
+    /// signing keys from there on, as their own devices' does. `None` until the server's next word of
+    /// them (pinned before 0.14).
+    #[serde(default)]
+    since: Option<u32>,
+    /// With `offered`: the signing keys signed steps lead from to it, by version.
+    #[serde(default)]
+    offered_signing: BTreeMap<u32, [u8; 32]>,
+}
+
+impl Pinned {
+    /// The safety code of what's trusted.
+    fn code(&self, user: &[u8; 16]) -> Option<String> {
+        let since = self.since.unwrap_or(1);
+        let earlier: Vec<(u32, SigningPublic)> = self
+            .signing
+            .iter()
+            .filter(|(v, _)| **v >= since)
+            .map(|(v, k)| (*v, SigningPublic(*k)))
+            .collect();
+        code_of(
+            user,
+            self.version,
+            self.signing.get(&self.version)?,
+            &self.encryption,
+            &earlier,
+        )
+    }
+
+    /// The safety code of the keys waiting to be accepted.
+    fn offered_code(&self, user: &[u8; 16]) -> Option<String> {
+        let (version, signing, encryption) = self.offered.as_ref()?;
+        let earlier: Vec<(u32, SigningPublic)> = self
+            .offered_signing
+            .iter()
+            .map(|(v, k)| (*v, SigningPublic(*k)))
+            .collect();
+        code_of(user, *version, signing, encryption, &earlier)
+    }
+
+    /// Whether the code it has now was compared.
+    fn is_verified(&self, user: &[u8; 16]) -> bool {
+        !self.changed && self.verified_code.is_some() && self.verified_code == self.code(user)
+    }
+}
+
+fn code_of(
+    user: &[u8; 16],
+    version: u32,
+    signing: &[u8; 32],
+    encryption: &[u8],
+    earlier: &[(u32, SigningPublic)],
+) -> Option<String> {
+    let current = AccountPublic {
+        user: *user,
+        version,
+        signing: SigningPublic(*signing),
+        encryption: EncryptionPublic::from_bytes(encryption).ok()?,
+    };
+    Some(safety_code_v2(&current, earlier))
 }
 
 impl Drop for Containers {
@@ -1329,35 +1581,57 @@ impl Drop for Containers {
                 k.zeroize();
             }
         }
+        for (_, k) in self.proof_keys.values_mut() {
+            k.zeroize();
+        }
     }
 }
 
 pub(crate) const CONTAINERS: &str = "containers";
 
-/// What stays of [`Containers`] when a device signs out: which workspaces are encrypted, and no
-/// keys. Without it a workspace still on this device would go up readable to the next server.
+/// What stays of [`Containers`] when a device signs out: which workspaces are encrypted and which of
+/// their documents are sealed, what checks that encryption was turned off, and no keys. Without it a
+/// workspace still on this device would go up readable to the next server.
 pub(crate) fn without_keys(stored: &[u8]) -> Option<Vec<u8>> {
-    let all: Containers = serde_json::from_slice(stored).ok()?;
+    let all = upgraded(serde_json::from_slice(stored).ok()?);
     if all.encrypted.is_empty() {
         return None;
     }
     let mut kept = Containers::default();
+    kept.facts = FACTS;
     kept.encrypted.clone_from(&all.encrypted);
     kept.server_ai.clone_from(&all.server_ai);
+    kept.turning.clone_from(&all.turning);
+    kept.standard.clone_from(&all.standard);
+    kept.turned_off.clone_from(&all.turned_off);
+    kept.spent.clone_from(&all.spent);
+    kept.proof_keys.clone_from(&all.proof_keys);
+    for container in all.keys.keys() {
+        if let (Some((epoch, key)), Ok(id)) = (all.newest(container), Uuid::parse_str(container)) {
+            let key = proof::proof_key(&SymKey::from_bytes(key), id.as_bytes(), epoch);
+            kept.proof_keys
+                .insert(container.clone(), (epoch, *key.as_bytes()));
+        }
+    }
     serde_json::to_vec(&kept).ok()
 }
 
-/// Forgets the keys of `containers`: a server that doesn't have them is offered new ones.
-pub(crate) fn forget_container_keys(
-    store: &mut Store,
-    containers_: &[Uuid],
-) -> Result<(), ApiError> {
+/// The server doesn't have `containers` (any more): they start again at their first epoch, with the
+/// newest key held here. Not with a new one: then whoever brought them back first couldn't show the
+/// others that the key is theirs, and a server that only says it lost them could hand out its own.
+pub(crate) fn start_epochs_again(store: &mut Store, containers_: &[Uuid]) -> Result<(), ApiError> {
     let mut c = containers(store)?;
-    let before = c.keys.len();
+    let mut changed = false;
     for id in containers_ {
-        c.keys.remove(&id.to_string());
+        let id = id.to_string();
+        if let Some((epoch, key)) = c.newest(&id)
+            && epoch != 1
+        {
+            c.keys.insert(id, HashMap::from([(1, key)]));
+            changed = true;
+        }
     }
-    if c.keys.len() != before {
+    if changed {
         save(store, CONTAINERS, Some(&c))?;
     }
     Ok(())
@@ -1376,12 +1650,42 @@ pub(crate) fn first_key(store: &mut Store, container: &Uuid) -> Result<bool, Api
     let key = SymKey::generate(&mut OsRandom).map_err(crypto)?;
     c.keys
         .insert(container.to_string(), HashMap::from([(1, *key.as_bytes())]));
+    c.provisional.insert(container.to_string());
     save(store, CONTAINERS, Some(&c))?;
     Ok(true)
 }
 
+/// The server made `container` from this device's copy: the key it's sealed under is the one here.
+pub(crate) fn key_taken(store: &mut Store, container: &Uuid) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    if c.provisional.remove(&container.to_string()) {
+        save(store, CONTAINERS, Some(&c))?;
+    }
+    Ok(())
+}
+
 fn containers(store: &Store) -> Result<Containers, ApiError> {
-    Ok(load::<Containers>(store, CONTAINERS)?.unwrap_or_default())
+    Ok(upgraded(
+        load::<Containers>(store, CONTAINERS)?.unwrap_or_default(),
+    ))
+}
+
+/// A store from before 0.14 followed the server's word on what isn't sealed. Only a workspace whose
+/// encryption was being turned on may still have such documents.
+fn upgraded(mut c: Containers) -> Containers {
+    if c.facts < FACTS {
+        c.facts = FACTS;
+        c.converting.retain(|_, to| to == "encrypting");
+        c.turning = c
+            .converting
+            .keys()
+            .map(|ws| (ws.clone(), BTreeSet::new()))
+            .collect();
+        if c.turning.is_empty() {
+            c.standard.clear();
+        }
+    }
+    c
 }
 
 /// Whether workspace `ws` is end-to-end encrypted, as far as this device knows.
@@ -1389,11 +1693,15 @@ pub(crate) fn is_encrypted(store: &Store, ws: &Uuid) -> Result<bool, ApiError> {
     Ok(containers(store)?.encrypted.contains(&ws.to_string()))
 }
 
-/// Notes that workspace `ws` is end-to-end encrypted.
+/// Notes that workspace `ws` is end-to-end encrypted. If this device has it, as a standard one, its
+/// documents are sealed one by one from now; if it doesn't, they all are.
 pub(crate) fn mark_encrypted(store: &mut Store, ws: &Uuid) -> Result<(), ApiError> {
     let mut c = containers(store)?;
     let id = ws.to_string();
     if !c.encrypted.contains(&id) {
+        if store.workspaces()?.iter().any(|w| w.as_uuid() == ws) {
+            c.turning.insert(id.clone(), BTreeSet::new());
+        }
         // The server's AI reads pages when asked unless an owner turns it off (0.3.1), so Ask
         // works in a workspace made here before the server lists it. The listing then says.
         if !c.server_ai.contains(&id) {
@@ -1429,12 +1737,69 @@ pub(crate) fn server_ai(store: &Store, ws: &Uuid) -> Result<bool, ApiError> {
 
 // ---- Converting a workspace (docs/phase11.md §8) ---------------------------------------------
 
-/// Whether `doc` of an encrypted workspace is still standard (its workspace is being converted).
-pub(crate) fn is_standard(store: &Store, doc: &Uuid) -> Result<bool, ApiError> {
-    Ok(containers(store)?.standard.contains(&doc.to_string()))
+/// Which documents of a workspace may go to the server, or come from it, readable. The server's
+/// word is never enough for one this device knows as sealed: every path that sends or takes a
+/// document asks [`Readable::may_be`] or [`Readable::is`].
+#[derive(Default)]
+pub(crate) struct Readable {
+    /// `None` for a standard workspace: all of them may.
+    encrypted: Option<Encrypted>,
 }
 
-/// Notes that `doc` is standard (`true`) or sealed now.
+struct Encrypted {
+    ws: String,
+    /// This account's own document there.
+    account: Option<Uuid>,
+    turning: Option<BTreeSet<String>>,
+    turned_off: BTreeSet<String>,
+    standard: BTreeSet<String>,
+}
+
+impl Readable {
+    pub(crate) fn load(store: &Store, ws: &Uuid) -> Result<Self, ApiError> {
+        let c = containers(store)?;
+        let id = ws.to_string();
+        if !c.encrypted.contains(&id) {
+            return Ok(Self { encrypted: None });
+        }
+        Ok(Self {
+            encrypted: Some(Encrypted {
+                account: account_document(store, ws)?,
+                turning: c.turning.get(&id).cloned(),
+                turned_off: c.turned_off.keys().cloned().collect(),
+                standard: c.standard.clone(),
+                ws: id,
+            }),
+        })
+    }
+
+    /// Whether `doc`, sealed under `container`, may be readable on the server, if the server says it
+    /// is: someone with the key turned encryption off, or it was turned on and this device hasn't
+    /// seen `doc` sealed. `only_here`: the server never had it, so it never was readable there.
+    pub(crate) fn may_be(&self, doc: &Uuid, container: &Uuid, only_here: bool) -> bool {
+        let Some(e) = &self.encrypted else {
+            return true;
+        };
+        if e.account.as_ref() == Some(doc) {
+            return false;
+        }
+        e.turned_off.contains(&e.ws)
+            || e.turned_off.contains(&container.to_string())
+            || (!only_here
+                && e.turning
+                    .as_ref()
+                    .is_some_and(|sealed| !sealed.contains(&doc.to_string())))
+    }
+
+    /// Whether `doc` syncs readable now: the server said so, and it may be.
+    pub(crate) fn is(&self, doc: &Uuid, container: impl FnOnce() -> Uuid) -> bool {
+        self.encrypted.as_ref().is_none_or(|e| {
+            e.standard.contains(&doc.to_string()) && self.may_be(doc, &container(), false)
+        })
+    }
+}
+
+/// Notes that `doc` is standard (`true`) or not.
 pub(crate) fn set_standard(
     store: &mut Store,
     docs: &[Uuid],
@@ -1451,12 +1816,149 @@ pub(crate) fn set_standard(
     save(store, CONTAINERS, Some(&c))
 }
 
-/// The documents still standard, of any encrypted workspace.
-pub(crate) fn standard_docs(store: &Store) -> Result<Vec<Uuid>, ApiError> {
-    Ok(containers(store)?
-        .standard
+/// Notes that `docs` of workspace `ws` are sealed on the server: they're never readable there again,
+/// unless encryption is turned off.
+pub(crate) fn now_sealed(store: &mut Store, ws: &Uuid, docs: &[Uuid]) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    let mut changed = false;
+    for d in docs {
+        let d = d.to_string();
+        changed |= c.standard.remove(&d);
+        if let Some(sealed) = c.turning.get_mut(&ws.to_string()) {
+            changed |= sealed.insert(d);
+        }
+    }
+    if changed {
+        save(store, CONTAINERS, Some(&c))?;
+    }
+    Ok(())
+}
+
+/// Whether this device had `ws` as a standard workspace and hasn't seen all of it sealed.
+#[cfg(feature = "net")]
+pub(crate) fn turning_on(store: &Store, ws: &Uuid) -> Result<bool, ApiError> {
+    Ok(containers(store)?.turning.contains_key(&ws.to_string()))
+}
+
+/// Every document of `ws` is sealed: none is ever readable again, unless encryption is turned off.
+pub(crate) fn all_sealed(store: &mut Store, ws: &Uuid, docs: &[Uuid]) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    let id = ws.to_string();
+    c.converting.remove(&id);
+    c.turning.remove(&id);
+    for d in std::iter::once(ws).chain(docs) {
+        let d = d.to_string();
+        c.standard.remove(&d);
+        if let Some(made) = c.turned_off.remove(&d) {
+            c.spent.insert(made);
+        }
+    }
+    save(store, CONTAINERS, Some(&c))
+}
+
+/// Encryption is being turned on (again): a proof that it was turned off no longer counts. `docs`
+/// are the workspace's here; those already readable again stay so until their turn.
+pub(crate) fn turned_on_again(store: &mut Store, ws: &Uuid, docs: &[Uuid]) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    let id = ws.to_string();
+    if !c.turned_off.contains_key(&id) {
+        return Ok(());
+    }
+    for d in std::iter::once(ws).chain(docs) {
+        if let Some(made) = c.turned_off.remove(&d.to_string()) {
+            c.spent.insert(made);
+        }
+    }
+    let sealed = docs
         .iter()
-        .filter_map(|d| Uuid::parse_str(d).ok())
+        .map(Uuid::to_string)
+        .filter(|d| !c.standard.contains(d))
+        .collect();
+    c.turning.insert(id, sealed);
+    save(store, CONTAINERS, Some(&c))
+}
+
+/// Whether someone with workspace `ws`'s key turned its encryption off, as far as this device has
+/// been shown.
+pub(crate) fn is_turned_off(store: &Store, ws: &Uuid) -> Result<bool, ApiError> {
+    Ok(containers(store)?.turned_off.contains_key(&ws.to_string()))
+}
+
+/// Takes the proofs among `proofs` that check out with keys this device holds (or held before it
+/// signed out). Answers whether any was new.
+pub(crate) fn take_proofs(store: &mut Store, proofs: &[Vec<u8>]) -> Result<bool, ApiError> {
+    if proofs.is_empty() {
+        return Ok(false);
+    }
+    let mut c = containers(store)?;
+    let mut new = false;
+    for p in proofs {
+        if let Some((container, made)) = c.check_proof(p) {
+            new |= c.turned_off.insert(container, made.clone()) != Some(made);
+        }
+    }
+    if new {
+        save(store, CONTAINERS, Some(&c))?;
+    }
+    Ok(new)
+}
+
+/// Turns encryption off for workspace `ws`, on this person's word: the proof that shows it to the
+/// other devices.
+pub(crate) fn turn_off(store: &mut Store, ws: &Uuid) -> Result<Vec<u8>, ApiError> {
+    let mut made = [0u8; 16];
+    getrandom::fill(&mut made).map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
+    let mut c = containers(store)?;
+    if c.newest(&ws.to_string()).is_none() {
+        return Err(invalid(
+            "This device doesn't have this workspace's key yet, so it can't turn its encryption off.",
+        ));
+    }
+    c.turned_off
+        .insert(ws.to_string(), Uuid::from_bytes(made).to_string());
+    save(store, CONTAINERS, Some(&c))?;
+    Ok(proofs_for(store, ws, &[*ws])?
+        .into_iter()
+        .next()
+        .unwrap_or_default())
+}
+
+/// The server didn't take it: encryption stays on.
+pub(crate) fn not_turned_off(store: &mut Store, ws: &Uuid) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    if let Some(made) = c.turned_off.remove(&ws.to_string()) {
+        c.spent.insert(made);
+        save(store, CONTAINERS, Some(&c))?;
+    }
+    Ok(())
+}
+
+/// The proof that `ws`'s encryption was turned off, made again with each key of `containers_` this
+/// device holds: a page's people check it with the key they have, which may be only its tree's.
+pub(crate) fn proofs_for(
+    store: &Store,
+    ws: &Uuid,
+    containers_: &[Uuid],
+) -> Result<Vec<Vec<u8>>, ApiError> {
+    let c = containers(store)?;
+    let Some(made) = c
+        .turned_off
+        .get(&ws.to_string())
+        .and_then(|m| Uuid::parse_str(m).ok())
+    else {
+        return Ok(Vec::new());
+    };
+    Ok(containers_
+        .iter()
+        .filter_map(|id| {
+            let keys: Vec<(u32, SymKey)> = c
+                .keys
+                .get(&id.to_string())?
+                .iter()
+                .map(|(e, k)| (*e, SymKey::from_bytes(*k)))
+                .collect();
+            Some(proof::prove(id.as_bytes(), made.as_bytes(), &keys))
+        })
         .collect())
 }
 
@@ -1493,11 +1995,58 @@ pub(crate) fn unmark_encrypted(
     c.encrypted.retain(|w| *w != id);
     c.server_ai.retain(|w| *w != id);
     c.converting.remove(&id);
-    c.keys.remove(&id);
-    for d in docs {
-        c.standard.remove(&d.to_string());
-        c.keys.remove(&d.to_string());
+    c.turning.remove(&id);
+    for d in std::iter::once(ws).chain(docs) {
+        let d = d.to_string();
+        c.standard.remove(&d);
+        c.keys.remove(&d);
+        c.proof_keys.remove(&d);
+        c.turned_off.remove(&d);
+        c.disputed.remove(&d);
+        c.provisional.remove(&d);
+        c.trees.remove(&d);
     }
+    save(store, CONTAINERS, Some(&c))
+}
+
+/// This device's copy of workspace `ws` (with its restricted `trees`) was removed on purpose: it
+/// takes the workspace's keys from the server again if it's opened again, as a new device does.
+/// It stays marked encrypted.
+pub(crate) fn forget_copy(store: &mut Store, ws: &Uuid, trees: &[String]) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    let id = ws.to_string();
+    if !c.encrypted.contains(&id) {
+        return Ok(());
+    }
+    c.turning.remove(&id);
+    c.converting.remove(&id);
+    for d in std::iter::once(&id).chain(trees) {
+        c.standard.remove(d);
+        c.keys.remove(d);
+        c.proof_keys.remove(d);
+        c.turned_off.remove(d);
+        c.disputed.remove(d);
+        c.provisional.remove(d);
+        c.trees.remove(d);
+    }
+    save(store, CONTAINERS, Some(&c))
+}
+
+/// Workspace `ws` as the server lists it now: a standard one. A device that has nothing of it (it
+/// only saw it listed, or removed its copy) goes by that; one that does, only by a proof.
+pub(crate) fn listed_standard(store: &mut Store, ws: &Uuid) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    let id = ws.to_string();
+    if !c.encrypted.contains(&id)
+        || c.keys.contains_key(&id)
+        || c.proof_keys.contains_key(&id)
+        || store.workspaces()?.iter().any(|w| w.as_uuid() == ws)
+    {
+        return Ok(());
+    }
+    c.encrypted.retain(|w| *w != id);
+    c.server_ai.retain(|w| *w != id);
+    c.turning.remove(&id);
     save(store, CONTAINERS, Some(&c))
 }
 
@@ -1522,7 +2071,25 @@ pub(crate) fn conversion_keys(
 pub(crate) fn forget_container_key(store: &mut Store, container: &Uuid) -> Result<(), ApiError> {
     let mut c = containers(store)?;
     c.keys.remove(&container.to_string());
+    c.disputed.remove(&container.to_string());
     save(store, CONTAINERS, Some(&c))
+}
+
+/// Whether the server gave another key for `container` than the one held here.
+pub(crate) fn is_disputed(store: &Store, container: &Uuid) -> Result<bool, ApiError> {
+    Ok(containers(store)?.disputed.contains(&container.to_string()))
+}
+
+/// This device signed in as someone else, or to another server: what it had there says nothing of
+/// what's here.
+pub(crate) fn forget_proof_keys(store: &mut Store) -> Result<(), ApiError> {
+    let mut c = containers(store)?;
+    if !c.proof_keys.is_empty() || !c.turned_off.is_empty() {
+        c.proof_keys.clear();
+        c.turned_off.clear();
+        save(store, CONTAINERS, Some(&c))?;
+    }
+    Ok(())
 }
 
 /// Whether this device holds the account's keys (it can seal and open).
@@ -1630,26 +2197,151 @@ pub(crate) fn account_document_keys(
 ) -> Result<Vec<drusite_proto::ContainerKey>, ApiError> {
     let held =
         load::<Held>(store, HELD)?.ok_or_else(|| invalid("this device doesn't hold your keys"))?;
-    let mut context = ws.as_bytes().to_vec();
-    context.extend_from_slice(doc.as_bytes());
-    let key = blake3::keyed_hash(&held.current.container, &context);
+    let seeds = account_document_seeds(&held, ws, doc);
     let mut c = containers(store)?;
-    c.keys
-        .entry(doc.to_string())
-        .or_default()
-        .entry(1)
-        .or_insert(*key.as_bytes());
+    if let Some(key) = seeds.first() {
+        c.keys
+            .entry(doc.to_string())
+            .or_default()
+            .entry(1)
+            .or_insert(*key);
+    }
     save(store, CONTAINERS, Some(&c))?;
     create_keys(store, doc)
 }
 
-/// Takes container keys the server sent (wrapped to this account's keys) and the certificates
-/// of devices that sealed entries, checking each. A key that doesn't open is left out; a
+/// What this device can compare a container's key with.
+enum Known {
+    /// The newest key it holds, and its epoch.
+    Key(u32, [u8; 32]),
+    /// What checks a proof made with it, kept when the keys were dropped.
+    ProofKey(u32, [u8; 32]),
+    /// The first key of this account's own document, made from the account's seeds.
+    Derived(Vec<[u8; 32]>),
+    /// Nothing: the first key the server gives is the one (docs/security/e2ee.md §8).
+    Nothing,
+}
+
+impl Known {
+    fn is(&self, container: &Uuid, key: &[u8; 32]) -> bool {
+        match self {
+            Self::Key(_, k) => k == key,
+            Self::ProofKey(epoch, k) => {
+                proof::proof_key(&SymKey::from_bytes(*key), container.as_bytes(), *epoch).as_bytes()
+                    == k
+            }
+            Self::Derived(keys) => keys.contains(key),
+            Self::Nothing => true,
+        }
+    }
+}
+
+/// Takes a container's keys the server sent: `wraps` opened with the account's keys, and each
+/// epoch's `chains`, which seal the epoch before.
+///
+/// Anyone can wrap a key to an account, the server too, so a wrap alone proves nothing. A chain
+/// does: only someone who had the older key could seal it under the newer one. So a newer key is
+/// taken only if its chain leads to the newest key this device has. Then so are those between, and
+/// one never replaces another. The same key under other numbers is a container that started again on
+/// a server that had lost it ([`start_epochs_again`]). Any other key is refused, and nothing is sealed under
+/// the container until that's settled, unless `replaced`: encryption was turned off, on the word of
+/// someone with the key held here, and on again since.
+fn take_container(
+    c: &mut Containers,
+    container: &Uuid,
+    wraps: &BTreeMap<u32, [u8; 32]>,
+    chains: &HashMap<u32, &[u8]>,
+    known: &Known,
+    replaced: bool,
+) {
+    let id = container.to_string();
+    let Some((top, key)) = wraps.last_key_value().map(|(e, k)| (*e, *k)) else {
+        return;
+    };
+    // What the newest wrap's chain opens to, down to the first epoch if it can.
+    let mut chain = BTreeMap::from([(top, key)]);
+    let (mut epoch, mut at) = (top, key);
+    while epoch > 1
+        && let Some(sealed) = chains.get(&epoch)
+        && let Ok(previous) = drusite_e2ee::wrap::chain_open(
+            &SymKey::from_bytes(at),
+            container.as_bytes(),
+            epoch,
+            sealed,
+        )
+    {
+        epoch -= 1;
+        at = *previous.as_bytes();
+        chain.insert(epoch, at);
+    }
+    let held = c.keys.get(&id).filter(|k| !k.is_empty());
+    let same = match known {
+        // Numbered as here: only what's missing is added.
+        Known::Key(newest, k) if chain.get(newest) == Some(k) => true,
+        // The server is behind this device (restored from a backup): nothing new.
+        Known::Key(newest, _)
+            if top < *newest && held.is_some_and(|h| h.get(&top) == Some(&key)) =>
+        {
+            c.disputed.remove(&id);
+            return;
+        }
+        _ => false,
+    };
+    if !same && !replaced && !chain.values().any(|k| known.is(container, k)) {
+        c.disputed.insert(id);
+        return;
+    }
+    let mut keys = if same {
+        c.keys.remove(&id).unwrap_or_default()
+    } else {
+        HashMap::new()
+    };
+    for (e, k) in chain {
+        keys.entry(e).or_insert(k);
+    }
+    // An older epoch the chain didn't reach: only for reading, never for sealing.
+    for (e, k) in wraps {
+        keys.entry(*e).or_insert(*k);
+    }
+    c.keys.insert(id.clone(), keys);
+    c.provisional.remove(&id);
+    c.proof_keys.remove(&id);
+    c.disputed.remove(&id);
+}
+
+/// The key this account's own document `doc` in `ws` starts with, for each version of the
+/// account's keys held: from its container seed, which the server doesn't have.
+fn account_document_seeds(held: &Held, ws: &Uuid, doc: &Uuid) -> Vec<[u8; 32]> {
+    let mut context = ws.as_bytes().to_vec();
+    context.extend_from_slice(doc.as_bytes());
+    std::iter::once(&held.current)
+        .chain(held.earlier.iter())
+        .map(|s| *blake3::keyed_hash(&s.container, &context).as_bytes())
+        .collect()
+}
+
+/// Whether this device may lack earlier versions of its account's keys.
+fn lacks_earlier(held: &Held) -> bool {
+    let first = held
+        .earlier
+        .iter()
+        .map(|s| s.version)
+        .min()
+        .unwrap_or(held.current.version);
+    first > 1
+}
+
+/// Takes container keys of workspace `ws` the server sent (wrapped to this account's keys) and the
+/// certificates of devices that sealed entries, checking each. A key that doesn't open, or that
+/// nothing ties to the one held here ([`take_container`]), is left out; a
 /// certificate that doesn't check out yet is kept to check again ([`recheck_certificates`]).
-/// Entries that need either are held back until they do. Answers whether this device learned a
+/// Entries that need either are held back until they do. `proofs` are those the server showed that
+/// encryption was turned off. Answers whether this device learned a
 /// key or a device it didn't have, so held-back entries may open now.
 pub(crate) fn accept(
     store: &mut Store,
+    ws: &Uuid,
+    proofs: &[Vec<u8>],
     keys: &[drusite_proto::ContainerKey],
     certificates: &[drusite_proto::DeviceCertificate],
     accounts: &[drusite_proto::AccountKeys],
@@ -1661,69 +2353,105 @@ pub(crate) fn accept(
         return Ok(false);
     };
     let mut c = containers(store)?;
-    let had_keys: usize = c.keys.values().map(HashMap::len).sum();
+    let had_keys = c.keys.clone();
     for a in accounts {
         pin(&mut c, &held, a);
     }
     let versions: Vec<&Seeds> = std::iter::once(&held.current)
         .chain(held.earlier.iter())
         .collect();
-    // This person's wraps.
-    for k in keys.iter().filter(|k| !k.wrapped.is_empty()) {
+    let mut wraps: BTreeMap<Uuid, BTreeMap<u32, [u8; 32]>> = BTreeMap::new();
+    let mut chains: HashMap<Uuid, HashMap<u32, &[u8]>> = HashMap::new();
+    for k in keys {
         let Ok(container) = Uuid::from_slice(&k.container) else {
             continue;
         };
-        let Some(seeds) = versions.iter().find(|s| s.version == k.account_version) else {
+        if !k.chain.is_empty() && k.epoch > 1 {
+            chains
+                .entry(container)
+                .or_default()
+                .insert(k.epoch, &k.chain);
+        }
+        // This person's wraps.
+        let Some(seeds) = versions
+            .iter()
+            .find(|s| s.version == k.account_version)
+            .filter(|_| !k.wrapped.is_empty())
+        else {
             continue;
         };
-        let account = seeds.keys();
         let context = drusite_e2ee::wrap::container_context(
             container.as_bytes(),
             k.epoch,
             &held.user,
             k.account_version,
         );
-        let Ok(key) = unwrap_key(
-            &account.encryption,
+        if let Ok(key) = unwrap_key(
+            &seeds.keys().encryption,
             WrapPurpose::ContainerToMember,
             &context,
             &k.wrapped,
-        ) else {
-            continue;
-        };
-        c.keys
-            .entry(container.to_string())
-            .or_default()
-            .insert(k.epoch, *key.as_bytes());
-    }
-    // Every epoch's chain, newest first: a key of one epoch opens the one before it, so a member
-    // who joined later (wrapped only the current key) reads the whole history.
-    let mut chains: Vec<&drusite_proto::ContainerKey> = keys
-        .iter()
-        .filter(|k| !k.chain.is_empty() && k.epoch > 1)
-        .collect();
-    chains.sort_by_key(|k| std::cmp::Reverse(k.epoch));
-    for k in chains {
-        let Ok(container) = Uuid::from_slice(&k.container) else {
-            continue;
-        };
-        let epochs = c.keys.entry(container.to_string()).or_default();
-        let Some(this) = epochs.get(&k.epoch).copied() else {
-            continue;
-        };
-        if epochs.contains_key(&(k.epoch - 1)) {
-            continue;
-        }
-        if let Ok(previous) = drusite_e2ee::wrap::chain_open(
-            &SymKey::from_bytes(this),
-            container.as_bytes(),
-            k.epoch,
-            &k.chain,
         ) {
-            epochs.insert(k.epoch - 1, *previous.as_bytes());
+            wraps
+                .entry(container)
+                .or_default()
+                .insert(k.epoch, *key.as_bytes());
         }
     }
-    let mut learned = c.keys.values().map(HashMap::len).sum::<usize>() > had_keys;
+    let mine = Uuid::from_bytes(held.user);
+    let own = drusite_model::ask::account_document(*ws, mine);
+    // Other workspaces' keys, and those of this account's own documents there, don't come here.
+    let elsewhere: BTreeSet<Uuid> = store
+        .workspaces()?
+        .iter()
+        .map(|w| *w.as_uuid())
+        .chain(c.encrypted.iter().filter_map(|w| Uuid::parse_str(w).ok()))
+        .filter(|w| w != ws)
+        .flat_map(|w| [w, drusite_model::ask::account_document(w, mine)])
+        .collect();
+    let given_up: BTreeSet<String> = proofs
+        .iter()
+        .filter_map(|p| c.check_proof(p))
+        .map(|(container, _)| container)
+        .chain(c.turned_off.keys().cloned())
+        .collect();
+    for (container, wraps) in &wraps {
+        if elsewhere.contains(container) {
+            continue;
+        }
+        let id = container.to_string();
+        let known = if let Some((e, k)) = c.newest(&id).filter(|_| !c.provisional.contains(&id)) {
+            Known::Key(e, k)
+        } else if let Some((e, k)) = c.proof_keys.get(&id) {
+            Known::ProofKey(*e, *k)
+        } else if *container == own && !lacks_earlier(&held) {
+            Known::Derived(account_document_seeds(&held, ws, &own))
+        } else {
+            Known::Nothing
+        };
+        let none = HashMap::new();
+        let chains = chains.get(container).unwrap_or(&none);
+        take_container(&mut c, container, wraps, chains, &known, false);
+        if c.disputed.contains(&id) && *container == own {
+            // Made here before this device had the account's earlier keys, or the server's copy: the
+            // real one is made from one of the account's seeds.
+            let derived = Known::Derived(account_document_seeds(&held, ws, &own));
+            take_container(&mut c, container, wraps, chains, &derived, false);
+        }
+        if container != ws && *container != own {
+            c.trees.entry(id.clone()).or_insert_with(|| ws.to_string());
+        }
+        if c.disputed.contains(&id) && given_up.contains(&id) {
+            // Turned off and on again while this device was away, or since: a new key, and the
+            // documents are sealed under it one by one.
+            take_container(&mut c, container, wraps, chains, &known, true);
+            if let Some(made) = c.turned_off.remove(&id) {
+                c.spent.insert(made);
+                c.turning.entry(ws.to_string()).or_default();
+            }
+        }
+    }
+    let mut learned = c.keys != had_keys;
     // Pinning someone may let certificates kept from before check out.
     learned |= recheck(&mut c, &held);
     for cert in certificates {
@@ -1905,13 +2633,16 @@ impl Sealer {
         self.current(container).is_some()
     }
 
+    /// The key `container` is sealed under now: none while the server says it's another one
+    /// ([`take_container`]).
     fn current(&self, container: &Uuid) -> Option<(u32, SymKey)> {
+        let id = container.to_string();
+        if self.containers.disputed.contains(&id) {
+            return None;
+        }
         self.containers
-            .keys
-            .get(&container.to_string())?
-            .iter()
-            .max_by_key(|(e, _)| **e)
-            .map(|(e, k)| (*e, SymKey::from_bytes(*k)))
+            .newest(&id)
+            .map(|(e, k)| (e, SymKey::from_bytes(k)))
     }
 
     /// Seals Loro bytes for document `doc` of workspace `ws`: an update, or a snapshot replacing
@@ -2062,6 +2793,37 @@ impl Sealer {
     }
 }
 
+/// The signing keys signed steps lead from to `a`'s current key, by version, that one included, and
+/// the first of them. An unsigned step (a reset) ends it, as it does on the person's own devices.
+fn led_to(a: &drusite_proto::AccountKeys, user: &[u8; 16]) -> Option<BTreeMap<u32, [u8; 32]>> {
+    let current = <[u8; 32]>::try_from(a.signing_public.as_slice()).ok()?;
+    let mut keys = BTreeMap::from([(a.version, current)]);
+    let mut at = a.version;
+    while at > 1 {
+        let i = usize::try_from(at - 2).ok()?;
+        let (Some(before), Some(step)) = (
+            a.signing_history
+                .get(i)
+                .and_then(|k| <[u8; 32]>::try_from(k.as_slice()).ok()),
+            a.steps.get(i),
+        ) else {
+            break;
+        };
+        match KeyChange::verify(step, &SigningPublic(before), user, at - 1) {
+            Ok(change)
+                if Some(&change.new.signing.0) == keys.get(&at)
+                    && (at < a.version
+                        || change.new.encryption.as_bytes() == a.encryption_public) =>
+            {
+                at -= 1;
+                keys.insert(at, before);
+            }
+            _ => break,
+        }
+    }
+    Some(keys)
+}
+
 /// Trusts someone's account keys as §3.6 says: on first use, then each later version only if
 /// signed by the one before. A change that isn't (a reset, or a server handing out its own key)
 /// marks them `changed` until someone accepts it.
@@ -2076,13 +2838,19 @@ fn pin(c: &mut Containers, held: &Held, a: &drusite_proto::AccountKeys) {
     let Ok(signing) = <[u8; 32]>::try_from(a.signing_public.as_slice()) else {
         return;
     };
+    let Some(led) = led_to(a, &user) else {
+        return;
+    };
+    let since = led.keys().next().copied();
     let id = Uuid::from_bytes(user).to_string();
     match c.people.get_mut(&id) {
         None => {
-            // First use: trust what's offered, and every earlier version's signing key with it.
+            // First use: trust what's offered, and every earlier version's signing key with it. The
+            // safety code covers all but those from before a reset.
             let mut p = Pinned {
                 version: a.version,
                 encryption: a.encryption_public.clone(),
+                since,
                 ..Pinned::default()
             };
             for (i, k) in a.signing_history.iter().enumerate() {
@@ -2097,6 +2865,10 @@ fn pin(c: &mut Containers, held: &Held, a: &drusite_proto::AccountKeys) {
             if p.signing.get(&a.version) != Some(&signing) || p.encryption != a.encryption_public {
                 p.changed = true;
                 p.offered = Some((a.version, signing, a.encryption_public.clone()));
+                p.offered_signing = led;
+            } else if p.since.is_none() && led.iter().all(|(v, k)| p.signing.get(v) == Some(k)) {
+                // Pinned before 0.14, which didn't note where their signed steps start.
+                p.since = since;
             }
         }
         Some(p) if a.version > p.version => {
@@ -2130,14 +2902,23 @@ fn pin(c: &mut Containers, held: &Held, a: &drusite_proto::AccountKeys) {
                 }
             }
             if ok && trusted.0 == signing {
+                // Signed by the keys whose code was compared: theirs counts as compared too.
+                let verified = p.is_verified(&user);
                 for (v, k, e) in learned {
                     p.signing.insert(v, k);
                     p.version = v;
                     p.encryption = e;
                 }
+                if p.since.is_none() && led.iter().all(|(v, k)| p.signing.get(v) == Some(k)) {
+                    p.since = since;
+                }
+                if verified {
+                    p.verified_code = p.code(&user);
+                }
             } else {
                 p.changed = true;
                 p.offered = Some((a.version, signing, a.encryption_public.clone()));
+                p.offered_signing = led;
             }
         }
         // An older version than the one trusted: nothing new.
@@ -2171,31 +2952,51 @@ fn trusted_encryption(
 /// Does what the server asked of this device for an encrypted workspace's keys (§5.1, §5.5):
 /// wraps the current key to people waiting for it, or makes the next epoch for everyone who keeps
 /// access. Answers what to send. Leaves out anyone whose keys it can't trust; a rotation waits
-/// until it can trust everyone.
+/// until it can trust everyone. `trees` are the restricted trees of the workspace `ws` as this device
+/// knows them: a key of anything else is given to nobody, and the key of this account's own
+/// document only to the account itself.
 pub(crate) fn key_work(
     store: &mut Store,
+    ws: &Uuid,
+    trees: &[Uuid],
     work: &drusite_proto::KeyWork,
 ) -> Result<Vec<drusite_proto::client_message::Body>, ApiError> {
     use drusite_proto::client_message::Body;
     let Some(held) = load::<Held>(store, HELD)? else {
         return Ok(Vec::new());
     };
+    let Ok(container) = Uuid::from_slice(&work.container) else {
+        return Ok(Vec::new());
+    };
+    let mine = |a: &drusite_proto::AccountKeys| a.user == held.user;
+    let own = drusite_model::ask::account_document(*ws, Uuid::from_bytes(held.user));
     let mut c = containers(store)?;
+    let allowed = work.workspace == ws.as_bytes()
+        && if container == own {
+            work.waiting.iter().chain(&work.keep).all(mine) && work.tokens.is_empty()
+        } else {
+            container == *ws
+                || trees.contains(&container)
+                || c.trees.get(&container.to_string()) == Some(&ws.to_string())
+        };
+    if !allowed {
+        return Ok(Vec::new());
+    }
     for a in work.waiting.iter().chain(work.keep.iter()) {
         pin(&mut c, &held, a);
     }
     save(store, CONTAINERS, Some(&c))?;
-    let Ok(container) = Uuid::from_slice(&work.container) else {
-        return Ok(Vec::new());
-    };
+    // The current key only: an older one isn't given again, and one the server disputes isn't given.
     let Some(current) = c
-        .keys
-        .get(&container.to_string())
-        .and_then(|e| e.get(&work.epoch))
-        .copied()
+        .newest(&container.to_string())
+        .filter(|(e, _)| *e == work.epoch && !c.disputed.contains(&container.to_string()))
+        .map(|(_, k)| k)
     else {
         return Ok(Vec::new());
     };
+    // An agent token reads what everyone in the workspace can, never a private or shared tree.
+    let tokens: &[drusite_proto::DeviceCertificate] =
+        if container == *ws { &work.tokens } else { &[] };
     let current = SymKey::from_bytes(current);
     let wrap_for = |a: &drusite_proto::AccountKeys, epoch: u32, key: &SymKey| {
         let (version, public) = trusted_encryption(&c, &held, a)?;
@@ -2239,7 +3040,7 @@ pub(crate) fn key_work(
         // Live agent tokens get the new key too, so they keep working (§6.9). One whose
         // certificate this device can't check is left out: a device that can gives it the key
         // later.
-        let token_keys = token_wraps(&c, &held, &container, next, &key, &work.tokens);
+        let token_keys = token_wraps(&c, &held, &container, next, &key, tokens);
         out.push(Body::Rotate(drusite_proto::Rotate {
             workspace: work.workspace.clone(),
             container: work.container.clone(),
@@ -2254,7 +3055,7 @@ pub(crate) fn key_work(
             .iter()
             .filter_map(|a| wrap_for(a, work.epoch, &current))
             .collect();
-        let token_keys = token_wraps(&c, &held, &container, work.epoch, &current, &work.tokens);
+        let token_keys = token_wraps(&c, &held, &container, work.epoch, &current, tokens);
         if !wraps.is_empty() || !token_keys.is_empty() {
             out.push(Body::ShareKeys(drusite_proto::ShareKeys {
                 workspace: work.workspace.clone(),
@@ -2308,15 +3109,15 @@ pub(crate) fn people(store: &Store) -> Result<Vec<crate::api::KeyedPerson>, ApiE
         .iter()
         .filter_map(|(id, p)| {
             let user = *Uuid::parse_str(id).ok()?.as_bytes();
-            let signing = match (&p.offered, p.changed) {
-                (Some((_, k, _)), true) => *k,
-                _ => *p.signing.get(&p.version)?,
-            };
             Some(crate::api::KeyedPerson {
                 user: id.clone(),
-                safety_code: SigningPublic(signing).safety_code(&user),
+                safety_code: if p.changed {
+                    p.offered_code(&user)?
+                } else {
+                    p.code(&user)?
+                },
                 changed: p.changed,
-                verified: p.verified && !p.changed,
+                verified: p.is_verified(&user),
             })
         })
         .collect();
@@ -2325,24 +3126,44 @@ pub(crate) fn people(store: &Store) -> Result<Vec<crate::api::KeyedPerson>, ApiE
 }
 
 /// Accepts someone's changed keys (after their new safety code was checked), and marks their
-/// code verified or not.
-pub(crate) fn trust(store: &mut Store, user: &str, verified: bool) -> Result<(), ApiError> {
+/// code verified or not. `code` is the one the person was shown: keys that came since aren't
+/// what they compared, so nothing is taken then.
+pub(crate) fn trust(
+    store: &mut Store,
+    user: &str,
+    verified: bool,
+    code: &str,
+) -> Result<(), ApiError> {
+    let id = uuid_bytes(user)?;
     let mut c = containers(store)?;
     let p = c
         .people
         .get_mut(user)
         .ok_or_else(|| invalid("this device doesn't know that person's keys"))?;
+    let now = if p.changed {
+        p.offered_code(&id)
+    } else {
+        p.code(&id)
+    };
+    if now.as_deref() != Some(code) {
+        return Err(invalid(
+            "Their safety code changed while you were looking at it. Compare the new one.",
+        ));
+    }
     if p.changed {
         let (version, signing, encryption) = p
             .offered
             .take()
             .ok_or_else(|| invalid("nothing to accept"))?;
+        let led = std::mem::take(&mut p.offered_signing);
+        p.since = led.keys().next().copied();
         p.version = version;
+        p.signing.extend(led);
         p.signing.insert(version, signing);
         p.encryption = encryption;
         p.changed = false;
     }
-    p.verified = verified;
+    p.verified_code = if verified { p.code(&id) } else { None };
     save(store, CONTAINERS, Some(&c))?;
     Ok(())
 }
@@ -2574,6 +3395,38 @@ pub(crate) fn open_download(
     drusite_e2ee::file::open_file(&file_key(r)?, ws.as_bytes(), sealed).map_err(crypto)
 }
 
+/// The newest key of `container` held, and its epoch.
+#[cfg(test)]
+pub(crate) fn newest_key(store: &Store, container: &Uuid) -> Option<(u32, SymKey)> {
+    containers(store)
+        .ok()?
+        .newest(&container.to_string())
+        .map(|(e, k)| (e, SymKey::from_bytes(k)))
+}
+
+/// `user` as an app before 0.14 marked them verified.
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+pub(crate) fn verified_before_0_14(store: &mut Store, user: &str) {
+    let mut c = containers(store).unwrap();
+    let p = c.people.get_mut(user).unwrap();
+    p.verified = true;
+    p.since = None;
+    save(store, CONTAINERS, Some(&c)).unwrap();
+}
+
+/// The store as an app before 0.14 left it once the server had said `ws` was being decrypted.
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+pub(crate) fn as_before_0_14(store: &mut Store, ws: &Uuid, doc: &Uuid) {
+    let mut c = containers(store).unwrap();
+    c.facts = 0;
+    c.converting.insert(ws.to_string(), "decrypting".into());
+    c.standard.insert(ws.to_string());
+    c.standard.insert(doc.to_string());
+    save(store, CONTAINERS, Some(&c)).unwrap();
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -2589,6 +3442,8 @@ mod tests {
             earlier: Vec::new(),
             device_signing: [4; 32],
             device_encryption: [5; 32],
+            recovery: None,
+            incomplete: false,
         }
     }
 
@@ -2657,6 +3512,8 @@ mod tests {
             earlier: Vec::new(),
             device_signing: [4; 32],
             device_encryption: [5; 32],
+            recovery: None,
+            incomplete: false,
         }
     }
 

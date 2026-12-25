@@ -1369,9 +1369,11 @@ async fn workspace_to_join(
         .map(|w| (w.id.to_string(), w.name.clone(), w.role.clone()))
         .collect();
     let _ = core.set_account_workspaces(&named);
-    for w in list.iter().filter(|w| w.encrypted) {
-        let _ = core.mark_workspace_encrypted(w.id);
-        let _ = core.set_workspace_server_ai(w.id, w.server_ai);
+    for w in &list {
+        let _ = core.workspace_listed(w.id, w.encrypted);
+        if w.encrypted {
+            let _ = core.set_workspace_server_ai(w.id, w.server_ai);
+        }
     }
     match core.workspace_to_join(&ids) {
         Ok(crate::sync::Join::Own) => Ok(None),

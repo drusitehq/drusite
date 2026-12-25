@@ -230,6 +230,9 @@ pub enum Command {
     E2eeTrust {
         user: String,
         verified: bool,
+        /// The code the person was shown. Refused if it isn't theirs any more: their keys changed
+        /// since.
+        code: String,
     },
     /// Whether a word is on the recovery key's list. Answered with [`Response::E2eeWord`].
     E2eeCheckWord {

@@ -721,7 +721,12 @@ everyone: string | null } |
  *  Accepts someone's changed keys, and marks their safety code verified or not. Answered
  *  with [`Response::Done`].
  */
-{ type: "e2eeTrust"; user: string; verified: boolean } | 
+{ type: "e2eeTrust"; user: string; verified: boolean; 
+/**
+ *  The code the person was shown. Refused if it isn't theirs any more: their keys changed
+ *  since.
+ */
+code: string } | 
 /**  Whether a word is on the recovery key's list. Answered with [`Response::E2eeWord`]. */
 { type: "e2eeCheckWord"; word: string } | 
 /**

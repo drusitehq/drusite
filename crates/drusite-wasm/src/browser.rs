@@ -234,9 +234,11 @@ impl WasmCore {
             server_ai: bool,
         }
         let list: Vec<Info> = serde_json::from_str(account).map_err(js_error)?;
-        for w in list.iter().filter(|w| w.encrypted) {
-            let _ = self.core.mark_workspace_encrypted(w.id);
-            let _ = self.core.set_workspace_server_ai(w.id, w.server_ai);
+        for w in &list {
+            let _ = self.core.workspace_listed(w.id, w.encrypted);
+            if w.encrypted {
+                let _ = self.core.set_workspace_server_ai(w.id, w.server_ai);
+            }
         }
         let named: Vec<(String, String, String)> = list
             .iter()

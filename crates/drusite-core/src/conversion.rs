@@ -55,17 +55,74 @@ impl Core {
         Ok(json!({ "to": "encrypted", "keys": keys }))
     }
 
+    /// Turning encryption off for the open workspace (an owner), for `POST …/encryption`: with the
+    /// proof, made with the workspace's key, that the other devices ask for before they send anything
+    /// readable (docs/security/e2ee.md §6.6). The server's word that an owner did isn't enough.
+    pub fn begin_decryption(&mut self) -> Result<Value, ApiError> {
+        if !self.encrypted_here() {
+            return Err(ApiError::new(
+                ErrorCode::Invalid,
+                "This workspace isn't end-to-end encrypted.",
+            ));
+        }
+        let ws = *self.workspace.id().as_uuid();
+        let proof = crate::e2ee::turn_off(&mut self.store, &ws)?;
+        Ok(json!({ "to": "standard", "proof": B64.encode(proof) }))
+    }
+
+    /// The server didn't take what [`Self::begin_encryption`] or [`Self::begin_decryption`] made:
+    /// the workspace stays as it was.
+    pub fn conversion_refused(&mut self) -> Result<(), ApiError> {
+        let ws = *self.workspace.id().as_uuid();
+        if self.encrypted_here() {
+            crate::e2ee::not_turned_off(&mut self.store, &ws)
+        } else {
+            crate::e2ee::forget_container_key(&mut self.store, &ws)
+        }
+    }
+
+    /// Takes the proof the server passed on, as `GET …/encryption` gives it, that someone turned the
+    /// open workspace's encryption off. Answers whether this device has been shown one that checks
+    /// out.
+    pub fn turned_off(&mut self, proof: Option<&str>) -> Result<bool, ApiError> {
+        if let Some(proof) = proof.and_then(|p| B64.decode(p).ok()) {
+            crate::e2ee::take_proofs(&mut self.store, &[proof])?;
+        }
+        crate::e2ee::is_turned_off(&self.store, self.workspace.id().as_uuid())
+    }
+
+    /// Whether the open workspace's encryption was being turned on when this device last looked, or
+    /// still has documents here it hasn't seen sealed.
+    #[cfg(feature = "net")]
+    pub(crate) fn turning_on(&self) -> bool {
+        crate::e2ee::turning_on(&self.store, self.workspace.id().as_uuid()).unwrap_or(false)
+    }
+
     /// The server started (or is running) a conversion of the open workspace, going `to`
-    /// (`encrypting` or `decrypting`): this device's documents follow.
+    /// (`encrypting` or `decrypting`): this device's documents follow. To turn encryption off, only
+    /// once it's been shown that someone with the key did ([`Self::turned_off`]).
     pub fn conversion_started(&mut self, to: &str) -> Result<(), ApiError> {
         let ws = *self.workspace.id().as_uuid();
         let first = !self.encrypted_here();
+        if to != "encrypting" && !crate::e2ee::is_turned_off(&self.store, &ws)? {
+            return Ok(());
+        }
+        if !first && to == "encrypting" {
+            let docs = self.converting_docs()?;
+            crate::e2ee::turned_on_again(&mut self.store, &ws, &docs)?;
+        }
         crate::e2ee::set_converting(&mut self.store, &ws, Some(to))?;
         if first && to == "encrypting" {
-            // Everything here is standard until its turn.
+            // Everything the server has of it is standard until its turn. The rest goes up sealed.
             crate::e2ee::mark_encrypted(&mut self.store, &ws)?;
-            let docs = self.converting_docs()?;
-            crate::e2ee::set_standard(&mut self.store, &docs, true)?;
+            let mut docs = self.converting_docs()?;
+            let mut there = Vec::new();
+            for d in docs.drain(..) {
+                if self.store.sync_state(&d.to_string())?.on_server {
+                    there.push(d);
+                }
+            }
+            crate::e2ee::set_standard(&mut self.store, &there, true)?;
             if let Some(session) = self.sync.as_mut() {
                 session.subscribed.clear();
             }
@@ -76,14 +133,14 @@ impl Core {
         Ok(())
     }
 
-    /// The conversion is over: the open workspace is `encrypted` or standard now.
+    /// The conversion is over: the open workspace is `encrypted` or standard now. Standard only if
+    /// someone turned encryption off ([`Self::turned_off`]).
     pub fn conversion_finished(&mut self, encrypted: bool) -> Result<(), ApiError> {
         let ws = *self.workspace.id().as_uuid();
         if encrypted {
-            crate::e2ee::set_converting(&mut self.store, &ws, None)?;
             let docs = self.converting_docs()?;
-            crate::e2ee::set_standard(&mut self.store, &docs, false)?;
-        } else if self.encrypted_here() {
+            crate::e2ee::all_sealed(&mut self.store, &ws, &docs)?;
+        } else if self.encrypted_here() && crate::e2ee::is_turned_off(&self.store, &ws)? {
             let docs = self.converting_docs()?;
             crate::e2ee::unmark_encrypted(&mut self.store, &ws, &docs)?;
         } else {
@@ -208,15 +265,16 @@ impl Core {
                     .collect()
             })
             .unwrap_or_default();
-        let standard: HashSet<Uuid> = crate::e2ee::standard_docs(&self.store)?
-            .into_iter()
-            .collect();
+        let readable = self.readable().map_err(ApiError::from)?;
         let encrypting = to == "encrypting";
+        if !encrypting && !crate::e2ee::is_turned_off(&self.store, &ws)? {
+            return Ok(None);
+        }
         // The documents to convert: still standard (to encrypt) or sealed (to decrypt), synced.
         let candidates: Vec<Uuid> = self
             .converting_docs()?
             .into_iter()
-            .filter(|d| ready.contains(d) && standard.contains(d) == encrypting)
+            .filter(|d| ready.contains(d) && readable.is(d, || self.container_of(*d)) == encrypting)
             .take(max)
             .collect();
         if candidates.is_empty() {
@@ -263,6 +321,7 @@ impl Core {
             None
         };
         let mut docs = Vec::new();
+        let mut sent = Vec::new();
         for doc in candidates.into_iter().filter(|d| !waiting.contains(d)) {
             let kind = self.kind_of_doc(doc);
             let state = self.store.sync_state(&doc.to_string())?;
@@ -308,6 +367,7 @@ impl Core {
                     "treeKey": tree_key,
                 }));
             } else {
+                sent.push(doc);
                 docs.push(json!({
                     "doc": doc,
                     "kind": kind_name,
@@ -319,16 +379,39 @@ impl Core {
         if docs.is_empty() {
             return Ok(None);
         }
-        Ok(Some(json!({ "docs": docs })))
+        // For the people of a private or shared tree, whose devices may have its key and not the
+        // workspace's; and for the workspace's, again, should its key have been replaced meanwhile.
+        let proofs: Vec<String> = if encrypting {
+            Vec::new()
+        } else {
+            let mut of: BTreeSet<Uuid> = sent.iter().map(|d| self.container_of(*d)).collect();
+            of.insert(ws);
+            let of: Vec<Uuid> = of.into_iter().collect();
+            crate::e2ee::proofs_for(&self.store, &ws, &of)?
+                .iter()
+                .map(|p| B64.encode(p))
+                .collect()
+        };
+        Ok(Some(json!({ "docs": docs, "proofs": proofs })))
     }
 
     /// What the server switched: their subscriptions follow. A tree whose first key the server
     /// already had another of: this device's goes, and the right one comes through key work.
     pub fn conversion_done(&mut self, done: &[Uuid], rekey: &[Uuid]) -> Result<(), ApiError> {
-        let encrypting = self.converting_to().as_deref() == Some("encrypting");
-        crate::e2ee::set_standard(&mut self.store, done, !encrypting)?;
-        for tree in rekey {
-            crate::e2ee::forget_container_key(&mut self.store, tree)?;
+        let ws = *self.workspace.id().as_uuid();
+        match self.converting_to().as_deref() {
+            Some("encrypting") => {
+                let readable = self.readable().map_err(ApiError::from)?;
+                // Only a tree still to be sealed: any other's key is the one its people have.
+                for tree in rekey {
+                    if readable.is(tree, || *tree) {
+                        crate::e2ee::forget_container_key(&mut self.store, tree)?;
+                    }
+                }
+                crate::e2ee::now_sealed(&mut self.store, &ws, done)?;
+            }
+            Some(_) => crate::e2ee::set_standard(&mut self.store, done, true)?,
+            None => return Ok(()),
         }
         if let Some(session) = self.sync.as_mut() {
             for d in done {

@@ -323,7 +323,7 @@ impl Core {
                     .to_string(),
             }),
             Command::E2eeApproverCode { approval } => Ok(Response::E2eeCode {
-                code: crate::e2ee::approver_code(&self.store, &self.e2ee_answers, &approval)?,
+                code: crate::e2ee::approver_code(&self.store, &mut self.e2ee_answers, &approval)?,
                 body: None,
             }),
             Command::E2eeApprove { approval } => Ok(Response::E2eeBody {
@@ -337,7 +337,7 @@ impl Core {
                 body: crate::e2ee::register(&self.store)?.to_string(),
             }),
             Command::E2eeNewRecoveryKey => {
-                let (body, words) = crate::e2ee::new_recovery_key(&self.store)?;
+                let (body, words) = crate::e2ee::new_recovery_key(&mut self.store)?;
                 Ok(Response::E2eeSetUp {
                     body: body.to_string(),
                     words: crate::api::SecretText(words.to_string()),
@@ -374,8 +374,12 @@ impl Core {
             Command::E2eePeople => Ok(Response::E2eePeople {
                 people: crate::e2ee::people(&self.store)?,
             }),
-            Command::E2eeTrust { user, verified } => {
-                crate::e2ee::trust(&mut self.store, &user, verified)?;
+            Command::E2eeTrust {
+                user,
+                verified,
+                code,
+            } => {
+                crate::e2ee::trust(&mut self.store, &user, verified, &code)?;
                 self.trust_grew(false)
                     .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
                 Ok(Response::Done)

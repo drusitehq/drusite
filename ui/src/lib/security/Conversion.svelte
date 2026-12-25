@@ -24,6 +24,9 @@
     filesLeft: number;
     withoutKeys: { user: string; name: string }[];
     agents: { user: string; name: string }[];
+    /** Shows the other devices that an owner turned it off (servers from 0.14). */
+    proof?: string | null;
+    passesProofs?: boolean;
   }
 
   let here = $state<WorkspaceInfo | null>(null);
@@ -100,6 +103,12 @@
             "{n} private or shared pages are waiting for their people's devices.",
           )}
         </p>
+      {/if}
+      {#if status.converting === "decrypting" && status.passesProofs && !status.proof && here.role === "owner" && !client.web}
+        <!-- Started by an older app: the others go along once this one shows an owner wants it. -->
+        <div class="set-actions">
+          <button class="btn danger" onclick={() => ask("off")}>{t("Turn off end-to-end encryption")}</button>
+        </div>
       {/if}
     {:else if status.encryption === "encrypted"}
       <p class="set-desc">{t("On. Only your devices, the people you share with, and agent tokens you make can read this workspace.")}</p>

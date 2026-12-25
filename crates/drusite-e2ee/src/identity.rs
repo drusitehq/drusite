@@ -96,34 +96,66 @@ impl SigningPublic {
         .map_err(|_| Error::Signature)
     }
 
-    /// The safety code people compare to know a key is really someone's: 30 digits in six groups
-    /// of five, made as Signal makes its own half of a safety number (5,200 rounds of SHA-512 over
-    /// the key and the person's ID), so finding another key with the same code costs about 2^100
-    /// work.
+    /// The safety code apps before 0.14 show: 30 digits in six groups of five, made as Signal makes
+    /// its own half of a safety number (5,200 rounds of SHA-512 over the key and the person's ID), so
+    /// finding another key with the same code costs about 2^100 work. It says nothing of the
+    /// person's other keys: [`safety_code_v2`] does.
     pub fn safety_code(&self, user: &Id) -> String {
-        let mut digest = Sha512::new()
+        let digest = Sha512::new()
             .chain_update(b"drusite safety code v1\0")
             .chain_update(self.0)
             .chain_update(user)
             .finalize();
-        for _ in 1..5200 {
-            digest = Sha512::new()
-                .chain_update(digest)
-                .chain_update(self.0)
-                .finalize();
-        }
-        let groups: Vec<String> = digest
-            .as_chunks::<5>()
-            .0
-            .iter()
-            .take(6)
-            .map(|c| {
-                let n = c.iter().fold(0u64, |acc, &b| (acc << 8) | u64::from(b));
-                format!("{:05}", n % 100_000)
-            })
-            .collect();
-        groups.join(" ")
+        digits(digest, &self.0)
     }
+}
+
+/// 5,199 more rounds of SHA-512 over `digest` and `key`, as 30 digits.
+fn digits(mut digest: sha2::digest::Output<Sha512>, key: &[u8]) -> String {
+    for _ in 1..5200 {
+        digest = Sha512::new()
+            .chain_update(digest)
+            .chain_update(key)
+            .finalize();
+    }
+    let groups: Vec<String> = digest
+        .as_chunks::<5>()
+        .0
+        .iter()
+        .take(6)
+        .map(|c| {
+            let n = c.iter().fold(0u64, |acc, &b| (acc << 8) | u64::from(b));
+            format!("{:05}", n % 100_000)
+        })
+        .collect();
+    groups.join(" ")
+}
+
+/// The safety code people compare to know someone's keys are really theirs: 30 digits, made as
+/// [`SigningPublic::safety_code`]'s, over everything a device trusts of them. That's their current
+/// keys (what container keys are wrapped to, too) and each earlier signing key their devices'
+/// certificates are checked with (`earlier`, by version: those that signed steps lead from to the
+/// current one).
+pub fn safety_code_v2(current: &AccountPublic, earlier: &[(u32, SigningPublic)]) -> String {
+    let mut earlier: Vec<&(u32, SigningPublic)> = earlier
+        .iter()
+        .filter(|(v, _)| *v < current.version)
+        .collect();
+    earlier.sort_by_key(|(v, _)| *v);
+    earlier.dedup_by_key(|(v, _)| *v);
+    let mut keys = Sha512::new()
+        .chain_update(b"drusite safety code v2\0")
+        .chain_update(current.user)
+        .chain_update(current.version.to_be_bytes())
+        .chain_update(current.signing.0)
+        .chain_update((current.encryption.as_bytes().len() as u64).to_be_bytes())
+        .chain_update(current.encryption.as_bytes())
+        .chain_update((earlier.len() as u64).to_be_bytes());
+    for (version, key) in earlier {
+        keys.update(version.to_be_bytes());
+        keys.update(key.0);
+    }
+    digits(keys.finalize(), &current.signing.0)
 }
 
 /// An X-Wing key pair (X25519 and ML-KEM-768), which receives wrapped keys through HPKE.

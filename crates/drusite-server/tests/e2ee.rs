@@ -1092,6 +1092,17 @@ async fn safety_code(device: &Device) -> String {
     }
 }
 
+/// What `device` knows of someone's keys.
+fn person(device: &Device, user: UserId) -> drusite_core::api::KeyedPerson {
+    let Response::E2eePeople { people } = device.handle(Command::E2eePeople) else {
+        panic!()
+    };
+    people
+        .into_iter()
+        .find(|p| p.user == user.to_string())
+        .unwrap()
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_member_gets_the_key_from_a_device_and_removing_them_replaces_it() {
     let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
@@ -1411,9 +1422,19 @@ async fn someone_who_lost_everything_starts_over_and_is_given_access_again() {
             .any(|p| p.user == alex.to_string() && p.changed)
     };
     eventually("Alex's safety code changed, on Sam's Mac", changed).await;
+    // Not with another code than the one shown: the server could swap the keys in between.
+    let code = person(&mac, alex).safety_code;
+    let wrong = mac.core.lock().unwrap().handle(Command::E2eeTrust {
+        user: alex.to_string(),
+        verified: true,
+        code: "00000 00000 00000 00000 00000 00000".into(),
+    });
+    assert!(wrong.is_err() && person(&mac, alex).changed);
+    assert_eq!(code, safety_code(&phone).await);
     mac.handle(Command::E2eeTrust {
         user: alex.to_string(),
         verified: false,
+        code,
     });
     // The next connection does the key work it held back.
     mac.disconnect();
@@ -2701,6 +2722,18 @@ async fn the_server_makes_meeting_notes_sealed_to_the_account() {
     mac.disconnect();
 }
 
+/// Turns encryption off for `device`'s open workspace, as its owner does.
+async fn turn_off(device: &Device, ws: WorkspaceId) {
+    let body = device.core.lock().unwrap().begin_decryption().unwrap();
+    device
+        .ok(
+            "POST",
+            &format!("api/v1/workspaces/{ws}/encryption"),
+            Some(body),
+        )
+        .await;
+}
+
 /// Converts `device`'s open workspace as the app does in the background, batch after batch, until
 /// the server says it's done.
 async fn convert_until_done(device: &Device, ws: WorkspaceId) {
@@ -2708,6 +2741,12 @@ async fn convert_until_done(device: &Device, ws: WorkspaceId) {
         let status = device
             .ok("GET", &format!("api/v1/workspaces/{ws}/encryption"), None)
             .await;
+        device
+            .core
+            .lock()
+            .unwrap()
+            .turned_off(status["proof"].as_str())
+            .unwrap();
         let Some(to) = status["converting"].as_str() else {
             let encrypted = status["encryption"] == "encrypted";
             device
@@ -2887,13 +2926,17 @@ async fn a_standard_workspace_is_encrypted_and_back_again() {
     assert_eq!(phone.quarantined(), 0);
     phone.disconnect();
 
-    // And off again: readable to the server, its file too.
-    mac.ok(
-        "POST",
-        &format!("api/v1/workspaces/{ws}/encryption"),
-        Some(json!({ "to": "standard" })),
-    )
-    .await;
+    // And off again: readable to the server, its file too. An app from before 0.14 can't: the other
+    // devices would have only the server's word for it.
+    let (status, v) = mac
+        .api(
+            "POST",
+            &format!("api/v1/workspaces/{ws}/encryption"),
+            Some(json!({ "to": "standard" })),
+        )
+        .await;
+    assert_eq!((status, v["error"].as_str()), (400, Some("update_app")));
+    turn_off(&mac, ws).await;
     convert_until_done(&mac, ws).await;
     let encryption: String = sqlx::query_scalar("SELECT encryption FROM workspaces WHERE id = $1")
         .bind(ws.as_uuid())
