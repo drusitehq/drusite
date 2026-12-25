@@ -7,6 +7,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
 mkdir -p secrets
+# Only this account gets into the folder, even one made before with looser permissions.
+chmod 700 secrets
 if [ -e secrets/master_key ]; then
   echo "secrets/ already exists; not overwriting it" >&2
   exit 1

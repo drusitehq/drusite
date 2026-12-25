@@ -140,8 +140,12 @@ jobs:
           tar -xzf "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" gitleaks
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       # The allowlist is main's (the base branch's), so a pull request can't allow its own
-      # finding: a change to .gitleaks.toml applies once it's reviewed and merged. Findings are
-      # redacted: the log shows the file, commit and rule, never the value.
+      # finding: a change to .gitleaks.toml applies once it's reviewed and merged. It's the only
+      # way to allow one. `gitleaks:allow` comments are ignored, and so is a .gitleaksignore:
+      # gitleaks always reads one from the folder it scans, so it's removed first. The scan runs
+      # with main's files checked out, since `git log` leaves out what the checkout's
+      # .gitattributes marks as not text. Findings are redacted: the log shows the file, commit
+      # and rule, never the value.
       - name: Scan
         env:
           EVENT: ${{ github.event_name }}
@@ -151,12 +155,14 @@ jobs:
           config="$RUNNER_TEMP/gitleaks.toml"
           git show "$BASE:.gitleaks.toml" > "$config" 2>/dev/null ||
             printf '[extend]\nuseDefault = true\n' > "$config"
+          git checkout --quiet --force --detach "$BASE"
+          rm -rf .gitleaksignore
           if [ "$EVENT" = pull_request ]; then
             echo "Scanning the commits in $BASE..$HEAD"
             gitleaks git --redact --no-banner --verbose --config "$config" \
-              --log-opts="$BASE..$HEAD" .
+              --ignore-gitleaks-allow --log-opts="$BASE..$HEAD" .
           else
-            gitleaks git --redact --no-banner --config "$config" .
+            gitleaks git --redact --no-banner --config "$config" --ignore-gitleaks-allow .
           fi
 
   dependency-review:
