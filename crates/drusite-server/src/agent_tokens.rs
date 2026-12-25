@@ -495,13 +495,23 @@ pub async fn search(
 ) -> ToolResult<Vec<Hit>> {
     /// The most pages one search opens.
     const MAX_PAGES: usize = 5_000;
+    /// The most different words one search looks for: each is looked for in every block.
+    const MAX_TERMS: usize = 200;
+    // Each word once, in the order given.
+    let mut seen = std::collections::HashSet::new();
     let terms: Vec<String> = query
         .split_whitespace()
         .map(str::to_lowercase)
-        .filter(|t| !t.is_empty())
+        .filter(|t| seen.insert(t.clone()))
+        .take(MAX_TERMS + 1)
         .collect();
     if terms.is_empty() {
         return Ok(Vec::new());
+    }
+    if terms.len() > MAX_TERMS {
+        return Err(ToolError::Invalid(format!(
+            "search for at most {MAX_TERMS} different words at a time"
+        )));
     }
     let tree = workspace(state, unlocked, user, ws).await?;
     let mut scored: Vec<(usize, Hit)> = Vec::new();
@@ -518,13 +528,17 @@ pub async fn search(
             Err(e) => return Err(e),
         };
         let blocks = page.blocks().unwrap_or_default();
-        let texts: Vec<(drusite_model::BlockId, String)> =
-            blocks.iter().map(|b| (b.id, b.text())).collect();
+        // Each block's text, and the same in lower case to look in.
+        let texts: Vec<(drusite_model::BlockId, String, String)> = blocks
+            .iter()
+            .map(|b| {
+                let text = b.text();
+                let lower = text.to_lowercase();
+                (b.id, text, lower)
+            })
+            .collect();
         let found = |t: &String| {
-            title.contains(t.as_str())
-                || texts
-                    .iter()
-                    .any(|(_, s)| s.to_lowercase().contains(t.as_str()))
+            title.contains(t.as_str()) || texts.iter().any(|(_, _, s)| s.contains(t.as_str()))
         };
         if !terms.iter().all(found) {
             continue;
@@ -532,22 +546,17 @@ pub async fn search(
         let score = terms.iter().filter(|t| title.contains(t.as_str())).count() * 10
             + texts
                 .iter()
-                .map(|(_, s)| {
-                    let s = s.to_lowercase();
-                    terms.iter().filter(|t| s.contains(t.as_str())).count()
-                })
+                .map(|(_, _, s)| terms.iter().filter(|t| s.contains(t.as_str())).count())
                 .sum::<usize>();
-        let first = texts
-            .iter()
-            .find(|(_, s)| s.to_lowercase().contains(terms[0].as_str()));
+        let first = texts.iter().find(|(_, _, s)| s.contains(terms[0].as_str()));
         scored.push((
             score,
             Hit {
                 page: node.id,
-                block: first.map(|(id, _)| *id),
+                block: first.map(|(id, _, _)| *id),
                 title: node.title.clone(),
                 snippet: first
-                    .map(|(_, s)| s.chars().take(200).collect())
+                    .map(|(_, s, _)| s.chars().take(200).collect())
                     .unwrap_or_default(),
             },
         ));
