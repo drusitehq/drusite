@@ -129,12 +129,13 @@ impl Folder {
         let mut random = [0u8; 16];
         getrandom::fill(&mut random).map_err(|e| Error::other(e.to_string()))?;
         let unfinished = format!(".{:032x}{UNFINISHED}", u128::from_le_bytes(random));
-        let mut file = dir.create(&unfinished)?;
-        let written = file
-            .write_all(bytes)
-            .and_then(|()| file.metadata())
-            .map(|m| stamp(&m));
-        drop(file);
+        // Closed again before the rename.
+        let written = {
+            let mut file = dir.create(&unfinished)?;
+            file.write_all(bytes)
+                .and_then(|()| file.metadata())
+                .map(|m| stamp(&m))
+        };
         let done = written.and_then(|w| dir.rename(&unfinished, name).map(|()| w));
         if done.is_err() {
             let _ = dir.remove(&unfinished);
