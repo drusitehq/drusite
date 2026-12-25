@@ -1925,7 +1925,17 @@ async fn a_published_page_of_an_encrypted_workspace_is_read_from_its_copy() {
     info["available"] = json!(true);
     info["message"] = Value::Null;
     let info: drusite_core::api::ShareInfo = serde_json::from_value(info).unwrap();
-    mac.core.lock().unwrap().mirror_share(page, &info).unwrap();
+    mac.core
+        .lock()
+        .unwrap()
+        .mirror_share(
+            page,
+            &info,
+            drusite_core::published::ShareAsked::Publish {
+                include_subpages: None,
+            },
+        )
+        .unwrap();
     assert_eq!(
         mac.core.lock().unwrap().local_share(page).unwrap().url,
         Some(url.clone())

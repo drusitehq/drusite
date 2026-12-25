@@ -58,6 +58,9 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
 /// The shortest and longest wait before reconnecting.
 const BACKOFF_MIN: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
+/// What to say when another workspace was opened while a request for the last one was out.
+pub(crate) const SWITCHED: &str =
+    "Another workspace was opened before this was done. Open the first one again, and try again.";
 /// How long to wait after a failure a retry is unlikely to fix.
 const FAILED_RETRY: Duration = Duration::from_secs(300);
 

@@ -38,7 +38,7 @@ pub mod links;
 #[cfg(feature = "sqlite")]
 pub mod meaning;
 pub mod meetings;
-mod published;
+pub mod published;
 pub mod release;
 #[cfg(feature = "sqlite")]
 pub mod search;

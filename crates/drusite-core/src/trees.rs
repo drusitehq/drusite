@@ -135,6 +135,10 @@ impl Core {
                 continue;
             }
             for page in self.workspace.detach_tree(tree) {
+                // Another tree this person has lists it too: it isn't gone.
+                if self.workspace.has_page(page) {
+                    continue;
+                }
                 self.open.remove(&page);
                 self.store.delete_doc(&page.to_string())?;
             }

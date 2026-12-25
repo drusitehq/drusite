@@ -635,6 +635,10 @@ impl Core {
         let mut out = Vec::new();
         let mut new_subs = Vec::new();
         for (doc, kind) in wanted {
+            // Another workspace's document, listed in this one's tree, isn't offered as its own.
+            if self.store.is_elsewhere(&doc.to_string())? {
+                continue;
+            }
             // Fetched again from the start (see `trust_grew`): what's here already is a no-op.
             let from_start = refetch.contains(&doc.to_string());
             let (message, sub) =
@@ -1994,6 +1998,9 @@ impl Core {
                     local = page.version();
                     self.store.save_page(&page, &mut at)?;
                 }
+            } else if self.store.is_elsewhere(&key)? {
+                // Another workspace's page, listed in this one's tree: not this one's to have.
+                return Ok(());
             } else if !self.workspace.all_pages().contains(&id) && !self.is_account_document(doc) {
                 // Deleted for good here while its subscription was still open: not brought back.
                 return Ok(());

@@ -1364,6 +1364,24 @@ impl Workspace {
         }
     }
 
+    /// Every page a restricted tree lists, and which trees do. A page can be in one and in the
+    /// workspace's own tree too (moved on two devices at once, or listed there by someone else),
+    /// and [`Self::tree_of`] then answers only where it shows.
+    pub fn restricted_pages(&self) -> HashMap<PageId, HashSet<WorkspaceId>> {
+        let mut out: HashMap<PageId, HashSet<WorkspaceId>> = HashMap::new();
+        for (i, t) in self.trees.iter().enumerate() {
+            let tree = self.tree_at(i + 1);
+            for n in tree.nodes() {
+                if !tree.is_node_deleted(&n).unwrap_or(true)
+                    && let Some(id) = self.page_of(i + 1, n)
+                {
+                    out.entry(id).or_default().insert(t.id);
+                }
+            }
+        }
+        out
+    }
+
     fn tree_slot(&self, tree: WorkspaceId) -> Result<usize> {
         self.trees
             .iter()

@@ -57,6 +57,8 @@ pub struct Core {
     /// Published pages of an encrypted workspace whose copies are to be sent, since when
     /// (Unix ms; 0 for at once). See `crate::published`.
     pub(crate) published_due: HashMap<drusite_model::PageId, i64>,
+    /// Published pages whose last copy left out files this device didn't have, and which.
+    pub(crate) published_waiting: HashMap<drusite_model::PageId, HashSet<String>>,
     /// Called when the open workspace changes, so the sync driver reconnects for it.
     pub(crate) on_switch: Option<Box<dyn Fn() + Send>>,
     /// Where saving each restricted tree of the open workspace goes on from.
@@ -134,11 +136,13 @@ impl Core {
             e2ee_answers: crate::e2ee::Answers::default(),
             quarantined: 0,
             published_due: HashMap::new(),
+            published_waiting: HashMap::new(),
             on_switch: None,
             tree_at: HashMap::new(),
             wanted_trees: HashSet::new(),
         };
         core.attach_trees()?;
+        core.place_docs()?;
         core.place_files()
             .map_err(|e| Error::Corrupt(format!("placing files: {}", e.message)))?;
         let (doc, peer) = (core.workspace.id().to_string(), core.workspace.peer());

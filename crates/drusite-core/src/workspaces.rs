@@ -132,6 +132,37 @@ impl Core {
         result
     }
 
+    /// Documents that say no workspace go to the one whose tree lists them, if exactly one does.
+    /// The rest stay as they are: kept, and no workspace's to show, send or delete.
+    pub(crate) fn place_docs(&mut self) -> crate::Result<()> {
+        let loose = self.store.unplaced_docs()?;
+        if loose.is_empty() {
+            return Ok(());
+        }
+        let mut listed: Vec<(String, std::collections::HashSet<String>)> = Vec::new();
+        for ws in self.store.workspaces()? {
+            let pages = if ws == self.workspace.id() {
+                self.workspace.all_pages()
+            } else {
+                match self.elsewhere(ws) {
+                    Ok(there) => there.workspace.all_pages(),
+                    Err(_) => continue,
+                }
+            };
+            listed.push((
+                ws.to_string(),
+                pages.iter().map(ToString::to_string).collect(),
+            ));
+        }
+        for doc in loose {
+            let mut of = listed.iter().filter(|(_, pages)| pages.contains(&doc));
+            if let (Some((ws, _)), None) = (of.next(), of.next()) {
+                self.store.place_doc(&doc, ws)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Every workspace this device has, and the account's that it doesn't, by name.
     pub fn list_workspaces(&self) -> Result<Vec<WorkspaceInfo>, ApiError> {
         let current = self.workspace.id();
@@ -267,6 +298,8 @@ impl Core {
         at: crate::store::SavePoint,
     ) -> Result<(), ApiError> {
         self.open.clear();
+        self.published_due.clear();
+        self.published_waiting.clear();
         let peer = ws.peer();
         self.workspace = ws;
         self.workspace_at = at;
@@ -409,10 +442,16 @@ impl Core {
         let current = self.store.swap_current(Some(ws.clone()));
         let docs = self.store.docs(crate::store::DocKind::Page);
         let files = self.store.blobs_to_upload();
+        let count = docs.and_then(|docs| Ok(self.unsent_docs_of(docs, ws)? + files?.len()));
         self.store.swap_current(current);
-        let mut docs = docs?;
+        Ok(count?)
+    }
+
+    /// How many of `docs`, the visited workspace's, and its own document the server may lack
+    /// something of.
+    fn unsent_docs_of(&self, mut docs: Vec<String>, ws: String) -> crate::Result<usize> {
         docs.push(ws);
-        let mut count = files?.len();
+        let mut count = 0;
         for doc in docs {
             let state = self.store.sync_state(&doc)?;
             let Some(stored) = self.store.load(&doc)? else {
@@ -532,5 +571,153 @@ impl Core {
             (self.events)(Event::WorkspacesChanged { workspaces });
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use drusite_crdt::Page;
+    use drusite_model::{PageId, PageKind};
+
+    use super::*;
+    use crate::StoreKey;
+    use crate::api::{Command, Edit, Response};
+
+    fn core() -> (Core, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let core =
+            Core::open(dir.path(), &StoreKey::generate().unwrap(), Box::new(|_| {})).unwrap();
+        (core, dir)
+    }
+
+    fn page(core: &mut Core, title: &str, text: &str) -> PageId {
+        let Response::PageCreated { page } = core
+            .handle(Command::CreatePage {
+                parent: None,
+                title: title.into(),
+                placed: true,
+            })
+            .unwrap()
+        else {
+            panic!()
+        };
+        let Response::Opened { view } = core.handle(Command::OpenPage { page: page.id }).unwrap()
+        else {
+            panic!()
+        };
+        core.handle(Command::Edit {
+            page: page.id,
+            edits: vec![Edit::InsertText {
+                block: view.blocks[0].id,
+                pos: 0,
+                text: text.into(),
+            }],
+        })
+        .unwrap();
+        core.handle(Command::ClosePage { page: page.id }).unwrap();
+        page.id
+    }
+
+    /// Lists `page` in the open workspace's tree, as anyone who can edit it could.
+    fn list(core: &mut Core, page: PageId) {
+        let entry = Page::create_same(page, &[]).unwrap();
+        core.workspace
+            .place_page(&entry, None, "Listed", PageKind::Page, &[])
+            .unwrap();
+        core.save_workspace().unwrap();
+    }
+
+    fn text(core: &Core, page: PageId) -> String {
+        core.store.load_page(page).unwrap().0.blocks().unwrap()[0].text()
+    }
+
+    /// A tree that lists another workspace's page gets nothing of it: it isn't read, offered to
+    /// the server, or deleted.
+    #[test]
+    fn a_page_listed_in_another_workspace_stays_its_own_workspaces() {
+        let (mut core, _dir) = core();
+        let home = core.workspace_id();
+        let page = page(&mut core, "Diary", "not synced yet");
+        let other = core.create_workspace("Other", "").unwrap();
+        list(&mut core, page);
+
+        assert!(core.store.load_page(page).is_err());
+        assert!(core.handle(Command::OpenPage { page }).is_err());
+        assert!(core.page_snapshot(page).unwrap().is_none());
+        let offered = core.sync_start().unwrap();
+        let id = page.as_uuid().as_bytes().to_vec();
+        assert!(offered.iter().all(|m| !matches!(
+            &m.body,
+            Some(drusite_proto::client_message::Body::Subscribe(s)) if s.doc == id
+        )));
+        core.sync_stop();
+
+        // Deleted there long ago, or for good now.
+        core.workspace.trash_page(page, 1).unwrap();
+        core.save_workspace().unwrap();
+        core.purge_trash(crate::trash::now_ms()).unwrap();
+        assert!(!core.workspace.has_page(page));
+        list(&mut core, page);
+        core.workspace.trash_page(page, 1).unwrap();
+        core.handle(Command::DeleteForever { page }).unwrap();
+
+        core.switch_workspace(home).unwrap();
+        assert_eq!(text(&core, page), "not synced yet");
+        // Removing the workspace that listed it leaves it too.
+        core.remove_workspace(other, true).unwrap();
+        assert_eq!(text(&core, page), "not synced yet");
+    }
+
+    /// A private page someone else listed in the workspace's own tree, as deleted long ago, is
+    /// still in its own.
+    #[test]
+    fn a_private_page_listed_as_deleted_by_someone_else_is_kept() {
+        let (mut core, _dir) = core();
+        let page = page(&mut core, "Mine", "private words");
+        let tree = core.workspace.create_tree().unwrap();
+        core.workspace.move_to_tree(page, Some(tree)).unwrap();
+        core.save_workspace().unwrap();
+        list(&mut core, page);
+        // It shows by the workspace's entry once the trees are read again.
+        let snapshot = core.workspace.export_snapshot().unwrap();
+        core.workspace.import(&snapshot).unwrap();
+        assert_eq!(core.workspace.tree_of(page), None);
+        core.workspace.trash_page(page, 1).unwrap();
+        core.purge_trash(crate::trash::now_ms()).unwrap();
+        assert_eq!(core.workspace.tree_of(page), Some(tree));
+        assert_eq!(text(&core, page), "private words");
+    }
+
+    /// Documents from before each said its workspace go to the one that lists them; one that
+    /// several list, or none does, is kept and is nobody's.
+    #[test]
+    fn documents_without_a_workspace_are_placed_by_the_tree_that_lists_them() {
+        let (mut core, _dir) = core();
+        let home = core.workspace_id();
+        let known = page(&mut core, "Known", "a");
+        let doubted = page(&mut core, "Doubted", "b");
+        core.create_workspace("Other", "").unwrap();
+        list(&mut core, doubted);
+        core.switch_workspace(home).unwrap();
+        for p in [known, doubted] {
+            core.store.lose_place(&p.to_string());
+        }
+        assert!(core.store.load_page(known).is_err());
+        core.place_docs().unwrap();
+        assert_eq!(text(&core, known), "a");
+        assert!(core.store.load_page(doubted).is_err());
+        assert!(core.store.has_doc(&doubted.to_string()).unwrap());
+    }
+
+    /// A workspace that isn't open counts its own documents that haven't been sent.
+    #[test]
+    fn a_workspace_that_is_not_open_still_counts_what_is_unsent() {
+        let (mut core, _dir) = core();
+        page(&mut core, "One", "a");
+        let before = core.unsent().unwrap();
+        core.create_workspace("Other", "").unwrap();
+        assert!(before >= 2 && core.unsent().unwrap() > before);
     }
 }

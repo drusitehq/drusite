@@ -7,9 +7,10 @@ use drusite_model::PageId;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::Supervisor;
 use super::ask::Failure;
+use super::{SWITCHED, Supervisor};
 use crate::api::{ExpiryChange, PasswordChange, ShareChange, ShareInfo};
+use crate::published::ShareAsked;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,37 +83,42 @@ fn words(f: Failure) -> String {
     }
 }
 
-impl Supervisor {
-    fn share_path(&self, page: PageId, rest: &str) -> Result<String, String> {
-        self.ws_path(&format!("pages/{page}/share{rest}"))
-    }
+fn share_path(ws: &str, page: PageId, rest: &str) -> String {
+    format!("api/v1/workspaces/{ws}/pages/{page}/share{rest}")
+}
 
+impl Supervisor {
     /// How a page is shared, as the server says.
     pub async fn share(&self, page: PageId) -> Result<ShareInfo, String> {
-        let path = self.share_path(page, "")?;
+        let path = share_path(&self.workspace()?, page, "");
         let s: ServerShare = self.call("GET", &path, None).await.map_err(words)?;
         Ok(s.into())
     }
 
     pub async fn publish(&self, page: PageId, change: &ShareChange) -> Result<ShareInfo, String> {
-        let path = self.share_path(page, "")?;
+        let ws = self.workspace()?;
         let s: ServerShare = self
-            .call("PUT", &path, Some(body(change)))
+            .call("PUT", &share_path(&ws, page, ""), Some(body(change)))
             .await
             .map_err(words)?;
-        self.mirrored(page, s.into())
+        let asked = ShareAsked::Publish {
+            include_subpages: change.include_subpages,
+        };
+        self.mirrored(&ws, page, &s.into(), asked)
     }
 
     pub async fn unpublish(&self, page: PageId) -> Result<ShareInfo, String> {
-        let path = self.share_path(page, "")?;
+        let ws = self.workspace()?;
+        let path = share_path(&ws, page, "");
         let s: ServerShare = self.call("DELETE", &path, None).await.map_err(words)?;
-        self.mirrored(page, s.into())
+        self.mirrored(&ws, page, &s.into(), ShareAsked::Unpublish)
     }
 
     pub async fn regenerate_share_link(&self, page: PageId) -> Result<ShareInfo, String> {
-        let path = self.share_path(page, "/regenerate")?;
+        let ws = self.workspace()?;
+        let path = share_path(&ws, page, "/regenerate");
         let s: ServerShare = self.call("POST", &path, None).await.map_err(words)?;
-        self.mirrored(page, s.into())
+        self.mirrored(&ws, page, &s.into(), ShareAsked::NewLink)
     }
 
     /// Lets the server's AI read the open encrypted workspace's pages when asked, or stops it
@@ -135,11 +141,22 @@ impl Supervisor {
 
     /// In an end-to-end encrypted workspace, this device writes the share state into the
     /// workspace document (the server can't), and sends the page's copy (docs/phase11.md §6).
-    fn mirrored(&self, page: PageId, share: ShareInfo) -> Result<ShareInfo, String> {
-        if let Ok(mut core) = self.inner.core.lock() {
-            core.mirror_share(page, &share).map_err(|e| e.message)?;
+    fn mirrored(
+        &self,
+        ws: &str,
+        page: PageId,
+        share: &ShareInfo,
+        asked: ShareAsked,
+    ) -> Result<ShareInfo, String> {
+        let mut core = self
+            .inner
+            .core
+            .lock()
+            .map_err(|_| "the core crashed".to_owned())?;
+        if core.workspace_id().to_string() != ws {
+            return Err(SWITCHED.to_owned());
         }
-        Ok(share)
+        core.mirror_share(page, share, asked).map_err(|e| e.message)
     }
 }
 
