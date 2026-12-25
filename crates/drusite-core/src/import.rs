@@ -25,6 +25,7 @@ use crate::api::{ApiError, ErrorCode};
 use crate::attachments::{blob_id, guess_mime};
 use crate::bridge::PAGE_LINK;
 use crate::engine::Core;
+use crate::folder::Folder;
 use drusite_crdt::merge::{self, Wanted};
 
 /// The largest embedded file imported.
@@ -91,13 +92,14 @@ fn parent_dir(path: &str) -> &str {
 
 /// Finds notes and files the way Obsidian does.
 struct Vault {
-    root: PathBuf,
+    root: Folder,
     /// Note path (lowercase, without `.md`) → its page.
     notes: HashMap<String, PageId>,
     /// Note name (lowercase) → its pages, shortest path first.
     names: HashMap<String, Vec<PageId>>,
-    /// Every other file, by lowercase path and by lowercase name.
-    files: HashSet<String>,
+    /// Every other file as it's written on disk, by lowercase path; and lowercase paths by
+    /// lowercase name.
+    files: HashMap<String, String>,
     file_names: HashMap<String, Vec<String>>,
 }
 
@@ -128,10 +130,10 @@ impl Vault {
         let lower = target.to_lowercase();
         let here = parent_dir(from).to_lowercase();
         let relative = crate::bridge::paths::resolve(&format!("{here}/x"), &lower);
-        if let Some(r) = relative.filter(|r| self.files.contains(r)) {
+        if let Some(r) = relative.filter(|r| self.files.contains_key(r)) {
             return Some(r);
         }
-        if self.files.contains(&lower) {
+        if self.files.contains_key(&lower) {
             return Some(lower);
         }
         let name = lower.rsplit('/').next().unwrap_or(&lower);
@@ -211,23 +213,15 @@ impl Resolver for NoteLinks<'_> {
             }
             return None;
         };
-        // The file's real name, as it is on disk.
-        let full = std::fs::read_dir(self.vault.root.join(parent_dir(&path)))
-            .ok()?
-            .flatten()
-            .find(|e| {
-                e.file_name().to_string_lossy().to_lowercase()
-                    == path.rsplit('/').next().unwrap_or(&path)
-            })
-            .map(|e| e.path())?;
-        if std::fs::metadata(&full).ok()?.len() > MAX_FILE {
+        // As it was found on disk: looked for again by name, it could be another, or a link.
+        let real = self.vault.files.get(&path)?;
+        let Some(bytes) = self.vault.root.read_up_to(real, MAX_FILE).ok()? else {
             self.unresolved
                 .borrow_mut()
                 .push(format!("{}: {target} is over 100 MB", self.from));
             return None;
-        }
-        let bytes = std::fs::read(&full).ok()?;
-        let name = full.file_name()?.to_string_lossy().into_owned();
+        };
+        let name = real.rsplit('/').next().unwrap_or(real).to_owned();
         let blob = blob_id(&bytes);
         let kind = BlockKind::Attachment {
             blob: blob.clone(),
@@ -339,17 +333,17 @@ impl Core {
                 .push((path.matches('/').count(), *id));
         }
         let mut file_names: HashMap<String, Vec<(usize, String)>> = HashMap::new();
-        let mut file_set = HashSet::new();
+        let mut file_set: HashMap<String, String> = HashMap::new();
         for p in all.iter().filter(|p| !is_note(p)) {
             let lower = p.to_lowercase();
             file_names
                 .entry(lower.rsplit('/').next().unwrap_or(&lower).to_owned())
                 .or_default()
                 .push((lower.matches('/').count(), lower.clone()));
-            file_set.insert(lower);
+            file_set.entry(lower).or_insert_with(|| p.clone());
         }
         let vault = Vault {
-            root: folder.to_path_buf(),
+            root: Folder::new(folder),
             notes: note_pages
                 .iter()
                 .map(|(p, id)| (p.trim_end_matches(".md").to_owned(), *id))
@@ -375,7 +369,7 @@ impl Core {
         let mut attached: HashSet<String> = HashSet::new();
         for path in &notes {
             let id = note_pages[&path.to_lowercase()];
-            let text = match std::fs::read(folder.join(path)) {
+            let text = match vault.root.read(path) {
                 Ok(b) => String::from_utf8_lossy(&b).into_owned(),
                 Err(e) => {
                     report.unresolved.push(format!("{path}: {e}"));
@@ -534,6 +528,33 @@ mod tests {
             std::fs::create_dir_all(full.parent().unwrap()).unwrap();
             std::fs::write(full, bytes).unwrap();
         }
+    }
+
+    /// A link beside a file of the same name but for case (possible on some disks) isn't read for
+    /// it.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_named_like_a_file_is_not_read_for_it() {
+        let data = tempfile::tempdir().unwrap();
+        let mut core = Core::open(
+            data.path(),
+            &StoreKey::generate().unwrap(),
+            Box::new(|_| {}),
+        )
+        .unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let outside = data.path().join("key");
+        std::fs::write(&outside, b"secret").unwrap();
+        std::fs::write(root.path().join("photo.png"), b"png").unwrap();
+        // One name on most Macs: nothing to mix up there.
+        if std::os::unix::fs::symlink(&outside, root.path().join("Photo.png")).is_err() {
+            return;
+        }
+        std::fs::write(root.path().join("Home.md"), b"![[Photo.png]]\n").unwrap();
+        core.import_folder(root.path()).unwrap();
+        let id = |bytes: &[u8]| blake3::hash(bytes).to_hex().to_string();
+        assert!(core.attachment(&id(b"png")).unwrap().is_some());
+        assert!(core.attachment(&id(b"secret")).unwrap().is_none());
     }
 
     #[test]

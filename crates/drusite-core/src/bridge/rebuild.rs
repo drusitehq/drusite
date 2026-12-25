@@ -7,7 +7,6 @@
 //! all there ([`Core::bridge_link_up`]): links between pages, relations between databases, views.
 
 use std::collections::HashMap;
-use std::path::Path;
 
 use drusite_crdt::SettingValue;
 use drusite_markdown::{SchemaFile, SchemaProperty, read_schema};
@@ -22,6 +21,7 @@ use super::{Links, wanted_of};
 use crate::api::ApiError;
 use crate::bridge::paths::layout;
 use crate::engine::Core;
+use crate::folder::Folder;
 
 /// A page a round made for a new file.
 pub(super) struct Made {
@@ -139,7 +139,7 @@ impl Core {
     }
 
     /// The second look at what a round made (see the module docs).
-    pub(super) fn bridge_link_up(&mut self, root: &Path, made: &[Made]) -> Result<(), ApiError> {
+    pub(super) fn bridge_link_up(&mut self, root: &Folder, made: &[Made]) -> Result<(), ApiError> {
         // The pages, by the IDs they had where the files were written.
         let was: HashMap<PageId, PageId> = made
             .iter()

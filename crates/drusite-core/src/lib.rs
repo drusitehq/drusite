@@ -29,6 +29,8 @@ mod e2ee;
 mod engine;
 pub mod export;
 #[cfg(feature = "sqlite")]
+mod folder;
+#[cfg(feature = "sqlite")]
 pub mod history;
 pub mod import;
 #[cfg(feature = "sqlite")]

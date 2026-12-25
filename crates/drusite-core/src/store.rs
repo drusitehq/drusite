@@ -135,6 +135,10 @@ pub const COMPACT_AFTER_UPDATES: u64 = 500;
 /// …or once its logged updates add up to this many bytes.
 pub const COMPACT_AFTER_BYTES: u64 = 1024 * 1024;
 
+/// How many digits of an attachment's ID name its folder in the Markdown folder: enough that
+/// nobody finds one by trying.
+pub const BLOB_PREFIX: usize = 16;
+
 /// What kind of document a stored document is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DocKind {
@@ -873,6 +877,14 @@ impl Store {
             .exists([id])?)
     }
 
+    /// Whether this device has document `id` as one of the open workspace's.
+    pub fn is_here(&self, id: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT 1 FROM docs WHERE id = ?1 AND workspace IS ?2")?
+            .exists(params![id, self.current])?)
+    }
+
     /// Whether document `id` is here, and isn't the open workspace's. What a workspace's tree
     /// lists is anyone's who can edit it (or the server's), so a page listed there can be
     /// another workspace's.
@@ -914,11 +926,11 @@ impl Store {
     /// A document of the open workspace: its newest snapshot and the updates after it. `None` if
     /// it isn't stored, or is another workspace's.
     pub fn load(&self, id: &str) -> Result<Option<StoredDoc>> {
-        let here = self
-            .conn
-            .prepare_cached("SELECT 1 FROM docs WHERE id = ?1 AND workspace IS ?2")?
-            .exists(params![id, self.current])?;
-        if here { self.load_any(id) } else { Ok(None) }
+        if self.is_here(id)? {
+            self.load_any(id)
+        } else {
+            Ok(None)
+        }
     }
 
     /// [`Self::load`], of any workspace.
@@ -2101,16 +2113,21 @@ impl Store {
         Ok(())
     }
 
-    /// The attachment whose ID starts with `prefix`, if exactly one does.
+    /// The open workspace's attachment whose ID starts with `prefix`, the [`BLOB_PREFIX`] digits
+    /// the bridge names its folder by, if exactly one does. Fewer digits could be tried one after
+    /// another to find files, so they name nothing.
     pub fn blob_by_prefix(&self, prefix: &str) -> Result<Option<String>> {
-        if prefix.is_empty() || !prefix.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if prefix.len() != BLOB_PREFIX || !prefix.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Ok(None);
         }
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id FROM blobs WHERE id LIKE ?1 || '%' LIMIT 2")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT blob FROM blob_places WHERE workspace = ?1 AND blob LIKE ?2 || '%' LIMIT 2",
+        )?;
         let ids: Vec<String> = stmt
-            .query_map([prefix], |r| r.get(0))?
+            .query_map(
+                params![self.current.as_deref().unwrap_or_default(), prefix],
+                |r| r.get(0),
+            )?
             .collect::<std::result::Result<_, _>>()?;
         Ok(match ids.as_slice() {
             [one] => Some(one.clone()),

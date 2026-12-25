@@ -2218,6 +2218,7 @@ dependencies = [
  "reqwest",
  "rmcp",
  "rusqlite",
+ "rustix",
  "rustls",
  "security-framework",
  "serde",

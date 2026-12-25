@@ -1392,3 +1392,146 @@ fn an_obsidian_property_of_old_becomes_tags_on_opening() {
     assert_eq!(core.workspace.tags(page.id).unwrap(), ["index", "start"]);
     assert!(core.workspace.properties(page.id).unwrap().is_empty());
 }
+
+/// Someone who can put files in the folder (it's in Git, or shared) puts links there: nothing
+/// outside is read into a page or written over, and the other pages go on.
+#[cfg(unix)]
+#[test]
+fn links_in_the_folder_are_not_followed() {
+    use std::os::unix::fs::symlink;
+    let mut f = fixture();
+    let outside = tempfile::tempdir().unwrap();
+    let key = outside.path().join("id_rsa");
+    std::fs::write(&key, "secret key").unwrap();
+    let plans = f.page(None, "Plans", "mine");
+    f.page(Some(plans), "Inner", "inner text");
+    let root = f.root().to_path_buf();
+    symlink(outside.path(), root.join("Plans")).unwrap();
+    // Where a write used to go first.
+    symlink(&key, root.join(".Plans.md.drusite-tmp")).unwrap();
+    let report = f.core.set_bridge_folder(Some(&root)).unwrap();
+    assert!(
+        report
+            .problems
+            .iter()
+            .any(|p| p.starts_with("Plans/Inner.md")),
+        "{:?}",
+        report.problems
+    );
+    assert!(f.read("Plans.md").contains("mine"));
+
+    symlink(&key, root.join("pic.png")).unwrap();
+    f.write("Note.md", "![](pic.png)\n\n![](Plans/id_rsa)\n");
+    f.core.bridge_sync().unwrap();
+    let secret = blake3::hash(b"secret key").to_hex().to_string();
+    assert!(f.core.attachment(&secret).unwrap().is_none());
+    assert!(!root.join("_attachments").exists());
+    assert_eq!(std::fs::read(&key).unwrap(), b"secret key");
+    assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 1);
+
+    // The marker too: choosing the folder doesn't write through it.
+    std::fs::remove_file(root.join(".drusite")).unwrap();
+    symlink(&key, root.join(".drusite")).unwrap();
+    assert!(f.core.bridge_sync().is_err());
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    assert_eq!(std::fs::read(&key).unwrap(), b"secret key");
+}
+
+/// An embed can't name a file this device keeps by a few of its ID's digits, nor one of another
+/// workspace by any.
+#[test]
+fn an_embed_finds_only_this_workspaces_files_by_their_folder() {
+    let mut f = fixture();
+    let home = f.core.workspace_id();
+    let kept = blake3::hash(b"kept elsewhere").to_hex().to_string();
+    f.core
+        .store
+        .put_blob(&kept, b"kept elsewhere", true)
+        .unwrap();
+    f.core.create_workspace("Other", "").unwrap();
+    let here = blake3::hash(b"kept here").to_hex().to_string();
+    f.core.store.put_blob(&here, b"kept here", true).unwrap();
+    let root = f.root().to_path_buf();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    let mut note = String::new();
+    for (i, dir) in [&kept[..16], &kept, &kept[..2], &here[..2]]
+        .iter()
+        .enumerate()
+    {
+        let path = format!("_attachments/{dir}/{i}.txt");
+        f.write(&path, "dummy");
+        note.push_str(&format!("![]({path})\n\n"));
+    }
+    f.write("Note.md", &note);
+    f.sync();
+    f.sync();
+    let mut dirs = vec![root.clone()];
+    while let Some(dir) = dirs.pop() {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            if e.path().is_dir() {
+                dirs.push(e.path());
+            } else {
+                let bytes = std::fs::read(e.path()).unwrap();
+                assert!(!bytes.starts_with(b"kept"), "{}", e.path().display());
+            }
+        }
+    }
+    // The one it wrote itself is still found, by the sixteen digits it writes.
+    assert_eq!(
+        f.core.store.blob_by_prefix(&here[..16]).unwrap(),
+        Some(here)
+    );
+    assert_eq!(f.core.store.blob_by_prefix(&kept[..16]).unwrap(), None);
+    f.core.switch_workspace(home).unwrap();
+    assert_eq!(
+        f.core.store.blob_by_prefix(&kept[..16]).unwrap(),
+        Some(kept)
+    );
+}
+
+/// An attachment block with an ID that isn't one, from another member's app: said, and the page
+/// and the rest are written.
+#[test]
+fn a_block_with_a_broken_file_id_stops_nothing() {
+    let mut f = fixture();
+    let page = f.page(None, "Broken", "text");
+    f.core
+        .change_page(page, |p| {
+            let kind = BlockKind::Attachment {
+                blob: format!("{}é{}", "a".repeat(15), "b".repeat(47)),
+                name: "x.png".into(),
+                mime: "image/png".into(),
+                size: 1,
+                sealed: None,
+            };
+            p.insert_block_after(None, kind)?;
+            Ok(())
+        })
+        .unwrap();
+    f.page(None, "Fine", "also here");
+    let root = f.root().to_path_buf();
+    let report = f.core.set_bridge_folder(Some(&root)).unwrap();
+    assert!(report.problems.iter().any(|p| p.contains("x.png")));
+    assert!(f.read("Broken.md").contains("text"));
+    assert!(f.read("Fine.md").contains("also here"));
+}
+
+/// A page the tree lists that belongs to another workspace on this device isn't written here, and
+/// doesn't keep the others from being.
+#[test]
+fn another_workspaces_page_is_not_written_into_the_folder() {
+    let mut f = fixture();
+    let page = f.page(None, "Diary", "someone's words");
+    f.core.create_workspace("Other", "").unwrap();
+    f.page(None, "Fine", "also here");
+    let entry = drusite_crdt::Page::create_same(page, &[]).unwrap();
+    f.core
+        .workspace
+        .place_page(&entry, None, "Diary", drusite_model::PageKind::Page, &[])
+        .unwrap();
+    f.core.save_workspace().unwrap();
+    let root = f.root().to_path_buf();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    assert!(!root.join("Diary.md").exists());
+    assert!(f.read("Fine.md").contains("also here"));
+}
