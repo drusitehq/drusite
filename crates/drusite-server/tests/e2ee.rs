@@ -3292,7 +3292,7 @@ async fn an_agent_token_uses_an_encrypted_workspace_through_the_servers_mcp() {
         .unwrap();
     // Only for the call the summary was sealed for, and only what was changed then.
     let sealed_summary = item["sealedSummary"].as_str().map(str::to_owned);
-    let mut undo = |id: &str, sealed_summary: Option<String>, effects: String| {
+    let undo = |id: &str, sealed_summary: Option<String>, effects: String| {
         mac.core
             .lock()
             .unwrap()
