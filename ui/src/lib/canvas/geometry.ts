@@ -452,8 +452,10 @@ export class Grid {
     const y0 = Math.floor(r.y / CELL);
     const x1 = Math.floor((r.x + r.w) / CELL);
     const y1 = Math.floor((r.y + r.h) / CELL);
-    // A huge shape goes in one catch-all cell rather than thousands.
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) return ["*"];
+    // A huge shape goes in one catch-all cell rather than thousands. So does one so far out that
+    // cells can't be counted there (past 2^53, x + 1 is x), or nowhere (a sum past the largest
+    // number): it's looked at every time, rather than the loops below never ending.
+    if (![x0, y0, x1, y1].every(Number.isSafeInteger) || (x1 - x0 + 1) * (y1 - y0 + 1) > 64) return ["*"];
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push(`${x},${y}`);
     return out;
   }
