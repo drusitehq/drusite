@@ -107,6 +107,22 @@ export const LAYOUTS: { layout: Layout; label: string; icon: IconName }[] = [
 
 export const COLORS: Color[] = ["default", "gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"];
 
+/** A colour's name, for its swatch. */
+export function colorName(c: Color): string {
+  return {
+    default: t("Default"),
+    gray: t("Gray"),
+    brown: t("Brown"),
+    orange: t("Orange"),
+    yellow: t("Yellow"),
+    green: t("Green"),
+    blue: t("Blue"),
+    purple: t("Purple"),
+    pink: t("Pink"),
+    red: t("Red"),
+  }[c];
+}
+
 /** What a currency format puts before its number, as the core's `NumberFormat::symbol`. */
 const SYMBOLS: Partial<Record<NumberFormat, string>> = {
   dollar: "$",

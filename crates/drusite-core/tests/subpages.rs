@@ -405,6 +405,7 @@ fn mentions_and_links_are_backlinks_and_previews_name_them() {
     let Response::SearchResults { hits } = core
         .handle(Command::Search {
             query: "The Lab".into(),
+            tags: Vec::new(),
             limit: 10,
         })
         .unwrap()

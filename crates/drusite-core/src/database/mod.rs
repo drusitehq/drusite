@@ -657,7 +657,7 @@ impl Core {
         Ok(values)
     }
 
-    /// Gives `to` (a new page) what's on `from`'s page: its icon and cover, its content, and a
+    /// Gives `to` (a new page) what's on `from`'s page: its icon, cover and tags, its content, and a
     /// copy of each inline database and canvas that content shows from under `from`; then
     /// stores `to` and every page made for it. A database or canvas shown from elsewhere stays
     /// a view of that one, as does a page card or a link to a page.
@@ -707,6 +707,9 @@ impl Core {
         let icon = self.workspace.icon(from)?;
         let cover = self.workspace.cover(from)?;
         self.workspace.set_icon(to.id(), icon.as_ref())?;
+        for tag in self.workspace.tags(from)? {
+            self.workspace.set_tag(to.id(), &tag, true)?;
+        }
         self.workspace.set_cover(to.id(), cover.as_ref())?;
         Ok(())
     }

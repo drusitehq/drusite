@@ -17,7 +17,7 @@
   import Modal from "./ui/Modal.svelte";
   import Switch from "./ui/Switch.svelte";
   import PageInvite from "./workspaces/PageInvite.svelte";
-  import { clampX, dismissable, placeBelow, portal, type Place } from "./ui/floating";
+  import { clampX, dismissable, placeBelow, portal, stayBy, type Place } from "./ui/floating";
 
   let {
     client,
@@ -69,18 +69,24 @@
       .catch(() => {});
     if (phone || !from) return;
     let open = true;
-    void tick().then(() => {
-      if (!open || !pop) return;
+    const position = () => {
+      if (!pop) return;
       const r = from.getBoundingClientRect();
-      const size = pop.getBoundingClientRect();
+      const size = { width: pop.offsetWidth, height: pop.offsetHeight };
       // Right edges lined up, as Notion's Share: the button is at the right of the top bar.
       const p = placeBelow(r, size);
       place = { ...p, left: clampX(r.right - size.width, size.width) };
+    };
+    void tick().then(() => {
+      if (!open || !pop) return;
+      position();
       pop.focus({ preventScroll: true });
     });
     const undo = dismissable(() => [pop, from], close);
+    const leave = stayBy(from, position, () => {});
     return () => {
       open = false;
+      leave();
       undo();
     };
   });

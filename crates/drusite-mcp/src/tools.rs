@@ -57,7 +57,7 @@ pub const TOOLS: &[ToolSpec] = &[
     ToolSpec {
         name: "read_page",
         title: "Read a page",
-        description: "Reads a page as Markdown. The frontmatter holds its title and \
+        description: "Reads a page as Markdown. The frontmatter holds its title, tags and \
                       properties. Every block ends with its ID as a block reference \
                       (` ^01J…`): cite a block by it, and keep the references when you send the \
                       page back to update_page, so the blocks keep their identity. A table is \
@@ -92,12 +92,21 @@ pub const TOOLS: &[ToolSpec] = &[
     ToolSpec {
         name: "search",
         title: "Search",
-        description: "Searches pages by their words, best matches first. Each result names \
-                      the page and, where it can, the block (as in read_page's block \
-                      references).",
+        description: "Searches pages by their words, best matches first, or by their `tags`, or \
+                      both. Each result names the page and, where it can, the block (as in \
+                      read_page's block references). With tags and no words, every page that \
+                      has them all, the newest first.",
         read_only: true,
         destructive: false,
         schema: schema::<Search>,
+    },
+    ToolSpec {
+        name: "list_tags",
+        title: "List tags",
+        description: "Lists the tags pages have, with how many pages have each.",
+        read_only: true,
+        destructive: false,
+        schema: schema::<crate::tags::ListTags>,
     },
     ToolSpec {
         name: "create_page",
@@ -125,7 +134,7 @@ pub const TOOLS: &[ToolSpec] = &[
         description: "Replaces a page's content with `markdown`, and/or renames it. Read the \
                       page first and edit what read_page gave you: blocks keep their identity \
                       by their ` ^…` references, and a block left out is removed. Frontmatter, \
-                      if you send it, sets the page's properties (and title). Anything the \
+                      if you send it, sets the page's properties and tags (and title). Anything the \
                       person changed meanwhile is kept. The person can undo any of your edits.",
         read_only: false,
         destructive: true,
@@ -270,6 +279,14 @@ pub const TOOLS: &[ToolSpec] = &[
         read_only: false,
         destructive: false,
         schema: schema::<crate::pages::SetPageDescription>,
+    },
+    ToolSpec {
+        name: "set_page_tags",
+        title: "Set a page's tags",
+        description: "Sets a page's tags to the ones given: names that find pages together wherever they are (search takes `tags`). Prefer tags there are already (list_tags) over new ones that mean the same.",
+        read_only: false,
+        destructive: false,
+        schema: schema::<crate::tags::SetPageTags>,
     },
     ToolSpec {
         name: "set_page_template",
@@ -464,8 +481,12 @@ pub(crate) struct ReadJournal {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(crate) struct Search {
-    /// The words to look for.
+    /// The words to look for; with `tags`, leave them out to list every page with those tags.
+    #[serde(default)]
     pub(crate) query: String,
+    /// Only pages that have all of these tags, by name (list_tags says which there are).
+    #[serde(default)]
+    pub(crate) tags: Vec<String>,
     /// The workspace's ID; leave it out to search every one you can see.
     pub(crate) workspace: Option<String>,
     /// At most this many results (10 if left out, at most 50).
@@ -590,6 +611,8 @@ pub async fn call<N: Notes>(
         "set_page_icon" => tools.set_page_icon(args(arguments)?).await,
         "set_page_cover" => tools.set_page_cover(args(arguments)?).await,
         "set_page_description" => tools.set_page_description(args(arguments)?).await,
+        "set_page_tags" => tools.set_page_tags(args(arguments)?).await,
+        "list_tags" => tools.list_tags(args(arguments)?).await,
         "set_page_template" => tools.set_page_template(args(arguments)?).await,
         "insert_blocks" => tools.insert_blocks(args(arguments)?).await,
         "replace_blocks" => tools.replace_blocks(args(arguments)?).await,
@@ -946,15 +969,18 @@ impl<N: Notes> Tools<'_, N> {
             .flat_map(drusite_model::Block::links)
             .filter_map(|p| Some((p, doc.title(p).ok()?)))
             .collect();
-        Ok(page_to_markdown(
-            node.id,
-            &node.title,
-            node.kind,
-            &properties,
-            &crate::pages::look_yaml(&doc, node.id),
-            &blocks,
-            titles,
-        ))
+        let front = drusite_markdown::Frontmatter {
+            id: Some(node.id),
+            kind: node.kind,
+            title: Some(node.title.clone()),
+            // In `extra`, with the page's icon and cover.
+            template: false,
+            tags: node.tags.iter().map(|t| t.name.clone()).collect(),
+            tags_apart: doc.tags_name_taken(node.id),
+            properties,
+            extra: crate::pages::look_yaml(&doc, node.id),
+        };
+        Ok(page_to_markdown(&front, &blocks, titles))
     }
 
     async fn read_journal(&self, a: ReadJournal) -> ToolResult<String> {
@@ -985,9 +1011,41 @@ impl<N: Notes> Tools<'_, N> {
         let mut out = String::new();
         let mut found = 0;
         for info in spaces {
+            let only = if a.tags.is_empty() {
+                None
+            } else {
+                let nodes = self.notes.workspace(self.agent, info.id).await?.pages()?;
+                let tagged = crate::tags::tagged(&nodes, &a.tags);
+                if a.query.trim().is_empty() {
+                    for n in tagged.iter().take(limit - found) {
+                        let tags: Vec<&str> = n.tags.iter().map(|t| t.name.as_str()).collect();
+                        out.push_str(&format!(
+                            "- {} (page {}): tags {}\n",
+                            quote(&n.title),
+                            n.id,
+                            tags.join(", ")
+                        ));
+                        found += 1;
+                    }
+                    if found >= limit {
+                        break;
+                    }
+                    continue;
+                }
+                if tagged.is_empty() {
+                    continue;
+                }
+                Some(tagged.iter().map(|n| n.id).collect::<Vec<_>>())
+            };
             for hit in self
                 .notes
-                .search(self.agent, info.id, &a.query, limit - found)
+                .search(
+                    self.agent,
+                    info.id,
+                    &a.query,
+                    only.as_deref(),
+                    limit - found,
+                )
                 .await?
             {
                 let block = hit
@@ -1055,7 +1113,8 @@ impl<N: Notes> Tools<'_, N> {
             ));
         }
         if let Some(md) = &a.markdown {
-            let read = markdown::read(md, &[]);
+            let mut read = markdown::read(md, &[]);
+            read.front.take_tags();
             let mut wanted = markdown::wanted(&read);
             for w in &mut wanted {
                 w.id = None;
@@ -1071,6 +1130,7 @@ impl<N: Notes> Tools<'_, N> {
             {
                 ws.set_property(id, &p.name, Some(&p.value))?;
             }
+            ws.set_tags(id, &read.front.tags)?;
         }
         if let Some(i) = a.icon.as_deref().map(str::trim).filter(|i| !i.is_empty()) {
             ws.set_icon(
@@ -1180,10 +1240,11 @@ impl<N: Notes> Tools<'_, N> {
         let mut effects = Vec::new();
         let mut title = a.title.as_deref().map(str::trim).map(str::to_owned);
         let mut properties = None;
+        let mut tags = None;
 
         if let Some(md) = &a.markdown {
             let mut page = self.notes.page(self.agent, at.info.id, id).await?;
-            let read = markdown::read(md, &page.blocks()?);
+            let mut read = markdown::read(md, &page.blocks()?);
             let mut wanted = markdown::wanted(&read);
             if wanted.is_empty() {
                 wanted.push(Wanted {
@@ -1206,6 +1267,10 @@ impl<N: Notes> Tools<'_, N> {
                 });
             }
             if markdown::has_frontmatter(md) {
+                if !at.ws.tags_name_taken(id) {
+                    read.front.take_tags();
+                }
+                tags = Some(std::mem::take(&mut read.front.tags));
                 // `drusite-icon` and the like are read_page's, for reading; their own tools set
                 // them.
                 properties = Some(
@@ -1235,6 +1300,9 @@ impl<N: Notes> Tools<'_, N> {
             let (values, own) = crate::databases::split_row_values(ws, id, props);
             crate::databases::set_row_values(ws, id, &values)?;
             set_properties(ws, id, &at.node.properties, &own)?;
+        }
+        if let Some(tags) = &tags {
+            ws.set_tags(id, tags)?;
         }
         if !change.pages.is_empty() || ws.version() != ws_before {
             self.touch(ws, id)?;

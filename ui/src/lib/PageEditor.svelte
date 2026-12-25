@@ -1,12 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import { TextSelection } from "prosemirror-state";
 
   import { CoreError, type CoreClient } from "../core/client";
   import type { BlockId, JournalDraft, PageId, PageInfo, PageView } from "../core/types";
   import { findBlock } from "../editor/tree";
   import Properties from "./Properties.svelte";
+  import PageTags from "./tags/PageTags.svelte";
   import { focusEnd } from "../editor/commands";
   import { type Editor, createEditor } from "../editor/editor";
   import PhoneToolbar from "./PhoneToolbar.svelte";
@@ -32,6 +33,7 @@
     oncreated,
     onentry,
     onselect,
+    onopentag,
     onopened,
     onerror,
     ondelete,
@@ -54,6 +56,8 @@
     /** The day got its entry from another device, before anything was written here. */
     onentry?: (page: PageInfo) => void;
     onselect: (id: PageId) => void;
+    /** Opens the pages that have a tag. */
+    onopentag: (tag: string) => void;
     onopened: () => void;
     onerror: (e: unknown) => void;
     /** Moves a page (a database's row) to the trash, with the app's Undo. */
@@ -343,7 +347,11 @@
   {#if id !== null}
     <Backlinks {client} page={id} {pages} {onselect} />
   {/if}
+  {#snippet tags(more?: Snippet)}
+    <PageTags {client} page={info!} {pages} {ensure} {onopentag} {onerror} readOnly={locked}>{@render more?.()}</PageTags>
+  {/snippet}
   {#if isRow}
+    {@render tags()}
     {#if entry}
       <!-- A journal entry in the journal's database: its date and mood, then the other columns. -->
       <Properties {client} page={info!} {onerror} {ensure} headOnly readOnly={locked} />
@@ -353,9 +361,10 @@
       <RowProperties {client} page={id} {pages} onopen={onselect} {onerror} hide={entry ? ["date", "mood"] : []} readOnly={locked} />
     {/if}
   {:else if info && !isDatabase}
-    <Properties {client} page={info} {onerror} {ensure} readOnly={locked} />
+    <Properties {client} page={info} {onerror} {ensure} readOnly={locked} lead={tags} />
   {/if}
   {#if isDatabase}
+    {#if info}{@render tags()}{/if}
     <Database {client} database={existing} {pages} onopen={onselect} {onerror} {ondelete} />
   {/if}
   {#if arriving}

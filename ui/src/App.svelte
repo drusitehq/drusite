@@ -68,6 +68,10 @@
   /** The Upcoming events screen (View all) is open. */
   let agenda = $state(false);
   const AGENDA = "agenda";
+  /** The Tags screen is open, with the tags whose pages it lists. In the history as `tags:` and
+   *  their names, which have no commas. */
+  let tagged = $state<string[] | null>(null);
+  const TAGGED = "tags:";
   /** The Journals screen's place in the history, which otherwise holds page ids. */
   const JOURNALS = "journals";
   /**
@@ -503,6 +507,7 @@
         journals = false;
         day = null;
         agenda = false;
+        tagged = null;
         showHistory = null;
         void client.listWorkspaces().then((w) => (workspaces = w), show);
       }
@@ -572,6 +577,7 @@
           else if (id === JOURNALS) openJournals("none");
           else if (id.startsWith(DAY)) void openDay(id.slice(DAY.length), "none");
           else if (id === AGENDA) openAgenda("none");
+          else if (id.startsWith(TAGGED)) openTags(id.slice(TAGGED.length).split(",").filter(Boolean), "none");
           else if (byId.has(id)) select(id, "none");
         });
       } catch (e) {
@@ -607,6 +613,7 @@
     home = false;
     if (day && day.page !== id) day = null;
     agenda = false;
+    tagged = null;
     drawer = false;
     if (id) visited(id);
     if (id) localStorage.setItem(LAST, id);
@@ -620,6 +627,7 @@
     home = false;
     day = null;
     agenda = false;
+    tagged = null;
     drawer = false;
   }
 
@@ -630,6 +638,7 @@
     journals = false;
     day = null;
     agenda = false;
+    tagged = null;
     drawer = false;
   }
 
@@ -637,6 +646,23 @@
   function openAgenda(how: "push" | "none" = "push") {
     if (how === "push" && !agenda) pushPage(AGENDA);
     agenda = true;
+    tagged = null;
+    journals = false;
+    home = false;
+    day = null;
+    drawer = false;
+  }
+
+  /** Opens the Tags screen on the pages that have all of `tags`: every tagged page for none.
+   *  Choosing others there replaces its place in the history: Back leaves the screen. */
+  function openTags(tags: string[], how: "push" | "none" = "push") {
+    const at = TAGGED + tags.join(",");
+    if (how === "push") {
+      if (tagged) replacePage(at);
+      else pushPage(at);
+    }
+    tagged = tags;
+    agenda = false;
     journals = false;
     home = false;
     day = null;
@@ -820,6 +846,7 @@
       journals = false;
       home = false;
       agenda = false;
+      tagged = null;
       drawer = false;
     } catch (e) {
       show(e);
@@ -1033,6 +1060,7 @@
           section: "workspace",
           icon: day.draft.icon,
           cover: day.draft.cover,
+          tags: day.draft.tags,
           description: "",
           day: day.date,
           template: false,
@@ -1043,9 +1071,9 @@
   );
   const info = $derived(dayInfo ?? (current ? (byId.get(current) ?? null) : null));
   /** Home is on screen: opened, or nothing else is (the last page went to the trash). */
-  const onHome = $derived(home || (loaded && !current && !day && !journals && !agenda));
+  const onHome = $derived(home || (loaded && !current && !day && !journals && !agenda && !tagged));
   /** The page on screen: none on Home, Journals or Upcoming events, or a day not written in yet. */
-  const shown = $derived(onHome || journals || agenda || dayInfo ? null : current);
+  const shown = $derived(onHome || journals || agenda || tagged || dayInfo ? null : current);
   /**
    * One row in the sidebar is lit, the most specific place: Journals for its screen, Today for
    * today's entry, Meetings for the meetings database opened from it, and otherwise the open page
@@ -1185,6 +1213,11 @@
             onkeydown={() => {}}><Icon name="plus" size={14} /></span
           >
         </button>
+        {#if tagged || pages.some((p) => p.tags.length > 0)}
+          <button class="nav-row" class:current={tagged} aria-current={tagged ? "page" : undefined} onclick={() => openTags([])}>
+            <Icon name="tags" /><span class="nav-label">{t("Tags")}</span>
+          </button>
+        {/if}
       </div>
       <Upcoming onopen={openEvent} onall={() => openAgenda()} current={agenda} />
       {#if !sectioned}
@@ -1298,6 +1331,10 @@
         <nav class="breadcrumb" aria-label={t("Breadcrumb")}>
           <span class="crumb current topbar-title" aria-current="page"><span class="crumb-text">{t("Journals")}</span></span>
         </nav>
+      {:else if tagged}
+        <nav class="breadcrumb" aria-label={t("Breadcrumb")}>
+          <span class="crumb current topbar-title" aria-current="page"><span class="crumb-text">{t("Tags")}</span></span>
+        </nav>
       {:else if agenda}
         <nav class="breadcrumb" aria-label={t("Breadcrumb")}>
           <span class="crumb current topbar-title" aria-current="page"><span class="crumb-text">{t("Upcoming events")}</span></span>
@@ -1395,6 +1432,10 @@
           onagenda={() => openAgenda()}
           onopened={opened}
         />
+      {:else if tagged}
+        {#await import("./lib/tags/Tags.svelte") then { default: Tags }}
+          <Tags {client} {pages} chosen={tagged} {mayEdit} onchoose={(tags) => openTags(tags)} onselect={openPage} onopened={opened} onerror={show} />
+        {/await}
       {:else if agenda}
         {#await import("./lib/calendar/Agenda.svelte") then { default: Agenda }}
           <Agenda {client} onopen={openEvent} onsettings={() => (settingsAt = "calendars")} />
@@ -1423,6 +1464,7 @@
                 reveal={revealHere}
                 readOnly={currentWorkspace?.role === "viewer" || !!info?.locked}
                 onselect={openPage}
+                onopentag={(tag) => openTags([tag])}
                 onopened={opened}
                 onerror={show}
               />
@@ -1439,6 +1481,7 @@
               oncreated={dayCreated}
               onentry={(p) => select(p.id, "none")}
               onselect={openPage}
+              onopentag={(tag) => openTags([tag])}
               onopened={opened}
               onerror={show}
               ondelete={deletePage}

@@ -109,11 +109,16 @@ impl Notes for LocalNotes {
         _agent: &Agent,
         _ws: WorkspaceId,
         query: &str,
+        only: Option<&[PageId]>,
         limit: usize,
     ) -> ToolResult<Vec<Hit>> {
         let query = query.to_owned();
         let limit = u32::try_from(limit).unwrap_or(50);
-        let hits = self.with(move |core| core.search(&query, limit)).await?;
+        let only: Option<std::collections::HashSet<PageId>> =
+            only.map(|o| o.iter().copied().collect());
+        let hits = self
+            .with(move |core| core.search_in(&query, only.as_ref(), limit))
+            .await?;
         Ok(hits
             .into_iter()
             .map(|h| Hit {

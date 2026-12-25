@@ -637,6 +637,29 @@ impl Core {
                 self.save_workspace()?;
                 Ok(Response::Done)
             }
+            Command::SetPageTag { page, tag, on } => {
+                self.workspace.set_tag(page, &tag, on)?;
+                self.save_workspace()?;
+                Ok(Response::Done)
+            }
+            Command::RenameTag { tag, name } => {
+                let may = self.may_change()?;
+                self.workspace.rename_tag(&tag, &name, &may)?;
+                self.save_workspace()?;
+                Ok(Response::Done)
+            }
+            Command::SetTagColor { tag, color } => {
+                let may = self.may_change()?;
+                self.workspace.set_tag_color(&tag, color, &may)?;
+                self.save_workspace()?;
+                Ok(Response::Done)
+            }
+            Command::RemoveTag { tag } => {
+                let may = self.may_change()?;
+                self.workspace.remove_tag(&tag, &may)?;
+                self.save_workspace()?;
+                Ok(Response::Done)
+            }
             Command::SetProperty { page, name, value } => {
                 self.set_page_property(page, &name, value.as_ref())?;
                 Ok(Response::Done)
@@ -685,8 +708,8 @@ impl Core {
             Command::Settings => Ok(Response::Settings {
                 settings: self.settings()?,
             }),
-            Command::Search { query, limit } => Ok(Response::SearchResults {
-                hits: self.search(&query, limit.min(100))?,
+            Command::Search { query, tags, limit } => Ok(Response::SearchResults {
+                hits: self.search(&query, &tags, limit.min(100))?,
             }),
             #[cfg(feature = "mcp")]
             Command::Agents => self.agents(None),
@@ -1067,6 +1090,7 @@ impl Core {
                 template: n.template && self.workspace.node_is_template(&n),
                 locked: n.locked,
                 expand: n.expand,
+                tags: n.tags,
                 section: self.section_of(n.id, &access),
                 published: shared.contains(&n.id),
                 id: n.id,

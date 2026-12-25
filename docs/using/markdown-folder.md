@@ -151,6 +151,22 @@ of Git, as it's only about this copy.
   to clone the repository into another computer's Markdown folder, where old files would go over
   newer pages.
 
+## Tags
+
+A page's [tags](pages.md#tags) are in its frontmatter as Obsidian writes them, so both find the same:
+
+```markdown
+---
+tags:
+  - recipes
+  - weekend
+---
+```
+
+Adding or taking out a line does the same to the page, and `tags: [recipes, weekend]` reads too. A row of
+a database with a property called Tags, as in the example above, has its page's tags under
+`drusite-tags` instead.
+
 ## Templates
 
 A page or row marked as a [template](journal.md#templates) has `drusite-template: true` in its

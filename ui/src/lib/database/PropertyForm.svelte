@@ -21,7 +21,7 @@
   import Switch from "../ui/Switch.svelte";
   import { type Drop, draggable } from "./drag";
   import PropertyHead from "./PropertyHead.svelte";
-  import { COLORS, kindList, KINDS, NUMBER_FORMATS, type KindName, keyboardReturn, kindIcon, kindLabel, newKind, rollupsFor, shortId, statusDefaults } from "./util";
+  import { COLORS, colorName, kindList, KINDS, NUMBER_FORMATS, type KindName, keyboardReturn, kindIcon, kindLabel, newKind, rollupsFor, shortId, statusDefaults } from "./util";
 
   let {
     client,
@@ -91,19 +91,7 @@
   /** Wider for what needs it: a formula, and a status's options with their groups. */
   const width = (type: PropertyDef["kind"]["type"]) => (type === "formula" ? 380 : type === "status" ? 360 : 320);
 
-  const COLOR_NAMES: Record<(typeof COLORS)[number], string> = {
-    default: t("Default"),
-    gray: t("Gray"),
-    brown: t("Brown"),
-    orange: t("Orange"),
-    yellow: t("Yellow"),
-    green: t("Green"),
-    blue: t("Blue"),
-    purple: t("Purple"),
-    pink: t("Pink"),
-    red: t("Red"),
-  };
-  const COLOR_OPTIONS = COLORS.map((c) => ({ value: c, label: COLOR_NAMES[c], swatch: `tag-${c}` }));
+  const COLOR_OPTIONS = COLORS.map((c) => ({ value: c, label: colorName(c), swatch: `tag-${c}` }));
   const STATUS_GROUPS = [
     { value: "toDo" as const, label: t("To-do") },
     { value: "inProgress" as const, label: t("In progress") },

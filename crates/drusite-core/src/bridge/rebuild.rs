@@ -15,7 +15,8 @@ use drusite_model::database::{
     Color, Grouping, Layout, NumberFormat, PropertyDef, PropertyKind, RollupFunction, SelectOption,
     StatusGroup, TITLE, View, ViewProperty, short_id,
 };
-use drusite_model::{Block, PageId, PageKind, journal};
+use drusite_model::tag::{TAGS_PROPERTY, split_tags, tag_key};
+use drusite_model::{Block, PageId, PageKind, PropertyValue, journal};
 
 use super::{Links, wanted_of};
 use crate::api::ApiError;
@@ -170,6 +171,15 @@ impl Core {
             for p in &md.front.properties {
                 if self.row_property_from_file(m.page, &p.name, Some(&p.value))? {
                     self.workspace.set_property(m.page, &p.name, None)?;
+                    // Read as the page's tags while there was no such column.
+                    if p.name == TAGS_PROPERTY
+                        && let PropertyValue::Text(list) = &p.value
+                    {
+                        for tag in split_tags(list) {
+                            let own = md.front.tags.iter().any(|t| tag_key(t) == tag_key(&tag));
+                            self.workspace.set_tag(m.page, &tag, own)?;
+                        }
+                    }
                 }
             }
             let mut wanted = wanted_of(&md);

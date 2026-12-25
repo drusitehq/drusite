@@ -2350,5 +2350,26 @@
  "{n} lines left": {
   "one": "{n} લીટી બાકી",
   "other": "{n} લીટીઓ બાકી"
+ },
+ "Add tag": "ટૅગ ઉમેરો",
+ "All tags": "બધા ટૅગ",
+ "Edit tag": "ટૅગ બદલો",
+ "Every tagged page": "ટૅગવાળા બધા પેજ",
+ "Find a tag": "ટૅગ શોધો",
+ "Find or make a tag…": "ટૅગ શોધો અથવા બનાવો…",
+ "Merge": "ભેગા કરો",
+ "Narrow by": "આનાથી સીમિત કરો",
+ "No tag matches.": "કોઈ ટૅગ મેળ ખાતો નથી.",
+ "No tags yet. Add one under a page's title.": "હજી કોઈ ટૅગ નથી. પેજના શીર્ષકની નીચે ઉમેરો.",
+ "Pages tagged “{tag}”": "“{tag}” ટૅગવાળા પેજ",
+ "Remove from every page": "દરેક પેજ પરથી દૂર કરો",
+ "Show more": "વધુ બતાવો",
+ "Tag": "ટૅગ",
+ "Tags": "ટૅગ",
+ "There's a tag “{tag}” already. The two will become one.": "“{tag}” ટૅગ પહેલેથી છે. બંને એક થઈ જશે.",
+ "Type a name to make a new tag.": "નવો ટૅગ બનાવવા નામ લખો.",
+ "{n} pages lose this tag. The pages stay.": {
+  "one": "{n} પેજ પરથી આ ટૅગ દૂર થશે. પેજ રહેશે.",
+  "other": "{n} પેજ પરથી આ ટૅગ દૂર થશે. પેજ રહેશે."
  }
 }

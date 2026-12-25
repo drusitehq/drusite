@@ -2350,5 +2350,26 @@
  "{n} lines left": {
   "one": "{n} ओळ बाकी",
   "other": "{n} ओळी बाकी"
+ },
+ "Add tag": "टॅग जोडा",
+ "All tags": "सर्व टॅग",
+ "Edit tag": "टॅग संपादित करा",
+ "Every tagged page": "टॅग असलेली सर्व पेज",
+ "Find a tag": "टॅग शोधा",
+ "Find or make a tag…": "टॅग शोधा किंवा तयार करा…",
+ "Merge": "एकत्र करा",
+ "Narrow by": "यानुसार मर्यादित करा",
+ "No tag matches.": "कोणताही टॅग जुळत नाही.",
+ "No tags yet. Add one under a page's title.": "अजून टॅग नाहीत. पेजच्या शीर्षकाखाली जोडा.",
+ "Pages tagged “{tag}”": "“{tag}” टॅग असलेली पेज",
+ "Remove from every page": "प्रत्येक पेजवरून काढा",
+ "Show more": "आणखी दाखवा",
+ "Tag": "टॅग",
+ "Tags": "टॅग",
+ "There's a tag “{tag}” already. The two will become one.": "“{tag}” टॅग आधीच आहे. दोन्हींचा एकच होईल.",
+ "Type a name to make a new tag.": "नवीन टॅग तयार करण्यासाठी नाव लिहा.",
+ "{n} pages lose this tag. The pages stay.": {
+  "one": "{n} पेजवरून हा टॅग निघेल. पेज राहील.",
+  "other": "{n} पेजवरून हा टॅग निघेल. पेज राहतील."
  }
 }

@@ -42,6 +42,7 @@
     onerror,
     onopen,
     also = [],
+    save,
   }: {
     client: CoreClient;
     /** The database's schema as it is now: an option made while the editor is open is in it. */
@@ -55,6 +56,12 @@
     onopen?: (page: PageId) => void;
     /** Other rows picked with this one: they're set to what this cell is set to. */
     also?: PageId[];
+    /**
+     * Keeps the value of a page's own property (Properties.svelte), which is no cell. It's text, a
+     * number or a day (no time, no end), and never without a value: an empty one is taken off
+     * instead, with its ×.
+     */
+    save?: (value: Value) => Promise<void>;
   } = $props();
 
   // The cell this editor was opened on. A host that keeps one editor and hands it the next cell
@@ -133,6 +140,7 @@
   async function set(value: Value | null) {
     // Kept from before the wait: once taken down, the editor's own are no longer its to read.
     const failed = onerror;
+    if (save) return value ? save(value) : undefined;
     try {
       await client.setCell(rowId, propId, value);
       for (const id of others) await client.setCell(id, propId, value);
@@ -150,6 +158,13 @@
    *  told twice (a phone's sheet hears the press, then its backdrop the click): the second
    *  telling is the same leaving, not another. */
   let said = false;
+  /** What's typed as a value, or why it isn't one. */
+  function valueTyped(value: string): ReturnType<typeof parseTyped> {
+    if (kind.type === "title") return { value: { type: "text", value } };
+    const typed = parseTyped(kind, value);
+    if (!save || typed.error !== undefined || typed.value) return typed;
+    return kind.type === "text" ? { value: { type: "text", value: "" } } : { error: t("That isn't a number.") };
+  }
   const pressed = () => (said = false);
   onMount(() => {
     // On the window, which hears a press before the popover (on the document) does.
@@ -170,7 +185,7 @@
     if (saving) return;
     const value = read();
     if (value !== original) {
-      const typedValue = kind.type === "title" ? { value: { type: "text", value } as Value } : parseTyped(kind, value);
+      const typedValue = valueTyped(value);
       if (typedValue.error !== undefined) {
         if (leaving && said) return;
         if (!leaving || invalid === null) {
@@ -193,7 +208,7 @@
       void commitText();
     } else if (e.key === "Tab") {
       const value = read();
-      if (value !== original && kind.type !== "title" && parseTyped(kind, value).error !== undefined) {
+      if (value !== original && valueTyped(value).error !== undefined) {
         e.preventDefault();
         void commitText();
         return;
@@ -662,6 +677,7 @@
         data-autofocus
         class="input cell-input cell-text-input"
         class:address={kind.type === "url" || kind.type === "email"}
+        style:min-height={save && !sheet ? `${anchor.offsetHeight}px` : undefined}
         rows="1"
         aria-label={prop.name}
         aria-invalid={invalid ? true : undefined}
@@ -780,13 +796,13 @@
     <div class="date-form" tabindex="-1" data-autofocus={coarse ? true : undefined}>
       <!-- One grid, so the end's date and time line up under the start's. -->
       <div class="date-fields" class:timed={form.withTime}>
-        <span class="date-label" aria-hidden="true">{t("Start")}</span>
+        {#if !save}<span class="date-label" aria-hidden="true">{t("Start")}</span>{/if}
         <input
           class="input"
           class:next={form.withEnd && picking === "start"}
           type="date"
           data-autofocus={coarse ? undefined : true}
-          aria-label={t("Start date")}
+          aria-label={save ? t("Date") : t("Start date")}
           value={form.startDay}
           oninput={(e) => typeStart(e.currentTarget.value)}
           onfocus={() => (picking = "start")}
@@ -814,7 +830,7 @@
       </div>
       {#if backwards}<p class="date-error" role="alert"><Icon name="circle-alert" size={14} />{t("The end is before the start.")}</p>{/if}
       <MonthGrid bind:month start={form.startDay} end={form.withEnd ? form.endDay : ""} onpick={clickDay} />
-      <div class="date-switches">
+      {#if !save}<div class="date-switches">
         <div class="date-switch">
           <label for="{uid}-end">{t("End date")}</label>
           <Switch
@@ -830,9 +846,9 @@
           <label for="{uid}-time">{t("Include time")}</label>
           <Switch id="{uid}-time" checked={form.withTime} onchange={(on) => (form = setWithTime(form, on))} />
         </div>
-      </div>
+      </div>{/if}
       <div class="form-actions">
-        <button class="btn small ghost" onclick={() => void set(null).then(close)}>{t("Clear")}</button>
+        {#if !save}<button class="btn small ghost" onclick={() => void set(null).then(close)}>{t("Clear")}</button>{/if}
         <button class="btn small primary" disabled={backwards} onclick={() => void saveDate().then(close)}>{t("Done")}</button>
       </div>
     </div>

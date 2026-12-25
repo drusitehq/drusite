@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use drusite_crdt::merge::Wanted;
 use drusite_markdown::{BlockRef, Frontmatter, MdPage, Resolver};
-use drusite_model::{Block, BlockKind, PageId, PageKind, Property};
+use drusite_model::{Block, BlockKind, PageId};
 
 const FILE: &str = "drusite:file/";
 
@@ -49,29 +49,15 @@ impl Resolver for AgentResolver {
     }
 }
 
-/// A page as Markdown, with its title, kind and properties in the frontmatter. `titles` names
-/// the pages its blocks show or mention.
+/// A page as Markdown, under `front`. `titles` names the pages its blocks show or mention.
 pub(crate) fn page_to_markdown(
-    id: PageId,
-    title: &str,
-    kind: PageKind,
-    properties: &[Property],
-    extra: &str,
+    front: &Frontmatter,
     blocks: &[Block],
     titles: HashMap<PageId, String>,
 ) -> String {
-    let front = Frontmatter {
-        id: Some(id),
-        kind,
-        title: Some(title.to_owned()),
-        // In `extra`, with the page's icon and cover (`pages::look_yaml`).
-        template: false,
-        properties: properties.to_vec(),
-        extra: extra.to_owned(),
-    };
     let mut resolver = AgentResolver::new(blocks);
     resolver.titles = titles;
-    drusite_markdown::write(&front, blocks, &resolver)
+    drusite_markdown::write(front, blocks, &resolver)
 }
 
 /// Reads an agent's Markdown for a page that has `blocks` now.

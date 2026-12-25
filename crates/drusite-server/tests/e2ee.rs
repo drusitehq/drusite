@@ -3689,6 +3689,22 @@ async fn an_agent_token_uses_every_kind_of_tool_in_an_encrypted_workspace() {
     )
     .await;
     mcp.ok(
+        "set_page_tags",
+        json!({ "page": p, "tags": ["Outdoors-77ab"] }),
+    )
+    .await;
+    let found = mcp
+        .ok("search", json!({ "query": "", "tags": ["outdoors-77ab"] }))
+        .await;
+    assert!(found.contains(&p), "{found}");
+    let found = mcp
+        .ok(
+            "search",
+            json!({ "query": "zucchini", "tags": ["nothing"] }),
+        )
+        .await;
+    assert_eq!(found, "Nothing matches.");
+    mcp.ok(
         "move_page",
         json!({ "page": p, "parent": beds.to_string() }),
     )
@@ -3699,6 +3715,7 @@ async fn an_agent_token_uses_every_kind_of_tool_in_an_encrypted_workspace() {
         "drusite-cover: \"moss\"",
         "grows-d41e",
         "Season: spring-0b77",
+        "  - Outdoors-77ab",
         "drusite-template: true",
     ] {
         assert!(read.contains(want), "{want}: {read}");

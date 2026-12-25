@@ -6,7 +6,7 @@ with sticky notes, text, shapes, connectors, ink, images, frames and cards of ot
 - Make one with **Canvas** in the [New page](pages.md#making-a-page) dialog (at the top level or
   inside a page), or **Canvas** in a page's `/` menu, which makes a canvas inside the page and
   shows it there.
-- A canvas has a title, an icon, properties and history like any page.
+- A canvas has a title, an icon, [tags](pages.md#tags) and history like any page.
 - Making a canvas needs a 0.1 server or newer; on an older one, the app says why.
 
 ## Tools

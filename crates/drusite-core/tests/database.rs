@@ -566,6 +566,7 @@ fn search_finds_rows_by_their_values() {
     let hits = |core: &mut Core, q: &str| match core
         .handle(Command::Search {
             query: q.into(),
+            tags: Vec::new(),
             limit: 10,
         })
         .unwrap()

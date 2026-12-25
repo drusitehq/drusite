@@ -10,7 +10,7 @@
 
   import { t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
-  import { dismissable, placeBelow, portal, type Place } from "../ui/floating";
+  import { dismissable, placeBelow, portal, stayBy, type Place } from "../ui/floating";
   import { type CatalogGroup, PLACE_LABEL } from "./catalog";
 
   let {
@@ -68,13 +68,17 @@
   const current = $derived(groups.flatMap((g) => g.models).find((m) => m.ref === value));
   const title = $derived(current?.name ?? valueName ?? (total === 0 ? t("No model") : t("Choose a model")));
 
+  function position() {
+    if (sheet) place = placeBelow(button.getBoundingClientRect(), { width: sheet.offsetWidth, height: sheet.offsetHeight });
+  }
+
   async function show() {
     open = true;
     query = "";
     active = Math.max(0, flat.findIndex((m) => m.ref === value));
     await tick();
     if (!sheet) return;
-    place = placeBelow(button.getBoundingClientRect(), sheet.getBoundingClientRect());
+    position();
     (search ?? list)?.focus();
     list?.querySelector(".active")?.scrollIntoView({ block: "nearest" });
   }
@@ -86,7 +90,12 @@
 
   $effect(() => {
     if (!open) return;
-    return dismissable(() => [button, sheet], (how) => hide(how === "escape"));
+    const undo = dismissable(() => [button, sheet], (how) => hide(how === "escape"));
+    const leave = stayBy(button, position, () => hide(false));
+    return () => {
+      leave();
+      undo();
+    };
   });
 
   // After the list changes (typing), keep the highlight on something that's there.

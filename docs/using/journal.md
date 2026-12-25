@@ -38,7 +38,7 @@ title in the top bar. **Stop using as template**, in the same menu, takes the ma
   named with the pages it's inside, such as "Templates / Daily". With none marked yet, it says how
   to mark one.
 
-A new entry gets a copy of the template's content, icon and cover, with these filled in:
+A new entry gets a copy of the template's content, icon, cover and [tags](pages.md#tags), with these filled in:
 
 | In the template | Becomes |
 |---|---|

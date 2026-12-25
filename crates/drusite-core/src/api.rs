@@ -441,6 +441,31 @@ pub enum Command {
         page: PageId,
         expand: bool,
     },
+    /// Puts a tag on a page, or takes it off. A tag is its name, whatever its case: one that no
+    /// page has yet is made by this, and one that no page has any more is gone. Answered with
+    /// [`Response::Done`].
+    SetPageTag {
+        page: PageId,
+        tag: String,
+        on: bool,
+    },
+    /// Renames a tag on every page that has it and this person can edit. To the name of another
+    /// tag, the two become that one. Answered with [`Response::Done`].
+    RenameTag {
+        tag: String,
+        name: String,
+    },
+    /// Gives a tag a colour, in place of the one that comes from its name. Answered with
+    /// [`Response::Done`].
+    SetTagColor {
+        tag: String,
+        color: drusite_model::database::Color,
+    },
+    /// Takes a tag off every page that has it and this person can edit; the pages stay. Answered
+    /// with [`Response::Done`].
+    RemoveTag {
+        tag: String,
+    },
     /// Sets a page's property, or removes it (`value` none).
     SetProperty {
         page: PageId,
@@ -522,9 +547,12 @@ pub enum Command {
         setting: Setting,
     },
     /// Full-text search of this device's pages: every word must match, the last as a prefix.
-    /// Answered with [`Response::SearchResults`], best first, one hit per page.
+    /// With `tags`, only pages that have all of them; without words too, all those pages, the
+    /// newest first. Answered with [`Response::SearchResults`], best first, one hit per page.
     Search {
         query: String,
+        #[serde(default)]
+        tags: Vec<String>,
         limit: u32,
     },
     /// Agents: the local MCP endpoint and the tokens made for agents on this computer. Answered
@@ -1923,6 +1951,8 @@ pub struct PageInfo {
     /// Its own "Expand in sidebar" choice, if it made one; a page without one takes its
     /// parent's, and the default is on. Set with [`Command::SetPageExpand`].
     pub expand: Option<bool>,
+    /// Its tags, in alphabetical order. Set with [`Command::SetPageTag`].
+    pub tags: Vec<drusite_model::tag::Tag>,
 }
 
 /// A page that links to another, and where.
@@ -1945,6 +1975,8 @@ pub struct JournalDraft {
     /// The template's icon and cover, which the entry gets too.
     pub icon: Option<drusite_model::PageIcon>,
     pub cover: Option<drusite_model::PageCover>,
+    /// The template's tags, which the entry gets too.
+    pub tags: Vec<drusite_model::tag::Tag>,
     /// The template's blocks, filled in for the day; one empty paragraph without a template.
     /// Their IDs are the draft's own: the entry made from it has the same blocks, in the same
     /// order, under new IDs.

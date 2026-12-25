@@ -12,7 +12,7 @@
   import { t } from "../i18n/i18n";
   import type { IconName } from "../icons/icons";
   import Icon from "./Icon.svelte";
-  import { cutMidRow, dismissable, isPhone, placeBelow, portal, type Place } from "./floating";
+  import { cutPlace, dismissable, isPhone, placeBelow, portal, stayBy, wholeSize, type Place } from "./floating";
 
   let {
     anchor,
@@ -58,27 +58,30 @@
   const flat = $derived(shown.flatMap((g) => g.options));
   const indexOf = (v: T) => flat.findIndex((o) => o.value === v);
 
+  function position() {
+    if (phone || !box) return;
+    // It never covers what opened it ("Add a sort"): with too little room it's shorter, and scrolls.
+    const at = placeBelow(from.getBoundingClientRect(), wholeSize(box, list ?? box), false, { from, fit: true, above: place.above });
+    // Cut short, it ends halfway down a row, so it reads as more to scroll to.
+    place = cutPlace(at, box, list ?? box);
+  }
+
   onMount(() => {
     let open = true;
     active = Math.max(0, indexOf(value));
     void tick().then(() => {
       if (!open || !box) return;
-      // Its laid-out size, not its box on screen, which is smaller while it scales in. It never
-      // covers what opened it ("Add a sort"): with too little room it's shorter, and scrolls.
-      if (!phone) {
-        const at = placeBelow(from.getBoundingClientRect(), { width: box.offsetWidth, height: box.offsetHeight }, false, { from, fit: true });
-        // Cut short, it ends halfway down a row, so it reads as more to scroll to.
-        if (at.maxHeight !== undefined && list) at.maxHeight = cutMidRow(box, list, at.maxHeight);
-        place = at;
-      }
+      position();
       (touch ? list : (search ?? list))?.focus({ preventScroll: true });
       list?.querySelector(".active")?.scrollIntoView({ block: "nearest" });
     });
     const undo = dismissable(() => [box, from], (how) => close(how === "escape"));
     // The device's Back closes it.
     const dismiss = openLayer(() => onclose());
+    const leave = phone ? undefined : stayBy(from, position, onclose);
     return () => {
       open = false;
+      leave?.();
       dismiss();
       undo();
     };

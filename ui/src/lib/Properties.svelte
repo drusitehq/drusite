@@ -1,11 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import type { Snippet } from "svelte";
+
   import type { CoreClient } from "../core/client";
-  import type { PageId, PageInfo, PropertyValue } from "../core/types";
+  import type { Cell, PageId, PageInfo, Property, PropertyDef, PropertyValue, RowView, Schema, Value } from "../core/types";
   import { dateOf, dayTitle } from "../journal/dates";
   import { DATE, MOOD, moodOf } from "../journal/mood";
   import { locale, t } from "./i18n/i18n";
   import type { IconName } from "./icons/icons";
+  import CellEditor from "./database/CellEditor.svelte";
   import PropertyHead from "./database/PropertyHead.svelte";
   import { KINDS } from "./database/util";
   import MoodPicker from "./MoodPicker.svelte";
@@ -19,6 +22,7 @@
     headOnly = false,
     ensure,
     readOnly = false,
+    lead,
   }: {
     client: CoreClient;
     page: PageInfo;
@@ -29,13 +33,17 @@
     ensure?: () => Promise<PageId>;
     /** A locked page: its properties show, and nothing changes them. */
     readOnly?: boolean;
+    /** The row above the list, given the button that adds a property to put in it. */
+    lead?: Snippet<[Snippet | undefined]>;
   } = $props();
 
   const journal = $derived(page.kind === "journal");
   // A journal entry shows its date and mood in their own row; the rest are listed.
   const listed = $derived(page.properties.filter((p) => !(journal && (p.name === DATE || p.name === MOOD))));
 
-  let adding = $state(false);
+  /** The form's open: from what, and on which property (none for a new one). */
+  let form = $state<{ from: HTMLElement; was: Property | null } | null>(null);
+  const adding = $derived(form !== null && form.was === null);
   let name = $state("");
   let type = $state<PropertyValue["type"]>("text");
   let raw = $state("");
@@ -76,14 +84,45 @@
     }
   }
 
-  async function add(e: SubmitEvent) {
+  /** Another of the page's properties has the name typed: saving this one would write over it. */
+  const taken = $derived(name.trim() !== form?.was?.name && page.properties.some((p) => p.name === name.trim()));
+
+  /** Opens the form on `was`, or for a new property. */
+  function openForm(from: HTMLElement, was: Property | null) {
+    if (form?.from === from) return void (form = null);
+    form = { from, was };
+    name = was?.name ?? "";
+    type = was?.value.type ?? "text";
+    raw = was && was.value.value !== null ? String(was.value.value) : "";
+  }
+
+  async function submit(e: SubmitEvent) {
     e.preventDefault();
     const value = parse();
-    if (name.trim() === "" || value === null) return;
-    await set(name.trim(), value);
-    adding = false;
-    name = "";
-    raw = "";
+    const to = name.trim();
+    if (to === "" || value === null || taken) return;
+    const was = form?.was;
+    form = null;
+    await set(to, value);
+    // Its new name is there before the old one goes: nothing is lost if this stops halfway.
+    if (was && was.name !== to) await set(was.name, null);
+  }
+
+  // ---- A value, in place ----
+  let editing = $state<{ prop: Property; anchor: HTMLElement } | null>(null);
+  /** The property as the cells' editor (CellEditor) knows one: a column, and its cell. */
+  const asCell = $derived.by(() => {
+    if (!editing) return null;
+    const { name, value } = editing.prop;
+    const def: PropertyDef = { id: name, name, kind: value.type === "number" ? { type: "number", format: "number" } : { type: value.type }, options: [], position: 0, description: null };
+    const held = (value.type === "date" ? { type: "date", value: { start: value.value, end: null } } : value) as Value;
+    const cell: Cell = { property: name, value: held, computed: null, pages: [], text: show(value), error: null };
+    const row: RowView = { id: page.id, title: page.title, cells: [cell] };
+    const schema: Schema = { database: page.id, title: "", properties: [def], views: [], inline: false };
+    return { def, row, schema };
+  });
+  function keep(n: string): (value: Value) => Promise<void> {
+    return (value) => set(n, value.type === "date" ? { type: "date", value: value.value.start.slice(0, 10) } : (value as PropertyValue));
   }
 
   // A page's own properties are of four types, named and drawn as a database's are.
@@ -93,8 +132,6 @@
   });
   const ICON = Object.fromEntries(TYPES.map((t) => [t.value, t.icon])) as Record<PropertyValue["type"], IconName>;
   const LABEL = Object.fromEntries(TYPES.map((t) => [t.value, t.label])) as Record<PropertyValue["type"], string>;
-
-  let addButton = $state<HTMLButtonElement | null>(null);
 
   function setType(t: PropertyValue["type"]) {
     type = t;
@@ -127,7 +164,12 @@
   </div>
 {/if}
 
-{#if !headOnly && (journal || listed.length > 0 || adding)}
+{#snippet addProperty()}
+  <button class="property-add" aria-label={t("Add a property")} aria-expanded={adding} onclick={(e) => openForm(e.currentTarget, null)}><Icon name="plus" size={15} />{t("Property")}</button>
+{/snippet}
+{@render lead?.(headOnly || readOnly ? undefined : addProperty)}
+
+{#if !headOnly && (journal || listed.length > 0)}
   <dl class="properties">
     {#if journal}
       <div class="property journal-mood">
@@ -137,7 +179,11 @@
     {/if}
     {#each listed as p (p.name)}
       <div class="property">
-        <dt><Icon name={ICON[p.value.type]} size={15} /><span class="property-name">{p.name}</span></dt>
+        <dt>
+          <button class="property-label" disabled={readOnly} title={readOnly ? undefined : t("Edit property")} aria-expanded={form?.was?.name === p.name} onclick={(e) => openForm(e.currentTarget, p)}
+            ><Icon name={ICON[p.value.type]} size={15} /><span class="property-name">{p.name}</span></button
+          >
+        </dt>
         <dd>
           {#if p.value.type === "checkbox"}
             <input
@@ -149,7 +195,14 @@
               onchange={(e) => set(p.name, { type: "checkbox", value: e.currentTarget.checked })}
             />
           {:else}
-            <span class="property-value">{show(p.value)}</span>
+            {@const text = show(p.value)}
+            <button
+              class="property-value"
+              disabled={readOnly}
+              aria-label={t("{name}: {value}", { name: p.name, value: text || t("Empty") })}
+              onclick={(e) => (editing = { prop: p, anchor: e.currentTarget })}
+              >{#if text}{text}{:else}<span class="prop-empty">{t("Empty")}</span>{/if}</button
+            >
           {/if}
           {#if !readOnly}
             <button class="icon-btn property-remove" aria-label={t("Remove {name}", { name: p.name })} title={t("Remove")} onclick={() => set(p.name, null)}>
@@ -162,16 +215,14 @@
   </dl>
 {/if}
 
-{#if headOnly || readOnly}
-  <!-- A row adds properties as columns, in its own list; a locked page adds none. -->
-{:else}
-  <button bind:this={addButton} class="property-add" aria-expanded={adding} onclick={() => (adding = !adding)}><Icon name="plus" size={15} />{t("Add a property")}</button>
-  {#if adding && addButton}
+{#if !headOnly && !readOnly}
+  {#if form}
     <!-- The same form as a database's (PropertyForm), with the value in place of the type's settings. -->
-    <Popover anchor={addButton} label={t("New property")} onclose={() => (adding = false)} width={320}>
-      <form class="prop-form" aria-label={t("Add a property")} onsubmit={add}>
+    <Popover anchor={form.from} label={form.was ? t("Edit property") : t("New property")} onclose={() => (form = null)} width={320}>
+      <form class="prop-form" aria-label={form.was ? t("Edit property") : t("Add a property")} onsubmit={submit}>
         <div class="prop-form-body">
           <PropertyHead bind:name types={[{ options: TYPES }]} {type} icon={ICON[type]} typeLabel={LABEL[type]} ontype={setType} />
+          {#if taken}<p class="prop-form-problem" role="alert"><Icon name="circle-alert" size={14} />{t("Another property has this name.")}</p>{/if}
           <div class="prop-section">
             <div class="prop-section-label">{t("Value")}</div>
             {#if type === "checkbox"}
@@ -193,10 +244,16 @@
           </div>
         </div>
         <div class="form-actions prop-form-foot">
-          <button class="btn ghost small" type="button" onclick={() => (adding = false)}>{t("Cancel")}</button>
-          <button class="btn primary small" type="submit">{t("Add")}</button>
+          <button class="btn ghost small" type="button" onclick={() => (form = null)}>{t("Cancel")}</button>
+          <button class="btn primary small" type="submit" disabled={taken}>{form.was ? t("Save") : t("Add")}</button>
         </div>
       </form>
     </Popover>
   {/if}
+{/if}
+
+{#if editing && asCell}
+  {#key editing}
+    <CellEditor {client} schema={asCell.schema} prop={asCell.def} row={asCell.row} anchor={editing.anchor} save={keep(editing.prop.name)} onclose={() => (editing = null)} {onerror} />
+  {/key}
 {/if}

@@ -2350,5 +2350,26 @@
  "{n} lines left": {
   "one": "{n} వరుస మిగిలింది",
   "other": "{n} వరుసలు మిగిలాయి"
+ },
+ "Add tag": "ట్యాగ్ జోడించు",
+ "All tags": "అన్ని ట్యాగ్‌లు",
+ "Edit tag": "ట్యాగ్‌ను సవరించు",
+ "Every tagged page": "ట్యాగ్ ఉన్న అన్ని పేజీలు",
+ "Find a tag": "ట్యాగ్‌ను వెతుకు",
+ "Find or make a tag…": "ట్యాగ్‌ను వెతకండి లేదా సృష్టించండి…",
+ "Merge": "విలీనం చేయి",
+ "Narrow by": "వీటితో పరిమితం చేయి",
+ "No tag matches.": "సరిపోలే ట్యాగ్ లేదు.",
+ "No tags yet. Add one under a page's title.": "ఇంకా ట్యాగ్‌లు లేవు. పేజీ శీర్షిక కింద ఒకటి జోడించండి.",
+ "Pages tagged “{tag}”": "“{tag}” ట్యాగ్ ఉన్న పేజీలు",
+ "Remove from every page": "అన్ని పేజీల నుండి తీసివేయి",
+ "Show more": "మరిన్ని చూపించు",
+ "Tag": "ట్యాగ్",
+ "Tags": "ట్యాగ్‌లు",
+ "There's a tag “{tag}” already. The two will become one.": "“{tag}” ట్యాగ్ ఇప్పటికే ఉంది. రెండూ ఒకటవుతాయి.",
+ "Type a name to make a new tag.": "కొత్త ట్యాగ్ సృష్టించడానికి పేరు టైప్ చేయండి.",
+ "{n} pages lose this tag. The pages stay.": {
+  "one": "{n} పేజీ నుండి ఈ ట్యాగ్ పోతుంది. పేజీ ఉంటుంది.",
+  "other": "{n} పేజీల నుండి ఈ ట్యాగ్ పోతుంది. పేజీలు ఉంటాయి."
  }
 }

@@ -2350,5 +2350,26 @@
  "{n} lines left": {
   "one": "Noch {n} Zeile",
   "other": "Noch {n} Zeilen"
+ },
+ "Add tag": "Tag hinzufügen",
+ "All tags": "Alle Tags",
+ "Edit tag": "Tag bearbeiten",
+ "Every tagged page": "Alle Seiten mit Tags",
+ "Find a tag": "Tag suchen",
+ "Find or make a tag…": "Tag suchen oder erstellen …",
+ "Merge": "Zusammenführen",
+ "Narrow by": "Eingrenzen",
+ "No tag matches.": "Kein Tag passt.",
+ "No tags yet. Add one under a page's title.": "Noch keine Tags. Füge unter dem Titel einer Seite einen hinzu.",
+ "Pages tagged “{tag}”": "Seiten mit dem Tag „{tag}“",
+ "Remove from every page": "Von allen Seiten entfernen",
+ "Show more": "Mehr anzeigen",
+ "Tag": "Tag",
+ "Tags": "Tags",
+ "There's a tag “{tag}” already. The two will become one.": "Den Tag „{tag}“ gibt es schon. Aus beiden wird einer.",
+ "Type a name to make a new tag.": "Gib einen Namen ein, um einen neuen Tag zu erstellen.",
+ "{n} pages lose this tag. The pages stay.": {
+  "one": "{n} Seite verliert diesen Tag. Die Seite bleibt.",
+  "other": "{n} Seiten verlieren diesen Tag. Die Seiten bleiben."
  }
 }

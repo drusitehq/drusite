@@ -2269,5 +2269,25 @@
  },
  "{n} lines left": {
   "other": "还剩 {n} 行"
+ },
+ "Add tag": "添加标签",
+ "All tags": "所有标签",
+ "Edit tag": "编辑标签",
+ "Every tagged page": "所有带标签的页面",
+ "Find a tag": "查找标签",
+ "Find or make a tag…": "查找或新建标签…",
+ "Merge": "合并",
+ "Narrow by": "缩小范围",
+ "No tag matches.": "没有匹配的标签。",
+ "No tags yet. Add one under a page's title.": "还没有标签。可在页面标题下方添加。",
+ "Pages tagged “{tag}”": "带有“{tag}”标签的页面",
+ "Remove from every page": "从所有页面移除",
+ "Show more": "显示更多",
+ "Tag": "标签",
+ "Tags": "标签",
+ "There's a tag “{tag}” already. The two will become one.": "已有标签“{tag}”。两者将合并为一个。",
+ "Type a name to make a new tag.": "输入名称即可新建标签。",
+ "{n} pages lose this tag. The pages stay.": {
+  "other": "{n} 个页面将失去此标签。页面会保留。"
  }
 }

@@ -388,7 +388,8 @@ impl Core {
                 attached: std::cell::RefCell::new(Vec::new()),
                 unresolved: std::cell::RefCell::new(Vec::new()),
             };
-            let md = drusite_markdown::read(&text, &links);
+            let mut md = drusite_markdown::read(&text, &links);
+            md.front.take_tags();
             for (blob, _, bytes) in links.attached.take() {
                 if attached.insert(blob.clone()) {
                     self.store.put_blob(&blob, &bytes, false)?;
@@ -398,6 +399,9 @@ impl Core {
             report.unresolved.extend(links.unresolved.take());
             for p in &md.front.properties {
                 self.workspace.set_property(id, &p.name, Some(&p.value))?;
+            }
+            for tag in &md.front.tags {
+                self.workspace.set_tag(id, tag, true)?;
             }
             if md.front.template {
                 let _ = self.workspace.set_template(id, true);
@@ -603,7 +607,9 @@ mod tests {
         assert!(pages.iter().all(|p| p.title != "Old"));
         // Properties from frontmatter.
         let home = by_title("Home");
-        assert_eq!(home.properties.len(), 2);
+        assert_eq!(home.properties.len(), 1);
+        let tags: Vec<&str> = home.tags.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(tags, ["index", "start"]);
 
         // Links point at pages; embeds are attachments; the callout and tasks came through.
         let Response::Opened { view } = core.handle(Command::OpenPage { page: home.id }).unwrap()

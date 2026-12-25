@@ -2147,6 +2147,11 @@ body > .drag-ghost {
   grid-template-columns: max-content minmax(0, 1.25fr) minmax(0, 1fr);
 }
 
+/* A page's own date, a day alone: its field is the card's width. */
+.date-fields:not(:has(.date-label)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 /* Start and End: the size of End date and Include time on the same left edge below (and of the
    field beside it), in `--text-2`. */
 .date-label {

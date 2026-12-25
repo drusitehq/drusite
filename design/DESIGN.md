@@ -42,6 +42,15 @@ of the writing.
 5. **One app, three shapes.** Desktop, tablet and phone use the same components. Phones follow the
    Notion iOS and Android apps (top bar, bottom tab bar, sheets, full-screen settings), rather than
    squeezing the desktop layout.
+6. **Lists that can be long show a few.** Whatever a page or a row can have any number of (tags,
+   attendees, people) takes a set number of lines, then "+N", which opens them all in a list that
+   scrolls and has a field to find one. What's below it never moves because there are many. Design
+   and look at each with 3, 40 and 200 of them, on a desktop and a phone, before it's done.
+   `FitRow.svelte` is the row; a meeting's attendees show three.
+7. **What opens stays by what opened it.** A menu, a list or a form moves with its button when the
+   page scrolls, the window changes size or the form it's in moves (`stayBy` in `ui/floating.ts`),
+   on the side it opened while there's room. A menu or a list closes once its button is out of
+   sight; a form, which can hold something typed, stays open and comes back with it.
 
 ### What we take from Notion, and what we don't
 
@@ -204,6 +213,7 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 |---|---|
 | Home | `house` |
 | Search | `search` |
+| Tags / a tag | `tags` / `tag` |
 | Today | `calendar-days` |
 | Journals (the sidebar's row: the journal's calendar and views) | `notebook-tabs` |
 | The Journal page in the tree, where entries are saved | `book-open` |
@@ -257,8 +267,8 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
     ⌘⇧1 to 9 as hints), then New workspace and Workspace settings. Beside it, a "close sidebar" button
     (⌘\\ toggles it);
   - Search (⌘K) and Ask (⌘J) first, the two things reached for from anywhere, then Home, Today,
-    and Journals once there is a journal;
-  - one row is lit at a time, the most specific place: Home or Journals on their screens, Today
+    Journals once there is a journal, Meetings, and Tags once a page has one;
+  - one row is lit at a time, the most specific place: Home, Journals or Tags on their screens, Today
     on today's entry, and otherwise the open page in the tree;
   - a "Pages" label, with + on hover;
   - the page tree, with no "New page" rows under it: the label's + and a row's + open the New
@@ -306,11 +316,21 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 - The title is 40/700, its placeholder "Untitled" in `--text-3`.
 - **Properties** are rows 34 px tall: a 160 px name column (type icon and name in `--text-2`), then the
   value, with remove (×) on hover. The icons are a database's for the same types (`type`, `hash`,
-  `square-check`, `calendar`). "Add a property" is a quiet `--text-3` row, lit while its form is
-  open. The form is a database property's (§7.11), as a popover under the row (a sheet on phones):
+  `square-check`, `calendar`). "Property" adds one: a quiet `--text-3` button after the page's tags,
+  lit while its form is open (a row's is "Add a property", under its columns). The form is a database property's (§7.11), as a popover under the row (a sheet on phones):
   the type's icon and the name, the Type row (Text, Number, Checkbox, Date: a type list without
   groups or search), a **Value** section (a field, or a checkbox for Checkbox), then Cancel and
-  Add. Esc or a click outside cancels; Enter adds.
+  Add. Esc or a click outside cancels; Enter adds. A property's name opens the same form on it, with
+  Save; a name another property has is refused. Its value opens a cell's editor over it (§7.11), a
+  date's with a day alone. Beside a value of several lines, the name and × keep to the first.
+- **Tags** (`lib/tags/PageTags.svelte`, `tags.css`) are the first row under the title and
+  description: 24 px chips in their colours, each name a button to the Tags screen (§7.20) and × to
+  take it off, then "Tag" and "Property" as quiet `--text-3` buttons, and the properties under
+  them. The row is one line (two on phones) with its buttons: the tags that don't fit are behind
+  "+N", whose list opens a tag's pages, or takes it off with ×. "Tag" opens a field over every tag
+  there is, the page's own ticked and last, a new name made with Enter; it stays open for the next,
+  and what typing lights is never one the page has. Locked, the row has the chips alone, or isn't there. A
+  canvas, whose board needs the height, has "Add tag" beside Add description until it has one.
 - **Journal entries** show the full date (when the title isn't the date) and the mood picker: five
   36 px round buttons, grey at rest, filled with the mood colour when picked.
 
@@ -377,6 +397,11 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 - **Search (⌘K)**: a 640 px palette, 12 vh from the top. It has an 18 px input with a search icon,
   then results: icon, title, "· Parent", and a snippet with highlights in `--accent-soft-2`. A footer
   shows the keys. On phones it fills the screen, with a Cancel button.
+  - **Tags**: `#` and letters at the end of what's typed lists the tags they find (at most 8, with
+    how many pages have each) in place of results; Enter or Tab puts the one lit in front of the
+    input as a chip. Before anything is typed, the eight most used are offered under the hint. A
+    hit shows two of its other tags at its right, and "+3" for the rest (not on phones). Any number
+    can be chosen: they wrap, scrolling past 104 px, and the input keeps 160 px.
 - **Trash**: a modal. Rows have an icon, title and meta, and restore and delete-forever icon buttons.
   The footer holds a count and "Empty trash", and confirms inline.
 
@@ -889,6 +914,27 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   its first screen and the last crystal has grown, never cutting the animation off; at the
   latest 3 s after the app mounts. Clicks go through to the app under it. With reduced motion,
   the mark shows as it is.
+
+### 7.20 Tags (`lib/tags/`, `tags.css`)
+
+- **Where**: a screen of its own, as Home and Journals are, in Home's column (880 px). The breadcrumb
+  reads "Tags". It's one step in the history, whichever tags are chosen on it.
+- **The tags** come first, those most pages have before the rest: 28 px pills (36 under a finger) in
+  their colours, the name and how many pages have it in `--text-2`, on three lines at most, then
+  "+N". The chosen one has a 1.5 px `--accent` ring; choosing it again lets go of it.
+- **Its pages** under it: the chosen tags as chips with × (two lines at most), how many pages, and
+  "…" (one tag, and not for viewers). "Narrow by" offers every other tag those pages have, the most
+  common first, those on all of them too, so any number can be chosen: one line (two on phones), then
+  "+N". Rows are 44 px between hairlines: icon, title, "In Parent", and three of its other tags at
+  the right with "+2" for the rest (under the title on phones, on one line). 100 at a time, then
+  "Show more". With nothing chosen it's every tagged page, so the screen is never only a list of
+  words.
+- **"+N"** opens the row's whole list (`TagList.svelte`): "Find a tag", then the tags with their
+  counts, scrolling past 260 px. Choosing one does what its pill does, and closes it.
+- **"…"** is a popover: the name (Rename shows once it's changed, or Merge, saying so, when another
+  tag has that name), ten colour swatches that apply at once, and Remove from every page, confirmed
+  in place with how many pages lose it.
+- There's no settings page for tags, and no empty ones: a tag is there while a page has it.
 
 ### 7.8 Server pages
 

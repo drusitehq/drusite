@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 
 use drusite_crdt::{Page, Patch, VersionVector};
 use drusite_markdown::{BlockRef, Frontmatter, MdPage, Resolver};
+use drusite_model::tag::tag_key;
 use drusite_model::{Block, BlockKind, PageId, PageKind, Property, WorkspaceId};
 
 use crate::api::{ApiError, ErrorCode, Event};
@@ -346,6 +347,8 @@ fn front_of(
         kind,
         title: (stem != title).then(|| title.to_owned()),
         template,
+        tags: Vec::new(),
+        tags_apart: false,
         properties: props.to_vec(),
         extra: String::new(),
     }
@@ -742,7 +745,7 @@ impl Core {
         let titles: HashMap<PageId, String> =
             nodes.iter().map(|n| (n.id, n.title.clone())).collect();
         let links = Links::new(root, path, &paths, &titles, &self.store);
-        let md = drusite_markdown::read(text, &links);
+        let mut md = drusite_markdown::read(text, &links);
         let new_files = links.new_files.take();
         drop(links);
         for (blob, _, bytes) in &new_files {
@@ -790,6 +793,9 @@ impl Core {
                 PageKind::Canvas => PageKind::Page,
                 k => k,
             };
+            if !parent.is_some_and(|p| self.workspace.has_tags_column(p)) {
+                md.front.take_tags();
+            }
             let mut page =
                 self.workspace
                     .create_page_of(parent, &title, kind, &md.front.properties)?;
@@ -806,6 +812,9 @@ impl Core {
                 if self.row_property_from_file(page.id(), &p.name, Some(&p.value))? {
                     self.workspace.set_property(page.id(), &p.name, None)?;
                 }
+            }
+            for tag in &md.front.tags {
+                self.workspace.set_tag(page.id(), tag, true)?;
             }
             // A page that can't be a template (a database's file) stays an ordinary one.
             if md.front.template {
@@ -845,10 +854,16 @@ impl Core {
             self.workspace.restore_page(id)?;
         }
         let own = records.get(&id.to_string());
-        let base_front = own
+        let mut base_front = own
             .and_then(|r| r.meta.split_once('\n'))
             .map(|(_, yaml)| Frontmatter::parse(yaml));
         let base_path = own.map(|r| r.path.as_str());
+        if !self.workspace.tags_name_taken(id) {
+            md.front.take_tags();
+            if let Some(f) = &mut base_front {
+                f.take_tags();
+            }
+        }
 
         // Where it is and what it's called.
         if base_path != Some(path) {
@@ -909,6 +924,18 @@ impl Core {
             {
                 self.workspace.set_property(id, &p.name, None)?;
             }
+        }
+        // Tags put on or taken off in the file.
+        let base_tags = match &base_front {
+            Some(f) => f.tags.clone(),
+            None => self.workspace.tags(id)?,
+        };
+        let has = |tags: &[String], tag: &str| tags.iter().any(|t| tag_key(t) == tag_key(tag));
+        for tag in md.front.tags.iter().filter(|t| !has(&base_tags, t)) {
+            self.workspace.set_tag(id, tag, true)?;
+        }
+        for tag in base_tags.iter().filter(|t| !has(&md.front.tags, t)) {
+            self.workspace.set_tag(id, tag, false)?;
         }
         // Marked or unmarked as a template in the file.
         let base_template = match &base_front {
@@ -1108,6 +1135,8 @@ impl Core {
             let (values, extra) = self.database_front(node.id, &dbs);
             front.properties.extend(values);
             front.extra = extra;
+            front.tags = node.tags.iter().map(|t| t.name.clone()).collect();
+            front.tags_apart = !front.tags.is_empty() && self.workspace.tags_name_taken(node.id);
             fronts.insert(node.id, front);
         }
         drop(dbs);

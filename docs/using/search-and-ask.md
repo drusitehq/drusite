@@ -10,6 +10,11 @@ in other words (**search by meaning**):
 - in any workspace, with an embedding model you add to **Settings → AI** on this device. Desktops
   build the vectors in the background; phones search with the ones they have.
 
+**By [tag](pages.md#tags)**: type `#` and a few letters, and press Enter on the tag. It goes in front of
+what you type, and only pages that have it are found; add more to find pages that have them all.
+Without any words, a tag finds all its pages, the newest first. Backspace in an empty search takes
+the last one off.
+
 ## Ask your notes
 
 **Ask** (⌘J, Ctrl+J) answers a question from your own pages, with a link to each block it used.

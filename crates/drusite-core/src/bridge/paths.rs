@@ -147,6 +147,7 @@ mod tests {
             template: false,
             locked: false,
             expand: None,
+            tags: Vec::new(),
         }
     }
 

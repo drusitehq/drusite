@@ -29,6 +29,7 @@ import type {
   CellValue,
   Clash,
   Clock,
+  Color,
   Command,
   ComparedLine,
   Conversation,
@@ -375,6 +376,25 @@ export class CoreClient {
   /** Marks a page as a template ("Use as template"), or takes the mark away. */
   async setPageTemplate(page: PageId, template: boolean): Promise<void> {
     await this.call({ type: "setPageTemplate", page, template }, "done");
+  }
+
+  /** Puts a tag on a page, or takes it off; a name no page has yet makes a new tag. */
+  async setPageTag(page: PageId, tag: string, on: boolean): Promise<void> {
+    await this.call({ type: "setPageTag", page, tag, on }, "done");
+  }
+
+  /** Renames a tag on every page that has it; to another tag's name, the two become one. */
+  async renameTag(tag: string, name: string): Promise<void> {
+    await this.call({ type: "renameTag", tag, name }, "done");
+  }
+
+  async setTagColor(tag: string, color: Color): Promise<void> {
+    await this.call({ type: "setTagColor", tag, color }, "done");
+  }
+
+  /** Takes a tag off every page that has it. */
+  async removeTag(tag: string): Promise<void> {
+    await this.call({ type: "removeTag", tag }, "done");
   }
 
   /** Locks a page against changes, or unlocks it (⋯ → Lock page). */
@@ -1106,9 +1126,10 @@ export class CoreClient {
       .settings;
   }
 
-  /** Full-text search of this device's pages, best first, one hit per page. */
-  async search(query: string, limit = 20): Promise<SearchHit[]> {
-    return (await this.call({ type: "search", query, limit }, "searchResults"))
+  /** Full-text search of this device's pages, best first, one hit per page; with `tags`, only
+   *  pages that have them all (without words, every such page, the newest first). */
+  async search(query: string, limit = 20, tags: string[] = []): Promise<SearchHit[]> {
+    return (await this.call({ type: "search", query, tags, limit }, "searchResults"))
       .hits;
   }
 
@@ -1204,6 +1225,7 @@ function editedPage(c: Command): PageId | null {
     case "setPageIcon":
     case "setPageCover":
     case "setPageDescription":
+    case "setPageTag":
     case "setProperty":
       return c.page;
     case "setCell":
