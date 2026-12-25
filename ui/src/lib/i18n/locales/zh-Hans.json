@@ -1303,6 +1303,7 @@
  "The quick brown fox jumps over the lazy dog.": "天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。",
  "The recording couldn't be saved.": "无法保存录音。",
  "The server can't read this workspace, but it can see which pages are opened, and when.": "服务器无法读取此工作区，但可以看到哪些页面在何时被打开。",
+ "The server sent something that isn't a plain web address and token, so it isn't shown: pasted in a terminal, it could run commands. Ask whoever runs the server.": "服务器发来的内容不是普通的网址和令牌，因此未予显示：若粘贴到终端中，可能会运行命令。请联系服务器的管理者。",
  "The server this device syncs your notes with.": "此设备用于同步笔记的服务器。",
  "The server's list couldn't be read: {problem}": "无法读取服务器的列表：{problem}",
  "The server's models": "服务器的模型",

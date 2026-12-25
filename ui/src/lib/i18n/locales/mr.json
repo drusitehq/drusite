@@ -1320,6 +1320,7 @@
  "The quick brown fox jumps over the lazy dog.": "झपाट्याने धावणाऱ्या घोड्याने फणसाच्या झाडाखाली थांबून छान भाकरी खाल्ली.",
  "The recording couldn't be saved.": "रेकॉर्डिंग सेव्ह होऊ शकले नाही.",
  "The server can't read this workspace, but it can see which pages are opened, and when.": "सर्व्हर हे वर्कस्पेस वाचू शकत नाही, पण कोणती पेज कधी उघडली हे त्याला दिसू शकते.",
+ "The server sent something that isn't a plain web address and token, so it isn't shown: pasted in a terminal, it could run commands. Ask whoever runs the server.": "सर्व्हरने साधा वेब पत्ता आणि टोकन नसलेले काहीतरी पाठवले आहे, म्हणून ते दाखवलेले नाही: टर्मिनलमध्ये पेस्ट केल्यास ते कमांड चालवू शकते. सर्व्हर चालवणाऱ्या व्यक्तीला विचारा.",
  "The server this device syncs your notes with.": "हे डिव्हाइस ज्या सर्व्हरसोबत तुमच्या नोट्स सिंक करते तो सर्व्हर.",
  "The server's list couldn't be read: {problem}": "सर्व्हरची यादी वाचता आली नाही: {problem}",
  "The server's models": "सर्व्हरची मॉडेल",

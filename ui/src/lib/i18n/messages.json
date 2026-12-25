@@ -8411,6 +8411,11 @@
    "lib/security/ServerAi.svelte"
   ]
  },
+ "The server sent something that isn't a plain web address and token, so it isn't shown: pasted in a terminal, it could run commands. Ask whoever runs the server.": {
+  "files": [
+   "lib/TokenReveal.svelte"
+  ]
+ },
  "The server this device syncs your notes with.": {
   "files": [
    "lib/Settings.svelte"

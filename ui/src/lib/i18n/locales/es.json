@@ -1337,6 +1337,7 @@
  "The quick brown fox jumps over the lazy dog.": "El veloz murciélago hindú comía feliz cardillo y kiwi.",
  "The recording couldn't be saved.": "No se pudo guardar la grabación.",
  "The server can't read this workspace, but it can see which pages are opened, and when.": "El servidor no puede leer este espacio de trabajo, pero sí puede ver qué páginas se abren y cuándo.",
+ "The server sent something that isn't a plain web address and token, so it isn't shown: pasted in a terminal, it could run commands. Ask whoever runs the server.": "El servidor ha enviado algo que no es una dirección web y un token normales, así que no se muestra: pegado en un terminal, podría ejecutar comandos. Pregunta a quien administra el servidor.",
  "The server this device syncs your notes with.": "El servidor con el que este dispositivo sincroniza tus notas.",
  "The server's list couldn't be read: {problem}": "No se pudo leer la lista del servidor: {problem}",
  "The server's models": "Los modelos del servidor",

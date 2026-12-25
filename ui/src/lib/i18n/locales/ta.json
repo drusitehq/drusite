@@ -1320,6 +1320,7 @@
  "The quick brown fox jumps over the lazy dog.": "யாமறிந்த மொழிகளிலே தமிழ்மொழி போல் இனிதாவது எங்கும் காணோம்.",
  "The recording couldn't be saved.": "ரெக்கார்டிங்கைச் சேமிக்க முடியவில்லை.",
  "The server can't read this workspace, but it can see which pages are opened, and when.": "சர்வரால் இந்தப் பணியிடத்தைப் படிக்க முடியாது, ஆனால் எந்தப் பக்கங்கள் எப்போது திறக்கப்படுகின்றன என்பதைப் பார்க்க முடியும்.",
+ "The server sent something that isn't a plain web address and token, so it isn't shown: pasted in a terminal, it could run commands. Ask whoever runs the server.": "சர்வர் சாதாரண இணைய முகவரியும் டோக்கனும் அல்லாத ஒன்றை அனுப்பியுள்ளது, எனவே அது காட்டப்படவில்லை: டெர்மினலில் ஒட்டினால் அது கட்டளைகளை இயக்கக்கூடும். சர்வரை நடத்துபவரிடம் கேளுங்கள்.",
  "The server this device syncs your notes with.": "இந்தச் சாதனம் உங்கள் குறிப்புகளை ஒத்திசைக்கும் சர்வர்.",
  "The server's list couldn't be read: {problem}": "சர்வரின் பட்டியலைப் படிக்க முடியவில்லை: {problem}",
  "The server's models": "சர்வரின் மாடல்கள்",

@@ -8,6 +8,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
 
+  import { type SetupForm, agentSetup, plainAddress, plainToken } from "./agent-setup";
   import { t } from "./i18n/i18n";
   import Icon from "./ui/Icon.svelte";
   import Modal from "./ui/Modal.svelte";
@@ -33,33 +34,22 @@
     onclose: () => void;
   } = $props();
 
-  type Form = "json" | "claude" | "yaml";
-  const FORMS: { id: Form; label: string; copy: string }[] = [
+  const FORMS: { id: SetupForm; label: string; copy: string }[] = [
     { id: "json", label: "MCP JSON", copy: t("Copy JSON") },
     { id: "claude", label: "Claude Code", copy: t("Copy command") },
     { id: "yaml", label: "YAML", copy: t("Copy YAML") },
   ];
-  let form = $state<Form>("json");
+  let form = $state<SetupForm>("json");
   /** Which button just copied, for its "Copied" a moment. */
   let copied = $state<string | null>(null);
   let failed = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   onDestroy(() => clearTimeout(timer));
 
-  const config = $derived.by(() => {
-    switch (form) {
-      case "json":
-        return JSON.stringify(
-          { mcpServers: { drusite: { type: "streamable-http", url, headers: { Authorization: `Bearer ${token}` } } } },
-          null,
-          2,
-        );
-      case "claude":
-        return `claude mcp add --transport http drusite ${url} --header "Authorization: Bearer ${token}"`;
-      case "yaml":
-        return `mcp_servers:\n  drusite:\n    url: "${url}"\n    headers:\n      Authorization: "Bearer ${token}"`;
-    }
-  });
+  // The server's word, so only shown and copied when they're plainly an address and a token.
+  const address = $derived(plainAddress(url));
+  const secret = $derived(plainToken(token));
+  const config = $derived(agentSetup(form, url, token));
   const hint = $derived(
     form === "json"
       ? t("For clients configured with an mcpServers file (Claude Desktop, Cursor, VS Code, Windsurf and others).")
@@ -104,27 +94,37 @@
     </div>
     {#if summary}<p class="reveal-summary" data-testid="token-summary">{summary}</p>{/if}
 
+    {#if address === null || secret === null}
+      <p class="field-error" role="alert" data-testid="reveal-refused">
+        {t("The server sent something that isn't a plain web address and token, so it isn't shown: pasted in a terminal, it could run commands. Ask whoever runs the server.")}
+      </p>
+    {/if}
+
+    {#if secret !== null}
     <div class="reveal-field">
       <span class="reveal-label" id="reveal-token">{t("Token")}</span>
       <div class="reveal-value">
-        <code aria-labelledby="reveal-token" data-testid="token-value">{token}</code>
-        <button class="btn small" onclick={() => copy("token", token)} data-testid="copy-token" data-autofocus>
+        <code aria-labelledby="reveal-token" data-testid="token-value">{secret}</code>
+        <button class="btn small" onclick={() => copy("token", secret)} data-testid="copy-token" data-autofocus>
           <Icon name={copied === "token" ? "check" : "copy"} size={14} />{copied === "token" ? t("Copied") : t("Copy token")}
         </button>
       </div>
     </div>
+    {/if}
 
+    {#if address !== null}
     <div class="reveal-field">
       <span class="reveal-label" id="reveal-url">{urlLabel}</span>
       <div class="reveal-value">
-        <code aria-labelledby="reveal-url" data-testid="url-value">{url}</code>
-        <button class="btn small" onclick={() => copy("url", url)} data-testid="copy-url">
+        <code aria-labelledby="reveal-url" data-testid="url-value">{address}</code>
+        <button class="btn small" onclick={() => copy("url", address)} data-testid="copy-url">
           <Icon name={copied === "url" ? "check" : "copy"} size={14} />{copied === "url" ? t("Copied") : t("Copy address")}
         </button>
       </div>
     </div>
+    {/if}
 
-    {#if mcp}
+    {#if mcp && config !== null}
     <div class="reveal-field">
       <span class="reveal-label" id="reveal-config">{t("MCP configuration")}</span>
       <div class="reveal-tabs" role="tablist" aria-labelledby="reveal-config">

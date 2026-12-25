@@ -1320,6 +1320,7 @@
  "The quick brown fox jumps over the lazy dog.": "Franz jagt im komplett verwahrlosten Taxi quer durch Bayern.",
  "The recording couldn't be saved.": "Die Aufnahme konnte nicht gespeichert werden.",
  "The server can't read this workspace, but it can see which pages are opened, and when.": "Der Server kann diesen Arbeitsbereich nicht lesen, sieht aber, welche Seiten wann geöffnet werden.",
+ "The server sent something that isn't a plain web address and token, so it isn't shown: pasted in a terminal, it could run commands. Ask whoever runs the server.": "Der Server hat etwas gesendet, das keine einfache Webadresse mit Token ist. Es wird deshalb nicht angezeigt: In ein Terminal eingefügt, könnte es Befehle ausführen. Frage die Person, die den Server betreibt.",
  "The server this device syncs your notes with.": "Der Server, mit dem dieses Gerät deine Notizen synchronisiert.",
  "The server's list couldn't be read: {problem}": "Die Liste des Servers konnte nicht gelesen werden: {problem}",
  "The server's models": "Die Modelle des Servers",

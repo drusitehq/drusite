@@ -1320,6 +1320,7 @@
  "The quick brown fox jumps over the lazy dog.": "ઝડપી કથ્થઈ શિયાળ આળસુ કૂતરા પરથી કૂદે છે.",
  "The recording couldn't be saved.": "રેકોર્ડિંગ સાચવી શકાયું નહીં.",
  "The server can't read this workspace, but it can see which pages are opened, and when.": "સર્વર આ વર્કસ્પેસ વાંચી શકતું નથી, પણ તે જોઈ શકે છે કે કયાં પેજ ખોલાય છે, અને ક્યારે.",
+ "The server sent something that isn't a plain web address and token, so it isn't shown: pasted in a terminal, it could run commands. Ask whoever runs the server.": "સર્વરે એવું કંઈક મોકલ્યું છે જે સાદું વેબ સરનામું અને ટોકન નથી, તેથી તે બતાવવામાં આવ્યું નથી: ટર્મિનલમાં પેસ્ટ કરવાથી તે કમાન્ડ ચલાવી શકે. સર્વર ચલાવનારને પૂછો.",
  "The server this device syncs your notes with.": "જે સર્વર સાથે આ ડિવાઇસ તમારી નોંધો સિંક કરે છે.",
  "The server's list couldn't be read: {problem}": "સર્વરની સૂચિ વાંચી શકાઈ નહીં: {problem}",
  "The server's models": "સર્વરનાં મૉડલ",

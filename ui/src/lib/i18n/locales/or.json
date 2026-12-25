@@ -1320,6 +1320,7 @@
  "The quick brown fox jumps over the lazy dog.": "ଚଞ୍ଚଳ ବାଦାମୀ ଶିଆଳ ଅଳସୁଆ କୁକୁର ଉପରେ ଡେଇଁଯାଏ।",
  "The recording couldn't be saved.": "ରେକର୍ଡିଂ ସେଭ ହୋଇପାରିଲା ନାହିଁ।",
  "The server can't read this workspace, but it can see which pages are opened, and when.": "ସର୍ଭର ଏହି ୱାର୍କସ୍ପେସ ପଢ଼ିପାରେ ନାହିଁ, କିନ୍ତୁ କେଉଁ ପେଜ କେବେ ଖୋଲାଯାଏ ତାହା ଦେଖିପାରେ।",
+ "The server sent something that isn't a plain web address and token, so it isn't shown: pasted in a terminal, it could run commands. Ask whoever runs the server.": "ସର୍ଭର ଏପରି କିଛି ପଠାଇଛି ଯାହା ସାଧାରଣ ୱେବ୍ ଠିକଣା ଓ ଟୋକେନ୍ ନୁହେଁ, ତେଣୁ ତାହା ଦେଖାଯାଉନାହିଁ: ଟର୍ମିନାଲରେ ପେଷ୍ଟ କଲେ ତାହା କମାଣ୍ଡ ଚଲାଇପାରେ। ସର୍ଭର ଚଲାଉଥିବା ବ୍ୟକ୍ତିଙ୍କୁ ପଚାରନ୍ତୁ।",
  "The server this device syncs your notes with.": "ଯେଉଁ ସର୍ଭର ସହ ଏହି ଡିଭାଇସ ଆପଣଙ୍କ ନୋଟ ସିଙ୍କ କରେ।",
  "The server's list couldn't be read: {problem}": "ସର୍ଭରର ତାଲିକା ପଢ଼ାଯାଇପାରିଲା ନାହିଁ: {problem}",
  "The server's models": "ସର୍ଭରର ମଡେଲ",

@@ -1303,6 +1303,7 @@
  "The quick brown fox jumps over the lazy dog.": "あのイーハトーヴォのすきとおった風、夏でも底に冷たさをもつ青いそら。",
  "The recording couldn't be saved.": "録音を保存できませんでした。",
  "The server can't read this workspace, but it can see which pages are opened, and when.": "サーバーはこのワークスペースを読み取れませんが、どのページがいつ開かれたかは把握できます。",
+ "The server sent something that isn't a plain web address and token, so it isn't shown: pasted in a terminal, it could run commands. Ask whoever runs the server.": "サーバーから通常のウェブアドレスとトークンではないものが送られてきたため、表示していません。ターミナルに貼り付けると、コマンドが実行されるおそれがあります。サーバーの管理者に問い合わせてください。",
  "The server this device syncs your notes with.": "このデバイスがノートを同期するサーバー。",
  "The server's list couldn't be read: {problem}": "サーバーの一覧を読み取れませんでした：{problem}",
  "The server's models": "サーバーのモデル",
