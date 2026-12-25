@@ -211,7 +211,8 @@ async fn record_views(
         let mut tx = state.db().as_system().await.map_err(internal)?;
         sqlx::query(
             "INSERT INTO page_view_days (page_id, workspace_id, day, members) VALUES ($1, $2, $3, 1)
-             ON CONFLICT (page_id, day) DO UPDATE SET members = page_view_days.members + 1",
+             ON CONFLICT (page_id, day) DO UPDATE SET members = page_view_days.members + 1
+                 WHERE page_view_days.workspace_id = excluded.workspace_id",
         )
         .bind(v.page)
         .bind(ws)
@@ -248,9 +249,12 @@ pub async fn public_view(state: &AppState, ws: Uuid, page: Uuid) {
     }
     let counted = async {
         let mut tx = state.db().as_system().await?;
+        // A copy a device sent names its own pages: only one of this workspace's is counted.
         sqlx::query(
-            "INSERT INTO page_view_days (page_id, workspace_id, day, public) VALUES ($1, $2, $3, 1)
-             ON CONFLICT (page_id, day) DO UPDATE SET public = page_view_days.public + 1",
+            "INSERT INTO page_view_days (page_id, workspace_id, day, public)
+             SELECT id, workspace_id, $3, 1 FROM documents WHERE id = $1 AND workspace_id = $2
+             ON CONFLICT (page_id, day) DO UPDATE SET public = page_view_days.public + 1
+                 WHERE page_view_days.workspace_id = excluded.workspace_id",
         )
         .bind(page)
         .bind(ws)
@@ -303,6 +307,12 @@ async fn set_view_history(
     Json(body): Json<ViewHistory>,
 ) -> Result<Json<ViewHistory>, AuthError> {
     standing(&state, auth.user, ws).await?;
+    if !auth.can_write() {
+        return Err(AuthError::Forbidden(
+            "read_only",
+            "this sign-in can't change your settings",
+        ));
+    }
     let mut tx = state.db().as_system().await.map_err(internal)?;
     if body.show {
         sqlx::query("DELETE FROM view_history_optout WHERE user_id = $1 AND workspace_id = $2")
@@ -397,10 +407,12 @@ async fn page_analytics(
     let mut tx = state.db().as_system().await.map_err(internal)?;
     let since: Date = (OffsetDateTime::now_utc() - time::Duration::days(days - 1)).date();
     let rows: Vec<(Date, i32, i32)> = sqlx::query_as(
-        "SELECT day, members, public FROM page_view_days WHERE page_id = $1 AND day >= $2 ORDER BY day",
+        "SELECT day, members, public FROM page_view_days
+         WHERE page_id = $1 AND day >= $2 AND workspace_id = $3 ORDER BY day",
     )
     .bind(page)
     .bind(since)
+    .bind(ws)
     .fetch_all(&mut *tx)
     .await
     .map_err(internal)?;
