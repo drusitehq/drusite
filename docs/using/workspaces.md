@@ -75,9 +75,11 @@ they own ([for admins](../self-hosting/groups.md)).
 
 - **By email**, with a role. Each person gets a link that works once, for that email, for 7 days.
   If your server can send email, it sends it; if not, the app shows the link for you to send.
-  Pending invitations can be sent again or revoked.
+  Pending invitations can be sent again (**New link**, by anyone who could make the same
+  invitation) or revoked.
 - **An invite link** (off unless an owner turns it on): anyone with it joins as an editor or a
-  viewer until it's turned off or reset. Owners can limit it to email domains.
+  viewer until it's turned off or reset. Owners can limit it to email domains; then only people
+  whose address there is verified can join with it.
 
 An invitation lets someone without an account make one, unless your server doesn't allow that.
 Joining opens your server's "Join" page; once joined, the workspace appears in their switcher.
@@ -91,7 +93,8 @@ The sidebar has up to three sections:
 - **Shared with me**: pages someone shared with you alone, in their workspace or yours.
 
 Move a page with a drag, or with its "…" menu (**Move to Private**, **Move to Workspace**). Moving
-to Workspace says first how many pages everyone will see. Pages inside a page go with it.
+to Workspace says first how many pages everyone will see. Pages inside a page go with it. Moving a
+page to Private also ends the invitations to it that nobody has used yet.
 
 A page's **Share** button, **Invite** tab, lists who has access: "Everyone in Work", with **Can
 edit**, **Can view** or **No access** ("Only the people listed below have it."), then each person
@@ -140,7 +143,8 @@ under **Shared with me**, and aren't in the member list.
 | Search and Ask | on their own devices, over what's shared with them | the same |
 
 Owners can turn guests off for a workspace (**Settings → Members → Allow guests**); your server
-may have them off everywhere. A link to a page a reader can't see shows as "No access", without
+may have them off everywhere. Pages then go to members only; someone who is a guest already keeps
+the pages they have until they're taken off them. A link to a page a reader can't see shows as "No access", without
 its title.
 
 ## Removing people

@@ -46,9 +46,13 @@ invites_create_accounts = false
 ### Invite links
 
 Owners can also turn on a workspace's **invite link**: anyone with it joins as an editor or a
-viewer, never an owner, until it's turned off or reset. It can be limited to email domains. An
-invite link doesn't make accounts by itself: it needs an existing account, or whatever sign-up
-the server allows.
+viewer, never an owner, until it's turned off or reset. An invite link doesn't make accounts by
+itself: it needs an existing account, or whatever sign-up the server allows.
+
+It can be limited to email domains. Then only an account whose address is **verified** can join
+with it: one that has signed in with a magic link, or that a provider made with a verified email.
+Signing up with a password or a passkey doesn't verify the address: on a server with neither magic
+links nor a provider, invite people by email instead.
 
 ### Guests
 

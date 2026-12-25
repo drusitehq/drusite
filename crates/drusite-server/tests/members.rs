@@ -797,6 +797,24 @@ async fn an_invitation_to_a_page_ends_when_the_page_becomes_private() {
     assert_eq!(status, 200, "{made}");
     let link = made[0]["link"].as_str().unwrap().to_owned();
     assert_eq!(join(&server.url, None, &link, false).await.0, 200);
+    let gus = account(&server.state, "gus@other.test").await;
+    let cookie = browser(&server.state, gus).await;
+    // Nor does it make a guest while the workspace has none.
+    for allow in [false, true] {
+        let (status, _) = mac
+            .api(
+                &server.url,
+                "PATCH",
+                &format!("{base}/settings"),
+                Some(json!({"allowGuests": allow})),
+            )
+            .await;
+        assert_eq!(status, 200);
+        if !allow {
+            let (status, _) = join(&server.url, Some(&cookie), &link, true).await;
+            assert_eq!(status, 403);
+        }
+    }
     let (status, moved) = mac
         .api(
             &server.url,
@@ -808,8 +826,6 @@ async fn an_invitation_to_a_page_ends_when_the_page_becomes_private() {
     assert_eq!(status, 200, "{moved}");
     assert_eq!(moved["private"], true);
 
-    let gus = account(&server.state, "gus@other.test").await;
-    let cookie = browser(&server.state, gus).await;
     let (status, _) = join(&server.url, Some(&cookie), &link, true).await;
     assert_eq!(status, 404);
     let id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM workspace_invites")

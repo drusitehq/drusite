@@ -7,8 +7,8 @@
 //!   have several owners; the last one can't leave or step down.
 //! - **Invitations** are one-use links for one email, for 7 days. Only a hash of each token is
 //!   kept; the link is shown (and sent, when the server can send email) when it's made, and
-//!   "New link" replaces it. The workspace's **invite link**, off by default, lets anyone with
-//!   it join as an editor or viewer, optionally only from some email domains.
+//!   "New link" replaces it, for someone who could make the same invitation. The workspace's **invite link**, off by default, lets anyone with
+//!   it join as an editor or viewer, optionally only with a verified address at some domains.
 //! - **Joining** is a page of this server (`/join/<token>`): the person signs in, or makes an
 //!   account (an invitation allows that even when self-signup is off, unless
 //!   `[workspaces] invites_create_accounts` is false), and joins. The email they signed in
@@ -540,6 +540,24 @@ fn clean_email(e: &str) -> Option<String> {
         .then(|| e.to_owned())
 }
 
+/// Locks the memberships of those among `emails` who are in `ws` already, all at once: each is then
+/// given a page, which locks its tree, and memberships come before trees.
+async fn lock_invited(
+    conn: &mut PgConnection,
+    ws: Uuid,
+    emails: &[String],
+) -> Result<(), AuthError> {
+    let emails: Vec<String> = emails.iter().map(|e| e.trim().to_lowercase()).collect();
+    let people: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM users WHERE lower(email) = ANY($1)")
+        .bind(&emails)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(internal)?;
+    crate::share_groups::lock_members(conn, Some(&[ws]), &people)
+        .await
+        .map_err(internal)
+}
+
 async fn invite(
     State(state): State<AppState>,
     auth: Authenticated,
@@ -573,6 +591,9 @@ async fn invite(
     };
     let mut out = Vec::new();
     let mut tx = state.db().as_system().await.map_err(internal)?;
+    if req.page.is_some() {
+        lock_invited(&mut tx, ws, &req.emails).await?;
+    }
     for raw in &req.emails {
         let email = clean_email(raw).ok_or_else(|| {
             AuthError::bad("bad_email", format!("“{raw}” isn't an email address"))
@@ -618,6 +639,7 @@ async fn invite(
                 )
                 .await?;
                 tx = state.db().as_system().await.map_err(internal)?;
+                lock_invited(&mut tx, ws, &req.emails).await?;
             }
         }
         let link = make_invite(&state, &mut tx, ws, auth.user, &email, wanted, req.page).await?;
@@ -1361,6 +1383,10 @@ async fn join(
                     .await
                     .map_err(internal)?;
                     if !member {
+                        // Guests may have been turned off since the invitation was made.
+                        if !crate::access::guests_allowed(&state, &mut tx, *ws).await? {
+                            return Err(guests_off());
+                        }
                         crate::access::add_guest(&mut tx, *ws, *user.as_uuid()).await?;
                     }
                     crate::access::grant(&mut tx, *ws, *page, *user.as_uuid(), role).await?;

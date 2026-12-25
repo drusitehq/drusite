@@ -51,8 +51,10 @@ last used.
   either (a pushed group counts by its name only while no other pushed group has that name).
 - **Turning SCIM on keeps what was mapped.** Until the provider pushes its first group, the groups
   claim still gives roles. When it pushes a group, mappings and grants of that name made from the
-  claim follow the pushed group. Turning SCIM off again leaves mappings of pushed groups behind:
-  map those groups again by their claim names.
+  claim follow the pushed group, as do the pages shared with it; anyone the push leaves out loses
+  what the group gave. Turning SCIM off again leaves mappings of pushed groups behind: map those
+  groups again by their claim names. Accounts deactivated by then stay without roles from groups;
+  turn SCIM on again to make one active.
 - **Accounts are linked, not taken over.** A pushed account joins an existing Drusite account with
   the same email only if that account already signs in through this provider with that email, or
   if the provider has `link_by_verified_email` on and the account's email is verified. Otherwise
@@ -63,6 +65,8 @@ last used.
   `auto_create` off. Keep emails unique at the provider, as SCIM expects.
 - **Memberships made in Drusite stay.** When the provider replaces a group's whole member list,
   only what the group gives changes. Someone also invited directly, or kept by an owner, stays.
+- **Deactivating an account** ends what its groups give even when the provider pushes accounts only,
+  and the groups come from its tokens.
 - **Deleting a group** at the provider takes it out of every workspace that maps it.
 - **Deleting an account** at the provider is the same as deactivating it: their Drusite account
   stays, with its notes, but loses every role its groups gave, and can't sign in through the

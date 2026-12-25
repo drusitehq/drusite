@@ -115,7 +115,8 @@ pub(crate) fn clean_group(name: &str) -> Option<&str> {
 //
 // Every path that changes memberships takes its locks in one order, so two of them (on any
 // nodes) never wait on each other in a circle: a person (an advisory lock, see [`lock_person`]),
-// then workspaces' rows (by id), then `workspace_members` rows. The row locks are `NO KEY
+// then the directory shares' (see [`lock_group_shares`]), then workspaces' rows (by id), then
+// `workspace_members` rows. The row locks are `NO KEY
 // UPDATE`, which doesn't stop anyone inserting rows that refer to them (pages, edits,
 // sessions): only other membership changes wait.
 
