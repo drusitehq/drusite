@@ -205,6 +205,8 @@ pub struct History {
 /// One change of the timeline, and the state after it.
 struct Step {
     change: Change,
+    /// It's a change to the page's entry, in the document that lists the page.
+    of_entry: bool,
     /// After it: how many of the page's changes, and of the workspace's.
     page_n: usize,
     ws_n: usize,
@@ -244,6 +246,7 @@ impl Timeline {
                 p += 1;
                 steps.push(Step {
                     change: page_changes[p - 1].clone(),
+                    of_entry: false,
                     page_n: p,
                     ws_n,
                 });
@@ -253,6 +256,7 @@ impl Timeline {
                 ws_n = ws_n.max(wi + 1);
                 steps.push(Step {
                     change: ws_changes[wi].clone(),
+                    of_entry: true,
                     page_n: p,
                     ws_n,
                 });
@@ -348,7 +352,8 @@ impl Core {
         let _ = self.store.set_peers(doc, &[(peer, "own".to_owned())]);
     }
 
-    /// Who each writer of a document is, as far as this device knows.
+    /// Who each writer of these documents is, as far as this device knows. A writer's number is
+    /// theirs in one document only: where two have it, the first document's counts.
     pub(crate) fn authors(&self, docs: &[String]) -> HashMap<u64, Author> {
         let mine = Author::this_device(self);
         let mut out = HashMap::new();
@@ -368,7 +373,7 @@ impl Core {
                         Err(_) => continue,
                     }
                 };
-                out.insert(peer, author);
+                out.entry(peer).or_insert(author);
             }
         }
         out
@@ -376,16 +381,22 @@ impl Core {
 
     /// The page's versions, newest first, grouped by `window` seconds (0: every change).
     pub(crate) fn page_history(&mut self, id: PageId, window: u32) -> Result<History, ApiError> {
-        let ws_doc = self.workspace.id().to_string();
-        let page_doc = id.to_string();
+        // The document that lists the page: the workspace's, or its restricted tree's.
+        let entry_doc = self
+            .workspace
+            .tree_of(id)
+            .unwrap_or_else(|| self.workspace.id())
+            .to_string();
         let signed_out = self.store.account().ok().flatten().is_none() && self.me().is_none();
-        let authors = self.authors(&[page_doc, ws_doc]);
+        let of_page = self.authors(&[id.to_string()]);
+        let of_entry = self.authors(&[entry_doc]);
         let named = self.workspace.named_versions(id)?;
         let this = Author::this_device(self);
         self.with_page(id, |core, page| {
             let timeline = Timeline::read(page, &core.workspace, id)?;
-            let author_of = |c: &Change| -> Author {
-                match authors.get(&c.peer) {
+            let author_of = |s: &Step| -> Author {
+                let authors = if s.of_entry { &of_entry } else { &of_page };
+                match authors.get(&s.change.peer) {
                     Some(a) => a.clone(),
                     None if signed_out => this.clone(),
                     None => Author::someone_else(),
@@ -404,7 +415,7 @@ impl Core {
             for (i, step) in timeline.steps.iter().enumerate() {
                 let c = &step.change;
                 let earlier = c.time == 0;
-                let mut author = (!earlier).then(|| author_of(c));
+                let mut author = (!earlier).then(|| author_of(step));
                 let mut kind = if earlier {
                     VersionKind::Earlier
                 } else {
@@ -1104,6 +1115,56 @@ mod tests {
                 drusite_crdt::history::version_after(&changes, n)
             );
         }
+    }
+
+    /// A writer's number belongs to a person in one document only: someone who takes it in a page
+    /// doesn't pass for whoever has it in the workspace, nor the other way round.
+    #[test]
+    fn a_writers_number_in_one_document_names_nobody_in_another() {
+        use crate::api::{Command, Response};
+        let dir = tempfile::tempdir().unwrap();
+        let mut core = crate::Core::open(
+            dir.path(),
+            &crate::StoreKey::generate().unwrap(),
+            Box::new(|_| {}),
+        )
+        .unwrap();
+        let Response::PageCreated { page } = core
+            .handle(Command::CreatePage {
+                parent: None,
+                title: "Plans".into(),
+                placed: false,
+            })
+            .unwrap()
+        else {
+            panic!()
+        };
+        // Mallory edits the page as the number Vic writes the workspace as.
+        let (mut theirs, mut at) = core.store.load_page(page.id).unwrap();
+        let peer = theirs.peer();
+        let block = theirs.order()[0];
+        theirs.insert_text(block, 0, "hello").unwrap();
+        core.store.save_page(&theirs, &mut at).unwrap();
+        let ws = core.workspace.id().to_string();
+        let doc = page.id.to_string();
+        let author = |name: &str| {
+            format!(r#"{{"name":"{name}","email":null,"device":null,"you":false,"agent":null}}"#)
+        };
+        core.store
+            .set_peers(&doc, &[(peer, author("Mallory"))])
+            .unwrap();
+        core.store.set_peers(&ws, &[(peer, author("Vic"))]).unwrap();
+        let names: Vec<String> = core
+            .page_history(page.id, 0)
+            .unwrap()
+            .versions
+            .into_iter()
+            .filter_map(|v| v.author.map(|a| a.name))
+            .collect();
+        assert!(names.iter().any(|n| n == "Mallory"), "{names:?}");
+        assert!(!names.iter().any(|n| n == "Vic"), "{names:?}");
+        let both = core.authors(&[doc, ws]);
+        assert_eq!(both[&peer].name, "Mallory");
     }
 
     #[test]
