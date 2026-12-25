@@ -679,9 +679,10 @@ async fn documents(
                 stale.push(c.doc);
                 continue;
             }
-            // Readable again: the server seals it with its own key, as any standard document.
+            // Readable again: the server seals it with its own key, as any standard document. It's
+            // everyone's changes, whoever converts it.
             switch(&mut tx, ws, c.doc, head, &[], auth.grant.0, false).await?;
-            crate::sync::store::append_as(
+            crate::sync::store::append_converted(
                 &state,
                 &mut tx,
                 auth.user,
@@ -689,7 +690,6 @@ async fn documents(
                 c.doc,
                 ws,
                 &plain.0,
-                None,
             )
             .await
             .map_err(doc)?;

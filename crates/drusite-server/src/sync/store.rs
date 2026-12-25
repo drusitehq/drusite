@@ -871,6 +871,43 @@ pub(crate) async fn append_as(
     update: &[u8],
     origin: Option<Uuid>,
 ) -> Result<(i64, bool), DocError> {
+    append_from(
+        state, tx, user, writer, doc, workspace, update, origin, false,
+    )
+    .await
+}
+
+/// A whole document, readable again: `snapshot` is all of it, everyone's changes together, from the
+/// device of whoever converted it (`user`). A change is still its writer's: whose each peer is was
+/// recorded as they pushed it, sealed, and that stays. The rest is `user`'s.
+pub(crate) async fn append_converted(
+    state: &AppState,
+    tx: &mut PgConnection,
+    user: UserId,
+    writer: Writer,
+    doc: Uuid,
+    workspace: Uuid,
+    snapshot: &[u8],
+) -> Result<(i64, bool), DocError> {
+    append_from(
+        state, tx, user, writer, doc, workspace, snapshot, None, true,
+    )
+    .await
+}
+
+/// `everyones`: the update may bring changes others are recorded as the writers of.
+#[allow(clippy::too_many_arguments)]
+async fn append_from(
+    state: &AppState,
+    tx: &mut PgConnection,
+    user: UserId,
+    writer: Writer,
+    doc: Uuid,
+    workspace: Uuid,
+    update: &[u8],
+    origin: Option<Uuid>,
+    everyones: bool,
+) -> Result<(i64, bool), DocError> {
     let meta = check_blob(update)?;
     let row: Option<(i64, i64, Vec<u8>, bool)> = sqlx::query_as(
         "SELECT head_seq, snapshot_seq, known_version, encrypted FROM documents
@@ -902,6 +939,7 @@ pub(crate) async fn append_as(
         workspace,
         &known,
         &meta.partial_end_vv,
+        everyones,
     )
     .await?;
     known.merge(&meta.partial_end_vv);
@@ -981,7 +1019,9 @@ async fn check_creation(
 /// Records who wrote the changes an update brings that the log doesn't have yet: each Loro
 /// peer with new changes, the first time it's seen, belongs to `user` through `writer`. New
 /// changes from a peer someone else already wrote as are refused: nobody can make their edits
-/// look like someone else's. (Changes the log already has, sent again, are fine.)
+/// look like someone else's. (Changes the log already has, sent again, are fine.) With `everyones`
+/// they're taken, and stay that other person's ([`append_converted`]).
+#[allow(clippy::too_many_arguments)]
 async fn record_peers(
     tx: &mut PgConnection,
     user: UserId,
@@ -990,6 +1030,7 @@ async fn record_peers(
     workspace: Uuid,
     known: &loro::VersionVector,
     end: &loro::VersionVector,
+    everyones: bool,
 ) -> Result<(), DocError> {
     for (peer, counter) in end.iter() {
         if *counter <= known.get(peer).copied().unwrap_or(0) {
@@ -1018,6 +1059,7 @@ async fn record_peers(
         .await?;
         if let Some(Some(owner)) = owner
             && owner != *user.as_uuid()
+            && !everyones
         {
             return Err(DocError::Invalid(
                 "changes from this device couldn't be checked; restart Drusite".to_owned(),

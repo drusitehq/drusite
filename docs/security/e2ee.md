@@ -412,6 +412,9 @@ keeps the proofs, for devices that were away.
   to update it. A server before 0.14 can't pass one on, so the app asks to update the server.
 - A proof shows that **someone with the key** wanted it. That it was an owner is the server's check, as
   for every role.
+- The device that converts a document sends all of it, everyone's changes together. **Who wrote what**
+  stays as it was recorded when each change was pushed, sealed and signed (§6.1). The server never saw
+  the text, so, as for a sealed snapshot (§6.2), it takes a member who may edit at their word for the rest.
 - **Turning it on**, a document is readable on the server until its turn. A device follows that only
   for documents the server already had readable, and for each only until it has seen it sealed; then
   never again without a proof. A page made meanwhile goes up sealed from the start. A device that

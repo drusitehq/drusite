@@ -2982,6 +2982,112 @@ async fn a_standard_workspace_is_encrypted_and_back_again() {
     mac.disconnect();
 }
 
+/// Two people wrote in the same page, and the owner turns encryption off: the owner's device sends the
+/// whole page back readable, the other's changes with it, and each change stays its writer's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_two_people_wrote_in_is_readable_again() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let sam = account(&server.state, "sam@example.com").await;
+    let alex = account(&server.state, "alex@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    let mut laptop = Device::new(&server, alex, "Laptop").await;
+    set_up(&laptop).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Team".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let page = mac.create_page("Plans");
+    mac.type_text(page, "launch on friday");
+    mac.connect(None);
+    eventually_db("the workspace on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
+                .bind(page.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    })
+    .await;
+    let (status, invited) = mac
+        .api(
+            "POST",
+            &format!("api/v1/workspaces/{ws}/invites"),
+            Some(json!({"emails": ["alex@example.com"], "role": "editor"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{invited}");
+    let link = invited[0]["link"].as_str().unwrap().to_owned();
+    let cookie = browser(&server.state, alex).await;
+    assert_eq!(join(&server.url, &cookie, &link).await, 200);
+    laptop.connect(Some(ws));
+    eventually("the page on Alex's laptop", || {
+        laptop.text(page).is_some_and(|t| t.contains("friday"))
+    })
+    .await;
+    laptop.type_text(page, " at noon");
+    eventually("Alex's edit on Sam's Mac", || {
+        mac.text(page).is_some_and(|t| t.contains("noon"))
+    })
+    .await;
+
+    let writers = || async {
+        sqlx::query_as::<_, (i64, uuid::Uuid)>(
+            "SELECT peer, user_id FROM document_peers WHERE doc_id = $1 ORDER BY peer",
+        )
+        .bind(page.as_uuid())
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let before = writers().await;
+    for who in [sam, alex] {
+        assert!(before.iter().any(|(_, u)| u == who.as_uuid()), "{before:?}");
+    }
+
+    turn_off(&mac, ws).await;
+    convert_until_done(&mac, ws).await;
+    assert_eq!(writers().await, before, "each change is still its writer's");
+    let text = {
+        let mut tx = server.state.db().as_system().await.unwrap();
+        let doc = drusite_server::sync::store::load(&server.state, &mut tx, *page.as_uuid())
+            .await
+            .unwrap()
+            .unwrap();
+        tx.commit().await.unwrap();
+        drusite_crdt::Page::load_all(&doc.parts())
+            .unwrap()
+            .blocks()
+            .unwrap()
+            .iter()
+            .map(drusite_model::Block::text)
+            .collect::<String>()
+    };
+    assert!(text.contains("launch on friday at noon"), "{text}");
+
+    // Both write on in it.
+    convert_until_done(&laptop, ws).await;
+    laptop.type_text(page, ", says Alex");
+    eventually("Alex's next edit on Sam's Mac", || {
+        mac.text(page).is_some_and(|t| t.contains("says Alex"))
+    })
+    .await;
+    mac.type_text(page, " and Sam");
+    eventually("Sam's on Alex's laptop", || {
+        laptop.text(page).is_some_and(|t| t.contains("and Sam"))
+    })
+    .await;
+    mac.disconnect();
+    laptop.disconnect();
+}
+
 /// A device that was away while an owner turned encryption off, and one that was away while it went
 /// off and on again, go on: the server passes them the owner's proof, which they check with the key
 /// they have.
