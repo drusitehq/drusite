@@ -27,6 +27,7 @@ use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
+use drusite_ai::AiError;
 use drusite_ai::meeting::{self, Line, MeetingError, Recording, Summary};
 use drusite_crdt::meeting as layout;
 use drusite_crdt::{Page, SettingValue, Workspace};
@@ -44,12 +45,17 @@ use crate::ask::AskError;
 use crate::ask::audit::{self, Call};
 use crate::auth::Authenticated;
 use crate::policy::Role;
+use crate::storage::Apart;
 use crate::sync::store;
 
 /// The setting holding extra instructions for summaries, synced with the workspace.
 pub const SUMMARY_INSTRUCTIONS_SETTING: &str = "meetings.instructions";
 /// How long a running job is held before another node may take it up.
 const LOCK_MINUTES: i32 = 15;
+/// How often recordings nothing needs any more are looked for, and how long one may wait for the
+/// request that uses it.
+const SWEEP: Duration = Duration::from_secs(5 * 60);
+const UNUSED_MINUTES: i32 = 60;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -220,7 +226,27 @@ async fn start(
     .bind(summaries.is_some())
     .execute(&mut *tx)
     .await?;
+    // Only a recording this person sent, for this job alone.
+    if let Some(r) = &readable {
+        let theirs = sqlx::query(
+            "UPDATE meeting_recordings SET job_id = $1
+             WHERE address = $2 AND workspace_id = $3 AND user_id = $4 AND job_id IS NULL
+               AND NOT among_files",
+        )
+        .bind(id)
+        .bind(r.as_str())
+        .bind(ws)
+        .bind(auth.user.as_uuid())
+        .execute(&mut *tx)
+        .await?;
+        if theirs.rows_affected() == 0 {
+            return Err(AskError::Invalid(
+                "The recording isn't on the server any more. Transcribe it again.".into(),
+            ));
+        }
+    }
     tx.commit().await?;
+    sweep_soon(&state);
     if encrypted {
         let _ = set_progress(&state, id, "Waiting to transcribe").await;
     } else {
@@ -308,6 +334,7 @@ async fn summarize(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    sweep_soon(&state);
     if encrypted {
         let _ = set_progress(&state, id, "Summarizing…").await;
     } else {
@@ -337,6 +364,7 @@ async fn cancel(
     .await?
     .rows_affected();
     tx.commit().await?;
+    sweep_soon(&state);
     let encrypted = crate::access::is_encrypted(&state, ws)
         .await
         .unwrap_or(false);
@@ -401,7 +429,7 @@ pub fn upload_routes(state: &AppState) -> Router<AppState> {
 // ---- In an end-to-end encrypted workspace, with the opt-in (docs/phase11.md §6) ----
 
 /// `PUT …/meetings/{page}/recording`: the readable recording, for one job. Deleted when the job
-/// ends.
+/// ends, or when none asks for it. Kept apart from the workspace's files, under a name of its own.
 async fn put_recording(
     State(state): State<AppState>,
     auth: Authenticated,
@@ -410,9 +438,29 @@ async fn put_recording(
 ) -> Result<Json<serde_json::Value>, AskError> {
     writer(&state, &auth, ws).await?;
     crate::ask::opted::opted_in(&state, ws).await?;
-    let address = state
+    let address =
+        crate::storage::BlobId::random().map_err(|e| AskError::Internal(anyhow::anyhow!("{e}")))?;
+    // Known before it's stored, so it's found and deleted whatever happens next.
+    let mut tx = state.db().as_user(auth.user).await?;
+    sqlx::query(
+        "INSERT INTO meeting_recordings (id, workspace_id, user_id, address)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(ws)
+    .bind(auth.user.as_uuid())
+    .bind(address.as_str())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    state
         .blobs()
-        .put_sealed(WorkspaceId::from_uuid(ws), &body)
+        .put_apart(
+            WorkspaceId::from_uuid(ws),
+            Apart::Recording,
+            &address,
+            &body,
+        )
         .await
         .map_err(|e| AskError::Internal(anyhow::anyhow!("{e}")))?;
     Ok(Json(json!({ "recording": address.as_str() })))
@@ -566,23 +614,127 @@ async fn seal_result(state: &AppState, job: &Job, notes: &SealedNotes) -> anyhow
 /// A sealed job is over: its readable recording and notes go.
 async fn forget_readable(state: &AppState, job: &Job) {
     let Some(sealed) = &job.sealed else { return };
-    if let Some(address) = crate::storage::BlobId::parse(&sealed.readable)
-        && let Err(e) = state
-            .blobs()
-            .delete(WorkspaceId::from_uuid(job.ws), &address)
-            .await
-    {
-        tracing::warn!(error = %e, "a meeting's readable recording wasn't deleted");
-    }
-    if let Ok(mut tx) = state.db().as_system().await {
-        let _ = sqlx::query(
+    let cleared = async {
+        let mut tx = state.db().as_system().await?;
+        sqlx::query(
             "UPDATE meeting_jobs SET readable = NULL, notes = NULL, instructions = NULL, transcript = NULL
              WHERE id = $1",
         )
         .bind(job.id)
         .execute(&mut *tx)
-        .await;
-        let _ = tx.commit().await;
+        .await?;
+        tx.commit().await?;
+        delete_recordings(state, Some(job.id)).await?;
+        // One an older server took, while servers are upgraded one at a time, has no row.
+        if sealed.among_files
+            && let Some(address) = crate::storage::BlobId::parse(&sealed.readable)
+        {
+            crate::attachments::delete_unused(state, WorkspaceId::from_uuid(job.ws), &address)
+                .await?;
+        }
+        anyhow::Ok(())
+    }
+    .await;
+    if let Err(error) = cleared {
+        // The sweep tries again.
+        tracing::warn!(
+            error = format!("{error:#}"),
+            "a meeting's readable recording wasn't deleted"
+        );
+    }
+}
+
+/// Deletes the readable recordings nothing needs any more: their job ended, was stopped or is
+/// gone, or none ever asked for them. Returns how many. Run now and then by any node.
+pub async fn sweep_recordings(state: &AppState) -> anyhow::Result<usize> {
+    let mut all = 0;
+    loop {
+        let n = delete_recordings(state, None).await?;
+        all += n;
+        if n == 0 {
+            return Ok(all);
+        }
+    }
+}
+
+/// One batch of [`sweep_recordings`], or the recordings of `job`, which is over.
+async fn delete_recordings(state: &AppState, job: Option<Uuid>) -> anyhow::Result<usize> {
+    let mut tx = state.db().as_system().await?;
+    let over: Vec<(Uuid, Uuid, String, bool)> = sqlx::query_as(
+        "SELECT r.id, r.workspace_id, r.address, r.among_files FROM meeting_recordings r
+         WHERE CASE WHEN $1::uuid IS NOT NULL THEN r.job_id = $1
+                    WHEN r.job_id IS NULL THEN r.created_at < now() - make_interval(mins => $2)
+                    ELSE NOT EXISTS (SELECT 1 FROM meeting_jobs j
+                                     WHERE j.id = r.job_id AND j.state IN ('queued', 'running'))
+               END
+         ORDER BY r.created_at LIMIT 100 FOR UPDATE SKIP LOCKED",
+    )
+    .bind(job)
+    .bind(UNUSED_MINUTES)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut deleted = 0;
+    for (id, ws, address, among_files) in &over {
+        let ws = WorkspaceId::from_uuid(*ws);
+        let gone = match crate::storage::BlobId::parse(address) {
+            Some(a) if *among_files => crate::attachments::delete_unused(state, ws, &a).await,
+            Some(a) => state
+                .blobs()
+                .delete_apart(ws, Apart::Recording, &a)
+                .await
+                .map_err(Into::into),
+            None => Ok(()),
+        };
+        // The row stays until the recording is gone, so it's tried again.
+        if let Err(error) = gone {
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "a meeting's recording wasn't deleted"
+            );
+            continue;
+        }
+        sqlx::query("DELETE FROM meeting_recordings WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        deleted += 1;
+    }
+    tx.commit().await?;
+    Ok(deleted)
+}
+
+/// Sweeps now, beside the request: a job was stopped or replaced.
+fn sweep_soon(state: &AppState) {
+    let state = state.clone();
+    tokio::spawn(async move {
+        if let Err(error) = sweep_recordings(&state).await {
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "deleting meetings' recordings"
+            );
+        }
+    });
+}
+
+/// Whether the server may still read what a sealed job was sent: an owner may have turned that
+/// off since, or this server's own setting may have changed. Why not, in words, if it may not.
+async fn refused(state: &AppState, job: &Job) -> anyhow::Result<Option<String>> {
+    if job.sealed.is_none() {
+        return Ok(None);
+    }
+    match crate::ask::opted::opted_in(state, job.ws).await {
+        Ok(()) => Ok(None),
+        Err(AskError::Unavailable(_, why) | AskError::Invalid(why)) => Ok(Some(why)),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// [`refused`], before what the job was sent goes to a provider.
+async fn may_read(state: &AppState, job: &Job) -> Result<(), String> {
+    match refused(state, job).await {
+        Ok(None) => Ok(()),
+        Ok(Some(why)) => Err(why),
+        Err(e) => Err(e.to_string()),
     }
 }
 
@@ -722,6 +874,8 @@ struct Job {
 #[derive(Debug, Clone)]
 struct SealedJob {
     readable: String,
+    /// The recording is among the workspace's files, where older servers put it.
+    among_files: bool,
     notes: String,
     instructions: Option<String>,
     /// A summarize job's transcript.
@@ -742,6 +896,7 @@ struct JobRow {
     language: Option<String>,
     sealed: bool,
     readable: Option<String>,
+    among_files: bool,
     notes: Option<String>,
     instructions: Option<String>,
     kind: String,
@@ -754,7 +909,9 @@ async fn claim(state: &AppState) -> anyhow::Result<Option<Job>> {
     let mut tx = state.db().as_system().await?;
     let row: Option<JobRow> = sqlx::query_as(
         "SELECT id, workspace_id, user_id, page_id, blob, name, mime, transcription, summaries,
-             language, sealed, readable, notes, instructions, kind, then_summarize, transcript
+             language, sealed, readable, notes, instructions, kind, then_summarize, transcript,
+             NOT EXISTS (SELECT 1 FROM meeting_recordings r
+                         WHERE r.job_id = meeting_jobs.id AND NOT r.among_files) AS among_files
          FROM meeting_jobs
          WHERE state = 'queued' OR (state = 'running' AND locked_until < now())
          ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED",
@@ -790,6 +947,7 @@ async fn claim(state: &AppState) -> anyhow::Result<Option<Job>> {
         then_summarize: row.then_summarize,
         sealed: row.sealed.then(|| SealedJob {
             readable: row.readable.unwrap_or_default(),
+            among_files: row.among_files,
             notes: row.notes.unwrap_or_default(),
             instructions: row.instructions,
             transcript: row.transcript.unwrap_or_default(),
@@ -828,14 +986,18 @@ async fn finish_job(state: &AppState, id: Uuid, outcome: &str, error: Option<&st
     }
 }
 
-/// Waits until the job is stopped (or taken by another node).
-async fn stopped(state: &AppState, id: Uuid) {
+/// Waits until the job is stopped (or taken by another node), or the server may no longer read
+/// what it was sent. Says which, as [`run`] does.
+async fn stopped(state: &AppState, job: &Job) -> String {
     loop {
         tokio::time::sleep(Duration::from_secs(3)).await;
-        match job_state(state, id).await {
+        match job_state(state, job.id).await {
             Ok(s) if s == "running" => {}
-            Ok(_) => return,
+            Ok(_) => return "stopped".to_owned(),
             Err(_) => {}
+        }
+        if let Ok(Some(why)) = refused(state, job).await {
+            return why;
         }
     }
 }
@@ -927,8 +1089,34 @@ async fn keep_part(
     Ok(())
 }
 
+/// What a provider's failure is called for a sealed job, which keeps none of the provider's own
+/// words: they may quote what it was sent.
+fn kind_of_failure(e: &AiError) -> &'static str {
+    match e {
+        AiError::Network(_) => "the provider couldn't be reached",
+        AiError::Unauthorized(_) => "the provider didn't accept the key",
+        AiError::NotFound(_) => "the provider doesn't have that model",
+        AiError::RateLimited(_) => "the provider is limiting requests; try again in a minute",
+        AiError::Refused { status: 413, .. } => "the provider said the request was too big",
+        AiError::Refused { status: 500.., .. } => "the provider had a problem",
+        AiError::Refused { .. } => "the provider refused the request",
+        AiError::Malformed(_) => "the provider answered in a way Drusite didn't expect",
+        AiError::Unsupported(_) => "the provider can't do that",
+        AiError::Invalid(_) => "the request wasn't one the provider takes",
+    }
+}
+
 /// A failure in words for the Status column.
-fn failure(e: &MeetingError) -> String {
+fn failure(job: &Job, e: &MeetingError) -> String {
+    if job.sealed.is_some()
+        && let MeetingError::Part { index, error } = e
+    {
+        return format!(
+            "Failed: part {} of the recording failed: {}",
+            index + 1,
+            kind_of_failure(error)
+        );
+    }
     let text = e.to_string();
     let text: String = text.chars().take(300).collect();
     format!("Failed: {text}")
@@ -965,6 +1153,7 @@ async fn resolved(
 /// Runs one job to the end: a recording transcribed (and summarised after, for apps before
 /// 0.7.4), or a meeting summarised; written into the page.
 async fn run(state: &AppState, job: &Job) -> Result<(), String> {
+    may_read(state, job).await?;
     if job.kind == "summarize" {
         return run_summary(state, job, None, None).await;
     }
@@ -973,10 +1162,16 @@ async fn run(state: &AppState, job: &Job) -> Result<(), String> {
         Some(sealed) => {
             let address = crate::storage::BlobId::parse(&sealed.readable)
                 .ok_or_else(|| "The recording didn't arrive.".to_owned())?;
-            state
-                .blobs()
-                .get_sealed(WorkspaceId::from_uuid(job.ws), &address)
-                .await
+            let ws = WorkspaceId::from_uuid(job.ws);
+            let found = if sealed.among_files {
+                state.blobs().get_sealed(ws, &address).await
+            } else {
+                state
+                    .blobs()
+                    .get_apart(ws, Apart::Recording, &address)
+                    .await
+            };
+            found
                 .map(|b| b.to_vec())
                 .map_err(|e| format!("The recording couldn't be read: {e}"))?
         }
@@ -1033,7 +1228,7 @@ async fn run(state: &AppState, job: &Job) -> Result<(), String> {
     };
     let transcribed = tokio::select! {
         r = meeting::transcribe(&transcriber.provider, &transcriber.model, recording, &done, &mut on_part) => r,
-        () = stopped(state, job.id) => return Err("stopped".to_owned()),
+        why = stopped(state, job) => return Err(why),
     };
     drop(on_part);
     let _ = saver.await;
@@ -1048,7 +1243,7 @@ async fn run(state: &AppState, job: &Job) -> Result<(), String> {
             } else {
                 audit_finish(state, call, "audio").await;
             }
-            return Err(failure(&e));
+            return Err(failure(job, &e));
         }
     };
     let silent = transcribed.silent || transcribed.lines.is_empty();
@@ -1088,6 +1283,8 @@ async fn run_summary(
     just: Option<String>,
     with: Option<(layout::Transcript, f64)>,
 ) -> Result<(), String> {
+    // Again: transcribing, before this, may have taken a while.
+    may_read(state, job).await?;
     let summariser = resolved(state, job, &job.summaries, Feature::Summaries).await?;
     progress(state, job, "Summarizing…").await;
     let (transcript, notes, extra) = match &job.sealed {
@@ -1112,7 +1309,7 @@ async fn run_summary(
     let call = audit_begin(state, job, "summary", &summariser, 1, size).await;
     let summary = tokio::select! {
         r = meeting::summarise(&summariser.provider, &summariser.model, summariser.max_tokens, &transcript, &notes, extra.as_deref()) => r,
-        () = stopped(state, job.id) => return Err("stopped".to_owned()),
+        why = stopped(state, job) => return Err(why),
     };
     let summary = match summary {
         Ok(s) => {
@@ -1121,7 +1318,11 @@ async fn run_summary(
         }
         Err(e) => {
             audit_finish(state, call, audit::outcome_of(&e)).await;
-            return Err(format!("Failed: the summary model failed: {e}"));
+            return Err(if job.sealed.is_some() {
+                format!("Failed: the summary model failed: {}", kind_of_failure(&e))
+            } else {
+                format!("Failed: the summary model failed: {e}")
+            });
         }
     };
     deliver_summary(
@@ -1352,7 +1553,12 @@ async fn audit_finish(state: &AppState, id: Option<Uuid>, outcome: &str) {
 /// Runs meeting jobs until the server stops. Every node runs one.
 pub fn spawn_worker(state: AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
+        let mut swept: Option<tokio::time::Instant> = None;
         loop {
+            if swept.is_none_or(|at| at.elapsed() >= SWEEP) {
+                swept = Some(tokio::time::Instant::now());
+                sweep_soon(&state);
+            }
             match claim(&state).await {
                 Ok(Some(job)) => {
                     let outcome = run(&state, &job).await;

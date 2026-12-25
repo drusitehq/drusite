@@ -198,6 +198,31 @@ impl Device {
     }
 }
 
+impl Device {
+    /// Sends bytes as they are, or fetches them.
+    async fn bytes(
+        &self,
+        server: &Url,
+        method: &str,
+        path: &str,
+        body: Option<Vec<u8>>,
+    ) -> (u16, Vec<u8>) {
+        let url = server.join(path).unwrap();
+        let proof =
+            drusite_core::auth::proof(&self.key, method, &url, Some(&self.access), now()).unwrap();
+        let response = reqwest::Client::new()
+            .request(method.parse().unwrap(), url)
+            .header("authorization", format!("DPoP {}", self.access))
+            .header("dpop", proof)
+            .body(body.unwrap_or_default())
+            .send()
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        (status, response.bytes().await.unwrap().to_vec())
+    }
+}
+
 async fn until(what: &str, mut check: impl FnMut() -> bool) {
     for _ in 0..200 {
         if check() {
@@ -1323,12 +1348,7 @@ async fn a_copy_whose_pages_run_in_a_circle_is_refused_and_still_served() {
         .await;
     let url = share["url"].as_str().unwrap().to_owned();
     let admin = w.server.db.admin.pool();
-    // The server only looks at whether the workspace is encrypted before it takes a copy.
-    sqlx::query("UPDATE workspaces SET encryption = 'encrypted' WHERE id = $1")
-        .bind(w.ws.as_uuid())
-        .execute(admin)
-        .await
-        .unwrap();
+    w.call_it_encrypted().await;
     let node = |id: PageId, parent: Option<PageId>, children: &[PageId]| {
         json!({ "id": id, "parent": parent, "title": format!("Page {id}"),
                 "children": children, "kind": "page", "properties": [] })
@@ -1397,4 +1417,276 @@ async fn a_copy_whose_pages_run_in_a_circle_is_refused_and_still_served() {
             }
         }
     }
+}
+
+impl World {
+    /// Marks the workspace end-to-end encrypted, which is all the server looks at before it takes
+    /// a readable copy and its files.
+    async fn call_it_encrypted(&self) {
+        sqlx::query("UPDATE workspaces SET encryption = 'encrypted' WHERE id = $1")
+            .bind(self.ws.as_uuid())
+            .execute(self.server.db.admin.pool())
+            .await
+            .unwrap();
+    }
+
+    /// Puts `page` in a restricted tree of its own, which `people` have.
+    async fn restrict(&self, page: PageId, people: &[(UserId, &str)]) -> uuid::Uuid {
+        let tree = uuid::Uuid::now_v7();
+        let admin = self.server.db.admin.pool();
+        sqlx::query("INSERT INTO documents (id, workspace_id, kind) VALUES ($1, $2, 'tree')")
+            .bind(tree)
+            .bind(self.ws.as_uuid())
+            .execute(admin)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE documents SET tree_id = $2 WHERE id = $1")
+            .bind(page.as_uuid())
+            .bind(tree)
+            .execute(admin)
+            .await
+            .unwrap();
+        for (user, role) in people {
+            sqlx::query(
+                "INSERT INTO page_access (tree_id, workspace_id, user_id, role)
+                 VALUES ($1, $2, $3, $4)",
+            )
+            .bind(tree)
+            .bind(self.ws.as_uuid())
+            .bind(user.as_uuid())
+            .bind(role)
+            .execute(admin)
+            .await
+            .unwrap();
+        }
+        tree
+    }
+
+    async fn member(&self, email: &str, role: &str) -> (UserId, Device) {
+        let user = account(&self.server.state, email).await;
+        sqlx::query(
+            "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, $3)",
+        )
+        .bind(self.ws.as_uuid())
+        .bind(user.as_uuid())
+        .bind(role)
+        .execute(self.server.db.admin.pool())
+        .await
+        .unwrap();
+        let device = Device::new(&self.server.state, user, "read write").await;
+        (user, device)
+    }
+}
+
+fn simple_copy(page: PageId, title: &str) -> Value {
+    json!({
+        "nodes": [{ "id": page, "parent": null, "title": title, "children": [], "kind": "page",
+                    "properties": [] }],
+        "pages": [{ "id": page, "blocks": [], "shapes": [] }],
+        "trashed": false,
+    })
+}
+
+/// How a page is published is for those who can read it to see, and for those who can edit it to
+/// change, whatever they may do in the rest of the workspace.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restricted_pages_link_is_only_its_own_peoples() {
+    let Some(w) = world(&[]).await else { return };
+    let share = w.publish(w.private, json!({})).await;
+    let url = share["url"].as_str().unwrap().to_owned();
+    w.call_it_encrypted().await;
+    let alice: uuid::Uuid =
+        sqlx::query_scalar("SELECT id FROM users WHERE email = 'alice@example.com'")
+            .fetch_one(w.server.db.admin.pool())
+            .await
+            .unwrap();
+    let tree = w
+        .restrict(w.private, &[(UserId::from_uuid(alice), "editor")])
+        .await;
+    let (bob_id, bob) = w.member("bob@example.com", "editor").await;
+    let server = &w.server.url;
+    let path = w.share_path(w.private);
+    let shares = format!("api/v1/workspaces/{}/shares", w.ws);
+    let file = b"bytes from someone else".to_vec();
+    let file_path = format!("{path}/files/{}", blake3::hash(&file).to_hex());
+
+    // The page's own people send its copy.
+    let (status, body) = w
+        .mac
+        .api(
+            server,
+            "PUT",
+            &format!("{path}/copy"),
+            Some(simple_copy(w.private, "Alice's words")),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+
+    // An editor of the workspace without the page: it isn't published, as far as they can tell.
+    let (status, body) = bob.api(server, "GET", &path, None).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        (&body["published"], &body["url"], &body["canPublish"]),
+        (&json!(false), &Value::Null, &json!(false))
+    );
+    let (_, list) = bob.api(server, "GET", &shares, None).await;
+    assert_eq!(list, json!([]));
+    let changes = |copy: &str| {
+        [
+            ("PUT", path.clone(), json!({ "allowIndexing": true })),
+            ("POST", format!("{path}/regenerate"), json!({})),
+            ("DELETE", path.clone(), json!({})),
+            ("PUT", format!("{path}/copy"), simple_copy(w.private, copy)),
+        ]
+    };
+    for (method, path, body) in changes("Bob's words") {
+        let (status, answer) = bob.api(server, method, &path, Some(body)).await;
+        assert!(
+            status == 404 || answer["error"] == "not_synced",
+            "{method} {path}: {status} {answer}"
+        );
+    }
+    let (status, _) = bob
+        .bytes(server, "PUT", &file_path, Some(file.clone()))
+        .await;
+    assert_eq!(status, 404);
+    // The database says the same by itself.
+    let mut tx = w.server.state.db().as_user(bob_id).await.unwrap();
+    for table in ["published_pages", "published_copies"] {
+        let seen: i64 =
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        assert_eq!(seen, 0, "{table}");
+    }
+    let forced = sqlx::query(
+        "INSERT INTO published_files (page_id, workspace_id, blob, address, size)
+         VALUES ($1, $2, 'x', 'x', 1)",
+    )
+    .bind(w.private.as_uuid())
+    .bind(w.ws.as_uuid())
+    .execute(&mut *tx)
+    .await;
+    assert!(forced.is_err());
+    drop(tx);
+
+    // Someone who can only view the page sees the link, and can't change it.
+    sqlx::query(
+        "INSERT INTO page_access (tree_id, workspace_id, user_id, role) VALUES ($1, $2, $3, 'viewer')",
+    )
+    .bind(tree)
+    .bind(w.ws.as_uuid())
+    .bind(bob_id.as_uuid())
+    .execute(w.server.db.admin.pool())
+    .await
+    .unwrap();
+    let (_, list) = bob.api(server, "GET", &shares, None).await;
+    assert_eq!(list[0]["url"], url.as_str());
+    assert_eq!(list[0]["canPublish"], false);
+    for (method, path, body) in changes("Bob's words") {
+        let (status, answer) = bob.api(server, method, &path, Some(body)).await;
+        assert_eq!(status, 403, "{method} {path}: {answer}");
+    }
+
+    // Someone with a workspace of their own can't send a copy through it.
+    let (_, eve) = w.member("eve@example.com", "viewer").await;
+    let theirs = uuid::Uuid::now_v7();
+    sqlx::query("INSERT INTO workspaces (id, encryption) VALUES ($1, 'encrypted')")
+        .bind(theirs)
+        .execute(w.server.db.admin.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO workspace_members (workspace_id, user_id, role)
+         SELECT $1, id, 'owner' FROM users WHERE email = 'eve@example.com'",
+    )
+    .bind(theirs)
+    .execute(w.server.db.admin.pool())
+    .await
+    .unwrap();
+    let (status, _) = eve
+        .api(
+            server,
+            "PUT",
+            &format!("api/v1/workspaces/{theirs}/pages/{}/share/copy", w.private),
+            Some(simple_copy(w.private, "Eve's words")),
+        )
+        .await;
+    assert_eq!(status, 404);
+    let page = fetch(&reader(), &url, None).await;
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains("Alice&#39;s words") || page.body.contains("Alice's words"));
+
+    // Once nobody has the page any more, the workspace's owners can still take it down; its
+    // editors can't.
+    sqlx::query("DELETE FROM page_access WHERE tree_id = $1")
+        .bind(tree)
+        .execute(w.server.db.admin.pool())
+        .await
+        .unwrap();
+    assert_eq!(bob.api(server, "DELETE", &path, None).await.0, 404);
+    let (status, body) = w.mac.api(server, "DELETE", &path, None).await;
+    assert_eq!((status, &body["published"]), (200, &json!(false)), "{body}");
+    assert_eq!(fetch(&reader(), &url, None).await.status, 404);
+}
+
+/// Taking a page off the web deletes the files sent for it, never a file of the workspace with
+/// the same bytes.
+#[tokio::test(flavor = "multi_thread")]
+async fn unpublishing_leaves_the_workspaces_own_files() {
+    let Some(w) = world(&[]).await else { return };
+    w.publish(w.shared, json!({})).await;
+    w.call_it_encrypted().await;
+    let server = &w.server.url;
+    let bytes = b"sealed bytes of a file".to_vec();
+    let blob = blake3::hash(&bytes).to_hex().to_string();
+    let attachment = format!("api/v1/workspaces/{}/attachments/{blob}", w.ws);
+    let (status, _) = w
+        .mac
+        .bytes(server, "PUT", &attachment, Some(bytes.clone()))
+        .await;
+    assert_eq!(status, 201);
+    let path = w.share_path(w.shared);
+    let publish_file = async |bytes: &[u8]| {
+        let to = format!("{path}/files/{}", blake3::hash(bytes).to_hex());
+        let (status, _) = w.mac.bytes(server, "PUT", &to, Some(bytes.to_vec())).await;
+        assert_eq!(status, 200);
+    };
+    publish_file(&bytes).await;
+    let only_published = b"a picture on the public page".to_vec();
+    publish_file(&only_published).await;
+    let stored = async |bytes: &[u8]| {
+        let all = w.server.state.blobs().every_object().await.unwrap();
+        all.iter().filter(|o| o.as_ref() == bytes).count()
+    };
+    assert_eq!(
+        (stored(&bytes).await, stored(&only_published).await),
+        (2, 1)
+    );
+
+    assert_eq!(w.mac.api(server, "DELETE", &path, None).await.0, 200);
+    assert_eq!(
+        (stored(&bytes).await, stored(&only_published).await),
+        (1, 0)
+    );
+    let (status, back) = w.mac.bytes(server, "GET", &attachment, None).await;
+    assert_eq!((status, back), (200, bytes.clone()));
+
+    // A file an older server stored among the workspace's own, by the same address.
+    let (status, _) = w.mac.api(server, "PUT", &path, Some(json!({}))).await;
+    assert_eq!(status, 200);
+    sqlx::query(
+        "INSERT INTO published_files (page_id, workspace_id, blob, address, size)
+         VALUES ($1, $2, $3, $3, 1)",
+    )
+    .bind(w.shared.as_uuid())
+    .bind(w.ws.as_uuid())
+    .bind(&blob)
+    .execute(w.server.db.admin.pool())
+    .await
+    .unwrap();
+    assert_eq!(w.mac.api(server, "DELETE", &path, None).await.0, 200);
+    let (status, _) = w.mac.bytes(server, "GET", &attachment, None).await;
+    assert_eq!(status, 200);
 }

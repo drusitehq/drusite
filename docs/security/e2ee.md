@@ -285,11 +285,14 @@ The server can't make a wrap, so devices do the key work. When a device that may
 the server sends it `KeyWork`: people waiting for a container's key, or a key due to rotate. It
 answers with `ShareKeys` (wraps of the current key to the people waiting) or `Rotate` (a new
 epoch, sealing the previous one, wrapped to exactly the people with access). The server checks
-both: wraps only to people with access, and a new epoch to exactly them.
+both: wraps only to people with access, from someone who has it and holds the current key, and a
+new epoch from one of the people with access, to exactly them. A read-only sign-in does no key work.
 
 A key is due to rotate when someone loses access: removed from the workspace (every container in
 it rotates), taken off a page (that page's tree), a device removed, an agent token revoked or rotated, or an
-account deleted. The first member's device online does it.
+account deleted. The first member's device online does it. The wraps of whoever lost access are
+deleted at the same moment, and giving out a key and taking away access wait for each other, so a
+new key never goes to someone whose removal is under way.
 
 **Removing several devices at once** replaces the keys once. Settings → Security marks the
 earlier sign-ins of a device (the same name, signed in before the one in use: a phone that was
@@ -340,7 +343,11 @@ In an encrypted workspace, the device finds the blocks for search by meaning and
 AI reads pages when asked, so Ask works as in any workspace: the device sends only what that
 request needs, and the server keeps nothing it read. An owner can turn that off for the workspace
 (Settings → AI); then only a model on the device answers. A server with `[e2ee] server_ai = false`
-never reads any. Meeting notes made that way come back sealed to the person (purpose 5).
+never reads any. Meeting notes made that way come back sealed to the person (purpose 5). The
+readable recording, transcript and notes a device sends for them are deleted when the job ends, is
+stopped or is replaced, and a recording no job asks for goes within about an hour. The choice is
+looked at again before anything goes to a provider, and a failed job keeps what kind of failure it
+was, not the provider's words.
 
 ### 6.9 Agent tokens that carry their key
 

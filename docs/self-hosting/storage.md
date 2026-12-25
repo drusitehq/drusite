@@ -2,7 +2,9 @@
 
 Attachments (images, PDFs, any file on a page) and meeting recordings go to an S3-compatible
 object store. Each is sealed with its workspace's key before it leaves the server (or on the
-members' devices, in an encrypted workspace), so the store only ever holds ciphertext. Page
+members' devices, in an encrypted workspace), so the store holds ciphertext, but for two things of
+encrypted workspaces: the files of a page [published to the web](../using/publishing.md), until it's
+unpublished, and a recording sent for [meeting notes](meetings.md), until its job ends. Page
 documents themselves live in [PostgreSQL](postgres.md), not here.
 
 Any store that speaks S3 works. These are three common choices; Garage, Ceph's RGW, Cloudflare R2,
@@ -16,7 +18,9 @@ Backblaze B2 and Wasabi are set up the same way.
   Its readiness check reads an object that may not exist, which on AWS answers 403 rather than
   404 unless the credentials may list the bucket.
 - Objects are stored under `workspaces/<workspace>/blobs/<id>`, after [`prefix`](../reference/config.md#storage-prefix)
-  if you set one to share a bucket.
+  if you set one to share a bucket. A published page's readable files are beside them, under
+  `workspaces/<workspace>/published/<page>/`, and recordings waiting for meeting notes under
+  `workspaces/<workspace>/recordings/`.
 - [Fonts](../using/fonts.md) people install are kept the same way, under an ID derived from their
   account in place of a workspace's, sealed with their account's key.
 

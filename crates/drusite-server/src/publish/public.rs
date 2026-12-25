@@ -31,7 +31,7 @@ use uuid::Uuid;
 use super::render::{self, Links, Nav, PageDoc};
 use super::{plausible_token, token_hash};
 use crate::app::AppState;
-use crate::storage::BlobId;
+use crate::storage::{Apart, BlobId};
 use crate::sync::store;
 
 const CSS: &str = include_str!("../../assets/publish.css");
@@ -1046,8 +1046,8 @@ async fn file_response(
         };
         let bytes = if matches!(live.source, Source::Copy(_)) {
             // An encrypted workspace's: the readable copy its device sent for this link.
-            let address: Option<String> = sqlx::query_scalar(
-                "SELECT address FROM published_files
+            let found: Option<(String, bool)> = sqlx::query_as(
+                "SELECT address, apart FROM published_files
                  WHERE page_id = $1 AND blob = $2 AND workspace_id = $3",
             )
             .bind(live.page)
@@ -1056,13 +1056,18 @@ async fn file_response(
             .fetch_optional(&mut *tx)
             .await?;
             tx.commit().await?;
-            let Some(address) = address.and_then(|a| BlobId::parse(&a)) else {
+            let Some((address, apart)) =
+                found.and_then(|(a, apart)| Some((BlobId::parse(&a)?, apart)))
+            else {
                 return Ok(None);
             };
-            state
-                .blobs()
-                .get_sealed(WorkspaceId::from_uuid(live.ws), &address)
-                .await?
+            let ws = WorkspaceId::from_uuid(live.ws);
+            if apart {
+                let kept = Apart::Published(live.page);
+                state.blobs().get_apart(ws, kept, &address).await?
+            } else {
+                state.blobs().get_sealed(ws, &address).await?
+            }
         } else {
             let Some((version, address)) =
                 crate::attachments::find_blob(state, &mut tx, live.ws, &blob).await?

@@ -1989,16 +1989,8 @@ async fn a_published_page_of_an_encrypted_workspace_is_read_from_its_copy() {
     .await
     .unwrap();
     assert_eq!(left, 0);
-    let readable =
-        drusite_server::storage::BlobId::parse(blake3::hash(&picture).to_hex().as_str()).unwrap();
-    assert!(
-        server
-            .state
-            .blobs()
-            .get_sealed(ws, &readable)
-            .await
-            .is_err()
-    );
+    let objects = server.state.blobs().every_object().await.unwrap();
+    assert!(!objects.iter().any(|o| contains(o, &picture)));
     mac.disconnect();
 }
 
@@ -2549,15 +2541,8 @@ async fn the_server_makes_meeting_notes_sealed_to_the_account() {
     let (key, sealed) = (b64(&job["resultKey"]), b64(&job["result"]));
     assert!(!contains(&sealed, b"budget"), "sealed, not readable");
     // The recording and the notes it was sent are gone, and no parts were kept.
-    let readable = drusite_server::storage::BlobId::parse(&recording).unwrap();
-    assert!(
-        server
-            .state
-            .blobs()
-            .get_sealed(ws, &readable)
-            .await
-            .is_err()
-    );
+    let objects = server.state.blobs().every_object().await.unwrap();
+    assert!(!objects.iter().any(|o| contains(o, &audio[..200])));
     let (notes, readable_left): (Option<String>, Option<String>) =
         sqlx::query_as("SELECT notes, readable FROM meeting_jobs WHERE page_id = $1")
             .bind(page.as_uuid())
@@ -3130,6 +3115,18 @@ async fn an_agent_token_uses_an_encrypted_workspace_through_the_servers_mcp() {
     assert!(read.contains("zucchini-7f3a"), "{read}");
     let found = mcp.ok("search", json!({ "query": "zucchini-7f3a" })).await;
     assert!(found.contains("Garden plans"), "{found}");
+    // The same word many times over is one word; more different ones than a search takes are
+    // refused.
+    let found = mcp
+        .ok(
+            "search",
+            json!({ "query": "zucchini-7f3a ".repeat(50_000) }),
+        )
+        .await;
+    assert!(found.contains("Garden plans"), "{found}");
+    let many: Vec<String> = (0..300).map(|n| format!("word{n}")).collect();
+    let (said, failed) = mcp.tool("search", json!({ "query": many.join(" ") })).await;
+    assert!(failed && said.contains("different words"), "{said}");
     mcp.ok(
         "append_to_page",
         json!({ "page": page.to_string(), "markdown": "harvest in august-91c2" }),
@@ -5115,4 +5112,296 @@ async fn a_key_replaced_while_someone_is_removed_is_replaced_again() {
     let (epoch, due, people) = newest_key(&pool, ws).await;
     assert!(due, "still to be replaced: {rotated:?}, epoch {epoch}");
     assert_eq!(people, vec![*sam.as_uuid()], "none of Alex's: {rotated:?}");
+}
+
+/// An encrypted workspace with a page and the server's AI allowed, but nothing running its meeting
+/// jobs yet, and a provider that refuses with what it was sent.
+struct Meeting {
+    server: common::Server,
+    mac: Device,
+    ws: WorkspaceId,
+    base: String,
+    asked: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Meeting {
+    async fn new() -> Option<Self> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let asked = Arc::new(AtomicUsize::new(0));
+        let app = {
+            let asked = Arc::clone(&asked);
+            axum::Router::new().fallback(move |body: String| {
+                asked.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    (
+                        axum::http::StatusCode::UNAUTHORIZED,
+                        axum::Json(json!({ "error": { "message": format!("no: {body}") } })),
+                    )
+                }
+            })
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let models = format!("http://{}/v1", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let server = common::serve(&[
+            ("DRUSITE__AUTH__PASSWORD__ENABLED", "true"),
+            ("DRUSITE__ASK__CHAT__BASE_URL", models.as_str()),
+            ("DRUSITE__ASK__CHAT__MODEL", "qwen3"),
+            ("DRUSITE__AI__PROVIDERS__LAB__BASE_URL", models.as_str()),
+            (
+                "DRUSITE__AI__PROVIDERS__LAB__MODELS",
+                r#"["fake-whisper-1"]"#,
+            ),
+        ])
+        .await?;
+        let ada = account(&server.state, "ada@example.com").await;
+        let mac = Device::new(&server, ada, "Mac").await;
+        let ws = WorkspaceId::new();
+        let pool = server.db.admin.pool();
+        sqlx::query(
+            "INSERT INTO workspaces (id, created_by, encryption) VALUES ($1, $2, 'encrypted')",
+        )
+        .bind(ws.as_uuid())
+        .bind(ada.as_uuid())
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+        )
+        .bind(ws.as_uuid())
+        .bind(ada.as_uuid())
+        .execute(pool)
+        .await
+        .unwrap();
+        let base = format!("api/v1/workspaces/{ws}/meetings/{}", uuid::Uuid::now_v7());
+        Some(Self {
+            server,
+            mac,
+            ws,
+            base,
+            asked,
+        })
+    }
+
+    async fn put(&self, path: &str, body: &[u8]) -> Value {
+        let url = self.server.url.join(path).unwrap();
+        let proof =
+            drusite_core::auth::proof(&self.mac.key, "PUT", &url, Some(&self.mac.access), now())
+                .unwrap();
+        let response = reqwest::Client::new()
+            .put(url)
+            .header("authorization", format!("DPoP {}", self.mac.access))
+            .header("dpop", proof)
+            .body(body.to_vec())
+            .send()
+            .await
+            .unwrap();
+        assert!(response.status().is_success(), "{}", response.status());
+        response.json().await.unwrap_or(Value::Null)
+    }
+
+    async fn record(&self, audio: &[u8]) -> String {
+        let sent = self.put(&format!("{}/recording", self.base), audio).await;
+        sent["recording"].as_str().unwrap().to_owned()
+    }
+
+    async fn transcribe(&self, recording: &str) -> (u16, Value) {
+        let body = json!({
+            "blob": "a".repeat(64), "name": "standup.wav", "mime": "audio/wav",
+            "transcription": "server:lab/fake-whisper-1",
+            "recording": recording, "notes": "Ask about the budget",
+        });
+        self.mac
+            .api("POST", &format!("{}/transcribe", self.base), Some(body))
+            .await
+    }
+
+    async fn summarize(&self) {
+        let (status, v) = self
+            .mac
+            .api(
+                "POST",
+                &format!("{}/summarize", self.base),
+                Some(
+                    json!({ "summaries": "server:ask/qwen3", "notes": "Ask about the budget",
+                             "transcript": "Ask about the budget" }),
+                ),
+            )
+            .await;
+        assert_eq!(status, 202, "{v}");
+    }
+
+    async fn stored(&self, bytes: &[u8]) -> bool {
+        let all = self.server.state.blobs().every_object().await.unwrap();
+        all.iter().any(|o| o.as_ref() == bytes)
+    }
+
+    /// The jobs that keep something readable.
+    async fn readable_jobs(&self) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM meeting_jobs
+             WHERE coalesce(readable, notes, instructions, transcript) IS NOT NULL",
+        )
+        .fetch_one(self.server.db.admin.pool())
+        .await
+        .unwrap()
+    }
+
+    /// The newest job's state and error, once it's over.
+    async fn over(&self) -> (String, String) {
+        for _ in 0..200 {
+            let (state, error): (String, Option<String>) = sqlx::query_as(
+                "SELECT state, error FROM meeting_jobs ORDER BY created_at DESC LIMIT 1",
+            )
+            .fetch_one(self.server.db.admin.pool())
+            .await
+            .unwrap();
+            if state != "queued" && state != "running" {
+                return (state, error.unwrap_or_default());
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("the job never ended");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_meeting_job_that_never_runs_keeps_nothing_readable() {
+    let Some(m) = Meeting::new().await else {
+        return;
+    };
+    let gone = async |audio: &'static [u8]| {
+        for _ in 0..100 {
+            if !m.stored(audio).await {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    };
+
+    // Stopped while it waits.
+    let first = m.record(b"first recording").await;
+    assert_eq!(m.transcribe(&first).await.0, 202);
+    assert_eq!(m.readable_jobs().await, 1);
+    let (status, _) = m
+        .mac
+        .api("DELETE", &format!("{}/transcribe", m.base), None)
+        .await;
+    assert_eq!(status, 204);
+    assert_eq!(m.readable_jobs().await, 0);
+    assert!(gone(b"first recording").await);
+
+    // Replaced while it waits, by the same recording sent again: only the first copy goes.
+    let one = m.record(b"second recording").await;
+    assert_eq!(m.transcribe(&one).await.0, 202);
+    let two = m.record(b"second recording").await;
+    assert_ne!(one, two);
+    assert_eq!(m.transcribe(&two).await.0, 202);
+    assert_eq!(m.readable_jobs().await, 1);
+    drusite_server::meetings::sweep_recordings(&m.server.state)
+        .await
+        .unwrap();
+    assert!(m.stored(b"second recording").await);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM meeting_recordings")
+        .fetch_one(m.server.db.admin.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, 1);
+
+    // Sent, and never asked for.
+    m.record(b"third recording").await;
+    drusite_server::meetings::sweep_recordings(&m.server.state)
+        .await
+        .unwrap();
+    assert!(
+        m.stored(b"third recording").await,
+        "it may still be asked for"
+    );
+    sqlx::query("UPDATE meeting_recordings SET created_at = now() - interval '2 hours'")
+        .execute(m.server.db.admin.pool())
+        .await
+        .unwrap();
+    drusite_server::meetings::sweep_recordings(&m.server.state)
+        .await
+        .unwrap();
+    assert!(!m.stored(b"third recording").await);
+    assert!(m.stored(b"second recording").await, "its job still waits");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_meeting_job_takes_only_a_recording_sent_for_it() {
+    let Some(m) = Meeting::new().await else {
+        return;
+    };
+    let file = b"a file the workspace keeps";
+    let blob = blake3::hash(file).to_hex().to_string();
+    let attachment = format!("api/v1/workspaces/{}/attachments/{blob}", m.ws);
+    m.put(&attachment, file).await;
+    let (status, v) = m.transcribe(&blob).await;
+    assert_eq!(status, 400, "{v}");
+    let recording = m.record(b"a recording").await;
+    assert_eq!(m.transcribe(&recording).await.0, 202);
+    let (status, v) = m.transcribe(&recording).await;
+    assert_eq!(status, 400, "once: {v}");
+
+    // A job from before recordings were kept apart, whose recording has a file's address.
+    sqlx::query(
+        "INSERT INTO meeting_recordings (id, workspace_id, address, among_files, job_id)
+         VALUES ($1, $2, $3, true, $1)",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(m.ws.as_uuid())
+    .bind(&blob)
+    .execute(m.server.db.admin.pool())
+    .await
+    .unwrap();
+    drusite_server::meetings::sweep_recordings(&m.server.state)
+        .await
+        .unwrap();
+    assert!(m.stored(file).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_meeting_job_follows_the_owners_choice_and_keeps_no_provider_words() {
+    let Some(m) = Meeting::new().await else {
+        return;
+    };
+    // Refused by the provider, which says what it was sent.
+    m.summarize().await;
+    let worker = drusite_server::meetings::spawn_worker(m.server.state.clone());
+    let (state, error) = m.over().await;
+    assert_eq!(state, "failed");
+    assert!(error.contains("didn't accept the key"), "{error}");
+    let kept: String = sqlx::query_scalar("SELECT string_agg(j::text, ' ') FROM meeting_jobs j")
+        .fetch_one(m.server.db.admin.pool())
+        .await
+        .unwrap();
+    assert!(!kept.contains("budget"), "{kept}");
+    worker.abort();
+    let asked = m.asked.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(asked > 0);
+
+    // Asked for while it was allowed, run after an owner turned it off.
+    let recording = m.record(b"a recording").await;
+    assert_eq!(m.transcribe(&recording).await.0, 202);
+    m.mac
+        .ok(
+            "PUT",
+            &format!("api/v1/workspaces/{}/server-ai", m.ws),
+            Some(json!({ "enabled": false })),
+        )
+        .await;
+    let _worker = drusite_server::meetings::spawn_worker(m.server.state.clone());
+    let (state, error) = m.over().await;
+    assert_eq!(state, "failed");
+    assert!(error.contains("hasn't let your server's AI"), "{error}");
+    assert_eq!(
+        m.asked.load(std::sync::atomic::Ordering::SeqCst),
+        asked,
+        "nothing was sent"
+    );
+    assert_eq!(m.readable_jobs().await, 0);
+    assert!(!m.stored(b"a recording").await);
 }

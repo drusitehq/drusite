@@ -294,6 +294,36 @@ async fn standard_download(
         .into_response())
 }
 
+/// Deletes a readable object stored among the workspace's files, as older servers stored recordings
+/// and published files, unless something still uses its address: a file has the address
+/// its bytes give it, so another one with the same bytes is the same object.
+pub(crate) async fn delete_unused(
+    state: &AppState,
+    ws: WorkspaceId,
+    address: &BlobId,
+) -> anyhow::Result<()> {
+    let mut tx = state.db().as_system().await?;
+    let used: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM attachments WHERE workspace_id = $1 AND address = $2)
+             OR EXISTS (SELECT 1 FROM published_files
+                        WHERE workspace_id = $1 AND address = $2 AND NOT apart)
+             OR EXISTS (SELECT 1 FROM meeting_jobs
+                        WHERE workspace_id = $1 AND readable = $2)",
+    )
+    .bind(ws.as_uuid())
+    .bind(address.as_str())
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    if used {
+        return Ok(());
+    }
+    match state.blobs().delete(ws, address).await {
+        Ok(()) | Err(StorageError::Store(object_store::Error::NotFound { .. })) => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// A workspace's file, read as `user` (row-level security decides): for the server's own jobs,
 /// such as transcribing a meeting's recording. None if there's no such file.
 pub async fn read(
