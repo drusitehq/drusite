@@ -8,7 +8,8 @@ events**, and to take notes for a meeting with one click.
 **Settings → Calendars**, then one of:
 
 - **Google Calendar** or **Outlook and Microsoft 365**: you sign in at Google or Microsoft in your
-  browser, and allow Drusite to read your calendars. Your server's admin has to set these up first
+  browser, and allow Drusite to read your calendars. The browser may ask you to sign in to Drusite
+  first, so that nobody else can connect yours to their account. Your server's admin has to set these up first
   ([Calendars](../self-hosting/calendars.md)); until then, the buttons are greyed out.
 - **Nextcloud**: type your Nextcloud's address and sign in there. Nextcloud gives Drusite a password
   of its own, which you can revoke in Nextcloud (Settings → Security).

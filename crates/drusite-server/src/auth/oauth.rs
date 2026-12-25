@@ -40,6 +40,7 @@ pub const CONSENT_PATH: &str = "/oauth/consent";
 
 const AUTHORIZE_KIND: &str = "authorize";
 const CONSENT_KIND: &str = "consent";
+const ONWARD_KIND: &str = "onward";
 /// How long the person has to answer the consent page.
 const CONSENT_TTL: Duration = Duration::minutes(15);
 /// How long the browser has to sign in.
@@ -300,6 +301,11 @@ pub async fn resume(
         let Some(browser) = session::current(&state, &headers).await? else {
             return Ok(see_other(&format!("/login?request={}", q.request)));
         };
+        match session::take_challenge::<Onward>(&state, q.request, ONWARD_KIND, None).await {
+            Ok(onward) => return Ok(see_other(&onward.path)),
+            Err(AuthError::BadRequest("expired", _)) => {}
+            Err(e) => return Err(e),
+        }
         let request: AuthRequest =
             session::take_challenge(&state, q.request, AUTHORIZE_KIND, None).await?;
         signed_in(&state, request, browser).await
@@ -314,9 +320,31 @@ pub async fn resume(
     }
 }
 
+/// A page of this server's own that needs the browser signed in first.
+#[derive(Debug, Serialize, Deserialize)]
+struct Onward {
+    path: String,
+    /// What the sign-in page says it continues to.
+    name: String,
+}
+
+/// The sign-in page's address, for a browser to come back to `path` (one of this server's own)
+/// from.
+pub async fn sign_in_then(state: &AppState, path: &str, name: &str) -> AuthResult<String> {
+    let onward = Onward {
+        path: path.to_owned(),
+        name: name.to_owned(),
+    };
+    let id = session::put_challenge(state, ONWARD_KIND, &onward, None, AUTHORIZE_TTL).await?;
+    Ok(format!("/login?request={id}"))
+}
+
 /// Checks that an authorization request is waiting, for the sign-in page to show which app
 /// is asking.
 pub async fn request_info(state: &AppState, id: Uuid) -> AuthResult<String> {
+    if let Ok(onward) = session::peek_challenge::<Onward>(state, id, ONWARD_KIND).await {
+        return Ok(onward.name);
+    }
     let request: AuthRequest = session::peek_challenge(state, id, AUTHORIZE_KIND).await?;
     Ok(if request.client_name.is_empty() {
         clients::find(&request.client_id).map_or_else(|| "an app".to_owned(), |c| c.name)

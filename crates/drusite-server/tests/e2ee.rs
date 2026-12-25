@@ -1060,7 +1060,7 @@ async fn a_snapshot_whose_log_is_gone_stays_and_a_lost_base_heals() {
 
 /// A browser signed in as `user`, for the join page.
 async fn browser(state: &AppState, user: UserId) -> String {
-    let cookie = drusite_server::auth::session::start(state, user, Method::Password)
+    let cookie = drusite_server::auth::session::start(state, user, 0, Method::Password)
         .await
         .unwrap();
     cookie

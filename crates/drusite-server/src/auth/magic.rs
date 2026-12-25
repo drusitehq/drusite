@@ -19,7 +19,7 @@ use uuid::Uuid;
 use super::error::{AuthError, AuthResult};
 use super::login;
 use super::secret::{self, Kind};
-use super::session::{self, Method};
+use super::session::Method;
 use super::users::{self, limits};
 use super::web;
 use crate::account::hash_token;
@@ -152,7 +152,7 @@ async fn peek(
     .await?;
     let (email, user, unproven) = row.ok_or_else(used_up)?;
     let clears_account = match user {
-        Some(id) if unproven => !signed_in_as(&state, &headers, UserId::from_uuid(id)).await?,
+        Some(id) if unproven => !web::signed_in_as(&state, &headers, UserId::from_uuid(id)).await?,
         _ => false,
     };
     Ok(Json(Peeked {
@@ -167,21 +167,6 @@ fn used_up() -> AuthError {
         "link_used",
         "this link has expired or was already used; ask for a new one",
     )
-}
-
-/// Whether the request comes from a browser signed in to `user`: on the sign-in pages, or in the
-/// web app.
-async fn signed_in_as(state: &AppState, headers: &HeaderMap, user: UserId) -> AuthResult<bool> {
-    if session::current(state, headers)
-        .await?
-        .is_some_and(|s| s.user == user)
-    {
-        return Ok(true);
-    }
-    Ok(matches!(
-        web::lookup(state, headers).await?,
-        web::Lookup::Live { user: theirs, .. } if theirs == user
-    ))
 }
 
 async fn finish(
@@ -222,7 +207,7 @@ async fn finish(
         return Err(AuthError::Forbidden("disabled", "this account is disabled"));
     }
     // Opening the link proves the inbox is theirs.
-    let same_person = signed_in_as(&state, &headers, user).await?;
+    let same_person = web::signed_in_as(&state, &headers, user).await?;
     let epoch = users::prove_email(&state, user, same_person).await?;
     login::complete(&state, user, epoch, Method::MagicLink, request).await
 }
