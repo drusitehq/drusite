@@ -41,8 +41,9 @@ jobs:
       - name: Build the site
         working-directory: docs-site
         run: npm ci --no-fund && npm run build
-      # Every link between pages resolves, and every address mdBook served is still there.
-      - name: Check the links and the old addresses
+      # Every link between pages resolves, every address mdBook served is still there, and every page
+      # has a title and a description of its own for search engines.
+      - name: Check the links, the old addresses and what search engines are told
         working-directory: docs-site
         run: npm run check
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

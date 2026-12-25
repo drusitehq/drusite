@@ -6,9 +6,11 @@
 import { cpSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { defineConfig } from 'astro/config';
+import sitemap from '@astrojs/sitemap';
 import starlight from '@astrojs/starlight';
 import remarkDocs from './lib/remark-docs.mjs';
-import { DOCS, REPO, indexFolders, sidebar } from './lib/summary.mjs';
+import { HIDDEN, SITE, canonicalOf } from './lib/search.mjs';
+import { DOCS, REPO, indexFolders, pageFiles, sidebar } from './lib/summary.mjs';
 
 // Old addresses that moved, kept working as mdBook's redirects did.
 const REDIRECTS = {
@@ -32,7 +34,7 @@ function redirectPage(to) {
 <meta charset="utf-8">
 <title>Moved</title>
 <meta http-equiv="refresh" content="0; url=${to}">
-<link rel="canonical" href="https://docs.drusite.dev${to}">
+<link rel="canonical" href="${SITE}${to}">
 <meta name="robots" content="noindex">
 </head>
 <body><p>This page moved to <a href="${to}">${to}</a>.</p></body>
@@ -79,8 +81,16 @@ const mdbookCompat = {
   },
 };
 
+/** The pages search engines may list, at the addresses the pages give as their own. */
+const listed = new Set(pageFiles().filter((file) => !HIDDEN.includes(file)).map(canonicalOf));
+
+/** Astro's sitemap leaves out the `.html`: `/using/install` is `/using/install.html`. */
+function sitemapAddress(url) {
+  return new URL(url).pathname === '/' ? url : `${url.replace(/\/$/, '')}.html`;
+}
+
 export default defineConfig({
-  site: 'https://docs.drusite.dev',
+  site: SITE,
   // `using/install` is built as `using/install.html`, the address mdBook gave it, which released
   // apps link to.
   build: { format: 'file' },
@@ -116,6 +126,11 @@ export default defineConfig({
       },
       lastUpdated: false,
       pagination: true,
+    }),
+    // In place of the one Starlight adds by itself.
+    sitemap({
+      filter: (url) => listed.has(sitemapAddress(url)),
+      serialize: (item) => ({ ...item, url: sitemapAddress(item.url) }),
     }),
     mdbookCompat,
   ],
