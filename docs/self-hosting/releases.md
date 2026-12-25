@@ -7,7 +7,7 @@ the same version.
 ## Stable releases and pre-releases
 
 - A **release** is what Check for Updates offers everyone. Its image is tagged with its version
-  and moves `0.13`, `0` and `latest` to it.
+  and moves `0.14`, `0` and `latest` to it.
 - A **pre-release** (an alpha, beta or release candidate, such as `0.11.0-beta.1`) is offered only
   to people who turn on **Get pre-releases** in Settings → About. Its image gets only its own tag,
   so `0` and `latest` never move to a pre-release.
@@ -15,8 +15,8 @@ the same version.
 | To run | Use the tag |
 |---|---|
 | Every 0.x release as you restart or pull | `0` |
-| Every patch of 0.13 | `0.13` |
-| Exactly one version, upgraded when you choose | `0.13.1` (or pin a digest) |
+| Every patch of 0.14 | `0.14` |
+| Exactly one version, upgraded when you choose | `0.14.0` (or pin a digest) |
 | A pre-release | its own version, such as `0.11.0-beta.1` |
 
 `latest` follows the newest release across major versions; prefer `0`.
