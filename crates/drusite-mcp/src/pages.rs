@@ -61,8 +61,23 @@ pub(crate) struct SetPageProperty {
     pub(crate) page: String,
     /// The property's name.
     pub(crate) name: String,
-    /// Its value as text: a date as YYYY-MM-DD, true/false, a number, or text. Null removes it.
+    /// Its value as text: a date as YYYY-MM-DD (with a time, YYYY-MM-DDTHH:MM; a range,
+    /// start → end), true/false, a number, an option's name (several separated by commas), an
+    /// email for a person, a link, or text. Empty leaves it there with nothing in it. Null
+    /// removes it.
     pub(crate) value: Option<String>,
+    /// Its type, for a property the page doesn't have yet or to change it: text, number,
+    /// checkbox, date, select, multi_select, status, url, email, phone_number, people, files,
+    /// created_time, created_by, last_edited_time or last_edited_by. Left out, it's the type it
+    /// has here or on other pages (see list_page_properties), else what the value looks like.
+    #[serde(default, rename = "type")]
+    pub(crate) kind: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(crate) struct ListPageProperties {
+    /// The workspace's ID; leave it out when there is one.
+    pub(crate) workspace: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -488,6 +503,7 @@ impl<N: Notes> Tools<'_, N> {
         } else {
             let page = ws.create_page_of(parent, title, node.kind, &node.properties)?;
             let id = page.id();
+            ws.note_author(id, Some(&self.by()))?;
             (page, id)
         };
         // A row keeps its values.
@@ -604,9 +620,32 @@ impl<N: Notes> Tools<'_, N> {
                 self.touch(&mut at.ws, id)?;
             }
         } else {
-            let value = a.value.as_deref().map(typed_value);
-            at.ws.set_property(id, name, value.as_ref())?;
+            match a.value.as_deref() {
+                None => at.ws.set_property(id, name, None)?,
+                Some(text) => {
+                    if let Some(kind) = a.kind.as_deref()
+                        && drusite_model::own::kind_named(kind).is_none()
+                    {
+                        return Err(ToolError::Invalid(format!(
+                            "a page has no property of type {}",
+                            quote(kind)
+                        )));
+                    }
+                    let p = Property {
+                        name: name.to_owned(),
+                        value: typed_value(text),
+                    };
+                    let mut front = drusite_markdown::Frontmatter::default();
+                    front
+                        .types
+                        .extend(a.kind.clone().map(|k| (name.to_owned(), k)));
+                    crate::tools::set_own(&mut at.ws, id, &p, &front)?;
+                }
+            }
             at.ws.keep_entry_title(id)?;
+            if at.ws.version() != before {
+                self.touch(&mut at.ws, id)?;
+            }
         }
         let what = if a.value.is_some() { "Set" } else { "Cleared" };
         self.commit_workspace(
@@ -617,6 +656,33 @@ impl<N: Notes> Tools<'_, N> {
             format!("{what} {} on {}", quote(name), quote(&at.node.title)),
         )
         .await
+    }
+
+    pub(crate) async fn list_page_properties(&self, a: ListPageProperties) -> ToolResult<String> {
+        let info = self.pick(a.workspace.as_deref()).await?;
+        let ws = self.notes.workspace(self.agent, info.id).await?;
+        let props = ws.own_properties(None)?;
+        if props.is_empty() {
+            return Ok("No page has a property of its own.".to_owned());
+        }
+        Ok(props
+            .iter()
+            .map(|p| {
+                let options: Vec<String> = p.options.iter().map(|o| quote(&o.name)).collect();
+                let options = match p.kind.has_options() {
+                    true if options.is_empty() => "; no options yet".to_owned(),
+                    true => format!("; options: {}", options.join(", ")),
+                    false => String::new(),
+                };
+                let s = if p.pages == 1 { "" } else { "s" };
+                format!(
+                    "- {} ({}, {} page{s}{options})\n",
+                    p.name,
+                    p.kind.name(),
+                    p.pages
+                )
+            })
+            .collect())
     }
 
     pub(crate) async fn set_page_icon(&self, a: SetPageIcon) -> ToolResult<String> {

@@ -2289,5 +2289,11 @@
  "Type a name to make a new tag.": "名前を入力すると新しいタグを作成できます。",
  "{n} pages lose this tag. The pages stay.": {
   "other": "{n} ページからこのタグが外れます。ページは残ります。"
- }
+ },
+ "Drusite fills this in.": "Drusite が自動で入力します。",
+ "Edit options": "オプションを編集",
+ "Every page with “{name}” has these options.": "「{name}」があるすべてのページで、このオプションが使われます。",
+ "On other pages": "ほかのページ",
+ "What it holds now goes when this is saved.": "保存すると、今の内容は失われます。",
+ "{n} more: type part of a name to find them.": "ほか {n} 件：名前の一部を入力して検索できます。"
 }

@@ -109,16 +109,151 @@ test.describe("a page's own property", () => {
     await expectBlocks(page, [first, second]);
   });
 
-  test("a date is picked again from a month, with no time or end", async ({ page }) => {
+  test("a date is picked again from a month, with a time and an end, and cleared", async ({ page }) => {
     await add(page, "Due", "Date", "2026-12-10");
     await value(page, "Due", /^Due: /).click();
     const editor = page.getByRole("dialog", { name: "Edit Due" });
-    await expect(editor.getByLabel("Date", { exact: true })).toHaveValue("2026-12-10");
-    await expect(editor.getByText("Include time")).toHaveCount(0);
-    await expect(editor.getByText("End date")).toHaveCount(0);
-    await editor.getByLabel("Date", { exact: true }).fill("2027-01-22");
+    await expect(editor.getByLabel("Start date")).toHaveValue("2026-12-10");
+    await editor.getByLabel("Start date").fill("2027-01-22");
+    await editor.getByRole("switch", { name: "End date" }).click();
+    await editor.getByRole("switch", { name: "Include time" }).click();
+    await editor.getByLabel("End date", { exact: true }).and(editor.locator("input")).fill("2027-01-24");
     await editor.getByRole("button", { name: "Done" }).click();
-    await expect(value(page, "Due", /^Due: .*2027/)).toContainText("22");
+    await expect(value(page, "Due", /^Due: .*22, 2027.* → .*24, 2027/)).toBeVisible();
+    // Its form keeps the time and end: only a plain day is typed there.
+    await page.getByRole("button", { name: "Due", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Edit property" }).getByLabel("Property value")).toHaveCount(0);
+    await page.getByLabel("Property name").fill("Trip");
+    await page.getByRole("button", { name: "Save" }).click();
+    await value(page, "Trip", /^Trip: .*→/).click();
+    await page.getByRole("button", { name: "Clear" }).click();
+    await expect(value(page, "Trip", "Empty")).toBeVisible();
+  });
+
+  /** Adds one whose value is picked afterwards: its editor opens by itself. */
+  const addPicked = async (page: Page, name: string, type: string) => {
+    await page.getByRole("button", { name: "Add a property" }).click();
+    const form = page.getByRole("dialog", { name: "New property" });
+    await form.getByLabel("Property name").fill(name);
+    await form.getByRole("button", { name: "Type", exact: true }).click();
+    await page.getByRole("option", { name: type, exact: true }).click();
+    await form.getByRole("button", { name: "Add", exact: true }).click();
+    return page.getByRole("dialog", { name: `Edit ${name}` });
+  };
+
+  test("a page has every type but those that need a database", async ({ page }) => {
+    await page.getByRole("button", { name: "Add a property" }).click();
+    await page.getByRole("button", { name: "Type", exact: true }).click();
+    const types = await page.getByRole("option").allInnerTexts();
+    expect(types.map((x) => x.trim())).toEqual(["Text", "Number", "Select", "Multi-select", "Status", "Date", "Person", "Files & media", "Checkbox", "URL", "Email", "Phone", "Created time", "Created by", "Last edited time", "Last edited by"]);
+  });
+
+  test("a status starts with options, and another page's has the same ones", async ({ page }) => {
+    let editor = await addPicked(page, "Status", "Status");
+    await editor.getByRole("option", { name: "In progress" }).click();
+    await expect(value(page, "Status", "In progress")).toBeVisible();
+    // One made in the list is there for every page.
+    await value(page, "Status", "In progress").click();
+    await editor.getByRole("combobox").fill("Waiting");
+    await page.keyboard.press("Enter");
+    await expect(value(page, "Status", "Waiting")).toBeVisible();
+
+    await createFromSidebar(page, "Page", "Second");
+    await page.getByRole("button", { name: "Add a property" }).click();
+    const form = page.getByRole("dialog", { name: "New property" });
+    // Part of its name offers it; taking it brings its type and options.
+    await form.getByLabel("Property name").fill("sta");
+    await form.getByRole("button", { name: "Status", exact: true }).click();
+    await expect(form.getByRole("button", { name: "Type", exact: true })).toHaveText("Status");
+    await expect(form.getByText("Waiting")).toBeVisible();
+    await form.getByRole("button", { name: "Add", exact: true }).click();
+    editor = page.getByRole("dialog", { name: "Edit Status" });
+    await expect(editor.getByRole("option")).toHaveCount(4);
+    await editor.getByRole("option", { name: "Done" }).click();
+    await expect(value(page, "Status", "Done")).toBeVisible();
+    // An option renamed here has the new name on the first page.
+    await page.getByRole("button", { name: "Status", exact: true }).click();
+    const edit = page.getByRole("dialog", { name: "Edit property" });
+    await expect(edit.getByText("Every page with “Status” has these options.")).toBeVisible();
+    await edit.getByLabel("Option name").last().fill("On hold");
+    await edit.getByRole("button", { name: "Save" }).click();
+    await expect(edit).toHaveCount(0);
+    await expect(value(page, "Status", "Done")).toBeVisible();
+    await page.locator(".sidebar").getByText("Untitled").first().click();
+    await expect(value(page, "Status", "On hold")).toBeVisible();
+  });
+
+  test("several options, more than fit, end in +N, which lists them all", async ({ page }) => {
+    const editor = await addPicked(page, "Areas", "Multi-select");
+    for (let i = 1; i <= 24; i++) {
+      await editor.getByRole("combobox").fill(`Area number ${i}`);
+      await page.keyboard.press("Enter");
+      await expect(editor.getByRole("button", { name: `Remove Area number ${i}`, exact: true })).toBeVisible();
+    }
+    await page.keyboard.press("Escape");
+    const row = page.locator(".property", { hasText: "Areas" });
+    expect((await row.boundingBox())!.height).toBeLessThan(40);
+    await row.getByRole("button", { name: /^\d+ more$/ }).click();
+    await expect(editor.getByRole("option")).toHaveCount(24);
+    await expect(editor).toHaveCount(1);
+  });
+
+  test("a link opens on a click, is changed with Edit, and one that isn't an address is refused", async ({ page }) => {
+    await page.getByRole("button", { name: "Add a property" }).click();
+    const form = page.getByRole("dialog", { name: "New property" });
+    await form.getByLabel("Property name").fill("Source");
+    await form.getByRole("button", { name: "Type", exact: true }).click();
+    await page.getByRole("option", { name: "URL", exact: true }).click();
+    await form.getByLabel("Property value").fill("not an address");
+    await form.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(form.getByRole("alert")).toHaveText("Type a web address, like example.com.");
+    await form.getByLabel("Property value").fill("example.com/a");
+    await form.getByRole("button", { name: "Add", exact: true }).click();
+    const row = page.locator(".property", { hasText: "Source" });
+    await expect(row.getByRole("link")).toHaveAttribute("href", "https://example.com/a");
+    await row.hover();
+    await row.getByRole("button", { name: "Edit Source" }).click();
+    await page.getByRole("textbox", { name: "Source" }).fill("example.com/b");
+    await page.keyboard.press("Enter");
+    await expect(row.getByRole("link")).toHaveAttribute("href", "https://example.com/b");
+  });
+
+  test("a person and a file are put on, and when it was made can only be read", async ({ page }) => {
+    let editor = await addPicked(page, "Owner", "Person");
+    await editor.getByRole("combobox").fill("ada@example.com");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(value(page, "Owner", "ada")).toBeVisible();
+    editor = await addPicked(page, "Papers", "Files & media");
+    await editor.getByLabel("Paste a link…").fill("example.com/report.pdf");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".property", { hasText: "Papers" }).getByText("report.pdf")).toBeVisible();
+    await page.getByRole("button", { name: "Add a property" }).click();
+    const form = page.getByRole("dialog", { name: "New property" });
+    await form.getByLabel("Property name").fill("Made");
+    await form.getByRole("button", { name: "Type", exact: true }).click();
+    await page.getByRole("option", { name: "Created time", exact: true }).click();
+    await expect(form.getByText("Drusite fills this in.")).toBeVisible();
+    await form.getByRole("button", { name: "Add", exact: true }).click();
+    await value(page, "Made", new RegExp(`^Made: .*${new Date().getFullYear()}`)).click();
+    await expect(page.getByRole("dialog", { name: "Edit Made" }).getByRole("textbox")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expectBlocks(page, [first, second]);
+  });
+
+  test("another type says when what it holds goes", async ({ page }) => {
+    await add(page, "Stage", "Text", "Early");
+    await page.getByRole("button", { name: "Stage", exact: true }).click();
+    const form = page.getByRole("dialog", { name: "Edit property" });
+    await form.getByRole("button", { name: "Type", exact: true }).click();
+    await page.getByRole("option", { name: "Person", exact: true }).click();
+    await expect(form.getByText("What it holds now goes when this is saved.")).toBeVisible();
+    // Words that can be read as the new type stay to be.
+    await form.getByRole("button", { name: "Type", exact: true }).click();
+    await page.getByRole("option", { name: "Text", exact: true }).click();
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(value(page, "Stage", "Early")).toBeVisible();
   });
 
   test("its name and type are changed from its name, never over another's", async ({ page }) => {
@@ -149,7 +284,8 @@ test.describe("a page's own property", () => {
     await page.getByRole("button", { name: "Page actions" }).click();
     await page.getByRole("menuitemcheckbox", { name: "Lock page" }).click();
     await page.keyboard.press("Escape");
-    await expect(value(page, "Owner", "Sam")).toBeDisabled();
+    await expect(page.locator(".property", { hasText: "Owner" }).getByText("Sam")).toBeVisible();
+    await expect(value(page, "Owner", "Sam")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Owner", exact: true })).toBeDisabled();
   });
 });

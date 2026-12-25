@@ -2289,5 +2289,11 @@
  "Type a name to make a new tag.": "이름을 입력하면 새 태그가 만들어집니다.",
  "{n} pages lose this tag. The pages stay.": {
   "other": "페이지 {n}개에서 이 태그가 제거됩니다. 페이지는 그대로 남습니다."
- }
+ },
+ "Drusite fills this in.": "Drusite가 자동으로 채웁니다.",
+ "Edit options": "옵션 편집",
+ "Every page with “{name}” has these options.": "‘{name}’ 속성이 있는 모든 페이지에 이 옵션이 있습니다.",
+ "On other pages": "다른 페이지",
+ "What it holds now goes when this is saved.": "저장하면 지금 들어 있는 내용이 사라집니다.",
+ "{n} more: type part of a name to find them.": "{n}개 더 있음: 이름 일부를 입력해 찾으세요."
 }

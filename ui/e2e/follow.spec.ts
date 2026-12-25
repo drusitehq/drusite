@@ -137,3 +137,36 @@ test("a row's menu in the sidebar stays by it as the window changes size", async
   await page.waitForTimeout(250);
   await isBy(more, menu);
 });
+
+test("the editors of a page's own properties stay on their values", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await longPage(page);
+  for (const [name, type] of [
+    ["Stage", "Status"],
+    ["Areas", "Multi-select"],
+    ["Owner", "Person"],
+    ["Papers", "Files & media"],
+    ["Due", "Date"],
+  ] as const) {
+    await page.getByRole("button", { name: "Add a property" }).click();
+    const form = page.getByRole("dialog", { name: "New property" });
+    await form.getByLabel("Property name").fill(name);
+    await form.getByRole("button", { name: "Type", exact: true }).click();
+    await page.getByRole("option", { name: type, exact: true }).click();
+    await form.getByRole("button", { name: "Add", exact: true }).click();
+    const value = page.getByRole("button", { name: `${name}: Empty` });
+    // A day is typed in the form; the others' editors open by themselves.
+    if (type === "Date") await value.click();
+    const editor = page.getByRole("dialog", { name: `Edit ${name}` });
+    await expect(editor).toBeVisible();
+    await page.waitForTimeout(250);
+    const apart = async () => (await at(editor)).y - (await at(value)).y;
+    const before = await apart();
+    for (const by of [60, 50, -80]) {
+      await scroll(page, by);
+      expect(Math.abs((await apart()) - before), `${name}, scrolled ${by}`).toBeLessThan(2);
+    }
+    await page.keyboard.press("Escape");
+    await expect(editor).toHaveCount(0);
+  }
+});

@@ -1239,6 +1239,85 @@ fn tags_are_obsidians_in_the_file_both_ways() {
     assert!(soup.properties.is_empty());
 }
 
+/// A page's own properties of a database's types go to the file with their type and come back.
+#[test]
+fn typed_properties_go_both_ways() {
+    use drusite_model::PropertyValue;
+    use drusite_model::database::{FileRef, Value};
+    let mut f = fixture();
+    let bread = f.page(None, "Bread", "Flour");
+    let set = |f: &mut Fixture, name: &str, value: PropertyValue| {
+        f.core
+            .handle(Command::SetProperty {
+                page: bread,
+                name: name.into(),
+                value: Some(value),
+            })
+            .unwrap();
+    };
+    let typed = |kind: &str, value| {
+        let kind = drusite_model::own::kind_named(kind).unwrap();
+        PropertyValue::of(kind, value, vec![]).unwrap()
+    };
+    set(&mut f, "Status", typed("status", None));
+    set(
+        &mut f,
+        "Scan",
+        typed(
+            "files",
+            Some(Value::Files(vec![FileRef {
+                name: "scan.pdf".into(),
+                blob: Some("abc".into()),
+                url: None,
+            }])),
+        ),
+    );
+    let root = f.root().to_path_buf();
+    f.core.set_bridge_folder(Some(&root)).unwrap();
+    let file = f.read("Bread.md");
+    assert!(
+        file.contains("drusite-types:\n  Scan: files\n  Status: status\n"),
+        "{file}"
+    );
+    // A status typed in the file is made; a link beside the uploaded file leaves that be.
+    f.write(
+        "Bread.md",
+        &file.replace("Status: \"\"\n", "Status: Rising\n").replace(
+            "  - scan.pdf\n",
+            "  - scan.pdf\n  - https://a.example/b.pdf\n",
+        ),
+    );
+    f.sync();
+    let text = |f: &Fixture, name: &str| {
+        let props = f.core.workspace.properties(bread).unwrap();
+        props.into_iter().find(|p| p.name == name).unwrap().value
+    };
+    assert_eq!(text(&f, "Status").text(), "Rising");
+    assert_eq!(text(&f, "Status").kind().name(), "status");
+    let PropertyValue::Typed(scan) = text(&f, "Scan") else {
+        panic!("still files")
+    };
+    let Some(Value::Files(files)) = scan.value else {
+        panic!("still files")
+    };
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0].blob.as_deref(), Some("abc"));
+    // Another page's file that says Status picks from the same options, whatever its case.
+    f.write(
+        "Soup.md",
+        "---\nStatus: rising\ndrusite-types:\n  Status: status\n---\nLeeks\n",
+    );
+    f.sync();
+    assert_eq!(
+        f.core.workspace.own_options(bread, "Status").unwrap().len(),
+        1
+    );
+    // Nothing changes by itself: the file says what the page does.
+    let before = f.core.workspace.version();
+    f.sync();
+    assert_eq!(f.core.workspace.version(), before);
+}
+
 /// Many databases have a column called Tags: in a row's file that's what `tags` is.
 #[test]
 fn a_column_called_tags_keeps_its_name_in_the_file() {

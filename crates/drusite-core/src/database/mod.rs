@@ -979,19 +979,17 @@ impl Core {
         Ok(())
     }
 
-    /// A row page was edited: note when, and by whom.
+    /// A page was edited: note when, and by whom, if it's a row or shows that itself.
     pub(crate) fn row_touched(&mut self, page: PageId) {
-        if self.workspace.database_of(page).is_some() {
-            let me = self.me();
-            let before = self.workspace.version();
-            if self
-                .workspace
-                .touch_row(page, Self::now_ms(), me.as_ref())
-                .is_ok()
-                && self.workspace.version() != before
-            {
-                let _ = self.save_workspace();
-            }
+        let me = self.me();
+        let before = self.workspace.version();
+        if self
+            .workspace
+            .note_edit(page, Self::now_ms(), me.as_ref())
+            .is_ok()
+            && self.workspace.version() != before
+        {
+            let _ = self.save_workspace();
         }
     }
 }
@@ -1013,6 +1011,27 @@ impl Core {
             Some((schema, row)) => (markdown::row_properties(&schema, &row), String::new()),
             None => (Vec::new(), String::new()),
         }
+    }
+
+    /// A property read from a page's file, set on the page: a row's column when the database has
+    /// one of that name, else its own, of the type `front` says or the page has it as.
+    pub(crate) fn property_from_file(
+        &mut self,
+        page: PageId,
+        p: &drusite_model::Property,
+        front: &drusite_markdown::Frontmatter,
+        as_elsewhere: bool,
+    ) -> Result<(), ApiError> {
+        if !self.row_property_from_file(page, &p.name, Some(&p.value))? {
+            let said = markdown::Said {
+                kind: front.types.get(&p.name).map(String::as_str),
+                items: front.lists.get(&p.name).map(Vec::as_slice),
+                as_elsewhere,
+            };
+            // One that can't be read as its type is left as it was, as a row's is.
+            markdown::set_own(&mut self.workspace, page, p, said)?;
+        }
+        Ok(())
     }
 
     /// A property read from a row's file: its value when the database has a property of that

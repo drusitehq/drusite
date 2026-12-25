@@ -450,7 +450,7 @@
  },
  "Add an option": {
   "files": [
-   "lib/database/PropertyForm.svelte"
+   "lib/database/OptionsEdit.svelte"
   ]
  },
  "Add block above": {
@@ -982,6 +982,7 @@
  "Automatic": {
   "files": [
    "editor/handle.ts",
+   "lib/database/own.ts",
    "lib/database/util.ts"
   ]
  },
@@ -1024,6 +1025,7 @@
  },
  "Basic": {
   "files": [
+   "lib/database/own.ts",
    "lib/database/util.ts"
   ]
  },
@@ -1665,7 +1667,7 @@
  },
  "Colour of {name}": {
   "files": [
-   "lib/database/PropertyForm.svelte"
+   "lib/database/OptionsEdit.svelte"
   ]
  },
  "Column options": {
@@ -1721,7 +1723,7 @@
  "Complete": {
   "files": [
    "lib/database/CellEditor.svelte",
-   "lib/database/PropertyForm.svelte",
+   "lib/database/OptionsEdit.svelte",
    "lib/database/filters.ts"
   ]
  },
@@ -2032,7 +2034,6 @@
  "Date": {
   "files": [
    "editor/mention.ts",
-   "lib/database/CellEditor.svelte",
    "lib/database/util.ts"
   ]
  },
@@ -2413,7 +2414,7 @@
  },
  "Drag to move": {
   "files": [
-   "lib/database/PropertyForm.svelte"
+   "lib/database/OptionsEdit.svelte"
   ]
  },
  "Drag to move · Click to open menu": {
@@ -2454,6 +2455,11 @@
  "Drusite couldn't read or save its data on this device. Try again, and if it keeps happening, restart Drusite.": {
   "files": [
    "core/errors.ts"
+  ]
+ },
+ "Drusite fills this in.": {
+  "files": [
+   "lib/Properties.svelte"
   ]
  },
  "Drusite links only to web pages, email addresses and pages here.": {
@@ -2579,6 +2585,11 @@
  "Edit link": {
   "files": [
    "editor/links.ts"
+  ]
+ },
+ "Edit options": {
+  "files": [
+   "lib/Properties.svelte"
   ]
  },
  "Edit permissions": {
@@ -2815,6 +2826,11 @@
  "Every page as a Markdown file in a folder on this computer, kept in step both ways: edit the files in any editor, or let an agent work on them, and the changes come back. Deleting a file moves its page to the trash. The files are plain text, outside Drusite's encryption, and only on this computer.": {
   "files": [
    "lib/Settings.svelte"
+  ]
+ },
+ "Every page with “{name}” has these options.": {
+  "files": [
+   "lib/Properties.svelte"
   ]
  },
  "Every page you can read here, as Markdown and CSV in Notion's layout, made on this device, so it works for encrypted workspaces too. Notion and Drusite can import it.": {
@@ -3224,7 +3240,7 @@
  },
  "Give every option a name.": {
   "files": [
-   "lib/database/PropertyForm.svelte"
+   "lib/database/OptionsEdit.svelte"
   ]
  },
  "Gives {type}": {
@@ -3329,7 +3345,7 @@
  },
  "Group of {name}": {
   "files": [
-   "lib/database/PropertyForm.svelte"
+   "lib/database/OptionsEdit.svelte"
   ]
  },
  "Groups": {
@@ -3613,7 +3629,7 @@
  "In progress": {
   "files": [
    "lib/database/CellEditor.svelte",
-   "lib/database/PropertyForm.svelte",
+   "lib/database/OptionsEdit.svelte",
    "lib/database/filters.ts",
    "lib/database/util.ts"
   ]
@@ -4352,6 +4368,7 @@
  },
  "Loading…": {
   "files": [
+   "lib/Properties.svelte",
    "lib/database/CellEditor.svelte",
    "lib/database/Database.svelte",
    "lib/database/PeopleList.svelte",
@@ -4775,7 +4792,7 @@
  },
  "Move {name}": {
   "files": [
-   "lib/database/PropertyForm.svelte"
+   "lib/database/OptionsEdit.svelte"
   ]
  },
  "Move {name} down": {
@@ -5009,7 +5026,7 @@
  },
  "No": {
   "files": [
-   "lib/Properties.svelte"
+   "lib/database/own.ts"
   ]
  },
  "No AI models yet": {
@@ -5576,6 +5593,11 @@
    "lib/page/IconPicker.svelte"
   ]
  },
+ "On other pages": {
+  "files": [
+   "lib/Properties.svelte"
+  ]
+ },
  "On this computer": {
   "files": [
    "lib/Agents.svelte"
@@ -5819,19 +5841,20 @@
  },
  "Option name": {
   "files": [
-   "lib/database/PropertyForm.svelte"
+   "lib/database/OptionsEdit.svelte"
   ]
  },
  "Option {n}": {
   "files": [
-   "lib/database/PropertyForm.svelte"
+   "lib/database/OptionsEdit.svelte"
   ]
  },
  "Options": {
   "files": [
+   "lib/Properties.svelte",
    "lib/Share.svelte",
    "lib/database/CellEditor.svelte",
-   "lib/database/PropertyForm.svelte"
+   "lib/database/OptionsEdit.svelte"
   ]
  },
  "Or": {
@@ -6594,7 +6617,7 @@
    "lib/Ai.svelte",
    "lib/Fonts.svelte",
    "lib/Properties.svelte",
-   "lib/database/PropertyForm.svelte",
+   "lib/database/OptionsEdit.svelte",
    "lib/page/CoverPicker.svelte",
    "lib/page/IconPicker.svelte",
    "lib/security/AgentTokens.svelte",
@@ -6713,8 +6736,8 @@
    "lib/Properties.svelte",
    "lib/Search.svelte",
    "lib/database/CellEditor.svelte",
+   "lib/database/OptionsEdit.svelte",
    "lib/database/PeopleList.svelte",
-   "lib/database/PropertyForm.svelte",
    "lib/tags/PageTags.svelte",
    "lib/tags/TagList.svelte",
    "lib/tags/Tags.svelte",
@@ -8140,7 +8163,6 @@
  },
  "That isn't a number.": {
   "files": [
-   "lib/database/CellEditor.svelte",
    "lib/database/util.ts"
   ]
  },
@@ -8768,7 +8790,7 @@
    "editor/editor.ts",
    "lib/PhoneToolbar.svelte",
    "lib/database/CellEditor.svelte",
-   "lib/database/PropertyForm.svelte",
+   "lib/database/OptionsEdit.svelte",
    "lib/database/filters.ts"
   ]
  },
@@ -9008,7 +9030,7 @@
  },
  "Two options have the same name.": {
   "files": [
-   "lib/database/PropertyForm.svelte"
+   "lib/database/OptionsEdit.svelte"
   ]
  },
  "Type": {
@@ -9567,6 +9589,11 @@
    "lib/security/Security.svelte"
   ]
  },
+ "What it holds now goes when this is saved.": {
+  "files": [
+   "lib/Properties.svelte"
+  ]
+ },
  "What it may do": {
   "files": [
    "lib/Agents.svelte",
@@ -9825,7 +9852,7 @@
  },
  "Yes": {
   "files": [
-   "lib/Properties.svelte"
+   "lib/database/own.ts"
   ]
  },
  "Yes, empty the trash": {
@@ -10410,6 +10437,7 @@
  },
  "name@example.com": {
   "files": [
+   "lib/Properties.svelte",
    "lib/database/CellEditor.svelte"
   ]
  },
@@ -11069,6 +11097,11 @@
    "lib/database/Database.svelte"
   ],
   "one": "{n} more"
+ },
+ "{n} more: type part of a name to find them.": {
+  "files": [
+   "lib/Properties.svelte"
+  ]
  },
  "{n} moved to the trash": {
   "files": [

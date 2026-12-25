@@ -580,6 +580,51 @@ fn journal_entries_show_their_day_and_mood() {
 }
 
 #[test]
+fn typed_properties_link_and_never_give_an_address_away() {
+    use drusite_model::database::{Person, PropertyKind, Value};
+    let prop = |name: &str, kind, value| Property {
+        name: name.into(),
+        value: PropertyValue::of(kind, value, vec![]).unwrap(),
+    };
+    let person = Person {
+        id: "ada@b.example".into(),
+        name: "ada@b.example".into(),
+        email: Some("ada@b.example".into()),
+        agent: false,
+    };
+    let props = [
+        prop(
+            "Link",
+            PropertyKind::Url,
+            Some(Value::Url("example.com/a?b=\"c".into())),
+        ),
+        prop(
+            "Bad",
+            PropertyKind::Url,
+            Some(Value::Url("javascript:alert(1)".into())),
+        ),
+        prop(
+            "Who",
+            PropertyKind::People,
+            Some(Value::People(vec![person])),
+        ),
+        prop("Nothing", PropertyKind::Select, None),
+    ];
+    let html = page(&doc("Plan", &[], &props), &none());
+    check(&html);
+    assert!(
+        html.contains("href=\"https://example.com/a?b=&quot;c\""),
+        "{html}"
+    );
+    assert!(!html.contains("href=\"javascript"), "{html}");
+    assert!(html.contains("<dt>Who</dt><dd>ada</dd>"), "{html}");
+    assert!(
+        !html.contains("b.example") && !html.contains("Nothing"),
+        "{html}"
+    );
+}
+
+#[test]
 fn indexable_pages_have_a_canonical_link_and_others_say_noindex() {
     let mut d = doc("t", &[], &[]);
     d.indexable = true;

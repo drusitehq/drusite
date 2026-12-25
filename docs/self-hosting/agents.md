@@ -8,7 +8,7 @@ edit them. Two places serve them, and both serve the one copy of the notes there
 | The server's `/mcp` | Standard workspaces, and end-to-end encrypted ones through a token that carries their key | Your server, on by default |
 | The desktop app's local MCP | Whatever the app has open, from the app's own data | The person's computer, while the app is open |
 
-The tools are the same everywhere: 44 of them, for pages (reading, writing, moving, copying, the
+The tools are the same everywhere: 45 of them, for pages (reading, writing, moving, copying, the
 trash, properties, tags, icons, covers, descriptions and templates), parts of pages, pictures and files
 on pages, databases (rows, properties and views), the journal and canvases; [Agents and MCP](../using/agents.md#what-agents-can-do)
 lists them. **Nothing is deleted for good**: `delete_page` and `delete_row` only move pages to the

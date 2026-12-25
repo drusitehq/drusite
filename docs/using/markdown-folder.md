@@ -167,6 +167,31 @@ Adding or taking out a line does the same to the page, and `tags: [recipes, week
 a database with a property called Tags, as in the example above, has its page's tags under
 `drusite-tags` instead.
 
+## Properties
+
+A page's own [properties](pages.md#properties) are in its frontmatter by name. Text, numbers, true or
+false and days are written as they are. The other types are written as you'd type them, with their type
+under `drusite-types`:
+
+```yaml
+Areas:
+  - Kitchen
+  - Garden
+Source: https://example.com
+Status: In progress
+When: 2026-12-24T10:30 → 2026-12-26
+drusite-types:
+  Areas: multi_select
+  Source: url
+  Status: status
+  When: date
+```
+
+Changing a value in the file changes it on the page, and an option that isn't there yet is made. A
+value that can't be read as its type (a date that isn't one) leaves the page as it was. When a page was
+made and edited, and by whom, is written to be read; changing it does nothing. The options' colours and
+a status's groups aren't in the file.
+
 ## Templates
 
 A page or row marked as a [template](journal.md#templates) has `drusite-template: true` in its

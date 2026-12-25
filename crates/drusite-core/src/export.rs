@@ -220,13 +220,14 @@ impl Core {
             // The page's own properties (a journal day's), the same way.
             for p in &n.properties {
                 let v = match &p.value {
-                    drusite_model::PropertyValue::Text(t) => t.clone(),
-                    drusite_model::PropertyValue::Number(x) => x.to_string(),
                     drusite_model::PropertyValue::Checkbox(b) => {
                         (if *b { "Yes" } else { "No" }).to_owned()
                     }
-                    drusite_model::PropertyValue::Date(d) => d.to_string(),
+                    v => v.text(),
                 };
+                if v.is_empty() {
+                    continue;
+                }
                 text.push_str(&format!("{}: {v}\n", p.name));
             }
             let tagged = !n.tags.is_empty() && !self.workspace.tags_name_taken(n.id);

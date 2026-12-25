@@ -832,7 +832,7 @@ async fn every_tool_has_a_unique_name_and_an_object_schema() {
     ] {
         assert!(names.contains(old), "{old} is gone");
     }
-    assert_eq!(names.len(), 44);
+    assert_eq!(names.len(), 45);
 }
 
 #[tokio::test]
@@ -4085,4 +4085,88 @@ async fn tags_are_set_read_listed_and_searched() {
         list,
         "- Recipes (4 pages)\n- sweet (1 page)\n- weekend (2 pages)\n"
     );
+}
+
+#[tokio::test]
+async fn page_properties_of_every_type_are_set_listed_and_read() {
+    let notes = Memory::new();
+    let a = agent(true, false);
+    let plan = notes.add(None, "Plan", &["Text"]);
+    let other = notes.add(None, "Other", &["Text"]);
+    let set = |page: PageId, name: &str, value: &str, kind: Option<&str>| {
+        let mut v = json!({ "page": page.to_string(), "name": name, "value": value });
+        if let Some(k) = kind {
+            v["type"] = json!(k);
+        }
+        v
+    };
+    for (name, value, kind) in [
+        ("Status", "In progress", "status"),
+        ("Areas", "Kitchen, Garden", "multi_select"),
+        ("Link", "https://example.com", "url"),
+        ("When", "2026-12-24T10:30 → 2026-12-26", "date"),
+    ] {
+        run(
+            &notes,
+            &a,
+            "set_page_property",
+            set(plan, name, value, Some(kind)),
+        )
+        .await
+        .unwrap();
+    }
+    // Without a type, another page takes it as the first one has it, and its option by name.
+    run(
+        &notes,
+        &a,
+        "set_page_property",
+        set(other, "Status", "in progress", None),
+    )
+    .await
+    .unwrap();
+    let list = run(&notes, &a, "list_page_properties", json!({}))
+        .await
+        .unwrap();
+    assert!(
+        list.contains("- Status (status, 2 pages; options: “In progress”)\n"),
+        "{list}"
+    );
+    assert!(
+        list.contains("- Areas (multi_select, 1 page; options: “Kitchen”, “Garden”)\n"),
+        "{list}"
+    );
+    let read = json!({ "page": plan.to_string() });
+    let md = run(&notes, &a, "read_page", read.clone()).await.unwrap();
+    assert!(md.contains("Areas:\n  - Kitchen\n  - Garden\n"), "{md}");
+    assert!(md.contains("  Status: status\n"), "{md}");
+    // Sent back as it is, nothing changes; with a value changed, it keeps its type.
+    let send = |md: String| json!({ "page": plan.to_string(), "markdown": md });
+    let same = run(&notes, &a, "update_page", send(md.clone()))
+        .await
+        .unwrap();
+    assert!(same.starts_with("Nothing changed"), "{same}");
+    let md = md.replace("Status: In progress", "Status: Done");
+    run(&notes, &a, "update_page", send(md)).await.unwrap();
+    let md = run(&notes, &a, "read_page", read).await.unwrap();
+    assert!(
+        md.contains("Status: Done\n") && md.contains("  Status: status\n"),
+        "{md}"
+    );
+    // What can't be read as its type is refused, and so is a type a page can't have.
+    let bad = run(
+        &notes,
+        &a,
+        "set_page_property",
+        set(plan, "When", "soon", None),
+    )
+    .await;
+    assert!(bad.is_err());
+    let bad = run(
+        &notes,
+        &a,
+        "set_page_property",
+        set(plan, "Sum", "1", Some("formula")),
+    )
+    .await;
+    assert!(bad.is_err());
 }

@@ -27,6 +27,7 @@ mod database;
 mod entries;
 mod flags;
 mod names;
+pub(crate) mod own;
 mod tags;
 mod templates;
 mod twins;
@@ -448,7 +449,7 @@ impl Workspace {
             let text = meta.insert_container("title", LoroText::new())?;
             text.insert(0, &clean_title(title))?;
             for p in properties {
-                meta.insert(&prop_key(&p.name), encode_value(&p.value))?;
+                self.write_prop(slot, &meta, &p.name, &p.value)?;
             }
             self.commit_all();
             Ok(node)
@@ -698,39 +699,6 @@ impl Workspace {
         self.guard.run(|| {
             let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
             Ok(attrs::get_str(&meta, "kind").map_or(PageKind::Page, |k| PageKind::from_name(&k)))
-        })
-    }
-
-    /// A page's properties, in name order. Values this build can't read are left out.
-    pub fn properties(&self, id: PageId) -> Result<Vec<Property>> {
-        self.guard.run(|| {
-            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
-            Ok(read_props(&meta))
-        })
-    }
-
-    /// Sets property `name` on a page, or removes it (`None`). Each property is its own key in
-    /// the page's tree entry (never a map of their own, which two devices could each create and
-    /// one lose), so concurrent changes to different properties both stay; to the same one, the
-    /// last writer wins.
-    pub fn set_property(
-        &mut self,
-        id: PageId,
-        name: &str,
-        value: Option<&PropertyValue>,
-    ) -> Result<()> {
-        let name = name.trim();
-        if name.is_empty() || name.chars().any(char::is_control) {
-            return Err(Error::Invalid(format!("not a property name: {name:?}")));
-        }
-        self.guard.run(|| {
-            let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
-            match value {
-                Some(v) => meta.insert(&prop_key(name), encode_value(v))?,
-                None => meta.delete(&prop_key(name))?,
-            }
-            self.commit_all();
-            Ok(())
         })
     }
 
@@ -1064,6 +1032,8 @@ impl Workspace {
     pub fn pages(&self) -> Result<Vec<PageNode>> {
         self.guard.run(|| {
             let rules = self.all_tag_rules();
+            let options: Vec<own::Options> =
+                (0..=self.trees.len()).map(|s| self.options_of(s)).collect();
             let mut out = Vec::with_capacity(self.nodes.len());
             let mut stack: Vec<(Option<PageId>, PageId)> =
                 self.roots().into_iter().rev().map(|r| (None, r)).collect();
@@ -1083,7 +1053,7 @@ impl Workspace {
                     children,
                     kind: attrs::get_str(&meta, "kind")
                         .map_or(PageKind::Page, |k| PageKind::from_name(&k)),
-                    properties: read_props(&meta),
+                    properties: own::read_props(id, &meta, &options[self.slot(id)?]),
                     icon: read_json(&meta, ICON),
                     cover: read_json(&meta, COVER),
                     description: attrs::get_str(&meta, DESCRIPTION).unwrap_or_default(),
@@ -1586,6 +1556,7 @@ impl Workspace {
         let moved: Vec<PageId> = items.into_iter().map(|i| i.id).collect();
         self.guard.run(|| {
             self.carry_tags(from, to, &moved)?;
+            self.carry_options(from, to, &moved)?;
             self.commit_all();
             Ok(())
         })?;
@@ -1667,6 +1638,8 @@ fn encode_value(value: &PropertyValue) -> LoroValue {
         PropertyValue::Number(n) => ("number", (*n).into()),
         PropertyValue::Checkbox(b) => ("checkbox", (*b).into()),
         PropertyValue::Date(d) => ("date", d.to_string().into()),
+        // Kept another way (`own`): never written as one.
+        PropertyValue::Typed(_) => ("typed", LoroValue::Null),
     };
     let mut map = std::collections::HashMap::new();
     map.insert("t".to_owned(), t.into());
@@ -1741,23 +1714,6 @@ fn prop_key(name: &str) -> String {
 }
 
 const PROP_PREFIX: &str = "prop:";
-
-fn read_props(meta: &LoroMap) -> Vec<Property> {
-    let mut out = Vec::new();
-    meta.for_each(|key, value| {
-        if let Some(name) = key.strip_prefix(PROP_PREFIX)
-            && let ValueOrContainer::Value(v) = value
-            && let Some(value) = decode_value(&v)
-        {
-            out.push(Property {
-                name: name.to_owned(),
-                value,
-            });
-        }
-    });
-    out.sort_by(|a, b| a.name.cmp(&b.name));
-    out
-}
 
 /// Titles are one line, without the block marker.
 /// How many letters two names start with alike, and how many more they end with alike.

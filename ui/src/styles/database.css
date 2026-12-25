@@ -2754,6 +2754,18 @@ button.prop-form-icon[aria-expanded="true"] {
   color: var(--text-3);
 }
 
+/* In a page's property form: a name other pages have, and their options shown, not yet edited. */
+.prop-likely > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prop-options {
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+}
+
 .prop-add {
   display: flex;
   align-items: center;

@@ -145,7 +145,8 @@ an agent allowed to edit; the journal, the trash and publishing each need your l
 | `replace_blocks`, `replace_section`, `delete_blocks` | Change part of a page: some blocks, or what's under a heading |
 | `update_page` | Send a whole page back, edited |
 | `rename_page`, `move_page`, `duplicate_page` | Rename, move (under another page, or to the top), and copy pages |
-| `set_page_property`, `set_page_icon`, `set_page_cover`, `set_page_description` | One property, the icon (an emoji, an icon of the workspace's [library](pages.md#the-workspaces-icon-library) as `:name:`, or a picture on the page), the cover (a gradient, or a picture on the page, moved up or down), the description |
+| `set_page_property`, `set_page_icon`, `set_page_cover`, `set_page_description` | One property (of any [type a page can have](pages.md#properties); an option that isn't there yet is made), the icon (an emoji, an icon of the workspace's [library](pages.md#the-workspaces-icon-library) as `:name:`, or a picture on the page), the cover (a gradient, or a picture on the page, moved up or down), the description |
+| `list_page_properties` | See the [properties](pages.md#properties) pages have of their own, with their types and options |
 | `set_page_template` | Mark a page or a database's row as a [template](journal.md#templates), or take the mark off |
 | `delete_page`, `list_trash`, `restore_page` | Move a page to the trash, see the trash, and bring a page back: only if you allowed the trash |
 | `query_database` | Read a database through one of its views. What the view filters, sorts and groups by is said in words, with names in place of IDs: an option, a person, a related row. "Today" in a filter is the day in UTC unless the agent gives your time zone |

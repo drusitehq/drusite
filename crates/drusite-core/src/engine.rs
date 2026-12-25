@@ -199,6 +199,7 @@ impl Core {
                 placed,
             } => {
                 let page = self.workspace.create_page(parent, &title)?;
+                self.workspace.note_author(page.id(), self.me().as_ref())?;
                 self.store.create_page(&page)?;
                 self.save_workspace()?;
                 if !placed {
@@ -530,6 +531,7 @@ impl Core {
                     &[],
                 )?;
                 let id = page.id();
+                self.workspace.note_author(id, self.me().as_ref())?;
                 self.store.create_page(&page)?;
                 self.save_workspace()?;
                 if !placed {
@@ -663,6 +665,38 @@ impl Core {
             Command::SetProperty { page, name, value } => {
                 self.set_page_property(page, &name, value.as_ref())?;
                 Ok(Response::Done)
+            }
+            Command::RenameProperty { page, name, to } => {
+                self.workspace.rename_property(page, &name, &to)?;
+                self.save_workspace()?;
+                self.row_touched(page);
+                Ok(Response::Done)
+            }
+            Command::PageProperties { page } => Ok(Response::PageProperties {
+                properties: self
+                    .workspace
+                    .own_properties(page)?
+                    .into_iter()
+                    .map(|p| crate::api::PageProperty {
+                        name: p.name,
+                        kind: p.kind,
+                        options: p.options,
+                        pages: u32::try_from(p.pages).unwrap_or(u32::MAX),
+                    })
+                    .collect(),
+            }),
+            Command::SetPropertyOptions {
+                page,
+                name,
+                options,
+            } => {
+                let may = self.may_change()?;
+                self.workspace
+                    .set_own_options(page, &name, &options, &may)?;
+                self.save_workspace()?;
+                Ok(Response::PropertyOptions {
+                    options: self.workspace.own_options(page, &name)?,
+                })
             }
             Command::OpenJournalDay { date } => {
                 let (page, created) = self.journal_day(date)?;

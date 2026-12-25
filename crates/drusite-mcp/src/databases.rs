@@ -136,7 +136,7 @@ pub(crate) fn set_row_values(
         let value = value_from_property(def, &p.value, ws).ok_or_else(|| {
             ToolError::Invalid(format!(
                 "{} can't be read as {}",
-                quote(&text(&p.value)),
+                quote(&p.value.text()),
                 describe(def)
             ))
         })?;
@@ -149,15 +149,6 @@ pub(crate) fn set_row_values(
     // A journal entry is named after its day, so a new Date renames it.
     ws.keep_entry_title(row)?;
     Ok(())
-}
-
-fn text(v: &PropertyValue) -> String {
-    match v {
-        PropertyValue::Text(s) => s.clone(),
-        PropertyValue::Number(n) => n.to_string(),
-        PropertyValue::Checkbox(b) => b.to_string(),
-        PropertyValue::Date(d) => d.to_string(),
-    }
 }
 
 fn describe(def: &PropertyDef) -> String {
@@ -444,7 +435,7 @@ impl<N: Notes> Tools<'_, N> {
         });
         set_row_values(ws, id, &values)?;
         if let Some(t) = titles.last() {
-            let t = text(&t.value);
+            let t = t.value.text();
             let t = t.trim();
             if t != ws.title(id)? {
                 ws.may_rename(id, t)?;

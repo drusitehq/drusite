@@ -398,7 +398,7 @@ impl Core {
             }
             report.unresolved.extend(links.unresolved.take());
             for p in &md.front.properties {
-                self.workspace.set_property(id, &p.name, Some(&p.value))?;
+                self.property_from_file(id, p, &md.front, false)?;
             }
             for tag in &md.front.tags {
                 self.workspace.set_tag(id, tag, true)?;

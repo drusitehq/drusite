@@ -55,7 +55,10 @@ import type {
   JournalDraft,
   Section,
   WorkspaceIcon,
+  PageProperty,
+  SelectOption,
 } from "./types";
+import { kindOf, propertyKey } from "../lib/database/own";
 import { cleanTag, hasTags, newest, tagKey } from "../lib/tags/tags";
 import { MemoryHistory } from "./memory-history";
 import { MemoryE2ee } from "./memory-e2ee";
@@ -114,7 +117,11 @@ interface MemPage {
   expand?: boolean;
   /** Its tags' names, as this page has them. */
   tags?: string[];
+  /** When it was made, and its properties last changed (Unix ms). */
+  madeAt?: number;
+  editedAt?: number;
 }
+const started = Date.now();
 
 /** How long the trash keeps a page, as in the core. */
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
@@ -296,9 +303,41 @@ export class MemoryCore {
     return out;
   }
 
+  /** A page's own property as it's shown: the options chosen as they are now, and what the core
+   *  fills in (when it was made and edited; nobody is signed in, so by nobody). */
+  private shownProperty(page: MemPage, p: Property): Property {
+    if (p.value.type !== "typed") return p;
+    const { kind } = p.value.value;
+    let { value } = p.value.value;
+    let options = this.ownOptions.get(propertyKey(p.name)) ?? [];
+    const known = (id: string) => options.some((o) => o.id === id);
+    if ((value?.type === "select" || value?.type === "status") && !known(value.value)) value = null;
+    if (value?.type === "multiSelect") value = { ...value, value: value.value.filter(known) };
+    const ids = value?.type === "multiSelect" ? value.value : value?.type === "select" || value?.type === "status" ? [value.value] : [];
+    options = options.filter((o) => ids.includes(o.id));
+    if (kind.type === "createdTime") value = { type: "number", value: page.madeAt ?? started };
+    if (kind.type === "editedTime") value = { type: "number", value: page.editedAt ?? page.madeAt ?? started };
+    return { name: p.name, value: { type: "typed", value: { kind, value, options } } };
+  }
+
+  /** The properties pages have of their own, by name, as the core lists them. */
+  private ownProperties(): PageProperty[] {
+    const out = new Map<string, PageProperty>();
+    for (const page of this.pages) {
+      if (this.trashed(page.id) || (page.parent !== null && this.dbs.isDatabase(page.parent))) continue;
+      for (const p of page.properties) {
+        const key = propertyKey(p.name);
+        const had = out.get(key);
+        if (had) had.pages += 1;
+        else out.set(key, { name: p.name, kind: kindOf(p.value), options: structuredClone(this.ownOptions.get(key) ?? []), pages: 1 });
+      }
+    }
+    return [...out.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
+  }
+
   /** As the core: an entry that's a row of a database has its Date and Mood in its columns. */
   private propertiesOf(p: MemPage): Property[] {
-    if (!this.isEntryRow(p.id)) return [...p.properties];
+    if (!this.isEntryRow(p.id)) return p.properties.map((x) => this.shownProperty(p, x));
     const out = p.properties.filter((x) => x.name !== DATE && x.name !== MOOD);
     const date = this.dbs.value(p.id, "date");
     if (date?.type === "date") out.push({ name: DATE, value: { type: "date", value: date.value.start.slice(0, 10) } });
@@ -903,6 +942,9 @@ export class MemoryCore {
     this.reloaded(page);
     this.meetingStatus(page, "Done");
   }
+
+  /** The options of pages' own properties, by property key: every page's are the same. */
+  private readonly ownOptions = new Map<string, SelectOption[]>();
 
   /** Colours chosen for tags, by key. */
   private readonly tagColors = new Map<string, Color>();
@@ -1599,11 +1641,41 @@ export class MemoryCore {
           this.workspaceChanged();
           return { type: "done" };
         }
+        if (command.value?.type === "typed") {
+          // As the core: an option that isn't known yet is made, one with no such option refused.
+          const { kind, options } = command.value.value;
+          if (["title", "formula", "relation", "rollup", "uniqueId"].includes(kind.type)) fail("invalid", `a page's "${name}" can't be that ${kind.type}`);
+          const known = this.ownOptions.get(propertyKey(name)) ?? [];
+          const fresh = options.filter((o) => !known.some((k) => k.id === o.id));
+          if (fresh.length) this.ownOptions.set(propertyKey(name), [...known, ...fresh]);
+        }
         page.properties = page.properties.filter((p) => p.name !== name);
-        if (command.value) page.properties.push({ name, value: command.value });
+        if (command.value) page.properties.push({ name, value: structuredClone(command.value) });
+        page.editedAt = Date.now();
         this.keepEntryTitle(page.id);
         this.workspaceChanged();
         return { type: "done" };
+      }
+      case "renameProperty": {
+        const page = this.page(command.page);
+        const to = command.to.trim();
+        const p = page.properties.find((x) => x.name === command.name);
+        if (!p || !to) fail("invalid", `the page has no property "${command.name}"`);
+        if (page.properties.some((x) => x !== p && x.name === to)) fail("invalid", `the page has a property "${to}" already`);
+        const options = this.ownOptions.get(propertyKey(p.name));
+        if (options && !this.ownOptions.has(propertyKey(to))) this.ownOptions.set(propertyKey(to), structuredClone(options));
+        p.name = to;
+        this.workspaceChanged();
+        return { type: "done" };
+      }
+      case "pageProperties":
+        return { type: "pageProperties", properties: this.ownProperties() };
+      case "setPropertyOptions": {
+        const key = propertyKey(command.name);
+        const options = command.options.map((o) => ({ ...o, id: o.id || `${key}-${propertyKey(o.name)}-${++counter}` }));
+        this.ownOptions.set(key, options);
+        this.workspaceChanged();
+        return { type: "propertyOptions", options };
       }
       case "openJournalDay":
         return { type: "journalDay", ...this.journalDay(command.date) };

@@ -42,7 +42,7 @@
     onerror,
     onopen,
     also = [],
-    save,
+    own,
   }: {
     client: CoreClient;
     /** The database's schema as it is now: an option made while the editor is open is in it. */
@@ -57,11 +57,13 @@
     /** Other rows picked with this one: they're set to what this cell is set to. */
     also?: PageId[];
     /**
-     * Keeps the value of a page's own property (Properties.svelte), which is no cell. It's text, a
-     * number or a day (no time, no end), and never without a value: an empty one is taken off
-     * instead, with its ×.
+     * Keeps a page's own property (Properties.svelte), which is no cell: its value (none for an
+     * empty one, which stays on the page), and its options, answered with them as they are kept.
      */
-    save?: (value: Value) => Promise<void>;
+    own?: {
+      set: (value: Value | null) => Promise<void>;
+      setOptions: (options: SelectOption[]) => Promise<SelectOption[]>;
+    };
   } = $props();
 
   // The cell this editor was opened on. A host that keeps one editor and hands it the next cell
@@ -140,7 +142,7 @@
   async function set(value: Value | null) {
     // Kept from before the wait: once taken down, the editor's own are no longer its to read.
     const failed = onerror;
-    if (save) return value ? save(value) : undefined;
+    if (own) return own.set(value);
     try {
       await client.setCell(rowId, propId, value);
       for (const id of others) await client.setCell(id, propId, value);
@@ -161,9 +163,7 @@
   /** What's typed as a value, or why it isn't one. */
   function valueTyped(value: string): ReturnType<typeof parseTyped> {
     if (kind.type === "title") return { value: { type: "text", value } };
-    const typed = parseTyped(kind, value);
-    if (!save || typed.error !== undefined || typed.value) return typed;
-    return kind.type === "text" ? { value: { type: "text", value: "" } } : { error: t("That isn't a number.") };
+    return parseTyped(kind, value);
   }
   const pressed = () => (said = false);
   onMount(() => {
@@ -414,10 +414,15 @@
     };
     try {
       // Every option there is now goes back with the new one: the core drops any left out.
-      await client.putProperty(schema.database, $state.snapshot({ ...live, options: [...all, o] }) as PropertyDef);
-      made = [...made, o];
+      let kept = o;
+      if (own) {
+        // It gets its ID when it's kept.
+        const now = await own.setOptions($state.snapshot([...all, { ...o, id: "" }]) as SelectOption[]);
+        kept = now.find((x) => same(x.name, name)) ?? o;
+      } else await client.putProperty(schema.database, $state.snapshot({ ...live, options: [...all, o] }) as PropertyDef);
+      made = [...made, kept];
       query = "";
-      await pick(o);
+      await pick(kept);
     } catch (e) {
       onerror(e);
     }
@@ -677,7 +682,7 @@
         data-autofocus
         class="input cell-input cell-text-input"
         class:address={kind.type === "url" || kind.type === "email"}
-        style:min-height={save && !sheet ? `${anchor.offsetHeight}px` : undefined}
+        style:min-height={own && !sheet ? `${anchor.offsetHeight}px` : undefined}
         rows="1"
         aria-label={prop.name}
         aria-invalid={invalid ? true : undefined}
@@ -796,13 +801,13 @@
     <div class="date-form" tabindex="-1" data-autofocus={coarse ? true : undefined}>
       <!-- One grid, so the end's date and time line up under the start's. -->
       <div class="date-fields" class:timed={form.withTime}>
-        {#if !save}<span class="date-label" aria-hidden="true">{t("Start")}</span>{/if}
+        <span class="date-label" aria-hidden="true">{t("Start")}</span>
         <input
           class="input"
           class:next={form.withEnd && picking === "start"}
           type="date"
           data-autofocus={coarse ? undefined : true}
-          aria-label={save ? t("Date") : t("Start date")}
+          aria-label={t("Start date")}
           value={form.startDay}
           oninput={(e) => typeStart(e.currentTarget.value)}
           onfocus={() => (picking = "start")}
@@ -830,7 +835,7 @@
       </div>
       {#if backwards}<p class="date-error" role="alert"><Icon name="circle-alert" size={14} />{t("The end is before the start.")}</p>{/if}
       <MonthGrid bind:month start={form.startDay} end={form.withEnd ? form.endDay : ""} onpick={clickDay} />
-      {#if !save}<div class="date-switches">
+      <div class="date-switches">
         <div class="date-switch">
           <label for="{uid}-end">{t("End date")}</label>
           <Switch
@@ -846,9 +851,9 @@
           <label for="{uid}-time">{t("Include time")}</label>
           <Switch id="{uid}-time" checked={form.withTime} onchange={(on) => (form = setWithTime(form, on))} />
         </div>
-      </div>{/if}
+      </div>
       <div class="form-actions">
-        {#if !save}<button class="btn small ghost" onclick={() => void set(null).then(close)}>{t("Clear")}</button>{/if}
+        <button class="btn small ghost" onclick={() => void set(null).then(close)}>{t("Clear")}</button>
         <button class="btn small primary" disabled={backwards} onclick={() => void saveDate().then(close)}>{t("Done")}</button>
       </div>
     </div>

@@ -167,10 +167,11 @@ test("a page's own property picks its type from the same list", async ({ page })
   const pageForm = page.getByRole("dialog", { name: "New property" });
   await pageForm.getByLabel("Property name").fill("Hours");
   await pageForm.getByRole("button", { name: "Type", exact: true }).click();
-  // Four types, without groups or a search box.
-  await expect(list(page).getByRole("option")).toHaveText(["Text", "Number", "Checkbox", "Date"]);
-  await expect(page.getByRole("textbox", { name: "Search for a type" })).toHaveCount(0);
-  await page.keyboard.press("ArrowDown");
+  // A database's, without those that need one; found by typing.
+  await expect(list(page).getByRole("option")).toHaveCount(16);
+  await expect(list(page).getByText("Advanced")).toHaveCount(0);
+  await page.keyboard.type("num");
+  await expect(list(page).getByRole("option")).toHaveText(["Number"]);
   await page.keyboard.press("Enter");
   await expect(pageForm.getByRole("button", { name: "Type", exact: true })).toHaveText("Number");
   await pageForm.getByLabel("Property value").fill("3");

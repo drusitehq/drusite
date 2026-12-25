@@ -18,6 +18,7 @@ pub mod canvas;
 pub mod database;
 pub mod journal;
 pub mod meeting;
+pub mod own;
 pub mod published;
 pub mod search;
 pub mod table;

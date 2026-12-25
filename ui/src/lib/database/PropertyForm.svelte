@@ -13,15 +13,15 @@
   import { onMount, tick } from "svelte";
 
   import type { CoreClient } from "../../core/client";
-  import type { FormulaCheck, PageInfo, PropertyDef, Schema, SelectOption } from "../../core/types";
+  import type { FormulaCheck, PageInfo, PropertyDef, Schema } from "../../core/types";
   import { plural, t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import Popover from "../ui/Popover.svelte";
   import Select from "../ui/Select.svelte";
   import Switch from "../ui/Switch.svelte";
-  import { type Drop, draggable } from "./drag";
+  import OptionsEdit from "./OptionsEdit.svelte";
   import PropertyHead from "./PropertyHead.svelte";
-  import { COLORS, colorName, kindList, KINDS, NUMBER_FORMATS, type KindName, keyboardReturn, kindIcon, kindLabel, newKind, rollupsFor, shortId, statusDefaults } from "./util";
+  import { kindList, KINDS, NUMBER_FORMATS, type KindName, keyboardReturn, kindIcon, kindLabel, newKind, rollupsFor, shortId, statusDefaults } from "./util";
 
   let {
     client,
@@ -91,39 +91,6 @@
   /** Wider for what needs it: a formula, and a status's options with their groups. */
   const width = (type: PropertyDef["kind"]["type"]) => (type === "formula" ? 380 : type === "status" ? 360 : 320);
 
-  const COLOR_OPTIONS = COLORS.map((c) => ({ value: c, label: colorName(c), swatch: `tag-${c}` }));
-  const STATUS_GROUPS = [
-    { value: "toDo" as const, label: t("To-do") },
-    { value: "inProgress" as const, label: t("In progress") },
-    { value: "complete" as const, label: t("Complete") },
-  ];
-
-  /** Puts an option at place `to` among the others: anywhere, whatever a status's group. */
-  function moveOption(id: string, to: number) {
-    const o = def.options.find((x) => x.id === id);
-    if (!o) return;
-    const rest = def.options.filter((x) => x.id !== id);
-    rest.splice(Math.max(0, Math.min(to, rest.length)), 0, o);
-    def.options = rest;
-    seeded = false;
-  }
-
-  function dropOption(id: string, drop: Drop) {
-    const rest = def.options.filter((x) => x.id !== id);
-    const before = drop.before ? rest.findIndex((x) => x.id === drop.before) : -1;
-    moveOption(id, before < 0 ? rest.length : before);
-  }
-
-  /** The arrow keys on an option's handle move it a place, and the keyboard stays on it. */
-  async function handleKey(e: KeyboardEvent, id: string) {
-    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-    e.preventDefault();
-    const i = def.options.findIndex((x) => x.id === id);
-    moveOption(id, e.key === "ArrowUp" ? i - 1 : i + 1);
-    await tick();
-    optionList?.querySelector<HTMLElement>(`[data-card="${id}"] .option-handle`)?.focus();
-  }
-
   /** The options a status was started with here, while they're still as given. */
   let seeded = false;
   function setType(type: KindName) {
@@ -156,17 +123,9 @@
     return `${name} ${n}`;
   }
 
+  /** An option has no name, or another's. */
+  let optionsWrong = $state(false);
   const hasOptions = $derived(def.kind.type === "select" || def.kind.type === "multiSelect" || def.kind.type === "status");
-  /** What's wrong with an option's name, by its ID: blank, or the same as one before it. */
-  const optionProblems = $derived.by(() => {
-    const out = new Map<string, "blank" | "same">();
-    if (!hasOptions) return out;
-    def.options.forEach((o, i) => {
-      if (!o.name.trim()) out.set(o.id, "blank");
-      else if (def.options.slice(0, i).some((x) => same(x.name, o.name))) out.set(o.id, "same");
-    });
-    return out;
-  });
   /** An option that was there has been taken off: the rows that had it lose it on Save. */
   const optionsRemoved = $derived(hasOptions && !!prop && prop.options.some((o) => !def.options.some((x) => x.id === o.id)));
 
@@ -215,41 +174,6 @@
     return { any: t("a value"), number: t("a number"), text: t("text"), bool: t("a checkbox"), date: t("a date"), person: t("a person"), page: t("a page") }[r.type] ?? r.type;
   }
 
-  let optionList = $state<HTMLElement | null>(null);
-  /** Puts the keyboard in an option's name, all of it selected to be typed over. */
-  async function focusOption(i: number) {
-    await tick();
-    const field = optionList?.querySelectorAll<HTMLInputElement>(".option-edit .input")[i];
-    field?.focus();
-    field?.select();
-  }
-
-  function addOption() {
-    // "Option 3", or the next number no option has.
-    let n = def.options.length + 1;
-    while (def.options.some((o) => same(o.name, t("Option {n}", { n })))) n++;
-    const o: SelectOption = {
-      id: shortId(),
-      name: t("Option {n}", { n }),
-      color: COLORS[(def.options.length + 1) % COLORS.length]!,
-      group: def.kind.type === "status" ? "toDo" : null,
-      // After the last one: a count would repeat a position once one has been removed.
-      position: Math.max(-1, ...def.options.map((x) => x.position)) + 1,
-    };
-    def.options = [...def.options, o];
-    seeded = false;
-    void focusOption(def.options.length - 1);
-  }
-
-  /** Enter in an option's name goes on to the next one (a new one after the last) rather than
-   *  saving the whole form, as a list is typed. */
-  function optionKey(e: KeyboardEvent, i: number) {
-    if (e.key !== "Enter" || e.isComposing) return;
-    e.preventDefault();
-    if (i === def.options.length - 1) addOption();
-    else void focusOption(i + 1);
-  }
-
   let formulaInput = $state<HTMLTextAreaElement | null>(null);
 
   /** Puts `prop("name")` where the cursor is in the formula (replacing a selection), and leaves
@@ -273,7 +197,7 @@
   }
 
   /** Why Save waits, if it does. */
-  const blocked = $derived((def.kind.type === "formula" && !!check?.error) || nameTaken || optionProblems.size > 0 || !rollupReady);
+  const blocked = $derived((def.kind.type === "formula" && !!check?.error) || nameTaken || (hasOptions && optionsWrong) || !rollupReady);
 
   async function save() {
     if (blocked) return;
@@ -336,58 +260,13 @@
           </div>
         </div>
       {:else if def.kind.type === "select" || def.kind.type === "multiSelect" || def.kind.type === "status"}
-        {@const status = def.kind.type === "status"}
-        <div class="prop-section" bind:this={optionList} data-drop="options">
-          <div class="prop-section-label">{t("Options")}</div>
-          {#each def.options as o, i (o.id)}
-            <div class="option-edit" class:status data-card={o.id}>
-              <button
-                type="button"
-                class="icon-btn option-handle"
-                aria-label={t("Move {name}", { name: o.name })}
-                title={t("Drag to move")}
-                aria-keyshortcuts="ArrowUp ArrowDown"
-                use:draggable={{ id: o.id, ondrop: dropOption, source: () => optionList?.querySelector<HTMLElement>(`[data-card="${o.id}"]`) ?? null, label: o.name, place: true, home: true }}
-                onkeydown={(e) => handleKey(e, o.id)}><Icon name="grip-vertical" size={14} /></button
-              >
-              <span class="option-colour">
-                <Select label={t("Colour of {name}", { name: o.name })} value={o.color} options={COLOR_OPTIONS} onchange={(c) => (def.options[i]!.color = c)} />
-              </span>
-              <input
-                class="input"
-                aria-label={t("Option name")}
-                aria-invalid={optionProblems.has(o.id) ? true : undefined}
-                bind:value={def.options[i]!.name}
-                oninput={() => (seeded = false)}
-                onkeydown={(e) => optionKey(e, i)}
-              />
-              {#if status}
-                <Select boxed label={t("Group of {name}", { name: o.name })} value={o.group ?? "toDo"} options={STATUS_GROUPS} onchange={(g) => (def.options[i]!.group = g)} />
-              {/if}
-              <!-- A status always has an option to be: its last one stays. -->
-              <button
-                type="button"
-                class="icon-btn"
-                aria-label={t("Remove {name}", { name: o.name })}
-                title={t("Remove")}
-                disabled={status && def.options.length === 1}
-                onclick={() => {
-                  def.options = def.options.filter((x) => x.id !== o.id);
-                  seeded = false;
-                }}
-              >
-                <Icon name="x" size={14} />
-              </button>
-            </div>
-          {/each}
-          <button type="button" class="menu-item prop-add-row" onclick={addOption}><Icon name="plus" />{t("Add an option")}</button>
-          {#if [...optionProblems.values()].includes("blank")}
-            <p class="prop-form-problem" role="alert"><Icon name="circle-alert" size={14} />{t("Give every option a name.")}</p>
-          {:else if optionProblems.size}
-            <p class="prop-form-problem" role="alert"><Icon name="circle-alert" size={14} />{t("Two options have the same name.")}</p>
-          {/if}
-          {#if optionsRemoved}<p class="prop-form-note">{t("Rows that have an option taken off here lose it when this is saved.")}</p>{/if}
-        </div>
+        <OptionsEdit
+          bind:options={def.options}
+          bind:problem={optionsWrong}
+          status={def.kind.type === "status"}
+          onedit={() => (seeded = false)}
+          note={optionsRemoved ? t("Rows that have an option taken off here lose it when this is saved.") : null}
+        />
       {:else if def.kind.type === "relation"}
         {@const k = def.kind}
         <div class="prop-section">

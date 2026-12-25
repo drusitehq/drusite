@@ -10,10 +10,8 @@ block menu, and use [a block's handle](#the-block-handle-and-its-menu) to move, 
 it into something else. Pages nest: a page can hold pages, as deep as you like (see
 [Pages inside pages](#pages-inside-pages)).
 
-Under the title are the page's [tags](#tags) and its own properties, each added there. Properties
-are text, number, checkbox or date: click a value to change it (Enter, or a click away, saves it), a
-name to rename the property or change its type, and × to take it off. A database's rows can have
-[every type](databases.md#properties).
+Under the title are the page's [tags](#tags) and its own [properties](#properties), each added
+there.
 
 An empty block says what it is, where its text will start, as in Notion: a heading says **Heading
 1**, a list item **List**, a to-do **To-do**, a toggle **Toggle** and a quote **Empty quote**. An
@@ -361,6 +359,34 @@ and its row is the one lit. The choice holds for every page inside it, those you
 included; a page inside can then choose otherwise for itself and what's inside it, and choosing
 again on the outer page makes it hold for all of them once more. It's on unless you turn it off,
 and it syncs with the page. Folding and unfolding a row by hand is unchanged.
+
+## Properties
+
+**Property**, under a page's title, adds a property to it: a name, a type and a value. The types are
+a [database's](databases.md#properties), all but those that need one (relation, rollup, formula and
+ID):
+
+- **Text, number, checkbox, date** (with a time or an end, if you like), **URL, email, phone**
+- **Select, multi-select, status**: chosen from options
+- **Person** and **Files & media**
+- **Created time**, **Created by**, **Last edited time** and **Last edited by**, which Drusite fills
+  in. Drusite didn't note who made a page before it had these types: on those, Created by is empty.
+  It's also empty on pages made while signed out. Edits are noted from when a page has a property
+  that shows them
+
+Click a value to change it (Enter, or a click away, saves it): it opens the same editor as a
+database's cell. A link opens instead, and **Edit** beside it changes it. Click a property's name to
+rename it, change its type or edit its options, and × to take it off the page. When there are more
+options, files or people than fit, the rest are behind **+N**.
+
+**A property's options are the same on every page that has it.** Give a second page a "Status" and
+it has the first one's options; rename one, recolour it or take it off, and it changes on every page
+you can edit. As you name a new property, the ones on other pages that match are listed: pick one to
+get its type and options with it. Upper and lower case don't matter.
+
+An option used only on a [private page](workspaces.md#private-pages-and-sharing-a-page) stays there. You're offered it on your other pages;
+nobody else sees it unless you choose it on a page they can see. Someone you share a single page with
+sees the options chosen on it, and not the others.
 
 ## Tags
 

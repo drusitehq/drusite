@@ -207,6 +207,8 @@ pub enum PropertyValue {
     Number(f64),
     Checkbox(bool),
     Date(Day),
+    /// Any other type a page can have, as a database has it.
+    Typed(crate::own::Typed),
 }
 
 impl PropertyValue {
@@ -232,12 +234,18 @@ impl PropertyValue {
             Self::Number(_) => 1,
             Self::Date(_) => 2,
             Self::Text(_) => 3,
+            Self::Typed(_) => 4,
         };
         match (self, other) {
             (Self::Text(a), Self::Text(b)) => a.to_lowercase().cmp(&b.to_lowercase()),
             (Self::Number(a), Self::Number(b)) => a.partial_cmp(b).unwrap_or(Ordering::Equal),
             (Self::Checkbox(a), Self::Checkbox(b)) => a.cmp(b),
             (Self::Date(a), Self::Date(b)) => a.cmp(b),
+            (Self::Typed(a), Self::Typed(b)) => a
+                .parts()
+                .join(", ")
+                .to_lowercase()
+                .cmp(&b.parts().join(", ").to_lowercase()),
             _ => rank(self).cmp(&rank(other)),
         }
     }

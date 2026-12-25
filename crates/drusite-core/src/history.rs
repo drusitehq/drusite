@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, HashMap};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use drusite_crdt::history::{Change, Kind, version_after};
-use drusite_crdt::{Entry, NamedVersion, Page, VersionVector, Workspace};
+use drusite_crdt::{Entry, NamedVersion, Page, VersionVector, Workspace, own_key, own_value_key};
 use drusite_model::{Block, BlockId, BlockKind, PageId};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -634,9 +634,15 @@ impl Core {
         self.save_workspace()
     }
 
-    /// Names for an entry's keys: its properties, and a database's columns and views.
+    /// Names for an entry's keys: its properties and their options, and a database's columns and
+    /// views.
     fn field_names(&self, id: PageId) -> HashMap<String, String> {
         let mut out = HashMap::new();
+        for p in self.workspace.properties(id).unwrap_or_default() {
+            for o in self.workspace.own_options(id, &p.name).unwrap_or_default() {
+                out.insert(format!("option:{}", o.id), o.name);
+            }
+        }
         let db = if self.workspace.is_database(id) {
             Some(id)
         } else {
@@ -647,6 +653,9 @@ impl Core {
         {
             for p in &schema.properties {
                 out.insert(format!("prop:{}", p.id), p.name.clone());
+                for o in &p.options {
+                    out.insert(format!("option:{}", o.id), o.name.clone());
+                }
             }
             for v in &schema.views {
                 out.insert(format!("view:{}", v.id), v.name.clone());
@@ -888,16 +897,44 @@ fn diff_fields(old: &Entry, new: &Entry, names: &HashMap<String, String>) -> Vec
     let mut keys: Vec<&String> = old.keys.keys().chain(new.keys.keys()).collect();
     keys.sort();
     keys.dedup();
+    // A page's own typed properties are named by a key of their own, there or in the version
+    // before, and their values are kept under another.
+    let own: Vec<(&str, String)> = keys
+        .iter()
+        .filter_map(|k| own_key(k))
+        .map(|name| (name, own_value_key(name)))
+        .collect();
+    let is_value = |key: &str, value: &str| {
+        key.strip_prefix(value)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('#'))
+    };
+    let changed: Vec<&String> = keys
+        .into_iter()
+        .filter(|k| old.keys.get(*k) != new.keys.get(*k))
+        .collect();
     let mut out = Vec::new();
-    for key in keys {
-        let (a, b) = (old.keys.get(key), new.keys.get(key));
-        if a == b {
-            continue;
+    for key in &changed {
+        let (a, b) = (old.keys.get(*key), new.keys.get(*key));
+        let mut name = field_name(key, names);
+        if let Some(prop) = own_key(key) {
+            // Its value says it better, when that changed too.
+            let value = own_value_key(prop);
+            if changed.iter().any(|k| is_value(k, &value)) {
+                continue;
+            }
+            name = prop.to_owned();
+        } else if let Some((prop, _)) = own.iter().find(|(_, value)| is_value(key, value)) {
+            name = (*prop).to_owned();
         }
+        let item = key.strip_prefix("v:").and_then(|k| k.split_once('#'));
+        let show = |v: &serde_json::Value| match item {
+            Some((_, item)) => show_item(item, v, names),
+            None => show_value(v, names),
+        };
         out.push(FieldChange {
-            name: field_name(key, names),
-            old: a.map(show_value),
-            new: b.map(show_value),
+            name,
+            old: a.map(show),
+            new: b.map(show),
         });
     }
     out
@@ -941,8 +978,48 @@ fn field_name(key: &str, names: &HashMap<String, String>) -> String {
     key.to_owned()
 }
 
+/// One of several things a property holds: an option or a page by its key, a person or a file as
+/// it's kept.
+fn show_item(item: &str, v: &serde_json::Value, names: &HashMap<String, String>) -> String {
+    if let Some(name) = names.get(&format!("option:{item}")) {
+        return name.clone();
+    }
+    let kept = v
+        .as_str()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+    match kept
+        .as_ref()
+        .and_then(|k| k.get("v")?.get("name")?.as_str())
+    {
+        Some(name) => name.chars().take(120).collect(),
+        None => show_value(v, names),
+    }
+}
+
 /// A stored value, shortly, for showing.
-fn show_value(v: &serde_json::Value) -> String {
+fn show_value(v: &serde_json::Value, names: &HashMap<String, String>) -> String {
+    let typed = v
+        .as_str()
+        .and_then(|s| serde_json::from_str::<drusite_model::database::Value>(s).ok());
+    if let Some(value) = typed {
+        use drusite_model::database::Value;
+        let text = match &value {
+            Value::Select(id) | Value::Status(id) => names
+                .get(&format!("option:{id}"))
+                .cloned()
+                .unwrap_or_default(),
+            Value::Checkbox(b) => (if *b { "Yes" } else { "No" }).to_owned(),
+            Value::UniqueId(n) => n.to_string(),
+            _ => drusite_model::own::Typed {
+                kind: drusite_model::database::PropertyKind::Text,
+                value: Some(value.clone()),
+                options: Vec::new(),
+            }
+            .parts()
+            .join(", "),
+        };
+        return text.chars().take(120).collect();
+    }
     let inner = match v {
         serde_json::Value::Object(m) if m.contains_key("v") => {
             m.get("v").cloned().unwrap_or_default()
