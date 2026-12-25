@@ -2982,6 +2982,95 @@ async fn a_standard_workspace_is_encrypted_and_back_again() {
     mac.disconnect();
 }
 
+/// A device that was away while an owner turned encryption off, and one that was away while it went
+/// off and on again, go on: the server passes them the owner's proof, which they check with the key
+/// they have.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_away_while_encryption_was_turned_off_catches_up() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let ada = account(&server.state, "ada@example.com").await;
+    let mut mac = Device::new(&server, ada, "Mac").await;
+    set_up(&mac).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Work".into(),
+        icon: String::new(),
+        encrypted: true,
+    });
+    let ws = mac.workspace();
+    let page = mac.create_page("Budget");
+    mac.type_text(page, "Rent");
+    mac.connect(None);
+    let mut away = Vec::new();
+    for name in ["Phone", "Tablet"] {
+        let mut d = Device::new(&server, ada, name).await;
+        approve(&mac, &d).await;
+        d.sync().await;
+        d.connect(Some(ws));
+        eventually("the page on the other device", || {
+            d.text(page).is_some_and(|t| t.contains("Rent"))
+        })
+        .await;
+        d.disconnect();
+        d.core.lock().unwrap().sync_stop();
+        away.push(d);
+    }
+    let (mut tablet, mut phone) = (away.pop().unwrap(), away.pop().unwrap());
+
+    turn_off(&mac, ws).await;
+    convert_until_done(&mac, ws).await;
+    mac.type_text(page, "Due: ");
+    // The phone only syncs, as the browser does: it's never asked to convert anything.
+    phone.type_text(page, "Phone: ");
+    phone.connect(None);
+    eventually("what was written since, on the phone", || {
+        phone.text(page).is_some_and(|t| t.contains("Due: "))
+    })
+    .await;
+    eventually("the phone's, on the Mac", || {
+        mac.text(page).is_some_and(|t| t.contains("Phone: "))
+    })
+    .await;
+    phone.disconnect();
+
+    // On again, with a new key, while the tablet is still away.
+    let body = mac.core.lock().unwrap().begin_encryption().unwrap();
+    mac.ok(
+        "POST",
+        &format!("api/v1/workspaces/{ws}/encryption"),
+        Some(body),
+    )
+    .await;
+    convert_until_done(&mac, ws).await;
+    mac.type_text(page, "Sealed: ");
+    tablet.connect(None);
+    eventually("what was sealed with the new key, on the tablet", || {
+        tablet.text(page).is_some_and(|t| t.contains("Sealed: "))
+    })
+    .await;
+    phone.connect(None);
+    eventually("and on the phone", || {
+        phone.text(page).is_some_and(|t| t.contains("Sealed: "))
+    })
+    .await;
+    tablet.type_text(page, "Tablet: ");
+    phone.type_text(page, "Again: ");
+    eventually("theirs, on the Mac", || {
+        mac.text(page)
+            .is_some_and(|t| t.contains("Tablet: ") && t.contains("Again: "))
+    })
+    .await;
+    for stored in stored_bytes(&server, ws).await {
+        for word in [&b"Tablet"[..], b"Again", b"Sealed"] {
+            assert!(!contains(&stored, word));
+        }
+    }
+    for mut d in [mac, tablet, phone] {
+        d.disconnect();
+    }
+}
+
 // ---- Agent tokens that carry their key (docs/security/e2ee.md §6.9) ----------------------------
 
 /// Everything any test in this binary logs, at every level, spans included: what an operator's

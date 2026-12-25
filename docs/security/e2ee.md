@@ -50,7 +50,8 @@ Each workspace is one or the other, and its owners can convert it either way.
 - **A server that changes the code it serves to the browser.** The web app comes from the
   server, and an operator who changes it can take keys from that browser. The desktop and phone
   apps are signed builds from GitHub releases and run no code from the server.
-- **A server that lies about someone's public key**, unless you compare safety codes (§6.4).
+- **A server that lies about someone's public key**, unless you compare safety codes (§6.4), or
+  about a workspace's key the first time a device gets one (§8).
 - **Availability.** A server can refuse, delay or withhold updates. Devices notice some of this
   (§8) but can't prevent it.
 
@@ -190,11 +191,29 @@ whole history and nobody needs a wrap per epoch.
 
 ### 5.4 Safety codes
 
-30 digits in six groups of five, from 5,200 rounds of SHA-512 over `drusite safety code v1\0`,
-the signing key and the user's ID, as Signal makes its half of a safety number. Devices pin each
-person's signing key the first time they see it. A later key must be signed by the previous one.
-One that isn't shows "safety code changed", and nothing is shared with it until someone accepts
-it.
+30 digits in six groups of five, from 5,200 rounds of SHA-512, as Signal makes its half of a
+safety number. Version 2 (0.14) covers every key a device trusts of someone:
+
+```
+SHA-512( "drusite safety code v2\0" ‖ user [16] ‖ version u32 ‖ signing key [32]
+  ‖ u64 length, encryption key ‖ u64 count, then each earlier signing key: version u32 ‖ key [32] )
+```
+
+then 5,199 rounds over the digest and the signing key. The earlier signing keys are those signed
+steps (§5.3) lead from to the current one: what their devices' older certificates are checked with.
+A person's own device makes the code from the keys it holds, and shows none while it lacks one of
+those (§6.10).
+
+Version 1 (`drusite safety code v1\0`, the signing key and the user's ID) said nothing of the
+encryption key, so a server could pass on the real signing key with an encryption key of its own and
+the codes still matched. **The two versions don't match each other: both people need 0.14 or later
+to compare codes.** Someone marked as verified before 0.14 stays trusted, and shows as not
+verified until their new code is compared.
+
+Devices pin each person's keys the first time they see them. A later version must be signed by the
+previous one. One that isn't shows "safety code changed", and nothing is shared with it until
+someone accepts it. Accepting (or marking as verified) names the code that was on screen, and is
+refused if the keys behind it have changed since.
 
 ### 5.5 Approving a new device (`sas.rs`)
 
@@ -207,6 +226,10 @@ Numeric comparison with a commitment, the pattern of Bluetooth pairing and ZRTP:
 4. Both show a six-digit code from HKDF-SHA256 (`drusite approval code v1`) over both keys and
    both nonces. The person compares the codes and approves. The approving device then wraps the
    root key to the new device (purpose 1) and certifies it.
+
+The approving device keeps the request as it was in step 2 (the device's ID, keys and commitment)
+from the moment it sends its nonce, and the revealed nonce from the moment it shows a code. It
+approves exactly those: if what the server gives it differs in anything, it refuses.
 
 The new device is bound to its nonce before it sees the approver's, so a server in the middle
 gets one guess at a six-digit code, one in a million, rather than a search. A request lasts 30
@@ -221,6 +244,11 @@ again with a new commitment, so a server in the middle never gets a second guess
 checksum). They're the seed (HKDF, `drusite recovery key v1`) of an X-Wing key pair. The server
 keeps the public half and the root key wrapped to it (purpose 2). A passphrase was ruled out: a
 passphrase-wrapped key on the server could be guessed offline by its operator.
+
+Each device also keeps the public half itself: as it made it, used it, or first saw it. Replacing the
+account's keys (§6.3) wraps the new root key to that one only. If the server names another, because
+the recovery key was replaced on another device or because the server is lying, the device can't
+tell which, so it refuses and asks the person to make a new recovery key on it first.
 
 ### 5.7 Padding (`pad.rs`)
 
@@ -242,6 +270,18 @@ format u8 ‖ suite u8 ‖ nonce prefix [19]
 The file's ID is the BLAKE3 hash of the sealed bytes, so the server can still check a file is
 stored under its own name. Chunk 0 comes first so audio and video can seek.
 
+### 5.9 Proof that encryption was turned off (`proof.rs`)
+
+```
+format u8 ‖ suite u8 ‖ container [16] ‖ id [16] ‖ count u16 ‖ count × (epoch u32 ‖ MAC [32])
+```
+
+Each MAC is HMAC-SHA256 over `drusite decryption proof v1\0 ‖ container ‖ epoch ‖ id`, under a key
+derived from the container's key at that epoch (HKDF, `drusite decryption proof key v1`, the
+container and the epoch). The ID is random, one for each time encryption is turned off. There's a
+line for each epoch the maker holds (the newest 256), and a device checks the one for the newest epoch
+**it** holds, and no other: someone removed holds older ones. See §6.6.
+
 ## 6. Protocols
 
 ### 6.1 Sync (protocol 2)
@@ -258,8 +298,29 @@ them as they are. Before storing one, the server checks, without keys:
 Devices check the same things and also open the entry: one that doesn't open, or whose signer
 isn't certified, is quarantined, never imported.
 
+Whether a document is sealed at all is the device's to know, not the server's to say (§6.6): for one
+that is, it sends nothing readable, whatever version the server claims to hold, and takes no
+update that isn't a signed entry. A page is sent only for the workspace it belongs to, whatever a
+workspace's tree lists.
+
+An update that can't be applied (it would change what's written once, when a document is made, or
+isn't a Loro update) is left out, and the device goes on with the rest. For standard documents the
+server refuses one like that when it's pushed; it can't look into a sealed one.
+
 Keys travel in sync too: the container keys a connection needs (wrapped to the member), and the
-certificates of the devices whose entries it gets.
+certificates of the devices whose entries it gets. **A wrap says nothing of who made it**, since
+anyone can seal to a public key. So a device that holds a container's key takes another only if the
+epoch chain (§5.2) leads from it back to the newest key held, which takes someone who had that key;
+it then takes the epochs between, too, however many it missed. It never replaces a key it holds. If
+the server sends a key that nothing ties to the one held, the device seals nothing under that
+container, and for the workspace's own key it stops syncing and says so. Three cases beside that:
+
+- **A server that lost a container** (its data is gone) gets it back from a device at epoch 1, with
+  the newest key the device held, so the other devices recognise it.
+- **Signed out and in again on the same server**, a device has no keys, but keeps what checks a proof
+  (§5.9) made with them. That opens nothing, and the key it's given must match it.
+- **This account's own document** starts with a key made from the account's container seed, which a
+  device checks when it holds every version of the account's keys.
 
 ### 6.2 Compaction and history
 
@@ -290,6 +351,10 @@ epoch, sealing the previous one, wrapped to exactly the people with access). The
 both: wraps only to people with access, from someone who has it and holds the current key, and a
 new epoch from one of the people with access, to exactly them. A read-only sign-in does no key work.
 
+The device checks what it's asked, too. It gives only the current key, only of the workspace being
+synced or a tree of it, never to someone whose keys changed unaccepted, and a tree's key never to an
+agent token. The key of the account's own document (Ask chats) goes to the account alone.
+
 A key is due to rotate when someone loses access: removed from the workspace (every container in
 it rotates), taken off a page (that page's tree), a device removed, an agent token revoked or rotated, or an
 account deleted. The first member's device online does it. The wraps of whoever lost access are
@@ -303,6 +368,10 @@ earlier sign-ins with it. Each removal is still a rotation (§3.5 of the plan): 
 holds the keys might be a lost phone, and the server can't tell a wiped install from a stolen
 one.
 
+Replacing the account's keys wraps the new root key to each device the server lists, less those being
+removed, going by what each one's certificate says: a removed device listed under another ID is left
+out, an agent token never gets the root key, and a certificate listed for another device stops it.
+
 **Moving a page** between the workspace and a private or shared tree is done by a device: it
 re-seals the page under the destination's key, and the server deletes the old log, which people
 who are losing access could read.
@@ -310,7 +379,8 @@ who are losing access could read.
 ### 6.4 Knowing whose key it is
 
 See §5.4. Comparing safety codes is optional. Without it, a server that lies about a public key
-when someone is invited could receive the wrap meant for them.
+when someone is invited could receive the wrap meant for them. With it, both the key they sign with
+and the key others wrap to are known to be theirs.
 
 ### 6.5 One copy of the notes
 
@@ -327,6 +397,29 @@ anything, so the members' devices convert it: each converts the documents it has
 edit, sending a sealed (or readable) snapshot that the server switches one document at a time.
 Files are converted with their pages. Editing never stops. Turning it off sends readable
 snapshots back, and the server's own at-rest encryption takes over.
+
+**Turning it off takes proof.** If the server's word were enough, whoever runs it could have every
+device send its notes readable. So the owner's device makes a proof with the workspace's key (§5.9),
+and the server passes it on: in `GET …/encryption`, and in sync (`TurnedOff`) before it tells a device
+that a document isn't sealed. A device goes along only once it has checked one with the key it holds.
+Until then it sends nothing readable, applies nothing unsigned, and its workspace stays encrypted; if
+the server insists, it stops syncing that workspace and says why. The people of a private or shared
+tree check a proof made with the tree's key, which the device that converts the tree adds. The server
+keeps the proofs, for devices that were away.
+
+- An app before 0.14 makes no proof, so the server refuses to turn encryption off from one, and asks
+  to update it. A server before 0.14 can't pass one on, so the app asks to update the server.
+- A proof shows that **someone with the key** wanted it. That it was an owner is the server's check, as
+  for every role.
+- **Turning it on**, a document is readable on the server until its turn. A device follows that only
+  for documents the server already had readable, and for each only until it has seen it sealed; then
+  never again without a proof. A page made meanwhile goes up sealed from the start. A device that
+  didn't have the workspace yet waits until its own document is sealed.
+- **On again after off**: from then on the proof no longer counts. If the workspace became standard
+  in between, it gets a new key, and a device that was away takes it if a proof made with its old key
+  shows that one was given up.
+- **Ask chats** the server kept move into each person's own document, all of them, by whichever of
+  their apps is open; it looks again until none is left.
 
 A workspace whose roles come partly from [groups at a sign-in provider](../self-hosting/groups.md)
 converts like any other: its members stay members. From then on, a group adds nobody by itself
@@ -505,8 +598,8 @@ raising them. Two limits:
   anyone. Owners of a workspace that must hold against the provider sign in another way
   (a passkey).
 - **A compromised server.** As with an invitation, a server that is itself compromised could
-  still claim someone is a member (§2, §6.4). Comparing safety codes shows whose key a wrap goes
-  to.
+  still claim someone is a member (§2, §6.4), or that a private or shared page is shared with them.
+  Comparing safety codes shows whose key a wrap goes to.
 
 ### 6.12 Pages shared with a group
 
@@ -530,6 +623,27 @@ time an encrypted workspace opens in a browser.
 - **Withheld updates.** A server can hide one device's edits from another. A document whose
   updates never arrive shows that some changes haven't arrived, and devices check after a
   snapshot that the server still has what they pushed.
+- **The first key is trusted.** A device that has nothing of a workspace, or of a private or shared
+  page, takes the first key the server gives it for it, and the server's word on whether it's
+  encrypted. (Then it's held to both, §6.1 and §6.6.) A server that lies then can read what that
+  device writes there, though not what others sealed, which the device can't open either: a new
+  device that doesn't show the pages you expect is a reason to stop. The same goes for a workspace you
+  removed from the device and opened again, and after signing in as someone else.
+- **A new device takes its account's public keys from the server.** The code compared in §5.5 proves
+  the two devices to each other, not the account's keys. A server that swapped them would give the new
+  device an account of its own making, which opens none of your workspaces. Your own safety code
+  (Settings → Security) is the same on both devices if the keys are.
+- **Keys from before someone started over.** Their safety code covers the keys since. What their
+  devices signed before is checked with keys the server names, as their new device can't vouch for
+  the old ones.
+- **An agent token's workspaces are the server's to say.** Its certificate names the token, not what it
+  was made for, so a lying server that captured a token could ask a device for the key of another of
+  your workspaces for it. A device never gives a token a private or shared page's key.
+- **A change of mind.** If an owner turns encryption off and on again before it's done, a lying
+  server that kept the proof can show it to a device that was away the whole time.
+- **A backup restored from before a key was replaced**, whose next replacement is made by another
+  device: the two new keys differ, and a device that has the first refuses the second (§6.1).
+  Removing the workspace from that device and opening it again takes the server's.
 - **Removed people keep what they had.** Rotation protects what's written after the removal.
   It can't reach into a copy they already have.
 - **Viewers hold the history.** A viewer's device has the whole document, history included.
@@ -546,14 +660,16 @@ time an encrypted workspace opens in a browser.
 - **Golden vectors**: `crates/drusite-e2ee/vectors/v1.txt`, made by
   `crates/drusite-e2ee/tests/vectors.rs` from a deterministic random source
   (`drusite-e2ee test vectors v1`), for every format above: wraps, the epoch chain, account keys,
-  device certificates, key changes, earlier account keys, safety codes, approval codes, recovery
-  words, sealed entries, sealed files and padding. CI checks them natively on Linux, macOS and Windows and as wasm, so
+  device certificates, key changes, earlier account keys, safety codes (both versions), approval
+  codes, recovery words, the proof that encryption was turned off, sealed entries, sealed files and padding. CI checks them natively on Linux, macOS and Windows and as wasm, so
   every platform agrees byte for byte. Run `cargo test -p drusite-e2ee`.
 - **Properties** (`tests/props.rs`): seal then open round-trips; any changed byte, associated
   data, epoch or signer fails; padding round-trips; derived keys differ per document and epoch.
 - **Fuzz targets** (`crates/drusite-e2ee/fuzz`): every parser (sealed entry, file, identity,
   recovery words, wraps). They need nightly Rust and `cargo-fuzz`, and haven't been run for long
   yet.
+- **A lying server**: `crates/drusite-core/src/sync/hostile.rs` tells a device everything §6.1, §6.3
+  and §6.6 say it doesn't fall for, and checks that nothing readable leaves it.
 - **End to end**: `crates/drusite-server/tests/e2ee.rs` runs real devices against a real server
   and PostgreSQL: setup, approval, sync, rotation, private pages and guests, and conversion; a
   snapshot whose replaced log is gone, which is kept, and a document that lost its base, healed by

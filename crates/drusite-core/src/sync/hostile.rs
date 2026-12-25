@@ -371,9 +371,15 @@ fn a_workspace_that_isnt_open_stays_sealed_too() {
             if s.doc == page.as_uuid().as_bytes() && s.encrypted)
     });
     assert!(asked, "{out:?}");
-    // The server says it's readable, and that it holds none of it.
+    // The server says it's readable, and which version it holds: an empty one.
     let answer = mac
-        .receive(subscribed(*page.as_uuid(), false, false))
+        .receive(Body::Subscribed(Subscribed {
+            doc: page.as_uuid().as_bytes().to_vec(),
+            head_seq: 1,
+            writable: true,
+            version: VersionVector::default().encode(),
+            ..Default::default()
+        }))
         .unwrap();
     assert!(
         !answer
@@ -654,7 +660,12 @@ fn replacing_the_keys_gives_the_new_root_key_to_this_persons_devices_and_recover
     // The device being removed, listed under another ID: its certificate says who it is.
     let elsewhere = (Uuid::now_v7(), mine.1.clone());
     assert_eq!(
-        listed(rotate(&mut mac, &recovery, &[elsewhere.clone()], DEVICE)),
+        listed(rotate(
+            &mut mac,
+            &recovery,
+            std::slice::from_ref(&elsewhere),
+            DEVICE
+        )),
         Vec::<String>::new()
     );
     assert!(rotate(&mut mac, &recovery, &[elsewhere], gone).is_err());
@@ -662,14 +673,14 @@ fn replacing_the_keys_gives_the_new_root_key_to_this_persons_devices_and_recover
     // The server's own recovery key in place of this person's.
     let servers = AccountKeys::generate(&mut OsRandom).unwrap();
     let forged = json!(B64.encode(servers.encryption.public().as_bytes()));
-    let refused = rotate(&mut mac, &forged, &[mine.clone()], gone);
+    let refused = rotate(&mut mac, &forged, std::slice::from_ref(&mine), gone);
     assert!(refused.unwrap_err().message.contains("recovery key"));
     // Made anew here, it's the one from then on.
     let Response::E2eeSetUp { body, .. } = mac.run(Command::E2eeNewRecoveryKey) else {
         panic!()
     };
     let body: Value = serde_json::from_str(&body).unwrap();
-    assert!(rotate(&mut mac, &recovery, &[mine.clone()], gone).is_err());
+    assert!(rotate(&mut mac, &recovery, std::slice::from_ref(&mine), gone).is_err());
     assert_eq!(
         listed(rotate(&mut mac, &body["recoveryPublic"], &[mine], gone)),
         [DEVICE.to_string()]

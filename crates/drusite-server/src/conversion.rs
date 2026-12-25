@@ -418,6 +418,23 @@ async fn start(
             ));
         }
     }
+    if body.to == To::Standard {
+        // One made encrypted never had a key of the server's, which its documents are kept under now.
+        let has_key: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM workspace_keys WHERE workspace_id = $1)",
+        )
+        .bind(ws)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+        if !has_key {
+            state
+                .keys()
+                .create(&mut tx, WorkspaceId::from_uuid(ws))
+                .await
+                .map_err(internal)?;
+        }
+    }
     keep_proofs(&mut tx, ws, proof).await?;
     tx.commit().await.map_err(internal)?;
     tracing::info!(%ws, to = ?body.to, "workspace conversion started");
