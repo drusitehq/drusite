@@ -681,7 +681,7 @@ fn a_private_page_isnt_sealed_for_the_workspace_because_its_listed_there() {
         .unwrap();
     let update = theirs.export_updates(&before).unwrap();
     deliver(&mut mac, ws, WireKind::Workspace, update);
-    assert_eq!(mac.core.workspace.tree_of(page), None);
+    assert_eq!(mac.core.workspace.tree_of(page), Some(tree));
     assert_eq!(mac.core.container_of(doc), *tree.as_uuid());
     mac.write(page, "private ");
     let sealed: Vec<Uuid> = mac

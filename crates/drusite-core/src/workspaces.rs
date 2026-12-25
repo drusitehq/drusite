@@ -808,11 +808,12 @@ mod tests {
         core.workspace.move_to_tree(page, Some(tree)).unwrap();
         core.save_workspace().unwrap();
         list(&mut core, page);
-        // It shows by the workspace's entry once the trees are read again.
-        let snapshot = core.workspace.export_snapshot().unwrap();
-        core.workspace.import(&snapshot).unwrap();
-        assert_eq!(core.workspace.tree_of(page), None);
-        core.workspace.trash_page(page, 1).unwrap();
+        // To someone without the tree, the workspace's entry is all there is.
+        let mut theirs = Workspace::load(&core.workspace.export_snapshot().unwrap()).unwrap();
+        let before = theirs.version();
+        theirs.trash_page(page, 1).unwrap();
+        let update = theirs.export_updates(&before).unwrap();
+        core.workspace.import(&update).unwrap();
         core.purge_trash(crate::trash::now_ms()).unwrap();
         assert_eq!(core.workspace.tree_of(page), Some(tree));
         assert_eq!(text(&core, page), "private words");

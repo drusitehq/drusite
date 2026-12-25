@@ -107,6 +107,42 @@ fn pages_made_in_a_tree_stay_in_it_and_moves_between_trees_are_refused() {
     assert_eq!(titles(&ws), vec![("Open".into(), None)]);
 }
 
+/// Someone who can edit the workspace lists another person's private page there. It stays that
+/// person's: what they write about it goes in their tree, and nothing of it in the workspace.
+#[test]
+fn a_private_page_listed_in_the_workspace_too_stays_private() {
+    let mut ws = Workspace::create().unwrap();
+    let page = ws.create_page(None, "Diary").unwrap().id();
+    let tree = ws.create_tree().unwrap();
+    ws.move_to_tree(page, Some(tree)).unwrap();
+
+    let mut theirs = Workspace::load(&ws.export_snapshot().unwrap()).unwrap();
+    let before = theirs.version();
+    let stand_in = drusite_crdt::Page::create_same(page, &[]).unwrap();
+    theirs
+        .place_page(&stand_in, None, "Mine now", PageKind::Page, &[])
+        .unwrap();
+    ws.import(&theirs.export_updates(&before).unwrap()).unwrap();
+    assert_eq!(ws.tree_of(page), Some(tree));
+    assert_eq!(titles(&ws), vec![("Diary".into(), None)]);
+
+    let (all, own) = (ws.version(), ws.tree_version(tree).unwrap());
+    ws.set_title(page, "Diary of a secret").unwrap();
+    ws.create_page(Some(page), "Inside it").unwrap();
+    assert_eq!(ws.version(), all, "nothing was written in the workspace");
+    assert_ne!(ws.tree_version(tree).unwrap(), own);
+    // The same when it's opened again.
+    let mut again = Workspace::load(&ws.export_snapshot().unwrap()).unwrap();
+    again
+        .attach_tree(tree, &[&ws.tree_export_snapshot(tree).unwrap()])
+        .unwrap();
+    assert_eq!(again.tree_of(page), Some(tree));
+    assert_eq!(again.title(page).unwrap(), "Diary of a secret");
+    // Whoever has the tree can still give the page to everyone.
+    ws.move_to_tree(page, None).unwrap();
+    assert_eq!(ws.tree_of(page), None);
+}
+
 /// What someone who can edit a tree can send with a client of their own: a change to what the
 /// tree says it is.
 fn renamed_to(ws: &Workspace, tree: WorkspaceId, id: &str) -> Vec<u8> {

@@ -647,7 +647,7 @@ impl Core {
                         waiting.is_empty()
                             || self
                                 .workspace
-                                .restricted_tree_of(PageId::from_uuid(*p))
+                                .tree_of(PageId::from_uuid(*p))
                                 .is_none_or(|t| !waiting.contains(&t))
                     })
                     .map(|p| (p, WireKind::Page)),
@@ -800,7 +800,7 @@ impl Core {
             None => (Vec::new(), None),
         };
         let tree = (kind == WireKind::Page)
-            .then(|| self.workspace.restricted_tree_of(PageId::from_uuid(doc)))
+            .then(|| self.workspace.tree_of(PageId::from_uuid(doc)))
             .flatten();
         // While its workspace is being converted (docs/phase11.md §8), a document is standard
         // until its turn.
@@ -1041,7 +1041,7 @@ impl Core {
             return doc;
         }
         self.workspace
-            .restricted_tree_of(PageId::from_uuid(doc))
+            .tree_of(PageId::from_uuid(doc))
             .map_or(ws, |t| *t.as_uuid())
     }
 

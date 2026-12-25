@@ -189,8 +189,6 @@ pub struct Workspace {
     /// aside (`twins`).
     twins: Vec<(usize, TreeID, PageId)>,
     stand_ins: Vec<(usize, TreeID, PageId)>,
-    /// Pages the workspace's own tree lists that a restricted tree lists too: that tree's slot.
-    also_in: HashMap<PageId, usize>,
     /// Pages an app from before `names` renamed, to be given the name it wrote.
     renamed: HashSet<PageId>,
 }
@@ -226,7 +224,6 @@ impl Workspace {
             trees: Vec::new(),
             twins: Vec::new(),
             stand_ins: Vec::new(),
-            also_in: HashMap::new(),
             renamed: HashSet::new(),
         })
     }
@@ -252,7 +249,6 @@ impl Workspace {
             trees: Vec::new(),
             twins: Vec::new(),
             stand_ins: Vec::new(),
-            also_in: HashMap::new(),
             renamed: HashSet::new(),
         })
     }
@@ -305,7 +301,6 @@ impl Workspace {
             trees: Vec::new(),
             twins: Vec::new(),
             stand_ins: Vec::new(),
-            also_in: HashMap::new(),
             renamed: HashSet::new(),
         };
         ws.reindex();
@@ -356,8 +351,11 @@ impl Workspace {
         let mut slots = HashMap::new();
         self.twins.clear();
         self.stand_ins.clear();
-        self.also_in.clear();
-        for slot in 0..=self.trees.len() {
+        // Restricted trees first: a page listed in one is that tree's, whatever the workspace's own
+        // tree says. Anyone who may edit the workspace can list any page there, and what's written
+        // about the page (its title, its properties) goes in the entry that counts. Only the tree's
+        // people can take it out of the tree, as moving it to the workspace does.
+        for slot in (1..=self.trees.len()).chain([0]) {
             let tree = self.tree_at(slot);
             for n in tree.nodes() {
                 if tree.is_node_deleted(&n).unwrap_or(true) {
@@ -373,18 +371,14 @@ impl Workspace {
                     }
                     continue;
                 };
-                // A page listed twice (moved between trees on two devices at once) shows once,
-                // in the workspace's own tree first. Twice in one tree is the same page made on
-                // two devices at once: see `twins`.
+                // A page listed in two trees (moved on two devices at once, say) shows once. Twice in
+                // one tree is the same page made on two devices at once: see `twins`.
                 if let Some(at) = slots.get(&id) {
                     if *at == slot
                         && let Some(first) = nodes.get_mut(&id)
                     {
                         self.twins.push((slot, (*first).max(n), id));
                         *first = (*first).min(n);
-                    }
-                    if *at == 0 && slot != 0 {
-                        self.also_in.entry(id).or_insert(slot);
                     }
                     continue;
                 }
@@ -1242,7 +1236,6 @@ impl Workspace {
             trees: Vec::new(),
             twins: Vec::new(),
             stand_ins: Vec::new(),
-            also_in: HashMap::new(),
             renamed: HashSet::new(),
         };
         ws.reindex();
@@ -1355,7 +1348,6 @@ impl Workspace {
             trees: Vec::new(),
             twins: Vec::new(),
             stand_ins: Vec::new(),
-            also_in: HashMap::new(),
             renamed: HashSet::new(),
         };
         ws.reindex();
@@ -1393,16 +1385,6 @@ impl Workspace {
             }
         }
         out
-    }
-
-    /// The restricted tree that lists page `id`, even if the workspace's own tree does too. What the
-    /// page is sealed with goes by this: anyone who may edit the workspace can list any page there,
-    /// and only the tree's people can take it out of the tree.
-    pub fn restricted_tree_of(&self, id: PageId) -> Option<WorkspaceId> {
-        self.tree_of(id).or_else(|| {
-            let slot = *self.also_in.get(&id)?;
-            self.trees.get(slot.checked_sub(1)?).map(|t| t.id)
-        })
     }
 
     fn tree_slot(&self, tree: WorkspaceId) -> Result<usize> {
