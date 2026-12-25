@@ -11,10 +11,12 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use drusite_audio::{Part, Parts, part_seconds_for};
+use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::Value;
+use tokio::time::{Instant, timeout_at};
 
-use crate::chat::{ChatRequest, Message, collect};
+use crate::chat::{ChatEvent, ChatRequest, ChatStream, Message};
 use crate::error::AiError;
 use crate::provider::Provider;
 use crate::thoughts::Thoughts;
@@ -348,6 +350,45 @@ fn system(extra: Option<&str>) -> String {
     s
 }
 
+/// The longest one answer of the summary model may take: a slow model on someone's own computer
+/// writes for minutes.
+const ANSWER_TIME: Duration = Duration::from_secs(10 * 60);
+/// The longest silence once it has started to write.
+const ANSWER_IDLE: Duration = Duration::from_secs(90);
+/// The longest a whole summary may take, every part of a long meeting and every retry included.
+/// Others' meetings wait for it.
+const SUMMARY_TIME: Duration = Duration::from_secs(30 * 60);
+
+fn too_slow() -> AiError {
+    AiError::Network("The summary model didn't answer in time.".to_owned())
+}
+
+/// A chat, collected into one answer, unless it takes too long.
+async fn collect_in_time(
+    chat: impl Future<Output = Result<ChatStream, AiError>>,
+) -> Result<String, AiError> {
+    let end = Instant::now() + ANSWER_TIME;
+    let late = |_| too_slow();
+    let mut stream = timeout_at(end, chat).await.map_err(late)??;
+    let mut text = String::new();
+    loop {
+        // Before its first words a model may think quietly for a while.
+        let wait = if text.is_empty() {
+            end
+        } else {
+            end.min(Instant::now() + ANSWER_IDLE)
+        };
+        match timeout_at(wait, stream.next()).await.map_err(late)? {
+            Some(Ok(ChatEvent::Text(t))) => text.push_str(&t),
+            Some(Ok(ChatEvent::Done { .. })) => return Ok(text),
+            Some(Err(e)) => return Err(e),
+            None => {
+                return Err(AiError::Malformed("the answer stopped partway".to_owned()));
+            }
+        }
+    }
+}
+
 /// The transcript as plain lines, for the summary.
 pub fn as_text(lines: &[Line]) -> String {
     lines
@@ -390,9 +431,9 @@ async fn ask(
         max_tokens,
         temperature: None,
     };
-    let reply = with_retries(|| async { collect(provider.chat(&request).await?).await }).await?;
+    let reply = with_retries(|| collect_in_time(provider.chat(&request))).await?;
     let mut thoughts = Thoughts::default();
-    let mut text = thoughts.push(&reply.text);
+    let mut text = thoughts.push(&reply);
     text.push_str(&thoughts.finish());
     Ok(text)
 }
@@ -450,8 +491,23 @@ fn clean(list: Vec<String>, max: usize) -> Vec<String> {
         .collect()
 }
 
-/// Writes the summary, decisions, action items and attendees from the transcript and notes.
+/// Writes the summary, decisions, action items and attendees from the transcript and notes. It
+/// ends within half an hour, whatever the provider does.
 pub async fn summarise(
+    provider: &Provider,
+    model: &str,
+    max_tokens: u32,
+    transcript: &str,
+    notes: &str,
+    extra: Option<&str>,
+) -> Result<Summary, AiError> {
+    let writing = write_summary(provider, model, max_tokens, transcript, notes, extra);
+    tokio::time::timeout(SUMMARY_TIME, writing)
+        .await
+        .unwrap_or_else(|_| Err(too_slow()))
+}
+
+async fn write_summary(
     provider: &Provider,
     model: &str,
     max_tokens: u32,
@@ -537,7 +593,45 @@ pub async fn summarise(
 
 #[cfg(test)]
 mod tests {
+    use futures_util::stream;
+
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_model_that_never_finishes_is_given_up_on() {
+        let open = |s: ChatStream| async { Ok(s) };
+        let said = |t: &str| Ok(ChatEvent::Text(t.to_owned()));
+        let start = Instant::now();
+        // It takes the request and says nothing.
+        let quiet = collect_in_time(std::future::pending()).await;
+        assert!(matches!(quiet, Err(AiError::Network(_))), "{quiet:?}");
+        assert_eq!(start.elapsed(), ANSWER_TIME);
+        let quiet = collect_in_time(open(stream::pending().boxed())).await;
+        assert!(quiet.is_err());
+        // It starts, then stops.
+        let start = Instant::now();
+        let stuck = stream::iter([said("We met")]).chain(stream::pending());
+        assert!(collect_in_time(open(stuck.boxed())).await.is_err());
+        assert_eq!(start.elapsed(), ANSWER_IDLE);
+        // It goes on forever, a word at a time.
+        let start = Instant::now();
+        let endless = stream::unfold((), |()| async {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            Some((Ok(ChatEvent::Text("and ".to_owned())), ()))
+        });
+        assert!(collect_in_time(open(endless.boxed())).await.is_err());
+        assert_eq!(start.elapsed(), ANSWER_TIME);
+        // A slow one that thinks for minutes and then writes is fine.
+        let slow = stream::once(async {
+            tokio::time::sleep(Duration::from_secs(8 * 60)).await;
+            Ok(ChatEvent::Text("Notes".to_owned()))
+        })
+        .chain(stream::iter([Ok(ChatEvent::Done {
+            stop: None,
+            usage: crate::Usage::default(),
+        })]));
+        assert_eq!(collect_in_time(open(slow.boxed())).await.unwrap(), "Notes");
+    }
 
     #[test]
     fn replies_are_read_wherever_the_json_is() {

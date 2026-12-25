@@ -904,17 +904,22 @@ struct JobRow {
     transcript: Option<String>,
 }
 
-/// Takes the oldest waiting job, or one a node dropped.
+/// Takes the oldest waiting job, or one a node dropped; first those of whoever had the fewest
+/// done lately, so one account's many meetings don't hold up everyone else's.
 async fn claim(state: &AppState) -> anyhow::Result<Option<Job>> {
     let mut tx = state.db().as_system().await?;
     let row: Option<JobRow> = sqlx::query_as(
         "SELECT id, workspace_id, user_id, page_id, blob, name, mime, transcription, summaries,
              language, sealed, readable, notes, instructions, kind, then_summarize, transcript,
              NOT EXISTS (SELECT 1 FROM meeting_recordings r
-                         WHERE r.job_id = meeting_jobs.id AND NOT r.among_files) AS among_files
-         FROM meeting_jobs
+                         WHERE r.job_id = j.id AND NOT r.among_files) AS among_files
+         FROM meeting_jobs j
          WHERE state = 'queued' OR (state = 'running' AND locked_until < now())
-         ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED",
+         ORDER BY (SELECT count(*) FROM meeting_jobs d
+                   WHERE d.user_id = j.user_id AND d.state NOT IN ('queued', 'running')
+                     AND d.updated_at > now() - interval '1 hour'),
+             created_at
+         LIMIT 1 FOR UPDATE SKIP LOCKED",
     )
     .fetch_optional(&mut *tx)
     .await?;
@@ -986,11 +991,33 @@ async fn finish_job(state: &AppState, id: Uuid, outcome: &str, error: Option<&st
     }
 }
 
-/// Waits until the job is stopped (or taken by another node), or the server may no longer read
-/// what it was sent. Says which, as [`run`] does.
+/// Keeps a running job this node's, so that no other takes it up as dropped.
+async fn hold(state: &AppState, id: Uuid) -> anyhow::Result<()> {
+    let mut tx = state.db().as_system().await?;
+    sqlx::query(
+        "UPDATE meeting_jobs SET locked_until = now() + make_interval(mins => $2)
+         WHERE id = $1 AND state = 'running'",
+    )
+    .bind(id)
+    .bind(LOCK_MINUTES)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Waits until the job is stopped, or the server may no longer read what it was sent, holding it
+/// meanwhile: a summary can take longer than its lock. Says which, as [`run`] does.
 async fn stopped(state: &AppState, job: &Job) -> String {
+    let mut round = 0_u32;
     loop {
         tokio::time::sleep(Duration::from_secs(3)).await;
+        round = round.wrapping_add(1);
+        if round.is_multiple_of(60)
+            && let Err(error) = hold(state, job.id).await
+        {
+            tracing::warn!(error = format!("{error:#}"), "holding a meeting job");
+        }
         match job_state(state, job.id).await {
             Ok(s) if s == "running" => {}
             Ok(_) => return "stopped".to_owned(),

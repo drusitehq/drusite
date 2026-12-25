@@ -129,6 +129,8 @@ impl Provider {
             decoder: Decoder::default(),
             parser: Parser::new(self.kind().dialect()),
             queue: VecDeque::new(),
+            said: 0,
+            at_once: 0,
             done: false,
         };
         Ok(futures_util::stream::unfold(state, next).boxed())
@@ -231,12 +233,34 @@ struct State {
     decoder: Decoder,
     parser: Parser,
     queue: VecDeque<Result<ChatEvent, AiError>>,
+    /// The bytes of text so far.
+    said: usize,
+    /// The events given since the last wait for the network.
+    at_once: u32,
     done: bool,
 }
 
+/// The most text an answer may have, in bytes, whatever limit the provider was given: several
+/// times what any model writes in one.
+const MAX_ANSWER: usize = 4 << 20;
+/// The most events given in a row. One read can hold thousands, and whoever asked needs a turn
+/// to notice that time is up.
+const AT_ONCE: u32 = 64;
+
 async fn next(mut s: State) -> Option<(Result<ChatEvent, AiError>, State)> {
     loop {
-        if let Some(item) = s.queue.pop_front() {
+        if !s.queue.is_empty() && s.at_once >= AT_ONCE {
+            s.at_once = 0;
+            tokio::task::yield_now().await;
+        }
+        if let Some(mut item) = s.queue.pop_front() {
+            s.at_once += 1;
+            if let Ok(ChatEvent::Text(t)) = &item {
+                s.said += t.len();
+                if s.said > MAX_ANSWER {
+                    item = Err(AiError::Malformed("the answer never ends".to_owned()));
+                }
+            }
             if item.is_err() || matches!(item, Ok(ChatEvent::Done { .. })) {
                 s.done = true;
                 s.queue.clear();
@@ -249,11 +273,14 @@ async fn next(mut s: State) -> Option<(Result<ChatEvent, AiError>, State)> {
         }
         let bytes = s.bytes.as_mut()?;
         match bytes.next().await {
-            Some(Ok(chunk)) => {
-                for event in s.decoder.push(&chunk) {
-                    s.parser.event(&event, &mut s.queue);
+            Some(Ok(chunk)) => match s.decoder.push(&chunk) {
+                Ok(events) => {
+                    for event in events {
+                        s.parser.event(&event, &mut s.queue);
+                    }
                 }
-            }
+                Err(e) => s.queue.push_back(Err(e)),
+            },
             Some(Err(e)) => s.queue.push_back(Err(AiError::network(&e))),
             None => {
                 if let Some(event) = s.decoder.finish() {
