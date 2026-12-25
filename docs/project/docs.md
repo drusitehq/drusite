@@ -52,13 +52,18 @@ cd docs-site && npm ci && npm run dev
 ```
 
 and open <http://localhost:4321>. It reloads as you edit a page. `npm run build` then
-`npm run check` builds the site as CI does and checks that every link between pages resolves and
-every published address still answers.
+`npm run check` builds the site as CI does and checks that every link between pages resolves,
+every published address still answers, and every page has a title and a description of its own for
+search engines.
 
 The pages stay plain Markdown that reads well on GitHub too, with no frontmatter:
 
 - a page's title is its first `# heading`, and its sidebar label is its line in `SUMMARY.md`;
 - a new page needs a line in `SUMMARY.md`, or it isn't built;
+- what a search result says about a page is in `docs-site/lib/search.mjs`: a description for every
+  page, and a title where the page's own says too little by itself. A new page needs a description
+  there. The phase plans and [Releasing](../releasing.md) are listed there as hidden: they ask
+  search engines not to list them;
 - link to other pages by their `.md` file (`../using/install.md`); the site turns that into the
   page's address (`/using/install.html`). Released apps link to those `.html` addresses, so a page
   that moves leaves a redirect behind, in `REDIRECTS` in `docs-site/astro.config.mjs`.
