@@ -277,7 +277,7 @@ struct Live {
 }
 
 enum Source {
-    Tree(Workspace),
+    Tree(Box<Workspace>),
     Copy(drusite_model::published::PublishedCopy),
 }
 
@@ -360,7 +360,7 @@ async fn resolve(
         }
         let named: Vec<Uuid> = tree.all_pages().iter().map(|p| *p.as_uuid()).collect();
         others = elsewhere(conn, row.workspace_id, &named).await?;
-        Source::Tree(tree)
+        Source::Tree(Box::new(tree))
     };
     Ok(Some(Live {
         token: token.to_owned(),
