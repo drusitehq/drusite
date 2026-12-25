@@ -24,8 +24,10 @@ const BUDGET = {
    *  two entries (page/clash, page/join, and who parts them when), about 47 kB; with room for about
    *  10 kB more. Raised from 2 352 000 for tags (drusite-crdt's workspace/tags: put on, renamed,
    *  merged and coloured in every document; in search, Markdown and import), about 23 kB; with
-   *  room for about 10 kB more. */
-  wasm: 2_377_000,
+   *  room for about 10 kB more. Raised from 2 377 000 for a page's properties of a database's
+   *  types (drusite-crdt's workspace/own: their values, and options every page shares; in
+   *  Markdown, history and the core's commands), about 24 kB; with room for about 10 kB more. */
+  wasm: 2_401_000,
   /** Raised from 187 000 for opening links in a page (editor/links.ts), about 1.5 kB; from
    *  190 000 for every page's icon, cover and description (lib/page/) and the sidebar's Upcoming
    *  events (lib/calendar/), about 3.5 kB. Their pickers and screens load on their own. Raised
@@ -91,8 +93,10 @@ const BUDGET = {
    *  (lib/tags/PageTags, lib/ui/FitRow), tags in search, changing a page's properties where they
    *  are, and lists that stay by their button (stayBy in lib/ui/floating.ts), about 3.8 kB: what
    *  every page shows; with room for about 2 kB more. The Tags screen and the list of all a page's
-   *  tags load on their own (`tagtools`). */
-  js: 310_000,
+   *  tags load on their own (`tagtools`). Raised from 310 000 for a page's properties of a
+   *  database's types (lib/Properties, lib/database/own.ts), about 2.1 kB: what a page shows as it
+   *  opens; with room for about 2 kB more. */
+  js: 312_500,
   /** The canvas (lib/canvas/), loaded only when a canvas or a canvas block first shows. */
   canvas: 45_000,
   /** End-to-end encryption's screens (lib/security/), loaded once signed in or when Security opens. */

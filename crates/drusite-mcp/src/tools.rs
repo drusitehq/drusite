@@ -109,6 +109,14 @@ pub const TOOLS: &[ToolSpec] = &[
         schema: schema::<crate::tags::ListTags>,
     },
     ToolSpec {
+        name: "list_page_properties",
+        title: "List page properties",
+        description: "Lists the properties pages have of their own (not a database's columns), with each one's type, the options to choose from, and how many pages have it.",
+        read_only: true,
+        destructive: false,
+        schema: schema::<crate::pages::ListPageProperties>,
+    },
+    ToolSpec {
         name: "create_page",
         title: "Create a page",
         description: "Creates a page with a title and, optionally, Markdown content, at the \
@@ -251,7 +259,7 @@ pub const TOOLS: &[ToolSpec] = &[
     ToolSpec {
         name: "set_page_property",
         title: "Set one property of a page",
-        description: "Sets one property of a page by name, or removes it (`value` null), leaving the others. On a row of a database it sets that column, as set_row_value does.",
+        description: "Sets one property of a page by name, or removes it (`value` null), leaving the others. `type` is needed only to make a new kind of property, or change one's type. On a row of a database it sets that column, as set_row_value does.",
         read_only: false,
         destructive: false,
         schema: schema::<crate::pages::SetPageProperty>,
@@ -608,6 +616,7 @@ pub async fn call<N: Notes>(
         "list_trash" => tools.list_trash(args(arguments)?).await,
         "restore_page" => tools.restore_page(args(arguments)?).await,
         "set_page_property" => tools.set_page_property(args(arguments)?).await,
+        "list_page_properties" => tools.list_page_properties(args(arguments)?).await,
         "set_page_icon" => tools.set_page_icon(args(arguments)?).await,
         "set_page_cover" => tools.set_page_cover(args(arguments)?).await,
         "set_page_description" => tools.set_page_description(args(arguments)?).await,
@@ -979,6 +988,7 @@ impl<N: Notes> Tools<'_, N> {
             tags_apart: doc.tags_name_taken(node.id),
             properties,
             extra: crate::pages::look_yaml(&doc, node.id),
+            ..Default::default()
         };
         Ok(page_to_markdown(&front, &blocks, titles))
     }
@@ -1107,6 +1117,7 @@ impl<N: Notes> Tools<'_, N> {
         let ws_before = ws.version();
         let mut page = ws.create_page_of(parent, a.title.trim(), kind, &[])?;
         let id = page.id();
+        ws.note_author(id, Some(&self.by()))?;
         if kind == PageKind::Canvas && a.markdown.as_deref().is_some_and(|m| !m.trim().is_empty()) {
             return Err(ToolError::Invalid(
                 "a canvas has shapes, not text: make it, then use add_canvas_shapes".to_owned(),
@@ -1128,7 +1139,7 @@ impl<N: Notes> Tools<'_, N> {
                 .iter()
                 .filter(|p| !p.name.starts_with("drusite-"))
             {
-                ws.set_property(id, &p.name, Some(&p.value))?;
+                set_own(&mut ws, id, p, &read.front)?;
             }
             ws.set_tags(id, &read.front.tags)?;
         }
@@ -1240,6 +1251,7 @@ impl<N: Notes> Tools<'_, N> {
         let mut effects = Vec::new();
         let mut title = a.title.as_deref().map(str::trim).map(str::to_owned);
         let mut properties = None;
+        let mut front = drusite_markdown::Frontmatter::default();
         let mut tags = None;
 
         if let Some(md) = &a.markdown {
@@ -1271,6 +1283,7 @@ impl<N: Notes> Tools<'_, N> {
                     read.front.take_tags();
                 }
                 tags = Some(std::mem::take(&mut read.front.tags));
+                front = read.front.clone();
                 // `drusite-icon` and the like are read_page's, for reading; their own tools set
                 // them.
                 properties = Some(
@@ -1299,7 +1312,7 @@ impl<N: Notes> Tools<'_, N> {
             // A row's values by property name; the rest are the page's own properties.
             let (values, own) = crate::databases::split_row_values(ws, id, props);
             crate::databases::set_row_values(ws, id, &values)?;
-            set_properties(ws, id, &at.node.properties, &own)?;
+            set_properties(ws, id, &at.node.properties, &own, &front)?;
         }
         if let Some(tags) = &tags {
             ws.set_tags(id, tags)?;
@@ -1354,14 +1367,9 @@ impl<N: Notes> Tools<'_, N> {
     }
 
     /// Notes that the agent changed `page` now, when it's a database's row (Last edited by, and
-    /// Created by for a new one).
+    /// Created by for a new one) or shows that in a property of its own.
     pub(crate) fn touch(&self, ws: &mut Workspace, page: PageId) -> ToolResult<()> {
-        if ws.database_of(page).is_some() {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
-            ws.touch_row(page, now, Some(&self.by()))?;
-        }
+        ws.note_edit(page, now_ms(), Some(&self.by()))?;
         Ok(())
     }
 
@@ -1469,6 +1477,7 @@ pub(crate) fn set_properties(
     page: PageId,
     now: &[Property],
     wanted: &[Property],
+    front: &drusite_markdown::Frontmatter,
 ) -> ToolResult<()> {
     for p in now {
         if !wanted.iter().any(|w| w.name == p.name) {
@@ -1480,12 +1489,35 @@ pub(crate) fn set_properties(
             .iter()
             .any(|p| p.name == w.name && same_value(&p.value, &w.value));
         if !same {
-            ws.set_property(page, &w.name, Some(&w.value))?;
+            set_own(ws, page, w, front)?;
         }
     }
     // A journal entry is named after its day, so a new Date renames it.
     ws.keep_entry_title(page)?;
     Ok(())
+}
+
+/// Sets a page's own property as `front` writes it: of the type it says, else the one the page
+/// or the workspace's other pages have it as.
+pub(crate) fn set_own(
+    ws: &mut Workspace,
+    page: PageId,
+    p: &Property,
+    front: &drusite_markdown::Frontmatter,
+) -> ToolResult<()> {
+    let said = drusite_db::markdown::Said {
+        kind: front.types.get(&p.name).map(String::as_str),
+        items: front.lists.get(&p.name).map(Vec::as_slice),
+        as_elsewhere: true,
+    };
+    if drusite_db::markdown::set_own(ws, page, p, said)? {
+        return Ok(());
+    }
+    Err(ToolError::Invalid(format!(
+        "{} can't be read as what {} holds; its type is in read_page's drusite-types",
+        quote(&p.value.text()),
+        quote(&p.name)
+    )))
 }
 
 fn same_value(a: &PropertyValue, b: &PropertyValue) -> bool {

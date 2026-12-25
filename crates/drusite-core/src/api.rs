@@ -472,6 +472,26 @@ pub enum Command {
         name: String,
         value: Option<PropertyValue>,
     },
+    /// Gives a page's property another name, with its value and what it can choose from. Refused
+    /// when the page has one of that name. Answered with [`Response::Done`].
+    RenameProperty {
+        page: PageId,
+        name: String,
+        to: String,
+    },
+    /// The properties pages have of their own, by name, with the options there are to choose
+    /// from on `page`. Answered with [`Response::PageProperties`].
+    PageProperties {
+        page: Option<PageId>,
+    },
+    /// Makes the options of the property called `name` exactly these, for every page that has it
+    /// and this person can edit. A new one has no ID yet (`""`) and gets one. Answered with
+    /// [`Response::PropertyOptions`].
+    SetPropertyOptions {
+        page: PageId,
+        name: String,
+        options: Vec<drusite_model::database::SelectOption>,
+    },
     /// The journal entry for `date` (the person's own day, as their device has it), made from
     /// the template if there isn't one yet. Answered with [`Response::JournalDay`].
     OpenJournalDay {
@@ -1815,6 +1835,14 @@ pub enum Response {
         check: crate::release::UpdateCheck,
     },
     Done,
+    /// The properties pages have of their own, in name order.
+    PageProperties {
+        properties: Vec<PageProperty>,
+    },
+    /// A page's property's options, as they are now.
+    PropertyOptions {
+        options: Vec<drusite_model::database::SelectOption>,
+    },
 }
 
 /// Something that happened in the core that the UI didn't ask for, or that other views of the
@@ -1953,6 +1981,18 @@ pub struct PageInfo {
     pub expand: Option<bool>,
     /// Its tags, in alphabetical order. Set with [`Command::SetPageTag`].
     pub tags: Vec<drusite_model::tag::Tag>,
+}
+
+/// A property pages have of their own. Its options are the same on every page that has it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PageProperty {
+    pub name: String,
+    /// What most of the pages that have it hold in it.
+    pub kind: drusite_model::database::PropertyKind,
+    pub options: Vec<drusite_model::database::SelectOption>,
+    /// How many pages have it.
+    pub pages: u32,
 }
 
 /// A page that links to another, and where.

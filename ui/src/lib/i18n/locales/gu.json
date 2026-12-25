@@ -2371,5 +2371,11 @@
  "{n} pages lose this tag. The pages stay.": {
   "one": "{n} પેજ પરથી આ ટૅગ દૂર થશે. પેજ રહેશે.",
   "other": "{n} પેજ પરથી આ ટૅગ દૂર થશે. પેજ રહેશે."
- }
+ },
+ "Drusite fills this in.": "Drusite આ જાતે ભરે છે.",
+ "Edit options": "વિકલ્પોમાં ફેરફાર કરો",
+ "Every page with “{name}” has these options.": "“{name}” ધરાવતા દરેક પેજમાં આ વિકલ્પો છે.",
+ "On other pages": "બીજાં પેજ પર",
+ "What it holds now goes when this is saved.": "તેમાં અત્યારે જે છે તે સાચવતાં જતું રહેશે.",
+ "{n} more: type part of a name to find them.": "વધુ {n}: શોધવા માટે નામનો ભાગ લખો."
 }

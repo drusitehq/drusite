@@ -52,6 +52,8 @@ import type {
   PendingView,
   PropertyDef,
   PropertyValue,
+  SelectOption,
+  PageProperty,
   Response,
   RowView,
   Schema,
@@ -1061,6 +1063,22 @@ export class CoreClient {
     await this.call({ type: "setProperty", page, name, value }, "done");
   }
 
+  /** Gives a page's property another name, with its value and options; refused if it's taken. */
+  async renameProperty(page: PageId, name: string, to: string): Promise<void> {
+    await this.call({ type: "renameProperty", page, name, to }, "done");
+  }
+
+  /** The properties pages have of their own, with the options there are to choose from on `page`. */
+  async pageProperties(page: PageId | null): Promise<PageProperty[]> {
+    return (await this.call({ type: "pageProperties", page }, "pageProperties")).properties;
+  }
+
+  /** Makes a property's options exactly these, on every page that has it. A new one has no ID
+   *  (`""`): it's answered with the one it got. */
+  async setPropertyOptions(page: PageId, name: string, options: SelectOption[]): Promise<SelectOption[]> {
+    return (await this.call({ type: "setPropertyOptions", page, name, options }, "propertyOptions")).options;
+  }
+
   /** The journal entry for `date` (YYYY-MM-DD, the device's own day), made if there isn't one. */
   async openJournalDay(
     date: string,
@@ -1227,6 +1245,8 @@ function editedPage(c: Command): PageId | null {
     case "setPageDescription":
     case "setPageTag":
     case "setProperty":
+    case "renameProperty":
+    case "setPropertyOptions":
       return c.page;
     case "setCell":
       return c.row;

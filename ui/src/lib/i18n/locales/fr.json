@@ -2453,5 +2453,11 @@
   "one": "{n} page perd cette étiquette. La page reste.",
   "many": "{n} pages perdent cette étiquette. Les pages restent.",
   "other": "{n} pages perdent cette étiquette. Les pages restent."
- }
+ },
+ "Drusite fills this in.": "Drusite le remplit.",
+ "Edit options": "Modifier les options",
+ "Every page with “{name}” has these options.": "Toutes les pages avec « {name} » ont ces options.",
+ "On other pages": "Sur d’autres pages",
+ "What it holds now goes when this is saved.": "Son contenu actuel est perdu à l’enregistrement.",
+ "{n} more: type part of a name to find them.": "{n} de plus : saisissez une partie du nom pour les trouver."
 }

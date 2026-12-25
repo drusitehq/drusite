@@ -17,8 +17,10 @@
 
 use drusite_crdt::Workspace;
 use drusite_model::database::{
-    DateTime, DateValue, Person, PropertyDef, PropertyKind, Schema, StatusGroup, TITLE, Value,
+    Color, DateTime, DateValue, FileRef, Person, PropertyDef, PropertyKind, Schema, SelectOption,
+    StatusGroup, TITLE, Value,
 };
+use drusite_model::own::{Typed, kind_named, option_id, property_key};
 use drusite_model::{PageId, Property, PropertyValue};
 
 use crate::compute::{Cell, RowView};
@@ -100,12 +102,7 @@ pub fn value_from_property(
     value: &PropertyValue,
     ws: &Workspace,
 ) -> Option<Option<Value>> {
-    let text = match value {
-        PropertyValue::Text(s) => s.trim().to_owned(),
-        PropertyValue::Number(n) => drusite_model::database::js_number(*n),
-        PropertyValue::Checkbox(b) => b.to_string(),
-        PropertyValue::Date(d) => d.to_string(),
-    };
+    let text = value.text().trim().to_owned();
     if text.is_empty() {
         return Some(None);
     }
@@ -186,6 +183,190 @@ pub fn value_from_property(
         ),
         _ => return None,
     }))
+}
+
+/// What a file or an agent says of a page's own property, beside its value as read.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Said<'a> {
+    /// The type it says the property is (`drusite-types`, or an agent's `type`).
+    pub kind: Option<&'a str>,
+    /// The value's items, when it was written as a list.
+    pub items: Option<&'a [String]>,
+    /// A property new to the page is of the type other pages have it as, when they do.
+    pub as_elsewhere: bool,
+}
+
+/// Sets a page's own property from its value as text: as the type said, else the one it has on
+/// the page, else a plain one. An option that isn't there yet is made. False when the text can't
+/// be read as that type (a date that isn't one): the page then keeps what it had. What Drusite
+/// fills in itself (when a page was made) is only put there, never set.
+pub fn set_own(
+    ws: &mut Workspace,
+    page: PageId,
+    p: &Property,
+    said: Said<'_>,
+) -> drusite_crdt::Result<bool> {
+    let have = ws
+        .properties(page)?
+        .into_iter()
+        .find(|have| have.name == p.name)
+        .map(|have| have.value);
+    let kind = said.kind.and_then(kind_named).or_else(|| match &have {
+        Some(PropertyValue::Typed(t)) => Some(t.kind.clone()),
+        Some(_) => None,
+        None if said.as_elsewhere => {
+            let key = property_key(&p.name);
+            ws.own_properties(Some(page))
+                .ok()?
+                .into_iter()
+                .find(|o| property_key(&o.name) == key)
+                .map(|o| o.kind)
+        }
+        None => None,
+    });
+    let Some(kind) = kind else {
+        ws.set_property(page, &p.name, Some(&p.value))?;
+        return Ok(true);
+    };
+    let elsewhere = said.kind.is_none() && have.is_none();
+    let text = p.value.text().trim().to_owned();
+    let mut options = Vec::new();
+    let value = if !kind.is_stored() || text.is_empty() {
+        None
+    } else if kind.has_options() {
+        let names: Vec<String> = match (&kind, said.items) {
+            (PropertyKind::MultiSelect, Some(items)) => items.to_vec(),
+            (PropertyKind::MultiSelect, None) => text.split(',').map(str::to_owned).collect(),
+            _ => vec![text],
+        };
+        let mut known = ws.own_options(page, &p.name)?;
+        let mut chosen = Vec::new();
+        for name in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+            let at = known
+                .iter()
+                .position(|o| property_key(&o.name) == property_key(name));
+            let at = at.unwrap_or_else(|| {
+                known.push(new_option(&p.name, name, &kind, &known));
+                known.len() - 1
+            });
+            let o = known[at].clone();
+            if !chosen.contains(&o.id) {
+                chosen.push(o.id.clone());
+                options.push(o);
+            }
+        }
+        match (&kind, chosen.first().cloned()) {
+            (_, None) => None,
+            (PropertyKind::Select, Some(id)) => Some(Value::Select(id)),
+            (PropertyKind::Status, Some(id)) => Some(Value::Status(id)),
+            _ => Some(Value::MultiSelect(chosen)),
+        }
+    } else {
+        let def = PropertyDef {
+            id: "own".to_owned(),
+            name: p.name.clone(),
+            kind: kind.clone(),
+            options: Vec::new(),
+            position: 0.0,
+            description: None,
+        };
+        match value_from_property(&def, &p.value, ws) {
+            Some(value) => value.map(|v| keep_known(v, have.as_ref(), said.items)),
+            // Only a guess at its type: it's what was written, then.
+            None if elsewhere => {
+                ws.set_property(page, &p.name, Some(&p.value))?;
+                return Ok(true);
+            }
+            None => return Ok(false),
+        }
+    };
+    let Some(value) = PropertyValue::of(kind, value, options) else {
+        return Ok(false);
+    };
+    ws.set_property(page, &p.name, Some(&value))?;
+    Ok(true)
+}
+
+/// An option made for a name in a file: the next colour, after the others.
+fn new_option(
+    property: &str,
+    name: &str,
+    kind: &PropertyKind,
+    known: &[SelectOption],
+) -> SelectOption {
+    let mut id = option_id(property, name);
+    // An option that had this name was given another: this is a new one.
+    while known.iter().any(|o| o.id == id) {
+        id = option_id(&id, name);
+    }
+    SelectOption {
+        id,
+        name: name.to_owned(),
+        color: Color::ALL[(known.len() + 1) % Color::ALL.len()],
+        group: matches!(kind, PropertyKind::Status).then_some(StatusGroup::ToDo),
+        position: known.iter().map(|o| o.position).fold(-1.0, f64::max) + 1.0,
+    }
+}
+
+/// People and files the page already has stay as they are (a file that was uploaded, someone's
+/// name), found by what they're written as.
+fn keep_known(value: Value, have: Option<&PropertyValue>, items: Option<&[String]>) -> Value {
+    let had = |one: Value, kind: PropertyKind| {
+        Typed {
+            kind,
+            value: Some(one),
+            options: Vec::new(),
+        }
+        .parts()
+        .concat()
+    };
+    let have = match have {
+        Some(PropertyValue::Typed(t)) => t.value.as_ref(),
+        _ => None,
+    };
+    match value {
+        Value::People(mut people) => {
+            let known: &[Person] = match have {
+                Some(Value::People(k)) => k,
+                _ => &[],
+            };
+            for p in &mut people {
+                let same = |k: &&Person| {
+                    had(Value::People(vec![(*k).clone()]), PropertyKind::People) == p.id
+                };
+                if let Some(k) = known.iter().find(same) {
+                    *p = k.clone();
+                }
+            }
+            Value::People(people)
+        }
+        Value::Files(mut files) => {
+            if let Some(items) = items {
+                files = items
+                    .iter()
+                    .map(|u| FileRef {
+                        name: u.rsplit('/').next().unwrap_or(u).to_owned(),
+                        blob: None,
+                        url: Some(u.clone()),
+                    })
+                    .collect();
+            }
+            let known: &[FileRef] = match have {
+                Some(Value::Files(k)) => k,
+                _ => &[],
+            };
+            for f in &mut files {
+                let same = |k: &&FileRef| Some(k.url.as_ref().unwrap_or(&k.name)) == f.url.as_ref();
+                if let Some(k) = known.iter().find(same) {
+                    *f = k.clone();
+                }
+            }
+            // A bare name that's no file of the page's leads nowhere.
+            files.retain(|f| f.blob.is_some() || f.url.as_ref().is_some_and(|u| u.contains("://")));
+            Value::Files(files)
+        }
+        v => v,
+    }
 }
 
 /// The `drusite-schema` block a database's file carries (read back by

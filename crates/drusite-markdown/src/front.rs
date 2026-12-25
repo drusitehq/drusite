@@ -2,8 +2,10 @@
 
 //! YAML frontmatter: a page's properties, and the facts about it a file needs to carry.
 
+use drusite_model::database::PropertyKind;
 use drusite_model::tag::{TAGS_PROPERTY, split_tags, tag_key};
 use drusite_model::{Day, PageId, PageKind, Property, PropertyValue};
+use std::collections::BTreeMap;
 use yaml_rust2::{Yaml, YamlLoader};
 
 /// What a page's frontmatter says.
@@ -23,9 +25,15 @@ pub struct Frontmatter {
     pub tags: Vec<String>,
     /// The page has a property called `tags`, so its tags go under `drusite-tags` instead.
     pub tags_apart: bool,
-    /// Everything else, by name. Lists (Obsidian's `aliases`) read as text joined with `, `,
-    /// since a property has no list type yet.
+    /// Everything else, by name. Lists (Obsidian's `aliases`) read as text joined with `, `;
+    /// [`Self::lists`] has them apart. A value read is one of the plain sorts: who knows which
+    /// type the page has it as makes it that (`drusite_db::markdown::set_own`).
     pub properties: Vec<Property>,
+    /// `drusite-types`: the type of each property that isn't plain, by the property's name, as
+    /// the file says. Written from the properties themselves.
+    pub types: BTreeMap<String, String>,
+    /// The items of each property written as a list. Only for a file that was read.
+    pub lists: BTreeMap<String, Vec<String>>,
     /// YAML written after the rest (a database's `drusite-schema`). Reading a file leaves it
     /// empty: [`read_schema`] reads it.
     pub extra: String,
@@ -36,6 +44,7 @@ const KIND: &str = "drusite-kind";
 const TITLE: &str = "drusite-title";
 const TEMPLATE: &str = "drusite-template";
 const OWN_TAGS: &str = "drusite-tags";
+const TYPES: &str = "drusite-types";
 
 /// Splits a file into its frontmatter's YAML (between `---` lines at the very start) and the
 /// rest. No frontmatter: none, and the whole file.
@@ -88,9 +97,23 @@ impl Frontmatter {
                         out.tags = split_tags(&list);
                     }
                 }
+                TYPES => {
+                    if let Yaml::Hash(types) = &value {
+                        out.types = types
+                            .iter()
+                            .filter_map(|(name, kind)| {
+                                Some((scalar_text(name)?, scalar_text(kind)?))
+                            })
+                            .collect();
+                    }
+                }
                 // Not a property (see `extra`).
                 k if k.starts_with("drusite-") => {}
                 _ => {
+                    if let Yaml::Array(items) = &value {
+                        out.lists
+                            .insert(key.clone(), items.iter().filter_map(scalar_text).collect());
+                    }
                     if let Some(value) = property_value(&value) {
                         out.properties.push(Property { name: key, value });
                     }
@@ -106,12 +129,8 @@ impl Frontmatter {
         let Some(at) = self.properties.iter().position(|p| p.name == TAGS_PROPERTY) else {
             return;
         };
-        let list = match self.properties.remove(at).value {
-            PropertyValue::Text(s) => s,
-            PropertyValue::Number(n) => number(n),
-            PropertyValue::Checkbox(b) => b.to_string(),
-            PropertyValue::Date(d) => d.to_string(),
-        };
+        let list = self.properties.remove(at).value.text();
+        self.lists.remove(TAGS_PROPERTY);
         for tag in split_tags(&list) {
             if !self.tags.iter().any(|t| tag_key(t) == tag_key(&tag)) {
                 self.tags.push(tag);
@@ -152,18 +171,54 @@ impl Frontmatter {
         }
         let mut props: Vec<&Property> = self.properties.iter().collect();
         props.sort_by(|a, b| a.name.cmp(&b.name));
-        for p in props {
+        for p in &props {
             let value = match &p.value {
                 PropertyValue::Text(s) => quote(s),
                 PropertyValue::Number(n) => number(*n),
                 PropertyValue::Checkbox(b) => b.to_string(),
                 PropertyValue::Date(d) => d.to_string(),
+                PropertyValue::Typed(t) => {
+                    let parts = t.parts();
+                    if parts.is_empty() {
+                        quote("")
+                    } else if several(&t.kind) {
+                        let items: Vec<String> = parts
+                            .iter()
+                            .map(|v| format!("\n  - {}", quote(v)))
+                            .collect();
+                        items.concat()
+                    } else {
+                        quote(&parts.concat())
+                    }
+                }
             };
-            out.push_str(&format!("{}: {value}\n", quote_key(&p.name)));
+            let gap = if value.starts_with('\n') { "" } else { " " };
+            out.push_str(&format!("{}:{gap}{value}\n", quote_key(&p.name)));
+        }
+        let typed: Vec<(&str, &str)> = props
+            .iter()
+            .filter_map(|p| match &p.value {
+                PropertyValue::Typed(t) => Some((p.name.as_str(), t.kind.name())),
+                _ => None,
+            })
+            .collect();
+        if !typed.is_empty() {
+            out.push_str(&format!("{TYPES}:\n"));
+            for (name, kind) in typed {
+                out.push_str(&format!("  {}: {kind}\n", quote_key(name)));
+            }
         }
         out.push_str(&self.extra);
         out
     }
+}
+
+/// Whether a property of this kind holds several things, written as a list.
+fn several(kind: &PropertyKind) -> bool {
+    matches!(
+        kind,
+        PropertyKind::MultiSelect | PropertyKind::People | PropertyKind::Files
+    )
 }
 
 /// What a database's file says of it (`drusite-schema`): enough to make the database again.
@@ -399,6 +454,7 @@ mod tests {
                 },
             ],
             extra: String::new(),
+            ..Default::default()
         };
         let back = Frontmatter::parse(&f.to_yaml());
         let mut want = f.clone();
@@ -464,5 +520,56 @@ mod tests {
         assert_eq!(get("aliases"), Some(PropertyValue::Text("Today".into())));
         assert_eq!(get("rating"), Some(PropertyValue::Number(3.0)));
         assert_eq!(Frontmatter::parse(": : not yaml ["), Frontmatter::default());
+    }
+
+    #[test]
+    fn typed_properties_say_their_type_and_list_what_they_hold() {
+        use drusite_model::database::{Color, SelectOption, Value};
+        use drusite_model::own::Typed;
+        let option = |id: &str, name: &str| SelectOption {
+            id: id.into(),
+            name: name.into(),
+            color: Color::Blue,
+            group: None,
+            position: 0.0,
+        };
+        let typed = |name: &str, kind, value, options| Property {
+            name: name.into(),
+            value: PropertyValue::Typed(Typed {
+                kind,
+                value,
+                options,
+            }),
+        };
+        let f = Frontmatter {
+            properties: vec![
+                typed(
+                    "Where",
+                    PropertyKind::MultiSelect,
+                    Some(Value::MultiSelect(vec!["a".into(), "b".into()])),
+                    vec![option("a", "Paris, France"), option("b", "Home")],
+                ),
+                typed(
+                    "Link",
+                    PropertyKind::Url,
+                    Some(Value::Url("https://example.com/a#b".into())),
+                    vec![],
+                ),
+                typed("Stage: now", PropertyKind::Status, None, vec![]),
+            ],
+            ..Default::default()
+        };
+        let yaml = f.to_yaml();
+        assert!(
+            yaml.contains("Where:\n  - Paris, France\n  - Home\n"),
+            "{yaml}"
+        );
+        let back = Frontmatter::parse(&yaml);
+        assert_eq!(back.types["Where"], "multi_select");
+        assert_eq!(back.types["Link"], "url");
+        assert_eq!(back.types["Stage: now"], "status");
+        // A comma in a name doesn't part it: the list is kept as one.
+        assert_eq!(back.lists["Where"], ["Paris, France", "Home"]);
+        assert_eq!(back.properties.len(), 3, "the types aren't a property");
     }
 }

@@ -53,11 +53,11 @@ pub struct RowData {
     pub edited_by: Option<Person>,
 }
 
-fn to_json<T: Serialize>(v: &T) -> Result<String> {
+pub(super) fn to_json<T: Serialize>(v: &T) -> Result<String> {
     serde_json::to_string(v).map_err(|e| Error::Invalid(e.to_string()))
 }
 
-fn from_json<T: DeserializeOwned>(v: &ValueOrContainer) -> Option<T> {
+pub(super) fn from_json<T: DeserializeOwned>(v: &ValueOrContainer) -> Option<T> {
     match v {
         ValueOrContainer::Value(LoroValue::String(s)) => serde_json::from_str(s).ok(),
         _ => None,
@@ -89,7 +89,7 @@ fn file_key(f: &FileRef) -> String {
 }
 
 /// A short, stable key for an item that has no ID of its own.
-fn blake3_short(s: &str) -> String {
+pub(super) fn blake3_short(s: &str) -> String {
     // FNV-1a: stable, tiny and good enough for keys within one row.
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in s.bytes() {
@@ -710,76 +710,10 @@ impl Workspace {
     pub fn row(&self, row: PageId, schema: &Schema) -> Result<RowData> {
         self.guard.run(|| {
             let meta = self.tree_for(row)?.get_meta(self.node(row)?)?;
-            let mut singles: HashMap<String, Value> = HashMap::new();
-            let mut items: HashMap<String, Vec<(f64, String, serde_json::Value)>> = HashMap::new();
-            let mut out = RowData::default();
-            meta.for_each(|key, value| {
-                if let Some(rest) = key.strip_prefix("v:") {
-                    if let Some((prop, item)) = rest.split_once('#') {
-                        if let Some(it) = from_json::<Item<serde_json::Value>>(&value) {
-                            items.entry(prop.to_owned()).or_default().push((
-                                it.o,
-                                item.to_owned(),
-                                it.v,
-                            ));
-                        }
-                    } else if let Some(v) = from_json::<Value>(&value) {
-                        singles.insert(rest.to_owned(), v);
-                    }
-                    return;
-                }
-                match key {
-                    "created" => {
-                        if let ValueOrContainer::Value(LoroValue::I64(t)) = value {
-                            out.created = Some(t);
-                        }
-                    }
-                    "edited" => {
-                        if let ValueOrContainer::Value(LoroValue::I64(t)) = value {
-                            out.edited = Some(t);
-                        }
-                    }
-                    "createdBy" => out.created_by = from_json(&value),
-                    "editedBy" => out.edited_by = from_json(&value),
-                    _ => {}
-                }
-            });
-            for p in &schema.properties {
-                let value = match &p.kind {
-                    PropertyKind::MultiSelect => Some(Value::MultiSelect(
-                        ordered(items.remove(&p.id))
-                            .into_iter()
-                            .map(|(k, _)| k)
-                            .collect(),
-                    )),
-                    PropertyKind::Relation { mirror: false, .. } => Some(Value::Relation(
-                        ordered(items.remove(&p.id))
-                            .into_iter()
-                            .filter_map(|(k, _)| k.parse().ok())
-                            .collect(),
-                    )),
-                    PropertyKind::People => Some(Value::People(
-                        ordered(items.remove(&p.id))
-                            .into_iter()
-                            .filter_map(|(_, v)| serde_json::from_value(v).ok())
-                            .collect(),
-                    )),
-                    PropertyKind::Files => Some(Value::Files(
-                        ordered(items.remove(&p.id))
-                            .into_iter()
-                            .filter_map(|(_, v)| serde_json::from_value(v).ok())
-                            .collect(),
-                    )),
-                    kind if kind.is_stored() => singles.remove(&p.id).filter(|v| v.fits(kind)),
-                    _ => None,
-                };
-                if let Some(v) = value
-                    && !v.is_empty()
-                {
-                    out.values.insert(p.id.clone(), v);
-                }
-            }
-            Ok(out)
+            Ok(read_row(
+                &meta,
+                schema.properties.iter().map(|p| (p.id.as_str(), &p.kind)),
+            ))
         })
     }
 
@@ -791,81 +725,9 @@ impl Workspace {
         if prop == TITLE {
             return Err(Error::Invalid("the title is the page's title".into()));
         }
-        let wanted: Option<Vec<(String, serde_json::Value)>> = match value {
-            Some(Value::MultiSelect(ids)) => Some(
-                ids.iter()
-                    .map(|i| (i.clone(), serde_json::Value::Bool(true)))
-                    .collect(),
-            ),
-            Some(Value::Relation(pages)) => Some(
-                pages
-                    .iter()
-                    .map(|p| (p.to_string(), serde_json::Value::Bool(true)))
-                    .collect(),
-            ),
-            Some(Value::People(people)) => Some(
-                people
-                    .iter()
-                    .map(|p| {
-                        (
-                            blake3_short(&p.id),
-                            serde_json::to_value(p).unwrap_or_default(),
-                        )
-                    })
-                    .collect(),
-            ),
-            Some(Value::Files(files)) => Some(
-                files
-                    .iter()
-                    .map(|f| (file_key(f), serde_json::to_value(f).unwrap_or_default()))
-                    .collect(),
-            ),
-            _ => None,
-        };
-        let single = match value {
-            Some(v) if wanted.is_none() => Some(to_json(v)?),
-            _ => None,
-        };
         self.guard.run(|| {
             let meta = self.tree_for(row)?.get_meta(self.node(row)?)?;
-            let prefix = format!("v:{prop}#");
-            let mut have: HashMap<String, f64> = HashMap::new();
-            meta.for_each(|key, value| {
-                if let Some(item) = key.strip_prefix(&prefix)
-                    && let Some(it) = from_json::<Item<serde_json::Value>>(&value)
-                {
-                    have.insert(item.to_owned(), it.o);
-                }
-            });
-            match &wanted {
-                Some(items) => {
-                    meta.delete(&format!("v:{prop}"))?;
-                    let keep: std::collections::HashSet<&str> =
-                        items.iter().map(|(k, _)| k.as_str()).collect();
-                    for k in have.keys() {
-                        if !keep.contains(k.as_str()) {
-                            meta.delete(&item_key(prop, k))?;
-                        }
-                    }
-                    let mut last = have.values().copied().fold(0.0, f64::max);
-                    for (k, v) in items {
-                        if !have.contains_key(k) {
-                            last += 1.0;
-                            let it = Item { o: last, v };
-                            meta.insert(&item_key(prop, k), to_json(&it)?.as_str())?;
-                        }
-                    }
-                }
-                None => {
-                    for k in have.keys() {
-                        meta.delete(&item_key(prop, k))?;
-                    }
-                    match &single {
-                        Some(json) => meta.insert(&format!("v:{prop}"), json.as_str())?,
-                        None => meta.delete(&format!("v:{prop}"))?,
-                    }
-                }
-            }
+            write_value(&meta, prop, value)?;
             self.commit_all();
             Ok(())
         })
@@ -926,6 +788,161 @@ impl Workspace {
             Ok(())
         })
     }
+}
+
+/// The values of `props` (IDs and kinds) an entry holds, and when and by whom it was made and
+/// edited. A value whose kind isn't its property's is left out.
+pub(super) fn read_row<'a>(
+    meta: &LoroMap,
+    props: impl Iterator<Item = (&'a str, &'a PropertyKind)>,
+) -> RowData {
+    let mut singles: HashMap<String, Value> = HashMap::new();
+    let mut items: HashMap<String, Vec<(f64, String, serde_json::Value)>> = HashMap::new();
+    let mut out = RowData::default();
+    meta.for_each(|key, value| {
+        if let Some(rest) = key.strip_prefix("v:") {
+            if let Some((prop, item)) = rest.split_once('#') {
+                if let Some(it) = from_json::<Item<serde_json::Value>>(&value) {
+                    items
+                        .entry(prop.to_owned())
+                        .or_default()
+                        .push((it.o, item.to_owned(), it.v));
+                }
+            } else if let Some(v) = from_json::<Value>(&value) {
+                singles.insert(rest.to_owned(), v);
+            }
+            return;
+        }
+        match key {
+            "created" => {
+                if let ValueOrContainer::Value(LoroValue::I64(t)) = value {
+                    out.created = Some(t);
+                }
+            }
+            "edited" => {
+                if let ValueOrContainer::Value(LoroValue::I64(t)) = value {
+                    out.edited = Some(t);
+                }
+            }
+            "createdBy" => out.created_by = from_json(&value),
+            "editedBy" => out.edited_by = from_json(&value),
+            _ => {}
+        }
+    });
+    for (id, kind) in props {
+        let value = match kind {
+            PropertyKind::MultiSelect => Some(Value::MultiSelect(
+                ordered(items.remove(id))
+                    .into_iter()
+                    .map(|(k, _)| k)
+                    .collect(),
+            )),
+            PropertyKind::Relation { mirror: false, .. } => Some(Value::Relation(
+                ordered(items.remove(id))
+                    .into_iter()
+                    .filter_map(|(k, _)| k.parse().ok())
+                    .collect(),
+            )),
+            PropertyKind::People => Some(Value::People(
+                ordered(items.remove(id))
+                    .into_iter()
+                    .filter_map(|(_, v)| serde_json::from_value(v).ok())
+                    .collect(),
+            )),
+            PropertyKind::Files => Some(Value::Files(
+                ordered(items.remove(id))
+                    .into_iter()
+                    .filter_map(|(_, v)| serde_json::from_value(v).ok())
+                    .collect(),
+            )),
+            kind if kind.is_stored() => singles.remove(id).filter(|v| v.fits(kind)),
+            _ => None,
+        };
+        if let Some(v) = value
+            && !v.is_empty()
+        {
+            out.values.insert(id.to_owned(), v);
+        }
+    }
+    out
+}
+
+/// Writes a value into an entry (see [`Workspace::set_value`]).
+pub(super) fn write_value(meta: &LoroMap, prop: &str, value: Option<&Value>) -> Result<()> {
+    let wanted: Option<Vec<(String, serde_json::Value)>> = match value {
+        Some(Value::MultiSelect(ids)) => Some(
+            ids.iter()
+                .map(|i| (i.clone(), serde_json::Value::Bool(true)))
+                .collect(),
+        ),
+        Some(Value::Relation(pages)) => Some(
+            pages
+                .iter()
+                .map(|p| (p.to_string(), serde_json::Value::Bool(true)))
+                .collect(),
+        ),
+        Some(Value::People(people)) => Some(
+            people
+                .iter()
+                .map(|p| {
+                    (
+                        blake3_short(&p.id),
+                        serde_json::to_value(p).unwrap_or_default(),
+                    )
+                })
+                .collect(),
+        ),
+        Some(Value::Files(files)) => Some(
+            files
+                .iter()
+                .map(|f| (file_key(f), serde_json::to_value(f).unwrap_or_default()))
+                .collect(),
+        ),
+        _ => None,
+    };
+    let single = match value {
+        Some(v) if wanted.is_none() => Some(to_json(v)?),
+        _ => None,
+    };
+    let prefix = format!("v:{prop}#");
+    let mut have: HashMap<String, f64> = HashMap::new();
+    meta.for_each(|key, value| {
+        if let Some(item) = key.strip_prefix(&prefix)
+            && let Some(it) = from_json::<Item<serde_json::Value>>(&value)
+        {
+            have.insert(item.to_owned(), it.o);
+        }
+    });
+    match &wanted {
+        Some(items) => {
+            meta.delete(&format!("v:{prop}"))?;
+            let keep: std::collections::HashSet<&str> =
+                items.iter().map(|(k, _)| k.as_str()).collect();
+            for k in have.keys() {
+                if !keep.contains(k.as_str()) {
+                    meta.delete(&item_key(prop, k))?;
+                }
+            }
+            let mut last = have.values().copied().fold(0.0, f64::max);
+            for (k, v) in items {
+                if !have.contains_key(k) {
+                    last += 1.0;
+                    let it = Item { o: last, v };
+                    meta.insert(&item_key(prop, k), to_json(&it)?.as_str())?;
+                }
+            }
+        }
+        None => {
+            for k in have.keys() {
+                meta.delete(&item_key(prop, k))?;
+            }
+            match &single {
+                Some(json) => meta.insert(&format!("v:{prop}"), json.as_str())?,
+                None => meta.delete(&format!("v:{prop}"))?,
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Items in the order they were added (ties by key, the same on every device).

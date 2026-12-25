@@ -315,14 +315,20 @@ Moods use Lucide faces (angry, frown, meh, smile, laugh) in the mood colours.
 - The column is 720 px, with 64 px above the title (24 on phones).
 - The title is 40/700, its placeholder "Untitled" in `--text-3`.
 - **Properties** are rows 34 px tall: a 160 px name column (type icon and name in `--text-2`), then the
-  value, with remove (×) on hover. The icons are a database's for the same types (`type`, `hash`,
-  `square-check`, `calendar`). "Property" adds one: a quiet `--text-3` button after the page's tags,
+  value, with remove (×) on hover. The icons, chips and editors are a database's for the same types
+  (`lib/database/own.ts` makes a property a column and a cell). "Property" adds one: a quiet `--text-3` button after the page's tags,
   lit while its form is open (a row's is "Add a property", under its columns). The form is a database property's (§7.11), as a popover under the row (a sheet on phones):
-  the type's icon and the name, the Type row (Text, Number, Checkbox, Date: a type list without
-  groups or search), a **Value** section (a field, or a checkbox for Checkbox), then Cancel and
-  Add. Esc or a click outside cancels; Enter adds. A property's name opens the same form on it, with
-  Save; a name another property has is refused. Its value opens a cell's editor over it (§7.11), a
-  date's with a day alone. Beside a value of several lines, the name and × keep to the first.
+  the type's icon and the name, the Type row (a database's types without Advanced and ID), then what
+  the type needs: a **Value** field for what's typed (a checkbox for Checkbox), **Options**
+  (`OptionsEdit.svelte`, a database's too), or a line saying Drusite fills it in; then Cancel and Add.
+  One that's picked rather than typed opens its value's editor once it's added. Esc or a click outside
+  cancels; Enter adds. While a new one is named, up to four of other pages' properties that match are
+  listed under **On other pages**, and how many more there are; taking one shows its options as chips,
+  two lines and "+N", with **Edit options**. A property's name opens the same form on it, with
+  Save; a name another property has is refused. Its value opens a cell's editor over it (§7.11), and
+  its name stays lit, since the editor may have had to move off the row to fit. Several options or
+  files are one line (two on a phone) and "+N"; people are three and "+N". Beside a value of several
+  lines, the name and × keep to the first.
 - **Tags** (`lib/tags/PageTags.svelte`, `tags.css`) are the first row under the title and
   description: 24 px chips in their colours, each name a button to the Tags screen (§7.20) and × to
   take it off, then "Tag" and "Property" as quiet `--text-3` buttons, and the properties under

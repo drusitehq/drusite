@@ -26,8 +26,9 @@ there are no "conflicted copies" to sort out.
 | Different parts of a page's name | Both changes: "Weekly notes" and "Notes, Tuesday" become "Weekly notes, Tuesday" |
 | The same part of a page's name | One of the two names |
 | The same property, table cell or mood | One of the two values |
-| Tags, people, files or links added to one cell | All of them |
+| Options, people, files or links added to one cell or property | All of them |
 | [Tags](pages.md#tags) added to one page | All of them; the same one from both is there once |
+| A [property's option](pages.md#properties) renamed on one, and chosen on the other | Its new name, chosen |
 | A tag renamed on one, and put on a page by its old name on the other | Its new name, on that page too |
 | A page moved to two places | One of the two places |
 | A page deleted on one, [written in on the other](#deleted-on-one-device-written-in-on-another) | The page, with what was written |

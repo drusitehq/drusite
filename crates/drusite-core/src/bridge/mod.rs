@@ -351,6 +351,7 @@ fn front_of(
         tags_apart: false,
         properties: props.to_vec(),
         extra: String::new(),
+        ..Default::default()
     }
 }
 
@@ -811,6 +812,8 @@ impl Core {
             for p in &md.front.properties {
                 if self.row_property_from_file(page.id(), &p.name, Some(&p.value))? {
                     self.workspace.set_property(page.id(), &p.name, None)?;
+                } else if md.front.types.contains_key(&p.name) {
+                    self.property_from_file(page.id(), p, &md.front, false)?;
                 }
             }
             for tag in &md.front.tags {
@@ -912,10 +915,8 @@ impl Core {
             None => self.workspace.properties(id)?,
         };
         for p in &md.front.properties {
-            if !base_props.contains(p)
-                && !self.row_property_from_file(id, &p.name, Some(&p.value))?
-            {
-                self.workspace.set_property(id, &p.name, Some(&p.value))?;
+            if !base_props.contains(p) {
+                self.property_from_file(id, p, &md.front, true)?;
             }
         }
         for p in &base_props {

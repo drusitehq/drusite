@@ -4,6 +4,7 @@
 // core runs queries in Rust with the same rules.
 
 import type { Condition, PageInfo, PageQuery, PropertyValue } from "../core/types";
+import { ownText } from "../lib/database/own";
 import { DATE } from "./mood";
 
 /** What a new filter block lists: the latest journal entries. */
@@ -28,7 +29,7 @@ export function parseQuery(json: string): PageQuery {
   }
 }
 
-const rank = (v: PropertyValue) => ({ checkbox: 0, number: 1, date: 2, text: 3 })[v.type];
+const rank = (v: PropertyValue) => ({ checkbox: 0, number: 1, date: 2, text: 3, typed: 4 })[v.type];
 
 export function compareValues(a: PropertyValue, b: PropertyValue): number {
   if (a.type !== b.type) return rank(a) - rank(b);
@@ -41,6 +42,8 @@ export function compareValues(a: PropertyValue, b: PropertyValue): number {
       return Number(a.value) - Number(b.value);
     case "date":
       return a.value < (b.value as string) ? -1 : a.value > (b.value as string) ? 1 : 0;
+    case "typed":
+      return ownText(a).toLowerCase().localeCompare(ownText(b).toLowerCase());
   }
 }
 

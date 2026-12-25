@@ -13,7 +13,9 @@ use std::sync::LazyLock;
 
 use math_core::{LatexToMathML, MathCoreConfig, MathDisplay};
 
+use drusite_model::database::{DateTime, PropertyKind, Value};
 use drusite_model::journal::{DATE, MOOD};
+use drusite_model::own::Typed;
 use drusite_model::{
     Block, BlockKind, HeadingLevel, Marks, Mood, PageId, PageKind, Property, PropertyValue, Span,
 };
@@ -682,10 +684,60 @@ fn value_text(value: &PropertyValue) -> String {
         PropertyValue::Checkbox(true) => "Yes".to_owned(),
         PropertyValue::Checkbox(false) => "No".to_owned(),
         PropertyValue::Date(d) => date_text(*d),
+        PropertyValue::Typed(t) => typed_text(t),
     }
 }
 
-fn properties(out: &mut String, doc: &PageDoc<'_>) {
+/// A value of a database's type, for anyone to read: people by name, never by their address.
+fn typed_text(t: &Typed) -> String {
+    let when = |d: DateTime| match d.minutes {
+        None => date_text(d.day),
+        Some(m) => format!("{} {:02}:{:02}", date_text(d.day), m / 60, m % 60),
+    };
+    match &t.value {
+        Some(Value::People(people)) => people
+            .iter()
+            .map(|p| match p.name.split_once('@') {
+                Some((name, _)) => name,
+                None => p.name.as_str(),
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
+        Some(Value::Files(files)) => files
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
+        Some(Value::Date(d)) => match d.end {
+            Some(end) => format!("{} → {}", when(d.start), when(end)),
+            None => when(d.start),
+        },
+        // Their day: nobody reading knows whose clock the time would be by.
+        Some(Value::Number(ms))
+            if matches!(t.kind, PropertyKind::CreatedTime | PropertyKind::EditedTime) =>
+        {
+            #[allow(clippy::cast_possible_truncation)]
+            let at = drusite_model::own::utc(*ms as i64);
+            at.map(|d| date_text(d.day)).unwrap_or_default()
+        }
+        _ => t.parts().join(", "),
+    }
+}
+
+/// Where a property's value leads, if it's a link or an email address someone put there.
+fn value_link(value: &PropertyValue, links: &dyn Links) -> Option<String> {
+    let PropertyValue::Typed(t) = value else {
+        return None;
+    };
+    match &t.value {
+        Some(Value::Url(u)) if u.contains("://") => href(u, links),
+        Some(Value::Url(u)) => href(&format!("https://{}", u.trim()), links),
+        Some(Value::Email(e)) if e.contains('@') => href(&format!("mailto:{}", e.trim()), links),
+        _ => None,
+    }
+}
+
+fn properties(out: &mut String, doc: &PageDoc<'_>, links: &dyn Links) {
     let journal = doc.kind == PageKind::Journal;
     if journal {
         let day = doc
@@ -723,6 +775,8 @@ fn properties(out: &mut String, doc: &PageDoc<'_>) {
         .properties
         .iter()
         .filter(|p| !(journal && (p.name == DATE || p.name == MOOD)))
+        // One with nothing in it says nothing to a reader.
+        .filter(|p| !matches!(&p.value, PropertyValue::Typed(t) if t.value.is_none()))
         .collect();
     if listed.is_empty() {
         return;
@@ -738,6 +792,12 @@ fn properties(out: &mut String, doc: &PageDoc<'_>) {
             out.push_str("\">");
             escape_into(out, &date_text(*d));
             out.push_str("</time>");
+        } else if let Some(to) = value_link(&p.value, links) {
+            out.push_str("<a href=\"");
+            escape_into(out, &to);
+            out.push_str("\" rel=\"noopener noreferrer nofollow ugc\">");
+            escape_into(out, &value_text(&p.value));
+            out.push_str("</a>");
         } else {
             escape_into(out, &value_text(&p.value));
         }
@@ -874,7 +934,7 @@ pub fn page(doc: &PageDoc<'_>, links: &dyn Links) -> String {
     out.push_str("<main class=\"page\"><article><h1 class=\"title\">");
     escape_into(&mut out, title);
     out.push_str("</h1>");
-    properties(&mut out, doc);
+    properties(&mut out, doc, links);
     if doc.kind == PageKind::Canvas {
         out.push_str("<div class=\"canvas-wrap\">");
         out.push_str(&canvas::svg(doc.shapes, links));

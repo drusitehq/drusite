@@ -921,6 +921,22 @@ force?: boolean } |
 /**  Sets a page's property, or removes it (`value` none). */
 { type: "setProperty"; page: PageId; name: string; value: PropertyValue | null } | 
 /**
+ *  Gives a page's property another name, with its value and what it can choose from. Refused
+ *  when the page has one of that name. Answered with [`Response::Done`].
+ */
+{ type: "renameProperty"; page: PageId; name: string; to: string } | 
+/**
+ *  The properties pages have of their own, by name, with the options there are to choose
+ *  from on `page`. Answered with [`Response::PageProperties`].
+ */
+{ type: "pageProperties"; page: PageId | null } | 
+/**
+ *  Makes the options of the property called `name` exactly these, for every page that has it
+ *  and this person can edit. A new one has no ID yet (`""`) and gets one. Answered with
+ *  [`Response::PropertyOptions`].
+ */
+{ type: "setPropertyOptions"; page: PageId; name: string; options: SelectOption[] } | 
+/**
  *  The journal entry for `date` (the person's own day, as their device has it), made from
  *  the template if there isn't one yet. Answered with [`Response::JournalDay`].
  */
@@ -1769,6 +1785,16 @@ export type PagePatch = {
 	shapesRemoved: ShapeId[],
 };
 
+/**  A property pages have of their own. Its options are the same on every page that has it. */
+export type PageProperty = {
+	name: string,
+	/**  What most of the pages that have it hold in it. */
+	kind: PropertyKind,
+	options: SelectOption[],
+	/**  How many pages have it. */
+	pages: number,
+};
+
 /**  Which pages to list: every condition must hold. */
 export type PageQuery = {
 	/**  Only pages of this kind, when set. */
@@ -1872,7 +1898,9 @@ single: boolean } |
 { type: "uniqueId"; prefix: string | null };
 
 /**  A property's value. */
-export type PropertyValue = { type: "text"; value: string } | { type: "number"; value: number | null } | { type: "checkbox"; value: boolean } | { type: "date"; value: string };
+export type PropertyValue = { type: "text"; value: string } | { type: "number"; value: number | null } | { type: "checkbox"; value: boolean } | { type: "date"; value: string } | 
+/**  Any other type a page can have, as a database has it. */
+{ type: "typed"; value: Typed };
 
 export type RelativeDay = "today" | "tomorrow" | "yesterday" | "oneWeekAgo" | "oneWeekFromNow" | "oneMonthAgo" | "oneMonthFromNow";
 
@@ -1943,7 +1971,11 @@ available: boolean; kinds: AiKindInfo[]; providers: AiProvider[]; features: AiFe
 /**  The saved key was removed because the address changed. */
 keyDropped: boolean } | { type: "aiModels"; models: AiModel[] } | { type: "askStatus"; status: AskStatus } | { type: "conversations"; conversations: ConversationSummary[] } | { type: "conversation"; conversation: Conversation } | { type: "aiCheck"; steps: AiCheckStep[] } | { type: "share"; share: ShareInfo } | { type: "databaseCreated"; page: PageInfo; schema: Schema } | { type: "database"; schema: Schema } | { type: "view"; result: ViewResult } | { type: "rowCells"; schema: Schema | null; row: RowView | null } | { type: "formulaCheck"; check: FormulaCheck } | { type: "notionImported"; report: NotionReport } | 
 /**  A workspace's export: its file name and the zip's bytes (base64). */
-{ type: "exported"; name: string; data: string; report: ExportReport } | { type: "notionToken"; saved: boolean } | { type: "updateCheck"; check: UpdateCheck } | { type: "done" };
+{ type: "exported"; name: string; data: string; report: ExportReport } | { type: "notionToken"; saved: boolean } | { type: "updateCheck"; check: UpdateCheck } | { type: "done" } | 
+/**  The properties pages have of their own, in name order. */
+{ type: "pageProperties"; properties: PageProperty[] } | 
+/**  A page's property's options, as they are now. */
+{ type: "propertyOptions"; options: SelectOption[] };
 
 /**  How a rollup sums up the values it reaches. */
 export type RollupFunction = "show_original" | "show_unique" | "count_all" | "count_values" | "count_unique_values" | "count_empty" | "count_not_empty" | "percent_empty" | "percent_not_empty" | "sum" | "average" | "median" | "min" | "max" | "range" | "earliest_date" | "latest_date" | "date_range" | "checked" | "unchecked" | "percent_checked" | "percent_unchecked";
@@ -2252,6 +2284,22 @@ export type TrashItem = {
 	deletedAt: number,
 	/**  How many pages went with it. */
 	subpages: number,
+};
+
+/**  A page's own property of a database's type. */
+export type Typed = {
+	kind: PropertyKind,
+	/**
+	 *  `None` when it's empty. Filled in by Drusite for a page's created and edited facts: a
+	 *  time is a number, its Unix milliseconds, and a person is people. Those aren't stored, and
+	 *  are ignored when set.
+	 */
+	value: Value | null,
+	/**
+	 *  The options chosen, so the value can be shown by itself. Every option there is to choose
+	 *  from is asked for apart. Set with an option that isn't known yet, it's made.
+	 */
+	options: SelectOption[],
 };
 
 /**  What a check found. */

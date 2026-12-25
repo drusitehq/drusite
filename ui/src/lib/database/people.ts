@@ -168,7 +168,10 @@ async function local(client: CoreClient, database: PageId, email: string | null)
       void readRows(client, e, rest.slice(WAIT_FOR));
     }
   } catch {
-    // No rows to read: only the account, and whoever was found before.
+    // No rows to read (a page, with people in a property of its own): whoever pages have in
+    // theirs, the account, and whoever was found before.
+    for (const page of await client.listPages().catch(() => []))
+      for (const { value } of page.properties) if (value.type === "typed" && value.value.kind.type === "people" && value.value.value?.type === "people") for (const p of value.value.value.value) add(p, false);
   }
   for (const p of e.people.values()) add(p, false);
   if (email) add({ id: email, name: email.split("@")[0]!, email }, true);

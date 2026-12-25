@@ -860,6 +860,12 @@
   color: var(--text-3);
 }
 
+/* Its value is being changed, by an editor that may have had to move off the row to fit. */
+.property.editing .property-label {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
 .property-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -902,12 +908,54 @@
   flex: 1;
   align-self: stretch;
   min-width: 0;
+  width: auto;
   padding: var(--space-1) 0 var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
   color: inherit;
   font: inherit;
   text-align: left;
   overflow-wrap: anywhere;
+}
+
+.property-text {
+  min-width: 0;
   white-space: pre-wrap;
+}
+
+/* Several things, on one line (two on a phone) and "+N". */
+.property-value .fit-row {
+  flex: 1;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+/* A person at the page's size, on the line the name beside it is, as on a row's page. */
+.property-value .person {
+  font-size: inherit;
+}
+
+.property-value .person-avatar {
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
+/* A date with a time wraps where the column is too narrow for it, rather than lose its end. */
+.property-value .date-end {
+  white-space: normal;
+}
+
+/* Copy and Edit, left of the ×. */
+.property dd {
+  position: relative;
+}
+
+.property dd > .cell-actions {
+  right: 30px;
+}
+
+.property:hover .cell-actions,
+.property:focus-within .cell-actions {
+  display: flex;
 }
 
 .property-remove {

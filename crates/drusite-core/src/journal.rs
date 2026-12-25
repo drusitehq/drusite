@@ -239,7 +239,10 @@ impl Core {
                     value: wanted,
                 }],
             )?;
+            self.workspace
+                .set_row_history(page.id(), Some(Self::now_ms()), None, None, None)?;
         }
+        self.workspace.note_author(page.id(), self.me().as_ref())?;
         if let Some(t) = settings.journal_template {
             self.copy_look(t, page.id())?;
         }
@@ -412,7 +415,9 @@ impl Core {
             self.workspace.set_property(page, name, value)?;
             // A journal entry is named after its day, so a new Date renames it.
             self.workspace.keep_entry_title(page)?;
-            return self.save_workspace();
+            self.save_workspace()?;
+            self.row_touched(page);
+            return Ok(());
         }
         let value = match value {
             None => None,

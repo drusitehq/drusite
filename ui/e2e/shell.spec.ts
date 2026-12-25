@@ -65,7 +65,9 @@ test("dragging the sidebar's edge resizes it, within limits, and the width is ke
   await page.reload();
   await expect.poll(width).toBeCloseTo(480, 0);
 
-  // With the keyboard, too.
+  // With the keyboard, too, once what was open is again: Home, or the untitled page, which puts the
+  // keyboard in its title as it opens.
+  await expect(page.locator('[aria-label="Page title"]:focus').or(page.getByRole("button", { name: "Customize" }))).toBeVisible();
   await edge.focus();
   await page.keyboard.press("ArrowLeft");
   await expect.poll(width).toBeCloseTo(464, 0);
