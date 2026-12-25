@@ -418,14 +418,14 @@ pub async fn transcribe_meeting(
     use drusite_ai::meeting::{self, Recording};
     use std::sync::atomic::Ordering;
 
-    let (transcriber, audio) = {
+    let (ws, transcriber, audio) = {
         let c = lock(&core)?;
         let audio = c
             .attachment(&blob)?
             .ok_or_else(|| bad("The recording isn't on this device."))?;
-        (c.device_model(&transcription)?, audio)
+        (c.workspace_id(), c.device_model(&transcription)?, audio)
     };
-    status(&core, page, "Transcribing…");
+    status(&core, ws, page, "Transcribing…");
     let recording = Recording {
         audio,
         extension: name
@@ -442,7 +442,7 @@ pub async fn transcribe_meeting(
             Some(t) if next <= t => format!("Transcribing: part {next} of {t}"),
             _ => "Transcribing…".to_owned(),
         };
-        status(&progress, page, &text);
+        status(&progress, ws, page, &text);
     };
     let stopped = || async {
         while !stop.load(Ordering::SeqCst) {
@@ -453,7 +453,7 @@ pub async fn transcribe_meeting(
     let transcribed = tokio::select! {
         r = meeting::transcribe(&transcriber.provider, &transcriber.model, recording, &done, &mut on_part) => r,
         () = stopped() => {
-            status(&core, page, "Stopped");
+            status(&core, ws, page, "Stopped");
             return Ok(());
         }
     };
@@ -461,7 +461,7 @@ pub async fn transcribe_meeting(
         Ok(t) => t,
         Err(e) => {
             let why = format!("Failed: {e}");
-            status(&core, page, &why);
+            status(&core, ws, page, &why);
             return Err(bad(why));
         }
     };
@@ -479,16 +479,24 @@ pub async fn transcribe_meeting(
         footer: Some(format!("Transcribed by {}", transcriber.name)),
         message: silent.then(|| NOTHING_HEARD.to_owned()),
     };
-    lock(&core)?.write_transcript(page, &blob, &transcript, transcribed.seconds)?;
+    // Into the workspace it was asked for in, whichever is open by now.
+    lock(&core)?.in_workspace(ws, |c| {
+        c.write_transcript(page, &blob, &transcript, transcribed.seconds)
+    })?;
     match summaries {
-        Some(s) if !silent => summarize_meeting(core, page, s, stop).await,
+        Some(s) if !silent => summarize_in(core, ws, page, s, stop).await,
         _ => Ok(()),
     }
 }
 
-fn status(core: &SharedCore, page: drusite_model::PageId, text: &str) {
+fn status(
+    core: &SharedCore,
+    ws: drusite_model::WorkspaceId,
+    page: drusite_model::PageId,
+    text: &str,
+) {
     if let Ok(mut c) = core.lock() {
-        let _ = c.set_meeting_status(page, Some(text));
+        let _ = c.in_workspace(ws, |c| c.set_meeting_status(page, Some(text)));
     }
 }
 
@@ -500,23 +508,33 @@ pub async fn summarize_meeting(
     summaries: String,
     stop: Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<(), ApiError> {
+    let ws = lock(&core)?.workspace_id();
+    summarize_in(core, ws, page, summaries, stop).await
+}
+
+async fn summarize_in(
+    core: SharedCore,
+    ws: drusite_model::WorkspaceId,
+    page: drusite_model::PageId,
+    summaries: String,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+) -> Result<(), ApiError> {
     use drusite_ai::meeting;
     use std::sync::atomic::Ordering;
 
-    let (summariser, transcript, notes, extra, had) = {
-        let c = lock(&core)?;
-        (
+    let (summariser, transcript, notes, extra, had) = lock(&core)?.in_workspace(ws, |c| {
+        Ok((
             c.device_model(&summaries)?,
             c.meeting_transcript(page)?,
             c.meeting_notes(page)?,
             c.settings()?.meeting_instructions,
             c.meeting_status(page),
-        )
-    };
+        ))
+    })?;
     if transcript.trim().is_empty() && notes.trim().is_empty() {
         return Err(bad(NOTHING_TO_SUMMARIZE));
     }
-    status(&core, page, "Summarizing…");
+    status(&core, ws, page, "Summarizing…");
     let stopped = || async {
         while !stop.load(Ordering::SeqCst) {
             tokio::time::sleep(Duration::from_millis(500)).await;
@@ -526,27 +544,29 @@ pub async fn summarize_meeting(
         r = meeting::summarise(&summariser.provider, &summariser.model, 8192, &transcript, &notes, extra.as_deref()) => r,
         () = stopped() => {
             if let Ok(mut c) = core.lock() {
-                let _ = c.set_meeting_status(page, had.as_deref());
+                let _ = c.in_workspace(ws, |c| c.set_meeting_status(page, had.as_deref()));
             }
             return Ok(());
         }
     };
     match summary {
-        Ok(s) => lock(&core)?.write_summary(
-            page,
-            &drusite_crdt::meeting::Summary {
-                paragraphs: s.paragraphs.clone(),
-                decisions: s.decisions.clone(),
-                actions: s.actions.clone(),
-            },
-            Some(format!("Summarized by {}", summariser.name)),
-            None,
-            s.title.as_deref(),
-            &s.attendees,
-        ),
+        Ok(s) => lock(&core)?.in_workspace(ws, |c| {
+            c.write_summary(
+                page,
+                &drusite_crdt::meeting::Summary {
+                    paragraphs: s.paragraphs.clone(),
+                    decisions: s.decisions.clone(),
+                    actions: s.actions.clone(),
+                },
+                Some(format!("Summarized by {}", summariser.name)),
+                None,
+                s.title.as_deref(),
+                &s.attendees,
+            )
+        }),
         Err(e) => {
             let why = format!("Failed: the summary model failed: {e}");
-            status(&core, page, &why);
+            status(&core, ws, page, &why);
             Err(bad(why))
         }
     }

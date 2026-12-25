@@ -155,6 +155,27 @@ impl Core {
         result
     }
 
+    /// Runs `f` in workspace `id`, open or not, for work that began there and has something to
+    /// write. In one that isn't open it's saved, and goes up as any workspace's unsent changes do.
+    pub(crate) fn in_workspace<T>(
+        &mut self,
+        id: WorkspaceId,
+        f: impl FnOnce(&mut Self) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        if id == self.workspace.id() {
+            return f(self);
+        }
+        let mut there = self.elsewhere(id)?;
+        // The connection is the open workspace's: it isn't told of another's documents.
+        let session = self.sync.take();
+        let result = self.visit(&mut there, f);
+        self.sync = session;
+        if let Some(notify) = &self.on_change {
+            notify();
+        }
+        result
+    }
+
     /// Documents that say no workspace go to the one whose tree lists them, if exactly one does.
     /// The rest stay as they are: kept, and no workspace's to show, send or delete.
     pub(crate) fn place_docs(&mut self) -> crate::Result<()> {
@@ -563,23 +584,12 @@ impl Core {
     /// An owner lets the server's AI read encrypted workspace `id`'s pages when asked, or stops
     /// it. Kept in the workspace itself, so every device goes by it as soon as it syncs.
     pub fn choose_server_ai(&mut self, id: WorkspaceId, on: bool) -> Result<(), ApiError> {
-        let value = Some(SettingValue::Bool(!on));
-        if id == self.workspace.id() {
-            self.workspace.set_setting(SERVER_AI_OFF, value)?;
-            self.save_workspace()?;
-        } else {
-            // Another was opened while the server was told.
-            let mut there = self.elsewhere(id)?;
-            self.visit(&mut there, |core| {
-                core.workspace.set_setting(SERVER_AI_OFF, value)?;
-                Ok(core
-                    .store
-                    .save_workspace(&core.workspace, &mut core.workspace_at)?)
-            })?;
-            if let Some(notify) = &self.on_change {
-                notify();
-            }
-        }
+        // Another may have been opened while the server was told.
+        self.in_workspace(id, |core| {
+            core.workspace
+                .set_setting(SERVER_AI_OFF, Some(SettingValue::Bool(!on)))?;
+            core.save_workspace()
+        })?;
         self.set_workspace_server_ai(id, on)
     }
 
@@ -887,6 +897,31 @@ mod tests {
         as_role(&mut core, "owner");
         core.choose_server_ai(ws, false).unwrap();
         assert_eq!(core.server_ai_off_to_keep(), None);
+    }
+
+    /// Work that began in a workspace and ends once another is open (a recording transcribed on
+    /// this device) is written where it began.
+    #[test]
+    fn work_ends_in_the_workspace_it_began_in() {
+        let (mut core, _dir) = core();
+        let home = core.workspace_id();
+        let page = page(&mut core, "Standup", "notes");
+        let other = core.create_workspace("Other", "").unwrap();
+        core.in_workspace(home, |c| {
+            c.workspace.set_title(page, "Standup, 9 am")?;
+            c.save_workspace()?;
+            c.change_page(page, |p| {
+                let first = p.order()[0];
+                p.insert_text(first, 0, "heard: ")?;
+                Ok(())
+            })
+        })
+        .unwrap();
+        assert_eq!(core.workspace_id(), other);
+        assert!(!core.workspace.has_page(page));
+        core.switch_workspace(home).unwrap();
+        assert_eq!(core.workspace.title(page).unwrap(), "Standup, 9 am");
+        assert_eq!(text(&core, page), "heard: notes");
     }
 
     /// A workspace that isn't open counts its own documents that haven't been sent.
