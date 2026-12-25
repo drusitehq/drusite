@@ -77,10 +77,9 @@ pub struct AiState {
 
 impl AiState {
     pub fn from_config(config: &Config) -> Self {
-        let account_http = net::account_client(config.ai.accounts.reach).unwrap_or_else(|error| {
-            tracing::error!(%error, "making the account providers' HTTP client");
-            reqwest::Client::new()
-        });
+        // Never another client instead: it would go anywhere.
+        let account_http = net::account_client(config.ai.accounts.reach)
+            .expect("the account providers' HTTP client is made of fixed settings");
         Self {
             catalog: Arc::new(Catalog::from_config(config)),
             account_http,
@@ -160,7 +159,7 @@ pub async fn resolve(
             let opened = accounts::open(
                 &ai.account_keys,
                 state.keys().source(),
-                &ai.account_http,
+                (&ai.account_http, state.config().ai.accounts.reach),
                 conn,
                 user,
                 id,

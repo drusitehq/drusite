@@ -167,7 +167,8 @@ pub async fn record(state: &AppState, call: &Call<'_>, outcome: &str) {
     }
 }
 
-/// Refuses a question past the person's limits, or while two of theirs are still running.
+/// Refuses a question past the person's limits, or while two of theirs are still running. One
+/// about an encrypted workspace (`ask-e2ee`) counts like any other.
 pub async fn check_limits(
     state: &AppState,
     conn: &mut PgConnection,
@@ -178,7 +179,8 @@ pub async fn check_limits(
         "SELECT count(*) FILTER (WHERE at > now() - interval '1 minute'),
                 count(*),
                 count(*) FILTER (WHERE outcome = 'pending' AND at > now() - make_interval(secs => $2))
-         FROM ai_audit WHERE user_id = $1 AND feature = 'ask' AND at > now() - interval '1 day'",
+         FROM ai_audit WHERE user_id = $1 AND feature IN ('ask', 'ask-e2ee')
+           AND at > now() - interval '1 day'",
     )
     .bind(user)
     .bind(config.timeout_secs as f64)

@@ -52,7 +52,8 @@ name = "Llama (our server)"
 | `[ask] audit_days` | `90` | How long the record of what was sent is kept |
 | `max_tokens` (on the provider) | `4096` | The longest answer; a reasoning model's thinking counts too |
 
-The per-person limits count the audit records, so they hold across replicas.
+The per-person limits count the audit records, so they hold across replicas. Questions about
+end-to-end encrypted workspaces that a server model answers count too.
 
 ## What to know before turning it on
 

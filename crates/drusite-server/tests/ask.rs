@@ -2030,3 +2030,222 @@ async fn a_recording_becomes_a_meeting_page() {
     meetings.abort();
     assert_no_secrets_logged();
 }
+
+/// A signed-in app that may only read, for `user`.
+async fn read_only(server: &common::Server, user: UserId) -> Device {
+    let device = Device::new(&server.state, user).await;
+    sqlx::query(
+        "UPDATE oauth_grants SET scope = 'read'
+         WHERE id = (SELECT id FROM oauth_grants ORDER BY created_at DESC LIMIT 1)",
+    )
+    .execute(server.db.admin.pool())
+    .await
+    .unwrap();
+    device
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_that_may_only_read_changes_nothing() {
+    let (base, _) = fake_providers().await;
+    let Some(server) = serve("openai-compatible", None, &base, &[]).await else {
+        return;
+    };
+    let user = account(&server.state, "reader@example.com").await;
+    let device = read_only(&server, user).await;
+    let id = uuid::Uuid::now_v7();
+    let (code, _) = device.json("GET", &server.url, "api/v1/ai", None).await;
+    assert_eq!(code, 200);
+    let provider = json!({ "kind": "openai-compatible", "baseUrl": "https://ai.example.com/v1" });
+    let answer = json!({ "question": id, "text": "Made up", "model": "device:x/y",
+                         "modelName": "Y" });
+    for (method, path, body) in [
+        ("POST", "ai/providers".to_owned(), Some(provider.clone())),
+        ("PATCH", format!("ai/providers/{id}"), Some(provider)),
+        ("DELETE", format!("ai/providers/{id}"), None),
+        ("PUT", format!("ai/providers/{id}/models"), Some(json!([]))),
+        (
+            "PUT",
+            "ai/choices/chat".to_owned(),
+            Some(json!({ "model": null })),
+        ),
+        (
+            "PATCH",
+            format!("workspaces/{id}/conversations/{id}"),
+            Some(json!({ "title": "Renamed" })),
+        ),
+        (
+            "DELETE",
+            format!("workspaces/{id}/conversations/{id}"),
+            None,
+        ),
+        (
+            "POST",
+            format!("workspaces/{id}/conversations/{id}/answers"),
+            Some(answer),
+        ),
+    ] {
+        let r = device
+            .request(method, &server.url, &format!("api/v1/{path}"), body)
+            .await;
+        assert_eq!(r.status().as_u16(), 403, "{method} {path}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_servers_providers_are_tested_only_with_the_models_they_offer() {
+    let (base, seen) = fake_providers().await;
+    let v1 = base.join("v1").unwrap().to_string();
+    let Some(server) = serve(
+        "openai-compatible",
+        None,
+        &base,
+        &[
+            ("DRUSITE__AI__PROVIDERS__LAB__BASE_URL", &v1),
+            ("DRUSITE__AI__PROVIDERS__LAB__MODELS", r#"["fake-big"]"#),
+        ],
+    )
+    .await
+    else {
+        return;
+    };
+    let user = account(&server.state, "tester@example.com").await;
+    let device = Device::new(&server.state, user).await;
+    let test = "api/v1/ai/providers/lab/test";
+    for body in [
+        json!({ "chatModel": "vendor/fake-gem" }),
+        json!({ "embeddingModel": "fake-embedding-3" }),
+        json!({ "embeddingModel": "fake-big" }),
+    ] {
+        let (code, refused) = device
+            .json("POST", &server.url, test, Some(body.clone()))
+            .await;
+        assert_eq!(code, 400, "{body}: {refused}");
+    }
+    assert!(seen.chats().is_empty());
+    let (code, steps) = device
+        .json(
+            "POST",
+            &server.url,
+            test,
+            Some(json!({ "chatModel": "fake-big" })),
+        )
+        .await;
+    assert_eq!(code, 200, "{steps}");
+    assert_eq!(seen.chats().len(), 1);
+    // Its list is what's offered, not all its key could use.
+    let (_, listed) = device
+        .json("GET", &server.url, "api/v1/ai/providers/lab/models", None)
+        .await;
+    let models = listed["models"].as_array().unwrap();
+    assert_eq!(models.len(), 1, "{listed}");
+    assert_eq!(models[0]["id"], "fake-big");
+}
+
+/// A saved provider keeps to what the server allows now, and its key to the vendor it's for.
+#[tokio::test(flavor = "multi_thread")]
+async fn saved_providers_follow_the_reach_there_is_now() {
+    let (base, _) = fake_providers().await;
+    let v1 = base.join("v1").unwrap().to_string();
+    let Some(server) = serve(
+        "openai-compatible",
+        None,
+        &base,
+        &[("DRUSITE__AI__ACCOUNTS__REACH", "any")],
+    )
+    .await
+    else {
+        return;
+    };
+    let user = account(&server.state, "tightened@example.com").await;
+    let device = Device::new(&server.state, user).await;
+    let (_, saved) = device
+        .json(
+            "POST",
+            &server.url,
+            "api/v1/ai/providers",
+            Some(json!({ "kind": "openai-compatible", "baseUrl": v1 })),
+        )
+        .await;
+    let models = format!(
+        "api/v1/ai/providers/{}/models",
+        saved["provider"]["id"].as_str().unwrap()
+    );
+    let (code, _) = device.json("GET", &server.url, &models, None).await;
+    assert_eq!(code, 200);
+    let (public_only, _state) = server.second_node().await;
+    let (code, refused) = device.json("GET", &public_only, &models, None).await;
+    assert_eq!(code, 400, "{refused}");
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("public addresses"),
+        "{refused}"
+    );
+
+    let (code, saved) = device
+        .json(
+            "POST",
+            &server.url,
+            "api/v1/ai/providers",
+            Some(json!({ "kind": "anthropic", "apiKey": "sk-ant-1234" })),
+        )
+        .await;
+    assert_eq!(code, 201, "{saved}");
+    let id = saved["provider"]["id"].as_str().unwrap();
+    let (code, refused) = device
+        .json(
+            "PATCH",
+            &server.url,
+            &format!("api/v1/ai/providers/{id}"),
+            Some(json!({ "kind": "mistral" })),
+        )
+        .await;
+    assert_eq!(code, 400, "{refused}");
+    assert!(refused["message"].as_str().unwrap().contains("again"));
+}
+
+/// Questions about an encrypted workspace, whose prompts the device writes, count like any other.
+#[tokio::test(flavor = "multi_thread")]
+async fn questions_about_encrypted_workspaces_count_towards_the_limits() {
+    let (base, _) = fake_providers().await;
+    let Some(server) = serve(
+        "openai-compatible",
+        None,
+        &base,
+        &[("DRUSITE__ASK__PER_MINUTE", "2")],
+    )
+    .await
+    else {
+        return;
+    };
+    let user = account(&server.state, "sealed@example.com").await;
+    let device = Device::new(&server.state, user).await;
+    let ws = uuid::Uuid::now_v7();
+    for sql in [
+        "INSERT INTO workspaces (id, created_by, encryption) SELECT $1, id, 'encrypted' FROM users",
+        "INSERT INTO workspace_members (workspace_id, user_id, role)
+         SELECT $1, id, 'viewer' FROM users",
+    ] {
+        sqlx::query(sql)
+            .bind(ws)
+            .execute(server.db.admin.pool())
+            .await
+            .unwrap();
+    }
+    let mut codes = Vec::new();
+    for _ in 0..3 {
+        let r = device
+            .request(
+                "POST",
+                &server.url,
+                &format!("api/v1/workspaces/{ws}/ask/prompted"),
+                Some(json!({ "system": "Answer.", "messages": [{ "user": true, "text": "Hi" }] })),
+            )
+            .await;
+        codes.push(r.status().as_u16());
+        // Read to the end, so the answer isn't still being written at the next one.
+        r.text().await.unwrap();
+    }
+    assert_eq!(codes, [200, 200, 429]);
+}

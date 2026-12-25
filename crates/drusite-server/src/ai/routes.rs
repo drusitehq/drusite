@@ -206,6 +206,9 @@ async fn create(
     auth: Authenticated,
     Json(body): Json<ProviderBody>,
 ) -> Result<(StatusCode, Json<Saved>), AskError> {
+    if !auth.can_write() {
+        return Err(AskError::Forbidden);
+    }
     let (name, base_url) = checked(&state, &body)?;
     let key = body
         .api_key
@@ -266,6 +269,9 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(body): Json<ProviderBody>,
 ) -> Result<Json<Saved>, AskError> {
+    if !auth.can_write() {
+        return Err(AskError::Forbidden);
+    }
     let (name, base_url) = checked(&state, &body)?;
     let user = *auth.user.as_uuid();
     let mut tx = state.db().as_user(auth.user).await?;
@@ -292,8 +298,8 @@ async fn update(
         .ok_or(AskError::NotFound)?;
     if body.kind.needs_key() && provider.key_hint.is_none() {
         return Err(AskError::Invalid(if key_dropped {
-            "The address changed, so type the API key again: a key goes only to the address it \
-             was saved for."
+            "The provider or its address changed, so type the API key again: a key goes only \
+             where it was saved for."
                 .into()
         } else {
             format!("{} needs an API key.", body.kind.label())
@@ -311,6 +317,9 @@ async fn remove(
     auth: Authenticated,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, AskError> {
+    if !auth.can_write() {
+        return Err(AskError::Forbidden);
+    }
     let mut tx = state.db().as_user(auth.user).await?;
     let gone = accounts::delete(&mut tx, *auth.user.as_uuid(), id).await?;
     tx.commit().await?;
@@ -321,22 +330,19 @@ async fn remove(
     }
 }
 
-/// A provider to call: a server provider by its ID, or one of the account's by its UUID.
-async fn provider_of(
+/// One of the account's providers to call, by its UUID.
+async fn account_provider(
     state: &AppState,
     auth: &Authenticated,
     id: &str,
 ) -> Result<Provider, AskError> {
-    if let Some(p) = state.ai().catalog.provider(id) {
-        return Ok(p.provider.clone());
-    }
     let id = Uuid::parse_str(id).map_err(|_| AskError::NotFound)?;
     let ai = state.ai();
     let mut tx = state.db().as_user(auth.user).await?;
     let opened = accounts::open(
         &ai.account_keys,
         state.keys().source(),
-        &ai.account_http,
+        (&ai.account_http, state.config().ai.accounts.reach),
         &mut tx,
         auth.user,
         id,
@@ -361,7 +367,11 @@ async fn list_models(
     auth: Authenticated,
     Path(id): Path<String>,
 ) -> Result<Json<Listed>, AskError> {
-    let provider = provider_of(&state, &auth, &id).await?;
+    // The server's own offers what its admin chose, whatever else its key could use.
+    if let Some(p) = state.ai().catalog.provider(&id) {
+        return Ok(Json(Listed { models: p.models() }));
+    }
+    let provider = account_provider(&state, &auth, &id).await?;
     let models = provider
         .models()
         .await
@@ -385,6 +395,9 @@ async fn set_models(
     Path(id): Path<Uuid>,
     Json(models): Json<Vec<ModelInfo>>,
 ) -> Result<StatusCode, AskError> {
+    if !auth.can_write() {
+        return Err(AskError::Forbidden);
+    }
     if models.len() > MAX_MODELS {
         return Err(AskError::Invalid(format!(
             "A provider can show up to {MAX_MODELS} models."
@@ -437,7 +450,23 @@ async fn test(
     Path(id): Path<String>,
     Json(body): Json<TestBody>,
 ) -> Result<Json<Steps>, AskError> {
-    let provider = provider_of(&state, &auth, &id).await?;
+    let provider = match state.ai().catalog.provider(&id) {
+        Some(p) => {
+            for (model, wanted) in [
+                (&body.chat_model, Use::Chat),
+                (&body.embedding_model, Use::Embeddings),
+            ] {
+                let Some(m) = model.as_deref().map(str::trim).filter(|m| !m.is_empty()) else {
+                    continue;
+                };
+                if p.model(m).is_none_or(|found| found.used_for != wanted) {
+                    return Err(AskError::Invalid(format!("{} doesn't offer {m}.", p.name)));
+                }
+            }
+            p.provider.clone()
+        }
+        None => account_provider(&state, &auth, &id).await?,
+    };
     let embedding = body.embedding_model.filter(|_| provider.kind().embeds());
     let steps =
         drusite_ai::check(&provider, body.chat_model.as_deref(), embedding.as_deref()).await;
@@ -455,6 +484,9 @@ async fn set_choice(
     Path(feature): Path<String>,
     Json(body): Json<ChoiceBody>,
 ) -> Result<StatusCode, AskError> {
+    if !auth.can_write() {
+        return Err(AskError::Forbidden);
+    }
     let feature = Feature::parse(&feature).ok_or(AskError::NotFound)?;
     let model = match body.model.as_deref() {
         None => None,

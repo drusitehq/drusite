@@ -259,7 +259,9 @@ async fn open_conversation(
             let title = conversations::find(state, conn, ws, id)
                 .await?
                 .ok_or(AskError::NotFound)?;
-            let history = conversations::messages(state, conn, ws, id).await?;
+            // What a follow-up is sent, and always enough to have the question before it.
+            let turns = state.config().ask.history_turns.max(5) * 2;
+            let history = conversations::messages(state, conn, ws, id, Some(turns)).await?;
             (id, title, history)
         }
         None => {
@@ -838,6 +840,9 @@ pub(super) async fn save_answer(
     Path((ws, id)): Path<(Uuid, Uuid)>,
     Json(body): Json<AnswerBody>,
 ) -> Result<Json<serde_json::Value>, AskError> {
+    if !auth.can_write() {
+        return Err(AskError::Forbidden);
+    }
     let model = ModelRef::parse(&body.model)
         .filter(|r| r.place == Place::Device)
         .ok_or_else(|| AskError::Invalid("That isn't a model on a device.".into()))?;

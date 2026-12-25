@@ -85,7 +85,7 @@ reach = "public"    # the default: which addresses the server will call for them
 With `enabled`, people add a provider in Settings → AI and use it from every device and the web
 app. Its API key is sealed with a data key of the account's own, which the
 [master key](keys-and-backups.md) wraps, so a database dump holds only ciphertext. A key is bound
-to its provider and address: changing the address drops it. No API returns a key; the apps show
+to its provider and address: changing either drops it. No API returns a key; the apps show
 its last four characters.
 
 `reach` decides where the server may connect for them:
@@ -95,6 +95,9 @@ its last four characters.
   server to reach your own network. Right for a server with people you don't fully trust.
 - `"any"`: private addresses too. Right when everyone on the server may reach your network, such
   as a home server you share with family.
+
+It's checked at every call, so going from `"any"` to `"public"` also stops providers people saved
+with a private address before.
 
 A public name counts by where it resolves from your server. If your network's DNS points a public
 name at a private address (split DNS, common in home labs), `"public"` refuses it, and the apps

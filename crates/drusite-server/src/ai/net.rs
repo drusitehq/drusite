@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The HTTP clients the server calls AI providers with.
+//! The HTTP clients the server calls AI providers with, and other addresses people give it (their
+//! calendars).
 //!
 //! Server providers are the owner's own, so they may be anywhere. Providers people add to their
 //! account are another matter on a shared server: an address pointing at the server's own
@@ -26,15 +27,71 @@ pub fn owner_client() -> reqwest::Result<reqwest::Client> {
         .build()
 }
 
+/// What every client for addresses people give starts from: names resolve only within `reach`.
+/// An address written as an IP doesn't go through the resolver, so [`refused`] has to be asked
+/// too, before each request.
+fn reaching(reach: Reach) -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder().connect_timeout(Duration::from_secs(10));
+    match reach {
+        Reach::Any => builder,
+        Reach::Public => builder.dns_resolver(Arc::new(PublicOnly)),
+    }
+}
+
 /// A client for providers in people's accounts.
 pub fn account_client(reach: Reach) -> reqwest::Result<reqwest::Client> {
-    let builder = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(10))
-        .redirect(reqwest::redirect::Policy::none());
-    match reach {
-        Reach::Any => builder.build(),
-        Reach::Public => builder.dns_resolver(Arc::new(PublicOnly)).build(),
+    reaching(reach)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+}
+
+/// A client for addresses people give, or a server they gave names in turn. It checks each one
+/// against its reach as the request is made, and each redirect, so there's no calling one that
+/// was only checked long ago, or never.
+#[derive(Debug, Clone)]
+pub struct Outbound {
+    client: reqwest::Client,
+    reach: Reach,
+}
+
+impl Outbound {
+    pub fn new(reach: Reach, agent: &str) -> reqwest::Result<Self> {
+        let client = reaching(reach)
+            .timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+                if attempt.previous().len() >= 5 {
+                    attempt.error("too many redirects")
+                } else if let Some(why) = refused(attempt.url(), reach) {
+                    attempt.error(why)
+                } else {
+                    attempt.follow()
+                }
+            }))
+            // The address itself may be the secret: a redirect's target isn't told it.
+            .referer(false)
+            .user_agent(agent)
+            .build()?;
+        Ok(Self { client, reach })
     }
+
+    /// A request to `url`, or `None` if it's out of reach.
+    pub fn request(&self, method: reqwest::Method, url: &Url) -> Option<reqwest::RequestBuilder> {
+        refused(url, self.reach)
+            .is_none()
+            .then(|| self.client.request(method, url.clone()))
+    }
+}
+
+/// Whether a request failed because the address, or what its name resolved to, is out of reach.
+pub fn was_refused(error: &reqwest::Error) -> bool {
+    let mut cause: Option<&dyn std::error::Error> = Some(error);
+    while let Some(e) = cause {
+        if e.to_string().contains(PRIVATE) {
+            return true;
+        }
+        cause = e.source();
+    }
+    false
 }
 
 /// Why an account provider's address may not be called, if it may not.
@@ -166,6 +223,26 @@ mod tests {
                 && said.contains("reach = \"any\""),
             "{said}"
         );
+    }
+
+    /// The same for the other addresses people give, which are checked as they're called too.
+    #[tokio::test]
+    async fn outbound_calls_go_only_within_reach() {
+        let get =
+            |out: &Outbound, u: &str| out.request(reqwest::Method::GET, &Url::parse(u).unwrap());
+        let out = Outbound::new(Reach::Public, "test").unwrap();
+        assert!(get(&out, "http://10.0.0.1/").is_none());
+        assert!(get(&out, "http://169.254.169.254/latest/").is_none());
+        // Past that check, a name that resolves here is refused as it's resolved.
+        let error = out
+            .client
+            .get("http://localhost:9/")
+            .send()
+            .await
+            .unwrap_err();
+        assert!(was_refused(&error), "{error:?}");
+        let out = Outbound::new(Reach::Any, "test").unwrap();
+        assert!(get(&out, "http://10.0.0.1/").is_some());
     }
 
     #[test]

@@ -269,19 +269,32 @@ type MessageRow = (
     Option<String>,
 );
 
-/// A conversation's messages, oldest first.
+/// The most of a conversation opened at once, in bytes: far more than anyone reads, and little
+/// enough to hold in memory.
+const MAX_OPENED: i64 = 16 * 1024 * 1024;
+
+/// A conversation's messages, oldest first: the `last` ones, or all of them, up to the latest
+/// [`MAX_OPENED`].
 pub async fn messages(
     state: &AppState,
     conn: &mut PgConnection,
     ws: Uuid,
     conversation: Uuid,
+    last: Option<usize>,
 ) -> anyhow::Result<Vec<Stored>> {
     let rows: Vec<MessageRow> = sqlx::query_as(
-        "SELECT id, role, content, sources, model, error, created_at, model_ref FROM ask_messages
-         WHERE conversation_id = $1 AND workspace_id = $2 ORDER BY created_at, id",
+        "SELECT m.id, m.role, m.content, m.sources, m.model, m.error, m.created_at, m.model_ref
+         FROM ask_messages m
+         JOIN (SELECT id, sum(octet_length(content) + pg_column_size(sources))
+                          OVER (ORDER BY created_at DESC, id DESC) AS size
+               FROM ask_messages WHERE conversation_id = $1 AND workspace_id = $2
+               ORDER BY created_at DESC, id DESC LIMIT $3) latest ON latest.id = m.id
+         WHERE latest.size <= $4 ORDER BY m.created_at, m.id",
     )
     .bind(conversation)
     .bind(ws)
+    .bind(last.map(|n| i64::try_from(n).unwrap_or(i64::MAX)))
+    .bind(MAX_OPENED)
     .fetch_all(&mut *conn)
     .await?;
     let mut out = Vec::with_capacity(rows.len());
@@ -408,7 +421,7 @@ pub(super) async fn get(
     let title = find(&state, &mut tx, ws, id)
         .await?
         .ok_or(AskError::NotFound)?;
-    let stored = messages(&state, &mut tx, ws, id).await?;
+    let stored = messages(&state, &mut tx, ws, id, None).await?;
     let model = model_of(&mut tx, ws, id).await?;
     let pages: HashMap<Uuid, String> = super::readable_pages(&state, &mut tx, ws)
         .await?
@@ -458,6 +471,9 @@ pub(super) async fn rename(
     Path((ws, id)): Path<(Uuid, Uuid)>,
     Json(body): Json<Rename>,
 ) -> Result<Json<serde_json::Value>, AskError> {
+    if !auth.can_write() {
+        return Err(AskError::Forbidden);
+    }
     let title: String = body.title.split_whitespace().collect::<Vec<_>>().join(" ");
     if title.is_empty() || title.chars().count() > MAX_TITLE {
         return Err(AskError::Invalid(format!(
@@ -485,6 +501,9 @@ pub(super) async fn delete(
     auth: Authenticated,
     Path((ws, id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<serde_json::Value>, AskError> {
+    if !auth.can_write() {
+        return Err(AskError::Forbidden);
+    }
     let mut tx = state.db().as_user(auth.user).await?;
     super::require_reader(&state, &mut tx, auth.user, ws).await?;
     let gone = sqlx::query("DELETE FROM ask_conversations WHERE id = $1 AND workspace_id = $2")
